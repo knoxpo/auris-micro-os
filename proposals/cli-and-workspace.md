@@ -14,8 +14,8 @@ projects made with `--os-path`. The first release is still to come.
 - Projects depend on one package, `auris`. It does not show `esp-hal`, so replacing `esp-hal`
   does not change anyone's program. Until our own pin code exists, a program can run threads
   and print, but not use pins.
-- The repository stays private for now, with read access for a few testers. Before a wider
-  release it gets a licence and becomes public.
+- The repository was private at first and became public on 26 December 2026. It still needs a
+  licence before a wider release.
 - Steps 1 to 3 below start now, beside the radio work. Steps 4 to 6 follow the go or no-go
   decision (0.6).
 

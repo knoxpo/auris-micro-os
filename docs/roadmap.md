@@ -1,7 +1,9 @@
 # Roadmap
 
 Every planned phase of Auris Micro OS, as a checklist. Phases and item numbers come from
-sections 16 to 18 of the PRD v0.2.
+sections 16 to 18 of the PRD v0.2. Items numbered C and O are the work packages of two newer
+plans, Auris Connect v0.2 and Auris OTA v0.1. Where those differ from the PRD, the PRD's
+decisions stay: our own bootloader, only the radio driver from Espressif, and at most 704 KiB.
 
 ## Where we are now
 
@@ -9,14 +11,15 @@ sections 16 to 18 of the PRD v0.2.
 
 | Phase | Items done | State |
 |---|---|---|
-| M0 Facts | 2 of 6 | 2 more partly done |
-| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal` |
+| M0 Facts | 5 of 6 | 0.2 is partly done |
+| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal`. Our own start-up code is there and waits for 1.0 |
 | M2 Radio contract | none | Not started |
-| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board |
-| M4 to M8 | none | Not started |
+| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M4 to M10 | none | Not started |
 
-**Next: 0.5**, the radio size test, and then the decision in 0.6. It comes first because it is
-the only item that can stop the plan. After that, 0.3 and 1.0 together replace `esp-hal`.
+**Next: 1.0**, the chip basics. It builds on the start-up code from 0.3, and then the kernel and
+the other examples can leave `esp-hal`. The decision in 0.6 was go, so the radio work in M2 can
+follow.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
 is set in the same commit as the work.
@@ -29,16 +32,9 @@ A branch is created when its work starts. How branches work is described in
 | Item | Branch | Merges into |
 |---|---|---|
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
-| 0.3 Own start-up code | `feature/own-start-up` | `phase/0-facts` |
-| 0.5 Radio size test | `feature/radio-size-test` | `phase/0-facts` |
-| 0.6 Go or no-go | `feature/go-or-no-go` | `phase/0-facts` |
 | 1.0 Chip basics | `feature/chip-basics` | `phase/1-kernel` |
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
-| M3 `auris` package and starter | `feature/auris-package` | `phase/3-boards-and-sdk` |
-| M3 `auris new` | `feature/cli-new` | `phase/3-boards-and-sdk` |
-| M3 `auris build` | `feature/cli-build` | `phase/3-boards-and-sdk` |
-| M3 `auris flash` and `auris monitor` | `feature/cli-flash` | `phase/3-boards-and-sdk` |
 
 ## M0 Facts
 
@@ -49,17 +45,20 @@ A branch is created when its work starts. How branches work is described in
   Done when: one command installs the pinned toolchain, and builds run for host, ESP32 and RISC-V.
   Works: `scripts/check.sh` builds all three.
   Missing: `scripts/setup.sh` has never run on a computer without the toolchain.
-- [ ] **0.3 Bare start.** *Partly done.*
+- [x] **0.3 Bare start.**
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
-  Works: `bare-start` prints both, and finds the 96 KiB of upper data RAM where the PRD expects it.
-  Missing: our own start-up code. The program links `esp-hal`. Instruction RAM is not compared yet.
+  Proof on the ESP32: `bare-start` prints revision 3.1 and the reset reason, tests its memory and confirms itself, and its `fail-trial` build is rolled back. `start-test` passes. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no Espressif package.
+  The sizes in the PRD hold. [Every difference](esp32-memory.md) is written down.
+  Not covered: only `bare-start` and `start-test` use this code. An overflow of the main stack is not noticed.
 - [x] **0.4 Own bootloader and slots.**
   Done when: with no Espressif package linked, it starts a good image from either slot, refuses a damaged one, and goes back when a new one is not confirmed. Images are loaded over serial.
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
-- [ ] **0.5 Radio size test.**
+- [x] **0.5 Radio size test.**
   Done when: the size and memory of Espressif's Bluetooth example, with pairing on, are reported at `s` and `z`. Throwaway code.
-- [ ] **0.6 Go or no-go.**
+  Proof: 455.6 KiB at `s` and 462.4 KiB at `z`, started and advertising on the ESP32, in [the result](../benchmarks/radio-size-a2a81739bc1e.txt). No phone has connected yet.
+- [x] **0.6 Go or no-go.**
   Done when: one page gives the numbers and the decision. Up to 504 KiB: go. Up to 568 KiB: go, with a plan for the difference. Above that: stop.
+  Proof: decided as go, in [go-or-no-go.md](go-or-no-go.md).
 
 ## M1 Kernel
 
@@ -68,7 +67,7 @@ All of them must be repeated once 1.0 has replaced it.
 
 - [ ] **1.0 Chip basics: clocks, timer, interrupt routing, serial, pins.** *Partly done.*
   Done when: 240 MHz is confirmed against an outside clock, and a pin, a timer interrupt and serial input all work, with no Espressif package linked.
-  Works: our own serial output and watchdog, both used by the bootloader.
+  Works: our own serial output and watchdog, both used by the bootloader, and the start-up code and exception report from 0.3.
   Missing: our own clocks, timer interrupt, interrupt routing, pins and serial input, and the outside clock check.
 - [x] **1.1 Port interface and first switch.**
   Done when: two threads alternate, and every register is intact after 1 million switches.
@@ -102,15 +101,19 @@ To leave this phase, on one core:
 
 ## M2 Radio contract
 
+This phase is also C0 of Auris Connect, the radio adapter.
+
 - [ ] **2.1 eFuse and random numbers.** Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
 - [ ] **2.2 Callback table.** Done when: each of the 45 non-Wi-Fi callbacks has a test on hardware, without the library.
 - [ ] **2.3 Radio start-up.** Done when: the library starts, and calibration data is stored and reused.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
 - [ ] **2.5 First connection.** Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
 
-## M3 to M8
+## M3 to M10
 
 The PRD does not split these phases into numbered items yet. That happens when a phase comes near.
+The C and O items get their "done when" from their own plan at the same time. Where one covers
+the same work as an item from the PRD, the two are joined then.
 
 ### M3 Boards and SDK
 
@@ -129,7 +132,7 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] **H-02** Every board check has one passing and one failing example
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code
 
-### M4 Update core
+### M4 Auris OTA core, over serial
 
 - [ ] Own flash driver
 - [ ] Signing
@@ -142,6 +145,7 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] **U-04** Serial recovery works with both slots damaged
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
 - [ ] Power cuts at points 1 to 11 of the update, over serial
+- [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks
 
 ### M5 Packages and power
 
@@ -153,25 +157,28 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] **P-01** Battery and mains builds work, and turning power off removes its code
 - [ ] **R-01** The same source gives the same unsigned image on two computers
 
-### M6 Bluetooth service
+### M6 Auris Connect, over Bluetooth
 
 - [ ] Pairing
 - [ ] Permissions
 - [ ] Reconnect
 - [ ] Protocol document
 - [ ] Second core, steps 1 and 2
+- [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases
 - [ ] **C-01** 200 disconnects and reconnects with state restored, and unpaired requests refused
 
-### M7 Update over Bluetooth
+### M7 Auris OTA, over Bluetooth
 
 - [ ] Paced transfer
 - [ ] Resume
 - [ ] Demo phone app
+- [ ] **C5** Bulk transfer channel
+- [ ] **O3, O4** Phone update with resume, and release commands
 - [ ] **U-01** 50 updates. Wrong target, version, epoch and signature are each refused before any erase
 - [ ] **U-02** 20 power cuts at each of the 11 points. The device always starts a valid image
 - [ ] **U-03** A 704 KiB image transfers in under 4 minutes
 
-### M8 Release
+### M8 Release v0.1
 
 - [ ] Pump bench
 - [ ] Comparison report
@@ -184,7 +191,33 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] **T-01** A new developer gets from install to a blinking light in 15 minutes, using only the guide
 - [ ] All other gates still pass
 
+### M9 Auris Connect, beyond Bluetooth
+
+After v0.1.
+
+- [ ] Wi-Fi
+- [ ] Classic Bluetooth proof
+- [ ] Radios working side by side
+- [ ] Kit for outside radios
+- [ ] Zigbee and Thread
+- [ ] LoRa
+- [ ] Cellular
+
+These are C6 to C12.
+
+### M10 Auris OTA, over Wi-Fi and for many devices
+
+After v0.1. It needs Wi-Fi from M9.
+
+- [ ] Updates over Wi-Fi
+- [ ] Switching between connections during an update
+- [ ] Staged rollout
+- [ ] Updates over other networks
+- [ ] Smaller updates
+
+These are O6 to O10.
+
 ## After v0.1
 
-Each gets a PRD of its own: a RISC-V board, Wi-Fi, a public registry, free thread movement,
+M9 and M10 above. Each of these gets a PRD of its own: a RISC-V board, a public registry, free thread movement,
 a mobile SDK, and the other profiles.

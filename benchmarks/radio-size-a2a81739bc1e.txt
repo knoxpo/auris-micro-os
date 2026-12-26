@@ -1,0 +1,95 @@
+Radio size test, roadmap item 0.5. Measured on 26 December 2026.
+Made with spikes/radio-size/measure.sh and run.sh at commit a2a81739bc1e.
+
+WHAT IS COUNTED
+The whole application image, as `espflash save-image` writes it: code, constants, the code and
+initialised data copied to RAM, headers and padding. Not the bootloader or partition table.
+The plan compares this with 504 KiB because that is the budget for kernel 24, port and drivers
+64, Bluetooth 376 and cryptography 40 together (sections 5.2 and 18).
+The row for the decision in 0.6 is `example-pairing`.
+
+SETTINGS
+board       ESP32-WROOM-32, revision 3.1, 4 MB flash
+compiler    rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0), core and alloc built too
+packages    esp-hal 1.3.0, esp-radio 1.0.0-rc.0, esp-rtos 0.5.0, esp-wifi-sys-esp32 0.4.0,
+            esp-alloc 0.12.0, trouble-host 0.7.0, bt-hci 0.9.0, embassy-executor 0.10.0
+profile     lto fat, codegen-units 1, no debug assertions, no overflow checks, panic abort with
+            a printed message. The level, s or z, applies to every package
+log level   info
+image       espflash 4.7.0, dio, 40 MHz, 4 MB
+example     Espressif's bas_peripheral at tag esp-radio-v1.0.0-rc.0, moved from trouble-host
+            0.8.0 to 0.7.0, light sleep off
+pairing     LE Secure Connections with bonding, from TrouBLE's own bonding example. Old-style
+            pairing is off. The bond is kept in RAM
+
+SIZES in bytes, KiB for the image
+iram = instruction RAM. data and bss = static data RAM. bss includes the 73728 byte heap.
+variant              opt    image    KiB     text   rodata     iram     data      bss
+no-radio             s    100272   97.9    34653    15684    11192     3052     4128
+example              s    351456  343.2   235533    55816    51224     8780    92804
+example-pairing      s    466512  455.6   343389    62472    51224     9316    95300
+with-flash-bonds     s    497696  486.0   369137    64584    54500     9372    95940
+with-light-sleep     s    485648  474.3   361025    62432    52724     9356    95300
+no-radio             z    101552   99.2    35934    17024    10660     3084     4144
+example              z    356576  348.2   239134    58352    50212     8764    92804
+example-pairing      z    473456  462.4   342302    67048    50212     9300    95300
+with-flash-bonds     z    498800  487.1   367082    69080    53144     9388    95940
+with-light-sleep     z    490368  478.9   359214    66624    51560     9340    95300
+
+no-radio          Espressif's async hello world
+example           the Bluetooth example without pairing
+example-pairing   with pairing: the row for the decision
+with-flash-bonds  also keeps bonds in flash. esp-hal itself is built at level 2 here, as its
+with-light-sleep  manual asks for these two. Light sleep is how Espressif ships the example
+
+                             s        z
+example-pairing          455.6    462.4  KiB, both below 504
+room below 504            48.4     41.6  KiB
+radio and pairing        357.7    363.2  KiB, example-pairing minus no-radio
+pairing alone            112.4    114.1  KiB, example-pairing minus example
+
+A second build from clean gave the same table. The images differ in at most 70 bytes, among them
+the build time and hashes.
+About 8 KiB of each radio image is the path of the package folder on this computer, repeated 105
+times in panic messages. Another computer gives a slightly different size.
+
+MEMORY of example-pairing
+                             s        z
+main data RAM, static   104616   104600  of 131072, heap included
+  without the heap       30888    30872
+  left for main stack    26456    26472
+upper data RAM               0        0  the example does not use it
+instruction RAM          51224    50212  of 131072
+Bluetooth controller     65536    65536  reserved by the linker script, not in the lines above
+heap, reserved           73728    73728
+heap, peak while advertising, no connection
+                         15824    15824  free 57920. Read on the board, in a build with `report`
+Not measured: how much of the main stack is used, and heap use during a connection or pairing.
+
+IS IT REALLY LINKED? From the link map and symbols of example-pairing at s
+Espressif's closed libraries  120 KiB: libbtdm_app 73552, libphy 44154, librtc 2076,
+                              libcoexist 33 bytes
+pairing and its cryptography  63 KiB in functions named after them: p256, primeorder, aes, and
+                              trouble_host security_manager with SecretKey::dh_key, MacKey::f6
+                              and the peripheral side of Pairing. Constants and code merged
+                              into other functions come on top
+
+SEEN ON THE BOARD, for example-pairing at s and at z
+Started from slot A by the Auris bootloader. Espressif's bootloader was not needed.
+INFO - Our address = Address { kind: AddrKind(1), addr: BdAddr([255, 143, 26, 5, 228, 255]) }
+INFO - Starting advertising and GATT service
+INFO - [adv] advertising
+"advertising" is printed after the Bluetooth controller has accepted the command. No restart in
+25 seconds.
+
+NOT TESTED
+That another device sees the advertising. A phone connection. Pairing, bonding and reconnecting.
+The two extra variants were built only, never run.
+
+ALSO SEEN
+z is larger than s: a little less code, but more constants.
+With light sleep, or with bonds in flash, and esp-hal itself at z, the example does not link.
+esp-hal's manual says so.
+trouble-host 0.8.0, which Espressif's example names, also links with this esp-radio. It brings
+bt-hci 0.10.1 next to 0.9.0. Checked in a changed copy: 467936 bytes at s, 475232 at z, and the
+one at s started and advertised in the same way.

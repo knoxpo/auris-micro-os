@@ -1,0 +1,36 @@
+# Memory of the ESP32
+
+Section 5.3 of the PRD, compared with what `bare-start` found on the ESP32 (revision 3.1) on
+26 December 2026. The map is in [auris-runtime.x](../ports/esp32/runtime/auris-runtime.x).
+
+| Region | PRD | Addresses | Size | Tested | Result |
+|---|---|---|---|---|---|
+| Main data RAM | 128 KiB | `3FFC0000` to `3FFE0000` | 131,072 bytes | 128,780 bytes | Good, same size |
+| Upper data RAM | 96 KiB | `3FFE7E30` to `40000000` | 98,768 bytes | all | Good, 464 bytes more |
+| Instruction RAM | 127 KiB | `40080400` to `400A0000` | 130,048 bytes | 129,656 bytes | Good, same size |
+| Bluetooth controller | 64 KiB | `3FFB0000` to `3FFC0000` | 65,536 bytes | all | Good, same size |
+
+The test writes a different value to every word of all regions, reads everything back, and
+then does the same with every bit reversed. No word was wrong, so no two of these addresses are
+the same memory either. It is one pass at 40 MHz, not a long run.
+
+The untested bytes were in use: the program's own code, statics and stack. The numbers change a
+little with each build.
+
+## Differences
+
+- **Upper data RAM** has 464 bytes more than 96 KiB.
+- **Instruction RAM** has 1 KiB more in front of it, from `40080000`, for the vectors. The PRD
+  leaves it out. It was not tested, but exceptions and register windows work from there.
+- **The Bluetooth region** is ordinary memory until the controller uses it. A program without
+  Bluetooth could have these 64 KiB. Our map leaves them free for now.
+- **32 KiB that the PRD does not list:** `40078000` to `40080000`, tested and good. It becomes
+  the cache of the second core, and our bootloader runs there. It is free only while the second
+  core is off.
+
+## In the PRD's gaps, not tested
+
+- `3FFAE000` to `3FFB0000` and `3FFE0000` to `3FFE7E30` hold the ROM's data and its stacks for
+  both cores. We use 11 KiB of it, the old stack of core 0, to report exceptions.
+- `40070000` to `40078000` is the cache of core 0.
+- 16 KiB of RTC memory. The PRD does not mention it, but crash records use a part.

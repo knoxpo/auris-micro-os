@@ -1,0 +1,80 @@
+# Throwaway: roadmap item 0.5. Links Espressif's own HAL, scheduler and radio driver, which an
+# Auris image never does. Its own workspace, so nothing here reaches the OS.
+[workspace]
+
+[package]
+name = "radio-size-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[[bin]]
+name = "hello"
+
+[[bin]]
+name = "ble"
+required-features = ["ble"]
+
+[features]
+# Espressif's radio example. Without this, only the baseline program without radio is built.
+ble = [
+  "dep:embassy-futures",
+  "dep:embassy-sync",
+  "dep:esp-alloc",
+  "dep:esp-radio",
+  "dep:static_cell",
+  "dep:trouble-host",
+  "esp-rtos/esp-radio",
+]
+# Pairing: LE Secure Connections with bonding. The bond is kept in RAM.
+pairing = ["ble", "trouble-host/security"]
+# Also keeps the bond in flash, as TrouBLE's bonding example does.
+bond-store = [
+  "pairing",
+  "trouble-host/serde",
+  "dep:embassy-embedded-hal",
+  "dep:embedded-storage",
+  "dep:esp-storage",
+  "dep:sequential-storage",
+  "dep:serde",
+]
+# Automatic light sleep, which Espressif's example turns on for the ESP32. The chip can only
+# sleep with an extra 32 kHz crystal, and esp-hal must then be built at level 2 or 3.
+light-sleep = ["ble"]
+# Prints heap use. Adds code, so it is off in the measured images.
+report = ["ble", "esp-alloc/internal-heap-stats"]
+
+[dependencies]
+embassy-executor = "=0.10.0"
+embassy-futures = { version = "=0.1.2", optional = true }
+embassy-sync = { version = "=0.8.0", optional = true }
+embassy-time = "=0.5.2"
+esp-alloc = { version = "=0.12.0", features = ["esp32"], optional = true }
+esp-backtrace = { version = "=0.21.0", features = ["esp32", "panic-handler", "log-04"] }
+esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32"] }
+esp-hal = { version = "=1.3.0", features = ["esp32", "log-04", "unstable"] }
+esp-log = { version = "=0.1.0", features = ["esp32", "log-04"] }
+esp-radio = { version = "=1.0.0-rc.0", features = ["esp32", "ble", "log-04", "unstable"], optional = true }
+esp-rtos = { version = "=0.5.0", features = ["esp32", "embassy", "log-04"] }
+log = "0.4.27"
+static_cell = { version = "2.1.1", optional = true }
+trouble-host = { version = "=0.7.0", features = ["default-packet-pool-mtu-255", "derive", "scan"], optional = true }
+
+# Only for `bond-store`.
+embassy-embedded-hal = { version = "=0.6.0", optional = true }
+embedded-storage = { version = "0.3.1", optional = true }
+esp-storage = { version = "=0.11.0", features = ["esp32", "embedded-storage"], optional = true }
+sequential-storage = { version = "7", features = ["postcard"], optional = true }
+serde = { version = "1", default-features = false, features = ["derive"], optional = true }
+
+# The Auris release profile. Everything is built at one level, `s` here and `z` below.
+[profile.release]
+debug = 2
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+[profile.release-z]
+inherits = "release"
+opt-level = "z"

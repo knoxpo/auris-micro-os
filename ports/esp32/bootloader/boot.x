@@ -35,7 +35,8 @@ SECTIONS
   /DISCARD/ : { *(.eh_frame .eh_frame.* .eh_frame_hdr .gcc_except_table .gcc_except_table.*) }
 }
 
-/* These ROM copies work on memory that only accepts whole words. */
+/* The ROM's copies. In instruction RAM, which only accepts whole words, they work only with an
+   aligned destination and a length that is a multiple of 4. */
 memcmp = 0x4000c260;
 memcpy = 0x4000c2c8;
 memmove = 0x4000c3c0;

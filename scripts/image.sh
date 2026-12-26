@@ -13,11 +13,11 @@ build() {
 pack() { cargo run --quiet --locked --target-dir target/host -p auris-pack -- "$@"; }
 image() {
   espflash save-image --chip esp32 --flash-mode dio --flash-freq 40mhz --flash-size 4mb \
-    "${@:3}" "target/esp32/xtensa-esp32-none-elf/release/$1" "$out/$2" >/dev/null
+    --ignore-app-descriptor "target/esp32/xtensa-esp32-none-elf/release/$1" "$out/$2" >/dev/null
 }
 
 build -p auris-bootloader-esp32
-image auris-bootloader-esp32 boot.bin --ignore-app-descriptor
+image auris-bootloader-esp32 boot.bin
 build -p example-esp32-bare-start
 image example-esp32-bare-start good.bin
 build -p example-esp32-bare-start --features fail-trial
