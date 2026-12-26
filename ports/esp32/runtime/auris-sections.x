@@ -10,6 +10,8 @@ SECTIONS
     _iram_start = .;
     *(.rwtext.literal .rwtext.literal.* .rwtext.*.literal .literal.rwtext .literal.rwtext.*)
     *(.rwtext .rwtext.*)
+    /* Interrupt handlers of the closed radio libraries, with their literals, and what they call. */
+    *(.iram1 .iram1.* .phyiram .phyiram.*)
     . = ALIGN(4);
     _iram_end = .;
   } > iram
@@ -17,6 +19,8 @@ SECTIONS
   .data : ALIGN(4)
   {
     *(.data .data.* .sdata .sdata.*)
+    /* Constants that those handlers read. */
+    *(.dram1 .dram1.*)
     . = ALIGN(4);
   } > main_data
 

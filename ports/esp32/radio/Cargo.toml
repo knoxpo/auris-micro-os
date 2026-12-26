@@ -1,0 +1,22 @@
+[package]
+name = "auris-radio-esp32"
+description = "The Bluetooth LE radio of the ESP32. The only package with code from Espressif"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT OR Apache-2.0"
+
+[lib]
+doctest = false
+
+[dependencies]
+auris-boot.workspace = true
+
+[target.'cfg(target_arch = "xtensa")'.dependencies]
+auris-chip-esp32.workspace = true
+auris-kernel.workspace = true
+auris-kernel-esp32.workspace = true
+auris-runtime-esp32.workspace = true
+# The closed libraries. Nothing else from Espressif may be here.
+esp-wifi-sys-esp32 = { version = "=0.4.0", default-features = false, features = ["bt"] }

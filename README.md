@@ -13,7 +13,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | Folder | Contents |
 |---|---|
 | `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, crash records |
-| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. Radio is not implemented yet |
+| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. The Bluetooth controller starts on the board, but no phone can connect yet |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target |
 | `tools/` | Programs for your computer: the `auris` command and the image packer |
@@ -29,7 +29,7 @@ scripts/setup.sh                                      # install the pinned toolc
 scripts/check.sh                                      # test here and build for every target
 scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
-scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts and pins on the board
+scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test

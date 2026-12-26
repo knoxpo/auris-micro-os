@@ -82,6 +82,20 @@ impl Source {
     }
 }
 
+/// The line that only software raises, among those for the radio library.
+#[cfg(target_arch = "xtensa")]
+pub const RADIO_SOFTWARE_LINE: u32 = 7;
+
+/// Raises [`RADIO_SOFTWARE_LINE`]. The runtime clears it before it calls the handler.
+#[cfg(target_arch = "xtensa")]
+#[inline(always)]
+pub fn raise_radio_software_line() {
+    // SAFETY: the processor accepts this for its two software lines, and it only raises one.
+    unsafe {
+        core::arch::asm!("wsr.intset {0}", "rsync", in(reg) 1u32 << RADIO_SOFTWARE_LINE);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
