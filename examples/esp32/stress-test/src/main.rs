@@ -41,7 +41,7 @@ auris_runtime_esp32::entry!(main);
 const START: u64 = (1 << 32) - 20_000_000;
 const STATUS_EVERY: u32 = 10_000_000;
 /// The least that must be left of every stack, in bytes.
-const LEAST_FREE: u32 = 256;
+const LEAST_FREE: u32 = 512;
 const BUILD: &str = match option_env!("AURIS_BUILD_ID") {
     Some(id) => id,
     None => "unknown",

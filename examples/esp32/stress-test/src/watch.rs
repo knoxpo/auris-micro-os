@@ -86,12 +86,12 @@ impl Doing {
 }
 
 /// How long a thread may wait for another one, in microseconds.
-pub const PEER_LIMIT: u32 = 1_000_000;
+pub const PEER_LIMIT: u32 = 300_000;
 /// How long an epoch may take. They last about 2 seconds.
 pub const EPOCH_LIMIT: u32 = 10_000_000;
 /// How late the interrupt of the second timer may come. It has level 3, so this is how long
 /// anything masks interrupts or keeps flash busy.
-pub const MASKED_LIMIT: u32 = 500;
+pub const MASKED_LIMIT: u32 = 250;
 
 /// One thread, and what it notes for the interrupt. Times are the lower half of the clock, which is
 /// enough to compare times that are less than 35 minutes apart.
