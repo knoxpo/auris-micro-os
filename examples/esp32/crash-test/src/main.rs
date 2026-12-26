@@ -1,4 +1,4 @@
-//! Crashes in three ways, one per reset, then reads the records back (PRD step 1.6).
+//! Crashes in three ways, one per reset, then reads the records back.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -80,8 +80,10 @@ fn main() -> ! {
         }
     }
     // SAFETY: as above.
-    let new = unsafe { crash::collect(&mut flash) }.unwrap();
-    println!("new record: {new:?}");
+    match unsafe { crash::collect(&mut flash) } {
+        Ok(new) => println!("new record: {new:?}"),
+        Err(e) => println!("FAIL storing the record: {e:?}"),
+    }
 
     static CRASHES: [[&Thread; 1]; 3] = [[&OVERFLOW], [&PANIC], [&HANG]];
     let count = AREA

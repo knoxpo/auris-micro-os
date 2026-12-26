@@ -3,6 +3,7 @@
 # its output. Erases the slot choice, so the bootloader falls back to slot A every time.
 # Usage: run.sh <example> <seconds to listen> [stop text]
 # For example: run.sh kernel-test 30 "kernel tests done"
+# PORT chooses the board if there are several.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -11,6 +12,7 @@ cd "$(dirname "$0")/.."
   exit 2
 }
 package=example-esp32-$1
+find_port
 out=target/flash/run
 mkdir -p "$out"
 cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \

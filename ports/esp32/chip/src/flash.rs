@@ -94,6 +94,10 @@ impl RomFlash {
 impl Flash for RomFlash {
     type Error = FlashError;
 
+    fn loadable(&mut self, offset: u32, length: u32) -> Result<bool, FlashError> {
+        crate::image::loadable(self, offset, length)
+    }
+
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), FlashError> {
         let mut words = [0u32; 64];
         let mut at = offset;

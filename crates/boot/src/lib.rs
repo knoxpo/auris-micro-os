@@ -26,6 +26,11 @@ pub trait Flash {
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error>;
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error>;
     fn erase_sector(&mut self, offset: u32) -> Result<(), Self::Error>;
+    /// Whether the port could load the program of this length at `offset`. The hash has
+    /// already matched, so this catches a program that was made wrong, not damage.
+    fn loadable(&mut self, _offset: u32, _length: u32) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,23 +120,30 @@ impl<E> From<E> for Error<E> {
 /// Picks the slot to start. Call once per reset: it uses up an update's one trial.
 pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<F::Error>> {
     let mut refused = [false; 2];
+    // The newest slot that was refused, and the record that still has to say so.
+    let mut newest_refused = None;
+    let mut failed = None;
 
     for (offset, selection) in selections(flash, layout)?.into_iter().flatten() {
         let slot = selection.slot;
         if selection.rejected {
             refused[slot.index()] = true;
+            newest_refused.get_or_insert(slot);
             continue;
         }
         if selection.tried && !selection.confirmed {
-            // It had its one start and did not confirm.
-            flash.program(offset + record::REJECTED_AT, &record::SET)?;
+            // It had its one start and did not confirm. That is only written down once
+            // there is something else to start.
             refused[slot.index()] = true;
+            newest_refused.get_or_insert(slot);
+            failed.get_or_insert((offset, slot));
             continue;
         }
         let Some(image) = check_image(flash, layout, slot)? else {
             continue;
         };
         if selection.confirmed {
+            reject(flash, failed, slot)?;
             return Ok(Choice {
                 slot,
                 image,
@@ -141,6 +153,7 @@ pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<
         // Start it only if the mark really is in flash. Otherwise a broken image could
         // be tried for ever.
         if set_flag(flash, offset + record::TRIED_AT)? {
+            reject(flash, failed, slot)?;
             return Ok(Choice {
                 slot,
                 image,
@@ -148,13 +161,18 @@ pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<
             });
         }
         refused[slot.index()] = true;
+        newest_refused.get_or_insert(slot);
     }
 
-    for slot in Slot::ALL {
-        if refused[slot.index()] {
-            continue;
-        }
+    // A refused slot is still better than nothing, for example when the power went before
+    // the only image could confirm. The one that failed last comes last.
+    let last = newest_refused.unwrap_or(Slot::B);
+    let order = [last.other(), last];
+    let accepted = order.iter().filter(|s| !refused[s.index()]);
+    let others = order.iter().filter(|s| refused[s.index()]);
+    for &slot in accepted.chain(others) {
         if let Some(image) = check_image(flash, layout, slot)? {
+            reject(flash, failed, slot)?;
             return Ok(Choice {
                 slot,
                 image,
@@ -163,6 +181,20 @@ pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<
         }
     }
     Err(Error::NothingToStart)
+}
+
+/// Writes down that a trial failed, now that `starting` is started instead.
+fn reject<F: Flash>(
+    flash: &mut F,
+    failed: Option<(u32, Slot)>,
+    starting: Slot,
+) -> Result<(), F::Error> {
+    match failed {
+        Some((offset, slot)) if slot != starting => {
+            flash.program(offset + record::REJECTED_AT, &record::SET)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Selects a slot for a trial at the next reset. The slot must hold a valid image.
@@ -224,7 +256,8 @@ pub fn confirm<F: Flash>(
     }
 }
 
-/// Returns the slot's image record if the image is complete, intact and for this target.
+/// Returns the slot's image record if the image is complete, intact, for this target and
+/// one that the port can load.
 pub fn check_image<F: Flash>(
     flash: &mut F,
     layout: &Layout,
@@ -254,7 +287,8 @@ pub fn check_image<F: Flash>(
         done += n;
     }
     let digest: [u8; 32] = hash.finalize().into();
-    Ok((digest == image.sha256).then_some(image))
+    let good = digest == image.sha256 && flash.loadable(layout.slot(slot), image.length)?;
+    Ok(good.then_some(image))
 }
 
 type Found = Option<(u32, Selection)>;

@@ -288,3 +288,39 @@ fn power_cuts_never_leave_the_device_without_a_valid_image() {
         assert_eq!(cuts, 14 * DAMAGE.len());
     }
 }
+
+/// The first start of a new device has nothing to go back to, so losing the power before
+/// it confirms must not be the end.
+#[test]
+fn a_single_image_starts_again_until_it_confirms() {
+    for cut in [None, Some(0)] {
+        for damage in DAMAGE {
+            let mut f = Sim::new();
+            f.write_image(Slot::A, 1).unwrap();
+            select(&mut f, &LAYOUT, Slot::A).unwrap();
+            if let Some(at) = cut {
+                f.left = Some((at, damage));
+                assert!(choose(&mut f, &LAYOUT).is_err());
+                f.left = None;
+            }
+            for _ in 0..4 {
+                assert_eq!(boot(&mut f).0, 1);
+            }
+            confirm(&mut f, &LAYOUT, Slot::A).unwrap();
+            assert_eq!(boot(&mut f), (1, Reason::Confirmed));
+        }
+    }
+}
+
+#[test]
+fn a_refused_image_is_the_last_resort() {
+    let mut f = device();
+    f.write_image(Slot::B, 2).unwrap();
+    select(&mut f, &LAYOUT, Slot::B).unwrap();
+    assert_eq!(boot(&mut f), (2, Reason::Trial));
+    assert_eq!(boot(&mut f), (1, Reason::Confirmed));
+    f.data[LAYOUT.slot(Slot::A) as usize + 100] ^= 1;
+    for _ in 0..3 {
+        assert_eq!(boot(&mut f), (2, Reason::Fallback));
+    }
+}

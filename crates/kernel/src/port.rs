@@ -4,7 +4,10 @@
 //! In return, the port calls [`on_switch`] when it switches and [`on_alarm`] from its
 //! timer interrupt.
 
-use crate::{sched, thread::with};
+use crate::{
+    sched::{self, Core},
+    thread::with,
+};
 
 unsafe extern "Rust" {
     /// Builds the first stack frame of a thread below `top`, so that switching to the
@@ -17,8 +20,9 @@ unsafe extern "Rust" {
     /// Leaves the boot stack for good and starts the thread that [`on_switch`] returns.
     pub(crate) fn auris_port_start() -> !;
     /// Asks for a switch. In a thread outside a critical section it happens before this
-    /// returns. In an interrupt it happens when the interrupt ends.
-    pub(crate) fn auris_port_reschedule();
+    /// returns, and the result is true. If the thread has masked interrupts, it happens
+    /// when they are allowed again, and the result is false.
+    pub(crate) fn auris_port_reschedule() -> bool;
     /// Masks every interrupt that may call the kernel. Returns the state to restore.
     pub(crate) fn auris_port_enter() -> usize;
     pub(crate) fn auris_port_exit(state: usize);
@@ -42,18 +46,18 @@ pub fn on_switch(old_stack: usize) -> usize {
 
 /// Wakes threads whose deadline has passed. Returns whether a switch is due.
 pub fn on_alarm() -> bool {
-    with(|core| {
-        let now = now();
-        // The port's alarm has gone off, so it has none now.
+    let now = now();
+    // The port's alarm has gone off, so it has none now.
+    let expired = with(|core| {
         core.alarm = u64::MAX;
-        core.alarm_stale = true;
-        core.expire(now);
-        let due = core.switch_due();
-        if !due {
-            set_alarm(core);
-        }
-        due
-    })
+        core.deadline_passed(now)
+    });
+    if expired {
+        // Several short critical sections, so that urgent interrupts get in between.
+        while with(|core| core.expire_some(now)) {}
+        with(Core::find_deadline);
+    }
+    switch_due()
 }
 
 /// Whether an interrupt handler made a switch necessary. The port asks before it returns
@@ -74,9 +78,6 @@ pub(crate) fn now() -> u64 {
 }
 
 pub(crate) fn set_alarm(core: &mut sched::Core) {
-    if !core::mem::take(&mut core.alarm_stale) {
-        return;
-    }
     let next = core.next_alarm();
     if next != core.alarm {
         core.alarm = next;

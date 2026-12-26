@@ -11,7 +11,7 @@ edition = "2024"
 rust-version = "1.100"
 publish = false
 
-# Exact pins for the reference track (chip revision 3.0 or newer, PRD section 4).
+# Exact pins, tested together on chip revision 3.0 or newer.
 [workspace.dependencies]
 # The operating system. Runs on any processor that has a port.
 auris-boot = { path = "crates/boot" }
@@ -31,7 +31,8 @@ esp-radio = { version = "=1.0.0-rc.0", features = ["esp32", "ble", "unstable"] }
 esp-radio-rtos-driver = "=0.5.0"
 # Bluetooth host. 0.8.0 expects a different bt-hci than esp-radio does.
 trouble-host = "=0.7.0"
-# Panic output, serial printing and the app descriptor the bootloader reads.
+# Panic output, serial printing, and a descriptor that `espflash save-image` asks for. The
+# Auris bootloader does not read it.
 esp-backtrace = { version = "=0.21.0", features = ["esp32", "panic-handler", "println"] }
 esp-println = { version = "=0.19.0", features = ["esp32"] }
 esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32"] }

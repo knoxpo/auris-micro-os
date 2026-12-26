@@ -1,5 +1,7 @@
 //! Reads the ESP32 program format: a header, then segments of address, length and data.
 
+use auris_boot::Flash;
+
 pub const HEADER_LEN: u32 = 24;
 pub const SEGMENT_HEADER_LEN: u32 = 8;
 pub const PAGE: u32 = 0x1_0000;
@@ -114,6 +116,28 @@ pub fn plan(
         return Err(Error::BadAddress(address));
     };
     Ok((load, next))
+}
+
+/// Whether every segment of the program at `slot` could be loaded.
+pub fn loadable<F: Flash>(flash: &mut F, slot: u32, length: u32) -> Result<bool, F::Error> {
+    let mut bytes = [0; HEADER_LEN as usize];
+    flash.read(slot, &mut bytes)?;
+    let Ok(header) = Header::parse(&bytes) else {
+        return Ok(false);
+    };
+    let mut at = HEADER_LEN;
+    for _ in 0..header.segments {
+        if at + SEGMENT_HEADER_LEN > length {
+            return Ok(false);
+        }
+        let mut bytes = [0; SEGMENT_HEADER_LEN as usize];
+        flash.read(slot + at, &mut bytes)?;
+        match plan(&bytes, slot, at, length) {
+            Ok((_, next)) => at = next,
+            Err(_) => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

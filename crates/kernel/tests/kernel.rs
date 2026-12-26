@@ -27,7 +27,7 @@ type Scenario = fn(&ThreadCx);
 #[test]
 fn kernel() {
     sim::boot(|cx| {
-        let scenarios: [(&str, Scenario); 14] = [
+        let scenarios: [(&str, Scenario); 18] = [
             ("priorities", priorities),
             ("sleep", sleep),
             ("turns", turns),
@@ -36,10 +36,14 @@ fn kernel() {
             ("interrupts", interrupts),
             ("inheritance", inheritance),
             ("inheritance_chain", inheritance_chain),
+            ("waiters_follow_the_mutex", waiters_follow_the_mutex),
             ("inheritance_ends_on_timeout", inheritance_ends_on_timeout),
             ("recursive", recursive),
             ("queue", queue),
             ("flags", flags),
+            ("cleared_flags_still_count", cleared_flags_still_count),
+            ("giving_way_ends_the_turn", giving_way_ends_the_turn),
+            ("masked_threads_switch_later", masked_threads_switch_later),
             ("notifications", notifications),
             ("slots_are_reused", slots_are_reused),
         ];
@@ -266,6 +270,46 @@ fn inheritance_chain(cx: &ThreadCx) {
     assert_eq!(take(), "b c");
 }
 
+/// Those that still wait for a mutex must lend their priority to its new holder.
+fn waiters_follow_the_mutex(cx: &ThreadCx) {
+    let _all = together(cx);
+    static M: Mutex<()> = Mutex::new(());
+    static N: Mutex<()> = Mutex::new(());
+    spawn("low", 2, |cx| {
+        let guard = M.lock(cx, Deadline::NEVER).unwrap();
+        busy(10_000);
+        drop(guard);
+        assert_eq!(cx.id().priority(), Some(Priority::new(2)));
+        log("low");
+    });
+    let a = spawn("a", 4, |cx| {
+        cx.sleep(ms(1));
+        let _n = N.lock(cx, Deadline::NEVER).unwrap();
+        let _m = M.lock(cx, Deadline::NEVER).unwrap();
+        log("a");
+    });
+    let b = spawn("b", 6, |cx| {
+        cx.sleep(ms(2));
+        let _m = M.lock(cx, Deadline::NEVER).unwrap();
+        busy(10_000);
+        log("b");
+    });
+    spawn("c", 8, |cx| {
+        cx.sleep(ms(15));
+        let _n = N.lock(cx, Deadline::NEVER).unwrap();
+        log("c");
+    });
+    spawn("probe", 10, move |cx| {
+        cx.sleep(ms(14));
+        assert_eq!(b.priority(), Some(Priority::new(6)));
+        cx.sleep(ms(2));
+        assert_eq!(a.priority(), Some(Priority::new(8)));
+        assert_eq!(b.priority(), Some(Priority::new(8)));
+    });
+    cx.sleep(ms(50));
+    assert_eq!(take(), "b a c low");
+}
+
 fn inheritance_ends_on_timeout(cx: &ThreadCx) {
     let _all = together(cx);
     static M: Mutex<()> = Mutex::new(());
@@ -374,4 +418,62 @@ fn slots_are_reused(cx: &ThreadCx) {
     old.set_priority(cx, Priority::MAX);
     assert_eq!(new.priority(), Some(Priority::new(5)));
     cx.sleep(ms(10));
+}
+
+fn cleared_flags_still_count(cx: &ThreadCx) {
+    static F: EventFlags = EventFlags::new();
+    // The first waiter clears the flag before the others run. The last two are equally
+    // urgent, so the one that waited longer goes first.
+    for (name, priority) in [("first", 9), ("second", 5), ("third", 5)] {
+        spawn(name, priority, move |cx| {
+            assert_eq!(F.wait(cx, Wait::Any(3), after(cx, 50)), Ok(1));
+            F.clear(1);
+            log(name);
+        });
+    }
+    spawn("other", 9, |cx| {
+        assert_eq!(F.wait(cx, Wait::All(3), after(cx, 50)), Err(TimedOut));
+        log("other");
+    });
+    cx.sleep(ms(1));
+    F.set(cx, 1);
+    assert_eq!(take(), "first second third");
+    cx.sleep(ms(60));
+    assert_eq!(take(), "other");
+}
+
+fn giving_way_ends_the_turn(cx: &ThreadCx) {
+    let all = together(cx);
+    let start = cx.now();
+    let at = move |cx: &ThreadCx, name| {
+        log(format!("{name}{}", (cx.now() - start).as_micros() / 1000));
+    };
+    spawn("a", 5, move |cx| {
+        busy(9_000);
+        cx.give_way();
+        // A whole turn of 10 ms again, not the 1 ms that was left.
+        at(cx, "a");
+        busy(9_000);
+        at(cx, "a");
+    });
+    spawn("b", 5, move |cx| {
+        busy(15_000);
+        at(cx, "b");
+    });
+    cx.sleep(ms(50));
+    drop(all);
+    assert_eq!(take(), "a19 a28 b33");
+}
+
+fn masked_threads_switch_later(cx: &ThreadCx) {
+    static S: Semaphore = Semaphore::new(0);
+    spawn("urgent", 9, |cx| {
+        S.acquire(cx, Deadline::NEVER).unwrap();
+        log("urgent");
+    });
+    sim::masked(|| {
+        S.release(cx);
+        log("still masked");
+    });
+    assert_eq!(take(), "still masked urgent");
 }

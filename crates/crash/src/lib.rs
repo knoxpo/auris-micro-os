@@ -166,17 +166,41 @@ impl Area {
         Ok(self.newest(flash)?.map(|(_, record)| record))
     }
 
-    /// Adds a record and gives it the next sequence number. A power cut in here can lose
-    /// this record and the oldest one, never a newer one.
-    pub fn store<F: Flash>(&self, flash: &mut F, record: Record) -> Result<Record, F::Error> {
-        let (sector, sequence) = match self.newest(flash)? {
-            Some((sector, newest)) => ((sector + 1) % self.sectors, newest.sequence + 1),
-            None => (0, 1),
+    /// Adds a record and gives it the next sequence number. A sector that does not keep it
+    /// is skipped. A power cut in here can lose this record and the oldest ones, never the
+    /// newest one before it.
+    pub fn store<F: Flash>(
+        &self,
+        flash: &mut F,
+        record: Record,
+    ) -> Result<Record, StoreError<F::Error>> {
+        let newest = self.newest(flash)?;
+        let (first, sequence, tries) = match &newest {
+            Some((sector, newest)) => (sector + 1, newest.sequence + 1, self.sectors - 1),
+            None => (0, 1, self.sectors),
         };
         let record = Record { sequence, ..record };
-        let offset = self.start + sector * self.sector_size;
-        flash.erase_sector(offset)?;
-        flash.program(offset, &record.to_bytes())?;
-        Ok(record)
+        for sector in (first..first + tries).map(|s| s % self.sectors) {
+            let offset = self.start + sector * self.sector_size;
+            flash.erase_sector(offset)?;
+            flash.program(offset, &record.to_bytes())?;
+            if self.read(flash, sector)? == Some(record) {
+                return Ok(record);
+            }
+        }
+        Err(StoreError::NotKept)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreError<E> {
+    Flash(E),
+    /// No sector kept the record.
+    NotKept,
+}
+
+impl<E> From<E> for StoreError<E> {
+    fn from(e: E) -> Self {
+        StoreError::Flash(e)
     }
 }

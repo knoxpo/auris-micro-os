@@ -1,5 +1,5 @@
-//! Bare start (PRD steps 0.3 and 0.4): reports the chip, the reset reason and the memory
-//! map, then confirms itself to the bootloader.
+//! Bare start: reports the chip, the reset reason and the memory map, then confirms
+//! itself to the bootloader.
 #![no_std]
 #![no_main]
 
@@ -23,7 +23,7 @@ const TRIAL_SECONDS: u32 = 5;
 
 const UPPER_RAM_WORDS: usize = 96 * 1024 / 4;
 
-/// Claims all of the upper data RAM in PRD 5.3, so the link fails if it is smaller.
+/// Claims all of the upper data RAM, so the link fails if there is less than expected.
 #[ram(reclaimed)]
 static mut UPPER_RAM: MaybeUninit<[u32; UPPER_RAM_WORDS]> = MaybeUninit::uninit();
 

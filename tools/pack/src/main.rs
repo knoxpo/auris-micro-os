@@ -36,11 +36,18 @@ fn main() -> ExitCode {
     }
 }
 
-fn record(image: &str, version: &str, out: &str) -> Result<(), Box<dyn Error>> {
-    let bytes = fs::read(image)?;
+fn record(path: &str, version: &str, out: &str) -> Result<(), Box<dyn Error>> {
+    let bytes = fs::read(path)?;
     if bytes.is_empty() || bytes.len() % 4 != 0 || bytes.len() > LAYOUT.max_image() as usize {
-        return Err(format!("{image} is {} bytes, which a slot cannot hold", bytes.len()).into());
+        return Err(format!("{path} is {} bytes, which a slot cannot hold", bytes.len()).into());
     }
+    // Slots start on a page boundary, as this file does, so the answer is the same there.
+    let length = bytes.len() as u32;
+    let mut file = FlashFile(bytes);
+    if !image::loadable(&mut file, 0, length)? {
+        return Err(format!("{path} is not a program that the ESP32 bootloader can load").into());
+    }
+    let bytes = file.0;
     let parts = version
         .split('.')
         .map(str::parse)
@@ -71,6 +78,9 @@ struct FlashFile(Vec<u8>);
 
 impl Flash for FlashFile {
     type Error = std::convert::Infallible;
+    fn loadable(&mut self, offset: u32, length: u32) -> Result<bool, Self::Error> {
+        image::loadable(self, offset, length)
+    }
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
         buf.copy_from_slice(&self.0[offset as usize..][..buf.len()]);
         Ok(())

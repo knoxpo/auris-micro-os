@@ -125,6 +125,7 @@ impl RawMutex {
             let owner = match &mut holder.0 {
                 None => {
                     holder.0 = Some((me, 1));
+                    core.slots[me.index as usize].held += 1;
                     return Ok(false);
                 }
                 Some((owner, times)) if *owner == me => {
@@ -149,21 +150,38 @@ impl RawMutex {
     }
 
     fn unlock(&self) {
-        act(|core| {
+        let others = act(|core| {
             let me = core.current().expect("a thread is running");
             let holder = self.0.get(core);
             match &mut holder.0 {
                 Some((owner, times)) if *owner == me => {
                     *times -= 1;
                     if *times > 0 {
-                        return;
+                        return None;
                     }
                 }
                 _ => panic!("only the holder may unlock a mutex"),
             }
-            let next = core.hand_over(address(self), me);
-            self.0.get(core).0 = next.map(|id| (id, 1));
+            core.slots[me.index as usize].held -= 1;
+            let next = core.hand_over(address(self));
+            self.0.get(core).0 = next.map(|(id, _)| (id, 1));
+            if let Some((next, true)) = next {
+                core.busy = true;
+                Some((me, next))
+            } else {
+                core.settle(me);
+                None
+            }
         });
+        // With more waiters the rest follows in sections of its own, so that interrupts do
+        // not have to wait for all of it. No other thread runs before it is done.
+        if let Some((me, next)) = others {
+            with(|core| core.follow(address(self), next));
+            act(|core| {
+                core.busy = false;
+                core.settle(me);
+            });
+        }
     }
 }
 
@@ -346,6 +364,16 @@ pub enum Wait {
     All(u32),
 }
 
+impl Wait {
+    /// The bits of `set` that end this wait, if they do.
+    pub(crate) fn met_by(self, set: u32) -> Option<u32> {
+        match self {
+            Wait::Any(bits) => (set & bits != 0).then_some(set & bits),
+            Wait::All(bits) => (set & bits == bits).then_some(bits),
+        }
+    }
+}
+
 /// 32 flags that threads can wait for.
 pub struct EventFlags(Locked<u32>);
 
@@ -356,11 +384,23 @@ impl EventFlags {
     }
 
     pub fn set(&self, _cx: &ThreadCx, bits: u32) {
-        act(|core| self.set_in(core, bits));
+        let more = act(|core| {
+            let more = self.set_in(core, bits);
+            core.busy = more;
+            more
+        });
+        // The others wake one at a time, so that interrupts do not have to wait for all.
+        if more {
+            while with(|core| core.wake_marked(self.marked())) {}
+            act(|core| core.busy = false);
+        }
     }
 
     pub fn set_from_isr(&self, _cx: &IsrCx, bits: u32) {
-        with(|core| self.set_in(core, bits));
+        let mut more = with(|core| self.set_in(core, bits));
+        while more {
+            more = with(|core| core.wake_marked(self.marked()));
+        }
     }
 
     pub fn clear(&self, bits: u32) {
@@ -371,20 +411,44 @@ impl EventFlags {
         with(|core| *self.0.get(core))
     }
 
-    /// Returns the bits that ended the wait. They stay set until somebody clears them.
+    /// Returns the bits that ended the wait. They stay set until somebody clears them. A
+    /// wait that they ended stays ended, even if they are cleared before this thread runs.
     pub fn wait(&self, _cx: &ThreadCx, wait: Wait, deadline: Deadline) -> Result<u32, TimedOut> {
-        wait_for(address(self), deadline, |core| {
-            let set = *self.0.get(core);
-            match wait {
-                Wait::Any(bits) => (set & bits != 0).then_some(set & bits),
-                Wait::All(bits) => (set & bits == bits).then_some(bits),
+        let ready = act(|core| {
+            if let Some(got) = wait.met_by(*self.0.get(core)) {
+                return Ok(Some(got));
+            }
+            if deadline.passed() {
+                return Err(TimedOut);
+            }
+            let me = core.current().expect("a thread is running");
+            core.slots[me.index as usize].flags = wait;
+            core.block(address(self), deadline.0, None);
+            Ok(None)
+        })?;
+        if let Some(got) = ready {
+            return Ok(got);
+        }
+        with(|core| {
+            let me = core.current().expect("a thread is running");
+            if core.timed_out() {
+                Err(TimedOut)
+            } else {
+                Ok(core.slots[me.index as usize].got)
             }
         })
     }
 
-    fn set_in(&self, core: &mut Core, bits: u32) {
-        *self.0.get(core) |= bits;
-        // Each waiter looks for itself whether its bits are there.
-        core.wake_all(address(self));
+    /// What threads wait for once their flags are there: an address inside this object.
+    fn marked(&self) -> usize {
+        address(self) + 1
+    }
+
+    /// Returns whether [`Core::wake_marked`] has more to do.
+    fn set_in(&self, core: &mut Core, bits: u32) -> bool {
+        let flags = self.0.get(core);
+        *flags |= bits;
+        let set = *flags;
+        core.answer_flags(address(self), set, self.marked())
     }
 }

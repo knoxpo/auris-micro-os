@@ -1,9 +1,10 @@
 use std::{convert::Infallible, fmt::Write};
 
 use auris_boot::Flash;
-use auris_crash::{Area, Kind, RECORD_LEN, Record, Text};
+use auris_crash::{Area, Kind, RECORD_LEN, Record, StoreError, Text};
 
-struct Ram(Vec<u8>);
+/// Flash, and the offset of a sector that keeps nothing.
+struct Ram(Vec<u8>, Option<u32>);
 impl Flash for Ram {
     type Error = Infallible;
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Infallible> {
@@ -11,6 +12,9 @@ impl Flash for Ram {
         Ok(())
     }
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Infallible> {
+        if self.1 == Some(offset) {
+            return Ok(());
+        }
         for (old, new) in self.0[offset as usize..].iter_mut().zip(data) {
             *old &= new;
         }
@@ -40,7 +44,7 @@ fn record(message: &str) -> Record {
 
 #[test]
 fn the_newest_replaces_the_oldest() {
-    let mut flash = Ram(vec![0x5A; 5 * 4096]);
+    let mut flash = Ram(vec![0x5A; 5 * 4096], None);
     assert_eq!(AREA.latest(&mut flash), Ok(None));
     for n in 1..=7 {
         AREA.store(&mut flash, record(&format!("crash {n}")))
@@ -81,4 +85,17 @@ fn long_text_is_cut_between_characters() {
     assert!(write!(text, "abcé").is_err());
     assert_eq!(text.as_str(), "abc");
     assert_eq!(Text::<8>::from_bytes(b"ok\xFFno").as_str(), "ok");
+}
+
+#[test]
+fn a_bad_sector_is_skipped() {
+    let mut flash = Ram(vec![0xFF; 5 * 4096], Some(2 * 4096));
+    for n in 1..=5 {
+        AREA.store(&mut flash, record("x")).unwrap();
+        assert_eq!(AREA.latest(&mut flash).unwrap().unwrap().sequence, n);
+    }
+    // With one sector that works, there is no other place for the next record.
+    let one = Area { sectors: 1, ..AREA };
+    let mut flash = Ram(vec![0xFF; 5 * 4096], Some(4096));
+    assert_eq!(one.store(&mut flash, record("x")), Err(StoreError::NotKept));
 }

@@ -7,14 +7,14 @@ use auris_chip_esp32::{
     flash::{FlashError, RomFlash},
     watchdog,
 };
-use auris_crash::{Area, Kind, RECORD_LEN, Record, Text};
+use auris_crash::{Area, Kind, RECORD_LEN, Record, StoreError, Text};
 use esp_hal::{
     ram,
     rtc_cntl::{SocResetReason, reset_reason},
     system::Cpu,
 };
 
-/// PRD 5.1.
+/// The 64 KiB after slot B.
 pub const AREA: Area = Area {
     start: 0x1F_0000,
     sectors: 16,
@@ -87,10 +87,12 @@ pub fn on_panic(info: &PanicInfo) -> ! {
 }
 
 /// Moves the record of the last crash, if there was one, to flash. Call it once at start.
+/// After an error the record is still there for the next start, so do not panic on it:
+/// that would replace it.
 ///
 /// # Safety
 /// The kernel has not started and no other code uses the flash or interrupts.
-pub unsafe fn collect(flash: &mut RomFlash) -> Result<Option<Record>, FlashError> {
+pub unsafe fn collect(flash: &mut RomFlash) -> Result<Option<Record>, StoreError<FlashError>> {
     let mut bytes = [0; RECORD_LEN];
     // SAFETY: promised by the caller. The array is exactly this long.
     unsafe {

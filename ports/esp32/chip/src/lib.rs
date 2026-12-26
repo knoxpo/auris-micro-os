@@ -1,4 +1,5 @@
-//! The ESP32 port: flash layout, program format and direct register access.
+//! ESP32 facts and register code that the bootloader and programs share: flash layout,
+//! program format, console, watchdog.
 //! Uses no Espressif library, only the functions in the chip's own ROM.
 #![no_std]
 
@@ -16,7 +17,7 @@ pub mod watchdog;
 /// Marks images built for this chip.
 pub const TARGET: u32 = u32::from_le_bytes(*b"ES32");
 
-/// PRD 5.1. Slots start on a 64 KiB boundary because the flash cache maps whole pages.
+/// Slots start on a 64 KiB boundary because the flash cache maps whole pages.
 pub const LAYOUT: Layout = Layout {
     selection: [0x1_0000, 0x1_1000],
     slots: [0x2_0000, 0x10_0000],

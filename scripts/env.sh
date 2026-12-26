@@ -9,5 +9,25 @@ export RUSTUP_AUTO_INSTALL=0
 export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
 if [ -f "$HOME/export-esp.sh" ]; then . "$HOME/export-esp.sh"; fi
 
+# Sets `port` to $PORT, or to the only USB serial adapter there is.
+find_port() {
+  port=${PORT:-}
+  if [ -z "$port" ]; then
+    local found
+    found=$(ls /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.SLAB_USBtoUART* 2>/dev/null || true)
+    if [ -z "$found" ] || [ "$(wc -l <<<"$found")" -ne 1 ]; then
+      echo "Set PORT to the board's serial port. Found: ${found:-none}" >&2
+      return 1
+    fi
+    port=$found
+  fi
+  local user
+  user=$(lsof -t "$port" 2>/dev/null | head -1 || true)
+  if [ -n "$user" ]; then
+    echo "$port is in use by $(ps -o command= -p "$user")" >&2
+    return 1
+  fi
+}
+
 # espup writes no version file we rely on; ask the compiler itself.
 xtensa_ok() { rustc +esp --version 2>/dev/null | grep -qF "($XTENSA_VERSION)"; }

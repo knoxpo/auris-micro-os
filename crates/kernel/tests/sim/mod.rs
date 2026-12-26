@@ -33,6 +33,8 @@ thread_local!(static ME: std::cell::Cell<usize> = const { std::cell::Cell::new(0
 static NOW: AtomicU64 = AtomicU64::new(0);
 static ALARM: AtomicU64 = AtomicU64::new(u64::MAX);
 static MASKED: AtomicBool = AtomicBool::new(false);
+/// Whether the running thread has masked interrupts itself.
+static MASKED_BY_THREAD: AtomicBool = AtomicBool::new(false);
 static DONE: Mutex<Option<mpsc::Sender<Result<(), String>>>> = Mutex::new(None);
 
 fn baton(handle: usize) -> &'static Baton {
@@ -64,14 +66,18 @@ fn auris_port_start() -> ! {
 }
 
 #[unsafe(no_mangle)]
-fn auris_port_reschedule() {
+fn auris_port_reschedule() -> bool {
     assert!(!MASKED.load(SeqCst), "a switch inside a critical section");
+    if MASKED_BY_THREAD.load(SeqCst) {
+        return false;
+    }
     let me = ME.get();
     let next = port::on_switch(me);
     if next != me {
         baton(next).give();
         baton(me).wait();
     }
+    true
 }
 
 #[unsafe(no_mangle)]
@@ -126,6 +132,16 @@ pub fn busy(us: u64) {
     }
 }
 
+/// Runs `f` with interrupts masked by the thread itself.
+pub fn masked(f: impl FnOnce()) {
+    MASKED_BY_THREAD.store(true, SeqCst);
+    f();
+    MASKED_BY_THREAD.store(false, SeqCst);
+    if port::switch_due() {
+        auris_port_reschedule();
+    }
+}
+
 /// Runs `handler` as an interrupt would, on top of the current thread.
 pub fn interrupt(handler: impl FnOnce(&IsrCx)) {
     // SAFETY: this is the port, and it asks for a switch below.
@@ -147,12 +163,16 @@ pub fn spawn(
         let job = unsafe { Box::from_raw(job as *mut Job) };
         // SAFETY: the entry function of a thread.
         let cx = unsafe { ThreadCx::new() };
-        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&cx))) {
-            let text = e.downcast_ref::<String>().cloned();
-            let text = text.or(e.downcast_ref::<&str>().map(|s| s.to_string()));
-            finish(Err(text.unwrap_or_default()));
+        let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            job(&cx);
+            cx.exit()
+        }));
+        let text = e.downcast_ref::<String>().cloned();
+        let text = text.or(e.downcast_ref::<&str>().map(|s| s.to_string()));
+        finish(Err(text.unwrap_or_default()));
+        loop {
+            std::thread::park();
         }
-        cx.exit()
     }
     let job: Job = Box::new(f);
     let arg = Box::into_raw(Box::new(job)) as usize;

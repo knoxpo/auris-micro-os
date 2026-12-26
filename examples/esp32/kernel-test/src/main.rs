@@ -1,4 +1,4 @@
-//! Tests and measures the kernel on the chip (PRD steps 1.1 to 1.5).
+//! Tests and measures the kernel on the chip.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -13,7 +13,10 @@ use core::{
 
 use auris_chip_esp32::{console::Console, reg};
 use auris_kernel::*;
-use auris_kernel_esp32::in_interrupt;
+use auris_kernel_esp32::{
+    in_interrupt,
+    measure::{Longest, take_longest},
+};
 use esp_backtrace as _;
 use esp_hal::{
     clock::CpuClock,
@@ -178,7 +181,7 @@ fn report(name: &str, passed: bool) {
 
 fn test(cx: ThreadCx) -> ! {
     println!("kernel started, {} us", cx.now().as_micros());
-    let mut longest = 0;
+    let mut longest = Longest::default();
     let parts: [(&str, fn(&ThreadCx)); 6] = [
         ("sleeping", sleeping),
         ("primitives", primitives),
@@ -189,12 +192,19 @@ fn test(cx: ThreadCx) -> ! {
     ];
     for (name, part) in parts {
         part(&cx);
-        let ns = auris_kernel_esp32::measure::take_longest() * 1000 / CPU_MHZ;
-        println!("bench longest critical section in {name}: {ns} ns");
-        longest = longest.max(ns);
+        let part = take_longest();
+        show_longest(name, part);
+        longest = longest.max(part);
     }
-    println!("bench longest critical section: {longest} ns");
-    report("critical sections within 10 us", longest <= 10_000);
+    longest = longest.max(crowd(&cx));
+    show_longest("all of them", longest);
+    let limit = 10 * CPU_MHZ;
+    report("thread sections within 10 us", longest.thread <= limit);
+    report(
+        "interrupt sections within 10 us",
+        longest.interrupt <= limit,
+    );
+    report("switches within 10 us", longest.switch <= limit);
 
     let threads = (0..MAX_THREADS).filter_map(info);
     threads.for_each(|t| println!("stack {}: {} of {}", t.name, t.stack_used, t.stack_size));
@@ -202,6 +212,16 @@ fn test(cx: ThreadCx) -> ! {
     loop {
         cx.sleep(ms(1000));
     }
+}
+
+fn show_longest(name: &str, l: Longest) {
+    let ns = |cycles: u32| cycles * 1000 / CPU_MHZ;
+    println!(
+        "bench longest masked time in {name}: thread {} ns, interrupt {} ns, switch {} ns",
+        ns(l.thread),
+        ns(l.interrupt),
+        ns(l.switch)
+    );
 }
 
 fn sleeping(cx: &ThreadCx) {
@@ -399,6 +419,80 @@ fn register_test(cx: &ThreadCx) {
         "registers survive a million switches",
         (a, b) == (Ok(0), Ok(0)) && switches >= 1_000_000,
     );
+}
+
+/// Fills every free place in the kernel.
+const CROWD: usize = MAX_THREADS - 8;
+static CROWD_FLAGS: EventFlags = EventFlags::new();
+static CROWD_MUTEX: Mutex<u32> = Mutex::new(0);
+static CROWD_DONE: Semaphore = Semaphore::new(0);
+static PLACE: AtomicU32 = AtomicU32::new(0);
+static OUT_OF_ORDER: AtomicU32 = AtomicU32::new(0);
+
+extern "C" fn one_of_many(number: usize) -> ! {
+    // SAFETY: the entry function of a thread.
+    let cx = unsafe { ThreadCx::new() };
+    // The last one waits first, which is the slowest order for the kernel to sort out.
+    let turn = (CROWD - 1 - number) as u64;
+    cx.sleep(ms(1 + turn));
+    CROWD_FLAGS
+        .wait(&cx, Wait::Any(1), Deadline::NEVER)
+        .unwrap();
+    if u64::from(PLACE.fetch_add(1, Relaxed)) != turn {
+        OUT_OF_ORDER.fetch_add(1, Relaxed);
+    }
+    // Then all of them wake at the same moment.
+    let now = cx.now().as_micros();
+    cx.sleep_until(Instant::from_micros((now / 20_000 + 2) * 20_000));
+    *CROWD_MUTEX.lock(&cx, Deadline::NEVER).unwrap() += 1;
+    CROWD_DONE.release(&cx);
+    cx.exit()
+}
+
+/// Wakes as many threads at once as the kernel can hold, by flags and by time, and lets
+/// all of them wait for one mutex. Returns the longest masked times.
+fn crowd(cx: &ThreadCx) -> Longest {
+    static STACKS: [Stack<1536>; CROWD] = [const { Stack::new() }; CROWD];
+    let mut longest = Longest::default();
+    let mut step = |name| {
+        let part = take_longest();
+        show_longest(name, part);
+        longest = longest.max(part);
+    };
+    for (number, stack) in STACKS.iter().enumerate() {
+        // SAFETY: each stack is a static that only this thread gets, and this runs once.
+        unsafe {
+            spawn_raw(
+                "crowd",
+                Priority::new(9),
+                core::ptr::from_ref(stack).cast_mut().cast(),
+                size_of_val(stack),
+                one_of_many,
+                number,
+            )
+        }
+        .unwrap();
+    }
+    step("a crowd: starting");
+    cx.sleep(ms(50));
+    step("a crowd: starting to wait");
+    let value = CROWD_MUTEX.lock(cx, Deadline::NEVER).unwrap();
+    CROWD_FLAGS.set(cx, 1);
+    step("a crowd: setting flags");
+    // All of them expire and then wait for the mutex, before this one lets go of it.
+    cx.sleep(ms(60));
+    step("a crowd: expiring");
+    drop(value);
+    step("a crowd: unlocking");
+    let ended = (0..CROWD)
+        .take_while(|_| CROWD_DONE.acquire(cx, after(cx, 100)).is_ok())
+        .count();
+    step("a crowd: ending");
+    report(
+        "a crowd wakes in order",
+        ended == CROWD && OUT_OF_ORDER.load(Relaxed) == 0,
+    );
+    longest
 }
 
 #[main]

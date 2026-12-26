@@ -29,18 +29,25 @@ pub(crate) fn with<R>(f: impl FnOnce(&mut Core) -> R) -> R {
 }
 
 /// Like `with`, then switches if `f` made a more urgent thread ready. For threads only.
+///
+/// If the caller has masked interrupts, a switch waits until it allows them again. A call
+/// that has to block cannot wait for that, so it panics.
 pub(crate) fn act<R>(f: impl FnOnce(&mut Core) -> R) -> R {
-    let (result, due) = with(|core| {
+    let (result, due, may_go_on) = with(|core| {
         let result = f(core);
         let due = core.switch_due();
         if !due {
             port::set_alarm(core);
         }
-        (result, due)
+        (result, due, core.may_go_on())
     });
     if due {
         // SAFETY: outside the critical section.
-        unsafe { port::auris_port_reschedule() };
+        let switched = unsafe { port::auris_port_reschedule() };
+        assert!(
+            switched || may_go_on,
+            "a thread cannot block while interrupts are masked"
+        );
     }
     result
 }
@@ -91,8 +98,14 @@ impl ThreadCx {
     }
 
     /// Ends this thread and frees its place. Its stack is in use until the switch away
-    /// from it, so only another thread may reuse that memory.
+    /// from it, so only another thread may reuse that memory. Panics if it holds a mutex,
+    /// because nobody could ever unlock it.
     pub fn exit(self) -> ! {
+        let held = with(|core| {
+            let me = core.current().expect("a thread is running");
+            core.slots[me.index as usize].held
+        });
+        assert!(held == 0, "a thread that holds a mutex cannot end");
         act(|core| {
             let me = core.current().expect("a thread is running");
             core.remove(me.index);
@@ -229,7 +242,7 @@ pub struct Thread {
     stack: *mut u8,
     stack_size: usize,
 }
-// SAFETY: the pointer is only used by `start`, which runs once.
+// SAFETY: the pointer is only used by `start`, which panics if it runs twice.
 unsafe impl Sync for Thread {}
 
 impl Thread {
@@ -270,8 +283,10 @@ static IDLE: Thread = Thread::new("idle", Priority::IDLE, &IDLE_STACK, idle);
 pub struct NoRoom;
 
 /// Starts the kernel with these threads. The boot code calls it once, with interrupts
-/// masked. Panics if two threads share a stack or there are too many.
+/// masked. Panics if two threads share a stack, there are too many, or it already ran.
 pub fn start(threads: &'static [&'static Thread]) -> ! {
+    let again = with(|core| core::mem::replace(&mut core.started, true));
+    assert!(!again, "the kernel has already started");
     for (i, a) in threads.iter().enumerate() {
         assert!(
             threads[..i].iter().all(|b| a.stack != b.stack),

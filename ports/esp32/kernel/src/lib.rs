@@ -2,7 +2,7 @@
 //!
 //! A thread that does not run always looks the same: the interrupt entry code has saved
 //! all its registers, including floating point, on its own stack. So there is one way to
-//! switch. Software interrupt 0, at level 1, asks for it, and on the way out the exit code
+//! switch. The HAL's `FROM_CPU_INTR0`, at level 1, asks for it, and on the way out the exit code
 //! restores the registers of the thread that [`port::on_switch`] returns.
 //!
 //! Levels 1 to 3 may call the kernel, and critical sections mask them.
@@ -45,8 +45,8 @@ const LEVEL_INTERRUPT: u32 = 1 << 11;
 const ALARM: u32 = 1 << 10;
 const RUNNING: u32 = ENABLED | COUNT_UP | DIVIDE_BY_80 | LEVEL_INTERRUPT;
 
-/// CPU interrupt 7, which only software raises.
-const SWITCH_INTERRUPT: u32 = 1 << 7;
+/// `FROM_CPU_INTR0`, through which the HAL asks for a switch. Its handler clears it.
+const SWITCH_REQUEST: usize = 0x3FF0_00DC;
 const SWITCH_STACK: usize = 3072;
 
 #[repr(C, align(16))]
@@ -71,6 +71,8 @@ pub unsafe fn in_interrupt<R>(handler: impl FnOnce(&IsrCx) -> R) -> R {
 
 /// `next` is unused: the state of every thread stays on its own stack.
 extern "C" fn switch(saved: *mut TrapFrame, _next: *mut TrapFrame) -> *mut TrapFrame {
+    #[cfg(feature = "measure")]
+    let start = measure::cycles();
     static mut STARTED: bool = false;
     // SAFETY: this code cannot interrupt itself, and nothing else uses the variable.
     let started = unsafe { ptr::replace(&raw mut STARTED, true) };
@@ -79,6 +81,8 @@ extern "C" fn switch(saved: *mut TrapFrame, _next: *mut TrapFrame) -> *mut TrapF
     }
     let next = port::on_switch(if started { saved as usize } else { 0 });
     crash::note_thread();
+    #[cfg(feature = "measure")]
+    measure::switched(start);
     next as *mut TrapFrame
 }
 
@@ -90,7 +94,7 @@ extern "C" fn alarm() {
     }
 }
 
-/// The longest critical section so far, in processor cycles.
+/// How long the kernel keeps interrupts of level 3 and below waiting, in processor cycles.
 #[cfg(feature = "measure")]
 pub mod measure {
     use core::{
@@ -98,33 +102,69 @@ pub mod measure {
         sync::atomic::{AtomicU32, Ordering::Relaxed},
     };
 
-    static START: AtomicU32 = AtomicU32::new(0);
-    static LONGEST: AtomicU32 = AtomicU32::new(0);
+    /// By the level that was interrupted, because a section at one level can begin while a
+    /// handler of a lower level runs.
+    static START: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+    static THREAD: AtomicU32 = AtomicU32::new(0);
+    static INTERRUPT: AtomicU32 = AtomicU32::new(0);
+    static SWITCH: AtomicU32 = AtomicU32::new(0);
 
-    fn cycles() -> u32 {
+    pub(crate) fn cycles() -> u32 {
         let n: u32;
         // SAFETY: reads the cycle counter.
         unsafe { asm!("rsr.ccount {0}", out(reg) n) };
         n
     }
-    /// Only sections that a thread enters count, not those inside an interrupt.
-    fn outermost(state: usize) -> bool {
-        state & 0xF == 0
+    fn longer(longest: &AtomicU32, start: u32) {
+        let time = cycles().wrapping_sub(start);
+        longest.store(longest.load(Relaxed).max(time), Relaxed);
     }
+    // Inside a section of level 3 nothing new is held up, so only lower levels count.
     pub(crate) fn entered(state: usize) {
-        if outermost(state) {
-            START.store(cycles(), Relaxed);
+        if let Some(start) = START.get(state & 0xF) {
+            start.store(cycles(), Relaxed);
         }
     }
     pub(crate) fn leaving(state: usize) {
-        if outermost(state) {
-            let time = cycles().wrapping_sub(START.load(Relaxed));
-            LONGEST.store(LONGEST.load(Relaxed).max(time), Relaxed);
+        let level = state & 0xF;
+        if let Some(start) = START.get(level) {
+            let longest = if level == 0 { &THREAD } else { &INTERRUPT };
+            longer(longest, start.load(Relaxed));
         }
     }
+    pub(crate) fn switched(start: u32) {
+        longer(&SWITCH, start);
+    }
+
+    /// The longest of each kind.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct Longest {
+        /// Critical sections that a thread entered.
+        pub thread: u32,
+        /// Critical sections in interrupt handlers of level 1 and 2.
+        pub interrupt: u32,
+        /// The part of a thread switch in Rust. Restoring the registers comes on top.
+        pub switch: u32,
+    }
+
+    impl Longest {
+        /// The longer of the two, for each kind.
+        pub fn max(self, other: Self) -> Self {
+            Self {
+                thread: self.thread.max(other.thread),
+                interrupt: self.interrupt.max(other.interrupt),
+                switch: self.switch.max(other.switch),
+            }
+        }
+    }
+
     /// Returns the longest since the last call.
-    pub fn take_longest() -> u32 {
-        LONGEST.swap(0, Relaxed)
+    pub fn take_longest() -> Longest {
+        Longest {
+            thread: THREAD.swap(0, Relaxed),
+            interrupt: INTERRUPT.swap(0, Relaxed),
+            switch: SWITCH.swap(0, Relaxed),
+        }
     }
 }
 
@@ -164,6 +204,9 @@ fn auris_port_first_frame(top: *mut u8, entry: extern "C" fn(usize) -> !, arg: u
     const WINDOWED: u32 = 1 << 18;
     const CALLED_BY_CALL4: u32 = 1 << 16;
     const USER_VECTORS: u32 = 1 << 5;
+    /// Keeps interrupts out until the very last instruction of the switch clears it, as in
+    /// a frame that a real interrupt saved. One in between would lose the return address.
+    const IN_EXCEPTION: u32 = 1 << 4;
 
     let stack = top as usize - SPILL;
     let frame = (stack - FRAME) as *mut TrapFrame;
@@ -172,7 +215,7 @@ fn auris_port_first_frame(top: *mut u8, entry: extern "C" fn(usize) -> !, arg: u
     unsafe {
         frame.write_bytes(0, 1);
         (*frame).PC = entry as usize as u32;
-        (*frame).PS = WINDOWED | CALLED_BY_CALL4 | USER_VECTORS;
+        (*frame).PS = WINDOWED | CALLED_BY_CALL4 | USER_VECTORS | IN_EXCEPTION;
         (*frame).A1 = stack as u32;
         // The first argument of a function that is called with `call4`.
         (*frame).A6 = arg as u32;
@@ -181,17 +224,18 @@ fn auris_port_first_frame(top: *mut u8, entry: extern "C" fn(usize) -> !, arg: u
 }
 
 #[unsafe(no_mangle)]
-fn auris_port_reschedule() {
+fn auris_port_reschedule() -> bool {
+    let state: u32;
+    // SAFETY: reads the processor state.
+    unsafe { asm!("rsr.ps {0}", out(reg) state) };
     vectors::request_context_switch(Cpu::ProCpu);
-    // The interrupt arrives a few cycles later. A blocked thread must not go on until then.
-    loop {
-        let pending: u32;
-        // SAFETY: reads the pending interrupts.
-        unsafe { asm!("rsr.interrupt {0}", out(reg) pending) };
-        if pending & SWITCH_INTERRUPT == 0 {
-            return;
-        }
+    if state & 0xF != 0 {
+        return false;
     }
+    // The interrupt arrives a few cycles later. A blocked thread must not go on until then.
+    // SAFETY: reads the request, which the interrupt clears just before it switches.
+    while unsafe { reg::read(SWITCH_REQUEST) } & 1 != 0 {}
+    true
 }
 
 #[unsafe(no_mangle)]
