@@ -10,7 +10,7 @@ use core::{
 use auris_chip_esp32::cpu;
 use auris_kernel::Semaphore;
 
-use crate::{report::is_advertising_report, services};
+use crate::{link::Wake, report::is_advertising_report, services};
 
 /// The start of a block, with the bytes of the packet behind it.
 struct Block {
@@ -42,6 +42,8 @@ impl Drop for Packet {
 
 /// How many packets wait. The list is only touched with interrupts masked.
 pub static WAITING: Semaphore = Semaphore::new(0);
+/// Async tasks that wait for one.
+pub static ARRIVED: Wake = Wake::new();
 static FIRST: AtomicPtr<Block> = AtomicPtr::new(null_mut());
 static LAST: AtomicPtr<Block> = AtomicPtr::new(null_mut());
 
@@ -107,6 +109,7 @@ pub unsafe extern "C" fn received(data: *const u8, length: u16) -> i32 {
         cpu::restore(state);
     }
     services::give(&WAITING);
+    ARRIVED.wake();
     0
 }
 

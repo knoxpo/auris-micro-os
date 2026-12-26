@@ -5,7 +5,8 @@
 //! closed libraries is all it brings.
 //!
 //! [`Radio::start`] starts the controller. [`Radio::send`] and [`Radio::receive`] pass whole packets
-//! of the Bluetooth host interface (HCI) from a thread. The host comes on top of that.
+//! of the Bluetooth host interface (HCI) from a thread. For a host in async tasks, [`Radio`] is a
+//! [`Link`](auris_bluetooth::Link). A program uses one of the two ways, not both.
 //!
 //! What the radio takes, until the next reset:
 //! - the 64 KiB of RAM below `0x3FFC0000`, and a heap of 48 KiB in the upper data RAM;
@@ -32,6 +33,8 @@ mod callbacks;
 #[cfg(target_arch = "xtensa")]
 mod controller;
 #[cfg(target_arch = "xtensa")]
+mod link;
+#[cfg(target_arch = "xtensa")]
 mod packet;
 #[cfg(target_arch = "xtensa")]
 mod phy;
@@ -44,11 +47,17 @@ pub use heap::HeapUse;
 #[cfg(target_arch = "xtensa")]
 pub use {
     callbacks::callbacks,
-    controller::{MAX_PACKET, Radio, SendError, StartError},
+    controller::{MAX_PACKET, Radio, SendError, StartError, replaced_functions},
     packet::{Packet, dropped_reports},
     phy::Calibration,
     services::heap_use,
 };
+
+/// For a test that takes the place of the closed library. It cannot also start the radio.
+#[cfg(all(target_arch = "xtensa", feature = "callback-test"))]
+pub mod callback_test {
+    pub use crate::{callbacks::TABLE, services::give_memory};
+}
 
 /// Of the library's own thread. Priorities from 28 up are for the radio, and two above this one
 /// stay free.

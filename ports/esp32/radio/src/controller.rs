@@ -1,6 +1,9 @@
 //! Starts the Bluetooth controller in the closed library, and passes packets to it.
 
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use core::{
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    task::{Context, Poll},
+};
 
 use auris_boot::Flash;
 use auris_chip_esp32::{
@@ -19,6 +22,7 @@ use esp_wifi_sys_esp32::include::{
 use crate::{
     PRIORITY,
     callbacks::{TABLE, Table},
+    link::Wake,
     packet::{self, Packet},
     phy::{self, Calibration},
     services,
@@ -89,6 +93,22 @@ const ZEROED: [(usize, usize); 3] = [
 /// Memory for the controller's statics with a first value.
 const DATA: (usize, usize) = (0x3FFA_E6E0, 0x3FFA_FF10);
 
+/// How many functions of the controller in the ROM have a newer one in this program, which is what
+/// the callback `patch_apply` is for. Makes sense once the radio has started.
+pub fn replaced_functions() -> usize {
+    let words = (DATA.1 - DATA.0) / 4;
+    // SAFETY: `start` copies the same words from here to there. Any content is a valid number.
+    let (first, now) = unsafe {
+        (
+            core::slice::from_raw_parts(_data_start_btdm_rom.cast::<u32>(), words),
+            core::slice::from_raw_parts(DATA.0 as *const u32, words),
+        )
+    };
+    let ours = 0x4008_0000..0x4040_0000;
+    let changed = |(first, now): &(&u32, &u32)| first != now && ours.contains(*now);
+    first.iter().zip(now).filter(changed).count()
+}
+
 impl Radio {
     /// Switches the radio on and starts the controller. Uses stored calibration data, or measures
     /// and stores it. That can take some hundred milliseconds.
@@ -152,26 +172,49 @@ impl Radio {
 
     /// Gives a whole packet to the controller. The first byte is its type.
     pub fn send(&self, cx: &ThreadCx, packet: &[u8], deadline: Deadline) -> Result<(), SendError> {
-        if packet.is_empty() || packet.len() > MAX_PACKET {
-            return Err(SendError::Length);
-        }
         let timed_out = |_: TimedOut| SendError::TimedOut;
         MAY_SEND.acquire(cx, deadline).map_err(timed_out)?;
         let sent = self
             .wait_until_ready(cx, deadline)
             .map_err(timed_out)
-            .and_then(|()| {
-                // SAFETY: the library copies the packet before it returns, and it has room for it.
-                match unsafe { API_vhci_host_send_packet(packet.as_ptr(), packet.len() as u16) } {
-                    0 => Ok(()),
-                    code => Err(SendError::Refused(code)),
-                }
-            });
+            .and_then(|()| self.pass_on(packet));
         if sent.is_err() {
             // Nothing is on its way, so `may_send` will not come.
             MAY_SEND.release(cx);
         }
         sent
+    }
+
+    /// Like [`send`](Self::send), for an async task. `Pending` if it did not take the packet yet.
+    pub(crate) fn poll_send(&self, cx: &mut Context, packet: &[u8]) -> Poll<Result<(), SendError>> {
+        SENT.register(cx);
+        if !MAY_SEND.try_acquire() {
+            return Poll::Pending;
+        }
+        // SAFETY: the controller runs.
+        let sent = if unsafe { API_vhci_host_check_send_available() } {
+            Poll::Ready(self.pass_on(packet))
+        } else {
+            // As in `wait_until_ready`, this is not expected any more after `start`.
+            Poll::Pending
+        };
+        if sent != Poll::Ready(Ok(())) {
+            // Also wakes this task, so it tries again.
+            may_send();
+        }
+        sent
+    }
+
+    /// The caller has the permit of [`MAY_SEND`], and the library has said that it is ready.
+    fn pass_on(&self, packet: &[u8]) -> Result<(), SendError> {
+        if packet.is_empty() || packet.len() > MAX_PACKET {
+            return Err(SendError::Length);
+        }
+        // SAFETY: the library copies the packet before it returns, and it has room for it.
+        match unsafe { API_vhci_host_send_packet(packet.as_ptr(), packet.len() as u16) } {
+            0 => Ok(()),
+            code => Err(SendError::Refused(code)),
+        }
     }
 
     /// Waits for the next packet from the controller.
@@ -196,9 +239,12 @@ impl Radio {
 
 /// One permit while no packet is on its way to the controller.
 static MAY_SEND: Semaphore = Semaphore::with_max(1, 1);
+/// Async tasks that wait for it.
+static SENT: Wake = Wake::new();
 
 extern "C" fn may_send() {
     services::give(&MAY_SEND);
+    SENT.wake();
 }
 
 /// The defaults of upstream and ESP-IDF, for Bluetooth LE only.
