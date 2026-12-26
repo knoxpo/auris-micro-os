@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 and K-03 are partly done |
-| M2 Radio contract | none | 2.1 is written, but not tested on the ESP32 |
+| M2 Radio contract | 1 of 6 | 2.2 builds, and 2.1 is written. Neither was tested on the ESP32 |
 | M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -34,6 +34,7 @@ A branch is created when its work starts. How branches work is described in
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
 | 2.1 eFuse and random numbers | `feature/efuse-random` | `phase/2-radio-contract` |
+| 2.2 Copy without `esp-hal` | `feature/radio-copy` | `phase/2-radio-contract` |
 
 ## M0 Facts
 
@@ -117,7 +118,10 @@ and the copy keeps their licence texts.
   Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
   Written: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
   Missing: nothing of this has run on the ESP32. `chip-test` prints the address, to compare with `espflash board-info`, and tests the ADC's noise source.
-- [ ] **2.2 Copy without `esp-hal`.** Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
+- [x] **2.2 Copy without `esp-hal`.**
+  Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
+  Proof: `ports/esp32/radio` builds for Bluetooth on our chip layer, runtime and kernel. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no `esp-hal`, and refused it when it was added on purpose. Its [list](../ports/esp32/radio/ORIGIN.md) names what is left from Espressif, and what is not clear about the licences. [Sizes](../benchmarks/radio-start-374ca4e9c3f8.txt) next to those of 0.5.
+  This says only that it builds: nothing of it has run on the ESP32. `radio-start` is written for 2.3.
 - [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
 - [ ] **2.5 First connection.** Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
