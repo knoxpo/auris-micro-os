@@ -14,7 +14,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | none | Not started |
-| M3 Boards and SDK | 4 of 10 | The `auris` package and `hello`. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
 **Next: K-02**, the 24-hour run. The decision in 0.6 was
@@ -153,14 +153,19 @@ the same work as an item from the PRD, the two are joined then.
   Proof on the ESP32: `board-test` passed on 27 December 2026, at commit `423bdd6`, with nothing wired to the pins. `auris::board!` makes the module, and a program outside this repository compiles with it.
   Not covered: the module gives out pins and settings until there are drivers. For the bus, the sensor and the analog input, the test only compares numbers.
 - [ ] Test bench drivers
-- [ ] Build report
+- [x] Build report
+  Done when: `auris build` shows image size, each memory region with stacks and heap, the largest parts, what is in the image and why, and what is left out, as text and as stable JSON, and ends with exit code 4 when a budget is exceeded.
+  Proof: `scripts/project_test.sh` fills the program to exactly 704 KiB, and the upper data RAM, the instruction RAM and the RTC memory to the last byte. That builds, and a little more is refused each time. The main data RAM goes to within 63 bytes, and the next step of 64 is refused. The [page](build-report.md) describes the JSON, and a test keeps its fields.
+  Not covered: the bootloader's 48 KiB only have a test with numbers. If a memory region overflows, there is no report, only the message. Auris has no heap yet, so that number was seen only in a test with made-up data.
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
   Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
   Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
 - [x] **H-02** Every board check has one passing and one failing example.
   Proof: HW-001 to HW-008, HW-101 and HW-102 in `tools/board/tests/checks`, run by `scripts/check.sh`.
-- [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code
+- [x] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code.
+  Proof: `scripts/project_test.sh` builds the `buttons` example as a project. Its report finds none of the four, and every package and Auris file in it is on [a list](../scripts/buttons_only.py). With four stand-in packages for such code, the build and the list both refuse it. `auris build` makes [this check](build-report.md#optional-code) for every project.
+  Not covered: this branch has no real code for any of the four yet. In throwaway merges, the check also found the ADC code of `feature/i2c-adc` and the radio code of `feature/radio-copy`. It goes by names, so new code needs a name that says what it is.
 
 ### M4 Auris OTA core, over serial
 
