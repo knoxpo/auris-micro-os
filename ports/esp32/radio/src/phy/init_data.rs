@@ -1,4 +1,6 @@
-use crate::sys::include::esp_phy_init_data_t;
+//! Settings for the analog part, as upstream and ESP-IDF have them. 20 dBm at most.
+
+use esp_wifi_sys_esp32::include::esp_phy_init_data_t;
 
 const CONFIG_ESP32_PHY_MAX_TX_POWER: u8 = 20;
 

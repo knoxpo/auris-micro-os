@@ -1,156 +1,75 @@
-use crate::{
-    compat::OSI_FUNCS_TIME_BLOCKING,
-    preempt::queue::{QueueHandle, QueuePtr},
-    sys::c_types::*,
-};
+//! The items of a queue whose sizes are known only while the program runs, as the closed library
+//! makes them. The kernel's own queue gets its size when it is compiled. This part only moves
+//! bytes. `services` lets threads wait.
 
-pub(crate) fn queue_create(queue_len: c_int, item_size: c_int) -> *mut c_void {
-    trace!("queue_create len={} size={}", queue_len, item_size);
-    let queue = QueueHandle::new(queue_len as usize, item_size as usize)
-        .leak()
-        .as_ptr()
-        .cast();
-
-    trace!("created queue @{:?}", queue);
-
-    queue
+/// The first and the number of items in a ring. The memory for them is somewhere else.
+#[derive(Debug)]
+pub(crate) struct Ring {
+    pub length: usize,
+    pub item_size: usize,
+    first: usize,
+    count: usize,
 }
 
-pub(crate) fn queue_delete(queue: *mut c_void) {
-    trace!("queue_delete {:?}", queue);
+impl Ring {
+    pub const fn new(length: usize, item_size: usize) -> Self {
+        Self {
+            length,
+            item_size,
+            first: 0,
+            count: 0,
+        }
+    }
 
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
+    /// Where in the memory the next item goes, in bytes. `None` if the ring is full.
+    pub fn push(&mut self) -> Option<usize> {
+        let free = self.count < self.length;
+        free.then(|| {
+            let place = (self.first + self.count) % self.length;
+            self.count += 1;
+            place * self.item_size
+        })
+    }
 
-    let handle = unsafe { QueueHandle::from_ptr(ptr) };
-    core::mem::drop(handle);
-}
-
-pub(crate) fn queue_send_to_back(queue: *mut c_void, item: *const c_void, tick: u32) -> i32 {
-    trace!(
-        "queue_send_to_back queue {:?} item {:#x} tick {}",
-        queue, item as usize, tick
-    );
-
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
-
-    let handle = unsafe { QueueHandle::ref_from_ptr(&ptr) };
-    // Assuming `tick` is in microseconds
-    let timeout = if tick == OSI_FUNCS_TIME_BLOCKING {
-        None
-    } else {
-        Some(tick)
-    };
-
-    unsafe { handle.send_to_back(item.cast(), timeout) as i32 }
-}
-
-pub(crate) fn queue_try_send_to_back_from_isr(
-    queue: *mut c_void,
-    item: *const c_void,
-    higher_priority_task_waken: *mut bool,
-) -> i32 {
-    trace!(
-        "queue_try_send_to_back_from_isr queue {:?} item {:#x}",
-        queue, item as usize
-    );
-
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
-
-    let handle = unsafe { QueueHandle::ref_from_ptr(&ptr) };
-
-    unsafe {
-        handle.try_send_to_back_from_isr(item.cast(), higher_priority_task_waken.as_mut()) as i32
+    /// Where the oldest item is, in bytes. The caller must copy it before the next `push`.
+    pub fn pop(&mut self) -> Option<usize> {
+        (self.count > 0).then(|| {
+            let place = self.first;
+            self.first = (self.first + 1) % self.length;
+            self.count -= 1;
+            place * self.item_size
+        })
     }
 }
 
-pub(crate) fn queue_try_send_to_front_from_isr(
-    queue: *mut c_void,
-    item: *const c_void,
-    higher_priority_task_waken: *mut bool,
-) -> i32 {
-    trace!(
-        "queue_try_send_to_front_from_isr queue {:?} item {:#x}",
-        queue, item as usize
-    );
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
-
-    let handle = unsafe { QueueHandle::ref_from_ptr(&ptr) };
-
-    unsafe {
-        handle.try_send_to_front_from_isr(item.cast(), higher_priority_task_waken.as_mut()) as i32
+    #[test]
+    fn keeps_the_order_and_the_limit() {
+        let mut ring = Ring::new(3, 8);
+        assert_eq!(ring.pop(), None);
+        // Several times around, so that the ring wraps at every place.
+        for start in 0..7 {
+            let places = [0, 1, 2].map(|n| (start + n) % 3 * 8);
+            for place in places {
+                assert_eq!(ring.push(), Some(place));
+            }
+            assert_eq!(ring.push(), None);
+            for place in places {
+                assert_eq!(ring.pop(), Some(place));
+            }
+            assert_eq!(ring.pop(), None);
+            // Moves the start on by one.
+            ring.push();
+            ring.pop();
+        }
     }
-}
 
-pub(crate) fn queue_send_to_front(queue: *mut c_void, item: *const c_void, tick: u32) -> i32 {
-    trace!(
-        "queue_send_to_front {:?} item {:#x} tick {}",
-        queue, item as usize, tick
-    );
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
-
-    let handle = unsafe { QueueHandle::ref_from_ptr(&ptr) };
-    // Assuming `tick` is in microseconds
-    let timeout = if tick == OSI_FUNCS_TIME_BLOCKING {
-        None
-    } else {
-        Some(tick)
-    };
-
-    unsafe { handle.send_to_front(item.cast(), timeout) as i32 }
-}
-
-pub(crate) fn queue_receive(queue: *mut c_void, item: *mut c_void, tick: u32) -> i32 {
-    trace!(
-        "queue_receive {:?} item {:#x} tick {}",
-        queue, item as usize, tick
-    );
-
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
-
-    let handle = unsafe { QueueHandle::ref_from_ptr(&ptr) };
-    // Assuming `tick` is in microseconds
-    let timeout = if tick == OSI_FUNCS_TIME_BLOCKING {
-        None
-    } else {
-        Some(tick)
-    };
-
-    unsafe { handle.receive(item.cast(), timeout) as i32 }
-}
-
-pub(crate) fn queue_try_receive_from_isr(
-    queue: *mut c_void,
-    item: *mut c_void,
-    higher_priority_task_waken: *mut bool,
-) -> i32 {
-    trace!(
-        "queue_try_receive_from_isr {:?} item {:#x}",
-        queue, item as usize
-    );
-
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
-
-    let handle = unsafe { QueueHandle::ref_from_ptr(&ptr) };
-
-    unsafe { handle.try_receive_from_isr(item.cast(), higher_priority_task_waken.as_mut()) as i32 }
-}
-
-pub(crate) fn queue_remove(queue: *mut c_void, item: *const c_void) {
-    trace!("queue_remove queue {:?} item {:#x}", queue, item as usize);
-
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
-
-    let handle = unsafe { QueueHandle::ref_from_ptr(&ptr) };
-
-    unsafe { handle.remove(item.cast()) }
-}
-
-pub(crate) fn queue_messages_waiting(queue: *mut c_void) -> u32 {
-    trace!("queue_messages_waiting {:?}", queue);
-
-    let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
-
-    let handle = unsafe { QueueHandle::ref_from_ptr(&ptr) };
-    handle.messages_waiting() as u32
+    #[test]
+    fn a_ring_without_places_is_always_full() {
+        let mut ring = Ring::new(0, 8);
+        assert_eq!((ring.push(), ring.pop()), (None, None));
+    }
 }

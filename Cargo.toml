@@ -1,11 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "ports/*/*", "tools/*", "examples/*/*"]
-# Still the untouched copy of another project.
-exclude = ["ports/esp32/radio"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.
-default-members = ["crates/*", "ports/esp32/chip", "tools/*"]
+default-members = ["crates/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -24,6 +22,7 @@ auris-kernel = { path = "crates/kernel" }
 # The ESP32 port.
 auris-chip-esp32 = { path = "ports/esp32/chip" }
 auris-kernel-esp32 = { path = "ports/esp32/kernel" }
+auris-radio-esp32 = { path = "ports/esp32/radio" }
 auris-runtime-esp32 = { path = "ports/esp32/runtime" }
 auris-start-esp32 = { path = "ports/esp32/start" }
 

@@ -75,6 +75,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-radio-esp32"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "esp-wifi-sys-esp32",
+]
+
+[[package]]
 name = "auris-runtime-esp32"
 version = "0.0.0"
 dependencies = [
@@ -143,6 +155,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "esp-wifi-sys-esp32"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a263f718a730e25be23d69aef9982b832a15400a3e8c60b02a31158679fed426"
+
+[[package]]
 name = "example-esp32-bare-start"
 version = "0.0.0"
 dependencies = [
@@ -199,6 +217,17 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-radio-start"
+version = "0.0.0"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-radio-esp32",
 ]
 
 [[package]]
