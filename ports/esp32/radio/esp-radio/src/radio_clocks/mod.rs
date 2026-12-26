@@ -1,16 +1,6 @@
 use esp_sync::NonReentrantMutex;
 
-#[cfg_attr(esp32, path = "clocks_ll/esp32.rs")]
-#[cfg_attr(esp32c2, path = "clocks_ll/esp32c2.rs")]
-#[cfg_attr(esp32c3, path = "clocks_ll/esp32c3.rs")]
-#[cfg_attr(esp32c5, path = "clocks_ll/esp32c5.rs")]
-#[cfg_attr(esp32c6, path = "clocks_ll/esp32c6.rs")]
-#[cfg_attr(esp32c61, path = "clocks_ll/esp32c61.rs")]
-#[cfg_attr(esp32h2, path = "clocks_ll/esp32h2.rs")]
-#[cfg_attr(esp32h4, path = "clocks_ll/esp32h4.rs")]
-#[cfg_attr(esp32s2, path = "clocks_ll/esp32s2.rs")]
-#[cfg_attr(esp32s3, path = "clocks_ll/esp32s3.rs")]
-#[cfg_attr(esp32s31, path = "clocks_ll/esp32s31.rs")]
+#[path = "clocks_ll/esp32.rs"]
 #[allow(unused)]
 pub(crate) mod clocks_ll;
 
@@ -61,20 +51,7 @@ impl Refcount {
     }
 }
 
-#[cfg(feature = "wifi")]
-pub(crate) fn enable_wifi(en: bool) {
-    static REFCOUNT: Refcount = Refcount::new();
-    REFCOUNT.update(en, clocks_ll::enable_wifi);
-}
-
-#[cfg(feature = "ble")]
 pub(crate) fn enable_bt(en: bool) {
     static REFCOUNT: Refcount = Refcount::new();
     REFCOUNT.update(en, clocks_ll::enable_bt);
-}
-
-#[cfg(feature = "ieee802154")]
-pub(crate) fn enable_ieee802154(en: bool) {
-    static REFCOUNT: Refcount = Refcount::new();
-    REFCOUNT.update(en, clocks_ll::enable_ieee802154);
 }

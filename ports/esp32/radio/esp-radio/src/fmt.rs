@@ -9,14 +9,9 @@ use docsplay::Display;
 macro_rules! assert {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::assert!($($x)*);
-                }
-                _ => {
+            {
                     ::core::assert!($($x)*);
                 }
-            }
         }
     };
 }
@@ -25,14 +20,9 @@ macro_rules! assert {
 macro_rules! assert_eq {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::assert_eq!($($x)*);
-                }
-                _ => {
+            {
                     ::core::assert_eq!($($x)*);
                 }
-            }
         }
     };
 }
@@ -41,30 +31,13 @@ macro_rules! assert_eq {
 macro_rules! assert_ne {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::assert_ne!($($x)*);
-                }
-                _ => {
+            {
                     ::core::assert_ne!($($x)*);
                 }
-            }
         }
     };
 }
 
-#[cfg(feature = "defmt")]
-#[collapse_debuginfo(yes)]
-macro_rules! assert_matches {
-    ($left:expr, $pattern:pat $(if $guard:expr)? $(,)?) => {
-        ::defmt::assert!(::core::matches!($left, $pattern $(if $guard)?))
-    };
-    ($left:expr, $pattern:pat $(if $guard:expr)?, $($arg:tt)+) => {
-        ::defmt::assert!(::core::matches!($left, $pattern $(if $guard)?), $($arg)+)
-    };
-}
-
-#[cfg(not(feature = "defmt"))]
 #[collapse_debuginfo(yes)]
 macro_rules! assert_matches {
     ($($x:tt)*) => {
@@ -76,14 +49,9 @@ macro_rules! assert_matches {
 macro_rules! debug_assert {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::debug_assert!($($x)*);
-                }
-                _ => {
+            {
                     ::core::debug_assert!($($x)*);
                 }
-            }
         }
     };
 }
@@ -92,14 +60,9 @@ macro_rules! debug_assert {
 macro_rules! debug_assert_eq {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::debug_assert_eq!($($x)*);
-                }
-                _ => {
+            {
                     ::core::debug_assert_eq!($($x)*);
                 }
-            }
         }
     };
 }
@@ -108,14 +71,9 @@ macro_rules! debug_assert_eq {
 macro_rules! debug_assert_ne {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::debug_assert_ne!($($x)*);
-                }
-                _ => {
+            {
                     ::core::debug_assert_ne!($($x)*);
                 }
-            }
         }
     };
 }
@@ -124,14 +82,9 @@ macro_rules! debug_assert_ne {
 macro_rules! todo {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::todo!($($x)*);
-                }
-                _ => {
+            {
                     ::core::todo!($($x)*);
                 }
-            }
         }
     };
 }
@@ -140,14 +93,9 @@ macro_rules! todo {
 macro_rules! unreachable {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::unreachable!($($x)*);
-                }
-                _ => {
+            {
                     ::core::unreachable!($($x)*);
                 }
-            }
         }
     };
 }
@@ -156,14 +104,9 @@ macro_rules! unreachable {
 macro_rules! panic {
     ($($x:tt)*) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::panic!($($x)*);
-                }
-                _ => {
+            {
                     ::core::panic!($($x)*);
                 }
-            }
         }
     };
 }
@@ -172,17 +115,9 @@ macro_rules! panic {
 macro_rules! trace {
     ($s:literal $(, $x:expr)* $(,)?) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::trace!($s $(, $x)*);
-                }
-                feature = "log-04" => {
-                    ::log_04::trace!($s $(, $x)*);
-                }
-                _ => {
+            {
                     let _ = ($( & $x ),*);
                 }
-            }
         }
     };
 }
@@ -191,17 +126,9 @@ macro_rules! trace {
 macro_rules! debug {
     ($s:literal $(, $x:expr)* $(,)?) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::debug!($s $(, $x)*);
-                }
-                feature = "log-04" => {
-                    ::log_04::debug!($s $(, $x)*);
-                }
-                _ => {
+            {
                     let _ = ($( & $x ),*);
                 }
-            }
         }
     };
 }
@@ -210,17 +137,9 @@ macro_rules! debug {
 macro_rules! info {
     ($s:literal $(, $x:expr)* $(,)?) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::info!($s $(, $x)*);
-                }
-                feature = "log-04" => {
-                    ::log_04::info!($s $(, $x)*);
-                }
-                _ => {
+            {
                     let _ = ($( & $x ),*);
                 }
-            }
         }
     };
 }
@@ -229,17 +148,9 @@ macro_rules! info {
 macro_rules! warn {
     ($s:literal $(, $x:expr)* $(,)?) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::warn!($s $(, $x)*);
-                }
-                feature = "log-04" => {
-                    ::log_04::warn!($s $(, $x)*);
-                }
-                _ => {
+            {
                     let _ = ($( & $x ),*);
                 }
-            }
         }
     };
 }
@@ -248,39 +159,23 @@ macro_rules! warn {
 macro_rules! error {
     ($s:literal $(, $x:expr)* $(,)?) => {
         {
-            cfg_select! {
-                feature = "defmt" => {
-                    ::defmt::error!($s $(, $x)*);
-                }
-                feature = "log-04" => {
-                    ::log_04::error!($s $(, $x)*);
-                }
-                _ => {
+            {
                     let _ = ($( & $x ),*);
                 }
-            }
         }
-    };
-}
-
-#[cfg(feature = "defmt")]
-#[collapse_debuginfo(yes)]
-macro_rules! unwrap {
-    ($($x:tt)*) => {
-        ::defmt::unwrap!($($x)*)
     };
 }
 
 #[cold]
 #[inline(never)]
-#[cfg(not(feature = "defmt"))]
+
 pub(crate) fn __unwrap_failed(arg: &str, e: impl ::core::fmt::Debug) -> ! {
     ::core::panic!("unwrap of `{}` failed: {:?}", arg, e);
 }
 
 #[cold]
 #[inline(never)]
-#[cfg(not(feature = "defmt"))]
+
 pub(crate) fn __unwrap_failed_with_message(
     arg: &str,
     e: impl core::fmt::Debug,
@@ -289,7 +184,6 @@ pub(crate) fn __unwrap_failed_with_message(
     ::core::panic!("unwrap of `{}` failed: {}: {:?}", arg, msg, e);
 }
 
-#[cfg(not(feature = "defmt"))]
 #[collapse_debuginfo(yes)]
 macro_rules! unwrap {
     ($arg:expr) => {
@@ -313,7 +207,7 @@ macro_rules! unwrap {
 }
 
 #[derive(Display, Debug, Copy, Clone, Eq, PartialEq, Hash)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+
 /// None Error.
 pub struct NoneError;
 
@@ -361,12 +255,5 @@ impl Debug for Bytes<'_> {
 impl LowerHex for Bytes<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "{:#02x?}", self.0)
-    }
-}
-
-#[cfg(feature = "defmt")]
-impl defmt::Format for Bytes<'_> {
-    fn format(&self, fmt: defmt::Formatter<'_>) {
-        defmt::write!(fmt, "{:02x}", self.0)
     }
 }

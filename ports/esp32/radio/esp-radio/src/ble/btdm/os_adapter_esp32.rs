@@ -180,8 +180,7 @@ extern "C" fn patch_apply() {
 
     unsafe extern "C" {
         fn config_ble_funcs_reset();
-        #[cfg(feature = "bredr")]
-        fn config_bt_funcs_reset();
+
         fn config_btdm_funcs_reset();
     }
 
@@ -189,10 +188,7 @@ extern "C" fn patch_apply() {
     // See https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/bt/controller/esp32/bt.c#L1899.
     unsafe {
         config_btdm_funcs_reset();
-        #[cfg(feature = "bredr")]
-        if BREDR_ENABLED.load(core::sync::atomic::Ordering::Relaxed) {
-            config_bt_funcs_reset();
-        }
+
         config_ble_funcs_reset();
     }
 }
@@ -288,7 +284,7 @@ static BTDM_DRAM_AVAILABLE_REGION: [btdm_dram_available_region_t; 7] = [
 
 /// Bluetooth controller configuration.
 #[derive(BuilderLite, Clone, Copy, Eq, PartialEq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+
 pub struct Config {
     /// Enables controller modem sleep.
     ///
@@ -341,25 +337,6 @@ pub struct Config {
 
     /// Disconnect when Instant Passed (0x28) occurs during ACL channel map update.
     disconnect_llcp_chan_map_update: bool,
-
-    /// The maximum number of simultaneous Bluetooth Classic (BR/EDR) ACL
-    /// connections.
-    ///
-    /// 0, the default, starts the controller in BLE-only mode. A value from 1 to 7
-    /// starts the controller in dual mode, and the host uses BR/EDR and BLE through the
-    /// same HCI.
-    ///
-    /// With 1, the controller rejects `HCI_Create_Connection` with "Connection Limit
-    /// Exceeded", so the device can only accept connections. With 2 or more, the device
-    /// can also connect to other devices.
-    ///
-    /// BR/EDR links are sensitive to interrupt latency. If code keeps interrupts
-    /// disabled for some milliseconds, for example to write log lines to a blocking
-    /// UART, a BR/EDR link can time out.
-    ///
-    /// Range: 0 - 7
-    #[cfg(feature = "bredr")]
-    bredr_max_connections: u8,
 }
 
 impl Default for Config {
@@ -380,8 +357,6 @@ impl Default for Config {
             ping: false,
             disconnect_llcp_conn_update: false,
             disconnect_llcp_chan_map_update: false,
-            #[cfg(feature = "bredr")]
-            bredr_max_connections: 0,
         }
     }
 }
@@ -398,34 +373,14 @@ impl Config {
         crate::ble::validate_range!(self, scan_duplicate_list_count, 10, 1000);
         crate::ble::validate_range!(self, scan_duplicate_refresh_period, 0, 1000);
         crate::ble::validate_range!(self, enc_key_sz_min, 7, 16);
-        #[cfg(feature = "bredr")]
-        crate::ble::validate_range!(self, bredr_max_connections, 0, 7);
 
         Ok(())
     }
 
     /// The number of BR/EDR connections, 0 without the `bredr` feature.
     fn bredr_connections(&self) -> u8 {
-        cfg_select! {
-            feature = "bredr" => self.bredr_max_connections,
-            _ => 0,
-        }
+        0
     }
-}
-
-/// Whether the controller is configured with BR/EDR. `patch_apply` reads it, because the
-/// controller calls `patch_apply` during `btdm_controller_init` without arguments.
-#[cfg(feature = "bredr")]
-static BREDR_ENABLED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
-/// Selects the ROM patches for the mode in `cfg`. Call it immediately before
-/// `btdm_controller_init` with the same configuration.
-#[cfg(feature = "bredr")]
-pub(crate) fn select_patches(cfg: &esp_bt_controller_config_t) {
-    BREDR_ENABLED.store(
-        u32::from(cfg.mode) & esp_bt_mode_t_ESP_BT_MODE_CLASSIC_BT != 0,
-        core::sync::atomic::Ordering::Relaxed,
-    );
 }
 
 /// The controller mode for `btdm_controller_init` and `btdm_controller_enable`.
@@ -575,16 +530,7 @@ pub(crate) unsafe extern "C" fn coex_schm_register_btdm_callback_wrapper(
 ) -> i32 {
     trace!("coex_schm_register_btdm_callback {:?}", callback);
 
-    cfg_select! {
-        feature = "coex" => {
-            unsafe extern "C" {
-                fn coex_schm_register_callback(kind: u32, callback: unsafe extern "C" fn()) -> i32;
-            }
-            const COEX_SCHM_CALLBACK_TYPE_BT: u32 = 1;
-            unsafe { coex_schm_register_callback(COEX_SCHM_CALLBACK_TYPE_BT, callback) }
-        }
-        _ => 0,
-    }
+    0
 }
 
 #[allow(unused_variables)]
@@ -594,15 +540,7 @@ pub(crate) unsafe extern "C" fn coex_wifi_channel_get(
 ) -> i32 {
     trace!("coex_wifi_channel_get");
 
-    cfg_select! {
-        feature = "coex" => {
-            unsafe extern "C" {
-                fn coex_wifi_channel_get(_primary: *mut u8, _secondary: *mut u8) -> i32;
-            }
-            unsafe { coex_wifi_channel_get(_primary, _secondary) }
-        }
-        _ => -1,
-    }
+    -1
 }
 
 pub(crate) unsafe extern "C" fn set_isr(n: i32, f: unsafe extern "C" fn(), arg: *const ()) -> i32 {

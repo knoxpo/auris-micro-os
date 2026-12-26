@@ -11,10 +11,7 @@ use crate::{
 };
 
 #[ram]
-#[cfg(any(
-    feature = "coex",
-    all(feature = "ble", any(bt_controller = "btdm", bt_controller = "btdm2"))
-))]
+
 pub(crate) unsafe extern "C" fn is_in_isr() -> i32 {
     !hal::interrupt::RunLevel::current().is_thread() as i32
 }
@@ -146,11 +143,10 @@ pub unsafe extern "C" fn read_mac(mac: *mut u8, type_: u32) -> c_int {
     use hal::efuse::InterfaceMacAddress;
 
     let kind = match type_ {
-        #[cfg(soc_has_wifi)]
         0 => InterfaceMacAddress::Station,
-        #[cfg(soc_has_wifi)]
+
         1 => InterfaceMacAddress::AccessPoint,
-        #[cfg(soc_has_bt)]
+
         2 => InterfaceMacAddress::Bluetooth,
         _ => {
             warn!(
@@ -183,41 +179,6 @@ pub unsafe extern "C" fn __esp_radio_puts(s: *const c_char) {
 #[unsafe(no_mangle)]
 static mut __ESP_RADIO_WIFI_EVENT: esp_event_base_t = c"WIFI_EVENT".as_ptr();
 
-#[cfg(feature = "wifi")]
-pub unsafe extern "C" fn ets_timer_disarm(timer: *mut c_void) {
-    crate::compat::timer_compat::compat_timer_disarm(timer.cast());
-}
-
-#[cfg(feature = "wifi")]
-pub unsafe extern "C" fn ets_timer_done(timer: *mut c_void) {
-    crate::compat::timer_compat::compat_timer_done(timer.cast());
-}
-
-#[cfg(feature = "wifi")]
-pub unsafe extern "C" fn ets_timer_setfn(
-    ptimer: *mut c_void,
-    pfunction: *mut c_void,
-    parg: *mut c_void,
-) {
-    unsafe {
-        crate::compat::timer_compat::compat_timer_setfn(
-            ptimer.cast(),
-            core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(pfunction),
-            parg,
-        );
-    }
-}
-
-#[cfg(feature = "wifi")]
-pub unsafe extern "C" fn ets_timer_arm(timer: *mut c_void, ms: u32, repeat: bool) {
-    crate::compat::timer_compat::compat_timer_arm(timer.cast(), ms, repeat);
-}
-
-#[cfg(feature = "wifi")]
-pub unsafe extern "C" fn ets_timer_arm_us(timer: *mut c_void, us: u32, repeat: bool) {
-    crate::compat::timer_compat::compat_timer_arm_us(timer.cast(), us, repeat);
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __esp_radio_gettimeofday(tv: *mut timeval, _tz: *mut ()) -> i32 {
     if !tv.is_null() {
@@ -246,15 +207,7 @@ pub unsafe extern "C" fn __esp_radio_esp_timer_get_time() -> i64 {
     trace!("esp_timer_get_time");
     // Just using IEEE802.15.4 doesn't need the current time. If we don't use `preempt::now`, users
     // will not need to have a scheduler in their firmware.
-    cfg_select! {
-        any(feature = "wifi", feature = "ble") => crate::preempt::now() as i64,
-        _ => {
-            // In this case we don't have a scheduler, we can return esp-hal's timestamp.
-            esp_hal::time::Instant::now()
-                .duration_since_epoch()
-                .as_micros() as i64
-        }
-    }
+    crate::preempt::now() as i64
 }
 
 #[unsafe(no_mangle)]
@@ -285,38 +238,33 @@ pub static mut __ESP_RADIO_G_MISC_NVS: *mut u32 = &raw mut NVS as *mut u32;
 pub static mut NVS: [u32; 15] = [0u32; 15];
 
 // For some reason these are only necessary on Xtensa chips.
-#[cfg(xtensa)]
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __esp_radio_misc_nvs_deinit() {
     trace!("misc_nvs_deinit")
 }
 
-#[cfg(xtensa)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __esp_radio_misc_nvs_init() -> i32 {
     trace!("misc_nvs_init");
     0
 }
 
-#[cfg(xtensa)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __esp_radio_misc_nvs_restore() -> i32 {
     todo!("misc_nvs_restore")
 }
 
-#[cfg_attr(not(any(esp32, esp32s2)), expect(unused))]
 pub(crate) unsafe fn phy_enable_clock() {
     let guard = esp_phy::enable_phy();
     core::mem::forget(guard);
 }
 
-#[cfg_attr(not(any(esp32, esp32s2)), expect(unused))]
 pub(crate) unsafe fn phy_disable_clock() {
     esp_phy::disable_phy();
 }
 
 pub(crate) fn enable_wifi_power_domain() {
-    #[cfg(not(any(soc_has_pmu, esp32c2)))]
     {
         // C5, C6 have `LP_CLKRST`, but they're cfg'd out with `not(soc_has_pmu)`
         // TODO: revisit this code (https://github.com/esp-rs/esp-hal/pull/5066#discussion_r2858978902)
@@ -330,45 +278,6 @@ pub(crate) fn enable_wifi_power_domain() {
         // ESP-IDF's `esp_wifi_bt_power_domain_on`.
         esp_rom_sys::rom::ets_delay_us(10);
 
-        #[cfg(not(esp32))]
-        cfg_select! {
-            soc_has_apb_ctrl => {
-                let syscon = regs!(APB_CTRL);
-            }
-            _ => {
-                // S2
-                let syscon = regs!(SYSCON);
-            }
-        }
-        #[cfg(not(esp32))]
-        unsafe {
-            const WIFIBB_RST: u32 = 1 << 0; // Wi-Fi baseband
-            const FE_RST: u32 = 1 << 1; // RF Frontend RST
-            const WIFIMAC_RST: u32 = 1 << 2; // Wi-Fi MAC
-
-            const BTBB_RST: u32 = 1 << 3; // Bluetooth Baseband
-            const BTMAC_RST: u32 = 1 << 4; // deprecated
-            const RW_BTMAC_RST: u32 = 1 << 9; // Bluetooth MAC
-            const RW_BTMAC_REG_RST: u32 = 1 << 11; // Bluetooth MAC Registers
-            const BTBB_REG_RST: u32 = 1 << 13; // Bluetooth Baseband Registers
-
-            const MODEM_RESET_FIELD_WHEN_PU: u32 = WIFIBB_RST
-                | FE_RST
-                | WIFIMAC_RST
-                | if cfg!(soc_has_bt) {
-                    BTBB_RST | BTMAC_RST | RW_BTMAC_RST | RW_BTMAC_REG_RST | BTBB_REG_RST
-                } else {
-                    0
-                };
-
-            syscon
-                .wifi_rst_en()
-                .modify(|r, w| w.bits(r.bits() | MODEM_RESET_FIELD_WHEN_PU));
-            syscon
-                .wifi_rst_en()
-                .modify(|r, w| w.bits(r.bits() & !MODEM_RESET_FIELD_WHEN_PU));
-        }
-
         rtc_cntl
             .dig_iso()
             .modify(|_, w| w.wifi_force_iso().clear_bit());
@@ -378,52 +287,12 @@ pub(crate) fn enable_wifi_power_domain() {
     // baseband and MAC). On PMU-based chips a system reset restarts the digital core
     // but leaves the modem power domain untouched, so without this the radio
     // would inherit whatever state the previously-used radio left.
-    cfg_select! {
-        not(wifi_mac_version = "1") => {
-            regs!(MODEM_SYSCON).modem_rst_conf().modify(|_, w| {
-                w.rst_fe().set_bit();
-                w.rst_btbb().set_bit();
-                w.rst_btbb_apb().set_bit();
-                w.rst_btmac().set_bit();
-                w.rst_btmac_apb().set_bit();
-                #[cfg(soc_has_ieee802154)]
-                w.rst_zbmac().set_bit();
-                #[cfg(soc_has_wifi)]
-                {
-                    w.rst_wifibb().set_bit();
-                    w.rst_wifimac().set_bit();
-                }
-                w
-            });
-            regs!(MODEM_SYSCON).modem_rst_conf().modify(|_, w| {
-                w.rst_fe().clear_bit();
-                w.rst_btbb().clear_bit();
-                w.rst_btbb_apb().clear_bit();
-                w.rst_btmac().clear_bit();
-                w.rst_btmac_apb().clear_bit();
-                #[cfg(soc_has_ieee802154)]
-                w.rst_zbmac().clear_bit();
-                #[cfg(soc_has_wifi)]
-                {
-                    w.rst_wifibb().clear_bit();
-                    w.rst_wifimac().clear_bit();
-                }
-                w
-            });
-        }
-        // ESP32-C2 has no separate modem power domain (RTC_CNTL lacks
-        // wifi_force_pd/iso) — nothing to power up here. ESP-IDF's
-        // `esp_wifi_bt_power_domain_on` is a no-op on this chip for the same
-        // reason; in particular it does not reset the shared modem, whose
-        // state the Wi-Fi driver retains across a deinit/init cycle.
-        _ => {}
-    }
+    {}
 }
 
 /// Power down the Wi-Fi power domain, mirroring `enable_wifi_power_domain` and
 /// ESP-IDF's `esp_wifi_bt_power_domain_off`.
 pub(crate) fn disable_wifi_power_domain() {
-    #[cfg(not(any(soc_has_pmu, esp32c2)))]
     {
         let rtc_cntl = regs!(RTC_CNTL);
 
@@ -643,18 +512,6 @@ pub unsafe extern "C" fn __esp_radio_esp_event_post(
     event_data_size: usize,
     ticks_to_wait: u32,
 ) -> i32 {
-    #[cfg(feature = "wifi")]
-    return unsafe {
-        crate::wifi::event_post(
-            event_base,
-            event_id,
-            event_data,
-            event_data_size,
-            ticks_to_wait,
-        )
-    };
-
-    #[cfg(not(feature = "wifi"))]
     return -1;
 }
 

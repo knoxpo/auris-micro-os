@@ -3,11 +3,7 @@ use alloc::boxed::Box;
 use core::{future::Future, task::Poll};
 
 use bt_hci::{
-    ControllerToHostPacket,
-    FromHciBytes,
-    FromHciBytesError,
-    HostToControllerPacket,
-    WriteHci,
+    ControllerToHostPacket, FromHciBytes, FromHciBytesError, HostToControllerPacket, WriteHci,
 };
 use bt_hci_transport::{PacketKind, PacketToController, PacketToHost};
 use docsplay::Display;
@@ -19,21 +15,14 @@ use crate::{
     RadioRefGuard,
     asynch::AtomicWaker,
     ble::{
-        Config,
-        HciOutCollector,
-        InvalidConfigError,
-        MAX_HCI_ACL_PACKET_LEN,
-        MAX_HCI_CMD_PACKET_LEN,
-        have_hci_packet,
-        have_hci_read_data,
-        read_hci,
-        read_next,
+        Config, HciOutCollector, InvalidConfigError, MAX_HCI_ACL_PACKET_LEN,
+        MAX_HCI_CMD_PACKET_LEN, have_hci_packet, have_hci_read_data, read_hci, read_next,
         take_next,
     },
 };
 
 #[derive(Display, Debug, Copy, Clone, Eq, PartialEq, Hash)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+
 /// Error enum for BLE initialization failures.
 pub enum BleInitError {
     /// Failure during initial validation of the provided configuration: {0}.
@@ -150,7 +139,7 @@ impl<'d> BleConnector<'d> {
 }
 
 #[derive(Display, Debug, Copy, Clone, Eq, PartialEq, Hash)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+
 /// Error type for the BLE connector.
 #[instability::unstable]
 pub enum BleConnectorError {

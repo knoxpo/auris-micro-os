@@ -51,10 +51,4 @@ impl CountingLock {
             unsafe { self.lock.release(RestoreState::new(token)) };
         }
     }
-
-    /// Returns the number of acquisitions that are not released yet.
-    #[cfg(all(feature = "ble", bt_controller = "btdm2"))]
-    pub(crate) fn nesting(&self) -> u32 {
-        self.nesting.load(Ordering::Acquire)
-    }
 }

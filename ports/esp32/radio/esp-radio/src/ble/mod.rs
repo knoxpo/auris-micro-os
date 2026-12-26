@@ -1,13 +1,8 @@
 //! Bluetooth Low Energy HCI interface
 
 mod lp_clk;
-#[cfg(modem_retention = "regdma")]
-#[path = "mac_bb_regdma.rs"]
-mod mac_bb;
 
-#[cfg_attr(bt_controller = "btdm", path = "btdm/mod.rs")]
-#[cfg_attr(bt_controller = "npl", path = "npl/mod.rs")]
-#[cfg_attr(bt_controller = "btdm2", path = "btdm2/mod.rs")]
+#[path = "btdm/mod.rs"]
 pub(crate) mod porting;
 use alloc::{boxed::Box, collections::vec_deque::VecDeque, vec::Vec};
 
@@ -17,28 +12,13 @@ pub(crate) use porting::{ble_deinit, ble_init};
 
 /// An error that is returned when the configuration is invalid.
 #[derive(Display, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[non_exhaustive]
 pub struct InvalidConfigError;
 
 impl core::error::Error for InvalidConfigError {}
 
-#[cfg(modem_retention = "regdma")]
-pub use mac_bb::{RetentionMemory, RetentionStorage, install_retention_memory};
 // Expose chip-specific configuration types
 pub use porting::chip_specific::*;
-
-#[cfg(bt_controller = "npl")]
-pub(crate) static ESP_RADIO_LOCK: esp_sync::RawMutex = esp_sync::RawMutex::new();
-
-/// Returns whether the caller runs in an interrupt handler.
-///
-/// The controller calls some of the OS glue from its interrupt handlers. Those calls must not
-/// block, so they use the try-variant of the operation.
-#[cfg(any(bt_controller = "npl", bt_controller = "btdm2"))]
-pub(crate) fn in_isr() -> bool {
-    !crate::hal::interrupt::RunLevel::current().is_thread()
-}
 
 static MODEM_SLEEP: portable_atomic::AtomicBool = portable_atomic::AtomicBool::new(false);
 static MODEM_PHY_OFF: portable_atomic::AtomicBool = portable_atomic::AtomicBool::new(false);
@@ -77,13 +57,11 @@ pub(crate) fn modem_phy_acquire() -> bool {
 
 /// Keeps the CPU clock at its configured frequency while the controller uses the PHY.
 pub(crate) fn lock_cpu_frequency() {
-    #[cfg(bt_requires_fast_cpu)]
     esp_hal::clock::CpuFrequencyLock::acquire();
 }
 
 /// Releases the lock taken by [`lock_cpu_frequency`].
 pub(crate) fn unlock_cpu_frequency() {
-    #[cfg(bt_requires_fast_cpu)]
     esp_hal::clock::CpuFrequencyLock::release();
 }
 
@@ -92,12 +70,11 @@ unstable_module! {
 }
 
 // btdm2 registers its own `wr_btdm_osal_malloc` / `wr_btdm_osal_free` wrappers.
-#[cfg(not(bt_controller = "btdm2"))]
+
 pub(crate) unsafe extern "C" fn malloc(size: u32) -> *mut crate::sys::c_types::c_void {
     unsafe { crate::compat::malloc::malloc(size as usize).cast() }
 }
 
-#[cfg(not(bt_controller = "btdm2"))]
 pub(crate) unsafe extern "C" fn free(ptr: *mut crate::sys::c_types::c_void) {
     unsafe { crate::compat::malloc::free(ptr.cast()) }
 }
@@ -131,8 +108,7 @@ pub(crate) const MAX_HCI_CMD_PACKET_LEN: usize = 1 + 3 + 255;
 /// Buffer Size`) that fits in 255 bytes. For BR/EDR (`Read Buffer Size`) the ESP32 reports 1021
 /// bytes, the payload of the largest baseband packet (3-DH5). `Transport::write` rejects longer
 /// ACL packets.
-pub(crate) const MAX_HCI_ACL_PACKET_LEN: usize =
-    1 + 4 + if cfg!(feature = "bredr") { 1021 } else { 255 };
+pub(crate) const MAX_HCI_ACL_PACKET_LEN: usize = 1 + 4 + if false { 1021 } else { 255 };
 
 /// The largest outgoing HCI packet that this connector supports, including the packet type
 /// indicator byte.
@@ -303,13 +279,6 @@ pub struct ReceivedPacket {
     pub data: Box<[u8]>,
 }
 
-#[cfg(feature = "defmt")]
-impl defmt::Format for ReceivedPacket {
-    fn format(&self, fmt: defmt::Formatter<'_>) {
-        defmt::write!(fmt, "ReceivedPacket {}", &self.data[..])
-    }
-}
-
 /// Drops packets the host never read, so they don't outlive the controller.
 pub(crate) fn clear_bt_state() {
     BT_STATE.with(|state| {
@@ -429,10 +398,7 @@ pub fn read_hci(data: &mut [u8]) -> usize {
     })
 }
 
-fn dump_packet_info(_buffer: &[u8]) {
-    #[cfg(dump_packets)]
-    info!("@HCIFRAME {:?}", _buffer);
-}
+fn dump_packet_info(_buffer: &[u8]) {}
 
 macro_rules! validate_range {
     ($this:ident, $field:ident, $min:expr, $max:expr) => {

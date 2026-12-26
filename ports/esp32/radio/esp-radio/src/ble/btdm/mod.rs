@@ -4,8 +4,7 @@ use esp_phy::PhyInitGuard;
 use portable_atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use super::Config;
-#[cfg(feature = "coex")]
-use crate::sys::include;
+
 use crate::{
     asynch::AtomicWaker,
     compat::common::{str_from_c, task_core},
@@ -14,17 +13,10 @@ use crate::{
     sys::{c_types::*, include::*},
 };
 
-#[cfg_attr(esp32c3, path = "os_adapter_esp32c3_s3.rs")]
-#[cfg_attr(esp32s3, path = "os_adapter_esp32c3_s3.rs")]
-#[cfg_attr(esp32, path = "os_adapter_esp32.rs")]
+#[path = "os_adapter_esp32.rs"]
 pub(crate) mod chip_specific;
 
-#[cfg(modem_retention = "backup_dma")]
-mod mac_bb;
-
 use chip_specific::{G_OSI_FUNCS, osi_funcs_s};
-#[cfg(modem_retention = "backup_dma")]
-pub(super) use mac_bb::{power_down as power_down_mac_bb, power_up as power_up_mac_bb};
 
 pub(crate) unsafe extern "C" fn malloc_internal(size: u32) -> *mut crate::sys::c_types::c_void {
     unsafe { crate::compat::malloc::malloc_internal(size as usize).cast() }
@@ -48,10 +40,7 @@ unsafe extern "C" {
     fn btdm_osi_funcs_register(osi_funcs: *const osi_funcs_s) -> i32;
     fn btdm_controller_get_compile_version() -> *const c_char;
 
-    fn btdm_controller_init(
-        #[cfg(esp32)] config_mask: u32,
-        config_opts: *mut esp_bt_controller_config_t,
-    ) -> i32;
+    fn btdm_controller_init(config_mask: u32, config_opts: *mut esp_bt_controller_config_t) -> i32;
 
     fn btdm_controller_enable(mode: esp_bt_mode_t);
     fn btdm_controller_deinit();
@@ -60,11 +49,8 @@ unsafe extern "C" {
     fn API_vhci_host_send_packet(data: *const u8, len: u16);
     fn API_vhci_host_register_callback(vhci_host_callbac: *const VhciHostCallbacks) -> i32;
 
-    #[cfg(esp32)]
     fn btdm_rf_bb_init_phase2();
 
-    #[cfg(not(esp32))]
-    fn coex_pti_v2();
 }
 
 static VHCI_HOST_CALLBACK: VhciHostCallbacks = VhciHostCallbacks {
@@ -169,7 +155,6 @@ unsafe extern "C" fn task_delete(task: *mut ()) {
     }
 }
 
-#[cfg(esp32)]
 #[ram]
 unsafe extern "C" fn cause_sw_intr_to_core(_core: i32, _intr_no: i32) -> i32 {
     trace!("cause_sw_intr_to_core {} {}", _core, _intr_no);
@@ -196,15 +181,12 @@ static LP_CYCLE_US: AtomicU32 = AtomicU32::new(1 << LP_CYCLE_US_FRAC);
 unsafe extern "C" {
     fn btdm_lpclk_select_src(sel: u32) -> bool;
     fn btdm_lpclk_set_div(div: u32) -> bool;
-    #[cfg(not(esp32))]
-    fn btdm_sleep_clock_sync() -> u8;
+
     fn btdm_controller_enable_sleep(enable: bool);
     fn btdm_wakeup_request();
     fn btdm_in_wakeup_requesting_set(set: bool);
     fn btdm_power_state_active() -> bool;
 
-    #[cfg(feature = "coex")]
-    fn coex_update_lpclk_interval();
 }
 
 fn program_btdm_lpclk() {
@@ -214,36 +196,16 @@ fn program_btdm_lpclk() {
         let selected = btdm_lpclk_select_src(params.select);
         let divided = btdm_lpclk_set_div(params.divider);
         assert!(selected && divided, "btdm_lpclk_select_src/set_div failed");
-        #[cfg(feature = "coex")]
-        coex_update_lpclk_interval();
     }
 }
 
 #[ram]
 unsafe extern "C" fn btdm_lpcycles_2_hus(cycles: u32, error_corr: u32) -> u32 {
     let lpcycle_us = LP_CYCLE_US.load(Ordering::Relaxed).max(1);
-    cfg_select! {
-        esp32 => {
-            let _ = error_corr;
-            let us = u64::from(lpcycle_us) * u64::from(cycles);
-            ((us + (1 << (LP_CYCLE_US_FRAC - 1))) >> LP_CYCLE_US_FRAC) as u32
-        }
-        _ => {
-            let error_corr = error_corr as *mut u32;
-            let mut local = if error_corr.is_null() {
-                0
-            } else {
-                unsafe { u64::from(*error_corr) }
-            };
-            let mut res = u64::from(lpcycle_us) * u64::from(cycles) * 2;
-            local += res;
-            res = local >> LP_CYCLE_US_FRAC;
-            local -= res << LP_CYCLE_US_FRAC;
-            if !error_corr.is_null() {
-                unsafe { *error_corr = local as u32 };
-            }
-            res as u32
-        }
+    {
+        let _ = error_corr;
+        let us = u64::from(lpcycle_us) * u64::from(cycles);
+        ((us + (1 << (LP_CYCLE_US_FRAC - 1))) >> LP_CYCLE_US_FRAC) as u32
     }
 }
 
@@ -251,10 +213,7 @@ unsafe extern "C" fn btdm_lpcycles_2_hus(cycles: u32, error_corr: u32) -> u32 {
 unsafe extern "C" fn btdm_hus_2_lpcycles(us: u32) -> u32 {
     let lpcycle_us = u64::from(LP_CYCLE_US.load(Ordering::Relaxed).max(1));
     let cycles = (u64::from(us) << LP_CYCLE_US_FRAC) / lpcycle_us;
-    cfg_select! {
-        esp32 => cycles as u32,
-        _ => (cycles >> 1) as u32,
-    }
+    cycles as u32
 }
 
 #[ram]
@@ -263,10 +222,7 @@ unsafe extern "C" fn btdm_sleep_check_duration(slot_cnt: i32) -> i32 {
         return 0;
     }
 
-    let (min_sleep, wake_delay) = cfg_select! {
-        esp32 => (12, 4),
-        _ => (24, 8),
-    };
+    let (min_sleep, wake_delay) = (12, 4);
     let slot_cnt = slot_cnt as *mut i32;
     let slots = unsafe { *slot_cnt };
     if slots < min_sleep {
@@ -291,25 +247,8 @@ unsafe extern "C" fn btdm_sleep_enter_phase1(lpcycles: i32) {
     const MIN_UNCERTAINTY_US: u32 = 1800;
     let lp_time = unsafe { btdm_lpcycles_2_hus(lpcycles as u32, 0) };
     // The C3 and S3 count in half microseconds.
-    let us_to_sleep = cfg_select! {
-        esp32 => lp_time,
-        _ => lp_time >> 1,
-    };
-    let uncertainty = cfg_select! {
-        esp32 => us_to_sleep >> 11,
-        _ => {
-            // When either the controller sleep clock or the RTC wakeup timer runs
-            // on an RC oscillator, allow a 7% drift margin.
-            if super::lp_clk::source_is_rc(esp_hal::clock::ll::ble_lp_clk_root_source)
-                || super::lp_clk::source_is_rc(esp_hal::clock::ll::rtc_slow_clk_root_source)
-            {
-                const RC_DRIFT_PERCENT: u64 = 7;
-                (u64::from(us_to_sleep) * RC_DRIFT_PERCENT / 100) as u32
-            } else {
-                us_to_sleep >> 11
-            }
-        }
-    };
+    let us_to_sleep = lp_time;
+    let uncertainty = us_to_sleep >> 11;
     let uncertainty = uncertainty.max(MIN_UNCERTAINTY_US);
     let now = esp_hal::time::Instant::now()
         .duration_since_epoch()
@@ -330,8 +269,6 @@ pub(super) fn time_until_controller_wakes() -> esp_hal::time::Duration {
 }
 
 unsafe extern "C" fn btdm_sleep_enter_phase2() {
-    #[cfg(modem_retention = "backup_dma")]
-    mac_bb::controller_sleeps();
     if super::modem_sleep_enabled() {
         super::modem_phy_release();
     }
@@ -347,19 +284,9 @@ unsafe extern "C" fn btdm_sleep_exit_phase3() {
     }
     CHIP_WAKE_AT_US.store(0, Ordering::Relaxed);
     let phy_restored = super::modem_phy_acquire();
-    cfg_select! {
-        // The RF can be off since the last baseband initialization.
-        esp32 => {
-            if phy_restored {
-                unsafe { btdm_rf_bb_init_phase2() };
-            }
-        }
-        _ => {
-            let _ = phy_restored;
-            if super::lp_clk::source_is_rc(esp_hal::clock::ll::ble_lp_clk_root_source) {
-                LP_CYCLE_US.store(super::lp_clk::btdm_lpcycle_us(), Ordering::Relaxed);
-            }
-            unsafe { while btdm_sleep_clock_sync() != 0 {} }
+    {
+        if phy_restored {
+            unsafe { btdm_rf_bb_init_phase2() };
         }
     }
 }
@@ -424,17 +351,6 @@ pub(crate) fn ble_init(config: &Config) -> PhyInitGuard<'static> {
     let phy_init_guard;
     unsafe {
         // turn on logging
-        #[allow(static_mut_refs)]
-        #[cfg(feature = "print-logs-from-driver")]
-        {
-            unsafe extern "C" {
-                static mut g_bt_plf_log_level: u32;
-            }
-
-            debug!("g_bt_plf_log_level = {}", g_bt_plf_log_level);
-            g_bt_plf_log_level = 10;
-        }
-
         // esp32_bt_controller_init
         chip_specific::btdm_controller_mem_init();
 
@@ -443,12 +359,6 @@ pub(crate) fn ble_init(config: &Config) -> PhyInitGuard<'static> {
         let res = btdm_osi_funcs_register(&G_OSI_FUNCS);
         assert!(res == 0, "btdm_osi_funcs_register returned {}", res);
 
-        #[cfg(feature = "coex")]
-        {
-            let res = crate::wifi::coex_init();
-            assert!(res == 0, "coex_init failed");
-        }
-
         let version = btdm_controller_get_compile_version();
         debug!("BT controller compile version {}", str_from_c(version));
 
@@ -456,14 +366,7 @@ pub(crate) fn ble_init(config: &Config) -> PhyInitGuard<'static> {
 
         chip_specific::disable_sleep_mode();
 
-        #[cfg(modem_retention = "backup_dma")]
-        mac_bb::init(config.modem_sleep() && super::lp_clk::light_sleep_supported());
-
-        #[cfg(all(esp32, feature = "bredr"))]
-        chip_specific::select_patches(&cfg);
-
         let res = btdm_controller_init(
-            #[cfg(esp32)]
             {
                 // see btdm_config_mask_load for mask
                 // const BTDM_CFG_BT_DATA_RELEASE: u32 = 1 << 0;
@@ -478,23 +381,14 @@ pub(crate) fn ble_init(config: &Config) -> PhyInitGuard<'static> {
         );
         assert!(res == 0, "btdm_controller_init returned {}", res);
 
-        #[cfg(feature = "coex")]
-        include::coex_enable();
-
         phy_init_guard = esp_phy::enable_phy();
 
-        cfg_select! {
-            esp32 => {
-                btdm_rf_bb_init_phase2();
-                coex_bt_high_prio();
-                // The controller only enables the mode that it was initialized with.
-                // See https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/bt/controller/esp32/bt.c#L1919-L1920.
-                btdm_controller_enable(chip_specific::controller_mode(config));
-            }
-            _ => {
-                coex_pti_v2();
-                btdm_controller_enable(esp_bt_mode_t_ESP_BT_MODE_BLE);
-            }
+        {
+            btdm_rf_bb_init_phase2();
+            coex_bt_high_prio();
+            // The controller only enables the mode that it was initialized with.
+            // See https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/bt/controller/esp32/bt.c#L1919-L1920.
+            btdm_controller_enable(chip_specific::controller_mode(config));
         }
 
         if config.modem_sleep() {
@@ -525,9 +419,6 @@ pub(crate) fn ble_deinit() {
     unsafe {
         btdm_controller_deinit();
     }
-
-    #[cfg(modem_retention = "backup_dma")]
-    mac_bb::deinit();
 
     super::lp_clk::release();
     // Disabling the PHY happens automatically, when the BLEController gets dropped.

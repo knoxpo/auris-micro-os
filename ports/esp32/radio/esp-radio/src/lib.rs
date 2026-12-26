@@ -1,7 +1,3 @@
-#![cfg_attr(
-    all(docsrs, not(not_really_docsrs)),
-    doc = "<div style='padding:30px;background:#810;color:#fff;text-align:center;'><p>You might want to <a href='https://docs.espressif.com/projects/rust/'>browse the <code>esp-radio</code> documentation on the esp-rs website</a> instead.</p><p>The documentation here on <a href='https://docs.rs'>docs.rs</a> is built for a single chip only (ESP32-C3, in particular), while on the esp-rs website you can select your exact chip from the list of supported devices. Available peripherals and their APIs might change depending on the chip.</p></div>\n\n<br/>\n\n"
-)]
 //! # Wireless support for Espressif ESP32 devices.
 //!
 //! This documentation is built for the
@@ -10,54 +6,21 @@
 //! device.
 //!
 //! ## Overview
-#![doc = cfg_select! {
-    all(
-        wifi_driver_supported,
-        bt_driver_supported,
-        ieee802154_driver_supported
-    ) => {
-        "esp-radio provides Wi-Fi, Bluetooth Low Energy (BLE), ESP-NOW, and IEEE 802.15.4 \
-         drivers for Espressif microcontrollers."
-    }
-    all(wifi_driver_supported, bt_driver_supported) => {
+#![doc = {
         "esp-radio provides Wi-Fi, Bluetooth Low Energy (BLE), and ESP-NOW drivers for \
          Espressif microcontrollers."
-    }
-    wifi_driver_supported => {
-        "esp-radio provides Wi-Fi and ESP-NOW drivers for Espressif microcontrollers."
-    }
-    all(bt_driver_supported, ieee802154_driver_supported) => {
-        "esp-radio provides Bluetooth Low Energy (BLE) and IEEE 802.15.4 drivers for \
-         Espressif microcontrollers."
-    }
-    bt_driver_supported => {
-        "esp-radio provides Bluetooth Low Energy (BLE) drivers for Espressif microcontrollers."
-    }
-    _ => ""
-}]
+    }]
 //! It builds on top of [esp-hal] and vendor binary blobs to provide wireless connectivity in a
 //! `no_std` environment.
 #![doc = ""]
-#![doc = cfg_select! {
-    all(wifi_driver_supported, bt_driver_supported) => {
+#![doc = {
         "Wi-Fi and BLE require a dynamic memory allocator and a preemptive task scheduler at \
          runtime."
-    }
-    wifi_driver_supported => {
-        "Wi-Fi requires a dynamic memory allocator and a preemptive task scheduler at runtime."
-    }
-    bt_driver_supported => {
-        "BLE requires a dynamic memory allocator and a preemptive task scheduler at runtime."
-    }
-    _ => ""
-}]
+    }]
 //! [`esp-alloc`] and [`esp-rtos`] are recommended for this, though any allocator or RTOS
 //! (such as Ariel OS) that implements the required interfaces can be used.
 #![doc = ""]
-#![cfg_attr(
-    ieee802154_driver_supported,
-    doc = "<div class=\"warning\"><b>Hint:</b> The scheduler is not required for IEEE 802.15.4.</div>\n\n"
-)]
+
 //! Drivers that do not currently have a stable API are marked as `unstable` in
 //! the documentation. Enabling the `unstable` feature on `esp-radio` requires
 //! enabling the `unstable` feature on `esp-hal` in the final binary crate.
@@ -78,37 +41,26 @@
 //! // THIS IS IMPORTANT FOR WIFI AND BLE: You MUST start the scheduler
 //! // before initializing the radio!
 //! esp_rtos::start(timg0.timer0);
-#![cfg_attr(
-    wifi_driver_supported,
-    doc = r#"
+#![doc = r#"
 
 if let Ok(controller) = esp_radio::wifi::WifiController::new(
     peripherals.WIFI,
     Default::default(),
 ) {}
-"#
-)]
-#![cfg_attr(
-    all(bt_driver_supported, not(wifi_driver_supported)),
-    doc = r#"
-
-# use esp_radio::ble::controller::BleConnector;
-if let Ok(controller) = BleConnector::new(peripherals.BT, Default::default()) {}
-"#
-)]
+"#]
 #![doc = esp_hal::after_snippet!()]
 //! ```
 //! ```toml
 //! [dependencies.esp-radio]
 //! # A supported chip needs to be specified, as well as specific use-case features
-#![cfg_attr(wifi_driver_supported, doc = concat!(r#"features = [""#, chip!(), r#"", "wifi", "esp-now", "esp-alloc"]"#))]
-#![cfg_attr(not(wifi_driver_supported), doc = concat!(r#"features = [""#, chip!(), r#"", "ble", "esp-alloc"]"#))]
+#![doc = concat!(r#"features = [""#, chip!(), r#"", "wifi", "esp-now", "esp-alloc"]"#)]
+
 //! [dependencies.esp-rtos]
 #![doc = concat!(r#"features = [""#, chip!(), r#"", "esp-radio", "esp-alloc"]"#)]
 //! [dependencies.esp-alloc]
 #![doc = concat!(r#"features = [""#, chip!(), r#""]"#)]
 //! ```
-//! 
+//!
 //! ## Examples
 //!
 //! We have a number of [examples] in the esp-hal repository. We use
@@ -120,7 +72,7 @@ if let Ok(controller) = BleConnector::new(peripherals.BT, Default::default()) {}
 //! ```bash
 //! cargo xtask help
 //! ```
-//! 
+//!
 //! We have a [book] that explains the full esp-hal ecosystem
 //! and how to get started, and a [training] that covers some common
 //! scenarios with examples.
@@ -135,77 +87,27 @@ if let Ok(controller) = BleConnector::new(peripherals.BT, Default::default()) {}
 //! [profile.dev.package.esp-radio]
 //! opt-level = 3
 //! ```
-//! 
+//!
 //! ## Heap size
 //!
 //! The radio drivers allocate most of their buffers at runtime from the same heap as the rest of
 //! the application. With [`esp-alloc`] this is the global heap.
-#![cfg_attr(
-    soc_has_psram,
-    doc = "Allocations that require internal memory use only the internal-memory regions of the \
-           heap. Other allocations use the first region with available space, which can be PSRAM."
-)]
-#![cfg_attr(
-    all(soc_has_psram, wifi_driver_supported),
-    doc = "Wi-Fi data buffers require internal memory. Adding PSRAM to the heap does not reduce \
-           the internal memory that Wi-Fi requires at peak load."
-)]
-#![doc = cfg_select! {
-    all(wifi_driver_supported, bt_driver_supported) => {
+
+#![doc = {
         "Radio memory usage is not constant. A Wi-Fi transmit burst or a burst of BLE traffic \
          can temporarily require significantly more buffers than when idle."
-    }
-    wifi_driver_supported => {
-        "Radio memory usage is not constant. A Wi-Fi transmit burst can temporarily require \
-         significantly more buffers than when idle."
-    }
-    bt_driver_supported => {
-        "Radio memory usage is not constant. A burst of BLE traffic can temporarily require \
-         significantly more buffers than when idle."
-    }
-    _ => ""
-}]
+    }]
 //!
-#![cfg_attr(
-    bt_driver_supported,
-    doc = "When an allocation fails, BLE panics with an `out of memory` message that reports the \
+#![doc = "When an allocation fails, BLE panics with an `out of memory` message that reports the \
            free internal heap. The driver cannot drop the packet and continue, because losing an \
-           HCI packet leaves the host and controller out of synchronization until a reboot.\n\n"
-)]
+           HCI packet leaves the host and controller out of synchronization until a reboot.\n\n"]
 //! The heap must be sized for the peak usage of all components that allocate from it
 //! simultaneously: the radio drivers and the application. No single size fits every application,
 //! because peak memory consumption depends on the enabled radios, their configuration, network
 //! traffic, and application allocations. Peak usage can be measured under realistic load using
 //! the `internal-heap-stats` feature of [`esp-alloc`]. Applications must reserve additional
 //! headroom above the measured peak.
-#![cfg_attr(
-    all(wifi_driver_supported, feature = "wifi"),
-    doc = concat!(
-        "\n\n",
-        "Peak Wi-Fi memory consumption increases with the dynamic RX and TX buffer counts in ",
-        "[`wifi::ControllerConfig`]. The ",
-        "[Wi-Fi buffer usage](https://docs.espressif.com/projects/esp-idf/en/latest/",
-        chip!(),
-        "/api-guides/wifi-driver/wifi-performance-and-power-save.html#wifi-buffer-usage) ",
-        "section of the ESP-IDF documentation explains how to estimate it."
-    )
-)]
-#![cfg_attr(
-    all(wifi_driver_supported, feature = "wifi"),
-    doc = concat!(
-        "\n\nBy default, the parts of the Wi-Fi driver that matter most for throughput run from ",
-        "RAM. Setting esp-hal's `ESP_HAL_CONFIG_PLACE_WIFI_FAST_PATH_IN_FLASH` to `true` keeps ",
-        "them in flash, ",
-        cfg_select! {
-            esp32 => {
-                "which frees RAM for code. The heap and the stack do not gain from it, as they \
-                 use a separate RAM for data. "
-            }
-            _ => "which leaves more RAM for the heap and the stack. "
-        },
-        "The cost is lower Wi-Fi throughput.\n\n"
-    )
-)]
+
 //! ## Disabling logging
 //!
 //! `esp-radio` contains trace-level logging statements that may impact
@@ -221,9 +123,7 @@ if let Ok(controller) = BleConnector::new(peripherals.BT, Default::default()) {}
 //! [xtask]: https://github.com/matklad/cargo-xtask
 //! [book]: https://docs.espressif.com/projects/rust/book/
 //! [training]: https://docs.espressif.com/projects/rust/no_std-training/
-#![cfg_attr(
-    multi_core,
-    doc = concat!(
+#![doc = concat!(
         "## Running on the second core",
         "\n\n",
         "BLE and Wi-Fi can also be run on the second core.",
@@ -235,8 +135,7 @@ if let Ok(controller) = BleConnector::new(peripherals.BT, Default::default()) {}
         "cases 8kB is not enough, and 16kB or more may be required depending on your ",
         "use case. Failing to allocate adequate stack may result in strange behaviour, ",
         "such as your application silently failing at some point during execution."
-    )
-)]
+    )]
 //! ## Feature flags
 //!
 //! Note that not all features are available on every MCU. For example, `ble`
@@ -258,17 +157,6 @@ if let Ok(controller) = BleConnector::new(peripherals.BT, Default::default()) {}
 #![doc(html_logo_url = "https://docs.espressif.com/projects/rust/esp-rs-grey-bg.svg")]
 #![no_std]
 #![deny(missing_docs, rust_2018_idioms, rustdoc::all)]
-#![cfg_attr(
-    not(any(feature = "wifi", feature = "ble")),
-    allow(
-        unused,
-        reason = "There are a number of places where code is needed for either wifi or ble,
-        and cfg-ing them out would make the code less readable just to avoid warnings in the
-        less common case. Truly unused code will be flagged by the check that enables either
-        ble or wifi."
-    )
-)]
-#![cfg_attr(docsrs, feature(doc_cfg, custom_inner_attributes, proc_macro_hygiene))]
 
 #[macro_use]
 extern crate esp_metadata_generated;
@@ -284,37 +172,14 @@ use esp_hal as hal;
 #[instability::unstable]
 pub use esp_phy::CalibrationResult;
 use esp_radio_rtos_driver as preempt;
-#[cfg(any(feature = "wifi", all(feature = "ble", supports_modem_power_down)))]
-use hal::{after_snippet, before_snippet};
+
 use sys::include::esp_phy_calibration_data_t;
 pub(crate) mod sys {
-    #[cfg(esp32)]
+
     pub use esp_wifi_sys_esp32::*;
-    #[cfg(esp32c2)]
-    pub use esp_wifi_sys_esp32c2::*;
-    #[cfg(esp32c3)]
-    pub use esp_wifi_sys_esp32c3::*;
-    #[cfg(esp32c5)]
-    pub use esp_wifi_sys_esp32c5::*;
-    #[cfg(esp32c6)]
-    pub use esp_wifi_sys_esp32c6::*;
-    #[cfg(esp32c61)]
-    pub use esp_wifi_sys_esp32c61::*;
-    #[cfg(esp32h2)]
-    pub use esp_wifi_sys_esp32h2::*;
-    #[cfg(esp32h4)]
-    pub use esp_wifi_sys_esp32h4::*;
-    #[cfg(esp32s2)]
-    pub use esp_wifi_sys_esp32s2::*;
-    #[cfg(esp32s3)]
-    pub use esp_wifi_sys_esp32s3::*;
-    #[cfg(esp32s31)]
-    pub use esp_wifi_sys_esp32s31::*;
 }
 
 use crate::refcount::Refcount;
-#[cfg(feature = "wifi")]
-use crate::wifi::WifiError;
 
 // can't use instability on inline module definitions, see https://github.com/rust-lang/rust/issues/54727
 #[doc(hidden)]
@@ -325,52 +190,32 @@ macro_rules! unstable_module {
     )*) => {
         $(
             $(#[$meta])*
-            #[cfg(feature = "unstable")]
-            #[cfg_attr(docsrs, doc(cfg(feature = "unstable")))]
+
+
             pub mod $module;
 
             $(#[$meta])*
-            #[cfg(not(feature = "unstable"))]
-            #[cfg_attr(docsrs, doc(cfg(feature = "unstable")))]
-            #[allow(unused)]
-            pub(crate) mod $module;
+
         )*
     };
 }
 
 mod asynch;
 mod compat;
-#[cfg(any(esp32h4, esp32s31))]
-mod compiler_rt_abi;
-#[cfg(any(
-    all(feature = "ble", any(bt_controller = "btdm", bt_controller = "btdm2")),
-    all(feature = "wifi", feature = "unstable", modem_retention = "backup_dma"),
-))]
+
 mod counting_lock;
 mod interrupt_dispatch;
-#[cfg(all(
-    supports_modem_power_down,
-    feature = "unstable",
-    any(feature = "ble", feature = "wifi", feature = "ieee802154"),
-))]
-mod modem_power;
+
 mod radio_clocks;
 mod refcount;
 mod time;
 
-#[cfg(feature = "wifi")]
-pub mod wifi;
-
 unstable_module! {
-    #[cfg(feature = "esp-now")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "esp-now")))]
-    pub mod esp_now;
-    #[cfg(feature = "ble")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "ble")))]
+
+
+
     pub mod ble;
-    #[cfg(feature = "ieee802154")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "ieee802154")))]
-    pub mod ieee802154;
+
 }
 
 pub(crate) mod common_adapter;
@@ -378,7 +223,6 @@ pub(crate) mod common_adapter;
 // this is just to verify that we use the correct defaults in `build.rs`
 #[allow(clippy::assertions_on_constants)] // TODO: try assert_eq once it's usable in const context
 const _: () = {
-    #[cfg(wifi_driver_supported)]
     {
         core::assert!(sys::include::CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM == 10);
         core::assert!(sys::include::CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM == 32);
@@ -407,15 +251,12 @@ const _: () = {
 /// ## Errors
 ///
 /// - The function may return an error if the scheduler is not initialized.
-#[cfg_attr(
-    esp32,
-    doc = " - The function may return an error if ADC2 is already in use."
-)]
+#[doc = " - The function may return an error if ADC2 is already in use."]
 /// - The function may return an error if interrupts are disabled.
 /// - The function may return an error if initializing the underlying driver fails.
 pub(crate) fn init() {
     esp_hal::if_unstable_hal! {
-        #[cfg(esp32)]
+
         if hal::analog::adc::try_claim_adc2(unsafe { hal::Internal::conjure() }).is_err() {
             panic!(
                 "ADC2 is currently in use by esp-hal, but esp-radio requires it for Wi-Fi operation."
@@ -441,37 +282,23 @@ pub(crate) fn init() {
 
     wifi_set_log_verbose();
 
-    #[cfg(feature = "coex")]
-    match crate::wifi::coex_initialize() {
-        0 => {}
-        error => panic!("Failed to initialize coexistence, error code: {}", error),
-    }
-
     debug!("Radio initialized");
 }
 
 pub(crate) fn deinit() {
     // Disable coexistence
-    #[cfg(feature = "coex")]
-    {
-        unsafe { crate::wifi::os_adapter::coex_disable() };
-        unsafe { crate::wifi::os_adapter::coex_deinit() };
-    }
 
-    #[cfg(feature = "wifi")]
-    wifi::shutdown_wifi_isr();
-    #[cfg(feature = "ble")]
     ble::shutdown_ble_isr();
 
     // Gate the BT clocks (the Wi-Fi driver gates its own clocks during
     // `wifi_deinit`), then let go of the modem power domain.
-    #[cfg(feature = "ble")]
+
     crate::radio_clocks::enable_bt(false);
     release_modem_domain();
 
     esp_hal::if_unstable_hal! {
         // Allow using `ADC2` again
-        #[cfg(esp32)]
+
         hal::analog::adc::release_adc2(unsafe { esp_hal::Internal::conjure() });
     }
 
@@ -517,87 +344,13 @@ pub(crate) fn release_modem_domain() {
         // assumes retained PHY registers that the power-down wiped (mirrors
         // ESP-IDF's `esp_phy_modem_deinit`, "Fix the issue caused by the power
         // domain off. This issue is only on ESP32C3.").
-        #[cfg(esp32c3)]
-        unsafe {
-            crate::sys::include::phy_init_flag()
-        };
     });
-}
-
-/// The BT baseband, shared by BLE and IEEE 802.15.4.
-///
-/// Whichever radio comes up first initializes it, and the one that follows leaves it alone
-/// (ESP-IDF's `esp_btbb_enable`) rather than re-initializing it under the first one's feet.
-/// A power-up of the modem domain resets the baseband, and no radio holds this count without
-/// holding the domain, so the two counts reach zero together and the next radio re-initializes.
-///
-/// The `btdm2` controller (ESP32-S31) still initializes the baseband on its own.
-#[cfg(any(feature = "ieee802154", all(feature = "ble", bt_controller = "npl")))]
-static BTBB_REFCOUNT: Refcount = Refcount::new();
-
-/// Take a reference to the BT baseband, initializing it if this is the first one.
-#[cfg(any(feature = "ieee802154", all(feature = "ble", bt_controller = "npl")))]
-pub(crate) fn btbb_enable() {
-    unsafe extern "C" {
-        fn bt_bb_v2_init_cmplx(print_version: u8); // from libbtbb.a
-    }
-
-    const PRINT_VERSION: u8 = 1;
-
-    BTBB_REFCOUNT.increment(|| unsafe { bt_bb_v2_init_cmplx(PRINT_VERSION) });
-}
-
-/// Release a reference to the BT baseband. There is nothing to undo on the last one: the
-/// baseband goes down with the modem power domain.
-#[cfg(any(feature = "ieee802154", all(feature = "ble", bt_controller = "npl")))]
-pub(crate) fn btbb_disable() {
-    BTBB_REFCOUNT.decrement(|| {});
-}
-
-/// Set while Wi-Fi or IEEE 802.15.4 is up.
-///
-/// Both drivers can be built into one firmware, but only one of them can run at a time, as their
-/// coexistence is not supported.
-#[cfg(all(feature = "wifi", feature = "ieee802154"))]
-static EXCLUSIVE_RADIO_UP: portable_atomic::AtomicBool = portable_atomic::AtomicBool::new(false);
-
-/// Keeps the other one of Wi-Fi and IEEE 802.15.4 from starting while it exists.
-#[cfg(all(feature = "wifi", feature = "ieee802154"))]
-#[derive(Debug)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub(crate) struct ExclusiveRadioGuard(());
-
-#[cfg(all(feature = "wifi", feature = "ieee802154"))]
-impl ExclusiveRadioGuard {
-    /// Returns `None` if the other radio is up.
-    pub(crate) fn try_new() -> Option<Self> {
-        use core::sync::atomic::Ordering;
-
-        EXCLUSIVE_RADIO_UP
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .ok()
-            .map(|_| Self(()))
-    }
-
-    /// Lets the other radio start again.
-    ///
-    /// Call this only for a guard that was forgotten, once its radio is down.
-    pub(crate) fn release() {
-        EXCLUSIVE_RADIO_UP.store(false, core::sync::atomic::Ordering::Release);
-    }
-}
-
-#[cfg(all(feature = "wifi", feature = "ieee802154"))]
-impl Drop for ExclusiveRadioGuard {
-    fn drop(&mut self) {
-        Self::release();
-    }
 }
 
 /// Management of the global reference count
 /// and conditional hardware initialization/deinitialization.
 #[derive(Debug)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+
 pub(crate) struct RadioRefGuard {
     wake_lock: bool,
 }
@@ -609,7 +362,7 @@ impl RadioRefGuard {
     /// If hardware init fails, it rolls back the refcount only once.
     ///
     /// The guard keeps the chip out of automatic light sleep while it exists.
-    #[cfg(feature = "ble")]
+
     pub(crate) fn new() -> Self {
         Self::create(true)
     }
@@ -617,7 +370,7 @@ impl RadioRefGuard {
     /// Like [`Self::new`], but the chip can sleep while the guard exists.
     ///
     /// The driver must refuse the sleeps that are not safe for it.
-    #[cfg(any(feature = "ble", feature = "wifi"))]
+
     pub(crate) fn without_wake_lock() -> Self {
         Self::create(false)
     }
@@ -652,17 +405,7 @@ impl Drop for RadioRefGuard {
 /// Enable verbose logging within the Wi-Fi driver
 /// Does nothing unless the `print-logs-from-driver` feature is enabled.
 #[instability::unstable]
-pub fn wifi_set_log_verbose() {
-    #[cfg(all(feature = "print-logs-from-driver", not(any(esp32h2, esp32h4))))]
-    unsafe {
-        use crate::sys::include::{
-            esp_wifi_internal_set_log_level,
-            wifi_log_level_t_WIFI_LOG_VERBOSE,
-        };
-
-        esp_wifi_internal_set_log_level(wifi_log_level_t_WIFI_LOG_VERBOSE);
-    }
-}
+pub fn wifi_set_log_verbose() {}
 
 /// Get calibration data.
 ///

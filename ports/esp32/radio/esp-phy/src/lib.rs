@@ -26,7 +26,7 @@ pub(crate) mod reg_access;
 use core::marker::PhantomData;
 
 use esp_hal::system::Cpu;
-#[cfg(esp32)]
+
 use esp_hal::time::{Duration, Instant};
 use esp_sync::{NonReentrantMutex, RawMutex};
 
@@ -86,28 +86,8 @@ impl Drop for PhyClockGuard<'_> {
     }
 }
 pub(crate) mod sys {
-    #[cfg(esp32)]
+
     pub use esp_wifi_sys_esp32::*;
-    #[cfg(esp32c2)]
-    pub use esp_wifi_sys_esp32c2::*;
-    #[cfg(esp32c3)]
-    pub use esp_wifi_sys_esp32c3::*;
-    #[cfg(esp32c5)]
-    pub use esp_wifi_sys_esp32c5::*;
-    #[cfg(esp32c6)]
-    pub use esp_wifi_sys_esp32c6::*;
-    #[cfg(esp32c61)]
-    pub use esp_wifi_sys_esp32c61::*;
-    #[cfg(esp32h2)]
-    pub use esp_wifi_sys_esp32h2::*;
-    #[cfg(esp32h4)]
-    pub use esp_wifi_sys_esp32h4::*;
-    #[cfg(esp32s2)]
-    pub use esp_wifi_sys_esp32s2::*;
-    #[cfg(esp32s3)]
-    pub use esp_wifi_sys_esp32s3::*;
-    #[cfg(esp32s31)]
-    pub use esp_wifi_sys_esp32s31::*;
 }
 
 mod common_adapter;
@@ -121,11 +101,6 @@ pub const PHY_CALIBRATION_DATA_LENGTH: usize =
 /// Type alias for opaque calibration data.
 pub type PhyCalibrationData = [u8; PHY_CALIBRATION_DATA_LENGTH];
 
-#[cfg(phy_backed_up_digital_register_count_is_set)]
-type PhyDigRegsBackup =
-    [u32; esp_metadata_generated::property!("phy.backed_up_digital_register_count")];
-
-#[cfg(esp32)]
 /// Callback to update the MAC time.
 ///
 /// The duration is the delta, that has been accumulated between the PHY clock and the normal
@@ -149,18 +124,13 @@ struct PhyState {
     /// Last calibration result code.
     calibration_result: i32,
 
-    #[cfg(phy_backed_up_digital_register_count_is_set)]
-    /// Backup of the digital PHY registers.
-    phy_digital_register_backup: Option<PhyDigRegsBackup>,
-
     // Chip specific.
-    #[cfg(esp32)]
     /// Timestamp at which the modem clock domain state transitioned.
     phy_clock_state_transition_timestamp: Instant,
-    #[cfg(esp32)]
+
     /// The accumulated delta since the last time the callback was called.
     mac_clock_delta_since_last_call: Duration,
-    #[cfg(esp32)]
+
     /// Callback to update the MAC time.
     mac_time_update_cb: Option<MacTimeUpdateCb>,
 }
@@ -174,14 +144,10 @@ impl PhyState {
             calibrated: false,
             calibration_result: 0,
 
-            #[cfg(phy_backed_up_digital_register_count_is_set)]
-            phy_digital_register_backup: None,
-
-            #[cfg(esp32)]
             phy_clock_state_transition_timestamp: Instant::EPOCH,
-            #[cfg(esp32)]
+
             mac_clock_delta_since_last_call: Duration::ZERO,
-            #[cfg(esp32)]
+
             mac_time_update_cb: None,
         }
     }
@@ -196,39 +162,20 @@ impl PhyState {
 
     /// Calibrate the PHY.
     fn calibrate(&mut self) {
-        #[cfg(esp32s2)]
-        unsafe {
-            sys::include::phy_eco_version_sel(esp_hal::efuse::chip_revision().major);
-        }
         // For a combo module, PHY enable will not put the
         // radio into the Wi-Fi RX state by default; the Wi-Fi driver is then responsible for
         // turning Wi-Fi RX on/off via `set_wifi_rx_enabled` when it enables/disables the PHY.
         // This mirrors `esp_phy_load_cal_and_init` in ESP-IDF.
-        cfg_select! {
-            phy_combo_module => unsafe {
-                sys::include::phy_init_param_set(1);
-            },
-            _ => {}
-        }
-
-        #[cfg(phy_enable_usb)]
-        unsafe {
-            // FIXME: we should be using from esp-wifi-sys, but the function is missing for C6
-            // (CONFIG_ESP_PHY_ENABLE_USB is not defined)
-            unsafe extern "C" {
-                fn phy_bbpll_en_usb(param: bool);
-            }
-            phy_bbpll_en_usb(true);
-        }
+        {}
 
         let calibration_data_available = self.calibration_data.is_some();
         let calibration_mode = if calibration_data_available {
             // If the SOC just woke up from deep sleep and
             // `phy_skip_calibration_after_deep_sleep` is enabled, no calibration will be
             // performed.
-            if cfg!(phy_skip_calibration_after_deep_sleep) && is_reset_from_deepsleep() {
+            if false && is_reset_from_deepsleep() {
                 sys::include::esp_phy_calibration_mode_t_PHY_RF_CAL_NONE
-            } else if cfg!(phy_full_calibration) {
+            } else if false {
                 sys::include::esp_phy_calibration_mode_t_PHY_RF_CAL_FULL
             } else {
                 sys::include::esp_phy_calibration_mode_t_PHY_RF_CAL_PARTIAL
@@ -247,40 +194,11 @@ impl PhyState {
         self.calibrated = true;
     }
 
-    #[cfg(phy_backed_up_digital_register_count_is_set)]
-    /// Backup the digital PHY register into memory.
-    fn backup_digital_regs(&mut self) {
-        unsafe {
-            sys::include::phy_dig_reg_backup(
-                true,
-                self.phy_digital_register_backup.get_or_insert_default() as *mut u32,
-            );
-        }
-    }
-
-    #[cfg(phy_backed_up_digital_register_count_is_set)]
-    /// Restore the digital PHY registers from memory.
-    ///
-    /// This panics if the registers weren't previously backed up.
-    fn restore_digital_regs(&mut self) {
-        unsafe {
-            sys::include::phy_dig_reg_backup(
-                false,
-                self.phy_digital_register_backup
-                    .as_mut()
-                    .expect("Can't restore digital PHY registers from backup, without a backup.")
-                    as *mut u32,
-            );
-            self.phy_digital_register_backup = None;
-        }
-    }
-
     /// Increase the number of references to the PHY.
     ///
     /// If the ref count was zero, the PHY will be initialized.
     pub fn increase_ref_count(&mut self) {
         if self.ref_count == 0 {
-            #[cfg(esp32)]
             {
                 let now = Instant::now();
                 let delta = now - self.phy_clock_state_transition_timestamp;
@@ -292,15 +210,13 @@ impl PhyState {
                     unsafe {
                         sys::include::phy_wakeup_init();
                     }
-                    #[cfg(phy_backed_up_digital_register_count_is_set)]
-                    self.restore_digital_regs();
                 } else {
                     self.calibrate();
                     self.calibrated = true;
                 }
             });
         }
-        #[cfg(esp32)]
+
         if let Some(cb) = self.mac_time_update_cb {
             (cb)(self.mac_clock_delta_since_last_call);
             self.mac_clock_delta_since_last_call = Duration::ZERO;
@@ -321,14 +237,8 @@ impl PhyState {
             .checked_sub(1)
             .expect("PHY init ref count dropped below zero.");
         if self.ref_count == 0 {
-            #[cfg(phy_backed_up_digital_register_count_is_set)]
-            self.backup_digital_regs();
             power_down_rf();
-            #[cfg(phy_hw_freq_hop)]
-            unsafe {
-                sys::include::phy_wait_freq_hw_hop_done();
-            }
-            #[cfg(esp32)]
+
             {
                 self.phy_clock_state_transition_timestamp = Instant::now();
             }
@@ -343,8 +253,6 @@ impl PhyState {
 fn power_down_rf() {
     unsafe {
         sys::include::phy_close_rf();
-        #[cfg(not(esp32))]
-        sys::include::phy_xpd_tsens();
     }
 }
 
@@ -354,7 +262,7 @@ fn power_down_rf() {
 /// RF. The reference count stays as it is, because the wake resets the chip.
 ///
 /// See <https://github.com/espressif/esp-idf/blob/ad20ded62a2d67a26e501fdc1905f43ba7ad6c81/components/esp_phy/src/phy_init.c#L887-L896>.
-#[cfg(soc_has_wifi)]
+
 #[unsafe(no_mangle)]
 extern "C" fn __esp_phy_deep_sleep_prepare() {
     PHY_STATE.with(|phy_state| {
@@ -366,10 +274,7 @@ extern "C" fn __esp_phy_deep_sleep_prepare() {
 
 fn is_reset_from_deepsleep() -> bool {
     // feature gated to avoid forgetting to double check the correct value for future chips
-    #[cfg(any(
-        esp32, esp32c2, esp32c3, esp32c5, esp32c6, esp32c61, esp32h2, esp32h4, esp32s2, esp32s3,
-        esp32s31
-    ))]
+
     const CORE_DEEP_SLEEP: u32 = 5;
 
     unsafe extern "C" {
@@ -462,13 +367,8 @@ pub fn disable_phy_with_wifi_rx() {
 ///
 /// On non-combo modules this is a no-op.
 fn set_wifi_rx_enabled(enabled: bool) {
-    cfg_select! {
-        phy_combo_module => unsafe {
-            sys::include::phy_wifi_enable_set(enabled as u8);
-        },
-        _ => {
-            let _ = enabled;
-        }
+    {
+        let _ = enabled;
     }
 }
 
@@ -485,24 +385,23 @@ pub fn enable_phy_clock<'d>() -> PhyClockGuard<'d> {
 /// Set the MAC time update callback.
 ///
 /// See [MacTimeUpdateCb] for details.
-#[cfg(esp32)]
+
 pub fn set_mac_time_update_cb(mac_time_update_cb: MacTimeUpdateCb) {
     PHY_STATE.with(|phy_state| phy_state.mac_time_update_cb = Some(mac_time_update_cb));
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+
 /// Calibration data was already set.
 pub struct CalibrationDataAlreadySetError;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+
 /// No calibration data is available.
 pub struct NoCalibrationDataError;
 
 /// Result of the PHY calibration.
 #[derive(Debug, Clone, Copy)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[non_exhaustive]
 pub enum CalibrationResult {
     /// The calibration data was valid and was used for calibration.

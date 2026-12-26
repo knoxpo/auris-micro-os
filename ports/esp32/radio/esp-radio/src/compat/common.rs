@@ -49,15 +49,7 @@ pub(crate) unsafe extern "C" fn __esp_radio_sleep(seconds: c_uint) -> c_uint {
 /// components/newlib/time.c
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn __esp_radio_usleep(us: u32) -> c_int {
-    #[cfg(any(feature = "wifi", feature = "ble"))]
     crate::preempt::usleep(us);
-
-    #[cfg(not(any(feature = "wifi", feature = "ble")))]
-    {
-        let start = esp_hal::time::Instant::now();
-        let duration = esp_hal::time::Duration::from_micros(us as u64);
-        while start.elapsed() < duration {}
-    }
 
     0
 }

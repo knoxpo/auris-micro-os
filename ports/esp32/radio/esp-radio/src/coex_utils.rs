@@ -9,11 +9,9 @@ macro_rules! coex_fns {
         )*
     ) => {
         $(
-            #[cfg(feature = "coex")]
-            $(#[$meta])?
-            pub(crate) use crate::sys::include::$name;
 
-            #[cfg(not(feature = "coex"))]
+
+
             $(#[$meta])?
             #[allow(unused_variables)]
             pub(crate) unsafe extern "C" fn $name $args $(-> $ret)? {
@@ -34,17 +32,9 @@ macro_rules! extern_coex_fns {
             $(#[$meta])?
             #[allow(unused_variables)]
             pub(crate) unsafe extern "C" fn $name ($($arg: $arg_ty),*) $(-> $ret)? {
-                cfg_select! {
-                    feature = "coex" => {
-                        unsafe extern "C" {
-                            fn $name($($arg: $arg_ty),*) $(-> $ret)?;
-                        }
-                        unsafe { $name ($($arg),*) }
-                    }
-                    _ => {
+                {
                         $(<$ret>::default())?
                     }
-                }
             }
         )*
     };

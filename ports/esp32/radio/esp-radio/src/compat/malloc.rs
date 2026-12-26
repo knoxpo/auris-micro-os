@@ -24,7 +24,7 @@ unsafe extern "C" {
 }
 
 // Polyfill the InternalMemory allocator
-#[cfg(not(feature = "esp-alloc"))]
+
 mod esp_alloc {
     use core::{alloc::Layout, ptr::NonNull};
 
