@@ -27,4 +27,5 @@ of the measured images.
 
 Both examples are published under MIT or Apache-2.0, by the
 [esp-hal](https://github.com/esp-rs/esp-hal) and
-[TrouBLE](https://github.com/embassy-rs/trouble) projects.
+[TrouBLE](https://github.com/embassy-rs/trouble) projects. Their licence texts are in
+[LICENSES.md](LICENSES.md).
