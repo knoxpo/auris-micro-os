@@ -1,0 +1,12 @@
+[package]
+name = "auris-pack"
+description = "Makes the flash records that go with a firmware image. Runs on the host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+auris-boot.workspace = true
+auris-port-esp32.workspace = true
+sha2.workspace = true

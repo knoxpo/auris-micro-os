@@ -1,0 +1,15 @@
+[package]
+name = "auris-esp32-boot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "auris-esp32-boot"
+test = false
+bench = false
+
+[dependencies]
+auris-boot.workspace = true
+auris-port-esp32.workspace = true

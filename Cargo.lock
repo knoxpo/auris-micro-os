@@ -27,10 +27,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-boot"
+version = "0.0.0"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
 name = "auris-esp32"
 version = "0.0.0"
 dependencies = [
+ "auris-boot",
  "auris-kernel",
+ "auris-port-esp32",
  "esp-backtrace",
  "esp-bootloader-esp-idf",
  "esp-hal",
@@ -38,8 +47,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-esp32-boot"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-port-esp32",
+]
+
+[[package]]
 name = "auris-kernel"
 version = "0.0.0"
+
+[[package]]
+name = "auris-pack"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-port-esp32",
+ "sha2",
+]
+
+[[package]]
+name = "auris-port-esp32"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+]
 
 [[package]]
 name = "auris-radio-compat"

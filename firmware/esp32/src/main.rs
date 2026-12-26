@@ -1,14 +1,25 @@
-//! Bare start (PRD step 0.3): reports the chip, the reset reason and the memory map.
+//! Bare start (PRD steps 0.3 and 0.4): reports the chip, the reset reason and the memory
+//! map, then confirms itself to the bootloader.
 #![no_std]
 #![no_main]
 
 use core::{mem::MaybeUninit, ptr};
 
+use auris_boot::Error;
+use auris_port_esp32::{
+    LAYOUT,
+    console::Console,
+    flash::{self, RomFlash},
+    watchdog,
+};
 use esp_backtrace as _;
 use esp_hal::{delay::Delay, efuse, main, ram, rtc_cntl, system::Cpu};
 use esp_println::println;
 
 esp_bootloader_esp_idf::esp_app_desc!();
+
+/// How long firmware on trial has to confirm itself.
+const TRIAL_SECONDS: u32 = 5;
 
 const UPPER_RAM_WORDS: usize = 96 * 1024 / 4;
 
@@ -35,9 +46,29 @@ fn check_upper_ram(start: *mut u32) -> usize {
         .count()
 }
 
+/// Tells the bootloader that this version works.
+fn confirm() {
+    let Some(slot) = flash::running_slot() else {
+        println!("not started from an Auris slot, nothing to confirm");
+        return;
+    };
+    // SAFETY: nothing else in this program uses flash commands, the second core was never
+    // started and no interrupt is enabled.
+    let mut flash = unsafe { RomFlash::new() };
+    match auris_boot::confirm(&mut flash, &LAYOUT, slot) {
+        Ok(()) => println!("slot {slot:?}: confirmed"),
+        Err(Error::NotOnTrial) => println!("slot {slot:?}: not on trial"),
+        Err(e) => println!("slot {slot:?}: could not confirm: {e:?}"),
+    }
+}
+
 #[main]
 fn main() -> ! {
     let _peripherals = esp_hal::init(esp_hal::Config::default());
+
+    // The HAL has just moved the peripheral clock to 80 MHz and stopped the watchdog.
+    Console::set_clock(80_000_000);
+    watchdog::start(TRIAL_SECONDS);
 
     let revision = efuse::chip_revision();
     println!();
@@ -57,7 +88,20 @@ fn main() -> ! {
         upper,
         bad
     );
-    println!("bare start done");
+
+    if cfg!(feature = "fail-trial") {
+        println!("fail-trial build: hanging on purpose");
+        loop {
+            core::hint::spin_loop();
+        }
+    }
+    if bad == 0 {
+        confirm();
+        watchdog::stop();
+        println!("bare start done");
+    } else {
+        println!("self-test failed, not confirming");
+    }
 
     let delay = Delay::new();
     loop {

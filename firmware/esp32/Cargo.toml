@@ -10,8 +10,14 @@ name = "auris-esp32"
 test = false
 bench = false
 
+[features]
+# Hangs before confirming, to show that the bootloader goes back.
+fail-trial = []
+
 [dependencies]
+auris-boot.workspace = true
 auris-kernel.workspace = true
+auris-port-esp32.workspace = true
 esp-hal.workspace = true
 esp-backtrace.workspace = true
 esp-println.workspace = true

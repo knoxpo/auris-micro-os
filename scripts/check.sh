@@ -11,10 +11,10 @@ host() {
     cargo test --locked --target-dir target/host
 }
 riscv() {
-  cargo build --locked --release -p auris-kernel --target "$RISCV_TARGET" --target-dir target/riscv
+  cargo build --locked --release -p auris-kernel -p auris-boot --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
-  cargo +esp build --locked --release -p auris-radio-compat -p auris-esp32 \
+  cargo +esp build --locked --release -p auris-radio-compat -p auris-esp32 -p auris-esp32-boot \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32
 }
 

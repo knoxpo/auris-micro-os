@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/kernel", "crates/radio-compat", "firmware/esp32"]
+members = ["crates/*", "firmware/*"]
 # The ESP32 crates need the `esp` toolchain, so plain cargo commands skip them.
-default-members = ["crates/kernel"]
+default-members = ["crates/boot", "crates/kernel", "crates/pack", "crates/port-esp32"]
 
 [workspace.package]
 version = "0.0.0"
@@ -12,7 +12,11 @@ publish = false
 
 # Exact pins for the reference track (chip revision 3.0 or newer, PRD section 4).
 [workspace.dependencies]
+auris-boot = { path = "crates/boot" }
 auris-kernel = { path = "crates/kernel" }
+auris-port-esp32 = { path = "crates/port-esp32" }
+# Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
+sha2 = { version = "=0.11.3", default-features = false }
 # Hardware layer. 1.2.0 and later need chip revision 3.0.
 esp-hal = { version = "=1.3.0", features = ["esp32", "unstable"] }
 # Bluetooth controller. This release requires esp-hal 1.3 and rtos-driver 0.5.
