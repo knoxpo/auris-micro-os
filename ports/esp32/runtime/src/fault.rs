@@ -3,9 +3,9 @@
 
 use core::{arch::asm, fmt};
 
-use auris_chip_esp32::{console::Console, watchdog};
+use auris_chip_esp32::{console::Console, interrupt::LINES, watchdog};
 
-use crate::println;
+use crate::{interrupt, println};
 
 /// The kind for an exception inside a vector. Lower kinds are interrupt levels, where level 1
 /// also covers ordinary exceptions.
@@ -61,18 +61,20 @@ fn describe_debug() -> &'static str {
 impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let at = self.at;
-        if self.kind == 1 && self.cause == LEVEL_1_INTERRUPT {
-            return write!(f, "interrupt of level 1 without a handler, at {at:#010x}");
-        }
         if self.kind == DEBUG {
             return write!(f, "{}, at {at:#010x}", describe_debug());
         }
-        if (2..DOUBLE).contains(&self.kind) {
+        if self.kind == 1 && self.cause == LEVEL_1_INTERRUPT || (2..DOUBLE).contains(&self.kind) {
             let level = self.kind;
-            return write!(
+            write!(
                 f,
                 "interrupt of level {level} without a handler, at {at:#010x}"
-            );
+            )?;
+            if let Some(lines) = LINES.get(level as usize - 1) {
+                let line = (interrupt::pending() & lines).trailing_zeros();
+                write!(f, ", line {line}")?;
+            }
+            return Ok(());
         }
         write!(f, "{} (cause {})", describe(self.cause), self.cause)?;
         if matches!(self.cause, 2 | 3 | 9 | 12..=29) {

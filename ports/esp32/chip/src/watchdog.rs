@@ -56,6 +56,8 @@ pub fn reset() -> ! {
     // A short watchdog would do it too, but it stays armed and fires again before the
     // bootloader runs. This one only counts if the reset below fails.
     start(5);
+    // The ROM expects it, and this reset leaves the clock as it is.
+    crate::clock::use_crystal();
     // SAFETY: asks for a reset of the digital system. Nothing after it matters.
     unsafe { reg::write(OPTIONS0, reg::read(OPTIONS0) | SYSTEM_RESET) };
     loop {

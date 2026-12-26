@@ -5,14 +5,14 @@ Section 5.3 of the PRD, compared with what `bare-start` found on the ESP32 (revi
 
 | Region | PRD | Addresses | Size | Tested | Result |
 |---|---|---|---|---|---|
-| Main data RAM | 128 KiB | `3FFC0000` to `3FFE0000` | 131,072 bytes | 128,780 bytes | Good, same size |
+| Main data RAM | 128 KiB | `3FFC0000` to `3FFE0000` | 131,072 bytes | 124,684 bytes | Good, same size |
 | Upper data RAM | 96 KiB | `3FFE7E30` to `40000000` | 98,768 bytes | all | Good, 464 bytes more |
-| Instruction RAM | 127 KiB | `40080400` to `400A0000` | 130,048 bytes | 129,656 bytes | Good, same size |
+| Instruction RAM | 127 KiB | `40080400` to `400A0000` | 130,048 bytes | 128,220 bytes | Good, same size |
 | Bluetooth controller | 64 KiB | `3FFB0000` to `3FFC0000` | 65,536 bytes | all | Good, same size |
 
 The test writes a different value to every word of all regions, reads everything back, and
 then does the same with every bit reversed. No word was wrong, so no two of these addresses are
-the same memory either. It is one pass at 40 MHz, not a long run.
+the same memory either. It is one pass at 240 MHz, after an earlier one at 40 MHz, not a long run.
 
 The untested bytes were in use: the program's own code, statics and stack. The numbers change a
 little with each build.
