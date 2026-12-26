@@ -60,7 +60,6 @@ macro_rules! app {
                 "app! has more threads than auris::MAX_APP_THREADS"
             );
             // The port to the chip looks for this name.
-            #[allow(unsafe_code, reason = "no other package uses this name")]
             #[unsafe(no_mangle)]
             static AURIS_APP_THREADS: &[&$crate::Thread] = THREADS;
         };
@@ -72,6 +71,9 @@ macro_rules! app {
 #[cfg(feature = "esp32")]
 #[macro_export]
 macro_rules! println {
+    () => {
+        $crate::println!("")
+    };
     ($($part:tt)*) => {
         $crate::__print(::core::format_args!("{}\n", ::core::format_args!($($part)*)))
     };
