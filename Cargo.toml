@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "ports/*/*", "tools/*", "examples/*/*"]
+# Still the untouched copy of another project.
+exclude = ["ports/esp32/radio"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.
 default-members = ["crates/*", "ports/esp32/chip", "tools/*"]
