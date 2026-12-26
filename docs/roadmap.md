@@ -98,9 +98,9 @@ To leave this phase, on one core:
 - [ ] **K-02** All kernel tests pass on host, emulator and hardware, and a 24-hour stress run misses no wake-up. *Partly done.*
   Done: the kernel tests pass on the host and on the board. Espressif's emulator runs
   `kernel-test`, `start-test` and `crash-test`, but 12 of their tests cannot work there and are
-  skipped: it loses an alarm whose time has already passed, erases flash at once, and has no
-  watchdog and no protection of the stack and of data. `stress-test` found no fault on the board
-  in 1,700 seconds, and notices five faults made on purpose.
+  skipped: it loses an alarm whose time has already passed, erases flash at once, has no working
+  watchdog, and does not stop a stack that is too full or a jump into data. `stress-test` found
+  no fault on the board in 1,700 seconds, and notices five faults made on purpose.
   Missing: the 24-hour run, on the final code, with `scripts/stress.sh 86400`. Also a decision
   whether the skipped tests are acceptable, because "all tests pass in the emulator" is not met.
 - [ ] **K-03** Speed and memory targets met. *Partly done.*
