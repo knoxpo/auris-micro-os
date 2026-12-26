@@ -1,5 +1,6 @@
 # Development board, read with `espflash board-info` (espflash 4.7.0) on 2026-12-26.
 [board]
+name = "ESP32 DevKit V1"
 chip = "esp32"
 revision = "3.1"
 flash_size = "4MB"
