@@ -36,6 +36,20 @@ pub struct Espressif {
     pub used_by: String,
 }
 
+/// A package that Cargo compiled for the chip.
+#[derive(Debug, Default, PartialEq)]
+pub struct Package {
+    pub name: String,
+    pub version: String,
+    /// The name in the program.
+    pub crate_name: String,
+    /// Part of Auris.
+    pub auris: bool,
+    pub features: Vec<String>,
+    /// Who depends on it, and which features each of them asks for.
+    pub used_by: Vec<(String, Vec<String>)>,
+}
+
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
 }
@@ -97,6 +111,77 @@ impl<'a> Packages<'a> {
             local,
             source,
         })
+    }
+
+    /// What Cargo compiled for the chip, without Rust's own library.
+    pub fn compiled(&self, for_chip: &HashSet<String>, system: &Path) -> Vec<Package> {
+        let nodes = || {
+            let nodes = list(&self.metadata["resolve"], "nodes");
+            nodes.filter(|n| for_chip.contains(text(n, "id")))
+        };
+        let strings = |list: &mut dyn Iterator<Item = &Value>| -> Vec<String> {
+            list.filter_map(Value::as_str).map(str::to_owned).collect()
+        };
+        let mut found = Vec::new();
+        for node in nodes() {
+            let id = text(node, "id");
+            let Some(package) = self.by_id(id) else {
+                continue;
+            };
+            let name = text(package, "name");
+            let mut used_by = Vec::new();
+            for user_node in nodes() {
+                let mut kinds = list(user_node, "deps")
+                    .filter(|d| text(d, "pkg") == id)
+                    .flat_map(|d| list(d, "dep_kinds"));
+                if !kinds.any(|kind| kind["kind"].is_null()) {
+                    continue;
+                }
+                let Some(user) = self.by_id(text(user_node, "id")) else {
+                    continue;
+                };
+                let mut asked = Vec::new();
+                // A feature of the user can ask as well, such as "name/feature" or "name?/feature".
+                let active = list(user_node, "features").filter_map(Value::as_str);
+                for setting in active.flat_map(|f| strings(&mut list(&user["features"], f))) {
+                    if let Some((of, feature)) = setting.split_once('/')
+                        && of.trim_end_matches('?') == name
+                    {
+                        asked.push(feature.to_owned());
+                    }
+                }
+                let asks = list(user, "dependencies")
+                    .filter(|d| text(d, "name") == name && d["kind"].is_null());
+                for dependency in asks {
+                    if dependency["uses_default_features"] == true
+                        && !package["features"]["default"].is_null()
+                    {
+                        asked.push("default".to_owned());
+                    }
+                    asked.extend(strings(&mut list(dependency, "features")));
+                }
+                asked.sort();
+                asked.dedup();
+                used_by.push((text(user, "name").to_owned(), asked));
+            }
+            used_by.sort();
+            let is_code = |t: &&Value| {
+                let mut kinds = list(t, "kind").filter_map(Value::as_str);
+                kinds.any(|kind| kind == "bin" || kind.ends_with("lib"))
+            };
+            let target = list(package, "targets").find(is_code);
+            let crate_name = target.map_or(name, |t| text(t, "name"));
+            found.push(Package {
+                name: name.into(),
+                version: text(package, "version").into(),
+                crate_name: crate_name.replace('-', "_"),
+                auris: is_auris(package, system),
+                features: strings(&mut list(node, "features")),
+                used_by,
+            });
+        }
+        found.sort_by(|a, b| (&a.name, &a.version).cmp(&(&b.name, &b.version)));
+        found
     }
 
     /// The Espressif packages in a program, without what they need themselves. Looks only
@@ -297,6 +382,35 @@ mod tests {
         );
         let radio_only = "device auris-radio-esp32 esp-hal esp-radio esp32";
         assert_eq!(found(radio_only, is_radio_driver), [""; 0]);
+    }
+
+    #[test]
+    fn a_package_says_who_asked_for_its_features() {
+        let mut metadata = metadata();
+        let kernel = json!({"name": "auris", "kind": null, "uses_default_features": true, "features": ["esp32"]});
+        metadata["packages"][0]["dependencies"] = json!([kernel]);
+        metadata["packages"][1]["features"] = json!({"default": []});
+        metadata["packages"][0]["features"] =
+            json!({"loud": ["auris?/print"], "off": ["auris/no"]});
+        metadata["resolve"]["nodes"][0]["features"] = json!(["loud"]);
+        metadata["packages"][1]["targets"] = json!([{"kind": ["lib"], "name": "auris_x"}]);
+        metadata["resolve"]["nodes"][1]["features"] = json!(["default", "esp32"]);
+        let for_chip = ["device", "auris"].map(str::to_owned).into();
+        let found = Packages::new(&metadata).compiled(&for_chip, Path::new("/os"));
+        let text = |list: &[&str]| list.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            found[0],
+            Package {
+                name: "auris".into(),
+                version: "1.0.0".into(),
+                crate_name: "auris_x".into(),
+                auris: true,
+                features: text(&["default", "esp32"]),
+                used_by: vec![("device".into(), text(&["default", "esp32", "print"]))],
+            }
+        );
+        assert!(!found[1].auris && found[1].used_by.is_empty());
     }
 
     #[test]

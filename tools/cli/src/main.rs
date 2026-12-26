@@ -3,6 +3,7 @@
 mod board;
 mod build;
 mod doctor;
+mod extras;
 mod flash;
 mod monitor;
 mod new;
@@ -10,7 +11,9 @@ mod options;
 mod output;
 mod packages;
 mod port;
+mod program;
 mod project;
+mod report;
 mod toolchain;
 
 use std::{env, process::ExitCode};
@@ -35,7 +38,9 @@ usage: auris new <name> --profile <ID> --target <ID> [options]
                     Needed until the first release
 
 `build` compiles the project in the current folder and its bootloader, checks them, and
-writes target/auris/flash.bin, which holds the first 1 MiB of flash.
+writes target/auris/flash.bin, which holds the first 1 MiB of flash. It reports how much
+flash and memory they take, what is in the program and why, and also writes that to
+target/auris/report.json.
 
   --locked          fail if Cargo.lock would change. For automatic builds
 
@@ -65,7 +70,7 @@ All commands:
                     per line of output, and one at the end
 
 exit codes: 0 success, 1 failed, 2 wrong usage, 3 the board was not found or does not answer,
-4 the program is too big";
+4 a budget is exceeded";
 
 fn main() -> ExitCode {
     // Read first, so that it works in any place and wrong usage is reported as JSON too.

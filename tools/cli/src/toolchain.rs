@@ -6,14 +6,16 @@ use std::{
     collections::HashSet,
     env,
     ffi::OsString,
-    fs, io,
+    fs,
+    io::{self, BufRead, BufReader, IsTerminal, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    thread,
 };
 
 use serde_json::Value;
 
-use crate::output::{Failure, string};
+use crate::output::{Failure, array, object, print_error, string};
 
 /// The same as in scripts/env.sh, for scripts/setup.sh to install. A test compares them.
 pub const XTENSA_VERSION: &str = "1.100.0.0";
@@ -21,6 +23,13 @@ pub const RUST_VERSION: &str = "1.100.1";
 pub const ESPFLASH_VERSION: &str = "4.7.0";
 pub const TRIPLE: &str = "xtensa-esp32-none-elf";
 const LINKER: &str = "xtensa-esp32-elf-gcc";
+/// Names in the linker script, and for people.
+pub const REGIONS: [(&str, &str); 4] = [
+    ("main_data", "main data RAM"),
+    ("upper", "upper data RAM"),
+    ("iram", "instruction RAM"),
+    ("rtc_slow", "RTC memory"),
+];
 const METADATA: [&str; 4] = [
     "metadata",
     "--format-version=1",
@@ -33,6 +42,8 @@ const INSTALL: &str = "Run scripts/setup.sh in the Auris repository, which insta
 pub struct Toolchain {
     /// With the linker first.
     path: OsString,
+    /// Holds the linker.
+    folder: PathBuf,
 }
 
 /// What Cargo made.
@@ -47,11 +58,13 @@ impl Toolchain {
         check_compiler()?;
         let folder = find_linker()?;
         let search = env::var_os("PATH").unwrap_or_default();
-        let folders = [folder].into_iter().chain(env::split_paths(&search));
+        let folders = [folder.clone()]
+            .into_iter()
+            .chain(env::split_paths(&search));
         let path = env::join_paths(folders)
             .map_err(|e| Failure::failed(format!("cannot add the linker to PATH: {e}")))?;
         check_espflash()?;
-        Ok(Self { path })
+        Ok(Self { path, folder })
     }
 
     fn cargo(&self, folder: &Path) -> Command {
@@ -90,16 +103,80 @@ impl Toolchain {
     ) -> Result<Built, Failure> {
         let mut command = self.cargo(folder);
         command.args(["build", "--release", "--target", TRIPLE, "--bin", program]);
-        command.arg("--message-format=json-render-diagnostics");
+        // The messages come here first, to find out whether the program is too big.
+        command.arg(if io::stderr().is_terminal() {
+            "--message-format=json-diagnostic-rendered-ansi"
+        } else {
+            "--message-format=json"
+        });
         change(&mut command);
-        let output = command.output().map_err(|e| no_start("rustup", &e))?;
-        if !output.status.success() {
-            return Err(Failure::failed(format!(
-                "{program} does not compile. The message of Cargo is above"
-            )));
+        command.stdout(Stdio::piped());
+        let mut child = command.spawn().map_err(|e| no_start("rustup", &e))?;
+        let mut messages = Vec::new();
+        let mut shown = String::new();
+        for line in BufReader::new(child.stdout.take().expect("is piped")).lines() {
+            let line = line.map_err(|e| Failure::failed(format!("cannot read from Cargo: {e}")))?;
+            // Anything else is what a build script or macro has printed.
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if let Some(text) = message["message"]["rendered"].as_str() {
+                print_error(text.trim_end());
+                shown += text;
+            }
+            messages.push(message);
         }
-        read_messages(&output.stdout)
+        let status = child.wait().map_err(|e| no_start("rustup", &e))?;
+        if !status.success() {
+            return Err(too_big(program, &shown).unwrap_or_else(|| {
+                Failure::failed(format!(
+                    "{program} does not compile. The message of Cargo is above"
+                ))
+            }));
+        }
+        read_messages(&messages)
             .ok_or_else(|| Failure::failed(format!("Cargo made no program {program}")))
+    }
+
+    /// Runs one of the tools beside the linker, such as `nm`, on a program, and hands over each
+    /// line that it prints.
+    pub fn inspect(
+        &self,
+        tool: &str,
+        args: &[&str],
+        program: &Path,
+        input: &str,
+        mut each: impl FnMut(&str),
+    ) -> Result<(), Failure> {
+        let mut command = Command::new(self.folder.join(format!("xtensa-esp32-elf-{tool}")));
+        // This one takes addresses as arguments, so the program needs an option.
+        command
+            .args(args)
+            .args((tool == "addr2line").then_some("-e"));
+        command.arg(program).env("LC_ALL", "C");
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.spawn().map_err(|e| no_start(tool, &e))?;
+        let mut stdin = child.stdin.take().expect("is piped");
+        let stdout = child.stdout.take().expect("is piped");
+        let read = thread::scope(|scope| {
+            // Beside the reading, because neither side can hold everything. A tool that stops
+            // early says so with its exit code.
+            scope.spawn(move || drop(stdin.write_all(input.as_bytes())));
+            let mut lines = BufReader::new(stdout).split(b'\n');
+            lines.try_for_each(|line| {
+                each(&String::from_utf8_lossy(&line?));
+                Ok::<_, io::Error>(())
+            })
+        });
+        let status = child.wait();
+        match (read, status) {
+            (Ok(()), Ok(status)) if status.success() => Ok(()),
+            (read, _) => Err(Failure::failed(format!(
+                "{tool} cannot read {}{}",
+                program.display(),
+                read.err().map(|e| format!(": {e}")).unwrap_or_default()
+            ))),
+        }
     }
 
     /// Turns a compiled program into the format that the chip loads.
@@ -290,13 +367,52 @@ pub fn no_start(program: &str, error: &io::Error) -> Failure {
     })
 }
 
-fn read_messages(messages: &[u8]) -> Option<Built> {
-    let mut for_chip = HashSet::new();
-    let mut program = None;
-    for line in messages.split(|b| *b == b'\n') {
-        let Ok(message) = serde_json::from_slice::<Value>(line) else {
+/// If the linker found no room for a program, says where. It stops then, so there is no program to
+/// measure.
+fn too_big(program: &str, messages: &str) -> Option<Failure> {
+    let mut over = Vec::new();
+    // region `iram' overflowed by 4 bytes
+    for rest in messages.split("region `").skip(1) {
+        let Some((name, rest)) = rest.split_once("' overflowed by ") else {
             continue;
         };
+        let known = REGIONS.iter().find(|(known, _)| *known == name);
+        let bytes = rest.split(' ').next().and_then(|n| n.parse::<usize>().ok());
+        over.push((known.map_or(name, |(_, name)| name), bytes));
+    }
+    // From the linker script.
+    if messages.contains("of the main data RAM is left for the stack") {
+        over.push(("main data RAM", None));
+    }
+    if over.is_empty() {
+        return None;
+    }
+    let list: Vec<_> = over
+        .iter()
+        .map(|(name, bytes)| match bytes {
+            Some(bytes) => format!("{name} is {bytes} bytes over its limit"),
+            None => format!("{name} has less than 8 KiB left for the main stack"),
+        })
+        .collect();
+    let json = over.iter().map(|(name, bytes)| {
+        object(&[
+            ("name", string(name)),
+            ("bytes_over", bytes.map_or("null".into(), |n| n.to_string())),
+        ])
+    });
+    Some(
+        Failure::budget(format!(
+            "{program} does not fit: {}. Make stacks, buffers or code in RAM smaller",
+            list.join(", ")
+        ))
+        .with_field("over_budget", array(json)),
+    )
+}
+
+fn read_messages(messages: &[Value]) -> Option<Built> {
+    let mut for_chip = HashSet::new();
+    let mut program = None;
+    for message in messages {
         let files = message["filenames"].as_array().into_iter().flatten();
         // Build scripts and macros run on this computer, so they are in another folder.
         let on_chip = files
@@ -344,11 +460,28 @@ mod tests {
             ),
             line("device", device, &format!("{device:?}")),
             r#"{"reason":"build-finished","success":true}"#.into(),
-        ];
-        let built = read_messages(messages.join("\n").as_bytes()).unwrap();
+        ]
+        .map(|line: String| serde_json::from_str(&line).unwrap());
+        let built = read_messages(&messages).unwrap();
         assert_eq!(built.program, Path::new(device));
         let expected = ["hal", "device"].map(str::to_owned);
         assert_eq!(built.for_chip, HashSet::from(expected));
-        assert!(read_messages(messages[1].as_bytes()).is_none());
+        assert!(read_messages(&messages[1..2]).is_none());
+    }
+
+    #[test]
+    fn a_region_without_room_is_over_budget() {
+        let text =
+            "ld: address 0x3ffe0004 of device section `.bss' is not within region `main_data'
+ld: region `iram' overflowed by 4 bytes
+ld: region `code' overflowed by 12 bytes
+ld: less than 8 KiB of the main data RAM is left for the stack";
+        let error = format!("{:?}", too_big("device", text).unwrap());
+        assert!(error.contains("code: 4"), "{error}");
+        assert!(
+            error.contains("device does not fit: instruction RAM is 4 bytes over its limit, code is 12 bytes over its limit, main data RAM has less than 8 KiB left for the main stack."),
+            "{error}"
+        );
+        assert!(too_big("device", "error: mismatched types").is_none());
     }
 }

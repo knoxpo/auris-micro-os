@@ -96,10 +96,9 @@ a project and builds it, so the template cannot break unnoticed.
 
 - **`build`** first checks the settings, the board file and the target, and shows warnings. With
   `--json` they are in `warnings` and `problems`. Then it compiles the program, and the bootloader from the same release. It then checks
-  the images with the code that the bootloader itself uses. An image over 704 KiB fails with
-  exit code 4. One with more constant data than the chip can address, about 4 MiB, already
-  fails in the linker, so it ends like any other compile error, with exit code 1. Espressif
-  code outside the radio driver fails with exit code 1. The result is `target/auris/flash.bin`,
+  the images with the code that the bootloader itself uses. An image over 704 KiB or a
+  full memory region fails with exit code 4. Every build has a [report](../docs/build-report.md).
+  Espressif code outside the radio driver fails with exit code 1. The result is `target/auris/flash.bin`,
   the first 1 MiB of flash. Compiler settings in the developer's environment reach the program,
   but not the bootloader.
 - **`flash`** builds first. It writes slot A, then the bootloader and an empty slot choice, and

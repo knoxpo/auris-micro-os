@@ -12,7 +12,9 @@ use serde_json::Value;
 use crate::{
     output::{Failure, object, string},
     packages::{self, Espressif, Packages, System},
+    program::Program,
     project::{self, Project, problems_json},
+    report::{Budget, Report},
     toolchain::Toolchain,
 };
 
@@ -21,6 +23,7 @@ use crate::{
 const MAX_PROGRAM: usize = 704 * 1024;
 const MAX_BOOTLOADER: usize = 48 * 1024;
 const FLASH_FILE: &str = "flash.bin";
+const REPORT_FILE: &str = "report.json";
 /// Says what `flash.bin` was built for, and holds its checksum.
 const BUILT_FOR: &str = "flash.json";
 const BOOTLOADER: &str = "auris-bootloader-esp32";
@@ -38,11 +41,16 @@ pub struct Image {
 /// Returns what to print.
 pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     let locked = parse(args)?;
-    build(locked, json).map(|(_, text)| text)
+    let (_, text, report) = build(locked, json)?;
+    Ok(if json {
+        text
+    } else {
+        format!("{text}\n\n{}", report.text())
+    })
 }
 
-/// Returns what to print as well.
-pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
+/// Also returns what to print. In JSON, that has the report in it.
+pub fn build(locked: bool, json: bool) -> Result<(Image, String, Report), Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
     if !json {
@@ -57,7 +65,7 @@ fn compile(
     project: &Project,
     locked: bool,
     json: bool,
-) -> Result<(Image, String), Failure> {
+) -> Result<(Image, String, Report), Failure> {
     let flash_size = &project.files.target.flash_size;
     let toolchain = Toolchain::find()?;
 
@@ -67,6 +75,8 @@ fn compile(
     let flash_file = out.join(FLASH_FILE);
     // From here on, a build that fails leaves no older program that could be taken for the new one.
     remove(&flash_file)?;
+    let report_file = out.join(REPORT_FILE);
+    remove(&report_file)?;
     fs::create_dir_all(&out)
         .map_err(|e| Failure::failed(format!("cannot create {}: {e}", out.display())))?;
     let system = packages.system()?;
@@ -77,16 +87,39 @@ fn compile(
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
         cargo.args(locked.then_some("--locked"));
+        // The report reads names and source files from the program. They never reach the board.
+        for setting in ["debug=2", "strip='none'"] {
+            cargo.args(["--config", &format!("profile.release.{setting}")]);
+        }
     })?;
     let radio = |p: &Value| packages::is_radio_driver(p, &system.folder);
     check_espressif(&packages.espressif(root, &built.for_chip, radio))?;
 
     let bootloader = build_bootloader(&toolchain, &system, &out)?;
     let boot = toolchain.save_image(&bootloader, flash_size, &out.join("bootloader.bin"))?;
-    check_size("the bootloader", boot.len(), MAX_BOOTLOADER)?;
     let app_file = out.join("app.bin");
     let app = toolchain.save_image(&built.program, flash_size, &app_file)?;
-    check_size(name, app.len(), MAX_PROGRAM)?;
+
+    let budget = |name: &str, bytes, limit| Budget {
+        name: name.into(),
+        bytes,
+        limit,
+    };
+    let report = Report::new(
+        &Program::read(&toolchain, &built.program)?,
+        packages.compiled(&built.for_chip, &system.folder),
+        name,
+        &project.files.board,
+        vec![
+            budget("program", app.len(), MAX_PROGRAM),
+            budget("bootloader", boot.len(), MAX_BOOTLOADER),
+        ],
+    );
+    write(&report_file, report.json().as_bytes())?;
+    check_report(&report).map_err(|failure| {
+        let failure = failure.with_field("report", report.json());
+        failure.with_list(report.text())
+    })?;
 
     let flash = pack(&app_file, &boot, &app, version, numbers)?;
     // The program last, so that it is never there with an older note.
@@ -115,20 +148,22 @@ fn compile(
             ("bootloader_bytes", boot.len().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
             ("warnings", problems_json(&project.files.warnings)),
+            ("report", report.json()),
         ]);
-        return Ok((image, text));
+        return Ok((image, text, report));
     }
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
-        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} KiB\n  for flash   {}",
+        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  for flash   {}",
         project.files.profile.id,
         project.target(),
         app.len().div_ceil(1024),
         MAX_PROGRAM / 1024,
         boot.len().div_ceil(1024),
+        MAX_BOOTLOADER / 1024,
         shown.display()
     );
-    Ok((image, text))
+    Ok((image, text, report))
 }
 
 /// The result of an earlier build, if it still fits the project.
@@ -304,16 +339,38 @@ fn changes_code(variable: &str) -> bool {
             .any(|start| variable.starts_with(start))
 }
 
-fn check_size(name: &str, size: usize, limit: usize) -> Result<(), Failure> {
-    if size <= limit {
+fn check_report(report: &Report) -> Result<(), Failure> {
+    let unwanted: Vec<_> = report.extras.iter().filter(|e| e.is_unwanted()).collect();
+    if !unwanted.is_empty() {
+        let list: Vec<_> = unwanted
+            .iter()
+            .map(|e| format!("{} code ({})", e.name, e.found.join(", ")))
+            .collect();
+        return Err(Failure::failed(format!(
+            "the program contains code that nothing in the project asks for: {}. Remove the package that brings it. If the program needs it, name that package in Cargo.toml, or for the ADC add its device to the board file",
+            list.join(", ")
+        )));
+    }
+    check_budgets(&report.budgets)
+}
+
+fn check_budgets(budgets: &[Budget]) -> Result<(), Failure> {
+    let over: Vec<_> = budgets
+        .iter()
+        .filter_map(|b| {
+            Some(format!(
+                "the {} is {} KiB, but the limit is {} KiB. Make it {} bytes smaller",
+                b.name,
+                b.bytes.div_ceil(1024),
+                b.limit / 1024,
+                b.over()?
+            ))
+        })
+        .collect();
+    if over.is_empty() {
         return Ok(());
     }
-    Err(Failure::budget(format!(
-        "{name} is {} KiB, but the limit is {} KiB. Make it {} bytes smaller",
-        size.div_ceil(1024),
-        limit / 1024,
-        size - limit
-    )))
+    Err(Failure::budget(over.join(". ")))
 }
 
 /// Puts everything where it belongs in flash, and lets the bootloader's own code choose.
@@ -367,15 +424,35 @@ mod tests {
     }
 
     #[test]
-    fn the_limit_is_704_kib() {
-        assert!(check_size("device", 720_896, MAX_PROGRAM).is_ok());
-        let error = check_size("device", 720_900, MAX_PROGRAM).unwrap_err();
-        let error = format!("{error:?}");
-        assert!(error.contains("code: 4"), "{error}");
-        assert!(
-            error.contains("device is 705 KiB, but the limit is 704 KiB. Make it 4 bytes smaller"),
-            "{error}"
-        );
+    fn the_limits_are_704_and_48_kib() {
+        let check = |program, bootloader| {
+            let budget = |name: &str, bytes, limit| Budget {
+                name: name.into(),
+                bytes,
+                limit,
+            };
+            check_budgets(&[
+                budget("program", program, MAX_PROGRAM),
+                budget("bootloader", bootloader, MAX_BOOTLOADER),
+            ])
+        };
+        assert!(check(720_896, 49_152).is_ok());
+        for (program, bootloader, message) in [
+            (
+                720_900,
+                49_152,
+                "the program is 705 KiB, but the limit is 704 KiB. Make it 4 bytes smaller",
+            ),
+            (
+                720_896,
+                49_153,
+                "the bootloader is 49 KiB, but the limit is 48 KiB. Make it 1 bytes smaller",
+            ),
+        ] {
+            let error = format!("{:?}", check(program, bootloader).unwrap_err());
+            assert!(error.contains("code: 4"), "{error}");
+            assert!(error.contains(message), "{error}");
+        }
     }
 
     #[test]

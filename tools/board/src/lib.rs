@@ -11,7 +11,7 @@ mod toml;
 
 use std::{fmt, fs, path::Path};
 
-pub use check::Board;
+pub use check::{Board, Device};
 pub use profile::{PROFILES, Profile, profile};
 pub use target::{Target, flash_kib};
 use toml::File;
