@@ -12,7 +12,13 @@ test = false
 [features]
 # Records what the scheduler does. Costs time in critical sections, and about 3 KiB.
 trace = []
+# Only for tests: starts the counters that wrap just before they do.
+near-wraps = []
 
 [[test]]
 name = "trace"
 required-features = ["trace"]
+
+[[test]]
+name = "number_wraps"
+required-features = ["near-wraps"]

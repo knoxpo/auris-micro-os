@@ -64,6 +64,17 @@ pub(crate) fn stack_bottom() -> usize {
     STACK.0.get() as usize
 }
 
+/// How much of the stack for handlers was never used, in bytes. For tests: it takes a while.
+pub fn stack_unused() -> usize {
+    let words = STACK.0.get().cast::<u32>();
+    // The runtime has cleared it at the start.
+    (0..STACK_SIZE / 4)
+        // SAFETY: inside the stack. A handler that runs meanwhile can only make the count stale.
+        .take_while(|&i| unsafe { words.add(i).read_volatile() } == 0)
+        .count()
+        * 4
+}
+
 /// The handler of each line, as a `fn()`, or 0.
 static HANDLERS: [AtomicUsize; 32] = [const { AtomicUsize::new(0) }; 32];
 /// The lines whose handler is in RAM.
@@ -173,6 +184,13 @@ pub fn switch_requested() -> bool {
     SWITCH.is_raised()
 }
 
+/// Whether a request has arrived at the processor, which then switches as soon as interrupts are
+/// allowed.
+#[inline(always)]
+pub fn switch_arrived() -> bool {
+    arrived() & 1 << SWITCH_LINE != 0
+}
+
 /// Switches at once, without an interrupt. Returns when the switch function chooses this thread
 /// again.
 ///
@@ -237,10 +255,15 @@ unsafe fn write_enabled(lines: u32) {
 /// The enabled lines that want to interrupt now.
 #[inline(always)]
 pub(crate) fn pending() -> u32 {
+    arrived() & enabled()
+}
+
+#[inline(always)]
+fn arrived() -> u32 {
     let lines: u32;
     // SAFETY: only reads a register.
     unsafe { asm!("rsr.interrupt {0}", out(reg) lines) };
-    lines & enabled()
+    lines
 }
 
 /// Masks level 1 to 3, as the way out of an interrupt needs. It ends with the state of the frame.

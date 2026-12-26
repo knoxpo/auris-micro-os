@@ -14,7 +14,7 @@ use core::{
 };
 
 use auris_boot::Flash;
-use auris_chip_esp32::{cpu::cycles, flash::RomFlash, interrupt::Source, watchdog};
+use auris_chip_esp32::{cpu::cycles, flash::RomFlash, interrupt::Source, reset, watchdog};
 use auris_kernel::*;
 use auris_kernel_esp32::{
     flash::WindowedFlash,
@@ -168,12 +168,23 @@ fn high(cx: ThreadCx) -> ! {
 }
 
 static FAILED: AtomicU32 = AtomicU32::new(0);
+static SKIPPED: AtomicU32 = AtomicU32::new(0);
 
 fn report(name: &str, passed: bool) {
     if !passed {
         FAILED.fetch_add(1, Relaxed);
     }
     println!("{} {name}", if passed { "pass" } else { "FAIL" });
+}
+
+/// Whether this is a test that the emulator cannot do. On a chip, nothing is skipped.
+fn skip(name: &str, why: &str) -> bool {
+    let skip = reset::emulated();
+    if skip {
+        SKIPPED.fetch_add(1, Relaxed);
+        println!("skip {name}: the emulator {why}");
+    }
+    skip
 }
 
 fn test(cx: ThreadCx) -> ! {
@@ -199,16 +210,23 @@ fn test(cx: ThreadCx) -> ! {
     longest = longest.max(crowd(&cx));
     show_longest("all of them", longest);
     let limit = 10 * CPU_MHZ;
-    report("thread sections within 10 us", longest.thread <= limit);
-    report(
-        "interrupt sections within 10 us",
-        longest.interrupt <= limit,
-    );
-    report("switches within 10 us", longest.switch <= limit);
+    for (name, time) in [
+        ("thread sections within 10 us", longest.thread),
+        ("interrupt sections within 10 us", longest.interrupt),
+        ("switches within 10 us", longest.switch),
+    ] {
+        if !skip(name, "counts instructions, not time") {
+            report(name, time <= limit);
+        }
+    }
 
     let threads = (0..MAX_THREADS).filter_map(info);
     threads.for_each(|t| println!("stack {}: {} of {}", t.name, t.stack_used, t.stack_size));
-    println!("kernel tests done, {} failed", FAILED.load(Relaxed));
+    println!(
+        "kernel tests done, {} failed, {} skipped",
+        FAILED.load(Relaxed),
+        SKIPPED.load(Relaxed)
+    );
     loop {
         cx.sleep(ms(1000));
     }
@@ -394,9 +412,13 @@ fn flash_windows(cx: &ThreadCx) {
     );
     // One erase, four pages written and four read.
     let heard = HEARD.load(Relaxed);
-    ok &= heard == 9 << 16 | 9 && longest > 1000;
+    ok &= heard == 9 << 16 | 9;
     on_flash_window(cx, None);
     report("flash windows", ok);
+    let name = "a flash window lasts as long as an erase";
+    if !skip(name, "erases at once") {
+        report(name, longest > 1000);
+    }
     interrupts_in_window(cx, &mut flash);
 }
 
@@ -444,6 +466,10 @@ fn interrupts_in_window(cx: &ThreadCx, flash: &mut WindowedFlash) {
         inside == (1, 0) && seen() == (1, 1),
     );
 
+    let name = "a thread wakes right after a flash window";
+    if skip(name, "erases at once") {
+        return;
+    }
     static STACK: Stack<2048> = Stack::new();
     // SAFETY: only this thread gets the stack, because this runs once.
     unsafe {
@@ -465,15 +491,16 @@ fn interrupts_in_window(cx: &ThreadCx, flash: &mut WindowedFlash) {
         ok &= WAKES.load(Relaxed) == before + 1;
     }
     cx.sleep(ms(300));
-    report(
-        "a thread wakes right after a flash window",
-        ok && WAKES.load(Relaxed) == 101,
-    );
+    report(name, ok && WAKES.load(Relaxed) == 101);
 }
 
 /// Sleeps across the moment when the lower half of the clock starts again at zero, 71
 /// minutes after a reset.
 fn clock_wrap(cx: &ThreadCx) {
+    // The jump passes the deadlines of other threads.
+    if skip("clock wrap", "drops an alarm whose time has passed") {
+        return;
+    }
     const WRAP: u64 = 1 << 32;
     let mut ok = cx.now().as_micros() < WRAP - 20_000;
     // SAFETY: a test, and forwards as was just checked.
@@ -560,8 +587,9 @@ fn register_test(cx: &ThreadCx) {
     let start = cx.now();
     FILL.release(cx);
     FILL.release(cx);
-    let a = FILLED.receive(cx, after(cx, 60_000));
-    let b = FILLED.receive(cx, after(cx, 60_000));
+    const LIMIT_MS: u64 = 60_000;
+    let a = FILLED.receive(cx, after(cx, LIMIT_MS));
+    let b = FILLED.receive(cx, after(cx, LIMIT_MS));
     let us = (cx.now() - start).as_micros();
     let switches = SWITCHES.load(Relaxed);
     println!(
@@ -572,6 +600,8 @@ fn register_test(cx: &ThreadCx) {
         "bench forced switch with register check: {} ns",
         us * 1000 / u64::from(switches)
     );
+    // A receiver that nobody woke finds the item when its time is up.
+    report("a queue wakes its receiver", us < LIMIT_MS * 1000);
     report(
         "registers survive a million switches",
         (a, b) == (Ok(0), Ok(0)) && switches >= 1_000_000,

@@ -104,7 +104,11 @@ fn main() -> ! {
         .latest(&mut flash)
         .unwrap()
         .map_or(0, |r| r.sequence as usize);
-    if let Some(threads) = CRASHES.get(count) {
+    let emulated = reset::emulated();
+    if let Some(threads) = CRASHES.get(count)
+        // The last one needs the watchdog.
+        && !(emulated && count == CRASHES.len() - 1)
+    {
         watchdog::start(LIMIT_SECONDS);
         start(threads);
     }
@@ -117,6 +121,10 @@ fn main() -> ! {
         (Kind::Watchdog, "hang", "no sign of life"),
     ];
     for (sector, (kind, thread, message)) in (0..).zip(wanted) {
+        if emulated && kind == Kind::Watchdog {
+            println!("skip {thread}: the emulator has no RTC watchdog");
+            continue;
+        }
         let ok = AREA.read(&mut flash, sector).unwrap().is_some_and(|r| {
             r.kind == kind && r.thread.as_str() == thread && r.message.as_str().contains(message)
         });
@@ -128,14 +136,22 @@ fn main() -> ! {
     let us = unsafe { (&raw const HUNG_UNTIL).read_volatile() };
     let limit = LIMIT_SECONDS * 1_000_000;
     let ok = (limit / 4 * 3..limit / 2 * 3).contains(&us);
-    println!(
-        "{} watchdog after {us} us instead of {limit}",
-        if ok { "pass" } else { "FAIL" }
-    );
-    passed &= ok;
+    if emulated {
+        println!("skip time of the watchdog: the emulator has no RTC watchdog");
+    } else {
+        println!(
+            "{} watchdog after {us} us instead of {limit}",
+            if ok { "pass" } else { "FAIL" }
+        );
+        passed &= ok;
+    }
     println!(
         "crash tests done, {}",
-        if passed { "all passed" } else { "FAILED" }
+        match (passed, emulated) {
+            (false, _) => "FAILED",
+            (true, true) => "2 skipped, the others passed",
+            (true, false) => "all passed",
+        }
     );
     loop {
         core::hint::spin_loop();

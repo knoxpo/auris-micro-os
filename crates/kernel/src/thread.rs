@@ -176,6 +176,14 @@ impl ThreadId {
         with(|core| core.exists(self).then(|| core.level(self)))
     }
 
+    /// Whether the thread waits for something, instead of running or being ready to.
+    pub fn is_blocked(self) -> bool {
+        with(|core| {
+            let slot = &core.slots[self.index as usize];
+            core.exists(self) && matches!(slot.state, State::Blocked { .. })
+        })
+    }
+
     pub fn set_priority(self, _cx: &ThreadCx, priority: Priority) {
         act(|core| {
             if core.exists(self) {

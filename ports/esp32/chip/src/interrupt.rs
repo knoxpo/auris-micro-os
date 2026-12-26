@@ -25,6 +25,8 @@ pub struct Source(u32);
 impl Source {
     /// The alarm of `timer`.
     pub const TIMER: Self = Self(14);
+    /// The alarm of `second_timer`.
+    pub const SECOND_TIMER: Self = Self(15);
     /// The edges that `pin` watches, for all pins together.
     pub const PINS: Self = Self(22);
     /// Requests by software, which [`raise`](Self::raise) makes. The runtime uses the first one.
