@@ -132,6 +132,19 @@ static CRASHES: [Crash; 14] = [
     },
 ];
 
+/// Why the emulator cannot do a test, if it cannot. On a chip, nothing is skipped.
+fn skip(crash: &Crash) -> Option<&'static str> {
+    if !reset::emulated() {
+        return None;
+    }
+    match crash.name {
+        "single byte from instruction RAM" => Some("reads the byte"),
+        "jump into data" => Some("runs data as code"),
+        "main stack overflow" | "interrupt stack overflow" => Some("does not report watchpoints"),
+        _ => None,
+    }
+}
+
 /// The ROM function that stores the data fails, and nothing can run from flash at that point.
 unsafe extern "C" fn read_flash_to_nowhere() {
     // SAFETY: nothing else uses flash. The bad address is the point.
@@ -208,7 +221,7 @@ fn check_windows() {
 
 fn main() -> ! {
     watchdog::start(5);
-    let (mut failed, next) = kept();
+    let (mut failed, mut next) = kept();
     let reason = reset::reason();
     println!("start test {next}, reset reason: {reason:?}");
     if reason == Reset::RtcWatchdog {
@@ -224,6 +237,9 @@ fn main() -> ! {
         println!("FAIL: that was not the reset after a panic");
         failed |= 1 << (next - 1);
     }
+    while CRASHES.get(next).is_some_and(|crash| skip(crash).is_some()) {
+        next += 1;
+    }
     if let Some(crash) = CRASHES.get(next) {
         // Counts as failed until the panic handler has seen the right message.
         keep(failed | 1 << next, next + 1);
@@ -235,12 +251,21 @@ fn main() -> ! {
 
     keep(0, 0);
     watchdog::stop();
+    let mut skipped = 0;
     for (i, crash) in CRASHES.iter().enumerate() {
+        if let Some(why) = skip(crash) {
+            println!("skip {}: the emulator {why}", crash.name);
+            skipped += 1;
+            continue;
+        }
         let result = if failed & 1 << i == 0 { "pass" } else { "FAIL" };
         println!("{result} {}", crash.name);
     }
-    let result = if failed == 0 { "all passed" } else { "FAILED" };
-    println!("start tests done, {result}");
+    match (failed, skipped) {
+        (0, 0) => println!("start tests done, all passed"),
+        (0, n) => println!("start tests done, {n} skipped, the others passed"),
+        _ => println!("start tests done, FAILED"),
+    }
     idle()
 }
 
