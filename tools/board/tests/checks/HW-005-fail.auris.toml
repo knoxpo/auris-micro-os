@@ -1,0 +1,7 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "board.toml"
+
+[services.ble]

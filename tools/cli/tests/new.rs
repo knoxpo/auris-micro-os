@@ -113,7 +113,10 @@ fn creates_a_project() {
         "schema = 1\n\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n"
     );
     let board = read(&project, "boards/device.toml");
-    assert!(board.ends_with("[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n"));
+    assert!(
+        board
+            .ends_with("\nschema = 1\n\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n")
+    );
 
     let manifest = read(&project, "Cargo.toml");
     let package = Path::new(REPOSITORY).join("crates/auris");

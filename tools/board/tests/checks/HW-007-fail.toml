@@ -1,0 +1,11 @@
+# The bus has no clock line.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21 }  # refused: HW-007
+frequency_hz = 100000

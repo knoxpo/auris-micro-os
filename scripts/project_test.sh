@@ -103,6 +103,36 @@ for version in 0.1.0-beta.1 1.2.65536; do
   sed "s/^version = .*/version = \"$version\"/" "$work/Cargo.toml" >Cargo.toml
   refuses 1 "the version $version in Cargo.toml does not fit"
 done
+# A program that uses the board module, with `auris build` and with plain Cargo.
+cp "$work/Cargo.toml" Cargo.toml
+cp boards/device.toml "$work/board.toml"
+cat >>boards/device.toml <<'END'
+
+[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 23 }
+END
+cat >>src/main.rs <<'END'
+auris::board!();
+#[used]
+static LIGHT: fn() -> Option<auris::wiring::Switch> = || Some(board::Board::take()?.light);
+END
+auris build
+no_paths "$result/flash.bin"
+no_paths "$CARGO_TARGET_DIR/$built/device"
+# Cargo notices that only the board file has changed.
+cargo check --locked
+sed -i.bak 's/light/lamp/' boards/device.toml
+refuses 1 "no field \`light\` on type"
+sed -i.bak 's/lamp/light/; s/23/34/' boards/device.toml
+refuses 1 "boards/device.toml:10: HW-001: output of light has to drive GPIO34"
+if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong board"; fi
+grep -qF "boards/device.toml:10: HW-001: output of light has to drive GPIO34" <<<"$out" ||
+  { echo "$out"; fail "wrong message from Cargo"; }
+rm boards/device.toml.bak
+cp "$work/board.toml" boards/device.toml
+cp "$work/main.rs" src/main.rs
+
 # An empty package with the name of one from Espressif, so that nothing has to be downloaded.
 mkdir -p "$work/esp-hal/src"
 printf '[package]\nname = "esp-hal"\nversion = "1.3.0"\nedition = "2024"\n' >"$work/esp-hal/Cargo.toml"

@@ -14,7 +14,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 and K-03 are partly done |
 | M2 Radio contract | none | Not started |
-| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M3 Boards and SDK | 3 of 10 | The `auris` package and `hello`. Board files are checked, and become a module for the program, which has not run on the board yet. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
 **Next: K-02 and K-03**, the long tests and the speed of a thread switch. The decision in 0.6 was
@@ -131,15 +131,21 @@ the same work as an item from the PRD, the two are joined then.
   Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang with all interrupts masked. Both left a record.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
 - [ ] I2C and ADC drivers
-- [ ] Board file format and its checks
-- [ ] Generated board module
+- [x] Board file format and its checks
+  Done when: the build reads the board and target files, and refuses a wrong one with its file, line and reason.
+  Proof: `tools/board`, whose tests run in `scripts/check.sh`. `auris build` and plain Cargo refuse the same files. The [format](board-files.md) has a version, and its page lists what cannot be checked yet.
+- [ ] Generated board module. *Partly done.*
+  Done when: a program names devices and not pins, and `board-test` passes on the ESP32.
+  Works: `auris::board!` makes the module, and a program outside this repository compiles with it.
+  Missing: `board-test` has not run on the ESP32. The emulator has no pins, so it cannot replace that. The module gives out pins and settings until there are drivers.
 - [ ] Test bench drivers
 - [ ] Build report
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
   Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
   Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
-- [ ] **H-02** Every board check has one passing and one failing example
+- [x] **H-02** Every board check has one passing and one failing example.
+  Proof: HW-001 to HW-008, HW-101 and HW-102 in `tools/board/tests/checks`, run by `scripts/check.sh`.
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code
 
 ### M4 Auris OTA core, over serial

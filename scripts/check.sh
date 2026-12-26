@@ -17,7 +17,7 @@ riscv() {
 }
 esp32() {
   # Every crate in the workspace, except the tools for this computer.
-  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli \
+  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     refuses_unoptimised &&
     scripts/own_code.sh

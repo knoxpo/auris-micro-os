@@ -19,18 +19,22 @@ auris = { path = "crates/auris" }
 auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
+auris-macros = { path = "crates/macros" }
 # The ESP32 port.
 auris-chip-esp32 = { path = "ports/esp32/chip" }
 auris-kernel-esp32 = { path = "ports/esp32/kernel" }
 auris-runtime-esp32 = { path = "ports/esp32/runtime" }
 auris-start-esp32 = { path = "ports/esp32/start" }
 
-# Packs images on this computer.
+# These run on this computer: they check board files and pack images.
+auris-board = { path = "tools/board" }
 auris-pack = { path = "tools/pack" }
 
 # Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
 sha2 = { version = "=0.11.3", default-features = false }
-# Only for the `auris` command: what Cargo reports, and the settings of a project.
+# The common traits between drivers and chips.
+embedded-hal = "=1.0.0"
+# Only for this computer: what Cargo reports, and the settings of a project.
 serde_json = "=1.0.157"
 # Settings and control lines of a serial port, which Rust's own library does not cover.
 libc = "=0.2.192"

@@ -12,8 +12,8 @@ projects made with `--os-path`. The first release is still to come.
 - The word after `auris new` is the project's name. `auris new device` creates a folder called
   `device`, and any other name works too.
 - Projects depend on one package, `auris`. It does not show the chip's code, so a change there
-  does not change anyone's program. For now a program can run threads and print, but `auris` does
-  not offer pins yet.
+  does not change anyone's program. A program can run threads, print, and use what the
+  [board file](../docs/board-files.md) names.
 - The repository was private at first and became public on 26 December 2026. It still needs a
   licence before a wider release.
 - Steps 1 to 3 below start now, beside the radio work. Steps 4 to 6 follow the go or no-go
@@ -67,7 +67,7 @@ The rules:
 In this repository:
 
 ```
-targets/esp32-wroom-32.toml           name, chip, minimum_revision, flash_size, crystal_mhz, cores
+targets/esp32-wroom-32.toml           name, chip, minimum_revision, flash_size, crystal_mhz, cores, pins, buses
 boards/esp32-devkit-v1/board.toml     name, target = "esp32-wroom-32", usb_serial
 ```
 
@@ -80,7 +80,7 @@ boards/esp32-devkit-v1/board.toml     name, target = "esp32-wroom-32", usb_seria
 | `Cargo.toml` | Name, version, release tag of the operating system, and the optimisation settings |
 | `Cargo.lock` | The package versions that the release was tested with |
 | `auris.toml` | Format version, profile and board |
-| `boards/<name>.toml` | Target, and later the wiring |
+| `boards/<name>.toml` | Target and wiring, in [this format](../docs/board-files.md) |
 | `build.rs`, `.cargo/config.toml`, `rust-toolchain.toml` | Linker flags, chip and compiler |
 | `src/main.rs` | A small program that prints a line every second |
 | `.gitignore` | `/target` |
@@ -94,7 +94,8 @@ a project and builds it, so the template cannot break unnoticed.
 
 ## How the commands behave
 
-- **`build`** compiles the program, and the bootloader from the same release. It then checks
+- **`build`** first checks the settings, the board file and the target, and shows warnings. With
+  `--json` they are in `warnings` and `problems`. Then it compiles the program, and the bootloader from the same release. It then checks
   the images with the code that the bootloader itself uses. An image over 704 KiB fails with
   exit code 4. One with more constant data than the chip can address, about 4 MiB, already
   fails in the linker, so it ends like any other compile error, with exit code 1. Espressif

@@ -6,35 +6,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use auris_board::{PROFILES, TARGETS};
+
 use crate::output::{Failure, array, object, string};
 
 /// The repository that this command was built from.
 pub const BUILT_FROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-struct Profile {
-    id: &'static str,
-    /// Planned budget for the whole flash.
-    flash: &'static str,
-    works: bool,
-}
-
-const fn profile(id: &'static str, flash: &'static str, works: bool) -> Profile {
-    Profile { id, flash, works }
-}
-
-const PROFILES: [Profile; 5] = [
-    profile("nano", "32-256 KiB", false),
-    profile("lite", "512 KiB-1 MiB", false),
-    profile("micro", "2 MiB", true),
-    profile("micro-plus", "4-16 MiB", false),
-    profile("edge", "32 MiB or more", false),
-];
-
-/// ID and file.
-pub const TARGETS: &[(&str, &str)] = &[(
-    "esp32-wroom-32",
-    include_str!("../../../targets/esp32-wroom-32.toml"),
-)];
 const BOARDS: &[(&str, &str)] = &[(
     "esp32-devkit-v1",
     include_str!("../../../boards/esp32-devkit-v1/board.toml"),
@@ -105,7 +83,9 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         }
         None => (
             name.clone(),
-            format!("# No wiring yet.\n[board]\nname = \"{name}\"\ntarget = \"{target}\"\n"),
+            format!(
+                "# No wiring yet. docs/board-files.md in the Auris repository describes this file.\nschema = 1\n\n[board]\nname = \"{name}\"\ntarget = \"{target}\"\n"
+            ),
         ),
     };
     let board = format!("boards/{board}.toml");
@@ -196,15 +176,9 @@ impl NextValue for std::slice::Iter<'_, String> {
     }
 }
 
-/// Names that Cargo refuses, or accepts with a warning.
+/// Names that Cargo refuses, or accepts with a warning, beside the words of Rust.
 #[rustfmt::skip]
 const RESERVED: &[&str] = &[
-    // Rust keywords.
-    "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
-    "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
-    "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub",
-    "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type",
-    "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
     // Rust's own libraries.
     "alloc", "compiler_builtins", "core", "panic_abort", "panic_unwind", "proc-macro",
     "proc_macro", "std", "std_detect", "test",
@@ -222,7 +196,7 @@ fn check_name(name: &str) -> Result<(), Failure> {
             "{name:?} cannot be a project name. Start with a letter from a to z, and use only a to z, 0 to 9, - and _"
         )));
     }
-    if RESERVED.contains(&name) {
+    if RESERVED.contains(&name) || auris_board::KEYWORDS.contains(&name) {
         return Err(Failure::usage(format!(
             "{name} cannot be a project name, because Rust, Cargo or Windows uses it. Choose another name, such as {name}-app"
         )));
@@ -230,20 +204,8 @@ fn check_name(name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-pub fn check_profile(id: &str) -> Result<(), Failure> {
-    match PROFILES.iter().find(|p| p.id == id) {
-        Some(p) if p.works => Ok(()),
-        Some(_) => Err(Failure::usage(format!(
-            "the profile {id} is planned and does not work yet. Use micro"
-        ))),
-        None => {
-            let ids: Vec<_> = PROFILES.iter().map(|p| p.id).collect();
-            Err(Failure::usage(format!(
-                "there is no profile {id}. The profiles are {}. Only micro works so far",
-                ids.join(", ")
-            )))
-        }
-    }
+fn check_profile(id: &str) -> Result<(), Failure> {
+    auris_board::profile(id).map(|_| ()).map_err(Failure::usage)
 }
 
 fn profile_list() -> String {
@@ -336,17 +298,17 @@ fn is_target(id: &str) -> bool {
     find(TARGETS, id).is_some()
 }
 
-pub fn find(files: &[(&str, &'static str)], id: &str) -> Option<&'static str> {
+fn find(files: &[(&str, &'static str)], id: &str) -> Option<&'static str> {
     files.iter().find(|(known, _)| *known == id).map(|f| f.1)
 }
 
-pub fn ids(files: &[(&str, &str)]) -> String {
+fn ids(files: &[(&str, &str)]) -> String {
     files.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")
 }
 
 /// Reads a text value from one of our own target and board files, which are simple enough
 /// for this. A test covers every file.
-pub fn value(file: &'static str, key: &str) -> &'static str {
+fn value(file: &'static str, key: &str) -> &'static str {
     file.lines()
         .filter_map(|line| line.split_once(" = "))
         .find(|(k, _)| *k == key)

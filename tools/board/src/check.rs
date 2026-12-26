@@ -1,0 +1,548 @@
+//! The checks of a board file against its target. The codes are those of the product plan.
+
+use crate::{
+    Problem,
+    drivers::{ACTIVE_LOW, ADDRESS, Bind, DRIVERS, Driver, EDGE, PULL, Setting},
+    target::Target,
+    toml::{File, Section},
+};
+
+/// The wiring, with everything checked.
+#[derive(Debug)]
+pub struct Board {
+    pub buses: Vec<Bus>,
+    pub devices: Vec<Device>,
+}
+
+#[derive(Debug)]
+pub struct Bus {
+    pub name: String,
+    pub line: Option<usize>,
+    pub sda: u8,
+    pub scl: u8,
+    pub frequency_hz: u32,
+}
+
+#[derive(Debug)]
+pub struct Device {
+    pub name: String,
+    pub line: Option<usize>,
+    pub driver: &'static str,
+    /// Its type in `auris::wiring`.
+    pub kind: &'static str,
+    /// Where it is connected, such as GPIO23 or i2c0.
+    pub place: String,
+    /// Name and value, as Rust code.
+    pub fields: Vec<(&'static str, String)>,
+}
+
+/// What a pin has to be able to do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Input,
+    Output,
+    Analog,
+    /// Driven by both sides, so it has to be able to drive.
+    BusLine,
+}
+
+struct Claim {
+    pin: u8,
+    by: String,
+    line: Option<usize>,
+}
+
+struct Checker<'a> {
+    target: &'a Target,
+    radio: bool,
+    claims: Vec<Claim>,
+    /// Every number in the file that could be a pin, so that no advice names one of them.
+    mentioned: Vec<i64>,
+    warnings: &'a mut Vec<Problem>,
+}
+
+/// Reports one problem at most for each bus and device. `None` if the file cannot be used.
+pub fn board(
+    file: &File,
+    target: &Target,
+    radio: bool,
+    problems: &mut Vec<Problem>,
+    warnings: &mut Vec<Problem>,
+) -> Option<Board> {
+    let mut keep = |problem| problems.push(problem);
+    let root = file.root();
+    let sections = |key: &str| -> Result<Vec<Section>, Problem> {
+        if !root.has(key) {
+            return Ok(Vec::new());
+        }
+        let all = root.table(key)?;
+        all.keys().map(|name| all.table(name)).collect()
+    };
+    let read = about(&root).and_then(|()| Ok((sections("buses")?, sections("devices")?)));
+    let (bus_sections, device_sections) = read.map_err(&mut keep).ok()?;
+
+    let mentioned = bus_sections
+        .iter()
+        .chain(&device_sections)
+        .filter_map(|section| section.table("bind").ok())
+        .flat_map(|bind| {
+            bind.keys()
+                .filter_map(|k| bind.integer(k))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let console = target.pins.console.iter().map(|&pin| Claim {
+        pin,
+        by: "the serial console".into(),
+        line: None,
+    });
+    let mut checker = Checker {
+        target,
+        radio,
+        claims: console.collect(),
+        mentioned,
+        warnings,
+    };
+
+    let mut buses = Vec::new();
+    for section in &bus_sections {
+        match checker.bus(section) {
+            Ok(bus) => buses.push(bus),
+            Err(problem) => keep(problem),
+        }
+    }
+    let mut devices = Vec::new();
+    let mut later = Later::default();
+    for section in &device_sections {
+        match checker.device(section, &bus_sections, &mut later) {
+            Ok(device) => devices.push(device),
+            Err(problem) => keep(problem),
+        }
+    }
+    if later.adc {
+        checker.warnings.append(&mut later.glitches);
+    }
+    Some(Board { buses, devices })
+}
+
+/// What only several devices together can break.
+#[derive(Default)]
+struct Later {
+    /// Name of the bus, address, name of the device, line.
+    addresses: Vec<(String, u32, String, Option<usize>)>,
+    /// Group, pin, name of the device.
+    edges: Vec<([u8; 2], u8, String)>,
+    adc: bool,
+    /// Warnings that count only if something uses the ADC.
+    glitches: Vec<Problem>,
+}
+
+/// Checks `[board]`. The target was read before.
+fn about(root: &Section) -> Result<(), Problem> {
+    let board = root.table("board")?;
+    board.only(&["name", "revision", "target", "test_only", "usb_serial"])?;
+    board.text("name")?;
+    for key in ["revision", "usb_serial"] {
+        if board.has(key) {
+            board.text(key)?;
+        }
+    }
+    if board.has("test_only") {
+        board.flag("test_only")?;
+    }
+    Ok(())
+}
+
+impl Checker<'_> {
+    fn bus(&mut self, section: &Section) -> Result<Bus, Problem> {
+        section.only(&["type", "bind", "frequency_hz"])?;
+        let name = short_name(section);
+        let kind = section.text("type")?;
+        let buses = &self.target.buses;
+        let Some(port) = buses.iter().find(|p| p.name == name && p.kind == kind) else {
+            let known: Vec<_> = buses
+                .iter()
+                .map(|p| format!("{} (type {})", p.name, p.kind))
+                .collect();
+            let text = format!(
+                "{} has no bus {name} of the type {kind}. It has: {}",
+                self.target.id,
+                known.join(", ")
+            );
+            return Err(section.problem("type", Some("HW-008"), text));
+        };
+        let frequency_hz = section.number(
+            "frequency_hz",
+            port.min_frequency_hz..=port.max_frequency_hz,
+        )?;
+        let bind = bindings(section, &["sda", "scl"], &format!("the bus {name}"))?;
+        Ok(Bus {
+            sda: self.pin(&bind, "sda", &name, Use::BusLine)?,
+            scl: self.pin(&bind, "scl", &name, Use::BusLine)?,
+            name,
+            line: section.line,
+            frequency_hz,
+        })
+    }
+
+    fn device(
+        &mut self,
+        section: &Section,
+        buses: &[Section],
+        later: &mut Later,
+    ) -> Result<Device, Problem> {
+        let name = short_name(section);
+        check_name(section, &name, buses)?;
+        let driver = self.driver(section)?;
+        let (bind_name, bind_type) = driver.bind;
+        let mut known = vec!["driver", "bind"];
+        known.extend(driver.settings.iter().map(|(name, _)| *name));
+        if bind_type == Bind::Input {
+            known.push(PULL);
+        }
+        section.only(&known)?;
+        let bind = bindings(section, &[bind_name], driver.name)?;
+
+        let (place, bound) = match bind_type {
+            Bind::Input => {
+                let pin = self.pin(&bind, bind_name, &name, Use::Input)?;
+                let pull = self.pull(section, pin)?;
+                if self.target.pins.adc_glitch.contains(&pin) {
+                    let text = format!(
+                        "{name} is on GPIO{pin}, which sees a short false pulse when the ADC powers up, and this board uses the ADC{}",
+                        self.advice(Use::Input)
+                    );
+                    later
+                        .glitches
+                        .push(bind.problem(bind_name, Some("HW-102"), text));
+                }
+                (
+                    format!("GPIO{pin}"),
+                    Some(format!(
+                        "::auris::wiring::Input::new({}, {pull})",
+                        code(pin)
+                    )),
+                )
+            }
+            Bind::Output => {
+                let pin = self.pin(&bind, bind_name, &name, Use::Output)?;
+                let off = section.has(ACTIVE_LOW) && section.flag(ACTIVE_LOW)?;
+                (
+                    format!("GPIO{pin}"),
+                    Some(format!(
+                        "::auris::wiring::Output::new({}, {off})",
+                        code(pin)
+                    )),
+                )
+            }
+            Bind::Analog => {
+                let pin = self.pin(&bind, bind_name, &name, Use::Analog)?;
+                later.adc = true;
+                (format!("GPIO{pin}"), Some(code(pin)))
+            }
+            Bind::Bus(kind) => (bus_name(&bind, bind_name, driver, kind, buses)?, None),
+        };
+
+        let mut fields = Vec::new();
+        if let Some(bound) = bound {
+            fields.push((bind_name, bound));
+        }
+        for &(key, setting) in driver.settings {
+            let value = match setting {
+                Setting::Flag => (section.has(key) && section.flag(key)?).to_string(),
+                Setting::Number { default, .. } if !section.has(key) => default.to_string(),
+                Setting::Number { max, .. } => section.number(key, 0..=max)?.to_string(),
+                Setting::I2cAddress => format!("0x{:02x}", section.number(key, 0x08..=0x77)?),
+            };
+            fields.push((key, value));
+        }
+        self.edge(section, &bind, bind_name, &name, later)?;
+        address(section, &place, &name, later)?;
+        Ok(Device {
+            name,
+            line: section.line,
+            driver: driver.name,
+            kind: driver.kind,
+            place,
+            fields,
+        })
+    }
+
+    fn driver(&self, section: &Section) -> Result<&'static Driver, Problem> {
+        let name = section.text("driver")?;
+        let Some(driver) = DRIVERS.iter().find(|d| d.name == name) else {
+            let known: Vec<_> = DRIVERS.iter().map(|d| d.name).collect();
+            let text = format!(
+                "there is no driver {name}. The drivers are: {}",
+                known.join(", ")
+            );
+            return Err(section.problem("driver", Some("HW-008"), text));
+        };
+        let chip = &self.target.chip;
+        if !driver.chips.contains(&chip.as_str()) {
+            let text = format!(
+                "the driver {name} does not support the chip {chip}, only: {}",
+                driver.chips.join(", ")
+            );
+            return Err(section.problem("driver", Some("HW-008"), text));
+        }
+        Ok(driver)
+    }
+
+    /// Checks one pin of a binding, and keeps it for `owner`.
+    fn pin(&mut self, bind: &Section, key: &str, owner: &str, how: Use) -> Result<u8, Problem> {
+        let pins = &self.target.pins;
+        let refuse = |code, text: String| {
+            let text = format!("{text}{}", self.advice(how));
+            Err(bind.problem(key, Some(code), text))
+        };
+        let Some(number) = bind.integer(key) else {
+            return refuse(
+                "HW-007",
+                format!("{key} of {owner} has to be a GPIO number"),
+            );
+        };
+        let pin = u8::try_from(number).ok();
+        let Some(pin) = pin.filter(|pin| pins.available.contains(pin)) else {
+            return refuse("HW-007", format!("{} has no GPIO{number}", self.target.id));
+        };
+        if pins.flash.contains(&pin) {
+            return refuse(
+                "HW-002",
+                format!("GPIO{pin} belongs to the flash inside the module"),
+            );
+        }
+        if matches!(how, Use::Output | Use::BusLine) && pins.input_only.contains(&pin) {
+            return refuse(
+                "HW-001",
+                format!("{key} of {owner} has to drive GPIO{pin}, which is only an input"),
+            );
+        }
+        if let Some(other) = self.claims.iter().find(|c| c.pin == pin) {
+            let line = other.line.map(|n| format!(" in line {n}"));
+            return refuse(
+                "HW-003",
+                format!(
+                    "GPIO{pin} is taken by {}{}",
+                    other.by,
+                    line.unwrap_or_default()
+                ),
+            );
+        }
+        if how == Use::Analog {
+            let second = pins.adc2.contains(&pin);
+            if !second && !pins.adc1.contains(&pin) {
+                return refuse("HW-007", format!("GPIO{pin} is not connected to an ADC"));
+            }
+            if second && self.radio {
+                return refuse(
+                    "HW-005",
+                    format!("GPIO{pin} is on ADC2, which does not work while the radio is on"),
+                );
+            }
+        }
+        if let Some((_, effect)) = pins.strapping.iter().find(|(p, _)| *p == pin) {
+            let text = format!(
+                "the chip reads GPIO{pin} when it resets: {effect}. Make sure that {owner} does not pull it the wrong way then{}",
+                self.free(how)
+                    .map_or(String::new(), |pin| format!(", or use GPIO{pin}"))
+            );
+            self.warnings.push(bind.problem(key, Some("HW-101"), text));
+        }
+        self.claims.push(Claim {
+            pin,
+            by: format!("{key} of {owner}"),
+            line: bind.line_of(key),
+        });
+        Ok(pin)
+    }
+
+    /// A pin that would do.
+    fn free(&self, how: Use) -> Option<u8> {
+        let pins = &self.target.pins;
+        let fits = |pin: &&u8| {
+            !pins.flash.contains(pin)
+                && !pins.console.contains(pin)
+                && !pins.adc_glitch.contains(pin)
+                && !pins.strapping.iter().any(|(p, _)| p == *pin)
+                && !self.mentioned.contains(&i64::from(**pin))
+                // Inputs may want a pull.
+                && match how {
+                    Use::Analog => pins.adc1.contains(pin),
+                    _ => !pins.input_only.contains(pin),
+                }
+        };
+        pins.available.iter().find(fits).copied()
+    }
+
+    /// The end of a message about a pin.
+    fn advice(&self, how: Use) -> String {
+        match self.free(how) {
+            Some(pin) => format!(", so use another pin, such as GPIO{pin}"),
+            None => ", and no other pin that fits is free".into(),
+        }
+    }
+
+    /// The setting `pull`, as Rust code.
+    fn pull(&self, section: &Section, pin: u8) -> Result<&'static str, Problem> {
+        if !section.has(PULL) {
+            return Ok("::auris::wiring::Pull::None");
+        }
+        let pull = match section.word(PULL) {
+            Some("none") => return Ok("::auris::wiring::Pull::None"),
+            Some("up") => "::auris::wiring::Pull::Up",
+            Some("down") => "::auris::wiring::Pull::Down",
+            _ => {
+                let text = "pull has to be \"up\", \"down\" or \"none\"".into();
+                return Err(section.problem(PULL, None, text));
+            }
+        };
+        if self.target.pins.input_only.contains(&pin) {
+            let text = format!(
+                "GPIO{pin} has no pull-up or pull-down. Write `pull = \"none\"` and put a resistor on the board, or use a pin that has them"
+            );
+            return Err(section.problem(PULL, Some("HW-001"), text));
+        }
+        Ok(pull)
+    }
+
+    /// Only one pin of a group can use edge interrupts.
+    fn edge(
+        &self,
+        section: &Section,
+        bind: &Section,
+        bind_name: &str,
+        name: &str,
+        later: &mut Later,
+    ) -> Result<(), Problem> {
+        if !(section.has(EDGE) && section.flag(EDGE)?) {
+            return Ok(());
+        }
+        let pin = bind.integer(bind_name).and_then(|n| u8::try_from(n).ok());
+        let groups = &self.target.pins.edge_groups;
+        let group = pin.and_then(|p| groups.iter().find(|g| (g[0]..=g[1]).contains(&p)));
+        let (Some(pin), Some(&group)) = (pin, group) else {
+            return Ok(());
+        };
+        if let Some((_, other, by)) = later.edges.iter().find(|e| e.0 == group) {
+            let text = format!(
+                "edge interrupts of {name} on GPIO{pin} and {by} on GPIO{other} would disturb each other, because only one of GPIO{} to {} can use them. Leave out {EDGE} for one of them, or move one to the other group",
+                group[0], group[1]
+            );
+            return Err(section.problem(EDGE, Some("HW-006"), text));
+        }
+        later.edges.push((group, pin, name.into()));
+        Ok(())
+    }
+}
+
+/// `bind`, with all of these names and no others.
+fn bindings<'a>(
+    section: &Section<'a>,
+    names: &[&str],
+    owner: &str,
+) -> Result<Section<'a>, Problem> {
+    let example = names
+        .iter()
+        .map(|n| format!("{n} = ..."))
+        .collect::<Vec<_>>();
+    let example = format!("Write `bind = {{ {} }}`", example.join(", "));
+    let refuse = |place: &Section, key: &str, text: String| {
+        Err(place.problem(key, Some("HW-007"), format!("{text}. {example}")))
+    };
+    let Ok(bind) = section.table("bind") else {
+        return refuse(
+            section,
+            "bind",
+            format!("{} has no bind table", section.name),
+        );
+    };
+    if let Some(name) = names.iter().find(|name| !bind.has(name)) {
+        return refuse(
+            &bind,
+            name,
+            format!("{owner} also needs the binding {name}"),
+        );
+    }
+    if let Some(key) = bind.keys().find(|key| !names.contains(key)) {
+        return refuse(&bind, key, format!("{owner} has no binding {key}"));
+    }
+    Ok(bind)
+}
+
+/// The bus that a device is bound to.
+fn bus_name(
+    bind: &Section,
+    key: &str,
+    driver: &Driver,
+    kind: &str,
+    buses: &[Section],
+) -> Result<String, Problem> {
+    let fits = |bus: &&Section| bus.word("type") == Some(kind);
+    let known: Vec<_> = buses.iter().filter(fits).map(short_name).collect();
+    if let Some(name) = bind.word(key)
+        && known.iter().any(|k| k == name)
+    {
+        return Ok(name.into());
+    }
+    let there = match known[..] {
+        [] => format!("There is none yet, so add one, such as [buses.{kind}0]"),
+        _ => format!("Use one of: {}", known.join(", ")),
+    };
+    let text = format!(
+        "{key} of {} has to be the name of a bus of the type {kind}. {there}",
+        driver.name
+    );
+    Err(bind.problem(key, Some("HW-007"), text))
+}
+
+/// No two devices on a bus can have the same address.
+fn address(section: &Section, bus: &str, name: &str, later: &mut Later) -> Result<(), Problem> {
+    let Some(address) = section.integer(ADDRESS).and_then(|n| u32::try_from(n).ok()) else {
+        return Ok(());
+    };
+    let same = |other: &&(String, u32, String, _)| other.0 == bus && other.1 == address;
+    if let Some((_, _, other, line)) = later.addresses.iter().find(same) {
+        let line = line.map(|n| format!(" in line {n}")).unwrap_or_default();
+        let text = format!(
+            "{name} has the address 0x{address:02x} on {bus}, and so has {other}{line}. Change the address of one of them, or put it on another bus"
+        );
+        return Err(section.problem(ADDRESS, Some("HW-004"), text));
+    }
+    later
+        .addresses
+        .push((bus.into(), address, name.into(), section.line));
+    Ok(())
+}
+
+/// Without `buses.` or `devices.` in front.
+fn short_name(section: &Section) -> String {
+    let name = section.name.split_once('.').map_or("", |(_, name)| name);
+    name.to_owned()
+}
+
+/// The name becomes a field in Rust, beside the buses.
+fn check_name(section: &Section, name: &str, buses: &[Section]) -> Result<(), Problem> {
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+    let refuse = |text: String| Err(section.problem("", None, text));
+    if !name.starts_with(|c: char| c.is_ascii_lowercase()) || !name.chars().all(allowed) {
+        return refuse(format!(
+            "{name:?} cannot be the name of a device. Start with a letter from a to z, and use only a to z, 0 to 9 and _"
+        ));
+    }
+    if crate::KEYWORDS.contains(&name) {
+        return refuse(format!(
+            "{name} cannot be the name of a device, because it is a word of Rust. Choose another name, such as {name}_1"
+        ));
+    }
+    if buses.iter().any(|bus| short_name(bus) == name) {
+        return refuse(format!(
+            "{name} is a bus already. Give the device another name"
+        ));
+    }
+    Ok(())
+}
+
+fn code(pin: u8) -> String {
+    format!("const {{ ::auris::wiring::pin({pin}) }}")
+}

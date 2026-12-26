@@ -1,0 +1,16 @@
+# A bus has both of its lines, and the sensor is bound to it by name.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+
+[devices.level]
+driver = "auris-vl53l0x"
+bind = { bus = "i2c0" }
+address = 0x29

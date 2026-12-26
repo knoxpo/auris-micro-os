@@ -58,11 +58,6 @@ impl Failure {
         &self.message
     }
 
-    /// For a wrong value that is in a file and not on the command line.
-    pub fn in_file(self, file: &str) -> Self {
-        Self::failed(format!("{file}: {}", self.message))
-    }
-
     pub fn with_list(self, list: String) -> Self {
         Self {
             list: Some(list),

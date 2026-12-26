@@ -1,0 +1,10 @@
+# GPIO23 decides nothing when the chip resets.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 23 }

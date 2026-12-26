@@ -1,0 +1,347 @@
+//! Every check of a board file has one example that passes and one that does not, in
+//! tests/checks. The line at fault carries a comment such as `# refused: HW-001`.
+
+use std::{collections::BTreeSet, fs, path::Path};
+
+use auris_board::{Problem, Project, SETTINGS, TARGETS, lines, read_with};
+use auris_chip_esp32::pin::Pin;
+
+const CODES: [&str; 10] = [
+    "HW-001", "HW-002", "HW-003", "HW-004", "HW-005", "HW-006", "HW-007", "HW-008", "HW-101",
+    "HW-102",
+];
+const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
+const BOARD: &str = "schema = 1\n[board]\nname = \"x\"\ntarget = \"esp32-wroom-32\"\n";
+
+fn read(app: &str, board: &str, targets: &[(&str, &str)]) -> Result<Project, Vec<Problem>> {
+    let open = |file: &str| match file {
+        SETTINGS => Ok(app.to_owned()),
+        "board.toml" => Ok(board.to_owned()),
+        _ => Err("no such file".to_owned()),
+    };
+    read_with(open, targets)
+}
+
+fn example(name: &str) -> Option<String> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/checks");
+    fs::read_to_string(folder.join(name)).ok()
+}
+
+#[test]
+fn every_check_has_a_passing_and_a_failing_example() {
+    for code in CODES {
+        let pass = example(&format!("{code}-pass.toml")).expect(code);
+        let project = read(APP, &pass, TARGETS).unwrap_or_else(|p| panic!("{code}: {}", lines(&p)));
+        assert_eq!(lines(&project.warnings), "", "{code}");
+
+        let fail = example(&format!("{code}-fail.toml")).expect(code);
+        let app = example(&format!("{code}-fail.auris.toml"));
+        let result = read(app.as_deref().unwrap_or(APP), &fail, TARGETS);
+        let (mark, mut found) = match result {
+            Ok(project) => ("# warned: ", project.warnings),
+            Err(problems) => ("# refused: ", problems),
+        };
+        // Those of the settings file. See `services_are_refused`.
+        found.retain(|p| p.file == "board.toml");
+        let [problem] = &found[..] else {
+            panic!("{code}: {}", lines(&found));
+        };
+        let mark = format!("{mark}{code}");
+        let line = 1 + fail.lines().position(|l| l.ends_with(&mark)).expect(code);
+        assert_eq!((problem.code, problem.line), (Some(code), Some(line)));
+        println!("{problem}");
+    }
+}
+
+#[test]
+fn wrong_board_files_are_refused() {
+    const I2C: &str =
+        "[buses.i2c0]\ntype = \"i2c\"\nbind = { sda = 21, scl = 22 }\nfrequency_hz = 100000\n";
+    const LED: &str = "[devices.led]\ndriver = \"auris-gpio-led\"\n";
+    const BUTTON: &str = "[devices.start]\ndriver = \"auris-gpio-button\"\n";
+    const SENSOR: &str = "[devices.level]\ndriver = \"auris-vl53l0x\"\n";
+    // Each file starts with the four lines of BOARD.
+    for (rest, message) in [
+        // Pins.
+        (
+            "LEDbind = { output = 24 }",
+            ":7: HW-007: esp32-wroom-32 has no GPIO24, so use another pin, such as GPIO4",
+        ),
+        (
+            "LEDbind = { output = 37 }",
+            ":7: HW-007: esp32-wroom-32 has no GPIO37",
+        ),
+        (
+            "LEDbind = { output = -1 }",
+            ":7: HW-007: esp32-wroom-32 has no GPIO-1",
+        ),
+        (
+            "LEDbind = { output = 256 }",
+            ":7: HW-007: esp32-wroom-32 has no GPIO256",
+        ),
+        (
+            "LEDbind = { output = 11 }",
+            ":7: HW-002: GPIO11 belongs to the flash",
+        ),
+        (
+            "LEDbind = { output = 1 }",
+            ":7: HW-003: GPIO1 is taken by the serial console, so use",
+        ),
+        (
+            "LEDbind = { output = 39 }",
+            ":7: HW-001: output of led has to drive GPIO39, which is only an input",
+        ),
+        (
+            "BUTTONbind = { input = 35 }\npull = \"up\"",
+            ":8: HW-001: GPIO35 has no pull-up or pull-down",
+        ),
+        (
+            "BUTTONbind = { input = 4 }\npull = \"left\"",
+            ":8: pull has to be \"up\", \"down\" or \"none\"",
+        ),
+        (
+            "I2CLEDbind = { output = 21 }",
+            ":11: HW-003: GPIO21 is taken by sda of i2c0 in line 7",
+        ),
+        (
+            "[buses.i2c0]\ntype = \"i2c\"\nbind = { sda = 21, scl = 21 }\nfrequency_hz = 10000",
+            ":7: HW-003: GPIO21 is taken by sda of i2c0",
+        ),
+        (
+            "[buses.i2c0]\ntype = \"i2c\"\nbind = { sda = 21, scl = 34 }\nfrequency_hz = 10000",
+            ":7: HW-001: scl of i2c0 has to drive GPIO34",
+        ),
+        (
+            "[devices.v]\ndriver = \"auris-adc-voltage\"\nbind = { input = 23 }",
+            ":7: HW-007: GPIO23 is not connected to an ADC, so use another pin, such as GPIO32",
+        ),
+        // Bindings.
+        (
+            "LED",
+            ":5: HW-007: devices.led has no bind table. Write `bind = { output = ... }`",
+        ),
+        (
+            "LEDbind = { input = 4 }",
+            ":7: HW-007: auris-gpio-led also needs the binding output",
+        ),
+        (
+            "LEDbind = { output = 4, input = 5 }",
+            ":7: HW-007: auris-gpio-led has no binding input",
+        ),
+        (
+            "LEDbind = { output = \"i2c0\" }",
+            ":7: HW-007: output of led has to be a GPIO number",
+        ),
+        (
+            "SENSORbind = { bus = \"i2c0\" }",
+            ":7: HW-007: bus of auris-vl53l0x has to be the name of a bus of the type i2c. There is none yet",
+        ),
+        (
+            "I2CSENSORbind = { bus = 21 }",
+            ":11: HW-007: bus of auris-vl53l0x has to be the name of a bus of the type i2c. Use one of: i2c0",
+        ),
+        // What the target has.
+        (
+            "[buses.i2c2]\ntype = \"i2c\"",
+            ":6: HW-008: esp32-wroom-32 has no bus i2c2 of the type i2c. It has: i2c0 (type i2c), i2c1 (type i2c)",
+        ),
+        (
+            "[buses.i2c0]\ntype = \"spi\"",
+            ":6: HW-008: esp32-wroom-32 has no bus i2c0 of the type spi",
+        ),
+        (
+            "[buses.i2c0]\ntype = \"i2c\"\nfrequency_hz = 400001",
+            ":7: frequency_hz in [buses.i2c0] has to be a number from 10000 to 400000",
+        ),
+        // The format.
+        (
+            "LEDbind = { output = 4 }\nactive_hi = true",
+            ":8: unknown setting active_hi in [devices.led]. The settings there are: driver, bind, active_low",
+        ),
+        (
+            "LEDbind = { output = 4 }\nactive_low = 1",
+            ":8: active_low in [devices.led] has to be true or false",
+        ),
+        (
+            "LEDbind = { output = 4 }\npull = \"up\"",
+            ":8: unknown setting pull",
+        ),
+        (
+            "BUTTONbind = { input = 4 }\ndebounce_ms = 1001",
+            ":8: debounce_ms in [devices.start] has to be a number from 0 to 1000",
+        ),
+        (
+            "I2CSENSORbind = { bus = \"i2c0\" }",
+            ":9: address in [devices.level] is missing. It has to be a number from 8 to 119",
+        ),
+        (
+            "I2CSENSORbind = { bus = \"i2c0\" }\naddress = 0x78",
+            ":12: address in [devices.level] has to be",
+        ),
+        (
+            "[devices.led]\nbind = { output = 4 }",
+            ":5: driver in [devices.led] is missing. It has to be text in quotes",
+        ),
+        (
+            "[devices.Led]",
+            ":5: \"Led\" cannot be the name of a device",
+        ),
+        (
+            "[devices.loop]",
+            ":5: loop cannot be the name of a device, because it is a word of Rust",
+        ),
+        ("I2C[devices.i2c0]", ":9: i2c0 is a bus already"),
+        (
+            "[device.led]",
+            ":5: unknown setting device. The settings there are: schema, board, buses, devices",
+        ),
+        (
+            "LED\n[devices.led]",
+            ":8: this is not valid TOML: duplicate key",
+        ),
+        ("devices = 1", ":5: unknown setting devices in [board]"),
+    ] {
+        let rest = rest
+            .replacen("I2C", I2C, usize::from(rest.starts_with("I2C")))
+            .replace("LED", LED)
+            .replace("BUTTON", BUTTON)
+            .replace("SENSOR", SENSOR);
+        let error = match read(APP, &format!("{BOARD}{rest}\n"), TARGETS) {
+            Ok(_) => panic!("accepted:\n{rest}"),
+            Err(problems) => lines(&problems),
+        };
+        let message = format!("board.toml{message}");
+        assert!(error.starts_with(&message), "{message}\nis not in\n{error}");
+        assert!(!error.contains('\n'), "{error}");
+    }
+}
+
+#[test]
+fn all_problems_are_reported_at_once() {
+    let device = |name: &str, pin| {
+        format!("[devices.{name}]\ndriver = \"auris-gpio-led\"\nbind = {{ output = {pin} }}\n")
+    };
+    let board = [BOARD, &device("a", 34), &device("b", 23), &device("c", 6)].concat();
+    let problems = read(APP, &board, TARGETS).unwrap_err();
+    let codes: Vec<_> = problems.iter().map(|p| p.code.unwrap()).collect();
+    assert_eq!(codes, ["HW-001", "HW-002"]);
+}
+
+/// They do not work yet, so nobody should think that they are on.
+#[test]
+fn services_are_refused() {
+    for (service, message) in [
+        (
+            "ble",
+            "auris.toml:5: the service ble is planned and does not work yet. Remove it",
+        ),
+        ("wifi", "auris.toml:5: unknown setting wifi in [services]"),
+    ] {
+        let app = format!("{APP}[services.{service}]\n");
+        let error = lines(&read(&app, BOARD, TARGETS).unwrap_err());
+        assert!(error.starts_with(message), "{error}");
+    }
+}
+
+/// HW-008 for the profile and the chip, which needs targets that do not exist.
+#[test]
+fn profile_target_and_driver_have_to_fit() {
+    let (id, text) = TARGETS[0];
+    let small = text.replace("\"4MB\"", "\"1MB\"");
+    let error = lines(&read(APP, BOARD, &[(id, &small)]).unwrap_err());
+    let message = "auris.toml:3: HW-008: the profile micro needs 2048 KiB of flash, but esp32-wroom-32 has 1024 KiB";
+    assert!(error.starts_with(message), "{error}");
+    let enough = text.replace("\"4MB\"", "\"2MB\"");
+    assert!(read(APP, BOARD, &[(id, &enough)]).is_ok());
+
+    let other = text.replace("chip = \"esp32\"", "chip = \"esp32c6\"");
+    let board = example("HW-101-pass.toml").unwrap();
+    let error = lines(&read(APP, &board, &[(id, &other)]).unwrap_err());
+    let message =
+        "HW-008: the driver auris-gpio-led does not support the chip esp32c6, only: esp32";
+    assert!(error.contains(message), "{error}");
+}
+
+#[test]
+fn wrong_target_files_are_refused() {
+    let (id, text) = TARGETS[0];
+    for (from, to, message) in [
+        (
+            "schema = 1",
+            "schema = 2",
+            ": this file has schema = 2, but this version of Auris knows only 1",
+        ),
+        (
+            "cores = 2",
+            "core = 2",
+            ": unknown setting core in [target]",
+        ),
+        (
+            "\"4MB\"",
+            "\"4 MB\"",
+            ": flash_size is 4 MB. Write it like 4MB or 512KB",
+        ),
+        (
+            "flash = [6,",
+            "flash = [24,",
+            ": flash has GPIO24, which is not in available",
+        ),
+        (
+            "console = [1, 3]",
+            "console = [1, 300]",
+            ": console in [pins] has to be a list of pin numbers",
+        ),
+        (
+            "[32, 39]]",
+            "[32]]",
+            ": edge_groups in [pins] has to be a list like",
+        ),
+        (
+            "\n5 = ",
+            "\n24 = ",
+            ": strapping has 24, which is not in available",
+        ),
+    ] {
+        assert!(text.contains(from), "{from}");
+        let before = text.split(from).next().unwrap();
+        let line = 1 + before.matches('\n').count() + usize::from(from.starts_with('\n'));
+        let target = text.replacen(from, to, 1);
+        let error = lines(&read(APP, BOARD, &[(id, &target)]).unwrap_err());
+        let message = format!("targets/{id}.toml:{line}{message}");
+        assert!(error.starts_with(&message), "{message}\nis not in\n{error}");
+    }
+}
+
+/// The code for the chip has a list of its own, because it cannot read files.
+#[test]
+fn the_target_file_and_the_chip_code_agree_on_pins() {
+    let pins = read(APP, BOARD, TARGETS).unwrap().target.pins;
+    for &pin in &pins.available {
+        let taken = pins.flash.contains(&pin) || pins.console.contains(&pin);
+        assert_eq!(Pin::new(pin).is_none(), taken, "GPIO{pin}");
+        if let Some(chip) = Pin::new(pin) {
+            assert_eq!(chip.is_input_only(), pins.input_only.contains(&pin));
+        }
+    }
+    // The chip also has GPIO37 and 38, but the module has no contact for them.
+    let chip: BTreeSet<_> = (0..=255).filter_map(Pin::new).map(Pin::number).collect();
+    let module: BTreeSet<_> = pins.available.iter().copied().collect();
+    assert_eq!(chip.difference(&module).collect::<Vec<_>>(), [&37, &38]);
+}
+
+/// Compiled for real in examples/esp32/board-test.
+#[test]
+fn the_module_has_one_field_for_each_bus_and_device() {
+    let code = read(APP, &example("HW-007-pass.toml").unwrap(), TARGETS)
+        .unwrap()
+        .module();
+    for part in [
+        "/// SDA on GPIO21, SCL on GPIO22 (line 8).\n    pub i2c0: ::auris::wiring::I2cBus,",
+        "/// For auris-vl53l0x, on i2c0 (line 13).\n    pub level: ::auris::wiring::I2cDevice,",
+        "number: 0,",
+        "address: 0x29,",
+        "frequency_hz: 100000,",
+    ] {
+        assert!(code.contains(part), "{part}\nis not in\n{code}");
+    }
+}

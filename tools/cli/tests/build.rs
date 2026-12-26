@@ -10,7 +10,7 @@ use std::{
 };
 
 const SETTINGS: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n";
-const BOARD: &str = "[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n";
+const BOARD: &str = "schema = 1\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n";
 const RIGHT_VERSION: &str = "echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)'";
 
 /// A project with these two files, and a `rustup` that runs this shell command.
@@ -66,56 +66,86 @@ fn wrong_settings() {
         (
             "schema = 1",
             "schema = 2",
-            "schema = 2, but this command knows only 1",
+            "auris.toml:1: this file has schema = 2, but this version of Auris knows only 1",
         ),
-        ("schema = 1", "", "schema is missing in auris.toml"),
-        ("schema = 1", "schema =", "auris.toml is not valid"),
+        ("schema = 1", "", "auris.toml: schema is missing"),
+        (
+            "schema = 1",
+            "schema =",
+            "auris.toml:1: this is not valid TOML",
+        ),
         (
             "[app]",
             "[apps]",
-            "unknown setting apps. The settings there are: schema, app",
+            "unknown setting apps. The settings there are: schema, app, services",
         ),
         ("profile =", "version =", "unknown setting version in [app]"),
         (
             "profile = \"micro\"",
             "",
-            "profile is missing in [app] of auris.toml",
+            "auris.toml:2: profile in [app] is missing",
         ),
         (
             "\"micro\"",
             "\"nano\"",
-            "auris.toml: the profile nano is planned",
+            "auris.toml:3: the profile nano is planned",
         ),
         (
             "\"micro\"",
             "\"tiny\"",
-            "auris.toml: there is no profile tiny",
+            "auris.toml:3: there is no profile tiny",
         ),
         (
             "\"micro\"",
             "3",
-            "profile is missing in [app] of auris.toml, or is not text",
+            "auris.toml:3: profile in [app] has to be text",
         ),
-        ("device.toml", "pump.toml", "cannot read boards/pump.toml"),
+        (
+            "device.toml",
+            "pump.toml",
+            "boards/pump.toml: cannot read this file",
+        ),
     ] {
         assert!(SETTINGS.contains(from));
         let folder = project("settings", &SETTINGS.replacen(from, to, 1), BOARD, "exit 1");
         assert_fails(&build(&folder, &[]), 1, message);
     }
     for (board, message) in [
-        ("", "[board] is missing in boards/device.toml"),
+        ("", "boards/device.toml: schema is missing"),
+        ("schema = 1", "boards/device.toml: [board] is missing"),
         (
-            "[board]\n",
-            "target is missing in [board] of boards/device.toml",
+            "schema = 1\n[board]\n",
+            "boards/device.toml:2: target in [board] is missing",
         ),
         (
-            "[board]\ntarget = \"esp8266\"\n",
-            "boards/device.toml: there is no target esp8266. The targets are: esp32-wroom-32",
+            "schema = 1\n[board]\ntarget = \"esp8266\"\n",
+            "boards/device.toml:3: there is no target esp8266. The targets are: esp32-wroom-32",
         ),
     ] {
         let folder = project("settings", SETTINGS, board, "exit 1");
         assert_fails(&build(&folder, &[]), 1, message);
     }
+}
+
+/// tools/board has the tests of each check.
+#[test]
+fn a_wrong_board() {
+    let light = |pin| {
+        format!("{BOARD}[devices.a]\ndriver = \"auris-gpio-led\"\nbind = {{ output = {pin} }}\n")
+    };
+    let folder = project("board", SETTINGS, &light(34), "exit 1");
+    let message = "error: boards/device.toml:7: HW-001: output of a has to drive GPIO34";
+    assert_fails(&build(&folder, &[]), 1, message);
+    let output = build(&folder, &["--json"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    let problem = r#""problems":[{"file":"boards/device.toml","line":7,"code":"HW-001","text":""#;
+    assert!(text.contains(problem), "{text}");
+
+    // Only a warning, so the build goes on, to a compiler that is not there.
+    let folder = project("board", SETTINGS, &light(12), "exit 1");
+    let output = build(&folder, &[]);
+    assert_fails(&output, 1, "warning: boards/device.toml:7: HW-101: ");
+    assert_fails(&output, 1, "error: ");
 }
 
 #[test]
