@@ -55,8 +55,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-esp32-kernel"
+version = "0.0.0"
+dependencies = [
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-port-esp32",
+ "esp-backtrace",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
+]
+
+[[package]]
 name = "auris-kernel"
 version = "0.0.0"
+
+[[package]]
+name = "auris-kernel-esp32"
+version = "0.0.0"
+dependencies = [
+ "auris-kernel",
+ "auris-port-esp32",
+ "esp-hal",
+]
 
 [[package]]
 name = "auris-pack"

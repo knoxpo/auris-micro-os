@@ -1,0 +1,352 @@
+//! Tests and measures the kernel on the chip (PRD steps 1.1 to 1.5).
+#![no_std]
+#![no_main]
+#![feature(asm_experimental_arch)]
+
+mod registers;
+
+use core::{
+    arch::asm,
+    hint::black_box,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
+
+use auris_kernel::*;
+use auris_kernel_esp32::in_interrupt;
+use auris_port_esp32::console::Console;
+use esp_backtrace as _;
+use esp_hal::{clock::CpuClock, main};
+use esp_println::println;
+
+esp_bootloader_esp_idf::esp_app_desc!();
+
+const CPU_MHZ: u32 = 240;
+/// A software interrupt of level 3. The tests raise it to act as a device.
+const DEVICE: u32 = 1 << 29;
+
+static MODE: AtomicU32 = AtomicU32::new(GIVE_WAY);
+const GIVE_WAY: u32 = 0;
+const RELEASE: u32 = 1;
+const NOTHING: u32 = 2;
+
+static FROM_ISR: Semaphore = Semaphore::new(0);
+static SWITCHES: AtomicU32 = AtomicU32::new(0);
+static RAISED_AT: AtomicU32 = AtomicU32::new(0);
+static ENTERED_AT: AtomicU32 = AtomicU32::new(0);
+
+#[unsafe(no_mangle)]
+extern "C" fn Software1() {
+    ENTERED_AT.store(cycles(), Relaxed);
+    // SAFETY: this is the handler of a level 3 interrupt.
+    unsafe {
+        in_interrupt(|isr| match MODE.load(Relaxed) {
+            GIVE_WAY => {
+                isr.give_way();
+                SWITCHES.fetch_add(1, Relaxed);
+            }
+            RELEASE => {
+                FROM_ISR.release_from_isr(isr);
+            }
+            _ => {}
+        });
+    }
+}
+
+fn raise() {
+    RAISED_AT.store(cycles(), Relaxed);
+    // SAFETY: raises the test interrupt, which `main` has enabled.
+    unsafe { asm!("wsr.intset {0}", "rsync", in(reg) DEVICE) };
+}
+
+fn cycles() -> u32 {
+    let n: u32;
+    // SAFETY: reads the cycle counter.
+    unsafe { asm!("rsr.ccount {0}", out(reg) n) };
+    n
+}
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+fn after(cx: &ThreadCx, n: u64) -> Deadline {
+    Deadline::at(cx.now() + ms(n))
+}
+
+macro_rules! thread {
+    ($thread:ident, $name:literal, $priority:literal, $entry:expr) => {
+        static $thread: Thread = {
+            static STACK: Stack<4096> = Stack::new();
+            Thread::new($name, Priority::new($priority), &STACK, $entry)
+        };
+    };
+}
+
+thread!(TEST, "test", 10, test);
+thread!(FILL_A, "fill a", 5, |cx| fill(cx, 0x1234_5601));
+thread!(FILL_B, "fill b", 5, |cx| fill(cx, 0xCAFE_BA0E));
+thread!(PARTNER, "partner", 12, partner);
+thread!(LOW, "low", 2, low);
+thread!(MIDDLE, "middle", 6, middle);
+thread!(HIGH, "high", 15, high);
+
+static FILL: Semaphore = Semaphore::new(0);
+static FILLED: Queue<u32, 2> = Queue::new();
+const ROUNDS: u32 = 170_000;
+
+fn fill(cx: ThreadCx, pattern: u32) -> ! {
+    loop {
+        FILL.acquire(&cx, Deadline::NEVER).unwrap();
+        // SAFETY: the interrupt is enabled, and the test has set its mode.
+        let left = unsafe { registers::check_registers(pattern, ROUNDS) };
+        FILLED.send(&cx, left, Deadline::NEVER).unwrap();
+    }
+}
+
+static PING: Semaphore = Semaphore::new(0);
+static PONG: AtomicU32 = AtomicU32::new(0);
+
+fn partner(cx: ThreadCx) -> ! {
+    loop {
+        PING.acquire(&cx, Deadline::NEVER).unwrap();
+        PONG.store(cycles(), Relaxed);
+    }
+}
+
+static START: EventFlags = EventFlags::new();
+static SHARED: Mutex<u32> = Mutex::new(0);
+static WAITED: Queue<u64, 1> = Queue::new();
+
+fn work(cx: &ThreadCx, n: u64) {
+    // Counts time on the processor, not time on the clock.
+    let mut left = n * 1000;
+    let mut last = cx.now();
+    while left > 0 {
+        let now = cx.now();
+        // A longer step means that another thread ran in between.
+        left = left.saturating_sub((now - last).as_micros().min(20));
+        last = now;
+    }
+}
+
+fn low(cx: ThreadCx) -> ! {
+    START.wait(&cx, Wait::Any(1), Deadline::NEVER).unwrap();
+    let mut value = SHARED.lock(&cx, Deadline::NEVER).unwrap();
+    START.set(&cx, 2);
+    work(&cx, 5);
+    *value += 1;
+    drop(value);
+    loop {
+        cx.sleep(ms(1000));
+    }
+}
+
+fn middle(cx: ThreadCx) -> ! {
+    START.wait(&cx, Wait::Any(2), Deadline::NEVER).unwrap();
+    cx.sleep(ms(1));
+    work(&cx, 50);
+    loop {
+        cx.sleep(ms(1000));
+    }
+}
+
+fn high(cx: ThreadCx) -> ! {
+    START.wait(&cx, Wait::Any(2), Deadline::NEVER).unwrap();
+    let start = cx.now();
+    let value = *SHARED.lock(&cx, Deadline::NEVER).unwrap();
+    assert_eq!(value, 1);
+    WAITED
+        .send(&cx, (cx.now() - start).as_micros(), Deadline::NEVER)
+        .unwrap();
+    loop {
+        cx.sleep(ms(1000));
+    }
+}
+
+static FAILED: AtomicU32 = AtomicU32::new(0);
+
+fn report(name: &str, passed: bool) {
+    if !passed {
+        FAILED.fetch_add(1, Relaxed);
+    }
+    println!("{} {name}", if passed { "pass" } else { "FAIL" });
+}
+
+fn test(cx: ThreadCx) -> ! {
+    println!("kernel started, {} us", cx.now().as_micros());
+    sleeping(&cx);
+    primitives(&cx);
+    inheritance(&cx);
+    benchmark(&cx);
+    register_test(&cx);
+
+    let threads = (0..MAX_THREADS).filter_map(info);
+    threads.for_each(|t| println!("stack {}: {} of {}", t.name, t.stack_used, t.stack_size));
+    println!("kernel tests done, {} failed", FAILED.load(Relaxed));
+    loop {
+        cx.sleep(ms(1000));
+    }
+}
+
+fn sleeping(cx: &ThreadCx) {
+    let mut late = 0;
+    for n in 1..=50 {
+        let until = cx.now() + Duration::from_micros(n * 137);
+        cx.sleep_until(until);
+        let now = cx.now();
+        if now < until {
+            late = u64::MAX;
+        }
+        late = late.max((now - until).as_micros());
+    }
+    println!("     50 sleeps, latest wake {late} us after the deadline");
+    report("sleep", late < 100);
+    let before = (cx.now(), cycles());
+    cx.sleep(ms(100));
+    let us = (cx.now() - before.0).as_micros();
+    let by_cpu = u64::from(cycles().wrapping_sub(before.1) / CPU_MHZ);
+    println!("     100 ms sleep: {us} us on the timer, {by_cpu} us by the processor clock");
+    report("clock", us.abs_diff(by_cpu) < 50);
+}
+
+fn primitives(cx: &ThreadCx) {
+    static S: Semaphore = Semaphore::with_max(1, 1);
+    static M: RecursiveMutex = RecursiveMutex::new();
+    static Q: Queue<u32, 2> = Queue::new();
+    static F: EventFlags = EventFlags::new();
+    let start = cx.now();
+    let ok = S.acquire(cx, Deadline::NOW).is_ok() && S.acquire(cx, after(cx, 5)).is_err();
+    let waited = (cx.now() - start).as_micros();
+    report(
+        "semaphore and timeout",
+        ok && (5000..5100).contains(&waited),
+    );
+    let ok = M.lock(cx, Deadline::NOW).is_ok() && M.lock(cx, Deadline::NOW).is_ok();
+    M.unlock(cx);
+    M.unlock(cx);
+    report("recursive mutex", ok);
+    let ok = Q.send(cx, 1, Deadline::NOW).is_ok()
+        && Q.send(cx, 2, Deadline::NOW).is_ok()
+        && Q.send(cx, 3, after(cx, 2)) == Err(Full(3))
+        && Q.receive(cx, Deadline::NOW) == Ok(1)
+        && Q.receive(cx, Deadline::NOW) == Ok(2)
+        && Q.receive(cx, after(cx, 2)) == Err(TimedOut);
+    report("queue", ok);
+    F.set(cx, 5);
+    let ok = F.wait(cx, Wait::All(5), Deadline::NOW) == Ok(5)
+        && F.wait(cx, Wait::All(7), after(cx, 1)) == Err(TimedOut);
+    report("event flags", ok);
+    cx.id().notify(cx, 9);
+    report("notification", cx.wait_notification(Deadline::NOW) == Ok(9));
+
+    MODE.store(RELEASE, Relaxed);
+    let ok = FROM_ISR.acquire(cx, Deadline::NOW).is_err();
+    raise();
+    report(
+        "release from an interrupt",
+        ok && FROM_ISR.acquire(cx, after(cx, 1)).is_ok(),
+    );
+}
+
+fn inheritance(cx: &ThreadCx) {
+    START.set(cx, 1);
+    let waited = WAITED.receive(cx, after(cx, 500));
+    println!("     high waited {waited:?} us, low needed 5000, middle ran 50000");
+    report("priority inheritance", matches!(waited, Ok(w) if w < 6000));
+    cx.sleep(ms(100));
+}
+
+struct Stats(u32, u32, u32);
+
+fn measure(mut f: impl FnMut() -> u32) -> Stats {
+    let mut stats = Stats(u32::MAX, 0, 0);
+    const N: u32 = 1000;
+    for _ in 0..N {
+        let n = f();
+        stats = Stats(stats.0.min(n), stats.1.max(n), stats.2 + n / 8);
+    }
+    stats.2 = stats.2 / N * 8;
+    stats
+}
+
+fn show(name: &str, Stats(min, max, mean): Stats) {
+    let ns = |cycles: u32| cycles * 1000 / CPU_MHZ;
+    println!(
+        "bench {name}: min {} ns, mean {} ns, max {} ns",
+        ns(min),
+        ns(mean),
+        ns(max)
+    );
+}
+
+fn benchmark(cx: &ThreadCx) {
+    show(
+        "empty measurement",
+        measure(|| cycles().wrapping_neg().wrapping_add(cycles())),
+    );
+    show(
+        "semaphore release to waiting thread",
+        measure(|| {
+            let start = cycles();
+            PING.release(cx);
+            PONG.load(Relaxed).wrapping_sub(start)
+        }),
+    );
+    static FREE: Mutex<u32> = Mutex::new(0);
+    show(
+        "mutex lock and unlock, free",
+        measure(|| {
+            let start = cycles();
+            *black_box(FREE.lock(cx, Deadline::NEVER).unwrap()) += 1;
+            cycles().wrapping_sub(start)
+        }),
+    );
+    MODE.store(NOTHING, Relaxed);
+    show(
+        "interrupt entry",
+        measure(|| {
+            raise();
+            ENTERED_AT
+                .load(Relaxed)
+                .wrapping_sub(RAISED_AT.load(Relaxed))
+        }),
+    );
+}
+
+fn register_test(cx: &ThreadCx) {
+    // The register test ends with interrupts that switch between the two threads.
+    MODE.store(GIVE_WAY, Relaxed);
+    SWITCHES.store(0, Relaxed);
+    let start = cx.now();
+    FILL.release(cx);
+    FILL.release(cx);
+    let a = FILLED.receive(cx, after(cx, 60_000));
+    let b = FILLED.receive(cx, after(cx, 60_000));
+    let us = (cx.now() - start).as_micros();
+    let switches = SWITCHES.load(Relaxed);
+    println!(
+        "     {switches} switches in {} ms, rounds left {a:?} {b:?}",
+        us / 1000
+    );
+    println!(
+        "bench forced switch with register check: {} ns",
+        us * 1000 / u64::from(switches)
+    );
+    report(
+        "registers survive a million switches",
+        (a, b) == (Ok(0), Ok(0)) && switches >= 1_000_000,
+    );
+}
+
+#[main]
+fn main() -> ! {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let _peripherals = esp_hal::init(config);
+    Console::set_clock(80_000_000);
+    println!("\n{} {}, kernel tests", NAME, VERSION);
+    // SAFETY: `Software1` above handles this interrupt.
+    unsafe {
+        asm!("rsr.intenable {0}", "or {0}, {0}, {1}", "wsr.intenable {0}", "rsync", out(reg) _, in(reg) DEVICE)
+    };
+    static THREADS: [&Thread; 7] = [&TEST, &FILL_A, &FILL_B, &PARTNER, &LOW, &MIDDLE, &HIGH];
+    start(&THREADS)
+}

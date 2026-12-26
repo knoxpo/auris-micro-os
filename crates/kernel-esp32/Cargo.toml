@@ -1,0 +1,16 @@
+[package]
+name = "auris-kernel-esp32"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+auris-kernel.workspace = true
+auris-port-esp32.workspace = true
+# Only for its interrupt vectors, which the radio driver needs as well.
+esp-hal.workspace = true

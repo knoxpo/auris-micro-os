@@ -26,7 +26,7 @@ pub const LAYOUT: Layout = Layout {
 };
 
 #[cfg(target_arch = "xtensa")]
-pub(crate) mod reg {
+pub mod reg {
     /// # Safety
     /// `address` must be a register that may be read now.
     #[inline(always)]

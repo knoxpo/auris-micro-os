@@ -68,6 +68,11 @@ pub struct ThreadCx(PhantomData<*mut ()>);
 pub struct IsrCx(PhantomData<*mut ()>);
 
 impl IsrCx {
+    /// Ends the turn of the thread that was interrupted.
+    pub fn give_way(&self) {
+        with(Core::give_way);
+    }
+
     /// # Safety
     /// Only for a port, in an interrupt that ends by asking [`port::switch_due`].
     pub unsafe fn new() -> Self {
