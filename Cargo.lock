@@ -241,6 +241,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-stress-test"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-crash",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
