@@ -12,8 +12,8 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, crash records |
-| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. The Bluetooth controller starts on the board, but no phone can connect yet |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, crash records |
+| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. The Bluetooth controller starts on the board. No phone has connected yet |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target |
 | `tools/` | Programs for your computer: the `auris` command and the image packer |
@@ -31,6 +31,10 @@ scripts/run.sh hello 10                               # run an example; overwrit
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
+scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
+scripts/run.sh async-test 60 "async-test: ok"         # test async tasks, and the Bluetooth host without the radio
+scripts/run.sh radio-start 60 "radio-start: ok"       # start the Bluetooth controller
+scripts/run.sh bluetooth 7200 "bluetooth: ok"         # a device for a phone; ends after 1 hour of one connection
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time

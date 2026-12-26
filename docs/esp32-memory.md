@@ -36,6 +36,10 @@ instruction RAM. [Sizes](../benchmarks/radio-start-374ca4e9c3f8.txt) of a first 
 On the board, that program used at most 11,344 bytes of the heap and 1,632 of the 5,120 bytes of the
 library's stack, while advertising and listening, [without a connection](../benchmarks/radio-start-cee4c15a6961.txt).
 
+The [`bluetooth` example](../benchmarks/bluetooth-fa7c9ffdc383.txt) also has the host. Its static data takes 50,892 bytes
+of the main data RAM, among them 29,696 for all stacks and 11,508 for the host. These numbers are
+from the build. What a connection needs is not measured yet.
+
 The controller also has first values at `3FFAE6E0` to `3FFAFF10`, in the gap below its region.
 
 ## In the PRD's gaps, not tested
