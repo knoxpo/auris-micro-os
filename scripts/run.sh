@@ -25,4 +25,5 @@ put 0x1000 boot.bin
 put 0x20000 app.bin
 put 0xFF000 record.bin
 scripts/flash.sh 0 "$out/all.img"
-exec scripts/listen.sh "${@:2}"
+# Reset noise is not valid text, so keep only printable characters.
+scripts/listen.sh "${@:2}" | LC_ALL=C tr -cd "\11\12\40-\176"

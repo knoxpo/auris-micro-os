@@ -63,6 +63,10 @@ impl Deadline {
     pub const fn at(instant: Instant) -> Self {
         Self(instant.0)
     }
+
+    pub(crate) fn passed(self) -> bool {
+        self != Self::NEVER && (self == Self::NOW || self.0 <= crate::port::now())
+    }
 }
 
 /// The deadline passed first. This is an ordinary result, not a fault.

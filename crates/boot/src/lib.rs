@@ -14,7 +14,7 @@
 
 mod record;
 
-pub use record::{IMAGE_RECORD_LEN, ImageRecord, SELECTION_RECORD_LEN, Selection};
+pub use record::{IMAGE_RECORD_LEN, ImageRecord, SELECTION_RECORD_LEN, Selection, crc32};
 use sha2::{Digest, Sha256};
 
 /// Flash as the bootloader needs it. Offsets are from the start of flash.

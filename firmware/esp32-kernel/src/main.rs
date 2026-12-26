@@ -13,9 +13,14 @@ use core::{
 
 use auris_kernel::*;
 use auris_kernel_esp32::in_interrupt;
-use auris_port_esp32::console::Console;
+use auris_port_esp32::{console::Console, reg};
 use esp_backtrace as _;
-use esp_hal::{clock::CpuClock, main};
+use esp_hal::{
+    clock::CpuClock,
+    interrupt::{InterruptHandler, Priority as HandlerPriority, bind_handler},
+    main,
+    peripherals::Interrupt,
+};
 use esp_println::println;
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -176,8 +181,12 @@ fn test(cx: ThreadCx) -> ! {
     sleeping(&cx);
     primitives(&cx);
     inheritance(&cx);
+    nested_interrupts(&cx);
     benchmark(&cx);
     register_test(&cx);
+    let longest = auris_kernel_esp32::measure::take_longest() * 1000 / CPU_MHZ;
+    println!("bench longest critical section: {longest} ns");
+    report("critical sections within 10 us", longest <= 10_000);
 
     let threads = (0..MAX_THREADS).filter_map(info);
     threads.for_each(|t| println!("stack {}: {} of {}", t.name, t.stack_used, t.stack_size));
@@ -245,6 +254,45 @@ fn primitives(cx: &ThreadCx) {
         "release from an interrupt",
         ok && FROM_ISR.acquire(cx, after(cx, 1)).is_ok(),
     );
+}
+
+static OUTER: Semaphore = Semaphore::new(0);
+static NESTED: AtomicU32 = AtomicU32::new(0);
+/// Raises and clears `FROM_CPU_INTR1`.
+const FROM_CPU_1: usize = 0x3FF0_00E0;
+
+extern "C" fn outer_handler() {
+    // SAFETY: clears this interrupt's own request. This is a level 1 handler.
+    unsafe {
+        reg::write(FROM_CPU_1, 0);
+        in_interrupt(|isr| {
+            let before = cycles();
+            raise();
+            // The level 3 handler has run if its time stamp is newer than `before`.
+            let inside = ENTERED_AT.load(Relaxed).wrapping_sub(before) < 10_000;
+            NESTED.store(u32::from(inside), Relaxed);
+            OUTER.release_from_isr(isr);
+        });
+    }
+}
+
+/// A level 3 interrupt arrives during a level 1 handler, and both use the kernel.
+fn nested_interrupts(cx: &ThreadCx) {
+    MODE.store(RELEASE, Relaxed);
+    bind_handler(
+        Interrupt::FROM_CPU_INTR1,
+        InterruptHandler::new(outer_handler, HandlerPriority::Priority1),
+    );
+    let mut ok = true;
+    for _ in 0..1000 {
+        NESTED.store(0, Relaxed);
+        // SAFETY: raises the interrupt that was just bound.
+        unsafe { reg::write(FROM_CPU_1, 1) };
+        ok &= OUTER.acquire(cx, after(cx, 1)).is_ok()
+            && FROM_ISR.acquire(cx, after(cx, 1)).is_ok()
+            && NESTED.load(Relaxed) == 1;
+    }
+    report("nested interrupts, 1000 times", ok);
 }
 
 fn inheritance(cx: &ThreadCx) {

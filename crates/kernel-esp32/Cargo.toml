@@ -5,11 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Records how long critical sections last. Costs time in each one.
+measure = []
+
 [lib]
 test = false
 doctest = false
 
 [dependencies]
+auris-crash.workspace = true
 auris-kernel.workspace = true
 auris-port-esp32.workspace = true
 # Only for its interrupt vectors, which the radio driver needs as well.

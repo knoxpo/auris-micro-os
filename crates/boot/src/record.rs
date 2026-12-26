@@ -132,7 +132,7 @@ fn word(b: &[u8], at: usize) -> u32 {
 }
 
 /// The common CRC-32, one bit at a time. The records are too short to need a table.
-fn crc32(data: &[u8]) -> u32 {
+pub fn crc32(data: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for &byte in data {
         crc ^= u32::from(byte);

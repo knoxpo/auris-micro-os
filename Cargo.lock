@@ -34,6 +34,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-crash"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+]
+
+[[package]]
 name = "auris-esp32"
 version = "0.0.0"
 dependencies = [
@@ -52,6 +59,20 @@ version = "0.0.0"
 dependencies = [
  "auris-boot",
  "auris-port-esp32",
+]
+
+[[package]]
+name = "auris-esp32-crash"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-crash",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-port-esp32",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
 ]
 
 [[package]]
@@ -75,6 +96,7 @@ version = "0.0.0"
 name = "auris-kernel-esp32"
 version = "0.0.0"
 dependencies = [
+ "auris-crash",
  "auris-kernel",
  "auris-port-esp32",
  "esp-hal",

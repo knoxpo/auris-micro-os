@@ -12,7 +12,7 @@ bench = false
 
 [dependencies]
 auris-kernel.workspace = true
-auris-kernel-esp32.workspace = true
+auris-kernel-esp32 = { workspace = true, features = ["measure"] }
 auris-port-esp32.workspace = true
 esp-hal.workspace = true
 esp-backtrace.workspace = true

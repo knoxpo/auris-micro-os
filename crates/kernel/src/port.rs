@@ -37,7 +37,7 @@ unsafe extern "Rust" {
 ///
 /// Pass 0 on the very first call, when no thread was running.
 pub fn on_switch(old_stack: usize) -> usize {
-    with(|core| core.switch(old_stack, now()))
+    with(|core| core.switch(old_stack))
 }
 
 /// Wakes threads whose deadline has passed. Returns whether a switch is due.
@@ -46,8 +46,9 @@ pub fn on_alarm() -> bool {
         let now = now();
         // The port's alarm has gone off, so it has none now.
         core.alarm = u64::MAX;
+        core.alarm_stale = true;
         core.expire(now);
-        let due = core.switch_due(now);
+        let due = core.switch_due();
         if !due {
             set_alarm(core);
         }
@@ -59,7 +60,7 @@ pub fn on_alarm() -> bool {
 /// from an interrupt.
 pub fn switch_due() -> bool {
     with(|core| {
-        let due = core.switch_due(now());
+        let due = core.switch_due();
         if !due {
             set_alarm(core);
         }
@@ -73,6 +74,9 @@ pub(crate) fn now() -> u64 {
 }
 
 pub(crate) fn set_alarm(core: &mut sched::Core) {
+    if !core::mem::take(&mut core.alarm_stale) {
+        return;
+    }
     let next = core.next_alarm();
     if next != core.alarm {
         core.alarm = next;

@@ -7,7 +7,7 @@
 //! object means looking at every thread, which is cheap because there are at most
 //! [`MAX_THREADS`], and it leaves nothing to clean up when a wait times out.
 
-use crate::time::Duration;
+use crate::{port, time::Duration};
 
 /// Includes the idle thread.
 pub const MAX_THREADS: usize = 32;
@@ -116,6 +116,8 @@ pub(crate) struct Core {
     since: u64,
     /// The alarm the port has now.
     pub alarm: u64,
+    /// Whether the next alarm may have changed since it was last worked out.
+    pub alarm_stale: bool,
 }
 
 impl Core {
@@ -129,6 +131,7 @@ impl Core {
             order: 0,
             since: 0,
             alarm: u64::MAX,
+            alarm_stale: true,
         }
     }
 
@@ -179,6 +182,7 @@ impl Core {
         if self.slots[index as usize].state == State::Ready {
             self.unlink(index);
         }
+        self.alarm_stale = true;
         self.slots[index as usize].state = State::Free;
         self.slots[index as usize].owner = NONE;
         if owner != NONE {
@@ -283,17 +287,18 @@ impl Core {
         }
     }
 
-    pub fn switch_due(&mut self, now: u64) -> bool {
-        self.pick(now) != self.current
+    pub fn switch_due(&mut self) -> bool {
+        self.pick() != self.current
     }
 
     /// Makes the thread that should run the current one.
-    pub fn switch(&mut self, old_stack: usize, now: u64) -> usize {
+    pub fn switch(&mut self, old_stack: usize) -> usize {
         if self.current != NONE {
             self.slots[self.current as usize].stack_pointer = old_stack;
         }
-        let next = self.pick(now);
+        let next = self.pick();
         if next != self.current {
+            let now = port::now();
             if self.current != NONE {
                 // A thread that is preempted keeps the rest of its turn, not a new one.
                 let old = &mut self.slots[self.current as usize];
@@ -301,8 +306,9 @@ impl Core {
             }
             self.current = next;
             self.since = now;
+            self.alarm_stale = true;
         }
-        crate::port::set_alarm(self);
+        port::set_alarm(self);
         self.slots[next as usize].stack_pointer
     }
 
@@ -318,15 +324,18 @@ impl Core {
     }
 
     /// Ends a turn that is over, then returns the thread that should run.
-    fn pick(&mut self, now: u64) -> u8 {
+    fn pick(&mut self) -> u8 {
         let first = self.first[self.ready.ilog2() as usize];
         if first != self.current {
             return first;
         }
-        if now >= self.since + self.slots[first as usize].turn {
-            // Alone at its priority, it simply starts another turn.
-            self.since = now;
-            self.give_way();
+        // Reading the clock takes time, so only do it when it matters.
+        if self.has_peer(first) {
+            let now = port::now();
+            if now >= self.since + self.slots[first as usize].turn {
+                self.since = now;
+                self.give_way();
+            }
         }
         self.first[self.ready.ilog2() as usize]
     }
@@ -376,6 +385,7 @@ impl Core {
     }
 
     fn push(&mut self, index: u8) {
+        self.alarm_stale = true;
         let level = self.slots[index as usize].level as usize;
         let last = self.last[level];
         self.slots[index as usize].previous = last;
@@ -391,6 +401,7 @@ impl Core {
     }
 
     fn push_first(&mut self, index: u8) {
+        self.alarm_stale = true;
         let level = self.slots[index as usize].level as usize;
         let first = self.first[level];
         self.slots[index as usize].previous = NONE;
@@ -405,6 +416,7 @@ impl Core {
     }
 
     fn unlink(&mut self, index: u8) {
+        self.alarm_stale = true;
         let Slot {
             level,
             next,

@@ -8,7 +8,6 @@ use core::{
 };
 
 use crate::{
-    port,
     sched::{Core, ThreadId},
     thread::{IsrCx, ThreadCx, act, wait_for, with},
     time::{Deadline, TimedOut},
@@ -61,7 +60,7 @@ impl Semaphore {
             if self.take(core) {
                 return Ok(false);
             }
-            if deadline.0 <= port::now() {
+            if deadline.passed() {
                 return Err(TimedOut);
             }
             core.block(address(self), deadline.0, None);
@@ -135,7 +134,7 @@ impl RawMutex {
                 }
                 Some((owner, _)) => *owner,
             };
-            if deadline.0 <= port::now() {
+            if deadline.passed() {
                 return Err(TimedOut);
             }
             core.block(address(self), deadline.0, Some(owner));

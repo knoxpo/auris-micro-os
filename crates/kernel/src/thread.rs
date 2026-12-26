@@ -29,7 +29,7 @@ pub(crate) fn with<R>(f: impl FnOnce(&mut Core) -> R) -> R {
 pub(crate) fn act<R>(f: impl FnOnce(&mut Core) -> R) -> R {
     let (result, due) = with(|core| {
         let result = f(core);
-        let due = core.switch_due(port::now());
+        let due = core.switch_due();
         if !due {
             port::set_alarm(core);
         }
@@ -185,7 +185,7 @@ pub(crate) fn wait_for<R>(
             if let Some(result) = attempt(core) {
                 return Some(Ok(result));
             }
-            if deadline.0 <= port::now() {
+            if deadline.passed() {
                 return Some(Err(TimedOut));
             }
             core.block(on, deadline.0, None);
@@ -324,6 +324,11 @@ pub unsafe fn spawn_raw(
         act(|_| ());
     }
     Ok(id)
+}
+
+/// The name of the running thread, if the kernel has started.
+pub fn current_name() -> Option<&'static str> {
+    with(|core| core.current().map(|id| core.slots[id.index as usize].name))
 }
 
 /// What a debugger or a report wants to know about a thread.

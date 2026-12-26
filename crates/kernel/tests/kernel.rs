@@ -22,10 +22,12 @@ fn after(cx: &ThreadCx, n: u64) -> Deadline {
     Deadline::at(cx.now() + ms(n))
 }
 
+type Scenario = fn(&ThreadCx);
+
 #[test]
 fn kernel() {
     sim::boot(|cx| {
-        let scenarios: [(&str, fn(&ThreadCx)); 14] = [
+        let scenarios: [(&str, Scenario); 14] = [
             ("priorities", priorities),
             ("sleep", sleep),
             ("turns", turns),

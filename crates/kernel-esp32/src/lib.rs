@@ -10,6 +10,8 @@
 #![cfg(target_arch = "xtensa")]
 #![feature(asm_experimental_arch)]
 
+pub mod crash;
+
 use core::{arch::asm, cell::UnsafeCell, mem::size_of, ptr};
 
 use auris_kernel::{IsrCx, port};
@@ -75,7 +77,9 @@ extern "C" fn switch(saved: *mut TrapFrame, _next: *mut TrapFrame) -> *mut TrapF
     if let Some(name) = started.then(auris_kernel::stack_check).flatten() {
         panic!("thread {name} has overrun its stack");
     }
-    port::on_switch(if started { saved as usize } else { 0 }) as *mut TrapFrame
+    let next = port::on_switch(if started { saved as usize } else { 0 });
+    crash::note_thread();
+    next as *mut TrapFrame
 }
 
 extern "C" fn alarm() {
@@ -83,6 +87,44 @@ extern "C" fn alarm() {
     unsafe { reg::write(INT_CLEAR, 1) };
     if port::on_alarm() {
         vectors::request_context_switch(Cpu::ProCpu);
+    }
+}
+
+/// The longest critical section so far, in processor cycles.
+#[cfg(feature = "measure")]
+pub mod measure {
+    use core::{
+        arch::asm,
+        sync::atomic::{AtomicU32, Ordering::Relaxed},
+    };
+
+    static START: AtomicU32 = AtomicU32::new(0);
+    static LONGEST: AtomicU32 = AtomicU32::new(0);
+
+    fn cycles() -> u32 {
+        let n: u32;
+        // SAFETY: reads the cycle counter.
+        unsafe { asm!("rsr.ccount {0}", out(reg) n) };
+        n
+    }
+    /// Only sections that a thread enters count, not those inside an interrupt.
+    fn outermost(state: usize) -> bool {
+        state & 0xF == 0
+    }
+    pub(crate) fn entered(state: usize) {
+        if outermost(state) {
+            START.store(cycles(), Relaxed);
+        }
+    }
+    pub(crate) fn leaving(state: usize) {
+        if outermost(state) {
+            let time = cycles().wrapping_sub(START.load(Relaxed));
+            LONGEST.store(LONGEST.load(Relaxed).max(time), Relaxed);
+        }
+    }
+    /// Returns the longest since the last call.
+    pub fn take_longest() -> u32 {
+        LONGEST.swap(0, Relaxed)
     }
 }
 
@@ -158,11 +200,15 @@ fn auris_port_enter() -> usize {
     // SAFETY: masks levels 1 to 3. As the compiler must assume memory changes here, it
     // moves no access out of the critical section.
     unsafe { asm!("rsil {0}, 3", out(reg) state) };
+    #[cfg(feature = "measure")]
+    measure::entered(state);
     state
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_exit(state: usize) {
+    #[cfg(feature = "measure")]
+    measure::leaving(state);
     // SAFETY: puts back what `auris_port_enter` returned.
     unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
 }
