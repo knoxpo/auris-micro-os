@@ -31,6 +31,13 @@ unsafe extern "Rust" {
     /// Calls [`on_alarm`] once at this time, or at once if it has passed. `u64::MAX` means
     /// never. Replaces the alarm before.
     pub(crate) fn auris_port_alarm(at: u64);
+    /// Masks every interrupt whose handler may use flash, for as long as a flash operation
+    /// takes. Returns the state to restore. The clock must go on.
+    pub(crate) fn auris_port_enter_window() -> usize;
+    pub(crate) fn auris_port_exit_window(state: usize);
+    /// The fastest counter there is, for traces. It may wrap.
+    #[cfg(feature = "trace")]
+    pub(crate) fn auris_port_cycles() -> u32;
     /// Waits for the next interrupt.
     pub(crate) fn auris_port_idle();
 }

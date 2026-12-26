@@ -9,6 +9,9 @@ mod sched;
 mod sync;
 mod thread;
 mod time;
+#[cfg(feature = "trace")]
+pub mod trace;
+mod window;
 
 pub use sched::{MAX_THREADS, Priority, SLICE, ThreadId};
 pub use sync::{EventFlags, Full, Mutex, MutexGuard, Queue, RecursiveMutex, Semaphore, Wait};
@@ -17,6 +20,7 @@ pub use thread::{
     start,
 };
 pub use time::{Deadline, Duration, Instant, TimedOut};
+pub use window::{FlashWindow, flash_window, longest_flash_window, on_flash_window};
 
 pub const NAME: &str = "Auris Micro OS";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -11,7 +11,8 @@ test = false
 bench = false
 
 [dependencies]
-auris-kernel.workspace = true
+auris-boot.workspace = true
+auris-kernel = { workspace = true, features = ["trace"] }
 auris-kernel-esp32 = { workspace = true, features = ["measure"] }
 auris-chip-esp32.workspace = true
 esp-hal.workspace = true

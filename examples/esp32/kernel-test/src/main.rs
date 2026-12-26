@@ -11,9 +11,11 @@ use core::{
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
 
-use auris_chip_esp32::{console::Console, reg};
+use auris_boot::Flash;
+use auris_chip_esp32::{console::Console, flash::RomFlash, reg};
 use auris_kernel::*;
 use auris_kernel_esp32::{
+    flash::WindowedFlash,
     in_interrupt,
     measure::{Longest, take_longest},
 };
@@ -182,13 +184,15 @@ fn report(name: &str, passed: bool) {
 fn test(cx: ThreadCx) -> ! {
     println!("kernel started, {} us", cx.now().as_micros());
     let mut longest = Longest::default();
-    let parts: [(&str, fn(&ThreadCx)); 6] = [
+    let parts: [(&str, fn(&ThreadCx)); 8] = [
         ("sleeping", sleeping),
         ("primitives", primitives),
         ("inheritance", inheritance),
         ("nested interrupts", nested_interrupts),
         ("benchmark", benchmark),
         ("registers", register_test),
+        ("flash windows", flash_windows),
+        ("the clock wrap", clock_wrap),
     ];
     for (name, part) in parts {
         part(&cx);
@@ -324,11 +328,101 @@ fn nested_interrupts(cx: &ThreadCx) {
 }
 
 fn inheritance(cx: &ThreadCx) {
+    trace::start();
     START.set(cx, 1);
     let waited = WAITED.receive(cx, after(cx, 500));
+    trace::stop();
+    show_inheritance();
     println!("     high waited {waited:?} us, low needed 5000, middle ran 50000");
     report("priority inheritance", matches!(waited, Ok(w) if w < 6000));
     cx.sleep(ms(100));
+}
+
+/// `low` holds the mutex that `high` wants. It must get the priority of `high`, let go
+/// before `middle` runs, and lose the priority again.
+fn show_inheritance() {
+    let named = |name| (0..MAX_THREADS).find(|&i| info(i).is_some_and(|t| t.name == name));
+    let [low, middle, high] = ["low", "middle", "high"].map(|n| named(n).unwrap() as u8);
+    let mut first = None;
+    let mut step = 0;
+    for entry in trace::entries() {
+        let name = match entry.thread {
+            t if t == low => "low",
+            t if t == middle => "middle",
+            t if t == high => "high",
+            _ => continue,
+        };
+        let us = entry.at.wrapping_sub(*first.get_or_insert(entry.at)) / CPU_MHZ;
+        println!("trace {us:6} us  {name:6} {:?}", entry.event);
+        step = match (step, name, entry.event) {
+            (0, "low", trace::Event::Priority(15)) => 1,
+            (1, "middle", trace::Event::Run) => 9,
+            (1, "low", trace::Event::Priority(2)) => 2,
+            (2, "high", trace::Event::Run) => 3,
+            _ => step,
+        };
+    }
+    report("priority inheritance in the trace", step == 3);
+}
+
+/// Unused flash between slot B and the crash records.
+const SPARE: u32 = 0x1E_0000;
+
+/// Writes flash while another thread and an interrupt keep working.
+fn flash_windows(cx: &ThreadCx) {
+    static HEARD: AtomicU32 = AtomicU32::new(0);
+    on_flash_window(
+        cx,
+        Some(|window| {
+            let add = match window {
+                FlashWindow::Opens => 1,
+                FlashWindow::Closed(_) => 1 << 16,
+            };
+            HEARD.fetch_add(add, Relaxed);
+        }),
+    );
+    // SAFETY: nothing else uses flash commands, and the windows mask the interrupts.
+    let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
+    let mut data = [0; 1024];
+    let mut back = [0; 1024];
+    for (n, byte) in data.iter_mut().enumerate() {
+        *byte = (n * 7 + n / 256) as u8;
+    }
+    let started = cx.now();
+    let mut ok = flash.erase_sector(SPARE).is_ok();
+    let erased = cx.now();
+    ok &= flash.program(SPARE, &data).is_ok();
+    let programmed = cx.now();
+    ok &= flash.read(SPARE, &mut back).is_ok() && back == data;
+    let longest = longest_flash_window(cx).as_micros();
+    println!(
+        "     erase {} us, program 1 KiB {} us, read {} us, longest window {longest} us",
+        (erased - started).as_micros(),
+        (programmed - erased).as_micros(),
+        (cx.now() - programmed).as_micros(),
+    );
+    // One erase, four pages written and four read.
+    let heard = HEARD.load(Relaxed);
+    ok &= heard == 9 << 16 | 9 && longest > 1000;
+    on_flash_window(cx, None);
+    report("flash windows", ok);
+}
+
+/// Sleeps across the moment when the lower half of the clock starts again at zero, 71
+/// minutes after a reset.
+fn clock_wrap(cx: &ThreadCx) {
+    const WRAP: u64 = 1 << 32;
+    let mut ok = cx.now().as_micros() < WRAP - 20_000;
+    // SAFETY: a test, and forwards as was just checked.
+    unsafe { auris_kernel_esp32::set_clock(WRAP - 20_000) };
+    for until in [WRAP - 10_000, WRAP, WRAP + 10_000] {
+        cx.sleep_until(Instant::from_micros(until));
+        ok &= (until..until + 100).contains(&cx.now().as_micros());
+    }
+    static EMPTY: Semaphore = Semaphore::new(0);
+    ok &= EMPTY.acquire(cx, after(cx, 5)).is_err();
+    println!("     the clock is at {} us", cx.now().as_micros());
+    report("clock wrap", ok);
 }
 
 struct Stats(u32, u32, u32);

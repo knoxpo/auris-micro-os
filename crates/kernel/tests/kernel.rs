@@ -1,5 +1,6 @@
 //! The kernel's behaviour, on a simulated chip.
 
+#[allow(dead_code, reason = "shared with the other tests")]
 mod sim;
 
 use std::sync::Mutex as Log;
@@ -27,7 +28,7 @@ type Scenario = fn(&ThreadCx);
 #[test]
 fn kernel() {
     sim::boot(|cx| {
-        let scenarios: [(&str, Scenario); 18] = [
+        let scenarios: [(&str, Scenario); 19] = [
             ("priorities", priorities),
             ("sleep", sleep),
             ("turns", turns),
@@ -46,6 +47,7 @@ fn kernel() {
             ("masked_threads_switch_later", masked_threads_switch_later),
             ("notifications", notifications),
             ("slots_are_reused", slots_are_reused),
+            ("flash_windows", flash_windows),
         ];
         for (name, scenario) in scenarios {
             println!("{name}");
@@ -476,4 +478,28 @@ fn masked_threads_switch_later(cx: &ThreadCx) {
         log("still masked");
     });
     assert_eq!(take(), "still masked urgent");
+}
+
+fn flash_windows(cx: &ThreadCx) {
+    let _all = together(cx);
+    on_flash_window(
+        cx,
+        Some(|window| match window {
+            FlashWindow::Opens => log("opens"),
+            FlashWindow::Closed(time) => log(format!("closed:{}", time.as_micros())),
+        }),
+    );
+    spawn("urgent", 9, |cx| {
+        cx.sleep(ms(1));
+        log("urgent");
+    });
+    // Everything waits until the window is over, however urgent.
+    cx.sleep(Duration::from_micros(500));
+    assert_eq!(flash_window(cx, || sim::flash_operation(45_000)), ());
+    cx.sleep(Duration::from_micros(1));
+    assert_eq!(flash_window(cx, || 7), 7);
+    assert_eq!(longest_flash_window(cx), ms(45));
+    on_flash_window(cx, None);
+    flash_window(cx, || sim::flash_operation(1));
+    assert_eq!(take(), "opens closed:45000 urgent opens closed:0");
 }

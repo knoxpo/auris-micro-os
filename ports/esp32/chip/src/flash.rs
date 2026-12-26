@@ -52,8 +52,8 @@ pub struct RomFlash(());
 impl RomFlash {
     /// # Safety
     /// While this exists, no other code may use the flash commands, the second core must
-    /// be stopped, and no interrupt handler may run during an operation. The kernel's
-    /// flash window (KR-14) will take over this duty.
+    /// be stopped, and no interrupt handler may run during an operation. Once the kernel
+    /// runs, `WindowedFlash` in `auris-kernel-esp32` takes care of the interrupts.
     pub unsafe fn new() -> Self {
         Self(())
     }

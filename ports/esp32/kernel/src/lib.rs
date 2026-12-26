@@ -11,6 +11,7 @@
 #![feature(asm_experimental_arch)]
 
 pub mod crash;
+pub mod flash;
 
 use core::{arch::asm, cell::UnsafeCell, mem::size_of, ptr};
 
@@ -72,7 +73,7 @@ pub unsafe fn in_interrupt<R>(handler: impl FnOnce(&IsrCx) -> R) -> R {
 /// `next` is unused: the state of every thread stays on its own stack.
 extern "C" fn switch(saved: *mut TrapFrame, _next: *mut TrapFrame) -> *mut TrapFrame {
     #[cfg(feature = "measure")]
-    let start = measure::cycles();
+    let start = auris_port_cycles();
     static mut STARTED: bool = false;
     // SAFETY: this code cannot interrupt itself, and nothing else uses the variable.
     let started = unsafe { ptr::replace(&raw mut STARTED, true) };
@@ -97,10 +98,9 @@ extern "C" fn alarm() {
 /// How long the kernel keeps interrupts of level 3 and below waiting, in processor cycles.
 #[cfg(feature = "measure")]
 pub mod measure {
-    use core::{
-        arch::asm,
-        sync::atomic::{AtomicU32, Ordering::Relaxed},
-    };
+    use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    use crate::auris_port_cycles;
 
     /// By the level that was interrupted, because a section at one level can begin while a
     /// handler of a lower level runs.
@@ -109,20 +109,14 @@ pub mod measure {
     static INTERRUPT: AtomicU32 = AtomicU32::new(0);
     static SWITCH: AtomicU32 = AtomicU32::new(0);
 
-    pub(crate) fn cycles() -> u32 {
-        let n: u32;
-        // SAFETY: reads the cycle counter.
-        unsafe { asm!("rsr.ccount {0}", out(reg) n) };
-        n
-    }
     fn longer(longest: &AtomicU32, start: u32) {
-        let time = cycles().wrapping_sub(start);
+        let time = auris_port_cycles().wrapping_sub(start);
         longest.store(longest.load(Relaxed).max(time), Relaxed);
     }
     // Inside a section of level 3 nothing new is held up, so only lower levels count.
     pub(crate) fn entered(state: usize) {
         if let Some(start) = START.get(state & 0xF) {
-            start.store(cycles(), Relaxed);
+            start.store(auris_port_cycles(), Relaxed);
         }
     }
     pub(crate) fn leaving(state: usize) {
@@ -255,6 +249,45 @@ fn auris_port_exit(state: usize) {
     measure::leaving(state);
     // SAFETY: puts back what `auris_port_enter` returned.
     unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_enter_window() -> usize {
+    let state: usize;
+    // SAFETY: masks levels 1 to 3. Handlers above that belong to this port, and must not
+    // use flash.
+    unsafe { asm!("rsil {0}, 3", out(reg) state) };
+    state
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_exit_window(state: usize) {
+    // SAFETY: puts back what `auris_port_enter_window` returned.
+    unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_cycles() -> u32 {
+    let n: u32;
+    // SAFETY: reads the cycle counter.
+    unsafe { asm!("rsr.ccount {0}", out(reg) n) };
+    n
+}
+
+/// Moves the clock forward, to test what happens much later after a reset.
+///
+/// # Safety
+/// Only for tests, and never backwards. Every deadline in between passes at once.
+#[cfg(feature = "measure")]
+pub unsafe fn set_clock(us: u64) {
+    let masked = auris_port_enter_window();
+    // SAFETY: loads the timer that this port owns.
+    unsafe {
+        reg::write(LOAD_LOW, us as u32);
+        reg::write(LOAD_HIGH, (us >> 32) as u32);
+        reg::write(LOAD, 1);
+    }
+    auris_port_exit_window(masked);
 }
 
 #[unsafe(no_mangle)]

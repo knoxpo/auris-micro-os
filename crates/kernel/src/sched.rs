@@ -7,7 +7,7 @@
 //! object means looking at every thread, which is cheap because there are at most
 //! [`MAX_THREADS`], and it leaves nothing to clean up when a wait times out.
 
-use crate::{port, sync::Wait, time::Duration};
+use crate::{port, sync::Wait, time::Duration, window::FlashWindow};
 
 /// Includes the idle thread.
 pub const MAX_THREADS: usize = 32;
@@ -113,6 +113,14 @@ impl Slot {
     };
 }
 
+/// Records an event if the feature `trace` is on.
+macro_rules! trace {
+    ($core:ident, $thread:expr, $($event:tt)*) => {
+        #[cfg(feature = "trace")]
+        $core.trace.add($thread, crate::trace::Event::$($event)*)
+    };
+}
+
 /// The bit of thread `index` in a set of threads. The first thread has the highest bit.
 fn bit(index: u8) -> u32 {
     1 << 31 >> index
@@ -158,6 +166,11 @@ pub(crate) struct Core {
     /// sections, and must finish it before others run.
     pub busy: bool,
     pub started: bool,
+    pub flash_listener: Option<fn(FlashWindow)>,
+    /// In microseconds.
+    pub longest_window: u64,
+    #[cfg(feature = "trace")]
+    pub trace: crate::trace::Trace,
 }
 
 impl Core {
@@ -175,6 +188,10 @@ impl Core {
             deadline: u64::MAX,
             busy: false,
             started: false,
+            flash_listener: None,
+            longest_window: 0,
+            #[cfg(feature = "trace")]
+            trace: crate::trace::Trace::new(),
         }
     }
 
@@ -236,6 +253,7 @@ impl Core {
     /// Takes the running thread off its list until something wakes it.
     pub fn block(&mut self, on: usize, until: u64, owner: Option<ThreadId>) {
         let index = self.current;
+        trace!(self, index, Block);
         self.unlink(index);
         self.blocked |= bit(index);
         self.order = self.order.wrapping_add(1);
@@ -256,6 +274,7 @@ impl Core {
     }
 
     pub fn wake(&mut self, index: u8, timed_out: bool) {
+        trace!(self, index, Wake);
         self.blocked &= !bit(index);
         let slot = &mut self.slots[index as usize];
         debug_assert!(matches!(slot.state, State::Blocked { .. }));
@@ -444,6 +463,7 @@ impl Core {
             }
             self.current = next;
             self.since = now;
+            trace!(self, next, Run);
         }
         port::set_alarm(self);
         self.slots[next as usize].stack_pointer
@@ -500,7 +520,9 @@ impl Core {
                 return;
             }
             let owner = slot.owner;
-            if slot.state == State::Ready {
+            let ready = slot.state == State::Ready;
+            trace!(self, index, Priority(level));
+            if ready {
                 // The running thread keeps its turn when its priority changes.
                 let running = index == self.current;
                 self.unlink(index);

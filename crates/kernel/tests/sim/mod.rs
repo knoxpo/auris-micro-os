@@ -33,6 +33,7 @@ thread_local!(static ME: std::cell::Cell<usize> = const { std::cell::Cell::new(0
 static NOW: AtomicU64 = AtomicU64::new(0);
 static ALARM: AtomicU64 = AtomicU64::new(u64::MAX);
 static MASKED: AtomicBool = AtomicBool::new(false);
+static WINDOW: AtomicBool = AtomicBool::new(false);
 /// Whether the running thread has masked interrupts itself.
 static MASKED_BY_THREAD: AtomicBool = AtomicBool::new(false);
 static DONE: Mutex<Option<mpsc::Sender<Result<(), String>>>> = Mutex::new(None);
@@ -89,6 +90,36 @@ fn auris_port_enter() -> usize {
 #[unsafe(no_mangle)]
 fn auris_port_exit(_state: usize) {
     MASKED.store(false, SeqCst);
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_enter_window() -> usize {
+    assert!(
+        !MASKED.load(SeqCst),
+        "a flash window inside a critical section"
+    );
+    usize::from(WINDOW.swap(true, SeqCst))
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_exit_window(state: usize) {
+    WINDOW.store(state != 0, SeqCst);
+}
+
+/// Lets time pass without interrupts, as flash hardware does.
+pub fn flash_operation(us: u64) {
+    assert!(WINDOW.load(SeqCst), "outside a flash window");
+    NOW.fetch_add(us, SeqCst);
+}
+
+/// Sets the clock before [`boot`].
+pub fn start_clock_at(us: u64) {
+    NOW.store(us, SeqCst);
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_cycles() -> u32 {
+    NOW.load(SeqCst) as u32
 }
 
 #[unsafe(no_mangle)]
