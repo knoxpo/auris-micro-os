@@ -41,6 +41,9 @@ cargo build -p auris-cli                              # here; makes target/debug
 cd device && cargo build --release
 ```
 
+Do the first build without `--locked`: it adds the project itself to `Cargo.lock` and drops the
+packages that it does not use. The versions stay the same, and later builds can use `--locked`.
+
 So far `auris new` is the only command, so there is no command yet that writes such a project
 to a board.
 

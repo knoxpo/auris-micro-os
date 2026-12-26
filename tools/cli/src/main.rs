@@ -24,10 +24,11 @@ usage: auris new <name> --profile <ID> --target <ID> [options]
 exit codes: 0 success, 1 failed, 2 wrong usage";
 
 fn main() -> ExitCode {
-    // Read first, so that wrong usage is reported as JSON too.
+    // Read first, so that it works in any place and wrong usage is reported as JSON too.
     let json = env::args_os().any(|arg| arg == "--json");
     let args = env::args_os()
         .skip(1)
+        .filter(|arg| arg != "--json")
         .map(|arg| arg.into_string())
         .collect::<Result<Vec<_>, _>>();
     let result = match &args {
@@ -39,7 +40,7 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(text) => {
-            println!("{text}");
+            output::print(&text);
             ExitCode::SUCCESS
         }
         Err(failure) => failure.report(json),

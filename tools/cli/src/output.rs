@@ -1,6 +1,9 @@
 //! Failures with their exit code, and JSON.
 
-use std::process::ExitCode;
+use std::{
+    io::{self, Write},
+    process::ExitCode,
+};
 
 /// Something in this computer went wrong, such as a full disk.
 const FAILED: u8 = 1;
@@ -48,15 +51,25 @@ impl Failure {
             if let Some((_, list)) = self.profiles {
                 fields.push(("profiles", list));
             }
-            println!("{}", object(&fields));
+            print(&object(&fields));
         } else {
             if let Some((list, _)) = self.profiles {
-                eprintln!("{list}");
+                print_error(&list);
             }
-            eprintln!("error: {}", self.message);
+            print_error(&format!("error: {}", self.message));
         }
         ExitCode::from(self.code)
     }
+}
+
+/// Prints a line. If nobody reads it any more, as in `auris new ... | true`, the command has
+/// still done its work, so that is not an error. `println!` would panic.
+pub fn print(text: &str) {
+    let _ = writeln!(io::stdout(), "{text}");
+}
+
+fn print_error(text: &str) {
+    let _ = writeln!(io::stderr(), "{text}");
 }
 
 /// A JSON object. The values are JSON already.

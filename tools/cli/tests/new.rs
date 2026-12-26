@@ -341,6 +341,39 @@ fn json() {
     assert!(!folder.join("pump").exists());
 }
 
+#[test]
+fn json_works_in_any_place() {
+    let folder = empty("json-place");
+    let output = auris(&folder, "--json new");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(stdout(&output).contains("the name is missing"));
+    let args = ["--json", "new", "device", "--profile", "micro"];
+    let rest = ["--target", TARGET, "--os-path", REPOSITORY];
+    let output = auris_args(&folder, &[&args[..], &rest].concat());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(stdout(&output).starts_with(r#"{"ok":true,"#));
+}
+
+#[test]
+fn output_that_nobody_reads_changes_nothing() {
+    let folder = empty("closed-output");
+    for (target, code) in [(TARGET, 0), ("esp8266", 2)] {
+        let (stdout_reader, stdout) = std::io::pipe().unwrap();
+        let (stderr_reader, stderr) = std::io::pipe().unwrap();
+        drop((stdout_reader, stderr_reader));
+        let status = Command::new(env!("CARGO_BIN_EXE_auris"))
+            .current_dir(&folder)
+            .args(["new", "device", "--profile", "micro", "--target", target])
+            .args(["--os-path", REPOSITORY])
+            .stdout(stdout)
+            .stderr(stderr)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(code), "{target}");
+    }
+    assert!(folder.join("device/src/main.rs").exists());
+}
+
 /// Runs the command in a terminal, types the answer, and returns the exit code and the screen.
 fn in_terminal(folder: &Path, words: &str, answer: &str) -> (Option<i32>, String) {
     const TERMINAL: &str = r#"

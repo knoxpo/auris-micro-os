@@ -147,9 +147,6 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
     let mut options = Options::default();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        if arg == "--json" {
-            continue;
-        }
         if !arg.starts_with('-') {
             if let Some(name) = &options.name {
                 return Err(Failure::usage(format!(
