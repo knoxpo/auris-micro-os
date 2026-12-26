@@ -131,7 +131,7 @@ and the copy keeps their licence texts.
 - [x] **2.1 eFuse and random numbers.**
   Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
   Works: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
-  Proof on the ESP32, at commit `cee4c15`: `chip-test` printed the same factory address as `espflash board-info`. It also shows that the driver says "off" without a noise source and "ADC" with it, and that it refuses random numbers without one, also once somebody else takes the ADC.
+  Proof on the ESP32, at commit `cee4c15` by the times of the logs, which do not name it: `chip-test` printed the same factory address as `espflash board-info`. It also shows that the driver says "off" without a noise source and "ADC" with it, and that it refuses random numbers without one, also once somebody else takes the ADC.
   Not covered: no board test asks yet whether the driver says "radio" while the radio is on. Nothing here can tell real noise from numbers that only look random.
 - [x] **2.2 Copy without `esp-hal`.**
   Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
@@ -139,7 +139,7 @@ and the copy keeps their licence texts.
   This item says only that it builds. What it does on the ESP32 is in 2.3.
 - [ ] **2.3 Radio start-up.** *Partly done.*
   Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
-  Works on the ESP32, at commit `cee4c15`: `radio-start` ended with ok, in [the result](../benchmarks/radio-start-cee4c15a6961.txt). The controller ran after 226 ms, answered 10 commands, and heard 124 advertisements with its own advertising switched on. It reused calibration data that the start before had stored. The library called 33 of its 61 callbacks, and the 28 others are listed.
+  Works on the ESP32, at the same commit as in 2.1: `radio-start` ended with ok, in [the result](../benchmarks/radio-start-cee4c15a6961.txt). The controller ran after 226 ms, answered 10 commands, and heard 124 advertisements with its own advertising switched on. It reused calibration data that the start before had stored. The library called 33 of its 61 callbacks, and the 28 others are listed.
   Missing:
   - The same run with the newest kernel, which switches threads in another way. The run above was before that.
   - `callback-test` on the ESP32. It calls 55 of the 61 callbacks and checks what each does, but so far it has only passed in the emulator. It covers 32 of the 33. `radio-start` now checks the last one, `patch_apply`. The [list](../ports/esp32/radio/CALLBACKS.md) has all 61, with the 28 that were never called.
@@ -149,7 +149,7 @@ and the copy keeps their licence texts.
 - [ ] **2.4 Packet path.** *Built, not run on a board.*
   Done when: the Bluetooth host resets the controller and reads its version.
   Built: `auris-async` runs Embassy's executor in a kernel thread, `auris-bluetooth` connects the TrouBLE host to the radio driver, and the `bluetooth` example prints the version. Flow control lets the controller send at most 8 packets of data that the host has not read. The host's random numbers come from `random::fill`.
-  Tested on this computer and in the emulator: two of the real hosts connect, pair and exchange data through this code, without a radio. There, 100 packets for a host that reads nothing for a while all arrive, and never more than 8 wait.
+  Tested on this computer and in the emulator: two of the real hosts connect, pair and exchange data through this code, without a radio. There, 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait.
   Missing: the run on the ESP32. Only that shows whether the closed controller accepts the flow control. If it refuses, the example stops with an error.
 - [ ] **2.5 First connection.** *Prepared.*
   Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.

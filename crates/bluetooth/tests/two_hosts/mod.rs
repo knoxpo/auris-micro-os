@@ -315,7 +315,10 @@ async fn device(air: &Air) {
                     GattConnectionEvent::Gatt { event } => {
                         match &event {
                             GattEvent::NotAllowed(_) => refused += 1,
-                            GattEvent::Write(write) => write.with_data(|_, data| last = data[0]),
+                            GattEvent::Write(write) => write.with_data(|_, data| {
+                                assert_eq!(data, [last + 1], "a write is lost");
+                                last = data[0];
+                            }),
                             _ => {}
                         }
                         event.accept().unwrap().send().await;

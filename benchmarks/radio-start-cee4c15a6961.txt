@@ -2,6 +2,8 @@ The radio on the board, roadmap items 2.1 and 2.3. Run on 27 December 2026.
 settings chip: ESP32 revision 3.1, one core at 240 MHz
 settings build: cee4c15a6961, with the kernel from before the faster thread switch. NOT REPEATED
 settings   with the newer kernel, which has been under the radio since the merge after this commit.
+settings   The program does not print its build. The commit was worked out afterwards, from the
+settings   times of the logs and of the commits
 settings commands: scripts/run.sh radio-start, HOST=chip_test.py scripts/run.sh chip-test 120,
 settings   scripts/run.sh kernel-test, and espflash board-info. Both tests passed, and chip-test
 settings   printed the same factory address as board-info
