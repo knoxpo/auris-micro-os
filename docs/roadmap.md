@@ -105,9 +105,16 @@ To leave this phase, on one core:
 
 This phase is also C0 of Auris Connect, the radio adapter.
 
+Decided on 26 December 2026: we keep our own copy of Espressif's `esp-radio` and change it,
+instead of writing a new thin driver as the PRD planned. Its calls to `esp-hal` are replaced with
+our own hardware layer, so an Auris image still never holds `esp-hal`. `esp-phy`, which it needs
+for the radio's analog part, is treated the same way. Both are published under MIT or Apache-2.0,
+and the copy keeps their licence texts.
+
+- [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
 - [ ] **2.1 eFuse and random numbers.** Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
-- [ ] **2.2 Callback table.** Done when: each of the 45 non-Wi-Fi callbacks has a test on hardware, without the library.
-- [ ] **2.3 Radio start-up.** Done when: the library starts, and calibration data is stored and reused.
+- [ ] **2.2 Copy without `esp-hal`.** Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
+- [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
 - [ ] **2.5 First connection.** Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
 
