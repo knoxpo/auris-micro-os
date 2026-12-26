@@ -11,7 +11,9 @@
 //!
 //! This package then does the rest, in this order: masks all interrupts, sets up the register
 //! windows, stack and vectors (`vectors.rs`), clears the zero-initialised data, makes
-//! addresses without memory raise an exception, and calls the function named by [`entry!`].
+//! the upper half of the address space raise an exception, and calls the function named by
+//! [`entry!`]. Null pointers raise one too, but empty addresses between 0x20000000 and
+//! 0x80000000 mostly do not: reading them gives a meaningless value.
 //! That function gets a processor with no interrupt enabled and floating point ready.
 //!
 //! A program needs `-Tauris-runtime.x` in its build script, [`entry!`], and a panic handler,

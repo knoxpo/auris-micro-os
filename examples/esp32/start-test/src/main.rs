@@ -42,7 +42,7 @@ struct Crash {
     at: Option<unsafe extern "C" fn()>,
 }
 
-static CRASHES: [Crash; 11] = [
+static CRASHES: [Crash; 13] = [
     Crash {
         name: "read through a null pointer",
         run: asm::read_empty,
@@ -96,6 +96,18 @@ static CRASHES: [Crash; 11] = [
         run: asm::interrupt_3,
         message: "interrupt of level 3 without a handler, at 0x400d",
         at: None,
+    },
+    Crash {
+        name: "break instruction",
+        run: asm::break_here,
+        message: "break instruction, at ",
+        at: Some(asm::break_here_at),
+    },
+    Crash {
+        name: "watchpoint",
+        run: asm::write_watched,
+        message: "watchpoint, at ",
+        at: Some(asm::write_watched_at),
     },
     Crash {
         name: "flash read to a null pointer, while the cache is off",

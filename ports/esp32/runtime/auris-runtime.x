@@ -77,7 +77,8 @@ ASSERT(_stack_top - _bss_end >= 8K, "less than 8 KiB of the main data RAM is lef
    idle by now, and it still works when the program has ruined its own. */
 _fault_stack_top = 0x3FFE3F20;
 
-/* These ROM copies work on memory that only accepts whole words. */
+/* The ROM's copies. In instruction RAM, which only accepts whole words, they work only with an
+   aligned destination and a length that is a multiple of 4. */
 memcmp = 0x4000c260;
 memcpy = 0x4000c2c8;
 memmove = 0x4000c3c0;

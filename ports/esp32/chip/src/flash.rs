@@ -169,10 +169,10 @@ unsafe fn cache_off() -> u32 {
 }
 
 /// # Safety
-/// `control` must come from [`cache_off`].
+/// `control` must come from [`cache_off`], or turn the cache on with all pages mapped.
 #[inline(always)]
 unsafe fn cache_restore(control: u32) {
-    // SAFETY: puts back the setting that was there. The write is still on its way when the
+    // SAFETY: the caller chose a setting that fits the mapped pages. The write is still on its way when the
     // next instruction runs, and that one may be in flash. Reading back waits for it.
     unsafe {
         reg::write(CACHE_CONTROL, control);
@@ -245,7 +245,7 @@ pub unsafe fn map(address: u32, flash: u32, pages: u32) -> Result<(), FlashError
     check(status as i32)
 }
 
-/// Turns the cache on for constants and code in flash.
+/// Turns the cache on for constants and code in flash. The next instruction may be in flash.
 ///
 /// # Safety
 /// [`map`] must have mapped everything that will be used.
@@ -254,7 +254,7 @@ pub unsafe fn cache_on() {
     unsafe {
         rom!(ROM_CACHE_FLUSH, RomCore)(0);
         reg::write(CACHE_MASK, reg::read(CACHE_MASK) & !(1 | (1 << 4)));
-        reg::write(CACHE_CONTROL, reg::read(CACHE_CONTROL) | CACHE_ENABLE);
+        cache_restore(reg::read(CACHE_CONTROL) | CACHE_ENABLE);
     }
 }
 

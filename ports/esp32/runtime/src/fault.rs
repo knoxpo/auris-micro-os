@@ -1,7 +1,7 @@
 //! Reports an exception: prints the cause, addresses and registers, then panics with the same
 //! message, so that a panic handler can store it.
 
-use core::fmt;
+use core::{arch::asm, fmt};
 
 use auris_chip_esp32::{console::Console, watchdog};
 
@@ -11,6 +11,8 @@ use crate::println;
 /// also covers ordinary exceptions.
 pub const DOUBLE: u32 = 8;
 const LEVEL_1_INTERRUPT: u32 = 4;
+/// The kind for breakpoints and watchpoints. The processor treats them as level 6.
+const DEBUG: u32 = 6;
 
 /// Filled in by `auris_fault`. The size is a multiple of 16, as the stack below it needs.
 #[repr(C, align(16))]
@@ -43,11 +45,27 @@ fn describe(cause: u32) -> &'static str {
     }
 }
 
+fn describe_debug() -> &'static str {
+    let cause: u32;
+    // SAFETY: only reads a register. It keeps the cause of the last debug exception.
+    unsafe { asm!("rsr.debugcause {0}", out(reg) cause) };
+    match cause.trailing_zeros() {
+        0 => "single step",
+        1 => "breakpoint",
+        2 => "watchpoint",
+        3 | 4 => "break instruction",
+        _ => "stopped by a debugger",
+    }
+}
+
 impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let at = self.at;
         if self.kind == 1 && self.cause == LEVEL_1_INTERRUPT {
             return write!(f, "interrupt of level 1 without a handler, at {at:#010x}");
+        }
+        if self.kind == DEBUG {
+            return write!(f, "{}, at {at:#010x}", describe_debug());
         }
         if (2..DOUBLE).contains(&self.kind) {
             let level = self.kind;
