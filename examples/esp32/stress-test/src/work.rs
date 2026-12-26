@@ -421,9 +421,11 @@ fn send(me: &mut Me, from: usize) {
 
 fn receive(me: &mut Me) {
     let mut next = [(me.epoch - 1) * ITEMS_EACH; 2];
-    for _ in 0..2 * ITEMS_EACH {
-        let (how, wait, busy) = (me.pick(0, 7), me.pick(50, 10_000), me.pick(0, 4_000));
-        if how == 0 {
+    for n in 0..2 * ITEMS_EACH {
+        let (how, wait, busy) = (me.pick(0, 7), me.pick(50, 10_000), me.pick(0, 10_000));
+        // For a while it is slower than the senders, so the queue is full and each item that it
+        // takes has to wake one of them.
+        if how == 0 || n / 100 == 1 {
             me.sleep(busy);
         }
         let item = loop {
@@ -688,8 +690,10 @@ fn after_handler_3(me: &mut Me) {
         } else {
             let wait = |d| SIGNALS.wait(me.cx, Wait::Any(1), d).ok();
             me.timed(Doing::Flags, PAUSE, wait);
-            SIGNALS.clear(1);
         }
+        // Each interrupt gives both. What is left of the other one would end the next wait at once.
+        let _ = me.cx.wait_notification(Deadline::NOW);
+        SIGNALS.clear(1);
         // Several interrupts may give one signal.
         let handled = HANDLED[2].load(Relaxed);
         if handled != SERVED[2].swap(handled, Relaxed) {
