@@ -43,7 +43,7 @@ const HANDLER_2: usize = 22;
 const HANDLER_3: usize = 23;
 
 /// Name, priority, how many microseconds it may run late, and its work.
-/// The limits are 3 to 5 times the worst of a run of 1,700 seconds, or more where that was short.
+/// The limits are about 3 to 5 times the worst of two runs of half an hour, or more for short times.
 pub static TASKS: [Task; WORKERS + 2] = [
     Task::new("sleep 1", 31, 300, |me| sleeper(me, 700, 5_000)),
     Task::new("sleep 2", 20, 500, |me| sleeper(me, 80, 40_000)),
