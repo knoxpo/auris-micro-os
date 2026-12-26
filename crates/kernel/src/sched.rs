@@ -17,6 +17,19 @@ pub const SLICE: Duration = Duration::from_millis(10);
 const NONE: u8 = u8::MAX;
 const PRIORITIES: usize = 32;
 
+/// Where two counters start that wrap. Tests start them just before that.
+const FIRST_ORDER: u32 = if cfg!(feature = "near-wraps") {
+    // The test sleeps 9 times before its 8 waiters come.
+    u32::MAX - 12
+} else {
+    0
+};
+const FIRST_GENERATION: u16 = if cfg!(feature = "near-wraps") {
+    u16::MAX - 2
+} else {
+    0
+};
+
 /// 1 to 31. A higher number wins, and 0 is kept for the idle thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Priority(u8);
@@ -93,7 +106,7 @@ pub(crate) struct Slot {
 impl Slot {
     const FREE: Slot = Slot {
         state: State::Free,
-        generation: 0,
+        generation: FIRST_GENERATION,
         base: 0,
         level: 0,
         next: NONE,
@@ -182,7 +195,7 @@ impl Core {
             ready: 0,
             blocked: 0,
             current: NONE,
-            order: 0,
+            order: FIRST_ORDER,
             since: 0,
             alarm: u64::MAX,
             deadline: u64::MAX,

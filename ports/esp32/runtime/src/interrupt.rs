@@ -59,6 +59,17 @@ pub(crate) fn stack_bottom() -> usize {
     STACK.0.get() as usize
 }
 
+/// How much of the stack for handlers was never used, in bytes. For tests: it takes a while.
+pub fn stack_unused() -> usize {
+    let words = STACK.0.get().cast::<u32>();
+    // The runtime has cleared it at the start.
+    (0..STACK_SIZE / 4)
+        // SAFETY: inside the stack. A handler that runs meanwhile can only make the count stale.
+        .take_while(|&i| unsafe { words.add(i).read_volatile() } == 0)
+        .count()
+        * 4
+}
+
 /// The handler of each line, as a `fn()`, or 0.
 static HANDLERS: [AtomicUsize; 32] = [const { AtomicUsize::new(0) }; 32];
 /// The lines whose handler is in RAM.
