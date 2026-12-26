@@ -180,12 +180,19 @@ fn same_release(source: &str, used: &str, version: &str) -> Result<(), Failure> 
             "this command is not from a release, so it builds only projects made with --os-path",
         ));
     }
-    if used == version {
-        return Ok(());
-    }
     // git+https://host/repository?tag=v1.2.3#commit
     let address = source.trim_start_matches("git+");
-    let address = address.split(['?', '#']).next().unwrap_or(address);
+    let address = address.split('#').next().unwrap_or(address);
+    let (address, reference) = address.split_once('?').unwrap_or((address, ""));
+    if used == version {
+        // A branch can have the version of a release and still be something else.
+        if reference == format!("tag=v{version}") {
+            return Ok(());
+        }
+        return Err(Failure::failed(format!(
+            "the project does not use a release of Auris. Set tag = \"v{version}\" for auris in Cargo.toml, in place of a branch or rev"
+        )));
+    }
     Err(Failure::failed(format!(
         "the project uses Auris {used}, but this command is from {version}. Install the right one: cargo install --locked --git {address} --tag v{used} auris-cli"
     )))
@@ -317,6 +324,17 @@ mod tests {
             ),
             "{error}"
         );
+        for other in [
+            "?branch=v0.2.0#abc",
+            "?rev=abc#abc",
+            "?tag=v0.2.0-rc#abc",
+            "#abc",
+        ] {
+            let source = format!("git+https://example.com/auris{other}");
+            let error = same_release(&source, "0.2.0", "0.2.0").unwrap_err();
+            let error = format!("{error:?}");
+            assert!(error.contains("does not use a release"), "{error}");
+        }
         let error = format!("{:?}", same_release(source, "0.0.0", "0.0.0").unwrap_err());
         assert!(error.contains("not from a release"), "{error}");
     }

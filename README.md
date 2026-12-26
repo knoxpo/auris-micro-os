@@ -46,10 +46,12 @@ without `--locked`: it adds the project itself to `Cargo.lock` and drops the pac
 does not use. The versions stay the same, and later builds can use `--locked`.
 
 There is no command yet that writes to a board. Until there is, do it from this folder. This
-overwrites the first 1 MiB of the ESP32:
+overwrites the first 1 MiB of the ESP32. Keep the build in the same line: if Cargo cannot read
+the project, the `flash.bin` of the last build stays, and it would be written instead.
 
 ```bash
-scripts/flash.sh 0 <your project>/target/auris/flash.bin && scripts/listen.sh 10
+(cd <your project> && <this folder>/target/debug/auris build) &&
+  scripts/flash.sh 0 <your project>/target/auris/flash.bin && scripts/listen.sh 10
 ```
 
 After an update of this folder, build the `auris` command again.

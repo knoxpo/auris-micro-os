@@ -186,9 +186,11 @@ fn build_bootloader(
             "profile.release.trim-paths='all'",
         ]);
         cargo.arg("--target-dir").arg(out.join("bootloader"));
-        // Flags for the program are not meant for the bootloader.
-        cargo.env_remove("RUSTFLAGS");
-        cargo.env_remove("CARGO_ENCODED_RUSTFLAGS");
+        for (name, _) in env::vars_os() {
+            if name.to_str().is_some_and(changes_code) {
+                cargo.env_remove(name);
+            }
+        }
     })?;
     let metadata = toolchain.metadata(&system.folder, true)?;
     let packages = Packages::new(&metadata);
@@ -202,6 +204,15 @@ fn build_bootloader(
         "the bootloader contains Espressif packages: {}. This is a fault in Auris, not in your project",
         names.join(", ")
     )))
+}
+
+/// Whether Cargo takes compiler flags or optimisation settings from this variable. They are
+/// meant for the program. The bootloader has to stay the one of the release.
+fn changes_code(variable: &str) -> bool {
+    ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"].contains(&variable)
+        || ["CARGO_TARGET_XTENSA_ESP32_NONE_ELF_", "CARGO_PROFILE_"]
+            .iter()
+            .any(|start| variable.starts_with(start))
 }
 
 fn check_size(name: &str, size: usize, limit: usize) -> Result<(), Failure> {

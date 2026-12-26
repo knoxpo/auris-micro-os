@@ -66,6 +66,13 @@ cmp "$result/flash.bin" "$result/compare/all.img"
 no_paths "$result/flash.bin"
 no_paths "$CARGO_TARGET_DIR/$built/device"
 
+# Settings for the program change the program, but not the bootloader.
+command cp -f "$result/bootloader.bin" "$result/flash.bin" "$work"
+CARGO_TARGET_XTENSA_ESP32_NONE_ELF_RUSTFLAGS=-Cdebug-assertions=on \
+  CARGO_PROFILE_RELEASE_OPT_LEVEL=3 auris build
+cmp "$result/bootloader.bin" "$work/bootloader.bin"
+if cmp -s "$result/flash.bin" "$work/flash.bin"; then fail "the settings did not reach the program"; fi
+
 cp Cargo.toml "$work/Cargo.toml"
 cp src/main.rs "$work/main.rs"
 for version in 0.1.0-beta.1 1.2.65536; do
