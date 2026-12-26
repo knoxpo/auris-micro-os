@@ -393,7 +393,8 @@ fn device_that_accepts_no_more() {
     }
 }
 
-/// The controller reports a refused last byte only with the next step, whatever that is.
+/// The simulated controller reports a refused last byte only with the next step, whatever that is,
+/// as the ESP32 most likely does.
 #[test]
 fn late_refusals_belong_to_the_step_before() {
     let mut byte = [0];

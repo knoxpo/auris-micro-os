@@ -25,7 +25,7 @@ const SPARE: u32 = 0x1E_0000;
 
 /// Starts a transfer to nobody, whose address ends after about 1 ms, and runs `during` meanwhile.
 /// Returns its result, and whether the waker was called afterwards and the transfer then ended as
-/// it should. That takes one more step, because the controller reports a missing answer late.
+/// it should. That takes one more step, because the controller most likely reports a missing answer late.
 fn transfer_during<R>(during: impl FnOnce() -> R) -> (R, bool) {
     let mut i2c = bus(Spin);
     let mut future = pin!(i2c.write(0x43, &[]));

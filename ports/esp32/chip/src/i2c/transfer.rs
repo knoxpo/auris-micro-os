@@ -16,8 +16,9 @@ pub mod event {
     /// The stop is sent.
     pub const STOPPED: u32 = 1 << 7;
     pub const TIMEOUT: u32 = 1 << 8;
-    /// A byte got no answer. For the last byte before a pause, the controller reports this only
-    /// after the next `start`, and then runs none of the new commands.
+    /// A byte got no answer. For the last byte before a pause, the controller most likely reports
+    /// this only after the next `start`, and then runs none of the new commands. That fits the
+    /// first run of `bus-test`, but no trace of the controller has shown it yet.
     pub const NO_ANSWER: u32 = 1 << 10;
     pub const ALL: u32 = PAUSED | ARBITRATION_LOST | STOPPED | TIMEOUT | NO_ANSWER;
 }
