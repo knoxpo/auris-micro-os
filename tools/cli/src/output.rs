@@ -17,8 +17,10 @@ const OVER_BUDGET: u8 = 4;
 pub struct Failure {
     code: u8,
     message: String,
-    /// The list to pick from, as text and as a JSON value.
-    profiles: Option<(String, String)>,
+    /// Shown before the message, but not in JSON.
+    list: Option<String>,
+    /// More fields for JSON.
+    fields: Vec<(&'static str, String)>,
 }
 
 impl Failure {
@@ -26,7 +28,8 @@ impl Failure {
         Self {
             code: WRONG_USAGE,
             message: message.into(),
-            profiles: None,
+            list: None,
+            fields: Vec::new(),
         }
     }
 
@@ -60,11 +63,20 @@ impl Failure {
         Self::failed(format!("{file}: {}", self.message))
     }
 
-    pub fn with_profiles(self, text: String, json: String) -> Self {
+    pub fn with_list(self, list: String) -> Self {
         Self {
-            profiles: Some((text, json)),
+            list: Some(list),
             ..self
         }
+    }
+
+    pub fn with_fields(self, fields: Vec<(&'static str, String)>) -> Self {
+        Self { fields, ..self }
+    }
+
+    /// Whether the board is the problem.
+    pub fn is_device(&self) -> bool {
+        self.code == NO_DEVICE
     }
 
     /// JSON goes to the normal output, text to the error output.
@@ -75,12 +87,10 @@ impl Failure {
                 ("exit_code", self.code.to_string()),
                 ("error", string(&self.message)),
             ];
-            if let Some((_, list)) = self.profiles {
-                fields.push(("profiles", list));
-            }
+            fields.extend(self.fields);
             print(&object(&fields));
         } else {
-            if let Some((list, _)) = self.profiles {
+            if let Some(list) = self.list {
                 print_error(&list);
             }
             print_error(&format!("error: {}", self.message));

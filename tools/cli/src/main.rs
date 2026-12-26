@@ -2,6 +2,7 @@
 
 mod board;
 mod build;
+mod doctor;
 mod flash;
 mod monitor;
 mod new;
@@ -23,6 +24,7 @@ usage: auris new <name> --profile <ID> --target <ID> [options]
        auris build [--locked]
        auris flash [options]
        auris monitor [options]
+       auris doctor [--port <PORT>]
 
 `new` creates a project in a folder called <name>.
 
@@ -52,6 +54,11 @@ Calibration, factory data and settings on the board stay.
   --no-reset        do not restart the board
   --seconds <N>     stop after this time
   --until <TEXT>    stop when the output contains this text. Fails if it never does
+
+`doctor` checks the programs that Auris needs on this computer and, inside a project, its
+settings and its Auris. Every problem comes with its fix. Changes nothing.
+
+  --port <PORT>     check this board too, which restarts it. Without it, no port is opened
 
 All commands:
   --json            print the result as JSON, and never ask. `monitor` prints one JSON object
@@ -96,8 +103,9 @@ fn run(args: &[String], json: bool) -> Result<String, Failure> {
         Some((command, rest)) if command == "build" => build::run(rest, json),
         Some((command, rest)) if command == "flash" => flash::run(rest, json),
         Some((command, rest)) if command == "monitor" => monitor::run(rest, json),
+        Some((command, rest)) if command == "doctor" => doctor::run(rest, json),
         Some((command, _)) => Err(Failure::usage(format!(
-            "there is no command {command}. The commands are new, build, flash and monitor. See auris --help"
+            "there is no command {command}. The commands are new, build, flash, monitor and doctor. See auris --help"
         ))),
         None => Err(Failure::usage(
             "a command is missing, such as `auris new`. See auris --help",

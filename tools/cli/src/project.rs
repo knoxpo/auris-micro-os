@@ -28,9 +28,12 @@ pub fn here() -> Result<PathBuf, Failure> {
 }
 
 /// Finds the project from any folder inside it, as Cargo does.
+pub fn folder(from: &Path) -> Option<&Path> {
+    from.ancestors().find(|f| f.join(SETTINGS).is_file())
+}
+
 pub fn find(from: &Path) -> Result<Project, Failure> {
-    let folder = from.ancestors().find(|f| f.join(SETTINGS).is_file());
-    let Some(folder) = folder else {
+    let Some(folder) = folder(from) else {
         return Err(Failure::usage(format!(
             "there is no {SETTINGS} in {} or above it. Go to the folder of a project that `auris new` made",
             from.display()
