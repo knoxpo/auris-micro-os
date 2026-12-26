@@ -122,10 +122,11 @@ a project and builds it, so the template cannot break unnoticed.
   Auris, and whether this command belongs to it. Every problem comes with its fix, and what
   depends on it is skipped. It installs nothing and changes no file of the project, but Cargo
   may load missing packages into its own cache. What is in that cache already counts as
-  reachable. It contacts a board only with `--port`, because that restarts the board. Then it
-  checks chip, revision and flash size against the project's target, or `esp32-wroom-32`
-  outside a project. `AURIS_PORT` is not enough. It ends with exit code 1 if a check failed,
-  and 3 if the board does not answer.
+  reachable. It hides names, passwords and tokens in addresses. It has no time limit for a
+  server that does not answer, but says that it is waiting for Cargo. It contacts a board only
+  with `--port`, because that restarts the board. Then it checks chip, revision and flash size
+  against the project's target, or `esp32-wroom-32` outside a project. `AURIS_PORT` is not
+  enough. It ends with exit code 1 if a check failed, and 3 if the board does not answer.
 - All of them have `--json` and the exit codes of PRD section 11. For `monitor`, that is one
   JSON object per line of output. Only `new` asks questions, and only in a terminal.
 - The command line and the project must use the same release, by its tag. If not, it stops and

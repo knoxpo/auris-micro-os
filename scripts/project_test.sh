@@ -53,12 +53,19 @@ out=$(auris doctor)
 echo "$out"
 grep -qF "Auris release     local copy in $repo" <<<"$out" || fail "it did not check the release"
 cmp Cargo.lock "$repo/Cargo.lock"
-# A rustup without toolchains. It must not install any.
-mkdir "$work/rustup"
-if out=$(RUSTUP_HOME=$work/rustup auris doctor 2>&1); then fail "doctor found no problem"; fi
+# A rustup without toolchains, in a folder that asks for one. It must not even try to install it,
+# which would leave files behind. The address makes sure that nothing is downloaded.
+mkdir "$work/rustup" "$work/pinned"
+cp "$repo/rust-toolchain.toml" "$work/pinned"
+if out=$(
+  cd "$work/pinned"
+  unset RUSTUP_AUTO_INSTALL
+  export RUSTUP_HOME=$work/rustup RUSTUP_DIST_SERVER=http://127.0.0.1:9
+  auris doctor 2>&1
+); then fail "doctor found no problem"; fi
 echo "$out"
 grep -qF "problems found with: Rust, ESP32 compiler" <<<"$out" || fail "wrong problems"
-[ -z "$(ls "$work/rustup/toolchains" 2>/dev/null)" ] || fail "doctor installed a toolchain"
+[ -z "$(ls -A "$work/rustup")" ] || fail "doctor tried to install a toolchain"
 sed 's/^auris = { path = "/&\/no\/such/' Cargo.toml >"$work/moved.toml"
 cp Cargo.toml "$work/Cargo.toml"
 cp "$work/moved.toml" Cargo.toml

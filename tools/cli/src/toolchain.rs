@@ -169,7 +169,7 @@ pub fn quiet_metadata(folder: &Path, lock_folder: &Path) -> Result<Result<Value,
 }
 
 pub fn check_rustup() -> Result<(), Failure> {
-    let output = Command::new("rustup").arg("--version").output();
+    let output = rustup().arg("--version").output();
     let output = output.map_err(|e| no_start("rustup", &e))?;
     if output.status.success() {
         return Ok(());
@@ -225,12 +225,19 @@ pub fn check_espflash() -> Result<(), Failure> {
     )))
 }
 
+/// Every call of rustup goes through here, because even `rustup --version` installs the
+/// toolchain that a rust-toolchain.toml names.
+fn rustup() -> Command {
+    let mut command = Command::new("rustup");
+    command.env("RUSTUP_AUTO_INSTALL", "0");
+    command
+}
+
 /// A program of this toolchain. `rustup run` chooses it even if RUSTUP_TOOLCHAIN or a
 /// rust-toolchain.toml says something else.
 fn run(toolchain: &str, program: &str) -> Command {
-    let mut command = Command::new("rustup");
+    let mut command = rustup();
     command.args(["run", toolchain, program]);
-    command.env("RUSTUP_AUTO_INSTALL", "0");
     command
 }
 

@@ -10,28 +10,29 @@ use std::{
 
 use serde_json::Value;
 
-/// Each variable replaces one answer.
-const RUSTUP: &str = r#"case "$*" in
+/// Each FAKE variable replaces one answer.
+const RUSTUP: &str = r#"[ "$RUSTUP_AUTO_INSTALL" = 0 ] || { echo "this installs Rust" >&2; exit 1; }
+case "$*" in
   --version) echo 'rustup 1.29.3 (2026-11-02)' ;;
-  "run 1.100.1 rustc --version") eval "${HOST:-echo 'rustc 1.100.1 (20ddd0171 2026-11-25)'}" ;;
-  "run esp rustc --version") eval "${ESP:-echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)'}" ;;
+  "run 1.100.1 rustc --version") eval "${FAKE_HOST:-echo 'rustc 1.100.1 (20ddd0171 2026-11-25)'}" ;;
+  "run esp rustc --version") eval "${FAKE_ESP:-echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)'}" ;;
   "run esp rustc --print=sysroot") echo "$HERE/sysroot" ;;
   "run esp cargo metadata "*)
     echo "$GIT_TERMINAL_PROMPT $GIT_ASKPASS $SSH_ASKPASS $SSH_ASKPASS_REQUIRE" >"$HERE/asking"
     lock=${*##*lockfile-path=\"}
     echo changed >>"${lock%\"}"
-    if [ -n "$CARGO_SAYS" ]; then printf "$CARGO_SAYS" >&2; exit 101; fi
+    if [ -n "$FAKE_CARGO" ]; then printf "$FAKE_CARGO" >&2; exit 101; fi
     /bin/cat "$HERE/metadata.json" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac"#;
 
 /// Like the output of espflash 4.7.0 with a real board.
-const ESPFLASH: &str = r#"if [ "$1" = --version ]; then echo "espflash ${VERSION:-4.7.0}"; exit; fi
+const ESPFLASH: &str = r#"if [ "$1" = --version ]; then echo "espflash ${FAKE_VERSION:-4.7.0}"; exit; fi
 echo "$@" >>"$HERE/log"
-if [ -n "$ESPFLASH_SAYS" ]; then printf "Error:   \303\227 $ESPFLASH_SAYS\n" >&2; exit 1; fi
-echo "Chip type:         esp32 (revision v${REVISION:-3.1})"
+if [ -n "$FAKE_ERROR" ]; then printf "Error:   \303\227 $FAKE_ERROR\n" >&2; exit 1; fi
+echo "Chip type:         esp32 (revision v${FAKE_REVISION:-3.1})"
 echo "Crystal frequency: 40 MHz"
-echo "Flash size:        ${SIZE:-4MB}"
+echo "Flash size:        ${FAKE_SIZE:-4MB}"
 echo "MAC address:       00:11:22:33:44:55""#;
 
 const LINKER: &str = "sysroot/xtensa-esp-elf/1/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc";
@@ -94,6 +95,8 @@ impl Test {
         let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
         command.current_dir(self.folder.join(folder));
         command.env("PATH", self.folder.join("bin"));
+        // `doctor` has to set this itself.
+        command.env_remove("RUSTUP_AUTO_INSTALL");
         // `doctor` must not take the port from here.
         command.env("AURIS_PORT", self.folder.join("port"));
         command.envs(changes.iter().copied());
@@ -167,31 +170,31 @@ fn each_missing_or_wrong_program_is_named() {
     let after_compiler = &["ESP32 linker", "Auris source", "Auris release"][..];
     for (changes, failed, skipped, message) in [
         (
-            ("HOST", NOT_INSTALLED),
+            ("FAKE_HOST", NOT_INSTALLED),
             "Rust",
             &[][..],
             "Rust for this computer does not run: error: toolchain is not installed. Run scripts/setup.sh in",
         ),
         (
-            ("HOST", old),
+            ("FAKE_HOST", old),
             "Rust",
             &[],
             "needs Rust 1.100.1 for this computer, but rustup gives: rustc 1.99.0",
         ),
         (
-            ("ESP", NOT_INSTALLED),
+            ("FAKE_ESP", NOT_INSTALLED),
             "ESP32 compiler",
             after_compiler,
             "for the ESP32 does not run: error: toolchain is not installed. Run scripts/setup.sh in",
         ),
         (
-            ("ESP", old),
+            ("FAKE_ESP", old),
             "ESP32 compiler",
             after_compiler,
             "needs version 1.100.0.0 of the Rust compiler for the ESP32",
         ),
         (
-            ("VERSION", "4.7.1"),
+            ("FAKE_VERSION", "4.7.1"),
             "espflash",
             &[],
             "needs espflash 4.7.0, but the one in PATH says: espflash 4.7.1. Run scripts/setup.sh",
@@ -223,11 +226,11 @@ fn each_missing_or_wrong_program_is_named() {
 #[test]
 fn problems_in_the_project_are_named() {
     let test = Test::new("project");
-    let cargo = |says: &str| test.run("device", &[], &[("CARGO_SAYS", says)]);
+    let cargo = |says: &str| test.run("device", &[], &[("FAKE_CARGO", says)]);
     let output = cargo(
         "error: failed to get `auris` as a dependency of package `device`\n\nCaused by:\n  unable to update https://me:secret@host/auris?tag=v0.1.0\n\nCaused by:\n  failed to authenticate\n",
     );
-    let message = "Cargo cannot get Auris: unable to update https://host/auris?tag=v0.1.0: failed to authenticate. Check the auris line in Cargo.toml, your network, and that you may read the repository";
+    let message = "Cargo cannot get Auris: unable to update https://***@host/auris?tag=v0.1.0: failed to authenticate. Check the auris line in Cargo.toml, your network, and that you may read the repository";
     let (source, release) = (["Auris source"], ["Auris release"]);
     assert_fails(&output, 1, &source, &release, message);
     let output = cargo("error: unclosed table\n --> Cargo.toml:1:6\n");
@@ -270,26 +273,26 @@ fn a_board_is_checked_only_with_port() {
 
     for (change, code, failed, message) in [
         (
-            ("REVISION", "1.0"),
+            ("FAKE_REVISION", "1.0"),
             1,
             "chip revision",
             "the chip has revision 1.0, but esp32-wroom-32 needs 3.0 or newer",
         ),
         (
-            ("SIZE", "2MB"),
+            ("FAKE_SIZE", "2MB"),
             1,
             "flash size",
             "the board has 2MB of flash, but esp32-wroom-32 needs 4MB",
         ),
         (
-            ("ESPFLASH_SAYS", "Error while connecting to device"),
+            ("FAKE_ERROR", "Error while connecting to device"),
             3,
             "board",
             "does not answer: Error while connecting to device. Check the cable",
         ),
         (
             (
-                "ESPFLASH_SAYS",
+                "FAKE_ERROR",
                 "Chip provided (esp32) does not match the detected chip (esp32c3)",
             ),
             1,
@@ -334,7 +337,7 @@ fn json_and_wrong_usage() {
     assert_eq!(good["ok"], true);
     assert_eq!(good["checks"].as_array().unwrap().len(), 8);
     assert!(good["adapters"].is_array());
-    let bad = json(&test.run("", &["--json"], &[("VERSION", "4.6.0")]), 1);
+    let bad = json(&test.run("", &["--json"], &[("FAKE_VERSION", "4.6.0")]), 1);
     assert_eq!((&bad["ok"], &bad["exit_code"]), (&false.into(), &1.into()));
     assert_eq!(bad["error"], "problems found with: espflash");
     let espflash = &bad["checks"][4];

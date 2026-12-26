@@ -154,6 +154,8 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
 
 /// Whether Cargo gets the Auris that the project names, and whether this command fits it.
 fn check_auris(report: &mut Report, folder: &Path) {
+    // Cargo can wait long for a server that does not answer.
+    output::print_error("Asking Cargo for the project's Auris. This can use the network");
     let metadata = report.add(SOURCE, read_project(folder), |_| String::new());
     let Some(metadata) = metadata else {
         report.skip(RELEASE, SOURCE);
@@ -302,22 +304,57 @@ fn check_flash_size<'a>(info: &'a str, needed: &str, target: &str) -> Result<&'a
     }
 }
 
-/// Takes names and passwords out of web addresses, which Cargo repeats as they are in
-/// Cargo.toml. The name in ssh://git@host is no secret.
+/// Hides names, passwords and tokens in the addresses that Cargo repeats from Cargo.toml.
+/// Such an address can be wrong, so this hides too much rather than too little.
 fn without_secrets(text: &str) -> String {
-    let mut parts = text.split("://");
-    let mut out = parts.next().unwrap_or_default().to_owned();
-    for part in parts {
-        let end = part.find(|c: char| c.is_whitespace() || "/?#`'\"".contains(c));
-        let (host, rest) = part.split_at(end.unwrap_or(part.len()));
-        let ssh = out.ends_with("ssh");
-        out += "://";
-        out += match host.rsplit_once('@') {
-            Some((user, _)) if ssh && !user.contains(':') => host,
-            Some((_, host)) => host,
-            None => host,
-        };
-        out += rest;
+    // Cargo puts what it could not read between backquotes, also with spaces inside.
+    let parts = text.split('`').enumerate().map(|(i, part)| {
+        if i % 2 == 1 {
+            return hide_secrets(part);
+        }
+        let words: Vec<_> = part.split(char::is_whitespace).map(hide_secrets).collect();
+        words.join(" ")
+    });
+    parts.collect::<Vec<_>>().join("`")
+}
+
+fn hide_secrets(address: &str) -> String {
+    // A path, which is no address.
+    if address.starts_with('/') {
+        return address.to_owned();
+    }
+    let scheme = address
+        .find("://")
+        .filter(|end| !address[..*end].contains('@'));
+    let (scheme, mut rest) = address.split_at(scheme.map_or(0, |end| end + 3));
+    let mut out = scheme.to_owned();
+    if let Some((user, host)) = rest.rsplit_once('@') {
+        // The name in ssh://git@host is no secret.
+        if scheme.ends_with("ssh://") && !user.contains([':', '/', '?']) {
+            out += user;
+        } else {
+            out += "***";
+        }
+        // This `@` can also be part of a token.
+        if user.contains('?') {
+            return out;
+        }
+        out += "@";
+        rest = host;
+    }
+    for (i, field) in rest.split_inclusive(['?', '&']).enumerate() {
+        let value = field.trim_end_matches(['?', '&', ':']);
+        let public = ["tag=", "branch=", "rev="];
+        if i == 0 || value.is_empty() || public.iter().any(|name| value.starts_with(name)) {
+            out += field;
+            continue;
+        }
+        if let Some((name, _)) = value.split_once('=') {
+            out += name;
+            out += "=";
+        }
+        out += "***";
+        out += &field[value.len()..];
     }
     out
 }
@@ -369,18 +406,28 @@ mod tests {
         for (text, shown) in [
             (
                 "get https://me:pass@h/a?tag=v1: no",
-                "get https://h/a?tag=v1: no",
+                "get https://***@h/a?tag=v1: no",
             ),
             (
-                "`https://token@h/a` https://h/b@2",
-                "`https://h/a` https://h/b@2",
+                "`https://token@h/a` https://h/b",
+                "`https://***@h/a` https://h/b",
             ),
-            ("https://me:p@ss@h", "https://h"),
+            ("https://me:p@ss@h", "https://***@h"),
+            ("https://me:p'ss@h/a: no", "https://***@h/a: no"),
+            ("`https://me:p/s?s@h/a`: no", "`https://***`: no"),
+            ("`https://me:p/s s@h/a`: no", "`https://***@h/a`: no"),
+            ("`me:pass@h/a` token@h/a", "`***@h/a` ***@h/a"),
+            ("me:pass@https://h/a", "***@https://h/a"),
+            (
+                "https://h/a?private_token=pass&tag=v1&pass#12: no",
+                "https://h/a?private_token=***&tag=v1&***: no",
+            ),
+            ("https://h/a?key=pa@ss no", "https://*** no"),
             (
                 "ssh://git@h/a ssh://git:pass@h/a",
-                "ssh://git@h/a ssh://h/a",
+                "ssh://git@h/a ssh://***@h/a",
             ),
-            ("no address", "no address"),
+            ("no address `/a@b/c?d`: why?", "no address `/a@b/c?d`: why?"),
         ] {
             assert_eq!(without_secrets(text), shown);
         }
