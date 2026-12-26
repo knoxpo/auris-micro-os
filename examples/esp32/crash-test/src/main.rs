@@ -1,4 +1,4 @@
-//! Crashes in three ways, one per reset, then reads the records back.
+//! Crashes in four ways, one per reset, then reads the records back.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -37,6 +37,18 @@ thread!(OVERFLOW, "overflow", |cx| {
     // Reaches the guard at the bottom of the stack, but not beyond it.
     deeper(&cx, 0);
     unreachable!("the overflow was not noticed");
+});
+// These two switch by calling the kernel, and no interrupt helps.
+thread!(CALLER, "caller", |cx| {
+    for _ in 0..10 {
+        cx.give_way();
+    }
+    panic!("after giving way");
+});
+thread!(PEER, "peer", |cx| {
+    loop {
+        cx.give_way();
+    }
 });
 thread!(PANIC, "panic", |cx| {
     cx.sleep(Duration::from_millis(5));
@@ -87,7 +99,7 @@ fn main() -> ! {
         Err(e) => println!("FAIL storing the record: {e:?}"),
     }
 
-    static CRASHES: [[&Thread; 1]; 3] = [[&OVERFLOW], [&PANIC], [&HANG]];
+    static CRASHES: [&[&Thread]; 4] = [&[&OVERFLOW], &[&CALLER, &PEER], &[&PANIC], &[&HANG]];
     let count = AREA
         .latest(&mut flash)
         .unwrap()
@@ -103,6 +115,7 @@ fn main() -> ! {
     let mut passed = true;
     let wanted = [
         (Kind::Panic, "overflow", "overrun its stack"),
+        (Kind::Panic, "caller", "after giving way"),
         (Kind::Panic, "panic", "on purpose, 2"),
         (Kind::Watchdog, "hang", "no sign of life"),
     ];
