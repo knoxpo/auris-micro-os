@@ -176,19 +176,9 @@ fn status(cx: &ThreadCx) -> ! {
             STATUS_EVERY
         };
         let end = me.timed(Doing::Epoch, every, |d| END.acquire(cx, d).ok());
-        let now = cx.now();
-        if end.is_some() {
-            ended = Some(now);
-        }
         number += 1;
-        let mut line = Text::EMPTY;
-        let _ = line.write_str(match (ended, faults::WANTED.load(Relaxed)) {
-            (None, _) => "status",
-            (Some(_), 0) => "result pass",
-            (Some(_), _) => "result FAIL why=\"the fault was not noticed\"",
-        });
-        totals(&mut line, number, ended.unwrap_or(now) - start);
-        // Before the line, because nobody listens after the final one.
+        // Before the line, because nobody listens after the final one. It takes 70 ms, so the time
+        // comes after it.
         if number % 6 == 0 || end.is_some() {
             for task in &TASKS {
                 let worst = task.worst.load(Relaxed);
@@ -198,6 +188,17 @@ fn status(cx: &ThreadCx) -> ! {
                 }
             }
         }
+        let now = cx.now();
+        if end.is_some() {
+            ended = Some(now);
+        }
+        let mut line = Text::EMPTY;
+        let _ = line.write_str(match (ended, faults::WANTED.load(Relaxed)) {
+            (None, _) => "status",
+            (Some(_), 0) => "result pass",
+            (Some(_), _) => "result FAIL why=\"the fault was not noticed\"",
+        });
+        totals(&mut line, number, ended.unwrap_or(now) - start);
         say(&line);
     }
 }
