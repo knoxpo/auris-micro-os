@@ -31,6 +31,7 @@ scripts/run.sh hello 10                               # run an example; overwrit
 scripts/run.sh kernel-test 30 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts and pins on the board
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
+scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
 scripts/benchmark.sh                                  # measure the kernel and store the results
 ```
 

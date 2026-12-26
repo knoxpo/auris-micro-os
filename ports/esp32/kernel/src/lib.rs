@@ -12,6 +12,7 @@
 
 pub mod crash;
 pub mod flash;
+pub mod i2c;
 
 use core::{arch::asm, ptr};
 

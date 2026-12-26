@@ -33,6 +33,7 @@ A branch is created when its work starts. How branches work is described in
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
+| M3 I2C and ADC drivers | `feature/i2c-adc` | `phase/3-boards-and-sdk` |
 
 ## M0 Facts
 
@@ -130,7 +131,9 @@ the same work as an item from the PRD, the two are joined then.
   Done when: a project outside this repository runs threads and prints with this one package, without naming `esp-hal`, and a panic leaves a crash record.
   Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang with all interrupts masked. Both left a record.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
-- [ ] I2C and ADC drivers
+- [ ] I2C and ADC drivers. *Written, not yet run on the ESP32.*
+  Works on the host: whole I2C transfers on a simulated bus, with chunks, clock stretching, refused bytes, stuck lines and dropped transfers, and the ADC's calibration.
+  Missing: `bus-test` on the ESP32, which needs no wires. After that, a real I2C device with its own pull-up resistors at 100 and 400 kHz, known voltages for the ADC, and pin 36 or 39 held high while the ADC starts.
 - [ ] Board file format and its checks
 - [ ] Generated board module
 - [ ] Test bench drivers

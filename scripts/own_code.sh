@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 target=xtensa-esp32-none-elf
 nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-nm | head -1)
 # Everything else is refused, so a new package has to be added here on purpose.
-packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
+packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if|embedded-hal(-async)?'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
 fail() { echo "$1" >&2; exit 1; }
 tree() { cargo tree --locked --target $target -e normal,build --prefix none "$@" | awk '{ print $1 }' | sort -u; }

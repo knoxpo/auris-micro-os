@@ -1,4 +1,5 @@
-//! Pins as plain inputs and outputs, with pulls and edge interrupts.
+//! Pins as plain inputs and outputs, with pulls and edge interrupts. [`Input`] and [`Output`]
+//! offer the same to drivers that take the `embedded-hal` traits.
 
 /// A pin that a program may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +47,7 @@ mod registers {
 
     const GPIO: usize = 0x3FF4_4000;
     // For pins 0 to 31. Those of pins 32 to 39 come 12 bytes later, except where noted.
+    const OUT: usize = GPIO + 0x04;
     const OUT_SET: usize = GPIO + 0x08;
     const OUT_CLEAR: usize = GPIO + 0x0C;
     const ENABLE_SET: usize = GPIO + 0x24;
@@ -54,14 +56,19 @@ mod registers {
     const IN: [usize; 2] = [GPIO + 0x3C, GPIO + 0x40];
     /// The edges seen on pins that interrupt core 0.
     const EDGES: [usize; 2] = [GPIO + 0x68, GPIO + 0x7C];
-    /// One register for each pin.
+    /// One register for each pin: its interrupt, and whether it is an open drain.
     const INTERRUPT: usize = GPIO + 0x88;
+    /// One register for each signal that a peripheral takes from a pin.
+    const IN_SOURCE: usize = GPIO + 0x130;
     const OUT_SOURCE: usize = GPIO + 0x530;
 
+    const OPEN_DRAIN: u32 = 1 << 2;
     const EDGE_KIND: u32 = 7 << 7;
     const INTERRUPT_CORE_0: u32 = 1 << 15;
     /// The output is what `OUT_SET` and `ENABLE_SET` say, not a peripheral.
     const PLAIN_OUTPUT: u32 = 0x100;
+    /// The signal comes from a pin, not from the one pin that is wired to the peripheral.
+    const FROM_PIN: u32 = 1 << 7;
 
     const PAD: usize = 0x3FF4_9000;
     /// The offset of each pin's pad register. Pins that `Pin::new` refuses have 0.
@@ -97,6 +104,23 @@ mod registers {
         Some((0x3FF4_8400 + offset, up))
     }
 
+    /// Pins 32 to 39 can also belong to the low-power part of the chip, and the ADC only gets them
+    /// there: the register, the bit that hands the pin over, and the bit for its digital input.
+    fn low_power_select(pin: Pin) -> Option<(usize, u32, u32)> {
+        let (offset, select, input) = match pin.0 {
+            32 => (0x8C, 17, 5),
+            33 => (0x8C, 18, 11),
+            34 => (0x80, 29, 23),
+            35 => (0x80, 28, 18),
+            36 => (0x7C, 27, 19),
+            37 => (0x7C, 26, 14),
+            38 => (0x7C, 25, 9),
+            39 => (0x7C, 24, 4),
+            _ => return None,
+        };
+        Some((0x3FF4_8400 + offset, 1 << select, 1 << input))
+    }
+
     impl Pin {
         const fn bit(self) -> u32 {
             1 << (self.0 % 32)
@@ -107,11 +131,18 @@ mod registers {
             first + self.0 as usize / 32 * 12
         }
 
-        fn set_pad(self, pull: Pull) {
-            let mut pad = PLAIN_PIN | NORMAL_STRENGTH | INPUT_ON;
+        fn set_pad(self, pull: Pull, analog: bool) {
+            let mut pad = PLAIN_PIN | NORMAL_STRENGTH;
+            if !analog {
+                pad |= INPUT_ON;
+            }
             // SAFETY: these registers only belong to this pin, except that some share the one
             // for the pull. So no interrupt may come in between.
             cpu::masked(|| unsafe {
+                if let Some((register, select, input)) = low_power_select(self) {
+                    let others = reg::read(register) & !(select | input);
+                    reg::write(register, others | if analog { select } else { 0 });
+                }
                 if let Some((register, up)) = low_power_pull(self) {
                     let wanted = match pull {
                         Pull::None => 0,
@@ -130,19 +161,57 @@ mod registers {
             });
         }
 
-        /// Makes it an input.
-        ///
-        /// # Panics
-        /// If pins 34 to 39 should pull, which they cannot.
-        pub fn input(self, pull: Pull) {
+        fn set_open_drain(self, on: bool) {
+            let register = INTERRUPT + 4 * usize::from(self.0);
+            // SAFETY: only affects this pin, and leaves its interrupt as it is.
+            cpu::masked(|| unsafe {
+                let others = reg::read(register) & !OPEN_DRAIN;
+                reg::write(register, others | if on { OPEN_DRAIN } else { 0 });
+            });
+        }
+
+        fn check_pull(self, pull: Pull) {
             assert!(
                 pull == Pull::None || !self.is_input_only(),
                 "pin {} has no pulls",
                 self.0
             );
+        }
+
+        /// Makes it an input.
+        ///
+        /// # Panics
+        /// If pins 34 to 39 should pull, which they cannot.
+        pub fn input(self, pull: Pull) {
+            self.check_pull(pull);
             // SAFETY: only affects this pin.
             unsafe { reg::write(self.of(ENABLE_CLEAR), self.bit()) };
-            self.set_pad(pull);
+            self.set_pad(pull, false);
+        }
+
+        /// Hands it to the ADC. [`input`](Self::input) and [`output`](Self::output) take it back.
+        ///
+        /// # Panics
+        /// For pins that ADC1 does not have, and as [`input`](Self::input) does.
+        pub(crate) fn analog(self, pull: Pull) {
+            assert!(
+                low_power_select(self).is_some(),
+                "pin {} is not on ADC1",
+                self.0
+            );
+            self.check_pull(pull);
+            // SAFETY: only affects this pin.
+            unsafe { reg::write(self.of(ENABLE_CLEAR), self.bit()) };
+            self.set_pad(pull, true);
+        }
+
+        /// Changes only the pull of a digital pin. What drives the pin stays.
+        ///
+        /// # Panics
+        /// As [`input`](Self::input) does.
+        pub fn set_pull(self, pull: Pull) {
+            self.check_pull(pull);
+            self.set_pad(pull, false);
         }
 
         /// Makes it an output that starts at this level. [`read`](Self::read) then shows what is
@@ -151,13 +220,55 @@ mod registers {
         /// # Panics
         /// For pins 34 to 39, which are only inputs.
         pub fn output(self, high: bool) {
+            self.start_output(high, false, Pull::None);
+        }
+
+        /// Makes it an output that pulls the pin low for `false`, and lets go of it for `true`.
+        ///
+        /// # Panics
+        /// As [`output`](Self::output) does.
+        pub fn open_drain(self, high: bool, pull: Pull) {
+            self.start_output(high, true, pull);
+        }
+
+        fn start_output(self, high: bool, open_drain: bool, pull: Pull) {
             assert!(!self.is_input_only(), "pin {} is only an input", self.0);
             self.set(high);
-            // SAFETY: only affects this pin.
-            unsafe { reg::write(OUT_SOURCE + 4 * usize::from(self.0), PLAIN_OUTPUT) };
-            self.set_pad(Pull::None);
+            self.set_open_drain(open_drain);
+            self.leave_peripheral();
+            self.set_pad(pull, false);
             // SAFETY: as above. Last, so that the pin never has a wrong level.
             unsafe { reg::write(self.of(ENABLE_SET), self.bit()) };
+        }
+
+        /// An output that shows this signal of a peripheral from now on.
+        pub(crate) fn follow(self, signal: u32) {
+            // SAFETY: only affects this pin.
+            unsafe { reg::write(OUT_SOURCE + 4 * usize::from(self.0), signal) };
+        }
+
+        /// An output that shows what [`set`](Self::set) says again.
+        pub(crate) fn leave_peripheral(self) {
+            self.follow(PLAIN_OUTPUT);
+        }
+
+        /// Gives the level of this pin to a peripheral, as this signal.
+        pub(crate) fn feed(self, signal: u32) {
+            // SAFETY: only affects the peripheral that takes this signal, and only its driver
+            // names it.
+            unsafe {
+                reg::write(
+                    IN_SOURCE + 4 * signal as usize,
+                    FROM_PIN | u32::from(self.0),
+                )
+            };
+        }
+
+        /// Whether [`set`](Self::set) was last called with `true`.
+        #[inline]
+        pub fn is_set(self) -> bool {
+            // SAFETY: reading changes nothing.
+            unsafe { reg::read(self.of(OUT)) & self.bit() != 0 }
         }
 
         #[inline]
@@ -183,17 +294,37 @@ mod registers {
             let group = if self.0 < 32 { 0..32 } else { 32..40 };
             // SAFETY: these registers only set what interrupts.
             cpu::masked(|| unsafe {
-                reg::write(register(self.0), 0);
+                let open_drain = reg::read(register(self.0)) & OPEN_DRAIN;
+                reg::write(register(self.0), open_drain);
                 reg::write(self.of(EDGE_CLEAR), self.bit());
                 if let Some(edge) = edge {
                     for other in group {
                         let used = reg::read(register(other)) & EDGE_KIND != 0;
                         assert!(!used, "pin {other} already watches for edges");
                     }
-                    reg::write(register(self.0), INTERRUPT_CORE_0 | (edge as u32) << 7);
+                    reg::write(
+                        register(self.0),
+                        open_drain | INTERRUPT_CORE_0 | (edge as u32) << 7,
+                    );
                 }
             });
         }
+    }
+
+    /// Drops the edges of these pins, one bit each, that nobody has taken yet.
+    pub(crate) fn forget_edges(pins: u64) {
+        // SAFETY: clears nothing but these edges.
+        unsafe {
+            reg::write(EDGE_CLEAR, pins as u32);
+            reg::write(EDGE_CLEAR + 12, (pins >> 32) as u32);
+        }
+    }
+
+    /// Which of these pins, one bit each, saw an edge that nobody has taken yet. They keep it.
+    pub(crate) fn waiting_edges(pins: u64) -> u64 {
+        // SAFETY: reading changes nothing.
+        let (low, high) = unsafe { (reg::read(EDGES[0]), reg::read(EDGES[1])) };
+        pins & (u64::from(high) << 32 | u64::from(low))
     }
 
     /// The pins that saw an edge since the last call, one bit each. The handler of
@@ -212,6 +343,84 @@ mod registers {
 
 #[cfg(target_arch = "xtensa")]
 pub use registers::take_edges;
+#[cfg(target_arch = "xtensa")]
+pub(crate) use registers::{forget_edges, waiting_edges};
+
+/// The `embedded-hal` traits. An `Input` cannot be set and an `Output` always drives its pin.
+#[cfg(target_arch = "xtensa")]
+mod traits {
+    use core::convert::Infallible;
+
+    use embedded_hal::digital::{ErrorType, InputPin, OutputPin, StatefulOutputPin};
+
+    use super::{Pin, Pull};
+
+    /// A pin as an input.
+    #[derive(Debug)]
+    pub struct Input(Pin);
+
+    impl Input {
+        /// # Panics
+        /// As [`Pin::input`] does.
+        pub fn new(pin: Pin, pull: Pull) -> Self {
+            pin.input(pull);
+            Self(pin)
+        }
+    }
+
+    impl ErrorType for Input {
+        type Error = Infallible;
+    }
+
+    impl InputPin for Input {
+        fn is_high(&mut self) -> Result<bool, Infallible> {
+            Ok(self.0.read())
+        }
+        fn is_low(&mut self) -> Result<bool, Infallible> {
+            Ok(!self.0.read())
+        }
+    }
+
+    /// A pin as an output.
+    #[derive(Debug)]
+    pub struct Output(Pin);
+
+    impl Output {
+        /// # Panics
+        /// As [`Pin::output`] does.
+        pub fn new(pin: Pin, high: bool) -> Self {
+            pin.output(high);
+            Self(pin)
+        }
+    }
+
+    impl ErrorType for Output {
+        type Error = Infallible;
+    }
+
+    impl OutputPin for Output {
+        fn set_low(&mut self) -> Result<(), Infallible> {
+            self.0.set(false);
+            Ok(())
+        }
+        fn set_high(&mut self) -> Result<(), Infallible> {
+            self.0.set(true);
+            Ok(())
+        }
+    }
+
+    impl StatefulOutputPin for Output {
+        fn is_set_high(&mut self) -> Result<bool, Infallible> {
+            Ok(self.0.is_set())
+        }
+        fn is_set_low(&mut self) -> Result<bool, Infallible> {
+            Ok(!self.0.is_set())
+        }
+    }
+}
+
+#[cfg(target_arch = "xtensa")]
+pub use traits::{Input, Output};
 
 #[cfg(test)]
 mod tests {

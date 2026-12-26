@@ -31,6 +31,8 @@ impl Source {
     pub const SOFTWARE: [Self; 4] = [Self(24), Self(25), Self(26), Self(27)];
     /// The input of `serial`.
     pub const SERIAL: Self = Self(34);
+    /// The two buses of `i2c`.
+    pub const I2C: [Self; 2] = [Self(49), Self(50)];
 
     /// Raises this line of core 0 from now on.
     ///
