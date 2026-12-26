@@ -1,0 +1,6 @@
+# Host and RISC-V builds. ESP32 builds use the `esp` toolchain; see scripts/setup.sh.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["riscv32imac-unknown-none-elf"]

@@ -1,0 +1,32 @@
+#!/bin/bash
+# Tests on the host and builds for RISC-V and the ESP32, side by side. Never touches a board.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+. scripts/env.sh
+mkdir -p target/logs
+
+host() {
+  cargo fmt --all --check &&
+    cargo clippy --locked --all-targets --target-dir target/host -- -D warnings &&
+    cargo test --locked --target-dir target/host
+}
+riscv() {
+  cargo build --locked --release -p auris-kernel --target "$RISCV_TARGET" --target-dir target/riscv
+}
+esp32() {
+  cargo +esp build --locked --release -p auris-radio-compat -p auris-esp32 \
+    --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32
+}
+
+host >target/logs/host.log 2>&1 & host_pid=$!
+riscv >target/logs/riscv.log 2>&1 & riscv_pid=$!
+esp32 >target/logs/esp32.log 2>&1 & esp32_pid=$!
+
+status=0
+report() {
+  if wait "$2"; then echo "ok    $1"; else echo "FAIL  $1"; tail -40 "target/logs/$1.log"; status=1; fi
+}
+report host "$host_pid"
+report riscv "$riscv_pid"
+report esp32 "$esp32_pid"
+exit $status

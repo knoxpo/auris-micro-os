@@ -1,0 +1,13 @@
+# Sourced by the other scripts: pinned versions and paths.
+RUST_VERSION=1.100.1
+XTENSA_VERSION=1.100.0.0
+ESPUP_VERSION=0.19.0
+ESPUP_SHA256=e18e722774b5fa2e8de73753ffe14370a621af7366ad5bdb73d7c42054fa2cdd
+RISCV_TARGET=riscv32imac-unknown-none-elf
+
+export RUSTUP_AUTO_INSTALL=0
+export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
+if [ -f "$HOME/export-esp.sh" ]; then . "$HOME/export-esp.sh"; fi
+
+# espup writes no version file we rely on; ask the compiler itself.
+xtensa_ok() { rustc +esp --version 2>/dev/null | grep -qF "($XTENSA_VERSION)"; }
