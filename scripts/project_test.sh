@@ -108,8 +108,16 @@ mkdir -p "$work/esp-hal/src"
 printf '[package]\nname = "esp-hal"\nversion = "1.3.0"\nedition = "2024"\n' >"$work/esp-hal/Cargo.toml"
 echo '#![no_std]' >"$work/esp-hal/src/lib.rs"
 sed "s|^auris = .*|&\nesp-hal = { path = \"$work/esp-hal\" }|" "$work/Cargo.toml" >Cargo.toml
-refuses 1 "outside the radio driver: esp-hal (used by device)"
+refuses 1 "that are not allowed: esp-hal (used by device)"
+# With the radio driver, its closed libraries are allowed, but only the driver may use them.
+sed "s|^auris = .*|&\nauris-radio-esp32 = { path = \"$repo/ports/esp32/radio\" }|" "$work/Cargo.toml" >Cargo.toml
+echo 'use auris_radio_esp32 as _;' >>src/main.rs
+auris build
+sed "s|^auris-radio-esp32 = .*|&\nesp-wifi-sys-esp32 = { version = \"0.4\", features = [\"bt\"] }|" Cargo.toml >"$work/radio.toml"
+cp "$work/radio.toml" Cargo.toml
+refuses 1 "that are not allowed: esp-wifi-sys-esp32 (used by device)"
 cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
 
 echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 refuses 1 "error[E0308]: mismatched types"

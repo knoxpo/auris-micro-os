@@ -1,7 +1,7 @@
 #!/bin/bash
-# Checks that the bootloader and every ESP32 example hold no Espressif package. Looks at the
-# packages in Cargo.lock and of each program, at the names in it, and at the files that the
-# linker reads. Never touches a board.
+# Checks that the bootloader and every ESP32 example hold no Espressif package. Only the radio
+# driver may bring one: the closed radio libraries. Looks at the packages in Cargo.lock and of
+# each program, at the names in it, and at the files that the linker reads. Never touches a board.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -10,11 +10,21 @@ nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtens
 # Everything else is refused, so a new package has to be added here on purpose.
 packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
+# What only a program with the radio driver may hold: the package with the closed libraries, those
+# libraries, and the names of theirs that look like a package.
+driver=auris-radio-esp32
+radio_package=esp-wifi-sys-esp32
+radio_files='lib(btdm-app|phy|rtc|coexist|printf)\.a'
+radio_names=' __esp_radio_printf$'
 fail() { echo "$1" >&2; exit 1; }
 tree() { cargo tree --locked --target $target -e normal,build --prefix none "$@" | awk '{ print $1 }' | sort -u; }
 
-others=$(grep -E '^name = "(esp-|esp32|xtensa-lx)' Cargo.lock || true)
+others=$(grep -E '^name = "(esp-|esp32|xtensa-lx)' Cargo.lock | grep -vxF "name = \"$radio_package\"" || true)
 [ -z "$others" ] || fail "Cargo.lock holds: $others"
+others=$(awk -F '"' -v radio="$radio_package" -v driver="$driver" '
+  /^name = / { name = $2 }
+  /^ "/ { split($2, part, " "); if (part[1] == radio && name != driver) print name }' Cargo.lock)
+[ -z "$others" ] || fail "only $driver may use $radio_package, but these do too: $others"
 programs="auris-bootloader-esp32 $(cd examples/esp32 && printf 'example-esp32-%s ' *)"
 mkdir -p target/logs
 map=$PWD/target/logs/link-$$.map
@@ -24,11 +34,16 @@ cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $prog
 
 for package in $programs; do
   packages=$(tree -p "$package")
-  others=$(grep -vxE "$packages_ok" <<<"$packages" || true)
+  allowed=$packages_ok files_ok='' names_ok='' result="none from Espressif"
+  if grep -qxF "$driver" <<<"$packages"; then
+    allowed="$packages_ok|$radio_package" files_ok="|$radio_files" names_ok=$radio_names
+    result="from Espressif only the radio libraries"
+  fi
+  others=$(grep -vxE "$allowed" <<<"$packages" || true)
   [ -z "$others" ] || fail "$package depends on: $others"
   names=$("$nm" -C "target/esp32/$target/release/$package")
   grep -qw _start <<<"$names" || fail "$package has no _start, so this check cannot read it"
-  others=$(grep -E "$espressif" <<<"$names" || true)
+  others=$(grep -E "$espressif" <<<"$names" | grep -vE "${names_ok:-^$}" || true)
   [ -z "$others" ] || fail "$package contains: $others"
 
   # The real build merges all packages into one file before the linker runs. This one keeps
@@ -39,7 +54,7 @@ for package in $programs; do
   grep -q '/libauris_chip_esp32-' <<<"$files" || fail "the link map of $package does not name its packages"
   # From .../libauris_boot-0123abcd.rlib to auris-boot. Rust's own object files have other names.
   others=$(sed -E 's#^.*/lib([^/]*)-[0-9a-f]+\.rlib$#\1#; s#^.*/##' <<<"$files" | tr _ - |
-    grep -vxE "$packages_ok|core|alloc|compiler-builtins|$package[-.].*\.o|symbols\.o" || true)
+    grep -vxE "$allowed$files_ok|core|alloc|compiler-builtins|$package[-.].*\.o|symbols\.o" || true)
   [ -z "$others" ] || fail "$package is linked with: $others"
-  echo "$package: $(wc -l <<<"$packages" | tr -d ' ') packages and $(wc -l <<<"$files" | tr -d ' ') linked files, none from Espressif"
+  echo "$package: $(wc -l <<<"$packages" | tr -d ' ') packages and $(wc -l <<<"$files" | tr -d ' ') linked files, $result"
 done
