@@ -21,8 +21,8 @@ is set in the same commit as the work.
 
 ### Branches for the open items
 
-None of these exists yet. They start once the finished work is in `main`. How branches work is
-described in [branches.md](branches.md).
+A branch is created when its work starts. How branches work is described in
+[branches.md](branches.md).
 
 | Item | Branch | Merges into |
 |---|---|---|
@@ -33,6 +33,9 @@ described in [branches.md](branches.md).
 | 1.0 Chip basics | `feature/chip-basics` | `phase/1-kernel` |
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
+| M3 `auris` package and starter | `feature/auris-package` | `phase/3-boards-and-sdk` |
+| M3 `auris new` | `feature/cli-new` | `phase/3-boards-and-sdk` |
+| M3 `auris build` | `feature/cli-build` | `phase/3-boards-and-sdk` |
 
 ## M0 Facts
 
@@ -113,7 +116,7 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] Generated board module
 - [ ] Test bench drivers
 - [ ] Build report
-- [ ] Core commands. The [proposal](../proposals/cli-and-workspace.md) is being worked out
+- [ ] Core commands. The [plan](../proposals/cli-and-workspace.md) is agreed. `new` and `build` come first
 - [ ] **H-01** All bench devices work through the generated board module
 - [ ] **H-02** Every board check has one passing and one failing example
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code

@@ -1,6 +1,6 @@
 # Proposal: command line and workspace
 
-Status: proposal. The `auris` command does not exist yet. Until it does, the scripts in
+Status: agreed on 26 December 2026. The `auris` command does not exist yet. Until it does, the scripts in
 `scripts/` do its work.
 
 ## Decided
@@ -9,6 +9,15 @@ Status: proposal. The `auris` command does not exist yet. Until it does, the scr
 - The command line lives in this repository, in `tools/cli`.
 - The only Espressif code in an image is the radio library (PRD 7.1). The build must refuse
   anything else.
+- The word after `auris new` is the project's name. `auris new device` creates a folder called
+  `device`, and any other name works too.
+- Projects depend on one package, `auris`. It does not show `esp-hal`, so replacing `esp-hal`
+  does not change anyone's program. Until our own pin code exists, a program can run threads
+  and print, but not use pins.
+- The repository stays private for now, with read access for a few testers. Before a wider
+  release it gets a licence and becomes public.
+- Steps 1 to 3 below start now, beside the radio work. Steps 4 to 6 follow the go or no-go
+  decision (0.6).
 
 ## Commands
 
@@ -106,7 +115,7 @@ Each step is a feature branch that merges into `phase/3-boards-and-sdk`.
 
 | Step | Work | Needs |
 |---|---|---|
-| 1 | The `hello` example, and the `auris` package if chosen below | |
+| 1 | The `auris` package and the `hello` example | |
 | 2 | `new`, with `targets/` and the smaller board file | 1 |
 | 3 | `build` | 2 |
 | 4 | `flash` and `monitor`, tested on the board | 3 |
@@ -127,17 +136,7 @@ dependency on a local tag, builds together with its bootloader. The packer accep
 Not tried: such a project on a board, fetching from GitHub, writing flash in two steps on a
 board, Linux and Windows. The command line itself does not exist yet.
 
-## Open
+## Later
 
-1. **Is `device` in `auris new device` the project's name?** Suggestion: yes. It creates a
-   folder called `device`, and any other name works too.
-2. **One package named `auris` for projects to depend on?** Suggestion: yes, without showing
-   `esp-hal`. Replacing `esp-hal` then does not change anyone's program. Until our own pin code
-   exists, a program can run threads and print, but not use pins.
-3. **Who can use it, and when?** The repository is private and has no licence. Suggestion: give
-   a few testers read access. Choose a licence and make it public before a wider release.
-4. **Start now, or after the go or no-go decision (0.6)?** Suggestion: steps 1 to 3 now, beside
-   the radio work, because they hardly need the board. Steps 4 to 6 after 0.6.
-
-Later, when a second profile works: for a flash size between two profiles, such as 384 KiB or
-24 MiB, suggest the largest profile that fits.
+When a second profile works: for a flash size between two profiles, such as 384 KiB or 24 MiB,
+suggest the largest profile that fits.
