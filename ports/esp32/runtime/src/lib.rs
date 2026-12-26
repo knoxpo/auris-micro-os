@@ -1,0 +1,115 @@
+//! Starts a program on the ESP32, with no Espressif package.
+//!
+//! The Auris bootloader has already:
+//! - stopped the ROM's watchdog in timer group 0, and started the RTC watchdog. About 9
+//!   seconds after the bootloader started, that resets the chip unless the program calls
+//!   `watchdog::start` or `watchdog::stop`;
+//! - copied code and initialised data to RAM, mapped the parts in flash and turned the cache
+//!   on for core 0;
+//! - left the clocks and the serial port as the ROM set them: 40 MHz and 115200 baud. The
+//!   second core is still off.
+//!
+//! This package then does the rest, in this order: masks all interrupts, sets up the register
+//! windows, stack and vectors (`vectors.rs`), clears the zero-initialised data, makes
+//! the upper half of the address space raise an exception, and calls the function named by
+//! [`entry!`]. Null pointers raise one too, but empty addresses between 0x20000000 and
+//! 0x80000000 mostly do not: reading them gives a meaningless value.
+//! That function gets a processor with no interrupt enabled and floating point ready.
+//!
+//! A program needs `-Tauris-runtime.x` in its build script, [`entry!`], and a panic handler,
+//! which can be [`on_panic`]. An exception ends in that panic handler too.
+//!
+//! Interrupts have no handlers yet: one that is enabled anyway is reported like an exception.
+#![no_std]
+#![cfg(target_arch = "xtensa")]
+#![feature(asm_experimental_arch)]
+
+mod fault;
+mod vectors;
+
+use core::{arch::asm, fmt, panic::PanicInfo};
+
+use auris_chip_esp32::{console::Console, watchdog};
+
+unsafe extern "C" {
+    static mut _bss_start: u32;
+    static mut _bss_end: u32;
+}
+
+unsafe extern "Rust" {
+    /// Defined by `entry!` in the program.
+    safe fn auris_main() -> !;
+}
+
+/// Names the function that the program starts with: `fn() -> !`.
+#[macro_export]
+macro_rules! entry {
+    ($main:path) => {
+        #[unsafe(no_mangle)]
+        fn auris_main() -> ! {
+            let main: fn() -> ! = $main;
+            main()
+        }
+    };
+}
+
+/// Prints a line on the serial port.
+#[macro_export]
+macro_rules! println {
+    ($($part:tt)*) => { $crate::print(format_args!("{}\n", format_args!($($part)*))) };
+}
+
+#[doc(hidden)]
+pub fn print(line: fmt::Arguments) {
+    let _ = fmt::Write::write_fmt(&mut Console, line);
+}
+
+/// The first Rust code. `_start` has set up the processor and the stack.
+#[unsafe(no_mangle)]
+extern "C" fn auris_start() -> ! {
+    // SAFETY: the linker script puts only zero-initialised statics between these two, and
+    // none has been used yet.
+    unsafe {
+        let mut word = &raw mut _bss_start;
+        while word < &raw mut _bss_end {
+            word.write_volatile(0);
+            word = word.add(1);
+        }
+    }
+    forbid_empty_addresses();
+    auris_main()
+}
+
+/// Makes the processor refuse the upper half of all addresses, where the ESP32 has nothing.
+/// The ROM has already done this for the lowest 512 MiB, which covers null pointers.
+fn forbid_empty_addresses() {
+    const NO_ACCESS: u32 = 15;
+    // The processor sets access for blocks of 512 MiB. These hold no memory or registers.
+    for block in [0x8000_0000u32, 0xA000_0000, 0xC000_0000, 0xE000_0000] {
+        // SAFETY: nothing uses these addresses, so taking away access changes nothing else.
+        unsafe {
+            asm!(
+                "wdtlb {access}, {block}",
+                "dsync",
+                "witlb {access}, {block}",
+                "isync",
+                access = in(reg) NO_ACCESS,
+                block = in(reg) block,
+            )
+        };
+    }
+}
+
+/// What a panic handler can do: prints the reason and resets the chip.
+pub fn on_panic(info: &PanicInfo) -> ! {
+    // SAFETY: masks all interrupts, for good.
+    unsafe { asm!("rsil {0}, 5", out(reg) _) };
+    // In case the message never gets out.
+    watchdog::start(2);
+    match info.location() {
+        Some(at) => println!("\npanic at {}:{}: {}", at.file(), at.line(), info.message()),
+        None => println!("\npanic: {}", info.message()),
+    }
+    Console::flush();
+    watchdog::reset()
+}

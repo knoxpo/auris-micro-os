@@ -11,9 +11,9 @@ out=$4
 mkdir -p "$out"
 save() {
   espflash save-image --chip esp32 --flash-mode dio --flash-freq 40mhz --flash-size 4mb \
-    "${@:3}" "$1" "$out/$2" >/dev/null
+    --ignore-app-descriptor "$1" "$out/$2" >/dev/null
 }
-save "$1" boot.bin --ignore-app-descriptor
+save "$1" boot.bin
 save "$2" app.bin
 cargo run --quiet --locked --target-dir target/host -p auris-pack -- \
   record "$out/app.bin" "$3" "$out/record.bin"

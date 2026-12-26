@@ -19,7 +19,8 @@ esp32() {
   # Every crate in the workspace, except the tools for this computer.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
-    refuses_unoptimised
+    refuses_unoptimised &&
+    scripts/own_code.sh
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {

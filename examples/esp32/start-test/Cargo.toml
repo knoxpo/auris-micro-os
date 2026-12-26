@@ -1,0 +1,16 @@
+[package]
+name = "example-esp32-start-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-start-test"
+test = false
+bench = false
+
+[dependencies]
+auris-chip-esp32.workspace = true
+auris-crash.workspace = true
+auris-runtime-esp32.workspace = true

@@ -13,14 +13,14 @@ supported chip is the ESP32, revision 3.0 or newer.
 | Folder | Contents |
 |---|---|
 | `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, crash records |
-| `ports/` | What each chip needs: register access, thread switching, program start, bootloader. Radio is not implemented yet |
+| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. Radio is not implemented yet |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target |
 | `tools/` | Programs for your computer: the `auris` command and the image packer |
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
-| `docs/` | The roadmap as a checklist, and how branches work |
+| `docs/` | The roadmap as a checklist, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
