@@ -1,7 +1,7 @@
 # Proposal: command line and workspace
 
-Status: agreed on 26 December 2026. The `auris` command does not exist yet. Until it does, the scripts in
-`scripts/` do its work.
+Status: agreed on 26 December 2026. `auris new` works, with `--os-path`. The other
+commands do not exist yet. Until they do, the scripts in `scripts/` do their work.
 
 ## Decided
 
@@ -63,14 +63,14 @@ The rules:
    are given and disagree, that is an error.
 4. With only `--target`, the project gets a board file of its own, without any wiring yet.
 
-For this repository, when the command line starts to read these files:
+In this repository:
 
 ```
-targets/esp32-wroom-32.toml           chip, minimum_revision, flash_size, crystal_mhz, cores
+targets/esp32-wroom-32.toml           name, chip, minimum_revision, flash_size, crystal_mhz, cores
 boards/esp32-devkit-v1/board.toml     name, target = "esp32-wroom-32", usb_serial
 ```
 
-Today `board.toml` holds all of it, and nothing reads it yet.
+`new --board` puts a copy of the board file into the project.
 
 ## What `auris new` creates
 
@@ -133,8 +133,10 @@ separate decision.
 Tried in copies, on a Mac: a project outside this repository, with the system as a Git
 dependency on a local tag, builds together with its bootloader. The packer accepts the image.
 
-Not tried: such a project on a board, fetching from GitHub, writing flash in two steps on a
-board, Linux and Windows. The command line itself does not exist yet.
+Later, a project made by `new --os-path` ran on the ESP32.
+
+Not tried: fetching from GitHub, writing flash in two steps on a board, Linux and
+Windows.
 
 ## Later
 

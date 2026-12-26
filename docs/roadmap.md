@@ -12,7 +12,7 @@ sections 16 to 18 of the PRD v0.2.
 | M0 Facts | 2 of 6 | 2 more partly done |
 | M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal` |
 | M2 Radio contract | none | Not started |
-| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello` |
+| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new` creates projects |
 | M4 to M8 | none | Not started |
 
 **Next: 0.5**, the radio size test, and then the decision in 0.6. It comes first because it is
@@ -43,7 +43,7 @@ A branch is created when its work starts. How branches work is described in
 
 - [x] **0.1 Read the board.**
   Done when: chip revision, flash size and module marking are recorded, and revision 3.0 or newer is confirmed.
-  Proof: ESP32-WROOM-32, revision 3.1, 4 MB, in [board.toml](../boards/esp32-devkit-v1/board.toml).
+  Proof: ESP32-WROOM-32, revision 3.1, 4 MB, in the [target file](../targets/esp32-wroom-32.toml) and the [board file](../boards/esp32-devkit-v1/board.toml).
 - [ ] **0.2 Workspace and versions.** *Partly done.*
   Done when: one command installs the pinned toolchain, and builds run for host, ESP32 and RISC-V.
   Works: `scripts/check.sh` builds all three.
@@ -121,7 +121,9 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] Generated board module
 - [ ] Test bench drivers
 - [ ] Build report
-- [ ] Core commands. The [plan](../proposals/cli-and-workspace.md) is agreed. `new` and `build` come first
+- [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
+  Works: `auris new`. `scripts/check.sh` creates a project outside this repository and builds it, and such a project printed every second on the ESP32.
+  Missing: `build`, which comes next, and the others. Until the first release, `new` needs `--os-path`.
 - [ ] **H-01** All bench devices work through the generated board module
 - [ ] **H-02** Every board check has one passing and one failing example
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code
