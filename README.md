@@ -12,10 +12,11 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: kernel, boot logic, crash records |
-| `ports/` | What each chip needs: register access, thread switching, bootloader. Radio is not implemented yet |
-| `boards/` | Descriptions of supported boards |
-| `tools/` | Programs for your computer, such as the image packer |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, crash records |
+| `ports/` | What each chip needs: register access, thread switching, program start, bootloader. Radio is not implemented yet |
+| `targets/` | Supported chips and modules: processor, flash size, minimum revision |
+| `boards/` | Supported boards: the wiring around one target |
+| `tools/` | Programs for your computer: the `auris` command and the image packer |
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
@@ -26,8 +27,33 @@ supported chip is the ESP32, revision 3.0 or newer.
 ```bash
 scripts/setup.sh                                      # install the pinned toolchains (Apple silicon Mac)
 scripts/check.sh                                      # test here and build for every target
-scripts/run.sh kernel-test 30 "kernel tests done"     # run an example; overwrites the first 1 MiB of the ESP32
+scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
+scripts/run.sh kernel-test 30 "kernel tests done"     # test the kernel on the board
 scripts/benchmark.sh                                  # measure the kernel and store the results
 ```
+
+To start a project of your own, in a folder outside this one:
+
+```bash
+cargo build -p auris-cli                              # here; makes target/debug/auris
+<this folder>/target/debug/auris new device --profile micro --target esp32-wroom-32 --os-path <this folder>
+cd device && <this folder>/target/debug/auris build
+```
+
+`auris build` compiles the program and the bootloader, checks both, and writes
+`target/auris/flash.bin`. It finds the ESP32 compiler and linker by itself. Do the first build
+without `--locked`: it adds the project itself to `Cargo.lock` and drops the packages that it
+does not use. The versions stay the same, and later builds can use `--locked`.
+
+There is no command yet that writes to a board. Until there is, do it from this folder. This
+overwrites the first 1 MiB of the ESP32. Keep the build in the same line: if Cargo cannot read
+the project, the `flash.bin` of the last build stays, and it would be written instead.
+
+```bash
+(cd <your project> && <this folder>/target/debug/auris build) &&
+  scripts/flash.sh 0 <your project>/target/auris/flash.bin && scripts/listen.sh 10
+```
+
+After an update of this folder, build the `auris` command again.
 
 Set `PORT` to the board's serial port if there is more than one.

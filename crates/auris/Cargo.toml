@@ -1,0 +1,22 @@
+[package]
+name = "auris"
+description = "The one package that a program for Auris Micro OS depends on"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["panic-handler"]
+# The chip. A program must choose one.
+esp32 = ["dep:auris-start-esp32"]
+# A panic prints its reason, leaves a crash record and resets the chip. Without this
+# feature, the program has to bring its own panic handler.
+panic-handler = ["auris-start-esp32?/panic-handler"]
+
+[lib]
+test = false
+
+[dependencies]
+auris-kernel.workspace = true
+auris-start-esp32 = { workspace = true, optional = true }

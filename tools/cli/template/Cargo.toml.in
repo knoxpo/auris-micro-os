@@ -1,0 +1,35 @@
+[package]
+name = "{name}"
+version = "0.1.0"
+edition = "2024"
+
+# Keeps this project on its own, also inside the folder of another Cargo workspace.
+[workspace]
+
+[[bin]]
+name = "{name}"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+auris = { path = {auris_path}, features = ["{chip}"] }
+
+# Auris does not run without optimisation. This also keeps `cargo check` and editors working.
+[profile.dev]
+opt-level = "s"
+# Keeps the paths of your computer out of the program.
+trim-paths = "all"
+
+[profile.release]
+debug = 2
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+trim-paths = "all"
+
+# The kernel blocks interrupts while it works, so speed matters more than size.
+[profile.release.package.auris-kernel]
+opt-level = 3
+[profile.release.package.auris-kernel-esp32]
+opt-level = 3
