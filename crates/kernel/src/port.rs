@@ -45,6 +45,8 @@ unsafe extern "Rust" {
     /// The fastest counter there is, for traces. It may wrap.
     #[cfg(feature = "trace")]
     pub(crate) fn auris_port_cycles() -> u32;
+    /// The number of the highest bit that is set, where the lowest is 0. `bits` is never 0.
+    pub(crate) fn auris_port_highest_bit(bits: u32) -> u32;
     /// Waits for the next interrupt.
     pub(crate) fn auris_port_idle();
 }
@@ -53,7 +55,7 @@ unsafe extern "Rust" {
 /// to run now. Called by the port with kernel interrupts masked, on a stack that belongs
 /// to neither thread or below everything it saved.
 ///
-/// Pass 0 on the very first call, when no thread was running.
+/// The very first call, when no thread was running, forgets the argument.
 pub fn on_switch(old_stack: usize) -> usize {
     with(|core| core.switch(old_stack))
 }
@@ -91,9 +93,16 @@ pub(crate) fn now() -> u64 {
     unsafe { auris_port_now() }
 }
 
+pub(crate) fn highest_bit(bits: u32) -> u32 {
+    // SAFETY: only calculates. The idle thread is always ready, so there is a bit.
+    unsafe { auris_port_highest_bit(bits) }
+}
+
 pub(crate) fn set_alarm(core: &mut sched::Core) {
     let next = core.next_alarm();
-    if next != core.alarm {
+    // Setting the alarm takes time, so one that comes too early stays. Then nothing is due yet, and
+    // this is called again.
+    if next < core.alarm {
         core.alarm = next;
         // SAFETY: called with the kernel locked, so alarms are set in order.
         unsafe { auris_port_alarm(next) }
