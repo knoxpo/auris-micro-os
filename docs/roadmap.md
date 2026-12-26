@@ -7,13 +7,13 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 ## Where we are now
 
-*Updated 26 December 2026.*
+*Updated 27 December 2026.*
 
 | Phase | Items done | State |
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 and K-03 are partly done |
-| M2 Radio contract | none | Not started |
+| M2 Radio contract | none | 2.1 is written, but not tested on the ESP32 |
 | M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -33,6 +33,7 @@ A branch is created when its work starts. How branches work is described in
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
+| 2.1 eFuse and random numbers | `feature/efuse-random` | `phase/2-radio-contract` |
 
 ## M0 Facts
 
@@ -112,7 +113,10 @@ for the radio's analog part, is treated the same way. Both are published under M
 and the copy keeps their licence texts.
 
 - [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
-- [ ] **2.1 eFuse and random numbers.** Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
+- [ ] **2.1 eFuse and random numbers.** *Partly done.*
+  Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
+  Written: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
+  Missing: nothing of this has run on the ESP32. `chip-test` prints the address, to compare with `espflash board-info`, and tests the ADC's noise source.
 - [ ] **2.2 Copy without `esp-hal`.** Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
 - [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
