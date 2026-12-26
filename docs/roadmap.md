@@ -42,6 +42,7 @@ described in [branches.md](branches.md).
 - [ ] **0.2 Workspace and versions.** *Partly done.*
   Done when: one command installs the pinned toolchain, and builds run for host, ESP32 and RISC-V.
   Works: `scripts/check.sh` builds all three.
+  `scripts/setup.sh` needs no Homebrew any more. That was only tried with stand-ins for the downloads.
   Missing: `scripts/setup.sh` has never run on a computer without the toolchain.
 - [ ] **0.3 Bare start.** *Partly done.*
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
