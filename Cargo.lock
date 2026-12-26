@@ -196,6 +196,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-buttons"
+version = "0.0.0"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "example-esp32-chip-test"
 version = "0.0.0"
 dependencies = [

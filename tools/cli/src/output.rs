@@ -10,7 +10,7 @@ const FAILED: u8 = 1;
 const WRONG_USAGE: u8 = 2;
 /// The board was not found or does not answer.
 const NO_DEVICE: u8 = 3;
-/// The program is too big.
+/// The program does not fit into the flash or memory it may use.
 const OVER_BUDGET: u8 = 4;
 
 #[derive(Clone, Debug)]

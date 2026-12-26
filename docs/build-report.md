@@ -1,0 +1,87 @@
+# Build report
+
+`auris build` measures the finished program and reports what it takes, what is in it and why.
+With `--json` the report is in the field `report`. The same JSON is in `target/auris/report.json`.
+`auris flash` builds in the same way, but shows only the first lines.
+
+## Budgets
+
+If one of these is exceeded, the build ends with exit code 4 and leaves no `flash.bin`.
+
+| Budget | Limit |
+|---|---|
+| Program, as it is in flash | 704 KiB |
+| Bootloader | 48 KiB |
+| Main data RAM: data, thread stacks | 120 KiB. The region has 128 KiB, and the main stack needs at least 8 KiB |
+| Upper data RAM: large buffers | 98,768 bytes |
+| Instruction RAM | 127 KiB, after the 1 KiB for the vectors |
+| RTC memory | 8 KiB |
+
+Each region counts for itself, because one can overflow while another has room. The sizes of the
+regions come from the [linker script](../ports/esp32/runtime/auris-memory.x).
+
+If a program or the bootloader is too big for flash, the report still comes, and shows the largest
+parts. If a region overflows, the linker makes no program, so there is nothing to measure. The
+message then names the region and, if the linker says it, the bytes. In JSON they are in
+`over_budget`, where `bytes_over` can be `null`.
+
+The parts of a program in flash start on pages of 64 KiB, so a small program has a lot of padding.
+New code fills that first, and then the size grows.
+
+## Optional code
+
+A program holds code for the radio, the ADC, updates and the battery only if the project asks for
+it. Otherwise the build fails with exit code 1.
+
+- A package asks by being in the project's own `Cargo.toml`. If only another package brings it, that
+  does not count.
+- An analog device in the board file asks for the ADC.
+- The [planned services](../tools/board/src/lib.rs) will ask for the others.
+
+The check looks for words such as `radio`, `ble`, `adc`, `update` or `power` in the names of all
+packages, and inside Auris also in the names of source files and modules. Digits do not matter, so
+`adc1` counts too. All words are in [extras.rs](../tools/cli/src/extras.rs). So **new code in Auris for
+one of these needs such a name**. A package counts as soon as it is compiled, even if the linker drops
+it. The project's own code is not checked, and neither is code with a name that says nothing.
+
+`scripts/project_test.sh` is stricter with the [buttons example](../examples/esp32/buttons/src/main.rs):
+every package and every Auris file in it has to be on the list in
+[buttons_only.py](../scripts/buttons_only.py).
+
+Every program can confirm itself to the bootloader after a trial, and store a crash record in flash.
+That is not update code: it cannot receive or install anything.
+
+## JSON
+
+`schema` is 1. It changes if a field goes away or gets another meaning. New fields can come at any
+time. Names for people, such as those of regions, stay the same too. All sizes are in bytes.
+
+| Field | Holds |
+|---|---|
+| `schema` | Version of this format |
+| `budgets` | `name`, `bytes`, `limit_bytes` and `ok` of each budget |
+| `padding_bytes` | Headers and padding in the program |
+| `memory` | For each region `name`, `size_bytes`, `used_bytes`, and of those `stack_bytes` and `heap_bytes` |
+| `main_stack_bytes` | What is left of the main data RAM, all for the main stack. Not in `used_bytes` |
+| `stacks` | `name`, `bytes` and `place` of every other stack |
+| `largest_in_flash`, `largest_in_memory` | The ten largest functions, constants and variables, as in `stacks`. One that is copied from flash to RAM is in both |
+| `packages` | Everything compiled for the chip, largest first: `name`, `version`, `flash_bytes`, `data_ram_bytes`, `instruction_ram_bytes`, `in_image`, `files`, `features`, and `used_by` with the `features` that each user asks for |
+| `unnamed_flash_bytes` | Flash that belongs to no package: text, numbers beside code, assembly and closed libraries |
+| `drivers` | `name` of each driver in the board file, and the `devices` that ask for it. The drivers do not exist yet |
+| `optional_code` | For radio, ADC, update and battery: `name`, `compiled` for this program, what was `found`, and `asked_by`. The linker may still have dropped it, see `in_image` in `packages` |
+
+Rust's own library has an empty `version` and no `used_by`.
+
+## How it counts
+
+- Code belongs to the package of its source file, also if the compiler has put it inside a function
+  of another package. That comes from the debug information, so `auris build` always turns it on. It
+  never reaches the board. Without a source file, the package in the name of the function counts.
+- Constants and variables belong to the package in their name.
+- A stack is a variable of the type `Stack<N>`, or an array of them, or a name that ends in `STACK`
+  or `STACKS`. A constant in flash is never one. A stack inside another type is recognised only by
+  such a name.
+- A heap is a variable whose name ends in `HEAP`. Auris has no heap yet, so this is only a rule for
+  later.
+- The library and the program of the project count together.
+- Two versions of one package count together.

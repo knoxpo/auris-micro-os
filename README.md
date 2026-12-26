@@ -20,7 +20,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
-| `docs/` | The roadmap as a checklist, board files, how branches work, and the memory of the ESP32 |
+| `docs/` | The roadmap as a checklist, board files, the build report, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -68,7 +68,8 @@ a project, its settings and its Auris, and says how to fix what is wrong. With `
 checks the board, which restarts it. It installs nothing, and works outside a project too.
 
 `auris build` only compiles the program and the bootloader, checks both, and writes
-`target/auris/flash.bin`. It finds the ESP32 compiler and linker by itself. Do the first build
+`target/auris/flash.bin`. Its [report](docs/build-report.md) shows what takes flash and memory, and
+why it is there. A program over a limit fails with exit code 4. It finds the ESP32 compiler and linker by itself. Do the first build
 without `--locked`: it adds the project itself to `Cargo.lock` and drops the packages that it
 does not use. The versions stay the same, and later builds can use `--locked`.
 

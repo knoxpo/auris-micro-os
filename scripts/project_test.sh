@@ -77,9 +77,26 @@ cp "$work/Cargo.toml" Cargo.toml
 refuses 1 "run \`auris build\` once without --locked" --locked
 out=$(auris build)
 echo "$out"
+command cp -f "$result/report.json" "$work/report.json"
 # From a folder inside the project, with nothing but JSON in the output.
-(cd src && auris build --locked --json) |
-  /usr/bin/python3 -I -c 'import json, sys; assert json.load(sys.stdin)["ok"]'
+(cd src && auris build --locked --json) >"$work/build.json"
+/usr/bin/python3 -I - "$work/build.json" "$result/report.json" <<'END'
+import json, sys
+build, report = (json.load(open(name)) for name in sys.argv[1:])
+assert build["ok"] and build["report"] == report
+main = report["memory"][0]
+# Two of the system, the one for interrupts, and the one of the program.
+assert len(report["stacks"]) == 4 and main["stack_bytes"] == 12288, report["stacks"]
+assert report["main_stack_bytes"] + main["used_bytes"] == main["size_bytes"]
+flash = sum(p["flash_bytes"] for p in report["packages"])
+flash += report["unnamed_flash_bytes"] + report["padding_bytes"]
+assert flash == build["program_bytes"] == report["budgets"][0]["bytes"]
+END
+cmp "$result/report.json" "$work/report.json" || fail "the same program gave another report"
+no_paths_in_report() {
+  if grep -F -e "$HOME" -e "$repo" "$result/report.json"; then fail "the report has a path of this computer"; fi
+}
+no_paths_in_report
 cargo check --all-targets --locked
 
 # The flash contents are what scripts/run.sh would write for this program.
@@ -147,8 +164,119 @@ cp "$work/Cargo.toml" Cargo.toml
 
 echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 refuses 1 "error[E0308]: mismatched types"
-{ cat "$work/main.rs"; echo '#[used] static BIG: [u8; 704 * 1024] = [7; 704 * 1024];'; } >src/main.rs
-refuses 4 "but the limit is 704 KiB"
+cp "$work/main.rs" src/main.rs
+
+# Every budget, full and then a little over. In bytes: constants, data between the code,
+# main data RAM, upper data RAM, instruction RAM, RTC memory.
+fill() {
+  cp "$work/main.rs" src/main.rs
+  local section i=0
+  for section in .rodata.fill .text.fill .bss.fill .upper.fill .rwtext.fill .rtc_slow.fill; do
+    i=$((i + 1))
+    cat >>src/main.rs <<END
+#[used]
+#[unsafe(link_section = "$section")]
+static FILL_$i: [u32; $1 / 4] = [$([ $i -gt 2 ] && echo 0 || echo 7); $1 / 4];
+END
+    shift
+  done
+}
+fill 16 16 16 16 16 16
+auris build >/dev/null
+full=$(/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+left = [b["limit_bytes"] - b["bytes"] for b in json.load(open(sys.argv[1]))["budgets"]]
+program, _, main, upper, code, rtc = left
+# Full instruction RAM is in the program too, but first fills the padding, so measure again then.
+print(16, 16, *(16 + n for n in (main, upper, code, rtc)))
+END
+)
+fill $full
+auris build >/dev/null
+full=$(/usr/bin/python3 -I - "$result/report.json" $full <<'END'
+import json, sys
+budgets = json.load(open(sys.argv[1]))["budgets"]
+left = [b["limit_bytes"] - b["bytes"] for b in budgets]
+# A page of constants moves everything behind it by a page.
+print(16 + left[0] // 65536 * 65536, 16 + left[0] % 65536, *sys.argv[4:])
+END
+)
+echo "full: $full"
+fill $full
+auris build
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+for budget in json.load(open(sys.argv[1]))["budgets"]:
+    left = budget["limit_bytes"] - budget["bytes"]
+    # Main data RAM fills up in steps of 64 bytes, because one variable starts on such an address.
+    most = {"bootloader": 49152, "main data RAM": 63}.get(budget["name"], 0)
+    assert budget["ok"] and 0 <= left <= most, budget
+END
+read -r constants code main upper iram rtc <<<"$full"
+fill "$constants" $((code + 16)) "$main" "$upper" "$iram" "$rtc"
+refuses 4 "the program is 705 KiB, but the limit is 704 KiB. Make it 16 bytes smaller"
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+over = [b["name"] for b in json.load(open(sys.argv[1]))["budgets"] if not b["ok"]]
+assert over == ["program"], over
+END
+fill 16 16 16 $((upper + 4)) $((iram + 4)) $((rtc + 4))
+for text in "upper data RAM is 4 bytes" "instruction RAM is 4 bytes" "RTC memory is 4 bytes"; do
+  refuses 4 "$text over its limit"
+done
+fill 16 16 $((main + 64)) 16 16 16
+refuses 4 "main data RAM has less than 8 KiB left for the main stack"
+fill 16 16 $((main + 8192 + 64)) 16 16 16
+refuses 4 "main data RAM is 16 bytes over its limit"
+cp "$work/main.rs" src/main.rs
+
+# A project with a library of its own. It is one package in the report, not two.
+echo 'pub fn seven() -> u32 { core::hint::black_box(7) }' | cat <(echo '#![no_std]') - >src/lib.rs
+printf '\n[lib]\nname = "logic"\n' >>Cargo.toml
+echo '#[used] static SEVEN: fn() -> u32 = logic::seven;' >>src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+found = [p for p in json.load(open(sys.argv[1]))["packages"] if p["name"] in ("device", "logic")]
+assert len(found) == 1 and found[0]["files"] == ["lib.rs", "main.rs"], found
+assert found[0]["data_ram_bytes"] >= 4096, found
+END
+rm src/lib.rs
+cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
+
+# A program with nothing but buttons. First, everything in it has to be known here, so that new
+# code of Auris in every program has to be added on purpose.
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
+auris build
+no_paths_in_report
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+# Then such code gets in through another package.
+mkdir -p "$work/helper/src"
+printf '[package]\nname = "helper"\nversion = "1.0.0"\nedition = "2024"\n[dependencies]\n' >"$work/helper/Cargo.toml"
+printf '#![no_std]\npub fn help() {\n' >"$work/helper/src/lib.rs"
+for name in trouble-host fast-adc1 auris-update battery-gauge; do
+  mkdir -p "$work/$name/src"
+  printf '[package]\nname = "%s"\nversion = "1.0.0"\nedition = "2024"\n' $name >"$work/$name/Cargo.toml"
+  printf '#![no_std]\n#[inline(never)]\npub fn go() { core::hint::black_box(1); }\n' >"$work/$name/src/lib.rs"
+  echo "$name = { path = \"../$name\" }" >>"$work/helper/Cargo.toml"
+  echo "${name/-/_}::go();" >>"$work/helper/src/lib.rs"
+done
+echo '}' >>"$work/helper/src/lib.rs"
+sed "s|^auris = .*|&\nhelper = { path = \"$work/helper\" }|" "$work/Cargo.toml" >Cargo.toml
+sed -i.bak 's/^    println!("buttons ready");/    helper::help();\n&/' src/main.rs
+refuses 1 "radio code (trouble-host), ADC code (fast-adc1), update code (auris-update), battery code (battery-gauge)"
+if /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"; then
+  fail "the list of known code let something else in"
+fi
+# The project may ask for one of them, and then only the others are refused.
+echo "fast-adc1 = { path = \"$work/fast-adc1\" }" >"$work/line"
+sed -i.bak "/^helper = /r $work/line" Cargo.toml
+refuses 1 "asks for: radio code (trouble-host), update code (auris-update), battery code (battery-gauge)."
+rm src/main.rs.bak Cargo.toml.bak
+cp "$work/Cargo.toml" Cargo.toml
+cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 
 # An espflash that makes random data.
