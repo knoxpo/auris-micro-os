@@ -12,13 +12,13 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | Phase | Items done | State |
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
-| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal`. Our own start-up code is there and waits for 1.0 |
+| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal`. Our own chip basics are there, and the kernel has to move to them |
 | M2 Radio contract | none | Not started |
 | M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
-**Next: 1.0**, the chip basics. It builds on the start-up code from 0.3, and then the kernel and
-the other examples can leave `esp-hal`. The decision in 0.6 was go, so the radio work in M2 can
+**Next: the second half of 1.0.** The chip basics work by themselves. Now the kernel and the other
+examples have to move to them and leave `esp-hal`. The decision in 0.6 was go, so the radio work in M2 can
 follow.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
@@ -49,7 +49,7 @@ A branch is created when its work starts. How branches work is described in
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
   Proof on the ESP32: `bare-start` prints revision 3.1 and the reset reason, tests its memory and confirms itself, and its `fail-trial` build is rolled back. `start-test` passes. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no Espressif package.
   The sizes in the PRD hold. [Every difference](esp32-memory.md) is written down.
-  Not covered: only `bare-start` and `start-test` use this code. An overflow of the main stack is not noticed.
+  Not covered: only `bare-start`, `start-test` and `chip-test` use this code. An overflow of the main stack is not noticed.
 - [x] **0.4 Own bootloader and slots.**
   Done when: with no Espressif package linked, it starts a good image from either slot, refuses a damaged one, and goes back when a new one is not confirmed. Images are loaded over serial.
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
@@ -67,8 +67,10 @@ All of them must be repeated once 1.0 has replaced it.
 
 - [ ] **1.0 Chip basics: clocks, timer, interrupt routing, serial, pins.** *Partly done.*
   Done when: 240 MHz is confirmed against an outside clock, and a pin, a timer interrupt and serial input all work, with no Espressif package linked.
-  Works: our own serial output and watchdog, both used by the bootloader, and the start-up code and exception report from 0.3.
-  Missing: our own clocks, timer interrupt, interrupt routing, pins and serial input, and the outside clock check.
+  Works, all in our own code and without an Espressif package: 240 MHz from the PLL, a microsecond timer with an alarm, handlers for interrupt levels 1 to 3 with a thread switch on the way out, serial input by interrupt, and pins.
+  Proof on the ESP32: `chip-test`, with `scripts/chip_test.py` at the other end of the serial line. It fits 240 MHz within 40 ppm, compared with a Mac's clock three times for 120 seconds, in [the result](../benchmarks/esp32-clock-f99c0e156719.txt). 22 breakages on purpose were each noticed.
+  Missing: the kernel and the other examples still use `esp-hal`.
+  Not covered: a pin with something wired to it, pins 34 to 39, the strapping pins, and an interrupt stack that overflows. Nobody knows how exact the Mac's own clock is.
 - [x] **1.1 Port interface and first switch.**
   Done when: two threads alternate, and every register is intact after 1 million switches.
   Proof: `kernel-test` on the ESP32.
