@@ -96,7 +96,7 @@ To leave this phase, on one core:
 
 - [ ] **K-02** All kernel tests pass on host, emulator and hardware, and a 24-hour stress run misses no wake-up. *Partly done.* Missing: the emulator and the 24-hour run.
 - [x] **K-03** Speed and memory targets met.
-  Proof on the ESP32, in [the result](../benchmarks/esp32-ba693236bf85.txt), each for 99 of 100 samples: thread switch 3.8 µs (limit 5), interrupt to waiting thread 5.1 µs (limit 20). Kernel memory is 3.3 KiB (limit 4). The longest single switch of 10,000 took 6.3 µs.
+  Proof on the ESP32, in [the result](../benchmarks/esp32-11eba8cd856a.txt), each for 99 of 100 samples: thread switch 4.0 µs (limit 5), interrupt to waiting thread 5.2 µs (limit 20). Kernel memory is 3.3 KiB (limit 4). The longest single switch of 10,000 took 6.1 µs. It is the very first one, whose code still comes from flash. All others stayed below 5 µs.
   A thread that gives up the processor itself now switches inside the call, without an interrupt. So a waiting thread has either called the kernel or was interrupted. `kernel-test` mixes both in every order, with interrupts of level 1 to 3 at any moment, and no register changed in 1.5 million switches. 19 breakages on purpose were each noticed.
   Not reached: the stretch target of 2 µs.
 - [x] **K-04** The kernel builds for RISC-V with no change to portable code. Proof: `scripts/check.sh`.
