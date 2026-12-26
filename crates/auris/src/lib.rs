@@ -30,6 +30,33 @@ pub use auris_kernel::{
     ThreadInfo, TimedOut, Wait, info, spawn_raw,
 };
 
+/// Makes the module `board` from `auris.toml` and the board file that it names. Use it once,
+/// at the top of the program.
+///
+/// `board::Board` has one field for each bus and device in the board file, with the types in
+/// `auris::wiring`. So the program names a device, never a pin, and a device that the board
+/// does not have does not compile. A wrong board file does not compile either, and the message
+/// says the file, the line and the reason.
+///
+/// ```ignore
+/// use auris::embedded_hal::digital::OutputPin;
+///
+/// auris::board!();
+///
+/// fn blink(cx: ThreadCx) -> ! {
+///     let mut board = board::Board::take().expect("only this thread takes the board");
+///     let _ = board.status_led.output.set_high();
+/// #   loop {}
+/// }
+/// ```
+pub use auris_macros::board;
+/// The traits of the pins, so that a program needs no other package for them.
+pub use embedded_hal;
+
+// The start package has code only for the chip.
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub mod wiring;
+
 #[cfg(all(target_os = "none", not(feature = "esp32")))]
 compile_error!("choose the chip as a feature of the auris package, such as features = [\"esp32\"]");
 

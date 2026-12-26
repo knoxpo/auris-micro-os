@@ -1,0 +1,43 @@
+# For a bare development board: nothing has to be connected to these pins, and nothing is.
+schema = 1
+
+[board]
+name = "Unwired test board"
+target = "esp32-wroom-32"
+test_only = true
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+
+[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 23 }
+
+[devices.pump]
+driver = "auris-mock-indicator"
+bind = { output = 25 }
+active_low = true
+
+[devices.start]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+active_low = true
+pull = "up"
+edge_interrupt = true
+
+[devices.stop]
+driver = "auris-gpio-button"
+bind = { input = 33 }
+pull = "down"
+debounce_ms = 20
+
+[devices.level]
+driver = "auris-vl53l0x"
+bind = { bus = "i2c0" }
+address = 0x29
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }

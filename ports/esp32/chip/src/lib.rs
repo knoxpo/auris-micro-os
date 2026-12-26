@@ -28,6 +28,8 @@ pub mod serial;
 pub mod timer;
 #[cfg(target_arch = "xtensa")]
 pub mod watchdog;
+#[cfg(target_arch = "xtensa")]
+pub mod wiring;
 
 /// Marks images built for this chip.
 pub const TARGET: u32 = u32::from_le_bytes(*b"ES32");

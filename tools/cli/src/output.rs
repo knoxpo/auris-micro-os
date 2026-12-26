@@ -58,16 +58,16 @@ impl Failure {
         &self.message
     }
 
-    /// For a wrong value that is in a file and not on the command line.
-    pub fn in_file(self, file: &str) -> Self {
-        Self::failed(format!("{file}: {}", self.message))
-    }
-
     pub fn with_list(self, list: String) -> Self {
         Self {
             list: Some(list),
             ..self
         }
+    }
+
+    pub fn with_field(mut self, name: &'static str, value: String) -> Self {
+        self.fields.push((name, value));
+        self
     }
 
     pub fn with_fields(self, fields: Vec<(&'static str, String)>) -> Self {

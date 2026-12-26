@@ -7,7 +7,17 @@ name = "auris"
 version = "0.0.0"
 dependencies = [
  "auris-kernel",
+ "auris-macros",
  "auris-start-esp32",
+ "embedded-hal",
+]
+
+[[package]]
+name = "auris-board"
+version = "0.0.0"
+dependencies = [
+ "auris-chip-esp32",
+ "toml_edit",
 ]
 
 [[package]]
@@ -30,12 +40,14 @@ name = "auris-chip-esp32"
 version = "0.0.0"
 dependencies = [
  "auris-boot",
+ "embedded-hal",
 ]
 
 [[package]]
 name = "auris-cli"
 version = "0.0.0"
 dependencies = [
+ "auris-board",
  "auris-boot",
  "auris-pack",
  "libc",
@@ -63,6 +75,13 @@ dependencies = [
  "auris-crash",
  "auris-kernel",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "auris-macros"
+version = "0.0.0"
+dependencies = [
+ "auris-board",
 ]
 
 [[package]]
@@ -137,6 +156,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "embedded-hal"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -160,6 +185,14 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-board-test"
+version = "0.0.0"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]

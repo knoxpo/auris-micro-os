@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::{
     output::{Failure, object, string},
     packages::{self, Espressif, Packages, System},
-    project::{self, Project},
+    project::{self, Project, problems_json},
     toolchain::Toolchain,
 };
 
@@ -45,6 +45,20 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
 pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
+    if !json {
+        project.show_warnings();
+    }
+    let warnings = problems_json(&project.files.warnings);
+    compile(&here, &project, locked, json).map_err(|f| f.with_field("warnings", warnings))
+}
+
+fn compile(
+    here: &Path,
+    project: &Project,
+    locked: bool,
+    json: bool,
+) -> Result<(Image, String), Failure> {
+    let flash_size = &project.files.target.flash_size;
     let toolchain = Toolchain::find()?;
 
     let metadata = toolchain.metadata(&project.folder, locked)?;
@@ -68,16 +82,15 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
     check_espressif(&packages.espressif(root, &built.for_chip, radio))?;
 
     let bootloader = build_bootloader(&toolchain, &system, &out)?;
-    let boot =
-        toolchain.save_image(&bootloader, project.flash_size, &out.join("bootloader.bin"))?;
+    let boot = toolchain.save_image(&bootloader, flash_size, &out.join("bootloader.bin"))?;
     check_size("the bootloader", boot.len(), MAX_BOOTLOADER)?;
     let app_file = out.join("app.bin");
-    let app = toolchain.save_image(&built.program, project.flash_size, &app_file)?;
+    let app = toolchain.save_image(&built.program, flash_size, &app_file)?;
     check_size(name, app.len(), MAX_PROGRAM)?;
 
     let flash = pack(&app_file, &boot, &app, version, numbers)?;
     // The program last, so that it is never there with an older note.
-    let mut note = built_for(&project, &system, name, version)
+    let mut note = built_for(project, &system, name, version)
         .map(|(key, value)| (key, string(&value)))
         .to_vec();
     note.push(("crc32", crc32(&flash).to_string()));
@@ -95,20 +108,21 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
             ("ok", "true".into()),
             ("name", string(name)),
             ("version", string(version)),
-            ("profile", string(&project.profile)),
-            ("target", string(project.target)),
+            ("profile", string(project.files.profile.id)),
+            ("target", string(project.target())),
             ("program_bytes", app.len().to_string()),
             ("program_limit", MAX_PROGRAM.to_string()),
             ("bootloader_bytes", boot.len().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
+            ("warnings", problems_json(&project.files.warnings)),
         ]);
         return Ok((image, text));
     }
-    let shown = flash_file.strip_prefix(&here).unwrap_or(&flash_file);
+    let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
         "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} KiB\n  for flash   {}",
-        project.profile,
-        project.target,
+        project.files.profile.id,
+        project.target(),
         app.len().div_ceil(1024),
         MAX_PROGRAM / 1024,
         boot.len().div_ceil(1024),
@@ -169,8 +183,8 @@ fn built_for(
     [
         ("name", name.into()),
         ("version", version.into()),
-        ("profile", project.profile.clone()),
-        ("target", project.target.into()),
+        ("profile", project.files.profile.id.into()),
+        ("target", project.target().into()),
         ("auris", system.source.clone()),
     ]
 }

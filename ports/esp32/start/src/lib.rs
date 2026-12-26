@@ -16,6 +16,14 @@ use auris_kernel_esp32::{crash, flash::WindowedFlash};
 pub use auris_runtime_esp32::print;
 use auris_runtime_esp32::println;
 
+/// What the board module is made of.
+pub mod wiring {
+    pub use auris_chip_esp32::{
+        pin::{Pin, Pull},
+        wiring::{Input, Output, pin},
+    };
+}
+
 auris_runtime_esp32::entry!(main);
 
 /// How long a program must run before it counts as working.

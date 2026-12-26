@@ -1,0 +1,20 @@
+# One edge interrupt in each of the two groups of pins.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.start]
+driver = "auris-gpio-button"
+bind = { input = 27 }
+edge_interrupt = true
+
+[devices.stop]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+edge_interrupt = true
+
+[devices.mode]
+driver = "auris-gpio-button"
+bind = { input = 33 }

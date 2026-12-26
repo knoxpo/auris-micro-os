@@ -19,4 +19,6 @@ test = false
 
 [dependencies]
 auris-kernel.workspace = true
+auris-macros.workspace = true
 auris-start-esp32 = { workspace = true, optional = true }
+embedded-hal.workspace = true

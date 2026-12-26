@@ -3,11 +3,11 @@
 
 use std::{env, ffi::OsStr, fs, path::Path, process};
 
+use auris_board::{TARGETS, Target, flash_kib};
 use serde_json::Value;
 
 use crate::{
     board,
-    new::{self, TARGETS},
     options::Options,
     output::{self, Failure, array, object, string},
     packages::Packages,
@@ -102,12 +102,13 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     let espflash = report.add(ESPFLASH, espflash, |_| ESPFLASH_VERSION.into());
 
     // Outside a project, the board is compared with the only target there is.
-    let mut target = TARGETS.first().map(|t| t.0);
+    let (id, file) = TARGETS[0];
+    let mut target = Target::read(id, file).ok();
     if let Some(folder) = project::folder(&here) {
         let project = report.add(SETTINGS, project::find(&here), |p| {
-            format!("profile {}, target {}", p.profile, p.target)
+            format!("profile {}, target {}", p.files.profile.id, p.target())
         });
-        target = project.map(|p| p.target);
+        target = project.map(|p| p.files.target);
         if compiler.is_some() {
             check_auris(&mut report, folder);
         } else {
@@ -120,7 +121,7 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         match (espflash, target) {
             (None, _) => report.skip(BOARD, ESPFLASH),
             (_, None) => report.skip(BOARD, SETTINGS),
-            (_, Some(target)) => check_board(&mut report, port, target),
+            (_, Some(target)) => check_board(&mut report, port, &target),
         }
     }
 
@@ -218,7 +219,7 @@ fn cargo_reason(said: &str) -> String {
     parts.join(": ")
 }
 
-fn check_board(report: &mut Report, port: &str, target: &str) {
+fn check_board(report: &mut Report, port: &str, target: &Target) {
     let answer = port::choose(Some(port)).and_then(|port| {
         port::check_free(&port)?;
         output::print_error(&format!(
@@ -241,13 +242,13 @@ fn check_board(report: &mut Report, port: &str, target: &str) {
     }) else {
         return;
     };
-    let file = new::find(TARGETS, target).unwrap_or_default();
-    let minimum = new::value(file, "minimum_revision");
+    let minimum = &target.minimum_revision;
+    let needed = &target.flash_size;
+    let target = &target.id;
     let revision = check_revision(&info, minimum, target);
     report.add("chip revision", revision, |found| {
         format!("{found}, and {target} needs {minimum} or newer")
     });
-    let needed = new::value(file, "flash_size");
     let size = check_flash_size(&info, needed, target);
     report.add("flash size", size, |found| {
         format!("{found}, and {target} needs {needed}")
@@ -277,19 +278,10 @@ fn check_revision<'a>(info: &'a str, minimum: &str, target: &str) -> Result<&'a 
 
 /// Finds `Flash size:        4MB`.
 fn check_flash_size<'a>(info: &'a str, needed: &str, target: &str) -> Result<&'a str, Failure> {
-    let kib = |text: &str| {
-        let (number, unit) = text.split_at_checked(text.len().checked_sub(2)?)?;
-        let unit = match unit {
-            "KB" => 1,
-            "MB" => 1024,
-            _ => return None,
-        };
-        number.parse::<u32>().ok()?.checked_mul(unit)
-    };
     let line = info.lines().find_map(|l| l.strip_prefix("Flash size:"));
     let found = line
         .map(str::trim)
-        .and_then(|size| Some((size, kib(size)?)));
+        .and_then(|size| Some((size, flash_kib(size)?)));
     match found {
         Some(_) if info.contains("Could not detect flash size") => Err(Failure::failed(
             "espflash cannot tell the size of the flash. Try again. If that does not help, the flash chip may be damaged or unknown",
@@ -297,7 +289,7 @@ fn check_flash_size<'a>(info: &'a str, needed: &str, target: &str) -> Result<&'a
         None => Err(Failure::failed(
             "espflash did not say how big the flash is. Try again",
         )),
-        Some((found, size)) if Some(size) >= kib(needed) => Ok(found),
+        Some((found, size)) if Some(size) >= flash_kib(needed) => Ok(found),
         Some((found, _)) => Err(Failure::failed(format!(
             "the board has {found} of flash, but {target} needs {needed}. Use a board with a real {target}, or another target"
         ))),

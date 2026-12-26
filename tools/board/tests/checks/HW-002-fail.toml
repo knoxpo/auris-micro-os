@@ -1,0 +1,10 @@
+# GPIO6 to 11 belong to the flash.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 6 }  # refused: HW-002

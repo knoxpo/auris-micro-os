@@ -15,12 +15,12 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, crash records |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. Radio is not implemented yet |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
-| `boards/` | Supported boards: the wiring around one target |
-| `tools/` | Programs for your computer: the `auris` command and the image packer |
+| `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
+| `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
-| `docs/` | The roadmap as a checklist, how branches work, and the memory of the ESP32 |
+| `docs/` | The roadmap as a checklist, board files, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -30,6 +30,7 @@ scripts/check.sh                                      # test here and build for 
 scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts and pins on the board
+scripts/run.sh board-test 10 "board tests done"        # test the pins of a generated board module
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test

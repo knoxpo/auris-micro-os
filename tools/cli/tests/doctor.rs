@@ -70,7 +70,7 @@ impl Test {
             ),
             (
                 "device/boards/device.toml",
-                "[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
+                "schema = 1\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
             ),
         ] {
             write(&test.folder.join(file), text);
@@ -249,7 +249,7 @@ fn problems_in_the_project_are_named() {
     let test = Test::new("project");
     write(&test.folder.join("device/auris.toml"), "schema = 2\n");
     let output = test.run("device", &[&test.port()], &[]);
-    let message = "auris.toml has schema = 2, but this command knows only 1";
+    let message = "auris.toml:1: this file has schema = 2, but this version of Auris knows only 1";
     assert_fails(&output, 1, &["project settings"], &["board"], message);
     assert_eq!(test.contacts(), 0);
 }
