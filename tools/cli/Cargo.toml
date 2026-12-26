@@ -1,0 +1,11 @@
+[package]
+name = "auris-cli"
+description = "The auris command, which creates projects. Runs on the host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "auris"
+path = "src/main.rs"
