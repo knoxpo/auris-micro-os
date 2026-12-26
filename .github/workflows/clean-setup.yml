@@ -1,0 +1,35 @@
+# Runs scripts/setup.sh on a temporary Mac without our toolchain (roadmap 0.2).
+# Only starts by hand. It is not CI.
+name: Clean setup
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Mac comes with Rust and Homebrew. An empty home folder and a short PATH hide them.
+      - name: Show that no toolchain can be found
+        run: |
+          mkdir "$RUNNER_TEMP/home"
+          cat >"$RUNNER_TEMP/clean" <<'EOF'
+          #!/bin/bash
+          exec env -i HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/clean"
+          sw_vers
+          "$RUNNER_TEMP/clean" bash -c '
+            . scripts/env.sh
+            for tool in rustup cargo rustc espup espflash; do
+              if command -v "$tool"; then echo "$tool is already here"; exit 1; fi
+            done'
+      - name: Install with one command
+        run: '"$RUNNER_TEMP/clean" scripts/setup.sh'
+      - name: Build for the host, the ESP32 and RISC-V
+        run: '"$RUNNER_TEMP/clean" scripts/check.sh'
+      - name: Install again, which must change nothing
+        run: '"$RUNNER_TEMP/clean" scripts/setup.sh'
