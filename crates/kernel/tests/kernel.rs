@@ -28,10 +28,14 @@ type Scenario = fn(&ThreadCx);
 #[test]
 fn kernel() {
     sim::boot(|cx| {
-        let scenarios: [(&str, Scenario); 19] = [
+        let scenarios: [(&str, Scenario); 20] = [
             ("priorities", priorities),
             ("sleep", sleep),
             ("turns", turns),
+            (
+                "leaving_the_middle_of_a_queue",
+                leaving_the_middle_of_a_queue,
+            ),
             ("turns_survive_preemption", turns_survive_preemption),
             ("semaphore", semaphore),
             ("interrupts", interrupts),
@@ -122,6 +126,15 @@ fn turns(cx: &ThreadCx) {
         !order.contains("aaa") && !order.contains("bbb"),
         "they take turns: {log}"
     );
+}
+
+/// Taking a thread from the middle of a queue keeps the threads around it in order.
+fn leaving_the_middle_of_a_queue(cx: &ThreadCx) {
+    let _all = together(cx);
+    let [_, b, _] = ["a", "b", "c"].map(|name| spawn(name, 5, move |_| log(name)));
+    b.set_priority(cx, Priority::new(3));
+    cx.sleep(ms(1));
+    assert_eq!(take(), "a c b");
 }
 
 /// A busy thread that is interrupted more often than its turn is long must still give its

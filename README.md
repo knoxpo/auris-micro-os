@@ -8,6 +8,8 @@
 A small real-time operating system in Rust, with its own kernel and bootloader. The first
 supported chip is the ESP32, revision 3.0 or newer.
 
+**Where the project stands:** see the [roadmap](docs/roadmap.md).
+
 | Folder | Contents |
 |---|---|
 | `crates/` | The operating system, independent of the processor: kernel, boot logic, crash records |
@@ -17,6 +19,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
+| `docs/` | The roadmap: every phase as a checklist |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
