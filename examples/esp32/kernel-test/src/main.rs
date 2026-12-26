@@ -395,6 +395,78 @@ fn flash_windows(cx: &ThreadCx) {
     ok &= heard == 9 << 16 | 9 && longest > 1000;
     on_flash_window(cx, None);
     report("flash windows", ok);
+    interrupts_in_window(cx, &mut flash);
+}
+
+const RAM_SOURCE: Source = Source::SOFTWARE[2];
+const FLASH_SOURCE: Source = Source::SOFTWARE[3];
+static IN_RAM: AtomicU32 = AtomicU32::new(0);
+static IN_FLASH: AtomicU32 = AtomicU32::new(0);
+static WAKES: AtomicU32 = AtomicU32::new(0);
+
+#[unsafe(link_section = ".rwtext.kernel_test.in_ram")]
+fn in_ram() {
+    RAM_SOURCE.clear();
+    IN_RAM.fetch_add(1, Relaxed);
+}
+
+fn in_flash() {
+    FLASH_SOURCE.clear();
+    IN_FLASH.fetch_add(1, Relaxed);
+}
+
+extern "C" fn wake_often(_: usize) -> ! {
+    // SAFETY: the entry function of a thread.
+    let cx = unsafe { ThreadCx::new() };
+    while WAKES.fetch_add(1, Relaxed) < 100 {
+        cx.sleep(ms(2));
+    }
+    cx.exit()
+}
+
+/// Handlers in RAM go on during a window, and the others wait. So do threads, also one whose
+/// time comes while the cache is off.
+fn interrupts_in_window(cx: &ThreadCx, flash: &mut WindowedFlash) {
+    interrupt::connect(RAM_SOURCE, Level::Two, in_ram);
+    interrupt::connect(FLASH_SOURCE, Level::Three, in_flash);
+    let seen = || (IN_RAM.load(Relaxed), IN_FLASH.load(Relaxed));
+    let inside = flash_window(cx, || {
+        FLASH_SOURCE.raise();
+        RAM_SOURCE.raise();
+        let from = cycles();
+        while cycles().wrapping_sub(from) < 500 {}
+        seen()
+    });
+    report(
+        "in a flash window, only handlers in RAM run",
+        inside == (1, 0) && seen() == (1, 1),
+    );
+
+    static STACK: Stack<2048> = Stack::new();
+    // SAFETY: only this thread gets the stack, because this runs once.
+    unsafe {
+        spawn_raw(
+            "wake often",
+            Priority::new(11),
+            (&raw const STACK).cast_mut().cast(),
+            size_of_val(&STACK),
+            wake_often,
+            0,
+        )
+    }
+    .unwrap();
+    // Each of them lasts longer than the thread sleeps.
+    let mut ok = true;
+    for _ in 0..20 {
+        let before = WAKES.load(Relaxed);
+        ok &= flash.erase_sector(SPARE).is_ok();
+        ok &= WAKES.load(Relaxed) == before + 1;
+    }
+    cx.sleep(ms(300));
+    report(
+        "a thread wakes right after a flash window",
+        ok && WAKES.load(Relaxed) == 101,
+    );
 }
 
 /// Sleeps across the moment when the lower half of the clock starts again at zero, 71

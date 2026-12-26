@@ -1,6 +1,7 @@
 //! Tests the chip basics: clock, flash, timer, interrupts, thread switch, pins and serial input.
 //!
-//! `scripts/run.sh chip-test 30 "chip tests done"` runs what the board can do alone.
+//! `scripts/run.sh chip-test 30 "chip tests done"` runs what the board can do alone. That does not
+//! show how fast the processor really is.
 //! `HOST=chip_test.py scripts/run.sh chip-test 120` also sends serial input, and compares the
 //! clock with this computer's for 120 seconds, three times.
 #![no_std]
@@ -64,7 +65,8 @@ fn main() -> ! {
     loop {}
 }
 
-/// Both sides come from the same crystal, so this only finds a wrong PLL or divider.
+/// Both clocks come from the same PLL. So this finds a wrong divider, but only the host can tell
+/// whether the PLL is right.
 fn clock() {
     let from = (timer::now(), cpu::cycles());
     wait_us(100_000);
@@ -74,7 +76,7 @@ fn clock() {
     println!("{per_second} cycles per second of the timer");
     check(
         per_second.abs_diff(240_000_000) < 24_000,
-        "processor at 240 MHz",
+        "processor at 3 times the peripheral clock",
     );
 }
 

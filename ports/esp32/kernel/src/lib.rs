@@ -50,6 +50,7 @@ unsafe extern "C" fn switch(saved: *mut Frame) -> *mut Frame {
     next as *mut Frame
 }
 
+/// The linker script puts all kernel code in RAM, so this also runs during a flash window.
 fn alarm() {
     timer::clear_alarm();
     if port::on_alarm() {
@@ -181,17 +182,13 @@ fn auris_port_exit(state: usize) {
 
 #[unsafe(no_mangle)]
 fn auris_port_enter_window() -> usize {
-    let state: usize;
-    // SAFETY: masks levels 1 to 3. Handlers above that belong to this port, and must not
-    // use flash.
-    unsafe { asm!("rsil {0}, 3", out(reg) state) };
-    state
+    // Handlers in RAM go on, also `alarm`. A switch waits until the window ends.
+    interrupt::hold_flash_handlers() as usize
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_exit_window(state: usize) {
-    // SAFETY: puts back what `auris_port_enter_window` returned.
-    unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
+    interrupt::release_flash_handlers(state as u32);
 }
 
 #[unsafe(no_mangle)]

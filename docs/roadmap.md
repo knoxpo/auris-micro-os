@@ -68,6 +68,8 @@ All of them were repeated on 26 December 2026 with our own code from 1.0.
   Works, all in our own code and without an Espressif package: 240 MHz from the PLL, a microsecond timer with an alarm, handlers for interrupt levels 1 to 3 with a thread switch on the way out, serial input by interrupt, and pins.
   Proof on the ESP32: `chip-test`, with `scripts/chip_test.py` at the other end of the serial line. It fits 240 MHz within 40 ppm, compared with a Mac's clock three times for 120 seconds, in [the result](../benchmarks/esp32-clock-f99c0e156719.txt). The measured errors were -7.4, -2.5 and -7.2 ppm, each with an uncertainty of up to 35.2 ppm from the serial line. The Mac's clock is the outside clock, and its own error, which nobody has measured, comes on top. 22 breakages on purpose were each noticed.
   The kernel and all examples use this code. No package of the workspace is from Espressif, and `scripts/own_code.sh` checks that for `Cargo.lock` and for every ESP32 program. `auris build` refuses such packages in a project.
+  Handlers in RAM, such as the one for serial input, go on while the kernel writes flash. `kernel-test` shows that. If the serial interrupt still comes too late, the bytes that the chip mixed up are dropped and the loss is reported.
+  Only the comparison with the outside clock shows the real speed. The board alone cannot tell a wrong PLL setting from the right one.
   Not covered: a pin with something wired to it, pins 34 to 39, and the strapping pins.
 - [x] **1.1 Port interface and first switch.**
   Done when: two threads alternate, and every register is intact after 1 million switches.

@@ -1,5 +1,6 @@
-"""Prints the board's serial output. Arguments: port, 1 to reset first, seconds, stop text."""
-import os, sys, time
+"""Prints the board's serial output. Arguments: port, 1 to reset first, seconds, stop text.
+With a stop text, it fails if that never came or if a test reported a failure."""
+import os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serial_port
@@ -19,4 +20,5 @@ while time.time() < end:
     sys.stdout.flush()
     if stop and stop in seen:
         end = min(end, time.time() + 0.3)
-sys.exit(0 if not stop or stop in seen else 1)
+failed = re.search(rb"^FAIL\b|done, FAILED", seen, re.MULTILINE)
+sys.exit(1 if stop and (failed or stop not in seen) else 0)

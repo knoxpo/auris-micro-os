@@ -136,21 +136,46 @@ fn receive(with_flash: bool) {
     );
 }
 
-/// The interrupt comes too late, so the hardware runs full.
+/// The interrupt comes too late, so the hardware runs full. The bytes from before and after that
+/// must still be right.
 fn late_interrupt() {
     println!("ready");
+    let mut kept = [0; TOO_MUCH as usize];
+    let mut count = 0;
     let mut waited = 0;
-    while waited < 2_000 && serial::read().is_none() {
+    while count == 0 && waited < 2_000 {
         wait_us(1_000);
         waited += 1;
+        if let Some(byte) = serial::read() {
+            kept[0] = byte;
+            count = 1;
+        }
     }
     cpu::masked(|| wait_us(50_000));
-    let count = take(200_000, |_| ()) + 1;
+    take(200_000, |byte| {
+        if let Some(place) = kept.get_mut(count) {
+            *place = byte;
+        }
+        count += 1;
+    });
     let lost = serial::take_lost();
-    println!("received {count} of {TOO_MUCH} bytes, {lost:?}");
+    let mut expected = Expected(1);
+    let sent = [(); TOO_MUCH as usize].map(|()| expected.next());
+    let kept = &kept[..count.min(kept.len())];
+    let same = |(a, b): &(&u8, &u8)| a == b;
+    let before = kept.iter().zip(&sent).take_while(same).count();
+    let after = kept.iter().rev().zip(sent.iter().rev());
+    let after = after.take_while(same).count();
+    println!(
+        "received {count} of {TOO_MUCH} bytes, {before} right before the gap and {after} after it, {lost:?}"
+    );
     check(
-        count < TOO_MUCH && lost.fifo_full > 0 && lost.buffer_full == 0,
+        lost.fifo_full == 1 && lost.buffer_full == 0,
         "bytes lost in the hardware are reported",
+    );
+    check(
+        (1..sent.len()).contains(&count) && before > 0 && after > 0 && before + after >= count,
+        "all bytes around the gap are right",
     );
 }
 

@@ -12,6 +12,7 @@ use crate::{cpu, reg};
 
 /// The way that reads work. `console` writes at the other address.
 const FIFO: usize = 0x3FF4_0000;
+const INT_RAW: usize = 0x3FF4_0004;
 const INT_STATUS: usize = 0x3FF4_0008;
 const INT_ENABLE: usize = 0x3FF4_000C;
 const INT_CLEAR: usize = 0x3FF4_0010;
@@ -48,8 +49,8 @@ static FRAMES: AtomicU32 = AtomicU32::new(0);
 pub struct Lost {
     /// Bytes that were dropped because the program did not take them in time.
     pub buffer_full: u32,
-    /// How often the hardware ran full, because the interrupt came too late. Each time at least
-    /// one byte was lost. Nobody knows how many.
+    /// How often the hardware ran full, because the interrupt came too late. Each time, some
+    /// bytes in a row are missing, about 128 or more. Nobody knows how many.
     pub fifo_full: u32,
     /// How often a byte was damaged on the way, for example by the wrong speed.
     pub damaged: u32,
@@ -95,14 +96,22 @@ pub fn take_lost() -> Lost {
 }
 
 /// The handler for `Source::SERIAL`. In RAM, so that input survives a flash write.
+///
+/// When the FIFO runs full, new bytes overwrite the oldest ones, and reading it gives the new
+/// ones twice. So everything that is read after that is dropped, until the FIFO is empty.
 #[unsafe(link_section = ".rwtext.auris.serial")]
 pub fn on_interrupt() {
     // SAFETY: only this module uses the receiver of UART0. The FIFO is emptied before the
     // interrupt is cleared, or it would come again.
     unsafe {
         let why = reg::read(INT_STATUS);
+        let mut overflowed = why & OVERFLOW != 0;
         while waiting() != 0 {
             let byte = take_from_fifo();
+            if reg::read(INT_RAW) & OVERFLOW != 0 {
+                overflowed = true;
+                continue;
+            }
             let stored = STORED.load(Relaxed);
             let used = stored.wrapping_sub(TAKEN.load(Acquire));
             match BYTES.get(stored % BUFFER) {
@@ -113,8 +122,8 @@ pub fn on_interrupt() {
                 _ => add_one(&BUFFER_FULL),
             }
         }
-        reg::write(INT_CLEAR, why);
-        if why & OVERFLOW != 0 {
+        reg::write(INT_CLEAR, if overflowed { why | OVERFLOW } else { why });
+        if overflowed {
             add_one(&FIFO_FULL);
         }
         if why & DAMAGED != 0 {

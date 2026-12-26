@@ -11,7 +11,8 @@
 //! with. This is the only way to switch, so a waiting thread always looks the same.
 //!
 //! The way in and out is in RAM. A handler that is in RAM too, with all that it calls and reads,
-//! can also run while flash is written. [`hold_flash_handlers`] keeps the others waiting.
+//! can also run while flash is written. [`hold_flash_handlers`] keeps the others waiting, and the
+//! kernel's flash windows use it.
 
 use core::{
     arch::{asm, global_asm},
