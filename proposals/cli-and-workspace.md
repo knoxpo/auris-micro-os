@@ -1,7 +1,8 @@
 # Proposal: command line and workspace
 
-Status: agreed on 26 December 2026. `auris new` works, with `--os-path`. The other
-commands do not exist yet. Until they do, the scripts in `scripts/` do their work.
+Status: agreed on 26 December 2026. `auris new` and `auris build` work, for projects made with
+`--os-path`. `flash`, `monitor` and `doctor` do not exist yet. Until they do, the scripts in
+`scripts/` do their work.
 
 ## Decided
 
@@ -93,9 +94,13 @@ a project and builds it, so the template cannot break unnoticed.
 
 ## How the commands behave
 
-- **`build`** compiles the program, and the bootloader from the same release. It then checks the
-  images with the code that the bootloader itself uses. An image over 704 KiB fails with exit
-  code 4, and Espressif code outside the radio driver fails with exit code 1.
+- **`build`** compiles the program, and the bootloader from the same release. It then checks
+  the images with the code that the bootloader itself uses. An image over 704 KiB fails with
+  exit code 4. One with more constant data than the chip can address, about 4 MiB, already
+  fails in the linker, so it ends like any other compile error, with exit code 1. Espressif
+  code outside the radio driver fails with exit code 1. The result is `target/auris/flash.bin`,
+  the first 1 MiB of flash. Compiler settings in the developer's environment reach the program,
+  but not the bootloader.
 - **`flash`** builds first. It writes slot A, then the bootloader and an empty slot choice, and
   restarts the board only at the end. The area for radio calibration and factory data stays.
 - **`monitor`** shows the output, with the fixes from `scripts/serial_log.py` for macOS.
@@ -103,8 +108,8 @@ a project and builds it, so the template cannot break unnoticed.
   with `--port`, because that restarts the board.
 - All of them have `--json` and the exit codes of PRD section 11. Only `new` asks questions,
   and only in a terminal.
-- The command line and the project must use the same release. If not, it stops and prints the
-  command that installs the right one.
+- The command line and the project must use the same release, by its tag. If not, it stops and
+  prints the command that installs the right one, or the tag to set.
 - Images contain no paths from the developer's computer.
 - `new --os-path <folder>` uses a local copy of this repository. It is for people who work on
   Auris, and the only way until the first release.
@@ -124,6 +129,8 @@ Each step is a feature branch that merges into `phase/3-boards-and-sdk`.
 
 The release waits for 0.3 and 1.0 because programs contain Espressif's `esp-hal` until then.
 Before that, `build` accepts `esp-hal` only in projects made with `--os-path`, and says so.
+Even there, only Auris itself may bring it: a project that adds `esp-hal` or another Espressif
+package to its own dependencies is refused.
 
 The scripts stay until the command line gives the same results on the board. Removing one is a
 separate decision.
@@ -133,7 +140,9 @@ separate decision.
 Tried in copies, on a Mac: a project outside this repository, with the system as a Git
 dependency on a local tag, builds together with its bootloader. The packer accepts the image.
 
-Later, a project made by `new --os-path` ran on the ESP32.
+Later, a project made by `new --os-path` ran on the ESP32, and so did the file that `build`
+made for one. `scripts/project_test.sh` checks that this file equals what the scripts would
+write for the same program.
 
 Not tried: fetching from GitHub, writing flash in two steps on a board, Linux and
 Windows.

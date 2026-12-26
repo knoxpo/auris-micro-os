@@ -248,7 +248,7 @@ fn wrong_usage_is_refused_and_leaves_nothing() {
     }
     assert_refused(&auris_args(&folder, &["new", ""]), "project name");
     assert_refused(&auris(&folder, ""), "a command is missing");
-    assert_refused(&auris(&folder, "build"), "no command build");
+    assert_refused(&auris(&folder, "flash"), "no command flash");
     assert!(files(&folder).is_empty());
     // Not even an empty folder.
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);

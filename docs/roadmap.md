@@ -12,7 +12,7 @@ sections 16 to 18 of the PRD v0.2.
 | M0 Facts | 2 of 6 | 2 more partly done |
 | M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal` |
 | M2 Radio contract | none | Not started |
-| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new` creates projects |
+| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new` creates projects and `auris build` builds them |
 | M4 to M8 | none | Not started |
 
 **Next: 0.5**, the radio size test, and then the decision in 0.6. It comes first because it is
@@ -122,8 +122,8 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] Test bench drivers
 - [ ] Build report
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
-  Works: `auris new`. `scripts/check.sh` creates a project outside this repository and builds it, and such a project printed every second on the ESP32.
-  Missing: `build`, which comes next, and the others. Until the first release, `new` needs `--os-path`.
+  Works: `auris new` and `auris build`. `scripts/check.sh` creates a project outside this repository, builds it and tests the refusals. The file for flash that `auris build` made printed every second on the ESP32.
+  Missing: `flash` and `monitor`, which come next, `doctor`, and the others in PRD section 11. Until the first release, both commands work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
 - [ ] **H-02** Every board check has one passing and one failing example
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code
