@@ -1,0 +1,6 @@
+# The repository's own settings above this folder add `-nostartfiles`.
+[target.xtensa-esp32-none-elf]
+rustflags = ["-C", "link-arg=-Wl,-Tlinkall.x"]
+
+[env]
+ESP_LOG = "info"
