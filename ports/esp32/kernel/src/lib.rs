@@ -17,6 +17,8 @@ use core::{arch::asm, cell::UnsafeCell, mem::size_of, ptr};
 
 use auris_chip_esp32::reg;
 use auris_kernel::{IsrCx, port};
+// Links what `auris-kernel.x` needs. Goes away with roadmap items 0.3 and 1.0.
+use esp_bootloader_esp_idf as _;
 use esp_hal::{
     interrupt::{self, __rtos_implementation as vectors, InterruptHandler, Priority},
     peripherals::Interrupt,

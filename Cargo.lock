@@ -67,6 +67,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-kernel",
+ "esp-bootloader-esp-idf",
  "esp-hal",
 ]
 
