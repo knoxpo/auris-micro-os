@@ -490,16 +490,19 @@ fn giving_way_ends_the_turn(cx: &ThreadCx) {
         cx.give_way();
         // A whole turn of 10 ms again, not the 1 ms that was left.
         at(cx, "a");
-        busy(9_000);
+        busy(5_000);
         at(cx, "a");
     });
     spawn("b", 5, move |cx| {
-        busy(15_000);
+        busy(1_000);
+        cx.give_way();
+        // Not charged for what `a` did before it gave way.
+        busy(5_000);
         at(cx, "b");
     });
     cx.sleep(ms(50));
     drop(all);
-    assert_eq!(take(), "a19 a28 b33");
+    assert_eq!(take(), "a10 a15 b20");
 }
 
 /// If nobody else is ready, a new turn begins at once, and not when a peer comes.

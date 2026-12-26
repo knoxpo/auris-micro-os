@@ -100,9 +100,9 @@ pub(crate) fn highest_bit(bits: u32) -> u32 {
 
 pub(crate) fn set_alarm(core: &mut sched::Core) {
     let next = core.next_alarm();
-    // Setting the alarm takes time, so one that comes too early stays. Then nothing is due yet, and
-    // this is called again.
-    if next < core.alarm {
+    // Also moves it to a later time. Leaving an early one would save 0.2 us per switch, but its
+    // interrupt for nothing would then hit a switch about every 10 ms and make that one 2 us longer.
+    if next != core.alarm {
         core.alarm = next;
         // SAFETY: called with the kernel locked, so alarms are set in order.
         unsafe { auris_port_alarm(next) }
