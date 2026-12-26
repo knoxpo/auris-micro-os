@@ -1,0 +1,14 @@
+[package]
+name = "auris-runtime-esp32"
+description = "Starts a program after the Auris bootloader: stack, vectors, memory map, exceptions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+auris-chip-esp32.workspace = true

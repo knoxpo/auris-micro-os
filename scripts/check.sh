@@ -17,7 +17,8 @@ riscv() {
 esp32() {
   # Every crate in the workspace, except the tools for this computer.
   cargo +esp build --locked --release --workspace --exclude auris-pack \
-    --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32
+    --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+    scripts/own_code.sh
 }
 
 host >target/logs/host.log 2>&1 & host_pid=$!

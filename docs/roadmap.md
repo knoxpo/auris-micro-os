@@ -9,12 +9,13 @@ sections 16 to 18 of the PRD v0.2.
 
 | Phase | Items done | State |
 |---|---|---|
-| M0 Facts | 4 of 6 | The other 2 are partly done |
-| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal` |
+| M0 Facts | 5 of 6 | 0.2 is partly done |
+| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal`. Our own start-up code is there and waits for 1.0 |
 | M2 to M8 | none | Not started |
 
-**Next: 0.3**, our own start-up code. Together with 1.0 it replaces `esp-hal`. The decision in
-0.6 was go, so the radio work in M2 can follow.
+**Next: 1.0**, the chip basics. It builds on the start-up code from 0.3, and then the kernel and
+the other examples can leave `esp-hal`. The decision in 0.6 was go, so the radio work in M2 can
+follow.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
 is set in the same commit as the work.
@@ -43,10 +44,11 @@ described in [branches.md](branches.md).
   Done when: one command installs the pinned toolchain, and builds run for host, ESP32 and RISC-V.
   Works: `scripts/check.sh` builds all three.
   Missing: `scripts/setup.sh` has never run on a computer without the toolchain.
-- [ ] **0.3 Bare start.** *Partly done.*
+- [x] **0.3 Bare start.**
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
-  Works: `bare-start` prints both, and finds the 96 KiB of upper data RAM where the PRD expects it.
-  Missing: our own start-up code. The program links `esp-hal`. Instruction RAM is not compared yet.
+  Proof on the ESP32: `bare-start` prints revision 3.1 and the reset reason, tests its memory and confirms itself, and its `fail-trial` build is rolled back. `start-test` passes. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no Espressif package.
+  The sizes in the PRD hold. [Every difference](esp32-memory.md) is written down.
+  Not covered: only `bare-start` and `start-test` use this code. An overflow of the main stack is not noticed.
 - [x] **0.4 Own bootloader and slots.**
   Done when: with no Espressif package linked, it starts a good image from either slot, refuses a damaged one, and goes back when a new one is not confirmed. Images are loaded over serial.
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
@@ -64,7 +66,7 @@ All of them must be repeated once 1.0 has replaced it.
 
 - [ ] **1.0 Chip basics: clocks, timer, interrupt routing, serial, pins.** *Partly done.*
   Done when: 240 MHz is confirmed against an outside clock, and a pin, a timer interrupt and serial input all work, with no Espressif package linked.
-  Works: our own serial output and watchdog, both used by the bootloader.
+  Works: our own serial output and watchdog, both used by the bootloader, and the start-up code and exception report from 0.3.
   Missing: our own clocks, timer interrupt, interrupt routing, pins and serial input, and the outside clock check.
 - [x] **1.1 Port interface and first switch.**
   Done when: two threads alternate, and every register is intact after 1 million switches.
