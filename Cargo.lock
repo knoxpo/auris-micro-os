@@ -62,6 +62,7 @@ version = "0.0.0"
 dependencies = [
  "auris-boot",
  "auris-pack",
+ "libc",
  "serde_json",
  "toml_edit",
 ]

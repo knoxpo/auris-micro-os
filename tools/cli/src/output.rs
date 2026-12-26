@@ -8,15 +8,19 @@ use std::{
 /// A check or a build failed, or something in this computer went wrong, such as a full disk.
 const FAILED: u8 = 1;
 const WRONG_USAGE: u8 = 2;
+/// The board was not found or does not answer.
+const NO_DEVICE: u8 = 3;
 /// The program is too big.
 const OVER_BUDGET: u8 = 4;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Failure {
     code: u8,
     message: String,
-    /// The list to pick from, as text and as a JSON value.
-    profiles: Option<(String, String)>,
+    /// Shown before the message, but not in JSON.
+    list: Option<String>,
+    /// More fields for JSON.
+    fields: Vec<(&'static str, String)>,
 }
 
 impl Failure {
@@ -24,13 +28,21 @@ impl Failure {
         Self {
             code: WRONG_USAGE,
             message: message.into(),
-            profiles: None,
+            list: None,
+            fields: Vec::new(),
         }
     }
 
     pub fn failed(message: impl Into<String>) -> Self {
         Self {
             code: FAILED,
+            ..Self::usage(message)
+        }
+    }
+
+    pub fn device(message: impl Into<String>) -> Self {
+        Self {
+            code: NO_DEVICE,
             ..Self::usage(message)
         }
     }
@@ -42,16 +54,29 @@ impl Failure {
         }
     }
 
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     /// For a wrong value that is in a file and not on the command line.
     pub fn in_file(self, file: &str) -> Self {
         Self::failed(format!("{file}: {}", self.message))
     }
 
-    pub fn with_profiles(self, text: String, json: String) -> Self {
+    pub fn with_list(self, list: String) -> Self {
         Self {
-            profiles: Some((text, json)),
+            list: Some(list),
             ..self
         }
+    }
+
+    pub fn with_fields(self, fields: Vec<(&'static str, String)>) -> Self {
+        Self { fields, ..self }
+    }
+
+    /// Whether the board is the problem.
+    pub fn is_device(&self) -> bool {
+        self.code == NO_DEVICE
     }
 
     /// JSON goes to the normal output, text to the error output.
@@ -62,12 +87,10 @@ impl Failure {
                 ("exit_code", self.code.to_string()),
                 ("error", string(&self.message)),
             ];
-            if let Some((_, list)) = self.profiles {
-                fields.push(("profiles", list));
-            }
+            fields.extend(self.fields);
             print(&object(&fields));
         } else {
-            if let Some((list, _)) = self.profiles {
+            if let Some(list) = self.list {
                 print_error(&list);
             }
             print_error(&format!("error: {}", self.message));
@@ -82,7 +105,8 @@ pub fn print(text: &str) {
     let _ = writeln!(io::stdout(), "{text}");
 }
 
-fn print_error(text: &str) {
+/// For messages and progress.
+pub fn print_error(text: &str) {
     let _ = writeln!(io::stderr(), "{text}");
 }
 

@@ -1,7 +1,7 @@
 //! Reads the files of a project that Cargo does not know: `auris.toml` and the board file.
 
 use std::{
-    fs,
+    env, fs,
     path::{Path, PathBuf},
 };
 
@@ -23,10 +23,17 @@ pub struct Project {
     pub flash_size: &'static str,
 }
 
+pub fn here() -> Result<PathBuf, Failure> {
+    env::current_dir().map_err(|e| Failure::failed(format!("cannot open the current folder: {e}")))
+}
+
 /// Finds the project from any folder inside it, as Cargo does.
+pub fn folder(from: &Path) -> Option<&Path> {
+    from.ancestors().find(|f| f.join(SETTINGS).is_file())
+}
+
 pub fn find(from: &Path) -> Result<Project, Failure> {
-    let folder = from.ancestors().find(|f| f.join(SETTINGS).is_file());
-    let Some(folder) = folder else {
+    let Some(folder) = folder(from) else {
         return Err(Failure::usage(format!(
             "there is no {SETTINGS} in {} or above it. Go to the folder of a project that `auris new` made",
             from.display()

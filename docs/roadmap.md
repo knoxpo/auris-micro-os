@@ -1,7 +1,9 @@
 # Roadmap
 
 Every planned phase of Auris Micro OS, as a checklist. Phases and item numbers come from
-sections 16 to 18 of the PRD v0.2.
+sections 16 to 18 of the PRD v0.2. Items numbered C and O are the work packages of two newer
+plans, Auris Connect v0.2 and Auris OTA v0.1. Where those differ from the PRD, the PRD's
+decisions stay: our own bootloader, only the radio driver from Espressif, and at most 704 KiB.
 
 ## Where we are now
 
@@ -12,8 +14,8 @@ sections 16 to 18 of the PRD v0.2.
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal`. Our own start-up code is there and waits for 1.0 |
 | M2 Radio contract | none | Not started |
-| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new` creates projects and `auris build` builds them |
-| M4 to M8 | none | Not started |
+| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M4 to M10 | none | Not started |
 
 **Next: 1.0**, the chip basics. It builds on the start-up code from 0.3, and then the kernel and
 the other examples can leave `esp-hal`. The decision in 0.6 was go, so the radio work in M2 can
@@ -33,9 +35,6 @@ A branch is created when its work starts. How branches work is described in
 | 1.0 Chip basics | `feature/chip-basics` | `phase/1-kernel` |
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
-| M3 `auris` package and starter | `feature/auris-package` | `phase/3-boards-and-sdk` |
-| M3 `auris new` | `feature/cli-new` | `phase/3-boards-and-sdk` |
-| M3 `auris build` | `feature/cli-build` | `phase/3-boards-and-sdk` |
 
 ## M0 Facts
 
@@ -103,15 +102,19 @@ To leave this phase, on one core:
 
 ## M2 Radio contract
 
+This phase is also C0 of Auris Connect, the radio adapter.
+
 - [ ] **2.1 eFuse and random numbers.** Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
 - [ ] **2.2 Callback table.** Done when: each of the 45 non-Wi-Fi callbacks has a test on hardware, without the library.
 - [ ] **2.3 Radio start-up.** Done when: the library starts, and calibration data is stored and reused.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
 - [ ] **2.5 First connection.** Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
 
-## M3 to M8
+## M3 to M10
 
 The PRD does not split these phases into numbered items yet. That happens when a phase comes near.
+The C and O items get their "done when" from their own plan at the same time. Where one covers
+the same work as an item from the PRD, the two are joined then.
 
 ### M3 Boards and SDK
 
@@ -124,13 +127,13 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] Test bench drivers
 - [ ] Build report
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
-  Works: `auris new` and `auris build`. `scripts/check.sh` creates a project outside this repository, builds it and tests the refusals. The file for flash that `auris build` made printed every second on the ESP32.
-  Missing: `flash` and `monitor`, which come next, `doctor`, and the others in PRD section 11. Until the first release, both commands work only with a local copy of this repository.
+  Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
+  Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
 - [ ] **H-02** Every board check has one passing and one failing example
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code
 
-### M4 Update core
+### M4 Auris OTA core, over serial
 
 - [ ] Own flash driver
 - [ ] Signing
@@ -143,6 +146,7 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] **U-04** Serial recovery works with both slots damaged
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
 - [ ] Power cuts at points 1 to 11 of the update, over serial
+- [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks
 
 ### M5 Packages and power
 
@@ -154,25 +158,28 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] **P-01** Battery and mains builds work, and turning power off removes its code
 - [ ] **R-01** The same source gives the same unsigned image on two computers
 
-### M6 Bluetooth service
+### M6 Auris Connect, over Bluetooth
 
 - [ ] Pairing
 - [ ] Permissions
 - [ ] Reconnect
 - [ ] Protocol document
 - [ ] Second core, steps 1 and 2
+- [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases
 - [ ] **C-01** 200 disconnects and reconnects with state restored, and unpaired requests refused
 
-### M7 Update over Bluetooth
+### M7 Auris OTA, over Bluetooth
 
 - [ ] Paced transfer
 - [ ] Resume
 - [ ] Demo phone app
+- [ ] **C5** Bulk transfer channel
+- [ ] **O3, O4** Phone update with resume, and release commands
 - [ ] **U-01** 50 updates. Wrong target, version, epoch and signature are each refused before any erase
 - [ ] **U-02** 20 power cuts at each of the 11 points. The device always starts a valid image
 - [ ] **U-03** A 704 KiB image transfers in under 4 minutes
 
-### M8 Release
+### M8 Release v0.1
 
 - [ ] Pump bench
 - [ ] Comparison report
@@ -185,7 +192,33 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] **T-01** A new developer gets from install to a blinking light in 15 minutes, using only the guide
 - [ ] All other gates still pass
 
+### M9 Auris Connect, beyond Bluetooth
+
+After v0.1.
+
+- [ ] Wi-Fi
+- [ ] Classic Bluetooth proof
+- [ ] Radios working side by side
+- [ ] Kit for outside radios
+- [ ] Zigbee and Thread
+- [ ] LoRa
+- [ ] Cellular
+
+These are C6 to C12.
+
+### M10 Auris OTA, over Wi-Fi and for many devices
+
+After v0.1. It needs Wi-Fi from M9.
+
+- [ ] Updates over Wi-Fi
+- [ ] Switching between connections during an update
+- [ ] Staged rollout
+- [ ] Updates over other networks
+- [ ] Smaller updates
+
+These are O6 to O10.
+
 ## After v0.1
 
-Each gets a PRD of its own: a RISC-V board, Wi-Fi, a public registry, free thread movement,
+M9 and M10 above. Each of these gets a PRD of its own: a RISC-V board, a public registry, free thread movement,
 a mobile SDK, and the other profiles.

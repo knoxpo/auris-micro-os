@@ -78,6 +78,54 @@ pub fn flash_image(
     Ok(flash)
 }
 
+/// A part of flash, from `start` up to but not including `end`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Region {
+    pub name: &'static str,
+    pub start: u32,
+    /// None is the end of flash.
+    pub end: Option<u32>,
+}
+
+const fn region(name: &'static str, start: u32, end: u32) -> Region {
+    Region {
+        name,
+        start,
+        end: Some(end),
+    }
+}
+
+/// The end of the slot choice. Calibration and factory data follow.
+const CHOICE_END: u32 = LAYOUT.selection[1] + LAYOUT.sector_size;
+const SLOT_A_END: u32 = LAYOUT.slots[0] + LAYOUT.slot_size;
+
+/// The parts of a `flash_image` to write to a board, in this order: the bootloader is
+/// replaced only when a complete program is in place. Its part has an empty slot choice, so
+/// that an update in slot B does not start any more.
+pub const WRITTEN: [Region; 2] = [
+    region(
+        "program and its record, slot A",
+        LAYOUT.slots[0],
+        SLOT_A_END,
+    ),
+    region("bootloader and empty slot choice", BOOTLOADER, CHOICE_END),
+];
+
+/// Everything else.
+pub const KEPT: [Region; 3] = [
+    region("reserved", 0, BOOTLOADER),
+    region(
+        "radio calibration and factory data",
+        CHOICE_END,
+        LAYOUT.slots[0],
+    ),
+    Region {
+        name: "slot B, settings, crash records and the rest",
+        start: SLOT_A_END,
+        end: None,
+    },
+];
+
 /// A flash image in memory, to run the bootloader's own code on it.
 pub struct FlashFile(Vec<u8>);
 
@@ -227,6 +275,49 @@ mod tests {
         let mut damaged = flash;
         damaged[0x2_0000 + 34] ^= 1;
         assert!(FlashFile::padded(damaged).reset().is_err());
+    }
+
+    /// Section 5.1 of the PRD has the same addresses.
+    #[test]
+    fn calibration_and_factory_data_are_not_written() {
+        let range = |r: Region| (r.start, r.end);
+        assert_eq!(
+            WRITTEN.map(range),
+            [(0x2_0000, Some(0x10_0000)), (0x1000, Some(0x1_2000))]
+        );
+        let mut all = [&WRITTEN[..], &KEPT[..]].concat();
+        all.sort_by_key(|r| r.start);
+        assert_eq!(all[0].start, 0);
+        assert!(all.windows(2).all(|w| w[0].end == Some(w[1].start)));
+        assert_eq!(all[4].end, None);
+    }
+
+    /// Two writes give the same start as the whole image, whatever was in flash before.
+    #[test]
+    fn an_old_update_does_not_start_after_the_two_writes() {
+        let new = record("app.bin", program(), "1.2.3").unwrap();
+        let new = flash_image(&[1; 16], &program(), &new).unwrap();
+        let old = record("app.bin", program(), "9.0.0").unwrap();
+        let mut board = FlashFile::padded(vec![0xFF; 0x1000]);
+        let slot_b = LAYOUT.slot(Slot::B) as usize;
+        board.0[slot_b..][..program().len()].copy_from_slice(&program());
+        let record_b = LAYOUT.image_record(Slot::B) as usize;
+        board.0[record_b..][..old.len()].copy_from_slice(&old);
+        let choice = select("b", "1").unwrap();
+        board.0[LAYOUT.selection[0] as usize..][..choice.len()].copy_from_slice(&choice);
+        assert_eq!(
+            FlashFile(board.0.clone()).reset().unwrap().choice.slot,
+            Slot::B
+        );
+
+        for part in WRITTEN {
+            let range = part.start as usize..part.end.unwrap() as usize;
+            board.0[range.clone()].copy_from_slice(&new[range]);
+        }
+        for _ in 0..3 {
+            let choice = board.reset().unwrap().choice;
+            assert_eq!((choice.slot, choice.image.version), (Slot::A, [1, 2, 3]));
+        }
     }
 
     #[test]
