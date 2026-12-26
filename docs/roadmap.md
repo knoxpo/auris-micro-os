@@ -123,8 +123,8 @@ The PRD does not split these phases into numbered items yet. That happens when a
 - [ ] Test bench drivers
 - [ ] Build report
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
-  Works: `auris new`, `build`, `flash` and `monitor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each.
-  Missing: `doctor`, which comes next, and the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
+  Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
+  Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
 - [ ] **H-02** Every board check has one passing and one failing example
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code

@@ -1,7 +1,7 @@
 # Proposal: command line and workspace
 
-Status: agreed on 26 December 2026. `new`, `build`, `flash` and `monitor` work, for projects
-made with `--os-path`. `doctor` does not exist yet.
+Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor` and `doctor` work, for
+projects made with `--os-path`. The first release is still to come.
 
 ## Decided
 
@@ -117,8 +117,15 @@ a project and builds it, so the template cannot break unnoticed.
   adapter. Several adapters end with exit code 2, because the command needs a choice. None, or
   a board that does not answer, ends with exit code 3. A port that another program uses is
   refused with exit code 1, and the message names the program.
-- **`doctor`** checks compilers, linker and access to the repository. It contacts a board only
-  with `--port`, because that restarts the board.
+- **`doctor`** checks rustup, both compilers, the linker and espflash, with their exact
+  versions. Inside a project it also checks the settings, whether Cargo can get the project's
+  Auris, and whether this command belongs to it. Every problem comes with its fix, and what
+  depends on it is skipped. It installs nothing and changes no file of the project, but Cargo
+  may load missing packages into its own cache. What is in that cache already counts as
+  reachable. It contacts a board only with `--port`, because that restarts the board. Then it
+  checks chip, revision and flash size against the project's target, or `esp32-wroom-32`
+  outside a project. `AURIS_PORT` is not enough. It ends with exit code 1 if a check failed,
+  and 3 if the board does not answer.
 - All of them have `--json` and the exit codes of PRD section 11. For `monitor`, that is one
   JSON object per line of output. Only `new` asks questions, and only in a terminal.
 - The command line and the project must use the same release, by its tag. If not, it stops and
@@ -163,8 +170,12 @@ middle left a board that did not start, once in the program and once in the boot
 next `flash` repaired it each time. `monitor` and `scripts/serial_log.py` showed the same text in
 20 starts each, every one right after a write, with no old output.
 
-Not tried: fetching from GitHub, pulling the cable during a write, several boards at once,
-Linux and Windows. `scripts/setup.sh` has not yet installed espflash on a computer without it.
+`doctor` passed with the real programs and the real board. With a rustup without toolchains, an
+Auris folder that is gone, and a GitHub address that does not exist, it named the problem.
+
+Not tried: fetching Auris from GitHub, `doctor` with a board of an older revision or with less
+flash, pulling the cable during a write, several boards at once, Linux and Windows.
+`scripts/setup.sh` has not yet installed espflash on a computer without it.
 
 ## Later
 
