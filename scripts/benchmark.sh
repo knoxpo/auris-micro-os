@@ -14,7 +14,6 @@ out=benchmarks/esp32-$AURIS_BUILD_ID.txt
 {
   LC_ALL=C grep -a '^settings' "$log"
   echo "settings compiler: $(rustc +esp --version)"
-  grep -E '^esp-hal = ' Cargo.toml | sed 's/^/settings /'
   sed -n '/^\[profile.release/,$p' Cargo.toml | grep -vE '^#|^$' | sed 's/^/settings /'
   LC_ALL=C grep -a '^result' "$log"
   scripts/memory.sh benchmark | grep '^result'

@@ -32,8 +32,6 @@ unsafe extern "C" {
     pub fn interrupt_3();
     pub fn break_here();
     pub fn break_here_at();
-    pub fn write_watched();
-    pub fn write_watched_at();
     pub fn ruin_stack();
 }
 
@@ -51,8 +49,6 @@ global_asm!(
     .literal nowhere, 0x80000010
     .literal in_data_ram, 0x3FFC0000
     .literal software_interrupt_3, 1 << 29
-    .literal in_upper_ram, 0x3FFE7E30
-    .literal watch_writes_of_a_word, 0x8000003C
 
 function calls_of_4
     entry   a1, 64
@@ -201,19 +197,6 @@ function break_here
     .global break_here_at
 break_here_at:
     break   1, 15
-    retw
-
-    // Nothing else uses this word of the upper data RAM.
-function write_watched
-    entry   a1, 32
-    l32r    a2, in_upper_ram
-    wsr.dbreaka0 a2
-    l32r    a3, watch_writes_of_a_word
-    wsr.dbreakc0 a3
-    dsync
-    .global write_watched_at
-write_watched_at:
-    s32i    a3, a2, 0
     retw
 
     // The next overflow saves registers through this stack pointer.

@@ -330,8 +330,15 @@ pub unsafe fn spawn_raw(
         stack.write_bytes(FILL, size);
         port::auris_port_first_frame(stack.add(size), entry, arg)
     };
+    // Copied out here, because reading flash can take longer than a critical section may.
+    let mut short = [0; port::NAME_LEN];
+    for (to, from) in short.iter_mut().zip(name.bytes()) {
+        *to = from;
+    }
     let (id, running) = with(|core| {
         let id = core.add(name, priority).ok_or(NoRoom)?;
+        // SAFETY: in a critical section, and the thread has not run yet.
+        unsafe { port::auris_port_name(id.index as usize, short) };
         let slot = &mut core.slots[id.index as usize];
         slot.stack_pointer = stack_pointer;
         slot.stack_bottom = stack as usize;
@@ -344,9 +351,9 @@ pub unsafe fn spawn_raw(
     Ok(id)
 }
 
-/// The name of the running thread, if the kernel has started.
-pub fn current_name() -> Option<&'static str> {
-    with(|core| core.current().map(|id| core.slots[id.index as usize].name))
+/// The number of the running thread, as for [`info`], if the kernel has started.
+pub fn current_index() -> Option<usize> {
+    with(|core| core.current().map(|id| id.index as usize))
 }
 
 /// What a debugger or a report wants to know about a thread.

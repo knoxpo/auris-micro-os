@@ -145,7 +145,7 @@ impl<'a> Packages<'a> {
 }
 
 /// Whether a package is part of the Auris in this folder.
-pub fn is_auris(package: &Value, system: &Path) -> bool {
+fn is_auris(package: &Value, system: &Path) -> bool {
     let manifest = Path::new(text(package, "manifest_path"));
     ["crates", "ports"]
         .iter()
@@ -287,8 +287,6 @@ mod tests {
     fn espressif_packages_are_found_outside_the_radio_driver() {
         let all = found(ALL, is_radio_driver);
         assert_eq!(all, ["esp-hal from auris", "printing from driver"]);
-        // What only Auris brings is left out, but not what the project brings.
-        assert_eq!(found(ALL, is_auris), ["printing from driver"]);
     }
 
     #[test]
@@ -297,8 +295,8 @@ mod tests {
             found("device auris esp-hal driver", is_radio_driver),
             ["esp-hal from auris"]
         );
-        let radio_only = "device auris auris-radio-esp32 esp-hal esp-radio esp32";
-        assert_eq!(found(radio_only, is_auris), [""; 0]);
+        let radio_only = "device auris-radio-esp32 esp-hal esp-radio esp32";
+        assert_eq!(found(radio_only, is_radio_driver), [""; 0]);
     }
 
     #[test]

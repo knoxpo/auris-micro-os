@@ -1,5 +1,5 @@
-//! Flash windows. While flash is written, the processor can neither fetch code from it nor
-//! serve interrupts, so everything stands still. A window makes that visible.
+//! Flash windows. While flash is written, the processor cannot fetch code from it. So threads and
+//! most interrupt handlers stand still. A window makes that visible.
 
 use crate::{
     port,
@@ -10,13 +10,13 @@ use crate::{
 /// What a listener hears about a flash operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlashWindow {
-    /// Interrupts are about to stop.
+    /// Threads and handlers that may use flash are about to stop.
     Opens,
     /// They were stopped for this long.
     Closed(Duration),
 }
 
-/// Runs one flash operation with interrupts masked, and tells the listener before and after.
+/// Runs one flash operation while nothing else uses flash, and tells the listener before and after.
 /// Keep it to one sector or page, so that urgent work gets in between two of them.
 ///
 /// `operation` must not call the kernel.

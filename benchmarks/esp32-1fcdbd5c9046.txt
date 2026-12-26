@@ -1,0 +1,20 @@
+settings chip: ESP32 at 240 MHz, one core
+settings build: 1fcdbd5c9046
+settings compiler: rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)
+settings [profile.release]
+settings debug = 2
+settings opt-level = "s"
+settings lto = "fat"
+settings codegen-units = 1
+settings [profile.release.package.auris-kernel]
+settings opt-level = 3
+settings [profile.release.package.auris-kernel-esp32]
+settings opt-level = 3
+result thread switch: median 7800 ns, 99% 7800 ns, longest 7870 ns, TARGET MISSED
+result interrupt to waiting thread, idle system: median 7600 ns, 99% 7700 ns, longest 15562 ns, target met
+result semaphore release to more urgent thread: median 7500 ns, 99% 7500 ns, longest 11245 ns
+result mutex lock and unlock, free: median 3500 ns, 99% 3500 ns, longest 50600 ns
+result reading the clock: median 400 ns, 99% 400 ns, longest 8120 ns
+result kernel RAM without stacks: 3397 bytes, target met
+result start-up code RAM without stacks: 140 bytes
+result stacks: 30720 bytes

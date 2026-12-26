@@ -16,8 +16,8 @@ mod window;
 pub use sched::{MAX_THREADS, Priority, SLICE, ThreadId};
 pub use sync::{EventFlags, Full, Mutex, MutexGuard, Queue, RecursiveMutex, Semaphore, Wait};
 pub use thread::{
-    IsrCx, NoRoom, Stack, Thread, ThreadCx, ThreadInfo, current_name, info, spawn_raw, stack_check,
-    start,
+    IsrCx, NoRoom, Stack, Thread, ThreadCx, ThreadInfo, current_index, info, spawn_raw,
+    stack_check, start,
 };
 pub use time::{Deadline, Duration, Instant, TimedOut};
 pub use window::{FlashWindow, flash_window, longest_flash_window, on_flash_window};

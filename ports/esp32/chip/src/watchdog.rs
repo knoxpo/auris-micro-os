@@ -13,17 +13,22 @@ const TIMER0_CONFIG: usize = 0x3FF5_F048;
 const TIMER0_PROTECT: usize = 0x3FF5_F064;
 const KEY: u32 = 0x50D8_3AA1;
 
-/// Slow clock, about 150 kHz. It varies between chips, so timeouts are approximate.
+const REGULATOR: usize = 0x3FF4_807C;
+/// Slows the slow clock down as far as it goes. After a reset it runs more than twice as fast.
+const SLOW_CLOCK_TRIM: u32 = 0xFF << 14;
+/// Slow clock with that trim, about 150 kHz. It varies between chips, so timeouts are approximate.
 const TICKS_PER_SECOND: u32 = 150_000;
 
 /// Resets the whole chip unless [`stop`] or another `start` comes in time.
 pub fn start(seconds: u32) {
     // Enabled, stage 0 resets everything, longest reset pulses, no other stage.
     let config = (1 << 31) | (4 << 28) | (7 << 14) | (7 << 11);
-    // SAFETY: unlocking, setting and locking the watchdog affects nothing else.
+    // SAFETY: unlocking, setting and locking the watchdog affects nothing else. The trim shares
+    // its register only with settings that `clock::set` makes at start.
     unsafe {
         reg::write(PROTECT, KEY);
         reg::write(CONFIG0, 0);
+        reg::write(REGULATOR, reg::read(REGULATOR) | SLOW_CLOCK_TRIM);
         reg::write(STAGE0_TIMEOUT, seconds * TICKS_PER_SECOND);
         reg::write(FEED, 1 << 31);
         reg::write(CONFIG0, config);
@@ -56,6 +61,8 @@ pub fn reset() -> ! {
     // A short watchdog would do it too, but it stays armed and fires again before the
     // bootloader runs. This one only counts if the reset below fails.
     start(5);
+    // The ROM expects it, and this reset leaves the clock as it is.
+    crate::clock::use_crystal();
     // SAFETY: asks for a reset of the digital system. Nothing after it matters.
     unsafe { reg::write(OPTIONS0, reg::read(OPTIONS0) | SYSTEM_RESET) };
     loop {
