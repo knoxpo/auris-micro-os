@@ -2,7 +2,7 @@
 
 Roadmap item 0.6. Does Bluetooth with pairing leave enough room on the ESP32?
 
-**Status: proposed as go. Not decided yet.**
+**Decision: go.** Decided by Nayan on 26 December 2026.
 
 ## The numbers
 
