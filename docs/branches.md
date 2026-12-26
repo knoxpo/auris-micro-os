@@ -14,7 +14,9 @@
   If it changes what runs on the board, its board tests pass too.
 - There is one test board, so board tests take turns, as described below.
 - After each merge to `main`, open phase branches take in `main`.
-- A merged branch is deleted. No branch stays open without a plan to merge it.
+- Merged branches stay, so that work can be reverted. Only Nayan removes old ones: no agent
+  deletes a branch, on the computer or on GitHub.
+- No branch stays open without a plan to merge it.
 - The commit that finishes an item also ticks it in the [roadmap](roadmap.md).
 
 ## Sharing the test board
