@@ -5,7 +5,7 @@
 use core::{
     cell::UnsafeCell,
     future::Future,
-    pin::pin,
+    pin::{Pin, pin},
     ptr,
     sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
     task::{Context, Poll, RawWaker, RawWakerVTable, Waker},
@@ -94,12 +94,15 @@ pub fn waker() -> Waker {
     unsafe { Waker::from_raw(RawWaker::new(ptr::null(), &TABLE)) }
 }
 
-/// Polls only after a wake-up, so a missing one is found. `None` if it takes over a second.
 fn block_on<F: Future>(future: F) -> Option<F::Output> {
-    let mut future = pin!(future);
+    WOKEN.store(true, Relaxed);
+    finish(pin!(future))
+}
+
+/// Polls only after a wake-up, so a missing one is found. `None` if it takes over a second.
+pub fn finish<F: Future>(mut future: Pin<&mut F>) -> Option<F::Output> {
     let waker = waker();
     let end = timer::now() + 1_000_000;
-    WOKEN.store(true, Relaxed);
     while timer::now() < end {
         if WOKEN.swap(false, Relaxed)
             && let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(&waker))
@@ -115,6 +118,11 @@ fn data(start: u8) -> [u8; 51] {
     let mut bytes = core::array::from_fn(|n| start.wrapping_add(n as u8 * 41));
     bytes[0] = 4;
     bytes
+}
+
+/// The device accepts this many more bytes, not counting addresses.
+pub fn accept(bytes: usize) {
+    with_device(|device| device.accepts = bytes);
 }
 
 fn starts_and_stops() -> (u32, u32) {
@@ -165,14 +173,35 @@ fn blocking() {
         "wrong address",
     );
 
-    with_device(|device| device.accepts = 5);
+    accept(5);
     let refused = i2c.write(ADDRESS, &sent);
-    with_device(|device| device.accepts = usize::MAX);
+    accept(usize::MAX);
     let next = i2c.write_read(ADDRESS, &[10], &mut one);
     println!("{refused:?}, then {next:?}");
     check(
         refused == Err(Error::Refused) && next.is_ok() && one == sent[7..8],
         "byte that the device refuses",
+    );
+
+    // The controller reports each of these only in the step after the one that failed.
+    let read = i2c.read(ADDRESS + 1, &mut one);
+    println!("read from a wrong address: {read:?}");
+    check(read == Err(Error::NoDevice), "read from a wrong address");
+    accept(sent.len() - 1);
+    let last = i2c.write(ADDRESS, &sent);
+    accept(0);
+    let first = i2c.write(ADDRESS, &sent);
+    let before_read = i2c.write_read(ADDRESS, &[4], &mut one);
+    accept(usize::MAX);
+    println!("refused last: {last:?}, first: {first:?}, before a read: {before_read:?}");
+    check(
+        [last, first, before_read] == [Err(Error::Refused); 3],
+        "last, first and only byte refused",
+    );
+    let next = i2c.write_read(ADDRESS, &[10], &mut one);
+    check(
+        next.is_ok() && one == sent[7..8],
+        "the device answers again after that",
     );
     unwatch();
 }

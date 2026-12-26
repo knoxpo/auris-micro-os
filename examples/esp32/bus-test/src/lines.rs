@@ -67,7 +67,7 @@ fn lines_are_free() -> bool {
     CLOCK.read() && DATA.read()
 }
 
-fn bus(bus: Bus, frequency_hz: u32) -> I2c<Spin> {
+pub fn bus(bus: Bus, frequency_hz: u32) -> I2c<Spin> {
     let config = Config {
         frequency_hz,
         ..Config::default()
@@ -90,23 +90,24 @@ pub fn run() {
         (Bus::Zero, "bus 0 is empty, at 100 and 400 kHz"),
         (Bus::One, "bus 1 is empty, at 100 and 400 kHz"),
     ] {
-        let mut right = true;
+        let mut wrong = 0;
         for frequency_hz in [100_000, 400_000] {
             let mut i2c = bus(which, frequency_hz);
             let from = timer::now();
             for address in 0x08..0x78 {
                 let result = i2c.write(address, &[]);
                 if result != Err(Error::NoDevice) || !lines_are_free() {
-                    if right {
+                    if wrong == 0 {
                         println!("first wrong at address {address:#04x}: {result:?}");
                     }
-                    right = false;
+                    wrong += 1;
                 }
             }
             let took = (timer::now() - from) / 112;
             println!("{frequency_hz} Hz: {took} us for each address, with 20 us of waiting");
         }
-        check(right, name);
+        println!("{wrong} of 224 wrong");
+        check(wrong == 0, name);
     }
     frequency();
     stuck();
@@ -123,7 +124,7 @@ fn frequency() {
         let clocks = CLOCKS.load(Relaxed);
         // Eight periods, seen by a clock that counts microseconds.
         let real = 8_000_000 / time.max(1);
-        println!("{wanted} Hz: really {real} Hz, {clocks} clocks");
+        println!("{wanted} Hz: really {real} Hz, {clocks} clocks, {result:?}");
         // Not faster, except for what the measurement adds. Slower, because the line rises slowly.
         right &= result == Err(Error::NoDevice)
             && clocks >= 9
@@ -145,6 +146,7 @@ fn stuck() {
     watch(LET_GO);
     let result = i2c.write(0x42, &[]);
     unwatch();
+    // Up to 6 to free the line and send a stop, 9 for the address, and 2 to free the bus after it.
     println!("{result:?} after {} clocks", CLOCKS.load(Relaxed));
     check(
         result == Err(Error::NoDevice) && lines_are_free(),

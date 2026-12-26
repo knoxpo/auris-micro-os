@@ -1,12 +1,7 @@
 //! An async transfer that ends while flash is written. Its waker is in flash, so the interrupt has to
 //! wait until flash can be read again.
 
-use core::{
-    future::Future,
-    pin::pin,
-    sync::atomic::Ordering::Relaxed,
-    task::{Context, Poll},
-};
+use core::{future::Future, pin::pin, sync::atomic::Ordering::Relaxed, task::Context};
 
 use auris_boot::Flash;
 use auris_chip_esp32::{
@@ -21,15 +16,16 @@ use embedded_hal_async::i2c::I2c;
 
 use crate::{
     check,
-    pretend::{WOKEN, bus, waker},
+    pretend::{WOKEN, bus, finish, waker},
     wait_us,
 };
 
 /// Unused flash between slot B and the crash records.
 const SPARE: u32 = 0x1E_0000;
 
-/// Starts a transfer to nobody, which ends after about 1 ms, and runs `during` meanwhile. Returns
-/// its result, and whether the waker was called afterwards and the transfer ended as it should.
+/// Starts a transfer to nobody, whose address ends after about 1 ms, and runs `during` meanwhile.
+/// Returns its result, and whether the waker was called afterwards and the transfer then ended as
+/// it should. That takes one more step, because the controller reports a missing answer late.
 fn transfer_during<R>(during: impl FnOnce() -> R) -> (R, bool) {
     let mut i2c = bus(Spin);
     let mut future = pin!(i2c.write(0x43, &[]));
@@ -39,8 +35,12 @@ fn transfer_during<R>(during: impl FnOnce() -> R) -> (R, bool) {
     let started = future.as_mut().poll(&mut context).is_pending();
     let result = during();
     let woken = WOKEN.load(Relaxed);
-    let ended = future.as_mut().poll(&mut context) == Poll::Ready(Err(Error::NoDevice));
-    (result, started && woken && ended)
+    let end = finish(future);
+    let right = started && woken && end == Some(Err(Error::NoDevice));
+    if !right {
+        println!("started: {started}, woken: {woken}, end: {end:?}");
+    }
+    (result, right)
 }
 
 pub fn run(cx: &ThreadCx) {

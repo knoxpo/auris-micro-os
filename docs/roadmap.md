@@ -145,9 +145,11 @@ the same work as an item from the PRD, the two are joined then.
   Done when: a project outside this repository runs threads and prints with this one package, without naming `esp-hal`, and a panic leaves a crash record.
   Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang with all interrupts masked. Both left a record.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
-- [ ] I2C and ADC drivers. *Written, not yet run on the ESP32.*
+- [ ] I2C and ADC drivers. *Partly done.*
   Works on the host: whole I2C transfers on a simulated bus, with chunks, clock stretching, refused bytes, stuck lines and dropped transfers, and the ADC's calibration.
-  Missing: `bus-test` on the ESP32, which needs no wires. It also ends a transfer while flash is erased. After that, a real I2C device with its own pull-up resistors at 100 and 400 kHz, known voltages for the ADC, and pin 36 or 39 held high while the ADC starts.
+  Works on the ESP32, with nothing wired to it: the ADC, and I2C with a device that the same chip pretends, blocking, async, asleep, and with a clock that is held.
+  Did not work on the ESP32: 8 checks of `bus-test`, all for one reason. If nobody answers to an address, the driver said `Refused` instead of `NoDevice`. The controller reports a missing answer to the last byte before a pause only in the next step. The driver knows that now, and so does the simulated bus, which gave the same wrong error before.
+  Missing: `bus-test` on the ESP32 with this correction. It also prints a trace of the controller, which shows whether the status bit that tells the two errors apart can be trusted, and why 10,000 Hz was measured as 10,101. After that, a real I2C device with its own pull-up resistors at 100 and 400 kHz, known voltages for the ADC, and pin 36 or 39 held high while the ADC starts.
 - [ ] Board file format and its checks
 - [ ] Generated board module
 - [ ] Test bench drivers

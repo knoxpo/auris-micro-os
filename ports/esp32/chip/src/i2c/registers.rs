@@ -47,6 +47,8 @@ mod at {
 /// Master, most significant bit first, both outputs in their normal sense, registers clocked.
 const MASTER: u32 = 1 << 8 | 1 << 4 | 1 << 1 | 1 << 0;
 const START: u32 = 1 << 5;
+/// In `STATUS`: the level of the data line at the last answer. Low is an answer.
+const NO_ANSWER: u32 = 1 << 0;
 const FIFO_RESET: u32 = 3 << 12;
 const FILTER_ON: u32 = 1 << 3;
 const ALL_INTERRUPTS: u32 = 0x1FFF;
@@ -184,6 +186,10 @@ impl Hardware for Registers {
 
     fn listen(&mut self) {
         self.write(at::INT_ENABLE, event::ALL);
+    }
+
+    fn unanswered(&self) -> bool {
+        self.read(at::STATUS) & NO_ANSWER != 0
     }
 
     fn take(&mut self, bytes: &mut [u8]) -> bool {

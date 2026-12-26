@@ -38,6 +38,10 @@ struct Bus {
     /// Reported on top of what happens.
     extra_events: u32,
     events: u32,
+    /// The level of the data line at the last ninth clock.
+    unanswered: bool,
+    /// The last byte before a pause was refused, and this is not reported yet.
+    late_refusal: bool,
     received: Vec<u8>,
     lists: Vec<[u32; 3]>,
     clocks_by_hand: u32,
@@ -59,6 +63,8 @@ impl Bus {
             dead: false,
             extra_events: 0,
             events: 0,
+            unanswered: false,
+            late_refusal: false,
             received: vec![],
             lists: vec![],
             clocks_by_hand: 0,
@@ -113,6 +119,10 @@ impl Bus {
 
     /// Returns false if the controller stops at this command.
     fn run(&mut self, command: u32, bytes: &mut impl Iterator<Item = u8>) -> bool {
+        if command != command::PAUSE && core::mem::take(&mut self.late_refusal) {
+            self.events |= event::NO_ANSWER;
+            return false;
+        }
         let count = command & 0xFF;
         match command >> 11 {
             0 => {
@@ -122,7 +132,7 @@ impl Bus {
             }
             1 => {
                 assert!((1..=32).contains(&count) && command & 1 << 8 != 0);
-                for _ in 0..count {
+                for nth in 1..=count {
                     let byte = bytes.next().expect("fewer bytes than the command says");
                     for n in (0..8).rev() {
                         let wanted = byte >> n & 1 != 0;
@@ -135,8 +145,11 @@ impl Bus {
                             None => return false,
                         }
                     }
-                    match self.bit(true) {
+                    let answer = self.bit(true);
+                    self.unanswered = answer == Some(true);
+                    match answer {
                         Some(false) => {}
+                        Some(true) if nth == count => self.late_refusal = true,
                         Some(true) => {
                             self.events |= event::NO_ANSWER;
                             return false;
@@ -156,9 +169,10 @@ impl Bus {
                         byte = byte << 1 | u8::from(bit);
                     }
                     self.received.push(byte);
-                    if self.bit(command & 1 << 10 != 0).is_none() {
+                    let Some(answer) = self.bit(command & 1 << 10 != 0) else {
                         return false;
-                    }
+                    };
+                    self.unanswered = answer;
                 }
             }
             3 => {
@@ -211,6 +225,10 @@ impl Hardware for Bus {
 
     fn listen(&mut self) {}
 
+    fn unanswered(&self) -> bool {
+        self.unanswered
+    }
+
     fn take(&mut self, bytes: &mut [u8]) -> bool {
         if self.received.len() < bytes.len() {
             return false;
@@ -229,6 +247,8 @@ impl Hardware for Bus {
 
     fn give_lines(&mut self) {
         assert!(self.clock_free && self.data_free);
+        self.unanswered = false;
+        self.late_refusal = false;
     }
 
     fn set_clock(&mut self, free: bool) {
@@ -363,7 +383,7 @@ fn refuses_what_cannot_be_sent() {
 
 #[test]
 fn device_that_accepts_no_more() {
-    for accepts in [0, 1, 5, 31, 32, 33, 60] {
+    for accepts in [0, 1, 5, 31, 32, 33, 60, 63, 69] {
         let mut master = master();
         master.hardware.device.accepts = accepts;
         let result = run(&mut master, ADDRESS, &mut [Write(&[0; 70])]);
@@ -371,6 +391,36 @@ fn device_that_accepts_no_more() {
         master.hardware.device.accepts = 100;
         check_reading(&mut master);
     }
+}
+
+/// The controller reports a refused last byte only with the next step, whatever that is.
+#[test]
+fn late_refusals_belong_to_the_step_before() {
+    let mut byte = [0];
+    let nobody: [&mut [Operation]; 3] = [
+        &mut [Write(&[])],
+        &mut [Write(&[1, 2])],
+        &mut [Read(&mut byte)],
+    ];
+    for operations in nobody {
+        let mut master = master();
+        let result = run(&mut master, ADDRESS + 1, operations);
+        assert_eq!(result, Err(Error::NoDevice));
+        check_reading(&mut master);
+    }
+    // The next step is a new start, which expects an answer too.
+    let mut master = master();
+    master.hardware.device.accepts = 0;
+    let result = run(&mut master, ADDRESS, &mut [Write(&[1]), Read(&mut byte)]);
+    assert_eq!(result, Err(Error::Refused));
+    master.hardware.device.accepts = 100;
+    check_reading(&mut master);
+    // The driver's own refusal of the last byte that it reads is none of these.
+    let mut operations = [Read(&mut byte), Write(&[1])];
+    run(&mut master, ADDRESS, &mut operations).unwrap();
+    master.hardware.device.accepts = 0;
+    let result = run(&mut master, ADDRESS, &mut operations);
+    assert_eq!(result, Err(Error::Refused));
 }
 
 /// As after a reset of the master in the middle of a read.

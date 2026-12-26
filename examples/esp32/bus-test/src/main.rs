@@ -32,6 +32,7 @@ mod analog;
 mod device;
 mod lines;
 mod pretend;
+mod trace;
 mod window;
 
 auris_runtime_esp32::entry!(main);
@@ -89,6 +90,7 @@ fn test(cx: ThreadCx) -> ! {
     pretend::run(&cx);
     window::run(&cx);
     analog::run();
+    trace::run();
     match FAILED.load(Relaxed) {
         0 => println!("bus tests done, all passed"),
         failed => println!("bus tests done, {failed} FAILED"),
