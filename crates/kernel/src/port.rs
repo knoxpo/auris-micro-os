@@ -27,11 +27,12 @@ unsafe extern "Rust" {
     pub(crate) fn auris_port_start() -> !;
     /// Asks for a switch. In a thread outside a critical section it happens before this
     /// returns, and the result is true. If the thread has masked interrupts, it happens
-    /// when they are allowed again, and the result is false.
+    /// when they are allowed again, and the result is false. An interrupt handler counts as such
+    /// a thread: its own level is masked.
     pub(crate) fn auris_port_reschedule() -> bool;
     /// Masks every interrupt that may call the kernel. Returns the state to restore.
-    pub(crate) fn auris_port_enter() -> usize;
-    pub(crate) fn auris_port_exit(state: usize);
+    pub fn auris_port_enter() -> usize;
+    pub fn auris_port_exit(state: usize);
     /// Microseconds since reset.
     pub(crate) fn auris_port_now() -> u64;
     /// Calls [`on_alarm`] once at this time, or at once if it has passed. `u64::MAX` means
@@ -88,7 +89,8 @@ pub fn switch_due() -> bool {
     })
 }
 
-pub(crate) fn now() -> u64 {
+/// Microseconds since reset, for code without a context.
+pub fn now() -> u64 {
     // SAFETY: reading the clock has no conditions.
     unsafe { auris_port_now() }
 }

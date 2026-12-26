@@ -164,6 +164,19 @@ impl ThreadId {
         with(|core| self.notify_in(core, bits));
     }
 
+    /// Like [`notify`](Self::notify), for code that does not know who calls it, such as the waker of
+    /// an async task. Works in a thread, also with interrupts masked, and in a handler.
+    pub fn notify_from_anywhere(self, bits: u32) {
+        with(|core| self.notify_in(core, bits));
+        // Not `act`: a handler can interrupt a thread that is about to block, and `act` would take
+        // that for a mistake of this caller.
+        if port::switch_due() {
+            // SAFETY: outside the critical section. In a handler, interrupts are masked, so the
+            // switch waits until it ends.
+            unsafe { port::auris_port_reschedule() };
+        }
+    }
+
     fn notify_in(self, core: &mut Core, bits: u32) {
         if core.exists(self) {
             core.slots[self.index as usize].notified |= bits;
