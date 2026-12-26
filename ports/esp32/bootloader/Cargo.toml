@@ -1,0 +1,15 @@
+[package]
+name = "auris-bootloader-esp32"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "auris-bootloader-esp32"
+test = false
+bench = false
+
+[dependencies]
+auris-boot.workspace = true
+auris-chip-esp32.workspace = true

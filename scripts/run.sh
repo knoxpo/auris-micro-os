@@ -1,20 +1,25 @@
 #!/bin/bash
-# Builds one firmware package, writes it to slot A behind the Auris bootloader, and shows
+# Builds one ESP32 example, writes it to slot A behind the Auris bootloader, and shows
 # its output. Erases the slot choice, so the bootloader falls back to slot A every time.
-# Usage: run.sh <package> <seconds to listen> [stop text]
+# Usage: run.sh <example> <seconds to listen> [stop text]
+# For example: run.sh kernel-test 30 "kernel tests done"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
-package=$1
+[ $# -ge 2 ] && [ -d "examples/esp32/$1" ] || {
+  echo "usage: run.sh <example> <seconds> [stop text], with one of:" $(ls examples/esp32) >&2
+  exit 2
+}
+package=example-esp32-$1
 out=target/flash/run
 mkdir -p "$out"
 cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-  --target-dir target/esp32 -p auris-esp32-boot -p "$package"
+  --target-dir target/esp32 -p auris-bootloader-esp32 -p "$package"
 save() {
   espflash save-image --chip esp32 --flash-mode dio --flash-freq 40mhz --flash-size 4mb \
     "${@:3}" "target/esp32/xtensa-esp32-none-elf/release/$1" "$out/$2" >/dev/null
 }
-save auris-esp32-boot boot.bin --ignore-app-descriptor
+save auris-bootloader-esp32 boot.bin --ignore-app-descriptor
 save "$package" app.bin
 cargo run --quiet --locked --target-dir target/host -p auris-pack -- \
   record "$out/app.bin" 0.0.1 "$out/record.bin"

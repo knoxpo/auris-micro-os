@@ -34,58 +34,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-bootloader-esp32"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+]
+
+[[package]]
+name = "auris-chip-esp32"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+]
+
+[[package]]
 name = "auris-crash"
 version = "0.0.0"
 dependencies = [
  "auris-boot",
-]
-
-[[package]]
-name = "auris-esp32"
-version = "0.0.0"
-dependencies = [
- "auris-boot",
- "auris-kernel",
- "auris-port-esp32",
- "esp-backtrace",
- "esp-bootloader-esp-idf",
- "esp-hal",
- "esp-println",
-]
-
-[[package]]
-name = "auris-esp32-boot"
-version = "0.0.0"
-dependencies = [
- "auris-boot",
- "auris-port-esp32",
-]
-
-[[package]]
-name = "auris-esp32-crash"
-version = "0.0.0"
-dependencies = [
- "auris-boot",
- "auris-crash",
- "auris-kernel",
- "auris-kernel-esp32",
- "auris-port-esp32",
- "esp-bootloader-esp-idf",
- "esp-hal",
- "esp-println",
-]
-
-[[package]]
-name = "auris-esp32-kernel"
-version = "0.0.0"
-dependencies = [
- "auris-kernel",
- "auris-kernel-esp32",
- "auris-port-esp32",
- "esp-backtrace",
- "esp-bootloader-esp-idf",
- "esp-hal",
- "esp-println",
 ]
 
 [[package]]
@@ -96,9 +63,9 @@ version = "0.0.0"
 name = "auris-kernel-esp32"
 version = "0.0.0"
 dependencies = [
+ "auris-chip-esp32",
  "auris-crash",
  "auris-kernel",
- "auris-port-esp32",
  "esp-hal",
 ]
 
@@ -107,19 +74,12 @@ name = "auris-pack"
 version = "0.0.0"
 dependencies = [
  "auris-boot",
- "auris-port-esp32",
+ "auris-chip-esp32",
  "sha2",
 ]
 
 [[package]]
-name = "auris-port-esp32"
-version = "0.0.0"
-dependencies = [
- "auris-boot",
-]
-
-[[package]]
-name = "auris-radio-compat"
+name = "auris-radio-esp32"
 version = "0.0.0"
 dependencies = [
  "esp-hal",
@@ -1102,6 +1062,46 @@ checksum = "c8ce1d7c68c1c2a672948bb430ed209b0db0d36633d310f8d61c199507041ccf"
 dependencies = [
  "critical-section",
  "vcell",
+]
+
+[[package]]
+name = "example-esp32-bare-start"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "esp-backtrace",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
+]
+
+[[package]]
+name = "example-esp32-crash-test"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-crash",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
+]
+
+[[package]]
+name = "example-esp32-kernel-test"
+version = "0.0.0"
+dependencies = [
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "esp-backtrace",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "esp-println",
 ]
 
 [[package]]

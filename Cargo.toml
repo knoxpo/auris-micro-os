@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "firmware/*"]
-# The ESP32 crates need the `esp` toolchain, so plain cargo commands skip them.
-default-members = ["crates/boot",
-    "crates/crash", "crates/kernel", "crates/pack", "crates/port-esp32"]
+members = ["crates/*", "ports/*/*", "tools/*", "examples/*/*"]
+# What plain cargo commands build and test on this computer. The rest needs the `esp`
+# toolchain; see scripts/check.sh.
+default-members = ["crates/*", "ports/esp32/chip", "tools/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -13,11 +13,14 @@ publish = false
 
 # Exact pins for the reference track (chip revision 3.0 or newer, PRD section 4).
 [workspace.dependencies]
+# The operating system. Runs on any processor that has a port.
 auris-boot = { path = "crates/boot" }
-auris-kernel = { path = "crates/kernel" }
-auris-port-esp32 = { path = "crates/port-esp32" }
 auris-crash = { path = "crates/crash" }
-auris-kernel-esp32 = { path = "crates/kernel-esp32" }
+auris-kernel = { path = "crates/kernel" }
+# The ESP32 port.
+auris-chip-esp32 = { path = "ports/esp32/chip" }
+auris-kernel-esp32 = { path = "ports/esp32/kernel" }
+
 # Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
 sha2 = { version = "=0.11.3", default-features = false }
 # Hardware layer. 1.2.0 and later need chip revision 3.0.

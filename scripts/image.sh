@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the bootloader and two firmware versions into target/flash. Never touches a board.
+# Builds the bootloader and two versions of the bare-start example into target/flash. Never touches a board.
 #   0.1.0 works and confirms itself. 0.2.0 hangs on purpose, so the bootloader goes back.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,12 +16,12 @@ image() {
     "${@:3}" "target/esp32/xtensa-esp32-none-elf/release/$1" "$out/$2" >/dev/null
 }
 
-build -p auris-esp32-boot
-image auris-esp32-boot boot.bin --ignore-app-descriptor
-build -p auris-esp32
-image auris-esp32 good.bin
-build -p auris-esp32 --features fail-trial
-image auris-esp32 bad.bin
+build -p auris-bootloader-esp32
+image auris-bootloader-esp32 boot.bin --ignore-app-descriptor
+build -p example-esp32-bare-start
+image example-esp32-bare-start good.bin
+build -p example-esp32-bare-start --features fail-trial
+image example-esp32-bare-start bad.bin
 
 pack record "$out/good.bin" 0.1.0 "$out/good-record.bin"
 pack record "$out/bad.bin" 0.2.0 "$out/bad-record.bin"

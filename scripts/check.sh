@@ -14,7 +14,8 @@ riscv() {
   cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
-  cargo +esp build --locked --release -p auris-radio-compat -p auris-esp32 -p auris-esp32-boot -p auris-esp32-kernel -p auris-esp32-crash \
+  # Every crate in the workspace, except the tools for this computer.
+  cargo +esp build --locked --release --workspace --exclude auris-pack \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32
 }
 
