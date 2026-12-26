@@ -3,9 +3,9 @@
 
 use core::{arch::asm, fmt};
 
-use auris_chip_esp32::{console::Console, watchdog};
+use auris_chip_esp32::{console::Console, interrupt::LINES, watchdog};
 
-use crate::println;
+use crate::{interrupt, println};
 
 /// The kind for an exception inside a vector. Lower kinds are interrupt levels, where level 1
 /// also covers ordinary exceptions.
@@ -45,6 +45,39 @@ fn describe(cause: u32) -> &'static str {
     }
 }
 
+/// The bytes at the end of a stack that nothing may write. A function that skips them by
+/// reserving a large array is not noticed.
+pub const GUARD: usize = 64;
+
+#[derive(Clone, Copy)]
+pub enum Guarded {
+    MainStack,
+    InterruptStack,
+}
+
+/// Makes the processor report every write to the [`GUARD`] bytes at `bottom`. It has two of these
+/// watchpoints, and this costs no time.
+///
+/// # Safety
+/// `bottom` must be a multiple of 64, at the lower end of that stack.
+pub unsafe fn guard(stack: Guarded, bottom: usize) {
+    /// Watches writes, to all 64 bytes.
+    const WRITES: u32 = 1 << 31;
+    // SAFETY: only this function uses the watchpoints. One that is hit ends in a report.
+    unsafe {
+        match stack {
+            Guarded::MainStack => asm!(
+                "wsr.dbreaka0 {0}", "wsr.dbreakc0 {1}", "dsync",
+                in(reg) bottom, in(reg) WRITES
+            ),
+            Guarded::InterruptStack => asm!(
+                "wsr.dbreaka1 {0}", "wsr.dbreakc1 {1}", "dsync",
+                in(reg) bottom, in(reg) WRITES
+            ),
+        }
+    }
+}
+
 fn describe_debug() -> &'static str {
     let cause: u32;
     // SAFETY: only reads a register. It keeps the cause of the last debug exception.
@@ -52,7 +85,9 @@ fn describe_debug() -> &'static str {
     match cause.trailing_zeros() {
         0 => "single step",
         1 => "breakpoint",
-        2 => "watchpoint",
+        // Which of the two is in bits 8 to 11.
+        2 if cause >> 8 & 0xF == Guarded::MainStack as u32 => "main stack overflow",
+        2 => "interrupt stack overflow",
         3 | 4 => "break instruction",
         _ => "stopped by a debugger",
     }
@@ -61,18 +96,20 @@ fn describe_debug() -> &'static str {
 impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let at = self.at;
-        if self.kind == 1 && self.cause == LEVEL_1_INTERRUPT {
-            return write!(f, "interrupt of level 1 without a handler, at {at:#010x}");
-        }
         if self.kind == DEBUG {
             return write!(f, "{}, at {at:#010x}", describe_debug());
         }
-        if (2..DOUBLE).contains(&self.kind) {
+        if self.kind == 1 && self.cause == LEVEL_1_INTERRUPT || (2..DOUBLE).contains(&self.kind) {
             let level = self.kind;
-            return write!(
+            write!(
                 f,
                 "interrupt of level {level} without a handler, at {at:#010x}"
-            );
+            )?;
+            if let Some(lines) = LINES.get(level as usize - 1) {
+                let line = (interrupt::pending() & lines).trailing_zeros();
+                write!(f, ", line {line}")?;
+            }
+            return Ok(());
         }
         write!(f, "{} (cause {})", describe(self.cause), self.cause)?;
         if matches!(self.cause, 2 | 3 | 9 | 12..=29) {

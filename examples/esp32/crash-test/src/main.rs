@@ -6,18 +6,17 @@
 use core::{arch::asm, hint::black_box, panic::PanicInfo};
 
 use auris_boot::Flash;
-use auris_chip_esp32::{console::Console, flash::RomFlash, watchdog};
+use auris_chip_esp32::{
+    flash::RomFlash,
+    reset::{self, Reset},
+    watchdog,
+};
 use auris_crash::Kind;
 use auris_kernel::*;
 use auris_kernel_esp32::crash::{self, AREA};
-use esp_hal::{
-    main,
-    rtc_cntl::{SocResetReason, reset_reason},
-    system::Cpu,
-};
-use esp_println::println;
+use auris_runtime_esp32::println;
 
-esp_bootloader_esp_idf::esp_app_desc!();
+auris_runtime_esp32::entry!(main);
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
@@ -49,9 +48,15 @@ thread!(HANG, "hang", |cx| {
     // SAFETY: masks all interrupts to hang for good, which is the point.
     unsafe { asm!("rsil {0}, 5", out(reg) _) };
     loop {
-        core::hint::spin_loop();
+        // SAFETY: nothing else runs any more.
+        unsafe { (&raw mut HUNG_UNTIL).write_volatile(cx.now().as_micros() as u32) };
     }
 });
+
+/// The last sign of life, in microseconds. This memory keeps its contents when the watchdog resets.
+#[unsafe(link_section = ".rtc_slow.crash_test")]
+static mut HUNG_UNTIL: u32 = 0;
+const LIMIT_SECONDS: u32 = 2;
 
 #[inline(never)]
 fn deeper(cx: &ThreadCx, depth: u32) -> u32 {
@@ -65,13 +70,10 @@ fn deeper(cx: &ThreadCx, depth: u32) -> u32 {
     deeper(cx, depth + 1) + here[3]
 }
 
-#[main]
 fn main() -> ! {
-    let _peripherals = esp_hal::init(esp_hal::Config::default());
-    Console::set_clock(80_000_000);
     // SAFETY: nothing else uses flash commands, and the kernel has not started.
     let mut flash = unsafe { RomFlash::new() };
-    if reset_reason(Cpu::ProCpu) == Some(SocResetReason::ChipPowerOn) {
+    if reset::reason() == Reset::PowerOn {
         println!("first start, clearing old records");
         for sector in 0..AREA.sectors {
             flash
@@ -91,9 +93,10 @@ fn main() -> ! {
         .unwrap()
         .map_or(0, |r| r.sequence as usize);
     if let Some(threads) = CRASHES.get(count) {
-        watchdog::start(1);
+        watchdog::start(LIMIT_SECONDS);
         start(threads);
     }
+    watchdog::stop();
     let mut passed = true;
     let wanted = [
         (Kind::Panic, "overflow", "overrun its stack"),
@@ -107,6 +110,16 @@ fn main() -> ! {
         println!("{} {thread}", if ok { "pass" } else { "FAIL" });
         passed &= ok;
     }
+    // The watchdog's clock is not exact, and differs between chips.
+    // SAFETY: only read here, and any content is valid.
+    let us = unsafe { (&raw const HUNG_UNTIL).read_volatile() };
+    let limit = LIMIT_SECONDS * 1_000_000;
+    let ok = (limit / 4 * 3..limit / 2 * 3).contains(&us);
+    println!(
+        "{} watchdog after {us} us instead of {limit}",
+        if ok { "pass" } else { "FAIL" }
+    );
+    passed &= ok;
     println!(
         "crash tests done, {}",
         if passed { "all passed" } else { "FAILED" }

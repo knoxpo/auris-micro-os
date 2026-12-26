@@ -7,29 +7,26 @@
 use core::{
     arch::asm,
     hint::black_box,
+    panic::PanicInfo,
     sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
 };
 
-use auris_chip_esp32::console::Console;
+use auris_chip_esp32::{cpu::cycles, watchdog};
 use auris_kernel::*;
 use auris_kernel_esp32::in_interrupt;
-use esp_backtrace as _;
-use esp_hal::{clock::CpuClock, main};
-use esp_println::println;
+use auris_runtime_esp32::{interrupt, println};
 
-esp_bootloader_esp_idf::esp_app_desc!();
+auris_runtime_esp32::entry!(main);
+
+#[panic_handler]
+fn panic(info: &PanicInfo) -> ! {
+    auris_runtime_esp32::on_panic(info)
+}
 
 const CPU_MHZ: u32 = 240;
 /// The processor's own timer 1, which interrupts at level 3.
-const TIMER: u32 = 1 << 15;
+const TIMER: usize = 15;
 const SAMPLES: usize = 10_000;
-
-fn cycles() -> u32 {
-    let n: u32;
-    // SAFETY: reads the cycle counter.
-    unsafe { asm!("rsr.ccount {0}", out(reg) n) };
-    n
-}
 
 /// Times in steps of 0.1 us, up to 100 us.
 struct Histogram {
@@ -83,16 +80,21 @@ static STAMP: AtomicU32 = AtomicU32::new(0);
 static RELEASED: Semaphore = Semaphore::new(0);
 static WAITING: Semaphore = Semaphore::new(0);
 
-#[unsafe(no_mangle)]
-extern "C" fn Timer1() {
-    // SAFETY: a new time clears the interrupt. This one is almost 18 seconds away, and the
-    // next sample replaces it. This is the handler of a level 3 interrupt.
+fn on_timer() {
+    // Almost 18 seconds away, and the next sample replaces it.
+    set_timer(cycles().wrapping_sub(1));
+    // SAFETY: this is the handler of a level 3 interrupt.
     unsafe {
-        asm!("wsr.ccompare1 {0}", "rsync", in(reg) cycles().wrapping_sub(1));
         in_interrupt(|isr| {
             RELEASED.release_from_isr(isr);
-        });
-    }
+        })
+    };
+}
+
+/// Interrupts when the cycle counter gets there. This also clears the last interrupt.
+fn set_timer(at: u32) {
+    // SAFETY: only this program uses the timer.
+    unsafe { asm!("wsr.ccompare1 {0}", "rsync", in(reg) at) };
 }
 
 fn give_way_back(cx: ThreadCx) -> ! {
@@ -132,8 +134,7 @@ fn bench(cx: ThreadCx) -> ! {
         || {
             // Different distances, so that nothing falls into step.
             let at = cycles().wrapping_add(24_000 + cycles() % 997);
-            // SAFETY: sets the timer whose handler is above.
-            unsafe { asm!("wsr.ccompare1 {0}", "rsync", in(reg) at) };
+            set_timer(at);
             RELEASED.acquire(&cx, Deadline::NEVER).unwrap();
             cycles().wrapping_sub(at)
         },
@@ -172,16 +173,14 @@ thread!(BENCH, "bench", 10, bench);
 thread!(PEER, "peer", 10, give_way_back);
 thread!(WAITER, "waiter", 12, wait);
 
-#[main]
 fn main() -> ! {
-    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
-    let _peripherals = esp_hal::init(config);
-    Console::set_clock(80_000_000);
+    // The bootloader's watchdog gives a program 9 seconds, and this one takes longer.
+    watchdog::stop();
     println!("\n{} {}, benchmark", NAME, VERSION);
-    // SAFETY: `Timer1` above handles this interrupt.
-    unsafe {
-        asm!("rsr.intenable {0}", "or {0}, {0}, {1}", "wsr.intenable {0}", "rsync", out(reg) _, in(reg) TIMER)
-    };
+    interrupt::set_handler(TIMER, on_timer);
+    // The timer already interrupts after a reset, and its handler needs the kernel.
+    set_timer(cycles().wrapping_sub(1));
+    interrupt::enable(1 << TIMER);
     static THREADS: [&Thread; 3] = [&BENCH, &PEER, &WAITER];
     start(&THREADS)
 }

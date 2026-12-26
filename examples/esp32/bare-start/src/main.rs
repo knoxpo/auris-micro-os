@@ -25,6 +25,8 @@ const TRIAL_SECONDS: u32 = 5;
 
 /// Left alone below the stack pointer, for the functions that the test calls.
 const STACK_ROOM: usize = 2048;
+/// The runtime allows no write to 64 bytes that start on a multiple of 64 at the end of the stack.
+const STACK_GUARD: usize = 128;
 
 unsafe extern "C" {
     static _iram_end: u32;
@@ -64,7 +66,7 @@ fn regions() -> [Region; 5] {
             "main data RAM",
             0x3FFC_0000,
             0x3FFE_0000,
-            (bss_end, stack - STACK_ROOM),
+            (bss_end + STACK_GUARD, stack - STACK_ROOM),
         ),
         region(
             "upper data RAM",

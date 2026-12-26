@@ -6,9 +6,12 @@
 
 use core::{fmt::Write, hint::black_box, panic::PanicInfo};
 
-use auris_chip_esp32::{flash::RomFlash, reg, reset, reset::Reset, watchdog};
+use auris_chip_esp32::{flash::RomFlash, interrupt::Source, reg, reset, reset::Reset, watchdog};
 use auris_crash::Text;
-use auris_runtime_esp32::println;
+use auris_runtime_esp32::{
+    interrupt::{self, Level},
+    println,
+};
 
 mod asm;
 
@@ -42,7 +45,7 @@ struct Crash {
     at: Option<unsafe extern "C" fn()>,
 }
 
-static CRASHES: [Crash; 13] = [
+static CRASHES: [Crash; 14] = [
     Crash {
         name: "read through a null pointer",
         run: asm::read_empty,
@@ -104,10 +107,16 @@ static CRASHES: [Crash; 13] = [
         at: Some(asm::break_here_at),
     },
     Crash {
-        name: "watchpoint",
-        run: asm::write_watched,
-        message: "watchpoint, at ",
-        at: Some(asm::write_watched_at),
+        name: "main stack overflow",
+        run: fill_stack,
+        message: "main stack overflow, at ",
+        at: None,
+    },
+    Crash {
+        name: "interrupt stack overflow",
+        run: fill_interrupt_stack,
+        message: "interrupt stack overflow, at ",
+        at: None,
     },
     Crash {
         name: "flash read to a null pointer, while the cache is off",
@@ -127,6 +136,25 @@ static CRASHES: [Crash; 13] = [
 unsafe extern "C" fn read_flash_to_nowhere() {
     // SAFETY: nothing else uses flash. The bad address is the point.
     let _ = unsafe { RomFlash::new().read_to(0x1000, 16 as *mut u32, 64) };
+}
+
+unsafe extern "C" fn fill_stack() {
+    #[allow(unconditional_recursion, reason = "the overflow is the point")]
+    fn deeper(depth: u32) -> u32 {
+        let here = black_box([depth; 4]);
+        black_box(deeper(black_box(depth) + 1)) + here[0]
+    }
+    deeper(1);
+}
+
+unsafe extern "C" fn fill_interrupt_stack() {
+    fn handler() {
+        // SAFETY: it only fills the stack it runs on.
+        unsafe { fill_stack() };
+    }
+    interrupt::connect(Source::SOFTWARE[1], Level::One, handler);
+    Source::SOFTWARE[1].raise();
+    while Source::SOFTWARE[1].is_raised() {}
 }
 
 /// Checks the message of the crash that was asked for, then does what any program can do.

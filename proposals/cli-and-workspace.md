@@ -11,9 +11,9 @@ projects made with `--os-path`. The first release is still to come.
   anything else.
 - The word after `auris new` is the project's name. `auris new device` creates a folder called
   `device`, and any other name works too.
-- Projects depend on one package, `auris`. It does not show `esp-hal`, so replacing `esp-hal`
-  does not change anyone's program. Until our own pin code exists, a program can run threads
-  and print, but not use pins.
+- Projects depend on one package, `auris`. It does not show the chip's code, so a change there
+  does not change anyone's program. For now a program can run threads and print, but `auris` does
+  not offer pins yet.
 - The repository was private at first and became public on 26 December 2026. It still needs a
   licence before a wider release.
 - Steps 1 to 3 below start now, beside the radio work. Steps 4 to 6 follow the go or no-go
@@ -148,10 +148,9 @@ Each step is a feature branch that merges into `phase/3-boards-and-sdk`.
 | 5 | `doctor` | 3 |
 | 6 | First release, `v0.1.0` | 4, 5, and roadmap items 0.3 and 1.0 |
 
-The release waits for 0.3 and 1.0 because programs contain Espressif's `esp-hal` until then.
-Before that, `build` accepts `esp-hal` only in projects made with `--os-path`, and says so.
-Even there, only Auris itself may bring it: a project that adds `esp-hal` or another Espressif
-package to its own dependencies is refused.
+The release waited for 0.3 and 1.0 because programs contained Espressif's `esp-hal` until then.
+Now `build` refuses every Espressif package outside the radio driver, also in a project made with
+`--os-path`, and also when Auris itself brings it.
 
 The scripts stay until the command line gives the same results on the board. Removing one is a
 separate decision.

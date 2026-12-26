@@ -8,31 +8,33 @@ mod registers;
 use core::{
     arch::asm,
     hint::black_box,
+    panic::PanicInfo,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
 
 use auris_boot::Flash;
-use auris_chip_esp32::{console::Console, flash::RomFlash, reg};
+use auris_chip_esp32::{cpu::cycles, flash::RomFlash, interrupt::Source, watchdog};
 use auris_kernel::*;
 use auris_kernel_esp32::{
     flash::WindowedFlash,
     in_interrupt,
     measure::{Longest, take_longest},
 };
-use esp_backtrace as _;
-use esp_hal::{
-    clock::CpuClock,
-    interrupt::{InterruptHandler, Priority as HandlerPriority, bind_handler},
-    main,
-    peripherals::Interrupt,
+use auris_runtime_esp32::{
+    interrupt::{self, Level},
+    println,
 };
-use esp_println::println;
 
-esp_bootloader_esp_idf::esp_app_desc!();
+auris_runtime_esp32::entry!(main);
+
+#[panic_handler]
+fn panic(info: &PanicInfo) -> ! {
+    auris_runtime_esp32::on_panic(info)
+}
 
 const CPU_MHZ: u32 = 240;
 /// A software interrupt of level 3. The tests raise it to act as a device.
-const DEVICE: u32 = 1 << 29;
+const DEVICE: usize = 29;
 
 static MODE: AtomicU32 = AtomicU32::new(GIVE_WAY);
 const GIVE_WAY: u32 = 0;
@@ -44,8 +46,7 @@ static SWITCHES: AtomicU32 = AtomicU32::new(0);
 static RAISED_AT: AtomicU32 = AtomicU32::new(0);
 static ENTERED_AT: AtomicU32 = AtomicU32::new(0);
 
-#[unsafe(no_mangle)]
-extern "C" fn Software1() {
+fn on_device() {
     ENTERED_AT.store(cycles(), Relaxed);
     // SAFETY: this is the handler of a level 3 interrupt.
     unsafe {
@@ -65,14 +66,7 @@ extern "C" fn Software1() {
 fn raise() {
     RAISED_AT.store(cycles(), Relaxed);
     // SAFETY: raises the test interrupt, which `main` has enabled.
-    unsafe { asm!("wsr.intset {0}", "rsync", in(reg) DEVICE) };
-}
-
-fn cycles() -> u32 {
-    let n: u32;
-    // SAFETY: reads the cycle counter.
-    unsafe { asm!("rsr.ccount {0}", out(reg) n) };
-    n
+    unsafe { asm!("wsr.intset {0}", "rsync", in(reg) 1 << DEVICE) };
 }
 
 fn ms(n: u64) -> Duration {
@@ -290,13 +284,12 @@ fn primitives(cx: &ThreadCx) {
 
 static OUTER: Semaphore = Semaphore::new(0);
 static NESTED: AtomicU32 = AtomicU32::new(0);
-/// Raises and clears `FROM_CPU_INTR1`.
-const FROM_CPU_1: usize = 0x3FF0_00E0;
+const OUTER_SOURCE: Source = Source::SOFTWARE[1];
 
-extern "C" fn outer_handler() {
-    // SAFETY: clears this interrupt's own request. This is a level 1 handler.
+fn outer_handler() {
+    OUTER_SOURCE.clear();
+    // SAFETY: this is a level 1 handler.
     unsafe {
-        reg::write(FROM_CPU_1, 0);
         in_interrupt(|isr| {
             let before = cycles();
             raise();
@@ -311,15 +304,11 @@ extern "C" fn outer_handler() {
 /// A level 3 interrupt arrives during a level 1 handler, and both use the kernel.
 fn nested_interrupts(cx: &ThreadCx) {
     MODE.store(RELEASE, Relaxed);
-    bind_handler(
-        Interrupt::FROM_CPU_INTR1,
-        InterruptHandler::new(outer_handler, HandlerPriority::Priority1),
-    );
+    interrupt::connect(OUTER_SOURCE, Level::One, outer_handler);
     let mut ok = true;
     for _ in 0..1000 {
         NESTED.store(0, Relaxed);
-        // SAFETY: raises the interrupt that was just bound.
-        unsafe { reg::write(FROM_CPU_1, 1) };
+        OUTER_SOURCE.raise();
         ok &= OUTER.acquire(cx, after(cx, 1)).is_ok()
             && FROM_ISR.acquire(cx, after(cx, 1)).is_ok()
             && NESTED.load(Relaxed) == 1;
@@ -406,6 +395,78 @@ fn flash_windows(cx: &ThreadCx) {
     ok &= heard == 9 << 16 | 9 && longest > 1000;
     on_flash_window(cx, None);
     report("flash windows", ok);
+    interrupts_in_window(cx, &mut flash);
+}
+
+const RAM_SOURCE: Source = Source::SOFTWARE[2];
+const FLASH_SOURCE: Source = Source::SOFTWARE[3];
+static IN_RAM: AtomicU32 = AtomicU32::new(0);
+static IN_FLASH: AtomicU32 = AtomicU32::new(0);
+static WAKES: AtomicU32 = AtomicU32::new(0);
+
+#[unsafe(link_section = ".rwtext.kernel_test.in_ram")]
+fn in_ram() {
+    RAM_SOURCE.clear();
+    IN_RAM.fetch_add(1, Relaxed);
+}
+
+fn in_flash() {
+    FLASH_SOURCE.clear();
+    IN_FLASH.fetch_add(1, Relaxed);
+}
+
+extern "C" fn wake_often(_: usize) -> ! {
+    // SAFETY: the entry function of a thread.
+    let cx = unsafe { ThreadCx::new() };
+    while WAKES.fetch_add(1, Relaxed) < 100 {
+        cx.sleep(ms(2));
+    }
+    cx.exit()
+}
+
+/// Handlers in RAM go on during a window, and the others wait. So do threads, also one whose
+/// time comes while the cache is off.
+fn interrupts_in_window(cx: &ThreadCx, flash: &mut WindowedFlash) {
+    interrupt::connect(RAM_SOURCE, Level::Two, in_ram);
+    interrupt::connect(FLASH_SOURCE, Level::Three, in_flash);
+    let seen = || (IN_RAM.load(Relaxed), IN_FLASH.load(Relaxed));
+    let inside = flash_window(cx, || {
+        FLASH_SOURCE.raise();
+        RAM_SOURCE.raise();
+        let from = cycles();
+        while cycles().wrapping_sub(from) < 500 {}
+        seen()
+    });
+    report(
+        "in a flash window, only handlers in RAM run",
+        inside == (1, 0) && seen() == (1, 1),
+    );
+
+    static STACK: Stack<2048> = Stack::new();
+    // SAFETY: only this thread gets the stack, because this runs once.
+    unsafe {
+        spawn_raw(
+            "wake often",
+            Priority::new(11),
+            (&raw const STACK).cast_mut().cast(),
+            size_of_val(&STACK),
+            wake_often,
+            0,
+        )
+    }
+    .unwrap();
+    // Each of them lasts longer than the thread sleeps.
+    let mut ok = true;
+    for _ in 0..20 {
+        let before = WAKES.load(Relaxed);
+        ok &= flash.erase_sector(SPARE).is_ok();
+        ok &= WAKES.load(Relaxed) == before + 1;
+    }
+    cx.sleep(ms(300));
+    report(
+        "a thread wakes right after a flash window",
+        ok && WAKES.load(Relaxed) == 101,
+    );
 }
 
 /// Sleeps across the moment when the lower half of the clock starts again at zero, 71
@@ -589,16 +650,12 @@ fn crowd(cx: &ThreadCx) -> Longest {
     longest
 }
 
-#[main]
 fn main() -> ! {
-    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
-    let _peripherals = esp_hal::init(config);
-    Console::set_clock(80_000_000);
+    // The bootloader's watchdog gives a program 9 seconds, and this one takes longer.
+    watchdog::stop();
     println!("\n{} {}, kernel tests", NAME, VERSION);
-    // SAFETY: `Software1` above handles this interrupt.
-    unsafe {
-        asm!("rsr.intenable {0}", "or {0}, {0}, {1}", "wsr.intenable {0}", "rsync", out(reg) _, in(reg) DEVICE)
-    };
+    interrupt::set_handler(DEVICE, on_device);
+    interrupt::enable(1 << DEVICE);
     static THREADS: [&Thread; 7] = [&TEST, &FILL_A, &FILL_B, &PARTNER, &LOW, &MIDDLE, &HIGH];
     start(&THREADS)
 }

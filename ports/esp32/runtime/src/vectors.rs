@@ -6,17 +6,18 @@
 //! function returns to a caller whose registers were saved, an "underflow" vector brings
 //! them back. Where they go on the stack is fixed by the Xtensa calling convention.
 //!
-//! Every other vector ends in `auris_fault`, which never returns. Interrupt entry comes with
-//! roadmap item 1.0: it replaces the jumps at levels 1 to 3 by code that saves the registers
-//! and can return.
+//! Interrupts of level 1 to 3 go on in `interrupt.rs`. Every other vector ends in `auris_fault`,
+//! which never returns.
 
 // All assembly of a program is one file in the end, so names in here must not clash with others.
 use core::arch::global_asm;
 
 /// Bits of the processor state register.
-const EXCEPTION: u32 = 1 << 4;
+pub const EXCEPTION: u32 = 1 << 4;
 const USER_VECTORS: u32 = 1 << 5;
 const WINDOWED: u32 = 1 << 18;
+/// The state of ordinary code, with all interrupts allowed.
+pub const RUNNING: u32 = WINDOWED | USER_VECTORS;
 
 global_asm!(
     "
@@ -228,9 +229,11 @@ auris_vectors:
     rfwu
 
     .org 0x180
-    auris_report_vector epc2, 2
+    wsr.excsave2 a0
+    j       auris_interrupt_2
     .org 0x1C0
-    auris_report_vector epc3, 3
+    wsr.excsave3 a0
+    j       auris_interrupt_3
     .org 0x200
     auris_report_vector epc4, 4
     .org 0x240
@@ -245,17 +248,19 @@ auris_vectors:
     wsr.excsave1 a0
     rsr.exccause a0
     beqi    a0, 5, 1f
+    beqi    a0, 4, 2f
     rsr.epc1 a0
     wsr.excsave3 a0
     movi    a0, 1
     j       auris_fault
 1:  j       .Lauris_move_stack
+2:  j       auris_interrupt_1
     .org 0x3C0                  // an exception inside a vector
     auris_report_vector depc, {double}
     .org 0x400
     ",
     masked = const EXCEPTION | 15,
-    running = const WINDOWED | USER_VECTORS,
+    running = const RUNNING,
     fault_size = const size_of::<crate::fault::Fault>(),
     double = const crate::fault::DOUBLE,
 );

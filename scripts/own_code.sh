@@ -1,19 +1,21 @@
 #!/bin/bash
-# Checks that the bootloader and every program on our own start-up code hold no Espressif
-# package. Looks at the resolved packages, at the names in each program, and at the files that
-# the linker reads. Never touches a board.
+# Checks that the bootloader and every ESP32 example hold no Espressif package. Looks at the
+# packages in Cargo.lock and of each program, at the names in it, and at the files that the
+# linker reads. Never touches a board.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
 target=xtensa-esp32-none-elf
 nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-nm | head -1)
 # Everything else is refused, so a new package has to be added here on purpose.
-packages_ok='auris-[a-z0-9-]+|example-esp32-[a-z-]+|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
+packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
 fail() { echo "$1" >&2; exit 1; }
 tree() { cargo tree --locked --target $target -e normal,build --prefix none "$@" | awk '{ print $1 }' | sort -u; }
 
-programs="auris-bootloader-esp32 $(tree --workspace --invert auris-runtime-esp32 | grep -vx auris-runtime-esp32)"
+others=$(grep -E '^name = "(esp-|esp32|xtensa-lx)' Cargo.lock || true)
+[ -z "$others" ] || fail "Cargo.lock holds: $others"
+programs="auris-bootloader-esp32 $(cd examples/esp32 && printf 'example-esp32-%s ' *)"
 mkdir -p target/logs
 map=$PWD/target/logs/link-$$.map
 trap 'rm -f "$map"' EXIT
