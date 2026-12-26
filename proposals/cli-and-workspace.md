@@ -104,10 +104,10 @@ a project and builds it, so the template cannot break unnoticed.
 - **`flash`** builds first. It writes slot A, then the bootloader and an empty slot choice, and
   restarts the board only at the end. The area for radio calibration and factory data stays.
   It uses espflash, and only version 4.7.0. Each write gets three tries. `--no-build` writes
-  the last build, but refuses one for another project version, profile, target or Auris
-  release. It cannot see that source files or a local copy of Auris have changed. `--dry-run`
-  shows what would be written and what stays, without opening the port. `--monitor` shows the
-  output afterwards.
+  the last build, but refuses a damaged one, or one for another project version, profile,
+  target or Auris release. It cannot see that source files or a local copy of Auris have
+  changed. `--dry-run` shows what would be written and what stays, without opening the port.
+  `--monitor` shows the output afterwards.
 - **`monitor`** restarts the board and shows the output, with the fixes from
   `scripts/serial_log.py` for macOS. `--no-reset` leaves the program running, but still drops
   what arrives in the first 0.3 to 3 seconds. Ctrl-C ends it with exit code 0. With `--seconds`

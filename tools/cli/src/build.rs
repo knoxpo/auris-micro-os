@@ -5,8 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use auris_boot::Slot;
-use auris_pack::{FlashFile, WRITTEN};
+use auris_boot::{Slot, crc32};
+use auris_pack::FlashFile;
 use serde_json::Value;
 
 use crate::{
@@ -21,7 +21,7 @@ use crate::{
 const MAX_PROGRAM: usize = 704 * 1024;
 const MAX_BOOTLOADER: usize = 48 * 1024;
 const FLASH_FILE: &str = "flash.bin";
-/// Says what `flash.bin` was built for.
+/// Says what `flash.bin` was built for, and holds its checksum.
 const BUILT_FOR: &str = "flash.json";
 const BOOTLOADER: &str = "auris-bootloader-esp32";
 
@@ -85,9 +85,11 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
 
     let flash = pack(&app_file, &boot, &app, version, numbers)?;
     // The program last, so that it is never there with an older note.
-    let built_for =
-        object(&built_for(&project, &system, name, version).map(|(k, v)| (k, string(&v))));
-    write(&out.join(BUILT_FOR), built_for.as_bytes())?;
+    let mut note = built_for(&project, &system, name, version)
+        .map(|(key, value)| (key, string(&value)))
+        .to_vec();
+    note.push(("crc32", crc32(&flash).to_string()));
+    write(&out.join(BUILT_FOR), object(&note).as_bytes())?;
     write(&flash_file, &flash)?;
     let image = Image {
         name: name.into(),
@@ -160,8 +162,12 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
             )));
         }
     }
-    check_start(&flash, version_numbers(version)?)
-        .map_err(|e| Failure::failed(format!("{} is damaged: {e}. {AGAIN}", file.display())))?;
+    if note["crc32"] != crc32(&flash) {
+        return Err(Failure::failed(format!(
+            "{} is damaged: it has changed since the build. {AGAIN}",
+            file.display()
+        )));
+    }
     Ok(Image {
         name: name.into(),
         version: version.into(),
@@ -328,21 +334,14 @@ fn pack(
     let failed = |e: Box<dyn std::error::Error>| Failure::failed(e.to_string());
     let record = auris_pack::record(&app_file.display().to_string(), app.to_vec(), version);
     let flash = auris_pack::flash_image(boot, app, &record.map_err(failed)?).map_err(failed)?;
-    check_start(&flash, numbers)
-        .map_err(|e| Failure::failed(format!("{e}. This is a fault in Auris")))?;
-    Ok(flash)
-}
-
-/// Lets the bootloader's own code choose what to start.
-fn check_start(flash: &[u8], numbers: [u16; 3]) -> Result<(), Box<dyn std::error::Error>> {
-    if Some(flash.len()) != WRITTEN[0].end.map(|end| end as usize) {
-        return Err(format!("it has {} bytes", flash.len()).into());
-    }
-    let choice = FlashFile::padded(flash.to_vec()).reset()?.choice;
+    let choice = FlashFile::padded(flash.clone()).reset().map_err(failed)?;
+    let choice = choice.choice;
     if choice.slot != Slot::A || choice.image.version != numbers {
-        return Err(format!("the bootloader would start something else: {choice:?}").into());
+        return Err(Failure::failed(format!(
+            "the bootloader would start something else: {choice:?}. This is a fault in Auris"
+        )));
     }
-    Ok(())
+    Ok(flash)
 }
 
 #[cfg(test)]

@@ -28,7 +28,8 @@ for file; do :; done
 outcome=$(echo "$OUTCOMES" | /usr/bin/cut -d' ' -f$((count)))
 case "$outcome" in
   lost) printf 'Error:   \303\227 Communication error\n' >&2; exit 1 ;;
-  other-chip) printf 'Error:   \303\227 Chip provided (esp32) does not match the detected chip (esp32c3)\n' >&2; exit 1 ;;
+  busy) printf 'Error:   \303\227 Failed to open serial port\n  \342\225\260\342\224\200\342\226\266 Device or resource busy\n' >&2; exit 1 ;;
+  other-chip) printf 'Error: espflash::chip_mismatch\n\n  \303\227 Chip provided with `-c/--chip` (esp32) does not match the detected chip\n  \342\224\202 (esp32c3)\n  help: x\n' >&2; exit 1 ;;
 esac"#;
 
 struct Test {
@@ -81,7 +82,8 @@ impl Test {
             test.folder.display()
         ));
         test.write("target/auris/flash.json", &format!(
-            r#"{{"name":"device","version":"0.1.0","profile":"micro","target":"esp32-wroom-32","auris":"{system}"}}"#
+            r#"{{"name":"device","version":"0.1.0","profile":"micro","target":"esp32-wroom-32","auris":"{system}","crc32":{}}}"#,
+            auris_boot::crc32(&test.flash)
         ));
         fs::write(test.folder.join("target/auris/flash.bin"), &test.flash).unwrap();
         for (name, text) in [("rustup", RUSTUP), ("espflash", ESPFLASH)] {
@@ -188,7 +190,12 @@ fn a_broken_link_is_tried_again() {
     assert_eq!(test.order(), [PROGRAM; 3]);
     assert_fails(&run("ok lost lost lost"), 3, "cannot write to the board");
     assert_eq!(test.order(), [PROGRAM, BOOTLOADER, BOOTLOADER, BOOTLOADER]);
-    assert_fails(&run("other-chip"), 1, "is not an ESP32");
+    // Trying again does not help here.
+    let message = "is not an ESP32: Chip provided with `-c/--chip` (esp32) does not match the detected chip (esp32c3)\n";
+    assert_fails(&run("other-chip"), 1, message);
+    assert_eq!(test.order(), [PROGRAM]);
+    // There is no lsof in this PATH, so only espflash notices.
+    assert_fails(&run("busy"), 1, "is in use by another program");
     assert_eq!(test.order(), [PROGRAM]);
 }
 
@@ -204,11 +211,16 @@ fn a_dry_run_and_json() {
     ] {
         assert!(text.contains(part), "{text}");
     }
+    assert!(text.contains(r#""port_problem":null"#), "{text}");
     // It shows the same without a board.
     let output = test.run(&["--no-build", "--dry-run", "--port", "/no/such/port"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("there is no port /no/such/port"), "{text}");
+    let args = ["--no-build", "--dry-run", "--json", "--port=/no/such/port"];
+    let text = String::from_utf8(test.run(&args).stdout).unwrap();
+    let expected = r#""port":null,"port_problem":"there is no port /no/such/port."#;
+    assert!(text.contains(expected), "{text}");
     assert!(test.writes().is_empty());
 
     let output = test.run(&["--no-build", "--json"]);
@@ -294,9 +306,14 @@ fn only_a_fitting_build_is_written() {
     assert_fails(&test.run(&["--no-build"]), 1, "name was unknown");
     test.write("target/auris/flash.json", &note);
 
-    let mut damaged = test.flash.clone();
-    damaged[0x2_0000 + 34] ^= 1;
-    for bytes in [&damaged[..], &test.flash[..0x8_0000]] {
+    let damaged = |at: usize| {
+        let mut flash = test.flash.clone();
+        flash[at] ^= 1;
+        flash
+    };
+    let short = test.flash[..0x8_0000].to_vec();
+    // The bootloader, the slot choice, the program, and a file that ends too soon.
+    for bytes in [damaged(0x1000), damaged(0x1_0000), damaged(0x2_0022), short] {
         fs::write(test.folder.join("target/auris/flash.bin"), bytes).unwrap();
         assert_fails(&test.run(&["--no-build"]), 1, "flash.bin is damaged");
     }

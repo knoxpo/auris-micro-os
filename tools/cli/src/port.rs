@@ -71,11 +71,7 @@ fn list(ports: &[PathBuf]) -> String {
 pub fn check_free(port: &Path) -> Result<(), Failure> {
     let mut lsof = Command::new("lsof");
     lsof.args(["-w", "+c0", "-Fpc", "--"]).arg(port);
-    // macOS has a second name for every serial port.
-    let name = port.to_string_lossy();
-    if let Some(name) = name.strip_prefix("/dev/cu.") {
-        lsof.arg(format!("/dev/tty.{name}"));
-    }
+    lsof.args(second_name(port));
     let Ok(output) = lsof.output() else {
         return Ok(());
     };
@@ -83,6 +79,13 @@ pub fn check_free(port: &Path) -> Result<(), Failure> {
         None => Ok(()),
         Some(user) => Err(in_use(port, &user)),
     }
+}
+
+/// macOS has two names for every serial port, and `lsof` knows only the one that was opened.
+fn second_name(port: &Path) -> Option<String> {
+    let port = port.to_str()?;
+    let to = |from, to| Some(format!("{to}{}", port.strip_prefix(from)?));
+    to("/dev/cu.", "/dev/tty.").or_else(|| to("/dev/tty.", "/dev/cu."))
 }
 
 /// The first program in the output of `lsof -Fpc`: a line with p and the process, and one
@@ -126,6 +129,14 @@ mod tests {
     fn only_usb_adapters_count() {
         assert!(is_adapter("cu.usbserial-0001") && is_adapter("cu.SLAB_USBtoUART"));
         assert!(!is_adapter("cu.debug-console") && !is_adapter("tty.usbserial-0001"));
+    }
+
+    #[test]
+    fn both_names_of_a_port_are_checked() {
+        let second = |name| second_name(Path::new(name));
+        assert_eq!(second("/dev/cu.usb-1").unwrap(), "/dev/tty.usb-1");
+        assert_eq!(second("/dev/tty.usb-1").unwrap(), "/dev/cu.usb-1");
+        assert_eq!(second("/dev/ttys001"), None);
     }
 
     #[test]

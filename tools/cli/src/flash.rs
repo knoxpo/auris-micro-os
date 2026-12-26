@@ -59,13 +59,17 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         write_all(&image, port)?;
     }
     let text = if json {
-        let port = port.as_ref().map(|p| string(&p.display().to_string()));
-        let port = port.unwrap_or("null".into());
+        let null = || "null".to_owned();
+        let (port, problem) = match &port {
+            Ok(port) => (string(&port.display().to_string()), null()),
+            Err(problem) => (null(), string(problem.message())),
+        };
         object(&[
             ("ok", "true".into()),
             ("name", string(&image.name)),
             ("version", string(&image.version)),
             ("port", port),
+            ("port_problem", problem),
             ("dry_run", dry_run.to_string()),
             ("written", array(WRITTEN.map(region_json))),
             ("kept", array(KEPT.map(region_json))),
@@ -167,6 +171,10 @@ fn write(port: &Path, start: u32, file: &Path, after: &str) -> Result<(), Failur
                 port.display()
             )));
         }
+        // Another program opened the port after the check, or there is no `lsof`.
+        if problem.contains("Device or resource busy") {
+            return Err(port::in_use(port, "another program"));
+        }
         output::print_error(&format!("try {attempt} of {TRIES} failed: {problem}"));
     }
     Err(Failure::device(format!(
@@ -175,16 +183,26 @@ fn write(port: &Path, start: u32, file: &Path, after: &str) -> Result<(), Failur
     )))
 }
 
-/// The lines that matter in an error of espflash, such as
+/// The lines that matter in an error of espflash, which breaks long lines, such as
 ///
-///     Error:   × Error while connecting to device
-///       ╰─▶ No such file or directory (os error 2)
+///       × Chip provided with `-c/--chip` (esp32) does not match the detected chip
+///       │ (esp32c3)
+///       ╰─▶ A cause, if there is one
+///       help: Ensure that the correct chip is selected
 fn reason(output: &str) -> String {
-    let parts: Vec<_> = output
-        .lines()
-        .filter_map(|line| line.split_once("× ").or(line.split_once("─▶ ")))
-        .map(|(_, text)| text.trim())
-        .collect();
+    let mut parts: Vec<String> = Vec::new();
+    for line in output.lines() {
+        if let Some((_, text)) = line.split_once("× ").or(line.split_once("─▶ ")) {
+            parts.push(text.trim().into());
+        } else if let Some(part) = parts.last_mut() {
+            let rest = line.trim().trim_start_matches('│').trim();
+            if rest.is_empty() || rest.starts_with("help:") {
+                break;
+            }
+            *part += " ";
+            *part += rest;
+        }
+    }
     if parts.is_empty() {
         return output.trim().to_owned();
     }
@@ -201,6 +219,12 @@ mod tests {
         assert_eq!(
             reason(output),
             "Error while connecting to device: No such file or directory (os error 2)"
+        );
+        // From espflash 4.7.0.
+        let output = "[2026 INFO ] Connecting...\nError: espflash::chip_mismatch\n\n  × Chip provided with `-c/--chip` (esp32c3) does not match the detected chip\n  │ (esp32)\n  help: Ensure that the correct chip is selected, or remove the `-c/--chip`\n        option to autodetect the chip\n";
+        assert_eq!(
+            reason(output),
+            "Chip provided with `-c/--chip` (esp32c3) does not match the detected chip (esp32)"
         );
         assert_eq!(reason("killed\n"), "killed");
     }
