@@ -39,7 +39,8 @@ it. Otherwise the build fails with exit code 1.
 - The [planned services](../tools/board/src/lib.rs) will ask for the others.
 
 The check looks for words such as `radio`, `ble`, `adc`, `update` or `power` in the names of all
-packages, and inside Auris also in the names of source files and modules. So **new code in Auris for
+packages, and inside Auris also in the names of source files and modules. Digits do not matter, so
+`adc1` counts too. All words are in [extras.rs](../tools/cli/src/extras.rs). So **new code in Auris for
 one of these needs such a name**. A package counts as soon as it is compiled, even if the linker drops
 it. The project's own code is not checked, and neither is code with a name that says nothing.
 
@@ -67,7 +68,7 @@ time. Names for people, such as those of regions, stay the same too. All sizes a
 | `packages` | Everything compiled for the chip, largest first: `name`, `version`, `flash_bytes`, `data_ram_bytes`, `instruction_ram_bytes`, `in_image`, `files`, `features`, and `used_by` with the `features` that each user asks for |
 | `unnamed_flash_bytes` | Flash that belongs to no package: text, numbers beside code, assembly and closed libraries |
 | `drivers` | `name` of each driver in the board file, and the `devices` that ask for it. The drivers do not exist yet |
-| `optional_code` | For radio, ADC, update and battery: `name`, `in_image`, what was `found`, and `asked_by` |
+| `optional_code` | For radio, ADC, update and battery: `name`, `compiled` for this program, what was `found`, and `asked_by`. The linker may still have dropped it, see `in_image` in `packages` |
 
 Rust's own library has an empty `version` and no `used_by`.
 
@@ -78,7 +79,9 @@ Rust's own library has an empty `version` and no `used_by`.
   never reaches the board. Without a source file, the package in the name of the function counts.
 - Constants and variables belong to the package in their name.
 - A stack is a variable of the type `Stack<N>`, or an array of them, or a name that ends in `STACK`
-  or `STACKS`. A stack inside another type is not recognised.
+  or `STACKS`. A constant in flash is never one. A stack inside another type is recognised only by
+  such a name.
 - A heap is a variable whose name ends in `HEAP`. Auris has no heap yet, so this is only a rule for
   later.
+- The library and the program of the project count together.
 - Two versions of one package count together.

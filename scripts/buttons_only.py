@@ -24,7 +24,7 @@ KNOWN = {
 report = json.load(open(sys.argv[1]))
 problems = []
 for code in report["optional_code"]:
-    if code["in_image"]:
+    if code["compiled"]:
         problems.append(f"{code['name']} code: {', '.join(code['found'])}")
 if [code["name"] for code in report["optional_code"]] != ["radio", "ADC", "update", "battery"]:
     problems.append("the report does not look for radio, ADC, update and battery code")

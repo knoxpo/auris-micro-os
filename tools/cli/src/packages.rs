@@ -41,13 +41,19 @@ pub struct Espressif {
 pub struct Package {
     pub name: String,
     pub version: String,
-    /// The name in the program.
-    pub crate_name: String,
+    /// The names in the program. The project can have two: its library and its program.
+    pub crate_names: Vec<String>,
     /// Part of Auris.
     pub auris: bool,
     pub features: Vec<String>,
     /// Who depends on it, and which features each of them asks for.
     pub used_by: Vec<(String, Vec<String>)>,
+}
+
+impl Package {
+    pub fn has_crate(&self, name: &str) -> bool {
+        self.crate_names.iter().any(|n| n == name)
+    }
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -165,16 +171,18 @@ impl<'a> Packages<'a> {
                 used_by.push((text(user, "name").to_owned(), asked));
             }
             used_by.sort();
+            // Of a dependency, Cargo compiles only the library.
+            let is_root = id == text(&self.metadata["resolve"], "root");
             let is_code = |t: &&Value| {
                 let mut kinds = list(t, "kind").filter_map(Value::as_str);
-                kinds.any(|kind| kind == "bin" || kind.ends_with("lib"))
+                kinds.any(|kind| kind.ends_with("lib") || (is_root && kind == "bin"))
             };
-            let target = list(package, "targets").find(is_code);
-            let crate_name = target.map_or(name, |t| text(t, "name"));
+            let targets = list(package, "targets").filter(is_code);
+            let crate_names = targets.map(|t| text(t, "name").replace('-', "_"));
             found.push(Package {
                 name: name.into(),
                 version: text(package, "version").into(),
-                crate_name: crate_name.replace('-', "_"),
+                crate_names: crate_names.collect(),
                 auris: is_auris(package, system),
                 features: strings(&mut list(node, "features")),
                 used_by,
@@ -393,7 +401,11 @@ mod tests {
         metadata["packages"][0]["features"] =
             json!({"loud": ["auris?/print"], "off": ["auris/no"]});
         metadata["resolve"]["nodes"][0]["features"] = json!(["loud"]);
-        metadata["packages"][1]["targets"] = json!([{"kind": ["lib"], "name": "auris_x"}]);
+        let library = json!({"kind": ["lib"], "name": "auris_x"});
+        let program = |name: &str| json!({"kind": ["bin"], "name": name});
+        metadata["packages"][1]["targets"] = json!([library, program("tool")]);
+        let library = json!({"kind": ["lib"], "name": "logic"});
+        metadata["packages"][0]["targets"] = json!([library, program("my-device")]);
         metadata["resolve"]["nodes"][1]["features"] = json!(["default", "esp32"]);
         let for_chip = ["device", "auris"].map(str::to_owned).into();
         let found = Packages::new(&metadata).compiled(&for_chip, Path::new("/os"));
@@ -404,13 +416,14 @@ mod tests {
             Package {
                 name: "auris".into(),
                 version: "1.0.0".into(),
-                crate_name: "auris_x".into(),
+                crate_names: text(&["auris_x"]),
                 auris: true,
                 features: text(&["default", "esp32"]),
                 used_by: vec![("device".into(), text(&["default", "esp32", "print"]))],
             }
         );
         assert!(!found[1].auris && found[1].used_by.is_empty());
+        assert_eq!(found[1].crate_names, ["logic", "my_device"]);
     }
 
     #[test]

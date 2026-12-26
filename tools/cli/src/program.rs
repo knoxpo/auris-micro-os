@@ -223,12 +223,13 @@ fn symbols(names: &str, sections: &[Section], stacks: &[usize]) -> Vec<Symbol> {
         let last = name.rsplit("::").next().unwrap_or(name);
         let kind = if section.is_code {
             Kind::Code
+        } else if section.name.starts_with(".rodata") {
+            // Whatever its name says, it cannot change, so it is no stack and no heap.
+            Kind::Constant
         } else if stacks.contains(&start) || last.ends_with("STACK") || last.ends_with("STACKS") {
             Kind::Stack
         } else if last.ends_with("HEAP") {
             Kind::Heap
-        } else if section.name.starts_with(".rodata") {
-            Kind::Constant
         } else {
             Kind::Variable
         };
@@ -413,6 +414,7 @@ Idx Name           Size      VMA       LMA       File off  Algn  Flags
 3ffe0000 000f407c T _stack_top
 40080400 000001a2 t <auris_kernel::sched::Core>::inherit
 3f400020 00000010 r core::unicode::OFFSETS
+3f400030 00000010 r device::NEEDS_NO_STACK
          w missing
 ";
 
@@ -441,6 +443,7 @@ Idx Name           Size      VMA       LMA       File off  Algn  Flags
             seen,
             [
                 ("core::unicode::OFFSETS", 0x10, Kind::Constant, true),
+                ("device::NEEDS_NO_STACK", 0x10, Kind::Constant, true),
                 ("device::LIFO", 0x1000, Kind::Stack, false),
                 (
                     "auris_kernel::thread::IDLE_STACK",

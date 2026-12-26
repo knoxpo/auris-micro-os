@@ -8,7 +8,7 @@ use crate::{packages::Package, program};
 pub struct Extra {
     pub name: &'static str,
     /// Words in the name of a package. Inside Auris, also in the name of a source file or module,
-    /// so new code for one of these has to have such a name.
+    /// so new code for one of these has to have such a name. Digits do not matter: `adc1` counts.
     words: &'static [&'static str],
     /// Packages whose names do not say it.
     known: &'static [&'static str],
@@ -17,7 +17,15 @@ pub struct Extra {
 pub const EXTRAS: [Extra; 4] = [
     Extra {
         name: "radio",
-        words: &["radio", "ble", "bluetooth", "wifi", "hci"],
+        words: &[
+            "radio",
+            "ble",
+            "bluetooth",
+            "wifi",
+            "hci",
+            "nimble",
+            "bluedroid",
+        ],
         known: &["trouble-host", "esp-phy"],
     },
     Extra {
@@ -27,12 +35,12 @@ pub const EXTRAS: [Extra; 4] = [
     },
     Extra {
         name: "update",
-        words: &["update", "ota"],
+        words: &["update", "updates", "updater", "ota"],
         known: &[],
     },
     Extra {
         name: "battery",
-        words: &["battery", "power"],
+        words: &["battery", "power", "charger"],
         known: &[],
     },
 ];
@@ -58,7 +66,7 @@ impl Extra {
     }
 
     fn has_word(&self, name: &str) -> bool {
-        name.split(|c: char| !c.is_ascii_alphanumeric())
+        name.split(|c: char| !c.is_ascii_alphabetic())
             .any(|word| self.words.contains(&word))
     }
 
@@ -83,7 +91,7 @@ impl Extra {
                 }
             }
         }
-        let auris = |name: &str| packages.iter().find(|p| p.auris && p.crate_name == name);
+        let auris = |name: &str| packages.iter().find(|p| p.auris && p.has_crate(name));
         for (name, file) in sources {
             if let Some(package) = auris(name).filter(|_| self.has_word(file)) {
                 found.push(format!("{}/{file}", package.name));
@@ -124,7 +132,7 @@ mod tests {
     fn package(name: &str, auris: bool, used_by: &str) -> Package {
         Package {
             name: name.into(),
-            crate_name: name.replace('-', "_"),
+            crate_names: vec![name.replace('-', "_")],
             auris,
             used_by: vec![(used_by.into(), Vec::new())],
             ..Package::default()
@@ -200,7 +208,17 @@ mod tests {
             ("fast-adc", "ADC: fast-adc"),
             ("auris-update", "update: auris-update"),
             ("auris-power", "battery: auris-power"),
+            ("adc1", "ADC: adc1"),
+            ("esp32adc", "ADC: esp32adc"),
+            ("wifi6", "radio: wifi6"),
+            ("bluetooth5", "radio: bluetooth5"),
+            ("bluedroid", "radio: bluedroid"),
+            ("esp32-nimble", "radio: esp32-nimble"),
+            ("ota2-client", "update: ota2-client"),
+            ("updater", "update: updater"),
+            ("charger", "battery: charger"),
             ("quota", ""),
+            ("i2c-cable", ""),
         ] {
             let found = |used_by| {
                 let more = Some(package(name, false, used_by));
@@ -218,6 +236,9 @@ mod tests {
         let file = ("auris_chip_esp32", "adc/registers.rs");
         let expected = "ADC: auris-chip-esp32/adc/registers.rs";
         assert_eq!(unwanted(None, file, "", &none), expected);
+        let numbered = ("auris_chip_esp32", "adc1.rs");
+        let expected = "ADC: auris-chip-esp32/adc1.rs";
+        assert_eq!(unwanted(None, numbered, "", &none), expected);
         let name = "<auris_chip_esp32::adc::Curve as core::fmt::Debug>::fmt";
         let expected = "ADC: auris-chip-esp32/adc.rs";
         assert_eq!(unwanted(None, NO_FILE, name, &none), expected);

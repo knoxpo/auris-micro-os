@@ -230,6 +230,21 @@ fill 16 16 $((main + 8192 + 64)) 16 16 16
 refuses 4 "main data RAM is 16 bytes over its limit"
 cp "$work/main.rs" src/main.rs
 
+# A project with a library of its own. It is one package in the report, not two.
+echo 'pub fn seven() -> u32 { core::hint::black_box(7) }' | cat <(echo '#![no_std]') - >src/lib.rs
+printf '\n[lib]\nname = "logic"\n' >>Cargo.toml
+echo '#[used] static SEVEN: fn() -> u32 = logic::seven;' >>src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+found = [p for p in json.load(open(sys.argv[1]))["packages"] if p["name"] in ("device", "logic")]
+assert len(found) == 1 and found[0]["files"] == ["lib.rs", "main.rs"], found
+assert found[0]["data_ram_bytes"] >= 4096, found
+END
+rm src/lib.rs
+cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
+
 # A program with nothing but buttons. First, everything in it has to be known here, so that new
 # code of Auris in every program has to be added on purpose.
 cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
@@ -241,7 +256,7 @@ no_paths_in_report
 mkdir -p "$work/helper/src"
 printf '[package]\nname = "helper"\nversion = "1.0.0"\nedition = "2024"\n[dependencies]\n' >"$work/helper/Cargo.toml"
 printf '#![no_std]\npub fn help() {\n' >"$work/helper/src/lib.rs"
-for name in trouble-host fast-adc auris-update battery-gauge; do
+for name in trouble-host fast-adc1 auris-update battery-gauge; do
   mkdir -p "$work/$name/src"
   printf '[package]\nname = "%s"\nversion = "1.0.0"\nedition = "2024"\n' $name >"$work/$name/Cargo.toml"
   printf '#![no_std]\n#[inline(never)]\npub fn go() { core::hint::black_box(1); }\n' >"$work/$name/src/lib.rs"
@@ -251,12 +266,12 @@ done
 echo '}' >>"$work/helper/src/lib.rs"
 sed "s|^auris = .*|&\nhelper = { path = \"$work/helper\" }|" "$work/Cargo.toml" >Cargo.toml
 sed -i.bak 's/^    println!("buttons ready");/    helper::help();\n&/' src/main.rs
-refuses 1 "radio code (trouble-host), ADC code (fast-adc), update code (auris-update), battery code (battery-gauge)"
+refuses 1 "radio code (trouble-host), ADC code (fast-adc1), update code (auris-update), battery code (battery-gauge)"
 if /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"; then
   fail "the list of known code let something else in"
 fi
 # The project may ask for one of them, and then only the others are refused.
-echo "fast-adc = { path = \"$work/fast-adc\" }" >"$work/line"
+echo "fast-adc1 = { path = \"$work/fast-adc1\" }" >"$work/line"
 sed -i.bak "/^helper = /r $work/line" Cargo.toml
 refuses 1 "asks for: radio code (trouble-host), update code (auris-update), battery code (battery-gauge)."
 rm src/main.rs.bak Cargo.toml.bak

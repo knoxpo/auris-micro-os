@@ -347,7 +347,7 @@ fn check_report(report: &Report) -> Result<(), Failure> {
             .map(|e| format!("{} code ({})", e.name, e.found.join(", ")))
             .collect();
         return Err(Failure::failed(format!(
-            "the program contains code that nothing in the project asks for: {}. Remove the package that brings it. If the program needs it, name that package in Cargo.toml, or for the ADC add its device to the board file",
+            "the build compiled code for the program that nothing in the project asks for: {}. Remove the package that brings it. If the program needs it, name that package in Cargo.toml, or for the ADC add its device to the board file",
             list.join(", ")
         )));
     }

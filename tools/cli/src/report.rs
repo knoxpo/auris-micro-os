@@ -235,7 +235,7 @@ impl Report {
         let extras = self.extras.iter().map(|e| {
             object(&[
                 ("name", string(e.name)),
-                ("in_image", (!e.found.is_empty()).to_string()),
+                ("compiled", (!e.found.is_empty()).to_string()),
                 ("found", strings(&e.found)),
                 ("asked_by", strings(&e.asked_by)),
             ])
@@ -355,7 +355,7 @@ impl Report {
                 ),
                 (found, []) => writeln!(
                     out,
-                    "  {:<8} IN THE PROGRAM, but nothing asks for it: {}",
+                    "  {:<8} COMPILED FOR THE PROGRAM, but nothing asks for it: {}",
                     e.name,
                     found.join(", ")
                 ),
@@ -422,13 +422,14 @@ fn usage(program: &Program, packages: Vec<Package>) -> (Vec<Usage>, usize) {
     let mut places: HashMap<String, usize> = HashMap::new();
     for (i, usage) in found.iter().enumerate() {
         // Two versions of a package look the same in a program, so both count for the first.
-        places.entry(usage.package.crate_name.clone()).or_insert(i);
+        for name in &usage.package.crate_names {
+            places.entry(name.clone()).or_insert(i);
+        }
     }
     let mut add = |name: &str, file: &str, flash: usize, data: usize, instruction: usize| {
         let i = *places.entry(name.to_owned()).or_insert_with(|| {
             let package = Package {
                 name: name.replace('_', "-"),
-                crate_name: name.into(),
                 ..Package::default()
             };
             found.push(Usage {
@@ -536,17 +537,21 @@ mod tests {
                 code(0, "auris_kernel", 250),
                 code(4, "auris_kernel", 500),
                 code(4, "core", 400),
+                // The library of the project, beside its program.
+                code(4, "logic", 30),
             ],
         };
         let package = |name: &str, used_by: &[&str]| Package {
             name: name.into(),
             version: "1.0.0".into(),
-            crate_name: name.replace('-', "_"),
+            crate_names: vec![name.replace('-', "_")],
             used_by: used_by.iter().map(|u| ((*u).into(), Vec::new())).collect(),
             ..Package::default()
         };
+        let mut device = package("device", &[]);
+        device.crate_names.insert(0, "logic".into());
         let packages = vec![
-            package("device", &[]),
+            device,
             package("auris-kernel", &["device"]),
             package("idle", &["device"]),
         ];
@@ -610,7 +615,7 @@ mod tests {
             [
                 ("auris-kernel", 750, 0, 250),
                 ("core", 400, 0, 0),
-                ("device", 150, 5096, 0),
+                ("device", 180, 5096, 0),
                 ("idle", 0, 0, 0),
             ]
         );
@@ -644,7 +649,7 @@ mod tests {
                 "data_ram_bytes features files flash_bytes in_image instruction_ram_bytes name used_by version",
             ),
             (&json["packages"][0]["used_by"][0], "features name"),
-            (&json["optional_code"][0], "asked_by found in_image name"),
+            (&json["optional_code"][0], "asked_by compiled found name"),
         ] {
             assert_eq!(keys(value), expected);
         }
