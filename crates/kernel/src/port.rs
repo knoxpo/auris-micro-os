@@ -9,6 +9,9 @@ use crate::{
     thread::with,
 };
 
+/// How much of a thread's name a port gets.
+pub const NAME_LEN: usize = 16;
+
 unsafe extern "Rust" {
     /// Builds the first stack frame of a thread below `top`, so that switching to the
     /// returned stack pointer calls `entry(arg)`. `entry` never returns.
@@ -17,6 +20,9 @@ unsafe extern "Rust" {
         entry: extern "C" fn(usize) -> !,
         arg: usize,
     ) -> usize;
+    /// Keeps the name of the thread with this number for a crash record. Called in a critical
+    /// section, before the thread runs. A port that does not need names does nothing.
+    pub(crate) fn auris_port_name(thread: usize, name: [u8; NAME_LEN]);
     /// Leaves the boot stack for good and starts the thread that [`on_switch`] returns.
     pub(crate) fn auris_port_start() -> !;
     /// Asks for a switch. In a thread outside a critical section it happens before this

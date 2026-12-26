@@ -6,18 +6,17 @@
 use core::{arch::asm, hint::black_box, panic::PanicInfo};
 
 use auris_boot::Flash;
-use auris_chip_esp32::{console::Console, flash::RomFlash, watchdog};
+use auris_chip_esp32::{
+    flash::RomFlash,
+    reset::{self, Reset},
+    watchdog,
+};
 use auris_crash::Kind;
 use auris_kernel::*;
 use auris_kernel_esp32::crash::{self, AREA};
-use esp_hal::{
-    main,
-    rtc_cntl::{SocResetReason, reset_reason},
-    system::Cpu,
-};
-use esp_println::println;
+use auris_runtime_esp32::println;
 
-esp_bootloader_esp_idf::esp_app_desc!();
+auris_runtime_esp32::entry!(main);
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
@@ -65,13 +64,10 @@ fn deeper(cx: &ThreadCx, depth: u32) -> u32 {
     deeper(cx, depth + 1) + here[3]
 }
 
-#[main]
 fn main() -> ! {
-    let _peripherals = esp_hal::init(esp_hal::Config::default());
-    Console::set_clock(80_000_000);
     // SAFETY: nothing else uses flash commands, and the kernel has not started.
     let mut flash = unsafe { RomFlash::new() };
-    if reset_reason(Cpu::ProCpu) == Some(SocResetReason::ChipPowerOn) {
+    if reset::reason() == Reset::PowerOn {
         println!("first start, clearing old records");
         for sector in 0..AREA.sectors {
             flash
@@ -94,6 +90,7 @@ fn main() -> ! {
         watchdog::start(1);
         start(threads);
     }
+    watchdog::stop();
     let mut passed = true;
     let wanted = [
         (Kind::Panic, "overflow", "overrun its stack"),

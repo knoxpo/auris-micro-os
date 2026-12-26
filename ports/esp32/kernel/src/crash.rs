@@ -5,14 +5,11 @@ use core::{fmt::Write, panic::PanicInfo, ptr};
 use auris_chip_esp32::{
     console::Console,
     flash::{FlashError, RomFlash},
+    reset::{self, Reset},
     watchdog,
 };
 use auris_crash::{Area, Kind, RECORD_LEN, Record, StoreError, Text};
-use esp_hal::{
-    ram,
-    rtc_cntl::{SocResetReason, reset_reason},
-    system::Cpu,
-};
+use auris_kernel::{MAX_THREADS, port};
 
 /// The 64 KiB after slot B.
 pub const AREA: Area = Area {
@@ -21,33 +18,49 @@ pub const AREA: Area = Area {
     sector_size: 0x1000,
 };
 
-/// The name of the thread that runs now.
-#[ram(unstable(rtc_slow, persistent))]
-static mut RUNNING: [u32; 4] = [0; 4];
-/// A record that is not in flash yet.
-#[ram(unstable(rtc_slow, persistent))]
-static mut PENDING: [u32; RECORD_LEN / 4] = [0; RECORD_LEN / 4];
+type Name = [u8; port::NAME_LEN];
 
-pub(crate) fn note_thread() {
-    let name = auris_kernel::current_name().unwrap_or("");
-    let mut words = [0; 4];
-    for (word, bytes) in words.iter_mut().zip(name.as_bytes().chunks(4)) {
-        let mut padded = [0; 4];
-        padded[..bytes.len()].copy_from_slice(bytes);
-        *word = u32::from_le_bytes(padded);
-    }
-    // SAFETY: only the switch writes this, and it cannot interrupt itself.
-    unsafe { (&raw mut RUNNING).write_volatile(words) };
+/// What stays through a reset. One struct at the start of this memory, because after a failed
+/// update the older version has to find what the newer one left.
+#[repr(C)]
+struct Kept {
+    /// A record that is not in flash yet.
+    pending: [u32; RECORD_LEN / 4],
+    /// The number of the thread that runs now, or [`NONE`].
+    running: u32,
+    /// The names of all threads. A switch has no time to read them from flash.
+    names: [Name; MAX_THREADS],
+}
+const NONE: u32 = u32::MAX;
+#[unsafe(link_section = ".rtc_slow.auris")]
+static mut KEPT: Kept = Kept {
+    pending: [0; RECORD_LEN / 4],
+    running: NONE,
+    names: [[0; port::NAME_LEN]; MAX_THREADS],
+};
+
+#[unsafe(no_mangle)]
+fn auris_port_name(thread: usize, name: Name) {
+    // SAFETY: the kernel calls this in a critical section, so nothing else is in here.
+    unsafe { (&raw mut KEPT.names[thread]).write_volatile(name) };
 }
 
-fn running() -> [u8; 16] {
-    // SAFETY: any content is valid, and a torn read could only garble a name.
-    let words = unsafe { (&raw const RUNNING).read_volatile() };
-    let mut bytes = [0; 16];
-    for (bytes, word) in bytes.chunks_mut(4).zip(words) {
-        bytes.copy_from_slice(&word.to_le_bytes());
+pub(crate) fn note_thread() {
+    let running = auris_kernel::current_index().map_or(NONE, |index| index as u32);
+    // SAFETY: only the switch writes this, and it cannot interrupt itself.
+    unsafe { (&raw mut KEPT.running).write_volatile(running) };
+}
+
+fn running() -> Name {
+    // SAFETY: any content is valid, also the noise after power came on.
+    unsafe {
+        let running = (&raw const KEPT.running).read_volatile() as usize;
+        if running < MAX_THREADS {
+            (&raw const KEPT.names[running]).read_volatile()
+        } else {
+            [0; port::NAME_LEN]
+        }
     }
-    bytes
 }
 
 /// What a panic handler must do: prints the reason, leaves a record and resets.
@@ -72,7 +85,7 @@ pub fn on_panic(info: &PanicInfo) -> ! {
     unsafe {
         ptr::copy_nonoverlapping(
             record.to_bytes().as_ptr(),
-            (&raw mut PENDING).cast(),
+            (&raw mut KEPT.pending).cast(),
             RECORD_LEN,
         )
     };
@@ -96,12 +109,13 @@ pub unsafe fn collect(flash: &mut RomFlash) -> Result<Option<Record>, StoreError
     let mut bytes = [0; RECORD_LEN];
     // SAFETY: promised by the caller. The array is exactly this long.
     unsafe {
-        ptr::copy_nonoverlapping((&raw const PENDING).cast(), bytes.as_mut_ptr(), RECORD_LEN);
+        ptr::copy_nonoverlapping(
+            (&raw const KEPT.pending).cast(),
+            bytes.as_mut_ptr(),
+            RECORD_LEN,
+        );
     }
-    let hung = matches!(
-        reset_reason(Cpu::ProCpu),
-        Some(SocResetReason::SysRtcWdt | SocResetReason::CoreRtcWdt | SocResetReason::Cpu0RtcWdt)
-    );
+    let hung = reset::reason() == Reset::RtcWatchdog;
     let record = Record::from_bytes(&bytes).or(hung.then(|| Record {
         kind: Kind::Watchdog,
         sequence: 0,
@@ -112,8 +126,8 @@ pub unsafe fn collect(flash: &mut RomFlash) -> Result<Option<Record>, StoreError
     let stored = record.map(|r| AREA.store(flash, r)).transpose()?;
     // SAFETY: as above. Only now, so that a power cut before does not lose the record.
     unsafe {
-        (&raw mut PENDING).write_volatile([0; RECORD_LEN / 4]);
-        (&raw mut RUNNING).write_volatile([0; 4]);
+        (&raw mut KEPT.pending).write_volatile([0; RECORD_LEN / 4]);
+        (&raw mut KEPT.running).write_volatile(NONE);
     }
     Ok(stored)
 }

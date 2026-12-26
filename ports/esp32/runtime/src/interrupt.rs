@@ -47,11 +47,16 @@ const FRAME_ROOM: usize = 256;
 const _: () = assert!(size_of::<Frame>() + 16 <= FRAME_ROOM);
 
 const STACK_SIZE: usize = 4096;
-#[repr(C, align(16))]
+#[repr(C, align(64))]
 struct Stack(core::cell::UnsafeCell<[u8; STACK_SIZE]>);
 // SAFETY: only the entry code uses it.
 unsafe impl Sync for Stack {}
 static STACK: Stack = Stack(core::cell::UnsafeCell::new([0; STACK_SIZE]));
+
+/// Where the stack for handlers ends.
+pub(crate) fn stack_bottom() -> usize {
+    STACK.0.get() as usize
+}
 
 /// The handler of each line, as a `fn()`, or 0.
 static HANDLERS: [AtomicUsize; 32] = [const { AtomicUsize::new(0) }; 32];

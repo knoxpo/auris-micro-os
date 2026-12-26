@@ -28,7 +28,8 @@ type Scenario = fn(&ThreadCx);
 #[test]
 fn kernel() {
     sim::boot(|cx| {
-        let scenarios: [(&str, Scenario); 20] = [
+        let scenarios: [(&str, Scenario); 21] = [
+            ("names_for_crash_records", names_for_crash_records),
             ("priorities", priorities),
             ("sleep", sleep),
             ("turns", turns),
@@ -72,6 +73,19 @@ impl Drop for Together<'_> {
     fn drop(&mut self) {
         self.0.id().set_priority(self.0, Priority::new(1));
     }
+}
+
+/// The port gets each name before the thread runs, also in a place that was used before.
+fn names_for_crash_records(cx: &ThreadCx) {
+    fn note(_: &ThreadCx) {
+        let name = sim::NAMES.lock().unwrap()[current_index().unwrap()];
+        log(str::from_utf8(&name).unwrap().trim_end_matches('\0'));
+    }
+    for name in ["first", "second", "a name that is too long"] {
+        spawn(name, 5, note);
+        cx.give_way();
+    }
+    assert_eq!(take(), "first second a name that is t");
 }
 
 fn priorities(cx: &ThreadCx) {
