@@ -1,0 +1,87 @@
+"""Tests board.py with short commands in place of a board."""
+import os, re, signal, subprocess, sys, tempfile, time
+
+here = os.path.dirname(os.path.abspath(__file__))
+work = tempfile.TemporaryDirectory()
+log = os.path.join(work.name, "log")
+os.environ.pop("AURIS_BOARD_TAKEN", None)
+
+
+def agent(name, seconds, check=60):
+    """Notes when it gets the board and when it is done with it."""
+    script = f'echo "+{name}" >>"$0"; sleep {seconds}; echo "-{name}" >>"$0"'
+    env = {**os.environ, "AURIS_AGENT": name, "AURIS_BOARD_CHECK": str(check)}
+    return subprocess.Popen([sys.executable, "-I", f"{here}/board.py", f"{work.name}/board",
+                             "bash", "-c", script, log], env=env, stderr=subprocess.PIPE, text=True)
+
+
+def status():
+    return subprocess.run([sys.executable, "-I", f"{here}/board.py", f"{work.name}/board"],
+                          capture_output=True, text=True, check=True).stdout
+
+
+def until(text, where):
+    end = time.time() + 10
+    while text not in where():
+        assert time.time() < end, f"no {text!r} in {where()!r}"
+        time.sleep(0.02)
+
+
+def read():
+    return open(log).read() if os.path.exists(log) else ""
+
+
+def take():
+    text = read()
+    if text:
+        os.unlink(log)
+    return text.split()
+
+
+# Many at once: never two together, and nobody waits for the 60-second check.
+start = time.time()
+crowd = [agent(str(i), 0.05) for i in range(16)]
+assert [a.wait(30) for a in crowd] == [0] * 16
+events = take()
+assert len(events) == 32
+for on, off in zip(events[::2], events[1::2]):
+    assert on[0] == "+" and off == "-" + on[1:], events
+assert time.time() - start < 20, "the nudge did not work"
+
+# First come, first served, also when one that waits gives up. The status names everyone.
+line = []
+for name in "abcd":
+    line.append(agent(name, 1.5 if name == "a" else 0.05))
+    until(f": {name}, branch", status)
+shown = status()
+assert re.findall(r"(in use|waiting): (\w)", shown) == [
+    ("in use", "a"), ("waiting", "b"), ("waiting", "c"), ("waiting", "d")], shown
+line[2].kill()
+assert [line[i].wait(10) for i in (0, 1, 3)] == [0] * 3
+assert take() == ["+a", "-a", "+b", "-b", "+d", "-d"]
+
+# The holder is killed: its command still has the board until it ends, then the next goes.
+a = agent("a", 1)
+until("+a", read)
+b = agent("b", 0.05)
+until("waiting: b", status)
+a.kill()
+assert b.wait(10) == 0
+assert take() == ["+a", "-a", "+b", "-b"]
+
+# Without a nudge, whoever waits looks again and says who has the board.
+a = agent("a", 1)
+until("+a", read)
+b = agent("b", 0.05, check=0.3)
+assert b.wait(10) == 0
+said = b.stderr.read()
+assert said.count("in use by a, branch") >= 2 and "free, your turn" in said, said
+take()
+
+# A command that is stopped or fails gives the board back and passes its status on.
+a = agent("a", 0.2)
+until("+a", read)
+a.send_signal(signal.SIGTERM)
+assert a.wait(10) == 128 + signal.SIGTERM
+until("free", status)
+print("board tests passed")

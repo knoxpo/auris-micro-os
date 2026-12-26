@@ -21,6 +21,10 @@ find_port() {
     fi
     port=$found
   fi
+}
+
+# Fails if a program that did not ask for the board is using it. Needs `port`.
+check_port() {
   local user
   user=$(lsof -t "$port" 2>/dev/null | head -1 || true)
   if [ -n "$user" ]; then

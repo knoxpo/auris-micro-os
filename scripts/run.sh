@@ -31,6 +31,7 @@ put() { dd if="$out/$2" of="$out/all.img" bs=4096 seek=$(($1 / 4096)) conv=notru
 put 0x1000 boot.bin
 put 0x20000 app.bin
 put 0xFF000 record.bin
-scripts/flash.sh 0 "$out/all.img"
+# Nobody else gets the board between writing and listening.
 # Reset noise is not valid text, so keep only printable characters.
-scripts/listen.sh "${@:2}" | LC_ALL=C tr -cd "\11\12\40-\176"
+scripts/board.sh bash -c 'scripts/flash.sh 0 "$1" && scripts/listen.sh "${@:2}"' "run.sh $1" \
+  "$out/all.img" "${@:2}" | LC_ALL=C tr -cd "\11\12\40-\176"

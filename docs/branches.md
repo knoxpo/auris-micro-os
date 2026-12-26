@@ -12,10 +12,32 @@
 - A finished feature merges right away. It does not wait for the others.
 - Before a feature merges, it takes in the latest phase branch and `scripts/check.sh` passes.
   If it changes what runs on the board, its board tests pass too.
-- There is one test board, so board tests take turns.
+- There is one test board, so board tests take turns, as described below.
 - After each merge to `main`, open phase branches take in `main`.
 - A merged branch is deleted. No branch stays open without a plan to merge it.
 - The commit that finishes an item also ticks it in the [roadmap](roadmap.md).
+
+## Sharing the test board
+
+The board has a lock, shared by all worktrees of this repository. `run.sh`, `flash.sh`,
+`listen.sh` and `benchmark.sh` take it by themselves and give it back when they end, also when
+a test fails or is stopped.
+
+- If the board is taken, the script waits. First come, first served.
+- When the board becomes free, the next in line is woken at once. As a backup, it also checks
+  every 60 seconds and says who has the board.
+- `scripts/board.sh` alone shows who has the board and who waits: agent, branch, folder,
+  process, command and since when. Use it to check on an agent that takes too long.
+- If an agent dies, its lock goes away by itself, once the last program it started on the
+  board has ended. Nobody has to clear it.
+- Agents set `AURIS_AGENT` to their name, such as `AURIS_AGENT=radio-size-test`. Without it,
+  the lock shows the Claude session or the user.
+- To keep the board for several steps, run them as one command:
+  `scripts/board.sh bash -c 'first step && second step'`.
+- Never use the board without these scripts. A program that skips the lock is noticed only if
+  it is using the serial port at that moment.
+
+## Before these rules
 
 The work up to 26 December 2026 came before these rules. It covers parts of phases 0 and 1,
 and goes to `main` as one starting pull request.

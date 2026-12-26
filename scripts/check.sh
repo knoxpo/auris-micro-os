@@ -8,7 +8,8 @@ mkdir -p target/logs
 host() {
   cargo fmt --all --check &&
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
-    cargo test --locked --features auris-kernel/trace --target-dir target/host
+    cargo test --locked --features auris-kernel/trace --target-dir target/host &&
+    /usr/bin/python3 -I scripts/board_test.py
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash --target "$RISCV_TARGET" --target-dir target/riscv
