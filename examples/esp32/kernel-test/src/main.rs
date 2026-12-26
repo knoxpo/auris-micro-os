@@ -3,6 +3,7 @@
 #![no_main]
 #![feature(asm_experimental_arch)]
 
+mod mixed;
 mod registers;
 
 use core::{
@@ -178,13 +179,14 @@ fn report(name: &str, passed: bool) {
 fn test(cx: ThreadCx) -> ! {
     println!("kernel started, {} us", cx.now().as_micros());
     let mut longest = Longest::default();
-    let parts: [(&str, fn(&ThreadCx)); 8] = [
+    let parts: [(&str, fn(&ThreadCx)); 9] = [
         ("sleeping", sleeping),
         ("primitives", primitives),
         ("inheritance", inheritance),
         ("nested interrupts", nested_interrupts),
         ("benchmark", benchmark),
         ("registers", register_test),
+        ("mixed switches", mixed::run),
         ("flash windows", flash_windows),
         ("the clock wrap", clock_wrap),
     ];

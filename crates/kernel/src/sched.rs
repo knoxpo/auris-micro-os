@@ -157,6 +157,9 @@ pub(crate) struct Core {
     order: u32,
     /// When the running thread started running.
     since: u64,
+    /// The running thread gave way, so its old turn is over and `since` no longer counts. The next
+    /// choice of a thread reads the clock.
+    gave_way: bool,
     /// The alarm the port has now.
     pub alarm: u64,
     /// No blocked thread has an earlier deadline. It is not worked out again when the
@@ -184,6 +187,7 @@ impl Core {
             current: NONE,
             order: 0,
             since: 0,
+            gave_way: false,
             alarm: u64::MAX,
             deadline: u64::MAX,
             busy: false,
@@ -432,8 +436,7 @@ impl Core {
     pub fn give_way(&mut self) {
         let index = self.current;
         if self.slots[index as usize].state == State::Ready {
-            // The turn that ends here must not be charged to the next one.
-            self.since = port::now();
+            self.gave_way = true;
             self.unlink(index);
             self.push(index);
         }
@@ -456,13 +459,14 @@ impl Core {
         let next = if self.busy { self.current } else { self.pick() };
         if next != self.current {
             let now = port::now();
-            if self.current != NONE {
+            if self.current != NONE && !self.gave_way {
                 // A thread that is preempted keeps the rest of its turn, not a new one.
                 let old = &mut self.slots[self.current as usize];
                 old.turn = old.turn.saturating_sub(now - self.since);
             }
             self.current = next;
             self.since = now;
+            self.gave_way = false;
             trace!(self, next, Run);
         }
         port::set_alarm(self);
@@ -471,7 +475,7 @@ impl Core {
 
     /// The next time the kernel has something to do by itself.
     pub fn next_alarm(&self) -> u64 {
-        if self.current != NONE && self.has_peer(self.current) {
+        if self.current != NONE && !self.gave_way && self.has_peer(self.current) {
             let turn_end = self.since + self.slots[self.current as usize].turn;
             self.deadline.min(turn_end)
         } else {
@@ -481,11 +485,17 @@ impl Core {
 
     /// Ends a turn that is over, then returns the thread that should run.
     fn pick(&mut self) -> u8 {
-        let level = self.ready.ilog2() as usize;
+        let level = port::highest_bit(self.ready) as usize;
         let first = self.first[level];
         // Reading the clock takes time, so only do it when it matters.
-        if first == self.current
-            && self.first[level] != self.last[level]
+        if first != self.current {
+            return first;
+        }
+        if self.gave_way {
+            // Nobody else wants to run, so its new turn begins.
+            self.since = port::now();
+            self.gave_way = false;
+        } else if first != self.last[level]
             && port::now() >= self.since + self.slots[first as usize].turn
         {
             self.give_way();

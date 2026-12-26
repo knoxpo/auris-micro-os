@@ -1,9 +1,8 @@
 //! The kernel's port to the ESP32, for one core.
 //!
-//! A thread that does not run always looks the same: the runtime has saved all its registers,
-//! including floating point, in a [`Frame`] on its own stack. So there is one way to switch: a
-//! software interrupt asks for it, and on the way out the runtime restores the registers of the
-//! thread that [`port::on_switch`] returns.
+//! A thread that gives up the processor itself switches at once, inside the call. After an interrupt
+//! handler, or if the thread has masked interrupts, a software interrupt asks for the switch. Both
+//! end in [`port::on_switch`], and the runtime saves what each of them needs.
 //!
 //! Levels 1 to 3 may call the kernel, and critical sections mask them.
 #![no_std]
@@ -13,7 +12,7 @@
 pub mod crash;
 pub mod flash;
 
-use core::{arch::asm, ptr};
+use core::arch::asm;
 
 use auris_chip_esp32::{cpu, interrupt::Source, timer};
 use auris_kernel::{IsrCx, port};
@@ -34,19 +33,29 @@ pub unsafe fn in_interrupt<R>(handler: impl FnOnce(&IsrCx) -> R) -> R {
     result
 }
 
+/// Whether a waiting thread stopped by calling the kernel, and not in an interrupt.
+fn by_call(left: usize) -> bool {
+    left & 1 != 0
+}
+
 unsafe extern "C" fn switch(saved: *mut Frame) -> *mut Frame {
     #[cfg(feature = "measure")]
     let start = auris_port_cycles();
-    static mut STARTED: bool = false;
-    // SAFETY: this code cannot interrupt itself, and nothing else uses the variable.
-    let started = unsafe { ptr::replace(&raw mut STARTED, true) };
-    if let Some(name) = started.then(auris_kernel::stack_check).flatten() {
+    if let Some(name) = auris_kernel::stack_check() {
+        if by_call(saved as usize) {
+            // This still runs on the full stack, and a panic needs far more of it. So the thread
+            // goes on until interrupts are allowed again, and the one asked for here comes at once
+            // then. It ends in the panic below, on its own stack.
+            interrupt::request_switch();
+            while !interrupt::switch_requested() {}
+            return saved;
+        }
         panic!("thread {name} has overrun its stack");
     }
-    let next = port::on_switch(if started { saved as usize } else { 0 });
+    let next = port::on_switch(saved as usize);
     crash::note_thread();
     #[cfg(feature = "measure")]
-    measure::switched(start);
+    measure::switched(start, saved as usize, next);
     next as *mut Frame
 }
 
@@ -63,7 +72,7 @@ fn alarm() {
 pub mod measure {
     use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-    use crate::auris_port_cycles;
+    use crate::{auris_port_cycles, by_call};
 
     /// By the level that was interrupted, because a section at one level can begin while a
     /// handler of a lower level runs.
@@ -89,9 +98,24 @@ pub mod measure {
             longer(longest, start.load(Relaxed));
         }
     }
-    pub(crate) fn switched(start: u32) {
+    pub(crate) fn switched(start: u32, from: usize, to: usize) {
         longer(&SWITCH, start);
+        let kind = if from != to {
+            &SWITCHES[usize::from(by_call(from))][usize::from(by_call(to))]
+        } else if by_call(from) {
+            &IN_VAIN
+        } else {
+            return;
+        };
+        kind.fetch_add(1, Relaxed);
     }
+
+    /// Counts switches by whether the old thread called the kernel or was interrupted (1 or 0), and
+    /// then the same for the new thread. One that has not run yet counts as interrupted.
+    pub static SWITCHES: [[AtomicU32; 2]; 2] = [const { [const { AtomicU32::new(0) }; 2] }; 2];
+    /// Calls that had to switch, but then found that the thread may go on. That happens when an
+    /// interrupt has switched just before.
+    pub static IN_VAIN: AtomicU32 = AtomicU32::new(0);
 
     /// The longest of each kind.
     #[derive(Clone, Copy, Debug, Default)]
@@ -133,12 +157,9 @@ fn auris_port_start() -> ! {
     // SAFETY: the kernel returns the frame that it got for a thread last, from here or from
     // `auris_port_first_frame`.
     unsafe { interrupt::set_switch(switch) };
-    interrupt::request_switch();
-    // SAFETY: allows interrupts. The switch happens at once and never comes back here.
-    unsafe { asm!("rsil {0}, 0", out(reg) _) };
-    loop {
-        core::hint::spin_loop();
-    }
+    // SAFETY: level 1 to 3 are masked, and the switch function is set.
+    unsafe { interrupt::switch_now() };
+    unreachable!("the kernel does not know this code as a thread");
 }
 
 #[unsafe(no_mangle)]
@@ -150,15 +171,18 @@ fn auris_port_first_frame(top: *mut u8, entry: extern "C" fn(usize) -> !, arg: u
 #[unsafe(no_mangle)]
 fn auris_port_reschedule() -> bool {
     let state: u32;
-    // SAFETY: reads the processor state.
-    unsafe { asm!("rsr.ps {0}", out(reg) state) };
-    interrupt::request_switch();
-    if state & 0xF != 0 {
-        return false;
+    // SAFETY: masks levels 1 to 3.
+    unsafe { asm!("rsil {0}, 3", out(reg) state) };
+    let now = state & 0xF == 0;
+    if now {
+        // SAFETY: this is a thread, because interrupt handlers call `request_switch` instead.
+        unsafe { interrupt::switch_now() };
+    } else {
+        interrupt::request_switch();
     }
-    // The interrupt arrives a few cycles later. A blocked thread must not go on until then.
-    while interrupt::switch_requested() {}
-    true
+    // SAFETY: puts the state back.
+    unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
+    now
 }
 
 #[unsafe(no_mangle)]
@@ -214,6 +238,15 @@ fn auris_port_now() -> u64 {
 #[unsafe(no_mangle)]
 fn auris_port_alarm(at: u64) {
     timer::set_alarm(at);
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_highest_bit(bits: u32) -> u32 {
+    let zeros: u32;
+    // SAFETY: counts the zeros above the bit. The compiler does not know this instruction and would
+    // take about 35 others.
+    unsafe { asm!("nsau {0}, {1}", out(reg) zeros, in(reg) bits, options(pure, nomem, nostack)) };
+    31 - zeros
 }
 
 #[unsafe(no_mangle)]
