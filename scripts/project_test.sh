@@ -1,0 +1,94 @@
+#!/bin/bash
+# Makes a project with `auris new` outside this repository, builds it with `auris build`, and
+# checks the result and the refusals. Never touches a board.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. scripts/env.sh
+repo=$PWD
+work=${TMPDIR:-/tmp}
+work=${work%/}/auris-check-$(cksum <<<"$repo" | cut -d' ' -f1)
+project=$work/device
+# The compiled packages stay in target/, and the project gets the same folder every time, so
+# that the next run is quick.
+export CARGO_TARGET_DIR=$repo/target/project
+result=$CARGO_TARGET_DIR/auris
+
+fail() { echo "FAILED: $*"; exit 1; }
+
+# `auris build` has to find the linker itself, so take away what export-esp.sh has set.
+plain_path=$(tr : '\n' <<<"$PATH" | grep -v xtensa-esp-elf | paste -sd : -)
+if PATH=$plain_path command -v xtensa-esp32-elf-gcc; then fail "the linker is still in PATH"; fi
+auris() { env -u LIBCLANG_PATH PATH="${fake:-}$plain_path" "$repo/target/host/debug/auris" "$@"; }
+
+# Runs `auris build` and expects this exit code and text. Usage: refuses <code> <text> [option]
+refuses() {
+  local code=0 out
+  out=$(auris build "${@:3}" 2>&1) || code=$?
+  echo "$out" | tail -4
+  [ "$code" -eq "$1" ] || fail "exit code $code instead of $1"
+  grep -qF -- "$2" <<<"$out" || { echo "$out"; fail "no message: $2"; }
+  # Nobody should flash the last good program by mistake.
+  [ ! -e "$result/flash.bin" ] || fail "an old flash.bin is still there"
+}
+
+# A program must not hold the paths of the computer that built it.
+no_paths() {
+  local path
+  LC_ALL=C grep -qaF "hello, running for" "$1" || fail "$1 is not the hello program"
+  for path in "$HOME" "$repo" auris-check- .cargo/registry; do
+    if LC_ALL=C grep -aoF -m1 -- "$path" "$1"; then fail "$1 contains a path of this computer"; fi
+  done
+}
+
+cargo build --locked -p auris-cli --target-dir target/host
+rm -rf "$work" "$result/flash.bin"
+mkdir "$work"
+cd "$work"
+auris new device --profile micro --target esp32-wroom-32 --os-path "$repo"
+cd "$project"
+
+# The copied Cargo.lock does not name the project yet.
+refuses 1 "run \`auris build\` once without --locked" --locked
+out=$(auris build)
+echo "$out"
+grep -qF "contains Espressif code: esp-bootloader-esp-idf, esp-hal" <<<"$out" ||
+  fail "it does not say that the program contains Espressif code"
+# From a folder inside the project, with nothing but JSON in the output.
+(cd src && auris build --locked --json) |
+  /usr/bin/python3 -I -c 'import json, sys; assert json.load(sys.stdin)["ok"]'
+cargo check --all-targets --locked
+
+# The flash contents are what scripts/run.sh would write for this program.
+built=xtensa-esp32-none-elf/release
+"$repo/scripts/flash_file.sh" "$result/bootloader/$built/auris-bootloader-esp32" \
+  "$CARGO_TARGET_DIR/$built/device" 0.1.0 "$result/compare"
+cmp "$result/flash.bin" "$result/compare/all.img"
+no_paths "$result/flash.bin"
+no_paths "$CARGO_TARGET_DIR/$built/device"
+
+cp Cargo.toml "$work/Cargo.toml"
+cp src/main.rs "$work/main.rs"
+for version in 0.1.0-beta.1 1.2.65536; do
+  sed "s/^version = .*/version = \"$version\"/" "$work/Cargo.toml" >Cargo.toml
+  refuses 1 "the version $version in Cargo.toml does not fit"
+done
+sed 's/^auris = .*/&\nesp-hal = "=1.3.0"/' "$work/Cargo.toml" >Cargo.toml
+refuses 1 "outside the radio driver: esp-hal (used by device)"
+cp "$work/Cargo.toml" Cargo.toml
+
+echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
+refuses 1 "error[E0308]: mismatched types"
+{ cat "$work/main.rs"; echo '#[used] static BIG: [u8; 704 * 1024] = [7; 704 * 1024];'; } >src/main.rs
+refuses 4 "but the limit is 704 KiB"
+cp "$work/main.rs" src/main.rs
+
+# An espflash that makes random data.
+mkdir "$work/bin"
+printf '#!/bin/bash\nhead -c 40960 /dev/urandom >"${@: -1}"\n' >"$work/bin/espflash"
+chmod +x "$work/bin/espflash"
+fake=$work/bin: refuses 1 "is not a program that the ESP32 bootloader can load"
+
+# Leaves a good build behind.
+auris build
+rm -rf "$work"
+echo "project tests done"
