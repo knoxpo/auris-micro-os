@@ -21,8 +21,8 @@ impl Project {
     }
 
     pub fn show_warnings(&self) {
-        for warning in &self.files.warnings {
-            print_error(&format!("warning: {warning}"));
+        if !self.files.warnings.is_empty() {
+            print_error(&warning_lines(&self.files.warnings));
         }
     }
 }
@@ -43,14 +43,25 @@ pub fn find(from: &Path) -> Result<Project, Failure> {
             from.display()
         )));
     };
-    let files = auris_board::read(folder).map_err(|problems| {
-        Failure::failed(auris_board::lines(&problems))
-            .with_fields(vec![("problems", problems_json(&problems))])
+    let files = auris_board::read(folder).map_err(|refused| {
+        let failure = Failure::failed(auris_board::lines(&refused.problems))
+            .with_field("problems", problems_json(&refused.problems))
+            .with_field("warnings", problems_json(&refused.warnings));
+        if refused.warnings.is_empty() {
+            failure
+        } else {
+            failure.with_list(warning_lines(&refused.warnings))
+        }
     })?;
     Ok(Project {
         folder: folder.to_owned(),
         files,
     })
+}
+
+fn warning_lines(warnings: &[Problem]) -> String {
+    let lines: Vec<_> = warnings.iter().map(|w| format!("warning: {w}")).collect();
+    lines.join("\n")
 }
 
 pub fn problems_json(problems: &[Problem]) -> String {

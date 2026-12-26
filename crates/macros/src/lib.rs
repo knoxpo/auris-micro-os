@@ -20,7 +20,7 @@ pub fn board(input: TokenStream) -> TokenStream {
 fn module() -> Result<String, String> {
     let folder = env::var("CARGO_MANIFEST_DIR").map_err(|e| e.to_string())?;
     let folder = Path::new(&folder);
-    let project = auris_board::read(folder).map_err(|p| auris_board::lines(&p))?;
+    let project = auris_board::read(folder).map_err(|r| auris_board::lines(&r.problems))?;
     // Tells Cargo to compile the program again when one of the files changes. The linker drops
     // the contents.
     let watched = [SETTINGS, &project.board_file].map(|file| {

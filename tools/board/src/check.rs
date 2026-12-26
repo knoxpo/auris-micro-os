@@ -238,7 +238,7 @@ impl Checker<'_> {
             Bind::Analog => {
                 let pin = self.pin(&bind, bind_name, &name, Use::Analog)?;
                 later.adc = true;
-                (format!("GPIO{pin}"), Some(code(pin)))
+                (format!("GPIO{pin}"), Some(wired(pin)))
             }
             Bind::Bus(kind) => (bus_name(&bind, bind_name, driver, kind, buses)?, None),
         };
@@ -543,6 +543,12 @@ fn check_name(section: &Section, name: &str, buses: &[Section]) -> Result<(), Pr
     Ok(())
 }
 
+/// In a constant, so that a pin that programs cannot use does not compile.
 fn code(pin: u8) -> String {
-    format!("const {{ ::auris::wiring::pin({pin}) }}")
+    format!("const {{ ::auris::wiring::__pin({pin}) }}")
+}
+
+/// A pin that only a driver may use.
+pub fn wired(pin: u8) -> String {
+    format!("::auris::wiring::WiredPin::__new({})", code(pin))
 }

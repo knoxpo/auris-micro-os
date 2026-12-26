@@ -65,6 +65,11 @@ impl Failure {
         }
     }
 
+    pub fn with_field(mut self, name: &'static str, value: String) -> Self {
+        self.fields.push((name, value));
+        self
+    }
+
     pub fn with_fields(self, fields: Vec<(&'static str, String)>) -> Self {
         Self { fields, ..self }
     }

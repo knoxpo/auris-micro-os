@@ -48,6 +48,16 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
     if !json {
         project.show_warnings();
     }
+    let warnings = problems_json(&project.files.warnings);
+    compile(&here, &project, locked, json).map_err(|f| f.with_field("warnings", warnings))
+}
+
+fn compile(
+    here: &Path,
+    project: &Project,
+    locked: bool,
+    json: bool,
+) -> Result<(Image, String), Failure> {
     let flash_size = &project.files.target.flash_size;
     let toolchain = Toolchain::find()?;
 
@@ -80,7 +90,7 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
 
     let flash = pack(&app_file, &boot, &app, version, numbers)?;
     // The program last, so that it is never there with an older note.
-    let mut note = built_for(&project, &system, name, version)
+    let mut note = built_for(project, &system, name, version)
         .map(|(key, value)| (key, string(&value)))
         .to_vec();
     note.push(("crc32", crc32(&flash).to_string()));
@@ -108,7 +118,7 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
         ]);
         return Ok((image, text));
     }
-    let shown = flash_file.strip_prefix(&here).unwrap_or(&flash_file);
+    let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
         "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} KiB\n  for flash   {}",
         project.files.profile.id,

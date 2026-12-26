@@ -146,6 +146,23 @@ fn a_wrong_board() {
     let output = build(&folder, &[]);
     assert_fails(&output, 1, "warning: boards/device.toml:7: HW-101: ");
     assert_fails(&output, 1, "error: ");
+    // JSON has the warning too when a later step fails.
+    let warning = r#""warnings":[{"file":"boards/device.toml","line":7,"code":"HW-101","text":""#;
+    let output = build(&folder, &["--json"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.starts_with(r#"{"ok":false,"#), "{text}");
+    assert!(text.contains(warning), "{text}");
+
+    // A problem does not hide the warning.
+    let both = light(12) + "[devices.b]\ndriver = \"auris-gpio-led\"\nbind = { output = 34 }\n";
+    let folder = project("board", SETTINGS, &both, "exit 1");
+    let output = build(&folder, &[]);
+    assert_fails(&output, 1, "warning: boards/device.toml:7: HW-101: ");
+    assert_fails(&output, 1, "error: boards/device.toml:10: HW-001: ");
+    let output = build(&folder, &["--json"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains(warning), "{text}");
+    assert!(text.contains(r#""line":10,"code":"HW-001""#), "{text}");
 }
 
 #[test]

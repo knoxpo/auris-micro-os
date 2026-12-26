@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, fs, path::Path};
 
-use auris_board::{Problem, Project, SETTINGS, TARGETS, lines, read_with};
+use auris_board::{Project, Refused, SETTINGS, TARGETS, lines, read_with};
 use auris_chip_esp32::pin::Pin;
 
 const CODES: [&str; 10] = [
@@ -13,7 +13,7 @@ const CODES: [&str; 10] = [
 const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
 const BOARD: &str = "schema = 1\n[board]\nname = \"x\"\ntarget = \"esp32-wroom-32\"\n";
 
-fn read(app: &str, board: &str, targets: &[(&str, &str)]) -> Result<Project, Vec<Problem>> {
+fn read(app: &str, board: &str, targets: &[(&str, &str)]) -> Result<Project, Refused> {
     let open = |file: &str| match file {
         SETTINGS => Ok(app.to_owned()),
         "board.toml" => Ok(board.to_owned()),
@@ -31,7 +31,8 @@ fn example(name: &str) -> Option<String> {
 fn every_check_has_a_passing_and_a_failing_example() {
     for code in CODES {
         let pass = example(&format!("{code}-pass.toml")).expect(code);
-        let project = read(APP, &pass, TARGETS).unwrap_or_else(|p| panic!("{code}: {}", lines(&p)));
+        let project =
+            read(APP, &pass, TARGETS).unwrap_or_else(|r| panic!("{code}: {}", lines(&r.problems)));
         assert_eq!(lines(&project.warnings), "", "{code}");
 
         let fail = example(&format!("{code}-fail.toml")).expect(code);
@@ -39,7 +40,7 @@ fn every_check_has_a_passing_and_a_failing_example() {
         let result = read(app.as_deref().unwrap_or(APP), &fail, TARGETS);
         let (mark, mut found) = match result {
             Ok(project) => ("# warned: ", project.warnings),
-            Err(problems) => ("# refused: ", problems),
+            Err(refused) => ("# refused: ", refused.problems),
         };
         // Those of the settings file. See `services_are_refused`.
         found.retain(|p| p.file == "board.toml");
@@ -208,7 +209,7 @@ fn wrong_board_files_are_refused() {
             .replace("SENSOR", SENSOR);
         let error = match read(APP, &format!("{BOARD}{rest}\n"), TARGETS) {
             Ok(_) => panic!("accepted:\n{rest}"),
-            Err(problems) => lines(&problems),
+            Err(refused) => lines(&refused.problems),
         };
         let message = format!("board.toml{message}");
         assert!(error.starts_with(&message), "{message}\nis not in\n{error}");
@@ -222,7 +223,7 @@ fn all_problems_are_reported_at_once() {
         format!("[devices.{name}]\ndriver = \"auris-gpio-led\"\nbind = {{ output = {pin} }}\n")
     };
     let board = [BOARD, &device("a", 34), &device("b", 23), &device("c", 6)].concat();
-    let problems = read(APP, &board, TARGETS).unwrap_err();
+    let problems = read(APP, &board, TARGETS).unwrap_err().problems;
     let codes: Vec<_> = problems.iter().map(|p| p.code.unwrap()).collect();
     assert_eq!(codes, ["HW-001", "HW-002"]);
 }
@@ -238,7 +239,7 @@ fn services_are_refused() {
         ("wifi", "auris.toml:5: unknown setting wifi in [services]"),
     ] {
         let app = format!("{APP}[services.{service}]\n");
-        let error = lines(&read(&app, BOARD, TARGETS).unwrap_err());
+        let error = lines(&read(&app, BOARD, TARGETS).unwrap_err().problems);
         assert!(error.starts_with(message), "{error}");
     }
 }
@@ -248,7 +249,7 @@ fn services_are_refused() {
 fn profile_target_and_driver_have_to_fit() {
     let (id, text) = TARGETS[0];
     let small = text.replace("\"4MB\"", "\"1MB\"");
-    let error = lines(&read(APP, BOARD, &[(id, &small)]).unwrap_err());
+    let error = lines(&read(APP, BOARD, &[(id, &small)]).unwrap_err().problems);
     let message = "auris.toml:3: HW-008: the profile micro needs 2048 KiB of flash, but esp32-wroom-32 has 1024 KiB";
     assert!(error.starts_with(message), "{error}");
     let enough = text.replace("\"4MB\"", "\"2MB\"");
@@ -256,7 +257,7 @@ fn profile_target_and_driver_have_to_fit() {
 
     let other = text.replace("chip = \"esp32\"", "chip = \"esp32c6\"");
     let board = example("HW-101-pass.toml").unwrap();
-    let error = lines(&read(APP, &board, &[(id, &other)]).unwrap_err());
+    let error = lines(&read(APP, &board, &[(id, &other)]).unwrap_err().problems);
     let message =
         "HW-008: the driver auris-gpio-led does not support the chip esp32c6, only: esp32";
     assert!(error.contains(message), "{error}");
@@ -306,7 +307,7 @@ fn wrong_target_files_are_refused() {
         let before = text.split(from).next().unwrap();
         let line = 1 + before.matches('\n').count() + usize::from(from.starts_with('\n'));
         let target = text.replacen(from, to, 1);
-        let error = lines(&read(APP, BOARD, &[(id, &target)]).unwrap_err());
+        let error = lines(&read(APP, BOARD, &[(id, &target)]).unwrap_err().problems);
         let message = format!("targets/{id}.toml:{line}{message}");
         assert!(error.starts_with(&message), "{message}\nis not in\n{error}");
     }
@@ -329,19 +330,38 @@ fn the_target_file_and_the_chip_code_agree_on_pins() {
     assert_eq!(chip.difference(&module).collect::<Vec<_>>(), [&37, &38]);
 }
 
-/// Compiled for real in examples/esp32/board-test.
+/// A pin that is missing in one of these lists would switch off a check for it, so they are
+/// here a second time.
 #[test]
-fn the_module_has_one_field_for_each_bus_and_device() {
-    let code = read(APP, &example("HW-007-pass.toml").unwrap(), TARGETS)
-        .unwrap()
-        .module();
-    for part in [
-        "/// SDA on GPIO21, SCL on GPIO22 (line 8).\n    pub i2c0: ::auris::wiring::I2cBus,",
-        "/// For auris-vl53l0x, on i2c0 (line 13).\n    pub level: ::auris::wiring::I2cDevice,",
-        "number: 0,",
-        "address: 0x29,",
-        "frequency_hz: 100000,",
-    ] {
-        assert!(code.contains(part), "{part}\nis not in\n{code}");
-    }
+fn the_target_file_has_every_special_pin() {
+    let pins = read(APP, BOARD, TARGETS).unwrap().target.pins;
+    assert_eq!(pins.adc1, [32, 33, 34, 35, 36, 39]);
+    assert_eq!(pins.adc2, [0, 2, 4, 12, 13, 14, 15, 25, 26, 27]);
+    assert_eq!(pins.adc_glitch, [36, 39]);
+    assert_eq!(pins.edge_groups, [[0, 31], [32, 39]]);
+    let strapping: Vec<_> = pins.strapping.iter().map(|(pin, _)| *pin).collect();
+    assert_eq!(strapping, [0, 2, 5, 12, 15]);
+}
+
+/// The whole module, because a mistake in it could switch something on at the start. If a change
+/// is wanted, check each line of tests/module.txt against the board file. That the module
+/// compiles is tested in examples/esp32/board-test, which has the first part of this board.
+#[test]
+fn the_module_is_as_expected() {
+    let mut board =
+        include_str!("../../../examples/esp32/board-test/boards/unwired.toml").to_owned();
+    board += r#"
+[buses.i2c1]
+type = "i2c"
+bind = { scl = 18, sda = 19 }
+frequency_hz = 400000
+
+[devices.door]
+driver = "auris-gpio-button"
+bind = { input = 35 }
+wake = true
+"#;
+    let code = read(APP, &board, TARGETS).unwrap().module();
+    let expected = include_str!("module.txt");
+    assert!(code == expected, "the module is now:\n{code}");
 }

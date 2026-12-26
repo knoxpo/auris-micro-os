@@ -67,6 +67,14 @@ pub fn lines(problems: &[Problem]) -> String {
     lines.join("\n")
 }
 
+/// Why a project cannot be used. The warnings are there too, so that nobody finds them only after
+/// the problems are gone.
+#[derive(Debug)]
+pub struct Refused {
+    pub problems: Vec<Problem>,
+    pub warnings: Vec<Problem>,
+}
+
 /// The files of a project that passed every check.
 #[derive(Debug)]
 pub struct Project {
@@ -86,7 +94,7 @@ impl Project {
 }
 
 /// Reads and checks the project in this folder.
-pub fn read(folder: &Path) -> Result<Project, Vec<Problem>> {
+pub fn read(folder: &Path) -> Result<Project, Refused> {
     let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
     read_with(open, TARGETS)
 }
@@ -95,8 +103,11 @@ pub fn read(folder: &Path) -> Result<Project, Vec<Problem>> {
 pub fn read_with(
     open: impl Fn(&str) -> Result<String, String>,
     targets: &[(&str, &str)],
-) -> Result<Project, Vec<Problem>> {
-    let one = |problem| vec![problem];
+) -> Result<Project, Refused> {
+    let one = |problem| Refused {
+        problems: vec![problem],
+        warnings: Vec::new(),
+    };
     let settings = File::open(SETTINGS, &open).map_err(one)?;
     let root = settings.root();
     root.only(&["schema", "app", "services"]).map_err(one)?;
@@ -151,6 +162,6 @@ pub fn read_with(
             target,
             warnings,
         }),
-        _ => Err(problems),
+        _ => Err(Refused { problems, warnings }),
     }
 }

@@ -124,12 +124,16 @@ no_paths "$CARGO_TARGET_DIR/$built/device"
 cargo check --locked
 sed -i.bak 's/light/lamp/' boards/device.toml
 refuses 1 "no field \`light\` on type"
+# A program cannot drive a pin that belongs to a driver.
+echo 'pub fn raw(battery: auris::wiring::AnalogInput) { battery.input.output(true) }' >>src/main.rs
+refuses 1 "no method named \`output\` found for struct \`WiredPin\`"
+sed -i.bak '$d' src/main.rs
 sed -i.bak 's/lamp/light/; s/23/34/' boards/device.toml
 refuses 1 "boards/device.toml:10: HW-001: output of light has to drive GPIO34"
 if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong board"; fi
 grep -qF "boards/device.toml:10: HW-001: output of light has to drive GPIO34" <<<"$out" ||
   { echo "$out"; fail "wrong message from Cargo"; }
-rm boards/device.toml.bak
+rm boards/device.toml.bak src/main.rs.bak
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 

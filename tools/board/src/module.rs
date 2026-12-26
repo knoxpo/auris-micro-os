@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use crate::Board;
+use crate::{Board, check::wired};
 
 /// `file` is the path of the board file, for comments. The code only names the `auris` package.
 pub fn code(board: &Board, file: &str) -> String {
@@ -28,10 +28,12 @@ pub fn code(board: &Board, file: &str) -> String {
             "
             {name}: ::auris::wiring::I2cBus {{
                 number: {number},
-                sda: const {{ ::auris::wiring::pin({sda}) }},
-                scl: const {{ ::auris::wiring::pin({scl}) }},
+                sda: {},
+                scl: {},
                 frequency_hz: {},
             }},",
+            wired(sda),
+            wired(scl),
             bus.frequency_hz
         );
     }

@@ -53,14 +53,18 @@ fn ring(cx: ThreadCx) -> ! {
 `Board::take` sets up the pins, with every output switched off. Only the first call gets the board.
 Using a device that is not in the file does not compile. The types are in `auris::wiring`.
 A program without `board!` also works, but then only `auris build` checks the board file.
-`board!` refuses the same files, but only `auris build` shows warnings.
+`board!` refuses the same files, but only `auris build` shows warnings. It shows them together with
+any problems, and its JSON has them as `warnings`, also when a later step fails.
+
+`auris` gives a program no pin by its number. The exceptions are the names in `auris::wiring` that
+start with two underscores. The macro needs them, and programs must not use them.
 
 ## Drivers
 
 **These drivers do not exist yet.** For now the names only say what a device needs, and the module
 hands out exactly that: pins with the traits of `embedded-hal` 1.0, and the settings. The program
 has to act on the settings itself. The pins of buses and analog inputs are not set up, because
-their drivers will do that.
+their drivers will do that. Until then, a program can only ask for their numbers.
 
 | Driver | `bind` | Settings | Type |
 |---|---|---|---|
