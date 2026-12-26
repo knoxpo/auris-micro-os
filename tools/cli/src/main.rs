@@ -1,7 +1,11 @@
 //! The `auris` command. It runs on your computer and never touches a board.
 
+mod build;
 mod new;
 mod output;
+mod packages;
+mod project;
+mod toolchain;
 
 use std::{env, process::ExitCode};
 
@@ -11,6 +15,7 @@ const HELP: &str = "\
 The command line of Auris Micro OS.
 
 usage: auris new <name> --profile <ID> --target <ID> [options]
+       auris build [--locked]
 
 `new` creates a project in a folder called <name>.
 
@@ -19,9 +24,16 @@ usage: auris new <name> --profile <ID> --target <ID> [options]
   --board <ID>      known board, such as esp32-devkit-v1. Selects the target as well
   --os-path <DIR>   the copy of the Auris repository that this command was built from.
                     Needed until the first release
+
+`build` compiles the project in the current folder and its bootloader, checks them, and
+writes target/auris/flash.bin, which holds the first 1 MiB of flash.
+
+  --locked          fail if Cargo.lock would change. For automatic builds
+
+Both commands:
   --json            print the result as JSON, and never ask
 
-exit codes: 0 success, 1 failed, 2 wrong usage";
+exit codes: 0 success, 1 failed, 2 wrong usage, 4 the program is too big";
 
 fn main() -> ExitCode {
     // Read first, so that it works in any place and wrong usage is reported as JSON too.
@@ -54,8 +66,9 @@ fn run(args: &[String], json: bool) -> Result<String, Failure> {
     }
     match args.split_first() {
         Some((command, rest)) if command == "new" => new::run(rest, json),
+        Some((command, rest)) if command == "build" => build::run(rest, json),
         Some((command, _)) => Err(Failure::usage(format!(
-            "there is no command {command}. The only one so far is `auris new`. See auris --help"
+            "there is no command {command}. The commands are new and build. See auris --help"
         ))),
         None => Err(Failure::usage(
             "a command is missing, such as `auris new`. See auris --help",

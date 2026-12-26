@@ -9,7 +9,7 @@ use std::{
 use crate::output::{Failure, array, object, string};
 
 /// The repository that this command was built from.
-const BUILT_FROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+pub const BUILT_FROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 struct Profile {
     id: &'static str,
@@ -31,7 +31,7 @@ const PROFILES: [Profile; 5] = [
 ];
 
 /// ID and file.
-const TARGETS: &[(&str, &str)] = &[(
+pub const TARGETS: &[(&str, &str)] = &[(
     "esp32-wroom-32",
     include_str!("../../../targets/esp32-wroom-32.toml"),
 )];
@@ -139,7 +139,7 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         ]));
     }
     Ok(format!(
-        "Created {name}\n  profile  {profile}\n  target   {target}\n  board    {board}\nNext: cd {name} && cargo build --release"
+        "Created {name}\n  profile  {profile}\n  target   {target}\n  board    {board}\nNext: cd {name} && auris build"
     ))
 }
 
@@ -229,11 +229,11 @@ fn check_name(name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-fn check_profile(id: &str) -> Result<(), Failure> {
+pub fn check_profile(id: &str) -> Result<(), Failure> {
     match PROFILES.iter().find(|p| p.id == id) {
         Some(p) if p.works => Ok(()),
         Some(_) => Err(Failure::usage(format!(
-            "the profile {id} is planned and does not work yet. Use --profile micro"
+            "the profile {id} is planned and does not work yet. Use micro"
         ))),
         None => {
             let ids: Vec<_> = PROFILES.iter().map(|p| p.id).collect();
@@ -339,13 +339,13 @@ fn find(files: &[(&str, &'static str)], id: &str) -> Option<&'static str> {
     files.iter().find(|(known, _)| *known == id).map(|f| f.1)
 }
 
-fn ids(files: &[(&str, &str)]) -> String {
+pub fn ids(files: &[(&str, &str)]) -> String {
     files.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")
 }
 
 /// Reads a text value from one of our own target and board files, which are simple enough
 /// for this. A test covers every file.
-fn value(file: &'static str, key: &str) -> &'static str {
+pub fn value(file: &'static str, key: &str) -> &'static str {
     file.lines()
         .filter_map(|line| line.split_once(" = "))
         .find(|(k, _)| *k == key)

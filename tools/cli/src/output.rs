@@ -5,9 +5,11 @@ use std::{
     process::ExitCode,
 };
 
-/// Something in this computer went wrong, such as a full disk.
+/// A check or a build failed, or something in this computer went wrong, such as a full disk.
 const FAILED: u8 = 1;
 const WRONG_USAGE: u8 = 2;
+/// The program is too big.
+const OVER_BUDGET: u8 = 4;
 
 #[derive(Debug)]
 pub struct Failure {
@@ -31,6 +33,18 @@ impl Failure {
             code: FAILED,
             ..Self::usage(message)
         }
+    }
+
+    pub fn budget(message: impl Into<String>) -> Self {
+        Self {
+            code: OVER_BUDGET,
+            ..Self::usage(message)
+        }
+    }
+
+    /// For a wrong value that is in a file and not on the command line.
+    pub fn in_file(self, file: &str) -> Self {
+        Self::failed(format!("{file}: {}", self.message))
     }
 
     pub fn with_profiles(self, text: String, json: String) -> Self {
