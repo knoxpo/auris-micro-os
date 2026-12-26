@@ -37,7 +37,7 @@ SECTIONS
   } > upper
 
   /* Never cleared: what a program leaves for the next start. */
-  .rtc_slow (NOLOAD) : ALIGN(4) { *(.rtc_slow .rtc_slow.*) } > rtc_slow
+  .rtc_slow (NOLOAD) : ALIGN(4) { *(.rtc_slow.auris) *(.rtc_slow .rtc_slow.*) } > rtc_slow
 
   .rodata : ALIGN(4)
   {
