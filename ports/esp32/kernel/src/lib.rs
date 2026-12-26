@@ -47,7 +47,7 @@ unsafe extern "C" fn switch(saved: *mut Frame) -> *mut Frame {
             // goes on until interrupts are allowed again, and the one asked for here comes at once
             // then. It ends in the panic below, on its own stack.
             interrupt::request_switch();
-            while !interrupt::switch_requested() {}
+            while !interrupt::switch_arrived() {}
             return saved;
         }
         panic!("thread {name} has overrun its stack");

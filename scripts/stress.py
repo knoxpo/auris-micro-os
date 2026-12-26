@@ -6,9 +6,15 @@ The result is pass, fail or inconclusive. It is a pass only if the board itself 
 the time in one go, and both clocks agree. Whatever is lost on the way is never a pass."""
 import os, re, sys, time
 
+# The board may miss the command, or get it too early. Then it starts something else, or nothing.
+STARTS = 5
+START_SECONDS = 15
+
 # What the board must say about each fault, by its number in src/faults.rs.
 FAULTS = {1: "Overdue, control, Sleep", 2: "Count, permits", 3: "Masked, second timer",
-          4: "has overrun its stack", 5: "Order, queue"}
+          4: "has overrun its stack", 5: "Order, queue", 6: "Lost, handler 1, Permit",
+          7: "Lost, handler 2, Receive", 8: "Lost, handler 3, Notification",
+          9: "Lost, handler 3, Flags", 10: "Lost, take"}
 # The crystals of both sides may be wrong by this much together, and a little more.
 ALLOWED_PPM = 200
 ALLOWED_SECONDS = 1
@@ -28,7 +34,7 @@ class Run:
         self.start = f"stress start, build={build} seconds={seconds} seed={seed} fault={fault}"
         self.build, self.seconds, self.seed = build, seconds, seed
         self.rest = ""
-        self.started = self.ended = False
+        self.started = self.ended = self.wrong_start = False
         self.failures, self.doubts, self.worst = [], [], []
         self.last = {}
         self.first_seen = self.last_seen = None
@@ -48,6 +54,7 @@ class Run:
         if not self.started:
             self.started = line == self.start
             if not self.started and "stress start" in line:
+                self.wrong_start = True
                 self.doubt(f"the board started something else: {line}")
             return
         if "panic at " in line or "exception: " in line:
@@ -113,12 +120,27 @@ def now():
     return time.clock_gettime(time.CLOCK_MONOTONIC)
 
 
-def listen(serial_port, port, log, run, fault, reset=True):
+def listen(serial_port, port, log, build, seconds, seed, fault=0):
+    """Runs the test once. macOS may deliver old output of the board many times over, and an answer
+    to that comes too early. So if the board does not start what it should, this tries again."""
+    for _ in range(STARTS):
+        run = Run(build, seconds, seed, fault)
+        listen_once(serial_port, port, log, run, fault)
+        if run.started:
+            break
+        log.write(b"\n[wrong start]\n")
+    return run
+
+
+def listen_once(serial_port, port, log, run, fault):
     fd = serial_port.open_port(port)
-    serial_port.start(fd, reset)
+    serial_port.start(fd, True)
     seen, sent, heard = b"", False, now()
+    start_by = heard + START_SECONDS
     end = heard + run.seconds * (1 + ALLOWED_PPM / 1e6) + 40
     while now() < end and not run.ended:
+        if not run.started and (run.wrong_start or now() > start_by):
+            break
         try:
             if fd is None:
                 fd = serial_port.open_port(port)
@@ -158,9 +180,7 @@ def main():
     good = True
     with open(log_path, "wb") as log:
         began = time.strftime("%Y-%m-%d %H:%M:%S %z")
-        run = Run(build, seconds, seed)
-        listen(serial_port, port, log, run, 0)
-        # The table of the longest delays follows the final line.
+        run = listen(serial_port, port, log, build, seconds, seed)
         result, why = run.verdict()
         here, there = run.clocks()
         report = [f"result {result}"] + [f"because {w}" for w in why] + [
@@ -177,8 +197,7 @@ def main():
             f.write(text)
         good &= result == "pass"
         for fault, wanted in FAULTS.items() if with_faults else ():
-            run = Run(build, 60, seed, fault)
-            listen(serial_port, port, log, run, fault)
+            run = listen(serial_port, port, log, build, 60, seed, fault)
             result, why = run.verdict()
             noticed = result == "fail" and any(wanted in w for w in why)
             good &= noticed

@@ -128,19 +128,18 @@ fn control(cx: &ThreadCx) -> ! {
     watch::IDLE.store(idle.unwrap() as u32, Relaxed);
     let end = Instant::from_micros(START)
         + Duration::from_millis(u64::from(SECONDS.load(Relaxed)) * 1000);
+    let mut ended = false;
+    // It goes on after the end, because whoever waits for the next epoch would be overdue.
     loop {
         work::epoch(&mut me);
         if me.epoch == FIRST_EPOCHS {
             FIRST_CHOICES.store(work::CHOICES.load(Relaxed), Relaxed);
         }
         check_stacks(cx);
-        if cx.now() >= end {
-            break;
+        if cx.now() >= end && !ended {
+            ended = true;
+            END.release(cx);
         }
-    }
-    END.release(cx);
-    loop {
-        me.sleep(1_000_000);
     }
 }
 
@@ -189,7 +188,7 @@ fn status(cx: &ThreadCx) -> ! {
             (Some(_), _) => "result FAIL why=\"the fault was not noticed\"",
         });
         totals(&mut line, number, ended.unwrap_or(now) - start);
-        say(&line);
+        // Before the line, because nobody listens after the final one.
         if number % 6 == 0 || end.is_some() {
             for task in &TASKS {
                 let worst = task.worst.load(Relaxed);
@@ -199,6 +198,7 @@ fn status(cx: &ThreadCx) -> ! {
                 }
             }
         }
+        say(&line);
     }
 }
 

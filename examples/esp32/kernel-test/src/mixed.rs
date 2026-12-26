@@ -304,6 +304,8 @@ pub fn run(cx: &ThreadCx) {
     let all_ended =
         (0..=WORKERS).all(|_| ENDED.acquire(cx, Deadline::at(cx.now() + ms(500))).is_ok());
     interrupt::disable(1 << TIMER_1 | 1 << TIMER_3);
+    // Each of them says so just before it ends. A later test needs their places in the kernel.
+    cx.sleep(ms(1));
 
     let kinds = count();
     let [seen_1, seen_2, seen_3] = [0, 1, 2].map(|n: usize| SEEN[n].load(Relaxed));

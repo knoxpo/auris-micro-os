@@ -33,8 +33,13 @@ const WORKERS: usize = 26;
 /// The last two are not part of the epochs. They are in `main.rs`.
 pub const CONTROL: usize = WORKERS;
 pub const STATUS: usize = WORKERS + 1;
+const TAKERS: [usize; 2] = [5, 6];
+const SENDERS: [usize; 2] = [10, 11];
+const RECEIVER: usize = 12;
 const NOTIFIER: usize = 17;
 const ANSWERER: usize = 18;
+const HANDLER_1: usize = 21;
+const HANDLER_2: usize = 22;
 const HANDLER_3: usize = 23;
 
 /// Name, priority, how many microseconds it may run late, and its work.
@@ -110,6 +115,7 @@ pub fn worker(cx: &ThreadCx, number: usize) -> ! {
 pub fn epoch(me: &mut Me) {
     me.epoch = EPOCH.fetch_add(1, Relaxed) + 1;
     GIVEN.store(0, Relaxed);
+    RELEASED.store(0, Relaxed);
     TAKEN.store(0, Relaxed);
     RAISES_LEFT.iter().for_each(|n| n.store(RAISES, Relaxed));
     TASKS[..WORKERS].iter().for_each(|task| {
@@ -156,7 +162,7 @@ fn check_counts(me: &Me) {
     same("handler 1", read(&HANDLED[0]), read(&SERVED[0]));
     let served = read(&SERVED[1]).wrapping_add(read(&NO_ROOM));
     same("handler 2", read(&HANDLED[1]), served);
-    same("handler 3", read(&HANDLED[2]), read(&SERVED[2]));
+    // Handler 3 has no such count, because several of its interrupts may give one signal.
     for (number, task) in TASKS.iter().enumerate() {
         let level = id_of(number).priority().map_or(0, |p| p.level());
         if level != task.priority {
@@ -169,6 +175,45 @@ fn check_counts(me: &Me) {
             );
         }
     }
+}
+
+/// Finds a thread that still waits although what it waits for is there, so its wake-up got lost.
+/// The next one would wake it and hide that. Called by the second timer's interrupt, which nothing
+/// that calls the kernel can interrupt.
+pub fn check_waiters() {
+    let check = |waiters: &[usize], doing: Doing, there: u32| {
+        // The kernel wakes one thread for each. Those may not have run yet.
+        let awake = waiters.iter().filter(|&&n| !id_of(n).is_blocked()).count() as u32;
+        let left = waiters
+            .iter()
+            .find(|&&n| TASKS[n].does(doing) && id_of(n).is_blocked());
+        if let Some(&left) = left
+            && there > awake
+        {
+            fail(Kind::Lost, TASKS[left].name, doing, there, awake);
+        }
+    };
+    // All counts are written after the call into the kernel, so none is ahead of it.
+    let missing = |given: &AtomicU32, taken: &AtomicU32| {
+        given.load(Relaxed).saturating_sub(taken.load(Relaxed))
+    };
+    check(&TAKERS, Doing::Permit, missing(&RELEASED, &TAKEN));
+    let items = ITEMS.len() as u32;
+    check(&[RECEIVER], Doing::Receive, items);
+    check(&SENDERS, Doing::Send, ITEMS_ROOM as u32 - items);
+    check(
+        &[HANDLER_1],
+        Doing::Permit,
+        missing(&SIGNALLED[0], &SERVED[0]),
+    );
+    check(
+        &[HANDLER_2],
+        Doing::Receive,
+        missing(&SIGNALLED[1], &SERVED[1]),
+    );
+    let signals = missing(&SIGNALLED[2], &SERVED[2]);
+    check(&[HANDLER_3], Doing::Notification, signals);
+    check(&[HANDLER_3], Doing::Flags, signals);
 }
 
 // Sleeping.
@@ -205,6 +250,8 @@ fn other_priority(me: &mut Me) {
 static PERMITS: Semaphore = Semaphore::new(0);
 const PER_EPOCH: u32 = 600;
 static GIVEN: AtomicU32 = AtomicU32::new(0);
+/// The same, but counted after the release.
+static RELEASED: AtomicU32 = AtomicU32::new(0);
 static TAKEN: AtomicU32 = AtomicU32::new(0);
 static GIVEN_AT: AtomicU32 = AtomicU32::new(0);
 
@@ -221,9 +268,13 @@ fn give(me: &mut Me) {
         for _ in 0..count {
             GIVEN_AT.store(now(me.cx), Relaxed);
             GIVEN.fetch_add(1, Relaxed);
-            if !faults::due(Fault::Permit) && !PERMITS.release(me.cx) {
+            if faults::due(Fault::Permit) {
+                continue;
+            }
+            if !faults::due(Fault::LostTimedPermit) && !PERMITS.release(me.cx) {
                 fail(Kind::Count, "the semaphore is full", (), left, 0);
             }
+            RELEASED.fetch_add(1, Relaxed);
         }
         left -= count;
     }
@@ -336,7 +387,8 @@ struct Item {
     number: u32,
     sent: u32,
 }
-static ITEMS: Queue<Item, 4> = Queue::new();
+const ITEMS_ROOM: usize = 4;
+static ITEMS: Queue<Item, ITEMS_ROOM> = Queue::new();
 const ITEMS_EACH: u32 = 200;
 
 fn send(me: &mut Me, from: usize) {
@@ -521,6 +573,8 @@ pub static RAISED: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 /// Raised again before the handler ran, which gives one interrupt.
 pub static MERGED: AtomicU32 = AtomicU32::new(0);
 static HANDLED: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+/// The same, but counted after the handler has called the kernel, and only if it had room.
+static SIGNALLED: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 static HANDLED_AT: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 static SERVED: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 static NO_ROOM: AtomicU32 = AtomicU32::new(0);
@@ -553,22 +607,31 @@ pub fn connect_handlers() {
         HANDLED_AT[INDEX].store(now, Relaxed);
         HANDLED[INDEX].fetch_add(1, Relaxed);
         // SAFETY: this is the handler of an interrupt of level 1 to 3.
-        unsafe {
+        let room = unsafe {
             in_interrupt(|isr| match INDEX {
                 0 => {
-                    SEEN.release_from_isr(isr);
-                }
-                1 => {
-                    if STAMPS.try_send(isr, now).is_err() {
-                        NO_ROOM.fetch_add(1, Relaxed);
+                    if !faults::due(Fault::LostPermit) {
+                        SEEN.release_from_isr(isr);
                     }
+                    true
                 }
+                1 => faults::due(Fault::LostItem) || STAMPS.try_send(isr, now).is_ok(),
                 _ => {
-                    id_of(HANDLER_3).notify_from_isr(isr, 1);
-                    SIGNALS.set_from_isr(isr, 1);
+                    let (task, id) = (&TASKS[HANDLER_3], id_of(HANDLER_3));
+                    let lose =
+                        |doing, fault| task.does(doing) && id.is_blocked() && faults::due(fault);
+                    if !lose(Doing::Notification, Fault::LostNotification) {
+                        id.notify_from_isr(isr, 1);
+                    }
+                    if !lose(Doing::Flags, Fault::LostFlags) {
+                        SIGNALS.set_from_isr(isr, 1);
+                    }
+                    true
                 }
             })
         };
+        let count = if room { &SIGNALLED[INDEX] } else { &NO_ROOM };
+        count.fetch_add(1, Relaxed);
     }
     interrupt::connect(Source::SOFTWARE[1], Level::One, handler::<0>);
     interrupt::connect(Source::SOFTWARE[2], Level::Two, handler::<1>);
@@ -596,7 +659,7 @@ const PAUSE: u32 = 20_000;
 
 fn after_handler_1(me: &mut Me) {
     while !all_served(0) {
-        let got = me.timed(Doing::Interrupt, PAUSE, |d| SEEN.acquire(me.cx, d).ok());
+        let got = me.timed(Doing::Permit, PAUSE, |d| SEEN.acquire(me.cx, d).ok());
         // Without a permit there must be nothing to serve, or only since a moment.
         if got.is_some() || HANDLED[0].load(Relaxed) != SERVED[0].load(Relaxed) {
             check_handler(me, HANDLED_AT[0].load(Relaxed));
@@ -608,7 +671,7 @@ fn after_handler_1(me: &mut Me) {
 fn after_handler_2(me: &mut Me) {
     while !all_served(1) {
         let wait = |d| STAMPS.receive(me.cx, d).ok();
-        if let Some(stamp) = me.timed(Doing::Interrupt, PAUSE, wait) {
+        if let Some(stamp) = me.timed(Doing::Receive, PAUSE, wait) {
             check_handler(me, stamp);
             SERVED[1].fetch_add(1, Relaxed);
         }
@@ -620,10 +683,11 @@ fn after_handler_3(me: &mut Me) {
     while !all_served(2) {
         turn += 1;
         if turn % 2 == 0 {
-            me.timed(Doing::Interrupt, PAUSE, |d| me.cx.wait_notification(d).ok());
+            let wait = |d| me.cx.wait_notification(d).ok();
+            me.timed(Doing::Notification, PAUSE, wait);
         } else {
             let wait = |d| SIGNALS.wait(me.cx, Wait::Any(1), d).ok();
-            me.timed(Doing::Interrupt, PAUSE, wait);
+            me.timed(Doing::Flags, PAUSE, wait);
             SIGNALS.clear(1);
         }
         // Several interrupts may give one signal.

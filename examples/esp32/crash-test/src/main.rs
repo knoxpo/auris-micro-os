@@ -106,7 +106,8 @@ fn main() -> ! {
         .map_or(0, |r| r.sequence as usize);
     let emulated = reset::emulated();
     if let Some(threads) = CRASHES.get(count)
-        && !(emulated && count == 2)
+        // The last one needs the watchdog.
+        && !(emulated && count == CRASHES.len() - 1)
     {
         watchdog::start(LIMIT_SECONDS);
         start(threads);

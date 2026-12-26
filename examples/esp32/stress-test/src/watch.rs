@@ -30,6 +30,8 @@ pub enum Kind {
     Late,
     /// Still waits although its time and its limit have passed.
     Overdue,
+    /// Still waits although what it waits for is there.
+    Lost,
     /// Something was lost or came twice.
     Count,
     /// Queue items came in the wrong order.
@@ -51,7 +53,7 @@ pub fn fail(kind: Kind, who: &str, what: impl Debug, a: u32, b: u32) -> ! {
 }
 
 /// What a thread waits for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Doing {
     Nothing,
@@ -63,13 +65,12 @@ pub enum Doing {
     Flags,
     Notification,
     Epoch,
-    Interrupt,
 }
 
 impl Doing {
     fn from(number: u32) -> Self {
         use Doing::*;
-        const ALL: [Doing; 10] = [
+        const ALL: [Doing; 9] = [
             Nothing,
             Sleep,
             Permit,
@@ -79,7 +80,6 @@ impl Doing {
             Flags,
             Notification,
             Epoch,
-            Interrupt,
         ];
         ALL[number as usize % ALL.len()]
     }
@@ -129,7 +129,12 @@ impl Task {
 
     /// If it waits for a mutex: the number of this wait.
     pub fn locking(&self) -> Option<u32> {
-        (self.doing.load(Acquire) == Doing::Lock as u32).then(|| self.waits.load(Relaxed))
+        self.does(Doing::Lock).then(|| self.waits.load(Relaxed))
+    }
+
+    /// Whether it waits for this, or is just about to, or has just done so.
+    pub fn does(&self, doing: Doing) -> bool {
+        self.doing.load(Acquire) == doing as u32
     }
 
     fn check(&self, now: u32) {
@@ -333,6 +338,8 @@ fn on_tick() {
         }
     }
 
+    // Before the next interrupt could wake whoever missed the last one.
+    work::check_waiters();
     let mut chance = Random(CHANCE.load(Relaxed));
     work::raise(chance.pick(0, 3) as usize);
     let next = chance.pick(100, 900);

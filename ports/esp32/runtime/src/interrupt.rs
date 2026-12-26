@@ -184,6 +184,13 @@ pub fn switch_requested() -> bool {
     SWITCH.is_raised()
 }
 
+/// Whether a request has arrived at the processor, which then switches as soon as interrupts are
+/// allowed.
+#[inline(always)]
+pub fn switch_arrived() -> bool {
+    arrived() & 1 << SWITCH_LINE != 0
+}
+
 /// Switches at once, without an interrupt. Returns when the switch function chooses this thread
 /// again.
 ///
@@ -248,10 +255,15 @@ unsafe fn write_enabled(lines: u32) {
 /// The enabled lines that want to interrupt now.
 #[inline(always)]
 pub(crate) fn pending() -> u32 {
+    arrived() & enabled()
+}
+
+#[inline(always)]
+fn arrived() -> u32 {
     let lines: u32;
     // SAFETY: only reads a register.
     unsafe { asm!("rsr.interrupt {0}", out(reg) lines) };
-    lines & enabled()
+    lines
 }
 
 /// Masks level 1 to 3, as the way out of an interrupt needs. It ends with the state of the frame.

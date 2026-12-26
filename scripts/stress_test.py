@@ -1,5 +1,5 @@
 """Tests how stress.py judges a run, with made-up output in place of a board."""
-import os, sys
+import io, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stress
@@ -69,3 +69,36 @@ check("a wrong clock", [(when * 1.03, data) for when, data in good()], "inconclu
 check("a panic", instead(6, b"\r\npanic at work.rs:1: stress: Late\r\n"), "fail")
 check("a failure", instead(12, line("result FAIL", 11, 100_400)), "fail")
 check("a failure before a pass", instead(6, line("result FAIL", 5, 50_000)), "fail")
+
+
+# The part that talks to the board, with a stand-in for the port. First the board starts something
+# else, as if the command came too early. Then its adapter goes away for a moment.
+class Port:
+    def __init__(self):
+        self.opened = 0
+        wrong = START.replace(b"seconds=100", b"seconds=60")
+        self.says = [b"stress ready, build=abc\r\n", wrong, b"stress ready, build=abc\r\n", START,
+                     line("status", 1, 10_000), OSError(), line("result pass", 2, 100_400)]
+
+    def open_port(self, _):
+        self.opened += 1
+        if self.opened == 3:
+            raise OSError(6, "Device not configured")
+        return os.open(os.devnull, os.O_RDWR)
+
+    def start(self, fd, reset):
+        assert reset == (self.opened <= 2)
+
+    def read(self, fd, _):
+        said = self.says.pop(0)
+        if isinstance(said, OSError):
+            raise said
+        return said
+
+
+stress.time.sleep = lambda _: None
+port, log = Port(), io.BytesIO()
+run = stress.listen(port, "", log, "abc", SECONDS, 7)
+assert run.started and run.ended and port.opened == 4 and not port.says
+assert b"[wrong start]" in log.getvalue() and b"[port opened again]" in log.getvalue()
+print("pass a wrong start and a lost port")
