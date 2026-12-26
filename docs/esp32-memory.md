@@ -33,6 +33,8 @@ little with each build.
 `ports/esp32/radio` uses the 64 KiB of the controller, and 48 KiB of the upper data RAM as a heap
 of its own. The linker script keeps everything else out of both. The closed libraries also take 36 KiB of
 instruction RAM. [Sizes](../benchmarks/radio-start-374ca4e9c3f8.txt) of a first program with it.
+On the board, that program used at most 11,344 bytes of the heap and 1,632 of the 5,120 bytes of the
+library's stack, while advertising and listening, [without a connection](../benchmarks/radio-start-cee4c15a6961.txt).
 
 The controller also has first values at `3FFAE6E0` to `3FFAFF10`, in the gap below its region.
 

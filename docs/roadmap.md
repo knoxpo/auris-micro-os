@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 1 of 6 | 2.2 builds, and 2.1 is written. Neither was tested on the ESP32 |
+| M2 Radio contract | 2 of 6 | 2.1 and 2.2 are done. The Bluetooth controller starts on the ESP32. That has to be repeated with the newest kernel, see 2.3 |
 | M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -32,8 +32,8 @@ A branch is created when its work starts. How branches work is described in
 |---|---|---|
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
-| 2.1 eFuse and random numbers | `feature/efuse-random` | `phase/2-radio-contract` |
-| 2.2 Copy without `esp-hal` | `feature/radio-copy` | `phase/2-radio-contract` |
+| 2.3 Radio start-up | `feature/radio-copy`, merged. Board tests with the newest kernel are still to come | `phase/2-radio-contract` |
+| 2.4 Packet path | `feature/bluetooth-host` | `phase/2-radio-contract` |
 
 ## M0 Facts
 
@@ -128,15 +128,24 @@ for the radio's analog part, is treated the same way. Both are published under M
 and the copy keeps their licence texts.
 
 - [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
-- [ ] **2.1 eFuse and random numbers.** *Partly done.*
+- [x] **2.1 eFuse and random numbers.**
   Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
-  Written: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
-  Missing: nothing of this has run on the ESP32. `chip-test` prints the address, to compare with `espflash board-info`, and tests the ADC's noise source.
+  Works: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
+  Proof on the ESP32, at commit `cee4c15`: `chip-test` printed the same factory address as `espflash board-info`. It also shows that the driver says "off" without a noise source and "ADC" with it, and that it refuses random numbers without one, also once somebody else takes the ADC.
+  Not covered: no board test asks yet whether the driver says "radio" while the radio is on. Nothing here can tell real noise from numbers that only look random.
 - [x] **2.2 Copy without `esp-hal`.**
   Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
   Proof: `ports/esp32/radio` builds for Bluetooth on our chip layer, runtime and kernel. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no `esp-hal`, and refused it when it was added on purpose. Its [list](../ports/esp32/radio/ORIGIN.md) names what is left from Espressif, and what is not clear about the licences. [Sizes](../benchmarks/radio-start-374ca4e9c3f8.txt) next to those of 0.5.
-  This says only that it builds: nothing of it has run on the ESP32. `radio-start` is written for 2.3.
-- [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
+  This item says only that it builds. What it does on the ESP32 is in 2.3.
+- [ ] **2.3 Radio start-up.** *Partly done.*
+  Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
+  Works on the ESP32, at commit `cee4c15`: `radio-start` ended with ok, in [the result](../benchmarks/radio-start-cee4c15a6961.txt). The controller ran after 226 ms, answered 10 commands, and heard 124 advertisements with its own advertising switched on. It reused calibration data that the start before had stored. The library called 33 of its 61 callbacks, and the 28 others are listed.
+  Missing:
+  - The same run with the newest kernel, which switches threads in another way. The run above was before that.
+  - A test for each of the 33. They ran and the start worked, but no test checks what each one does. The answers about sharing the radio with Wi-Fi are fixed.
+  - The callbacks during a connection. The list covers only the start, advertising and listening, so 2.5 can add some.
+  - Another device that sees its advertisements. The controller only accepted the commands for them.
+  - The output of a start that measures and stores the calibration. Only the start after it was recorded.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
 - [ ] **2.5 First connection.** Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
 

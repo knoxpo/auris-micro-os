@@ -1,0 +1,91 @@
+The radio on the board, roadmap items 2.1 and 2.3. Run on 27 December 2026.
+settings chip: ESP32 revision 3.1, one core at 240 MHz
+settings build: cee4c15a6961, with the kernel from before the faster thread switch. NOT REPEATED
+settings   with the newer kernel, which has been under the radio since the merge after this commit.
+settings commands: scripts/run.sh radio-start, HOST=chip_test.py scripts/run.sh chip-test 120,
+settings   scripts/run.sh kernel-test, and espflash board-info. Both tests passed, and chip-test
+settings   printed the same factory address as board-info
+settings calibration: the flash image leaves its place empty, and the board starts twice, once
+settings   after writing and once for this output. This is the second start. So the first one
+settings   stored the data, but its own output was not recorded
+settings callbacks: no host and no connection. Only the start, advertising, and 5 seconds of listening
+result the controller runs after 226 ms, calibration: Reused
+result command 0x0c03: ok []
+result command 0x1001: ok [08, 0e, 03, 08, 60, 00, 0e, 03]
+result command 0x1009: ok (the address, left out here. It is the Bluetooth address that chip-test printed)
+result command 0x0c01: ok []
+result command 0x2006: ok []
+result command 0x2008: ok []
+result command 0x200a: ok []
+result command 0x200b: ok []
+result command 0x200c: ok []
+result command 0x200c: ok []
+result heard 124 advertisements while advertising, and dropped 0
+result callbacks that were called:
+result   set_isr: 1
+result   ints_on: 3
+result   interrupt_disable: 8428
+result   interrupt_restore: 8428
+result   semphr_create: 3
+result   semphr_take: 807
+result   semphr_give: 811
+result   queue_create: 1
+result   queue_send: 2
+result   queue_send_from_isr: 795
+result   queue_recv: 798
+result   task_create: 1
+result   is_in_isr: 12
+result   cause_sw_intr_to_core: 161
+result   malloc_internal: 5
+result   read_efuse_mac: 1
+result   srand: 4
+result   rand: 107
+result   btdm_hus_2_lpcycles: 3
+result   coex_bt_request: 311
+result   coex_bt_release: 359
+result   coex_register_bt_cb: 1
+result   coex_bb_reset_lock: 535
+result   coex_bb_reset_unlock: 535
+result   coex_schm_register_btdm_callback: 1
+result   coex_schm_status_bit_clear: 3
+result   coex_schm_status_bit_set: 2
+result   coex_wifi_channel_get: 1
+result   set_isr_l3: 2
+result   interrupt_l3_disable: 493
+result   interrupt_l3_restore: 493
+result   coex_version_get: 1
+result   patch_apply: 1
+result callbacks that were never called:
+result   task_yield
+result   task_yield_from_isr
+result   semphr_delete
+result   semphr_take_from_isr
+result   semphr_give_from_isr
+result   mutex_create
+result   mutex_delete
+result   mutex_lock
+result   mutex_unlock
+result   queue_delete
+result   queue_recv_from_isr
+result   task_delete
+result   malloc
+result   free
+result   btdm_lpcycles_2_hus
+result   btdm_sleep_check_duration
+result   btdm_sleep_enter_phase1
+result   btdm_sleep_enter_phase2
+result   btdm_sleep_exit_phase1
+result   btdm_sleep_exit_phase2
+result   btdm_sleep_exit_phase3
+result   coex_bt_wakeup_request
+result   coex_bt_wakeup_request_end
+result   coex_schm_interval_get
+result   coex_schm_curr_period_get
+result   coex_schm_curr_phase_get
+result   coex_register_wifi_channel_change_callback
+result   custom_queue_create
+result radio heap: HeapUse { size: 49152, used: 11216, most: 11344 }
+result stack of idle: 352 of 2048
+result stack of main: 1440 of 8192
+result stack of btController: 1632 of 5120
+result radio-start: ok
