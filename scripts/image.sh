@@ -28,3 +28,18 @@ pack record "$out/bad.bin" 0.2.0 "$out/bad-record.bin"
 pack select a 0 "$out/select-a.bin"
 pack select b 1 "$out/select-b.bin"
 ls -l "$out"
+
+# One file per test, so a single write sets up the whole board.
+fill() {
+  dd if=/dev/zero bs=1024 count=2048 2>/dev/null | LC_ALL=C tr '\0' '\377' >"$1"
+}
+put() { dd if="$out/$3" of="$1" bs=4096 seek=$(($2 / 4096)) conv=notrunc 2>/dev/null; }
+fill "$out/first.img"
+put "$out/first.img" 0x1000 boot.bin
+put "$out/first.img" 0x10000 select-a.bin
+put "$out/first.img" 0x20000 good.bin
+put "$out/first.img" 0xFF000 good-record.bin
+# The update: slot B with its record in place, up to the end of the slot.
+dd if="$out/first.img" bs=4096 skip=256 count=224 of="$out/update.img" 2>/dev/null
+dd if="$out/bad.bin" of="$out/update.img" conv=notrunc 2>/dev/null
+dd if="$out/bad-record.bin" of="$out/update.img" bs=4096 seek=223 conv=notrunc 2>/dev/null

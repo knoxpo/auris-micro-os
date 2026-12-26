@@ -168,8 +168,12 @@ unsafe fn cache_off() -> u32 {
 /// `control` must come from [`cache_off`].
 #[inline(always)]
 unsafe fn cache_restore(control: u32) {
-    // SAFETY: puts back the setting that was there.
-    unsafe { reg::write(CACHE_CONTROL, control) }
+    // SAFETY: puts back the setting that was there. The write is still on its way when the
+    // next instruction runs, and that one may be in flash. Reading back waits for it.
+    unsafe {
+        reg::write(CACHE_CONTROL, control);
+        while reg::read(CACHE_CONTROL) & CACHE_ENABLE != control & CACHE_ENABLE {}
+    }
 }
 
 // These three stay separate and free of branches on data, so the compiler has no reason
