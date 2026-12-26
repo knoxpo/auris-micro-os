@@ -5,14 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use auris_boot::Slot;
+use auris_boot::{Slot, crc32};
 use auris_pack::FlashFile;
 use serde_json::Value;
 
 use crate::{
     output::{Failure, array, object, string},
     packages::{self, Espressif, Packages, System},
-    project,
+    project::{self, Project},
     toolchain::Toolchain,
 };
 
@@ -20,20 +20,37 @@ use crate::{
 /// reserved for growth.
 const MAX_PROGRAM: usize = 704 * 1024;
 const MAX_BOOTLOADER: usize = 48 * 1024;
+const FLASH_FILE: &str = "flash.bin";
+/// Says what `flash.bin` was built for, and holds its checksum.
+const BUILT_FOR: &str = "flash.json";
 const BOOTLOADER: &str = "auris-bootloader-esp32";
+
+/// A finished build.
+pub struct Image {
+    pub name: String,
+    pub version: String,
+    /// Holds `flash.bin`.
+    pub folder: PathBuf,
+    /// The contents of `flash.bin`.
+    pub flash: Vec<u8>,
+}
 
 /// Returns what to print.
 pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     let locked = parse(args)?;
-    let here = env::current_dir()
-        .map_err(|e| Failure::failed(format!("cannot open the current folder: {e}")))?;
+    build(locked, json).map(|(_, text)| text)
+}
+
+/// Returns what to print as well.
+pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
+    let here = project::here()?;
     let project = project::find(&here)?;
     let toolchain = Toolchain::find()?;
 
     let metadata = toolchain.metadata(&project.folder, locked)?;
     let packages = Packages::new(&metadata);
     let out = packages.target_folder().join("auris");
-    let flash_file = out.join("flash.bin");
+    let flash_file = out.join(FLASH_FILE);
     // From here on, a build that fails leaves no older program that could be taken for the new one.
     remove(&flash_file)?;
     fs::create_dir_all(&out)
@@ -42,11 +59,7 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     let root = packages.root()?;
     let name = root["name"].as_str().unwrap_or_default();
     let version = root["version"].as_str().unwrap_or_default();
-    let numbers = auris_pack::parse_version(version).map_err(|_| {
-        Failure::failed(format!(
-            "the version {version} in Cargo.toml does not fit. Use three plain numbers up to 65535, such as 1.2.3"
-        ))
-    })?;
+    let numbers = version_numbers(version)?;
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
         cargo.args(locked.then_some("--locked"));
@@ -71,13 +84,24 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     check_size(name, app.len(), MAX_PROGRAM)?;
 
     let flash = pack(&app_file, &boot, &app, version, numbers)?;
-    fs::write(&flash_file, flash)
-        .map_err(|e| Failure::failed(format!("cannot write {}: {e}", flash_file.display())))?;
+    // The program last, so that it is never there with an older note.
+    let mut note = built_for(&project, &system, name, version)
+        .map(|(key, value)| (key, string(&value)))
+        .to_vec();
+    note.push(("crc32", crc32(&flash).to_string()));
+    write(&out.join(BUILT_FOR), object(&note).as_bytes())?;
+    write(&flash_file, &flash)?;
+    let image = Image {
+        name: name.into(),
+        version: version.into(),
+        folder: out,
+        flash,
+    };
 
     let mut names: Vec<_> = espressif.iter().map(|e| e.name.as_str()).collect();
     names.dedup();
     if json {
-        return Ok(object(&[
+        let text = object(&[
             ("ok", "true".into()),
             ("name", string(name)),
             ("version", string(version)),
@@ -88,7 +112,8 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
             ("bootloader_bytes", boot.len().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
             ("espressif", array(names.iter().map(|n| string(n)))),
-        ]));
+        ]);
+        return Ok((image, text));
     }
     let shown = flash_file.strip_prefix(&here).unwrap_or(&flash_file);
     let mut text = format!(
@@ -106,7 +131,78 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
             names.join(", ")
         );
     }
-    Ok(text)
+    Ok((image, text))
+}
+
+/// The result of an earlier build, if it still fits the project.
+pub fn existing(locked: bool) -> Result<Image, Failure> {
+    let here = project::here()?;
+    let project = project::find(&here)?;
+    let metadata = Toolchain::find()?.metadata(&project.folder, locked)?;
+    let packages = Packages::new(&metadata);
+    let system = packages.system()?;
+    let root = packages.root()?;
+    let name = root["name"].as_str().unwrap_or_default();
+    let version = root["version"].as_str().unwrap_or_default();
+
+    const AGAIN: &str = "Leave out --no-build to build it again";
+    let folder = packages.target_folder().join("auris");
+    let file = folder.join(FLASH_FILE);
+    let flash = fs::read(&file)
+        .map_err(|e| Failure::failed(format!("cannot read {}: {e}. {AGAIN}", file.display())))?;
+    // A missing or broken note fits nothing.
+    let note = fs::read(folder.join(BUILT_FOR)).unwrap_or_default();
+    let note: Value = serde_json::from_slice(&note).unwrap_or_default();
+    for (key, now) in built_for(&project, &system, name, version) {
+        let then = note[key].as_str().unwrap_or("unknown");
+        if then != now {
+            return Err(Failure::failed(format!(
+                "{} was built for another project or other settings: {key} was {then}, and is {now} now. {AGAIN}",
+                file.display()
+            )));
+        }
+    }
+    if note["crc32"] != crc32(&flash) {
+        return Err(Failure::failed(format!(
+            "{} is damaged: it has changed since the build. {AGAIN}",
+            file.display()
+        )));
+    }
+    Ok(Image {
+        name: name.into(),
+        version: version.into(),
+        folder,
+        flash,
+    })
+}
+
+/// What has to be the same for `flash --no-build`.
+fn built_for(
+    project: &Project,
+    system: &System,
+    name: &str,
+    version: &str,
+) -> [(&'static str, String); 5] {
+    [
+        ("name", name.into()),
+        ("version", version.into()),
+        ("profile", project.profile.clone()),
+        ("target", project.target.into()),
+        ("auris", system.source.clone()),
+    ]
+}
+
+fn version_numbers(version: &str) -> Result<[u16; 3], Failure> {
+    auris_pack::parse_version(version).map_err(|_| {
+        Failure::failed(format!(
+            "the version {version} in Cargo.toml does not fit. Use three plain numbers up to 65535, such as 1.2.3"
+        ))
+    })
+}
+
+pub fn write(file: &Path, bytes: &[u8]) -> Result<(), Failure> {
+    fs::write(file, bytes)
+        .map_err(|e| Failure::failed(format!("cannot write {}: {e}", file.display())))
 }
 
 /// Returns whether --locked is there.

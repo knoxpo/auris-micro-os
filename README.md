@@ -37,23 +37,24 @@ To start a project of your own, in a folder outside this one:
 ```bash
 cargo build -p auris-cli                              # here; makes target/debug/auris
 <this folder>/target/debug/auris new device --profile micro --target esp32-wroom-32 --os-path <this folder>
-cd device && <this folder>/target/debug/auris build
+cd device && <this folder>/target/debug/auris flash --monitor
 ```
 
-`auris build` compiles the program and the bootloader, checks both, and writes
+`auris flash` builds, writes the program and the bootloader to the ESP32, and restarts it.
+`--monitor` then shows the output until Ctrl-C. Radio calibration, factory data and slot B on
+the board stay, but an update in slot B no longer starts. `--dry-run` shows all this without
+touching the board, and `--no-build` writes the last build again. `auris monitor` alone
+restarts the board and shows its output. For scripts, `--seconds` and `--until` end it.
+`auris --help` lists everything.
+
+`auris build` only compiles the program and the bootloader, checks both, and writes
 `target/auris/flash.bin`. It finds the ESP32 compiler and linker by itself. Do the first build
 without `--locked`: it adds the project itself to `Cargo.lock` and drops the packages that it
 does not use. The versions stay the same, and later builds can use `--locked`.
 
-There is no command yet that writes to a board. Until there is, do it from this folder. This
-overwrites the first 1 MiB of the ESP32. Keep the build in the same line: if Cargo cannot read
-the project, the `flash.bin` of the last build stays, and it would be written instead.
-
-```bash
-(cd <your project> && <this folder>/target/debug/auris build) &&
-  scripts/flash.sh 0 <your project>/target/auris/flash.bin && scripts/listen.sh 10
-```
-
 After an update of this folder, build the `auris` command again.
 
-Set `PORT` to the board's serial port if there is more than one.
+If there is more than one USB serial adapter, choose the board's port with `--port` or
+`AURIS_PORT` for the `auris` command, and with `PORT` for the scripts. Where several people or
+agents share the board, put `<this folder>/scripts/board.sh` in front of `auris flash` and
+`auris monitor`, so that they [take turns](docs/branches.md#sharing-the-test-board).

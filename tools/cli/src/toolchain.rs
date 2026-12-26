@@ -13,8 +13,9 @@ use serde_json::Value;
 
 use crate::output::Failure;
 
-/// The same as in scripts/env.sh, which installs it. A test compares them.
+/// The same as in scripts/env.sh, for scripts/setup.sh to install. A test compares them.
 const XTENSA_VERSION: &str = "1.100.0.0";
+const ESPFLASH_VERSION: &str = "4.7.0";
 pub const TRIPLE: &str = "xtensa-esp32-none-elf";
 const LINKER: &str = "xtensa-esp32-elf-gcc";
 const INSTALL: &str = "Run scripts/setup.sh in the Auris repository, which installs it";
@@ -44,6 +45,7 @@ impl Toolchain {
         let folders = [folder].into_iter().chain(env::split_paths(&search));
         let path = env::join_paths(folders)
             .map_err(|e| Failure::failed(format!("cannot add the linker to PATH: {e}")))?;
+        check_espflash()?;
         Ok(Self { path })
     }
 
@@ -131,6 +133,21 @@ impl Toolchain {
     }
 }
 
+/// What espflash writes and says can change between versions, so take only the tested one.
+pub fn check_espflash() -> Result<(), Failure> {
+    let output = Command::new("espflash")
+        .arg("--version")
+        .output()
+        .map_err(|e| no_start("espflash", &e))?;
+    let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if version == format!("espflash {ESPFLASH_VERSION}") {
+        return Ok(());
+    }
+    Err(Failure::failed(format!(
+        "Auris needs espflash {ESPFLASH_VERSION}, but the one in PATH says: {version}. {INSTALL}"
+    )))
+}
+
 /// A program of the `esp` toolchain. `rustup run` chooses it even if RUSTUP_TOOLCHAIN or a
 /// rust-toolchain.toml says something else.
 fn esp(path: &OsString, program: &str) -> Command {
@@ -174,7 +191,7 @@ fn linker_folder(sysroot: &Path) -> Result<PathBuf, Failure> {
     })
 }
 
-fn no_start(program: &str, error: &io::Error) -> Failure {
+pub fn no_start(program: &str, error: &io::Error) -> Failure {
     Failure::failed(match error.kind() {
         io::ErrorKind::NotFound => {
             format!("{program} is not installed, or its folder is not in PATH. {INSTALL}")
@@ -213,9 +230,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_compiler_version_is_the_one_that_setup_installs() {
+    fn the_versions_are_the_ones_that_setup_installs() {
         let scripts = include_str!("../../../scripts/env.sh");
         assert!(scripts.contains(&format!("\nXTENSA_VERSION={XTENSA_VERSION}\n")));
+        assert!(scripts.contains(&format!("\nESPFLASH_VERSION={ESPFLASH_VERSION}\n")));
     }
 
     #[test]

@@ -25,6 +25,8 @@ pub struct System {
     pub folder: PathBuf,
     /// From `auris new --os-path`, so not a release.
     pub local: bool,
+    /// Tells releases apart: address and tag, or the folder of a local copy.
+    pub source: String,
 }
 
 /// An Espressif package, and the package that depends on it.
@@ -86,7 +88,15 @@ impl<'a> Packages<'a> {
         } else {
             same_release(text(auris, "source"), text(auris, "version"), VERSION)?;
         }
-        Ok(System { folder, local })
+        let source = match auris["source"].as_str() {
+            Some(source) => source.to_owned(),
+            None => folder.display().to_string(),
+        };
+        Ok(System {
+            folder,
+            local,
+            source,
+        })
     }
 
     /// The Espressif packages in a program, without what they need themselves. Looks only

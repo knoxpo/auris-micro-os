@@ -8,10 +8,12 @@ use std::{
 /// A check or a build failed, or something in this computer went wrong, such as a full disk.
 const FAILED: u8 = 1;
 const WRONG_USAGE: u8 = 2;
+/// The board was not found or does not answer.
+const NO_DEVICE: u8 = 3;
 /// The program is too big.
 const OVER_BUDGET: u8 = 4;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Failure {
     code: u8,
     message: String,
@@ -35,11 +37,22 @@ impl Failure {
         }
     }
 
+    pub fn device(message: impl Into<String>) -> Self {
+        Self {
+            code: NO_DEVICE,
+            ..Self::usage(message)
+        }
+    }
+
     pub fn budget(message: impl Into<String>) -> Self {
         Self {
             code: OVER_BUDGET,
             ..Self::usage(message)
         }
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
     }
 
     /// For a wrong value that is in a file and not on the command line.
@@ -82,7 +95,8 @@ pub fn print(text: &str) {
     let _ = writeln!(io::stdout(), "{text}");
 }
 
-fn print_error(text: &str) {
+/// For messages and progress.
+pub fn print_error(text: &str) {
     let _ = writeln!(io::stderr(), "{text}");
 }
 

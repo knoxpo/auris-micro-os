@@ -1,7 +1,7 @@
 //! Reads the files of a project that Cargo does not know: `auris.toml` and the board file.
 
 use std::{
-    fs,
+    env, fs,
     path::{Path, PathBuf},
 };
 
@@ -21,6 +21,10 @@ pub struct Project {
     pub target: &'static str,
     /// As the target file has it, such as 4MB.
     pub flash_size: &'static str,
+}
+
+pub fn here() -> Result<PathBuf, Failure> {
+    env::current_dir().map_err(|e| Failure::failed(format!("cannot open the current folder: {e}")))
 }
 
 /// Finds the project from any folder inside it, as Cargo does.
