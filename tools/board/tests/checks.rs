@@ -36,14 +36,10 @@ fn every_check_has_a_passing_and_a_failing_example() {
         assert_eq!(lines(&project.warnings), "", "{code}");
 
         let fail = example(&format!("{code}-fail.toml")).expect(code);
-        let app = example(&format!("{code}-fail.auris.toml"));
-        let result = read(app.as_deref().unwrap_or(APP), &fail, TARGETS);
-        let (mark, mut found) = match result {
+        let (mark, found) = match read(APP, &fail, TARGETS) {
             Ok(project) => ("# warned: ", project.warnings),
             Err(refused) => ("# refused: ", refused.problems),
         };
-        // Those of the settings file. See `services_are_refused`.
-        found.retain(|p| p.file == "board.toml");
         let [problem] = &found[..] else {
             panic!("{code}: {}", lines(&found));
         };

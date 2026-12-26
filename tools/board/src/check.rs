@@ -54,7 +54,6 @@ struct Claim {
 
 struct Checker<'a> {
     target: &'a Target,
-    radio: bool,
     claims: Vec<Claim>,
     /// Every number in the file that could be a pin, so that no advice names one of them.
     mentioned: Vec<i64>,
@@ -65,7 +64,6 @@ struct Checker<'a> {
 pub fn board(
     file: &File,
     target: &Target,
-    radio: bool,
     problems: &mut Vec<Problem>,
     warnings: &mut Vec<Problem>,
 ) -> Option<Board> {
@@ -98,7 +96,6 @@ pub fn board(
     });
     let mut checker = Checker {
         target,
-        radio,
         claims: console.collect(),
         mentioned,
         warnings,
@@ -330,15 +327,15 @@ impl Checker<'_> {
             );
         }
         if how == Use::Analog {
-            let second = pins.adc2.contains(&pin);
-            if !second && !pins.adc1.contains(&pin) {
-                return refuse("HW-007", format!("GPIO{pin} is not connected to an ADC"));
-            }
-            if second && self.radio {
+            // Also without the radio, because no driver supports ADC2.
+            if pins.adc2.contains(&pin) {
                 return refuse(
                     "HW-005",
-                    format!("GPIO{pin} is on ADC2, which does not work while the radio is on"),
+                    format!("GPIO{pin} is on ADC2, which Auris leaves to the radio"),
                 );
+            }
+            if !pins.adc1.contains(&pin) {
+                return refuse("HW-007", format!("GPIO{pin} is not connected to an ADC"));
             }
         }
         if let Some((_, effect)) = pins.strapping.iter().find(|(p, _)| *p == pin) {

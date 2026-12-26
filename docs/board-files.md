@@ -86,7 +86,7 @@ another pin, such as GPIO4`.
 | HW-002 | A pin that belongs to the flash |
 | HW-003 | A pin that is used twice, or by the serial console |
 | HW-004 | Two devices with the same address on one bus |
-| HW-005 | An analog input on ADC2 while the radio is on |
+| HW-005 | An analog input on ADC2, also without the radio |
 | HW-006 | Two edge interrupts in one group of pins, which chip fault 3.14 does not allow |
 | HW-007 | A binding that is missing or of the wrong kind, or a pin that the module does not have |
 | HW-008 | A driver, bus or profile that does not fit the target |
@@ -95,8 +95,8 @@ another pin, such as GPIO4`.
 
 Each has an example that passes and one that fails, in [its tests](../tools/board/tests/checks).
 
-`[services.ble]` in `auris.toml` counts as the radio for HW-005. The service itself does not work
-yet, so the build refuses it anyway.
+The radio blocks ADC2, and no driver supports it. That is why HW-005 refuses it for now, also in a
+program without the radio.
 
 ## Not checked yet
 

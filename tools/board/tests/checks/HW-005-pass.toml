@@ -1,4 +1,4 @@
-# GPIO25 is on ADC2, which is free without the radio.
+# GPIO33 is on ADC1, which works beside the radio.
 schema = 1
 
 [board]
@@ -7,4 +7,4 @@ target = "esp32-wroom-32"
 
 [devices.battery]
 driver = "auris-adc-voltage"
-bind = { input = 25 }
+bind = { input = 33 }

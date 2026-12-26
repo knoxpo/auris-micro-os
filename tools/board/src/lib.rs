@@ -34,7 +34,7 @@ pub const KEYWORDS: &[&str] = &[
     "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
-/// Planned. Their tables are known so that the checks that depend on them work already.
+/// Planned. Their names are known, so that the message can say that they do not work yet.
 const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power"];
 
 /// What is wrong, or only worth a warning, and where.
@@ -117,11 +117,9 @@ pub fn read_with(
     let profile = profile(id).map_err(|text| one(app.problem("profile", None, text)))?;
 
     let mut problems = Vec::new();
-    let mut radio = false;
     if root.has("services") {
         let services = root.table("services").map_err(one)?;
         services.only(SERVICES).map_err(one)?;
-        radio = services.has("ble");
         problems.extend(services.keys().map(|name| {
             let text = format!("the service {name} is planned and does not work yet. Remove it");
             services.problem(name, None, text)
@@ -153,7 +151,7 @@ pub fn read_with(
     }
 
     let mut warnings = Vec::new();
-    let board = check::board(&file, &target, radio, &mut problems, &mut warnings);
+    let board = check::board(&file, &target, &mut problems, &mut warnings);
     match board {
         Some(board) if problems.is_empty() => Ok(Project {
             profile,

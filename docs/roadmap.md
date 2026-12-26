@@ -14,7 +14,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | none | Not started |
-| M3 Boards and SDK | 3 of 10 | The `auris` package and `hello`. Board files are checked, and become a module for the program, which has not run on the board yet. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M3 Boards and SDK | 4 of 10 | The `auris` package and `hello`. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
 **Next: K-02**, the 24-hour run. The decision in 0.6 was
@@ -148,10 +148,10 @@ the same work as an item from the PRD, the two are joined then.
 - [x] Board file format and its checks
   Done when: the build reads the board and target files, and refuses a wrong one with its file, line and reason.
   Proof: `tools/board`, whose tests run in `scripts/check.sh`. `auris build` and plain Cargo refuse the same files. The [format](board-files.md) has a version, and its page lists what cannot be checked yet.
-- [ ] Generated board module. *Partly done.*
+- [x] Generated board module
   Done when: a program names devices and not pins, and `board-test` passes on the ESP32.
-  Works: `auris::board!` makes the module, and a program outside this repository compiles with it.
-  Missing: `board-test` has not run on the ESP32. The emulator has no pins, so it cannot replace that. The module gives out pins and settings until there are drivers.
+  Proof on the ESP32: `board-test` passed on 27 December 2026, at commit `423bdd6`, with nothing wired to the pins. `auris::board!` makes the module, and a program outside this repository compiles with it.
+  Not covered: the module gives out pins and settings until there are drivers. For the bus, the sensor and the analog input, the test only compares numbers.
 - [ ] Test bench drivers
 - [ ] Build report
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.

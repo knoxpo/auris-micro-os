@@ -1,4 +1,4 @@
-# The settings beside this file switch the radio on, and GPIO25 is on ADC2.
+# GPIO25 is on ADC2, which Auris leaves to the radio.
 schema = 1
 
 [board]
