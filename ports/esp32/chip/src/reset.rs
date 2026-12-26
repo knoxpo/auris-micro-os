@@ -11,6 +11,15 @@ const SYSTEM_DATE: usize = 0x3FF6_607C;
 #[cfg(target_arch = "xtensa")]
 const RESET_STATE: usize = 0x3FF4_8034;
 
+/// Whether this is Espressif's emulator and not a chip. Only for tests, to skip what it cannot do.
+#[cfg(target_arch = "xtensa")]
+pub fn emulated() -> bool {
+    /// Holds this number in the emulator alone.
+    const EMULATOR: usize = 0x3FF6_6078;
+    // SAFETY: reading this register changes nothing.
+    unsafe { reg::read(EMULATOR) == 0x5145_4D55 }
+}
+
 /// Chip revision, such as (3, 1).
 #[cfg(target_arch = "xtensa")]
 pub fn revision() -> (u8, u8) {

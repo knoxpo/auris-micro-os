@@ -28,15 +28,24 @@ supported chip is the ESP32, revision 3.0 or newer.
 scripts/setup.sh                                      # install the pinned toolchains (Apple silicon Mac)
 scripts/check.sh                                      # test here and build for every target
 scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
-scripts/run.sh kernel-test 30 "kernel tests done"     # test the kernel on the board
+scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/benchmark.sh                                  # measure the kernel and store the results
+scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
+scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
+scripts/setup.sh emulator                             # optional: get Espressif's emulator
+scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 ```
 
 The test commands fail if the board reports a failure. Some tests also erase flash above the
 first 1 MiB: `kernel-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from `0x1F0000`, and
 `chip-test` the last 4 KiB, at `0x3FF000`.
+
+A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
+not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a
+test that cannot work there prints `skip` with the reason, and is never counted as passed. A
+result from there says nothing about the hardware.
 
 To start a project of your own, in a folder outside this one:
 

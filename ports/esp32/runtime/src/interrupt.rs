@@ -6,9 +6,14 @@
 //! A handler can be interrupted by a higher level. Floating point is off in handlers: using it
 //! there is an exception.
 //!
-//! When the last handler returns to a thread, and [`request_switch`] was called, the function
-//! given to [`set_switch`] gets the thread's frame and returns the frame of the thread to go on
-//! with. This is the only way to switch, so a waiting thread always looks the same.
+//! The function given to [`set_switch`] chooses the thread to go on with. It gets what the thread
+//! that stops has left on its stack, and returns what the next one has left. There are two ways to
+//! get there, and a thread that stopped in one way can go on in the other:
+//!
+//! - When the last handler returns to a thread, and [`request_switch`] was called. The thread can be
+//!   anywhere, so it leaves all its registers, in a [`Frame`].
+//! - When a thread calls [`switch_now`]. To the compiler that is an ordinary call, which may change
+//!   most registers. So the thread leaves only a few words, and this takes far less time.
 //!
 //! The way in and out is in RAM. A handler that is in RAM too, with all that it calls and reads,
 //! can also run while flash is written. [`hold_flash_handlers`] keeps the others waiting, and the
@@ -59,6 +64,17 @@ pub(crate) fn stack_bottom() -> usize {
     STACK.0.get() as usize
 }
 
+/// How much of the stack for handlers was never used, in bytes. For tests: it takes a while.
+pub fn stack_unused() -> usize {
+    let words = STACK.0.get().cast::<u32>();
+    // The runtime has cleared it at the start.
+    (0..STACK_SIZE / 4)
+        // SAFETY: inside the stack. A handler that runs meanwhile can only make the count stale.
+        .take_while(|&i| unsafe { words.add(i).read_volatile() } == 0)
+        .count()
+        * 4
+}
+
 /// The handler of each line, as a `fn()`, or 0.
 static HANDLERS: [AtomicUsize; 32] = [const { AtomicUsize::new(0) }; 32];
 /// The lines whose handler is in RAM.
@@ -67,6 +83,8 @@ static IN_RAM: AtomicU32 = AtomicU32::new(0);
 /// The line for [`request_switch`], at level 1, and its source.
 const SWITCH_LINE: u32 = 0;
 const SWITCH: Source = Source::SOFTWARE[0];
+/// Takes and returns what a waiting thread has left: the address of its [`Frame`], or, if the lowest
+/// bit is set, of the few words that `auris_switch_now` saves.
 type Switch = unsafe extern "C" fn(*mut Frame) -> *mut Frame;
 static SWITCH_TO: AtomicUsize = AtomicUsize::new(0);
 
@@ -140,12 +158,12 @@ pub fn release_flash_handlers(held: u32) {
     cpu::masked(|| unsafe { write_enabled(held) });
 }
 
-/// Sets the function that chooses the thread to go on with. It runs on the interrupt stack, with
-/// level 1 to 3 masked.
+/// Sets the function that chooses the thread to go on with. It runs with level 1 to 3 masked, on the
+/// interrupt stack or, for [`switch_now`], on the stack of the thread that stops.
 ///
 /// # Safety
-/// `switch` must return its argument, or a frame that it got earlier or that [`first_frame`]
-/// made, each only once.
+/// `switch` must return its argument, or an address that it got earlier or that [`first_frame`]
+/// returned, each only once.
 pub unsafe fn set_switch(switch: Switch) {
     SWITCH_TO.store(switch as usize, Relaxed);
     // SAFETY: nothing else gets this line, and `auris_interrupt` serves it.
@@ -164,6 +182,28 @@ pub fn request_switch() {
 #[inline(always)]
 pub fn switch_requested() -> bool {
     SWITCH.is_raised()
+}
+
+/// Whether a request has arrived at the processor, which then switches as soon as interrupts are
+/// allowed.
+#[inline(always)]
+pub fn switch_arrived() -> bool {
+    arrived() & 1 << SWITCH_LINE != 0
+}
+
+/// Switches at once, without an interrupt. Returns when the switch function chooses this thread
+/// again.
+///
+/// # Safety
+/// Only in a thread, with exactly level 1 to 3 masked, and after [`set_switch`]. The code before
+/// the first thread may call it too, and never goes on if the switch function forgets it.
+#[inline(always)]
+pub unsafe fn switch_now() {
+    unsafe extern "C" {
+        fn auris_switch_now();
+    }
+    // SAFETY: promised by the caller. It keeps every register that a function must keep.
+    unsafe { auris_switch_now() };
 }
 
 /// Makes the frame of a thread that has not run yet: it starts with `entry(arg)` at the top of
@@ -215,10 +255,15 @@ unsafe fn write_enabled(lines: u32) {
 /// The enabled lines that want to interrupt now.
 #[inline(always)]
 pub(crate) fn pending() -> u32 {
+    arrived() & enabled()
+}
+
+#[inline(always)]
+fn arrived() -> u32 {
     let lines: u32;
     // SAFETY: only reads a register.
     unsafe { asm!("rsr.interrupt {0}", out(reg) lines) };
-    lines & enabled()
+    lines
 }
 
 /// Masks level 1 to 3, as the way out of an interrupt needs. It ends with the state of the frame.
@@ -295,6 +340,17 @@ auris_interrupt_\\level:
     wsr.\\name a2
     .endm
 
+    // Writes the registers of all callers to their stacks. Each touch of a12 makes the processor
+    // do that for the callers in the next 12 registers, and then the window moves on by as many,
+    // until it is back after all 64.
+    .macro auris_save_callers
+    .rept   5
+    mov     a12, a12
+    rotw    3
+    .endr
+    rotw    1
+    .endm
+
     .section .rwtext.auris_interrupts,\"ax\",@progbits
     .literal .Lauris_lines_1, {lines_1}
     .literal .Lauris_lines_2, {lines_2}
@@ -338,20 +394,14 @@ auris_interrupt_\\level:
     wsr.lcount a2               // a handler may use the same code as the interrupted loop
     wsr.cpenable a2
 
-    // Writes the registers of all callers to their stacks. Each touch of a12 makes the processor
-    // do that for the callers in the next 12 registers, and then the window moves on by as many,
-    // until it is back after all 64. It needs the stack pointer of the interrupted code. The
-    // registers from a4 on may be a caller's, so nothing may change them before this.
+    // The registers from a4 on may be a caller's, so nothing may change them before
+    // `auris_save_callers`, which needs the stack pointer of the interrupted code.
     l32r    a2, .Lauris_running
     addi    a2, a2, 3
     wsr.ps  a2
     rsync
     addmi   a1, a1, {room}
-    .rept   5
-    mov     a12, a12
-    rotw    3
-    .endr
-    rotw    1
+    auris_save_callers
     addmi   a1, a1, -{room}
 
     mov     a2, a0
@@ -393,7 +443,22 @@ auris_interrupt_\\level:
     ssi     f\\n, a1, .Lauris_offset
     .set    .Lauris_offset, .Lauris_offset + 4
     .endr
-    mov     a1, a6
+
+    // Goes on with the thread that has left a6. Level 1 to 3 are masked, and the registers of all
+    // callers are on their stacks.
+.Lauris_go_on:
+    bbci    a6, 0, 1f
+    // It called `auris_switch_now`. The return gets the registers of its caller from the stack.
+    addi    a1, a6, -1
+    l32i    a2, a1, 4
+    wur.threadptr a2
+    l32i    a2, a1, 8
+    wur.fcr a2
+    l32i    a2, a1, 12
+    wur.fsr a2
+    l32i    a0, a1, 0
+    retw
+1:  mov     a1, a6
     auris_bring m0, {switched}
     auris_bring m1, {switched} + 4
     auris_bring m2, {switched} + 8
@@ -443,6 +508,29 @@ auris_interrupt_\\level:
     l32i    a1, a1, 4
     j       auris_fault
     .size auris_interrupt_1, . - auris_interrupt_1
+
+    // Saves what a caller expects to find again: its own registers, the thread pointer, and the
+    // floating point settings. The compiler keeps nothing else across a call.
+    .literal .Lauris_switch_to, {switch_to}
+    .global auris_switch_now
+    .p2align 2
+    .type auris_switch_now,@function
+auris_switch_now:
+    entry   a1, 32
+    s32i    a0, a1, 0
+    rur.threadptr a2
+    s32i    a2, a1, 4
+    rur.fcr a2
+    s32i    a2, a1, 8
+    rur.fsr a2
+    s32i    a2, a1, 12
+    auris_save_callers
+    l32r    a2, .Lauris_switch_to
+    l32i    a2, a2, 0
+    addi    a6, a1, 1           // the lowest bit tells it from a frame
+    callx4  a2
+    j       .Lauris_go_on
+    .size auris_switch_now, . - auris_switch_now
     ",
     room = const FRAME_ROOM,
     at = const offset_of!(Frame, at),
@@ -456,4 +544,5 @@ auris_interrupt_\\level:
     lines_3 = const LINES[2],
     stack = sym STACK,
     stack_size = const STACK_SIZE,
+    switch_to = sym SWITCH_TO,
 );

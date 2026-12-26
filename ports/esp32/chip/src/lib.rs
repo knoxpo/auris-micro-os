@@ -26,6 +26,8 @@ pub mod flash;
 #[cfg(target_arch = "xtensa")]
 pub mod radio;
 #[cfg(target_arch = "xtensa")]
+pub mod second_timer;
+#[cfg(target_arch = "xtensa")]
 pub mod serial;
 #[cfg(target_arch = "xtensa")]
 pub mod timer;
