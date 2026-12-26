@@ -1,7 +1,7 @@
 # Memory of the ESP32
 
 Section 5.3 of the PRD, compared with what `bare-start` found on the ESP32 (revision 3.1) on
-26 December 2026. The map is in [auris-runtime.x](../ports/esp32/runtime/auris-runtime.x).
+26 December 2026. The map is in [auris-memory.x](../ports/esp32/runtime/auris-memory.x).
 
 | Region | PRD | Addresses | Size | Tested | Result |
 |---|---|---|---|---|---|
@@ -33,4 +33,6 @@ little with each build.
 - `3FFAE000` to `3FFB0000` and `3FFE0000` to `3FFE7E30` hold the ROM's data and its stacks for
   both cores. We use 11 KiB of it, the old stack of core 0, to report exceptions.
 - `40070000` to `40078000` is the cache of core 0.
-- 16 KiB of RTC memory. The PRD does not mention it, but crash records use a part.
+- 16 KiB of RTC memory. The PRD does not mention it. The map has the slow half, 8 KiB from
+  `50000000`. Crash records use the first 716 bytes: a record that is not in flash yet, and the
+  names of all threads.
