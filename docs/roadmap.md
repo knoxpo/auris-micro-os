@@ -9,45 +9,49 @@ sections 16 to 18 of the PRD v0.2.
 
 | Phase | Items done | State |
 |---|---|---|
-| M0 Facts | 4 of 6 | The other 2 are partly done |
-| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal` |
-| M2 to M8 | none | Not started |
+| M0 Facts | 5 of 6 | 0.2 is partly done |
+| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal`. Our own start-up code is there and waits for 1.0 |
+| M2 Radio contract | none | Not started |
+| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new` creates projects and `auris build` builds them |
+| M4 to M8 | none | Not started |
 
-**Next: 0.3**, our own start-up code. Together with 1.0 it replaces `esp-hal`. The decision in
-0.6 was go, so the radio work in M2 can follow.
+**Next: 1.0**, the chip basics. It builds on the start-up code from 0.3, and then the kernel and
+the other examples can leave `esp-hal`. The decision in 0.6 was go, so the radio work in M2 can
+follow.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
 is set in the same commit as the work.
 
 ### Branches for the open items
 
-None of these exists yet. They start once the finished work is in `main`. How branches work is
-described in [branches.md](branches.md).
+A branch is created when its work starts. How branches work is described in
+[branches.md](branches.md).
 
 | Item | Branch | Merges into |
 |---|---|---|
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
-| 0.3 Own start-up code | `feature/own-start-up` | `phase/0-facts` |
-| 0.5 Radio size test | `feature/radio-size-test` | `phase/0-facts` |
-| 0.6 Go or no-go | `feature/go-or-no-go` | `phase/0-facts` |
 | 1.0 Chip basics | `feature/chip-basics` | `phase/1-kernel` |
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
+| M3 `auris` package and starter | `feature/auris-package` | `phase/3-boards-and-sdk` |
+| M3 `auris new` | `feature/cli-new` | `phase/3-boards-and-sdk` |
+| M3 `auris build` | `feature/cli-build` | `phase/3-boards-and-sdk` |
 
 ## M0 Facts
 
 - [x] **0.1 Read the board.**
   Done when: chip revision, flash size and module marking are recorded, and revision 3.0 or newer is confirmed.
-  Proof: ESP32-WROOM-32, revision 3.1, 4 MB, in [board.toml](../boards/esp32-devkit-v1/board.toml).
+  Proof: ESP32-WROOM-32, revision 3.1, 4 MB, in the [target file](../targets/esp32-wroom-32.toml) and the [board file](../boards/esp32-devkit-v1/board.toml).
 - [ ] **0.2 Workspace and versions.** *Partly done.*
   Done when: one command installs the pinned toolchain, and builds run for host, ESP32 and RISC-V.
   Works: `scripts/check.sh` builds all three.
   `scripts/setup.sh` needs no Homebrew any more. That was only tried with stand-ins for the downloads.
   Missing: `scripts/setup.sh` has never run on a computer without the toolchain.
-- [ ] **0.3 Bare start.** *Partly done.*
+- [x] **0.3 Bare start.**
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
-  Works: `bare-start` prints both, and finds the 96 KiB of upper data RAM where the PRD expects it.
-  Missing: our own start-up code. The program links `esp-hal`. Instruction RAM is not compared yet.
+  Proof on the ESP32: `bare-start` prints revision 3.1 and the reset reason, tests its memory and confirms itself, and its `fail-trial` build is rolled back. `start-test` passes. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no Espressif package.
+  The sizes in the PRD hold. [Every difference](esp32-memory.md) is written down.
+  Not covered: only `bare-start` and `start-test` use this code. An overflow of the main stack is not noticed.
 - [x] **0.4 Own bootloader and slots.**
   Done when: with no Espressif package linked, it starts a good image from either slot, refuses a damaged one, and goes back when a new one is not confirmed. Images are loaded over serial.
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
@@ -65,7 +69,7 @@ All of them must be repeated once 1.0 has replaced it.
 
 - [ ] **1.0 Chip basics: clocks, timer, interrupt routing, serial, pins.** *Partly done.*
   Done when: 240 MHz is confirmed against an outside clock, and a pin, a timer interrupt and serial input all work, with no Espressif package linked.
-  Works: our own serial output and watchdog, both used by the bootloader.
+  Works: our own serial output and watchdog, both used by the bootloader, and the start-up code and exception report from 0.3.
   Missing: our own clocks, timer interrupt, interrupt routing, pins and serial input, and the outside clock check.
 - [x] **1.1 Port interface and first switch.**
   Done when: two threads alternate, and every register is intact after 1 million switches.
@@ -111,12 +115,17 @@ The PRD does not split these phases into numbered items yet. That happens when a
 
 ### M3 Boards and SDK
 
+- [x] The `auris` package and the `hello` example.
+  Done when: a project outside this repository runs threads and prints with this one package, without naming `esp-hal`, and a panic leaves a crash record.
+  Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang. Both left a record.
 - [ ] I2C and ADC drivers
 - [ ] Board file format and its checks
 - [ ] Generated board module
 - [ ] Test bench drivers
 - [ ] Build report
-- [ ] Core commands. The [proposal](../proposals/cli-and-workspace.md) is being worked out
+- [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
+  Works: `auris new` and `auris build`. `scripts/check.sh` creates a project outside this repository, builds it and tests the refusals. The file for flash that `auris build` made printed every second on the ESP32.
+  Missing: `flash` and `monitor`, which come next, `doctor`, and the others in PRD section 11. Until the first release, both commands work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
 - [ ] **H-02** Every board check has one passing and one failing example
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code
