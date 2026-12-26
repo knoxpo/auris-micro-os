@@ -32,6 +32,8 @@ fi
 rustup toolchain install "$RUST_VERSION" --no-self-update --profile minimal \
   --component clippy --component rustfmt --target "$RISCV_TARGET"
 
+# The released espup looks for liblzma in Homebrew. macOS has its own copy in /usr/lib.
+espup() { DYLD_FALLBACK_LIBRARY_PATH=/usr/lib command espup "$@"; }
 if [ "$(espup --version 2>/dev/null)" != "espup $ESPUP_VERSION" ]; then
   fetch "https://github.com/esp-rs/espup/releases/download/v$ESPUP_VERSION/espup-aarch64-apple-darwin" \
     espup "$ESPUP_SHA256"

@@ -12,9 +12,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The Mac comes with Rust and Homebrew. An empty home folder and a short PATH hide them.
+      # The Mac comes with Rust and Homebrew. An empty home folder and a short PATH hide Rust.
+      # Homebrew moves away, because programs also look for it by its full path.
       - name: Show that no toolchain can be found
         run: |
+          sudo mv /opt/homebrew /opt/homebrew-hidden
           mkdir "$RUNNER_TEMP/home"
           cat >"$RUNNER_TEMP/clean" <<'EOF'
           #!/bin/bash
