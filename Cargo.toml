@@ -13,6 +13,8 @@ publish = false
 
 # Exact pins, tested together on chip revision 3.0 or newer.
 [workspace.dependencies]
+# The one package that programs use.
+auris = { path = "crates/auris" }
 # The operating system. Runs on any processor that has a port.
 auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
@@ -20,6 +22,7 @@ auris-kernel = { path = "crates/kernel" }
 # The ESP32 port.
 auris-chip-esp32 = { path = "ports/esp32/chip" }
 auris-kernel-esp32 = { path = "ports/esp32/kernel" }
+auris-start-esp32 = { path = "ports/esp32/start" }
 
 # Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
 sha2 = { version = "=0.11.3", default-features = false }

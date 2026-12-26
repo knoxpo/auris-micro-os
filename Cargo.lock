@@ -27,6 +27,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris"
+version = "0.0.0"
+dependencies = [
+ "auris-kernel",
+ "auris-start-esp32",
+]
+
+[[package]]
 name = "auris-boot"
 version = "0.0.0"
 dependencies = [
@@ -67,6 +75,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-kernel",
+ "esp-bootloader-esp-idf",
  "esp-hal",
 ]
 
@@ -87,6 +96,19 @@ dependencies = [
  "esp-radio",
  "esp-radio-rtos-driver",
  "trouble-host",
+]
+
+[[package]]
+name = "auris-start-esp32"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-crash",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "esp-bootloader-esp-idf",
+ "esp-hal",
 ]
 
 [[package]]
@@ -1103,6 +1125,13 @@ dependencies = [
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-println",
+]
+
+[[package]]
+name = "example-esp32-hello"
+version = "0.0.0"
+dependencies = [
+ "auris",
 ]
 
 [[package]]

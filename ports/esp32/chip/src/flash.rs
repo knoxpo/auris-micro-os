@@ -181,7 +181,8 @@ unsafe fn cache_restore(control: u32) {
 }
 
 // These three stay separate and free of branches on data, so the compiler has no reason
-// to put a table in flash.
+// to put a table in flash. `build.rs` refuses a build without optimisation, which would call
+// into flash here.
 
 #[inline(never)]
 #[unsafe(link_section = ".rwtext.auris.read")]

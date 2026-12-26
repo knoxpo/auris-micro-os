@@ -17,7 +17,19 @@ riscv() {
 esp32() {
   # Every crate in the workspace, except the tools for this computer.
   cargo +esp build --locked --release --workspace --exclude auris-pack \
-    --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32
+    --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+    refuses_unoptimised
+}
+# Without optimisation, flash access would hang the chip, so such a build has to stop.
+refuses_unoptimised() {
+  local out
+  out=$(cargo +esp build --locked -p auris-chip-esp32 --target xtensa-esp32-none-elf \
+    -Zbuild-std=core --target-dir target/esp32 2>&1)
+  if [ $? -eq 0 ] || ! grep -qF "Auris does not run without optimisation" <<<"$out"; then
+    echo "$out"
+    echo "a build of auris-chip-esp32 without optimisation did not stop with its message"
+    return 1
+  fi
 }
 
 host >target/logs/host.log 2>&1 & host_pid=$!
