@@ -1,0 +1,88 @@
+{
+  "brand": {
+    "ink": "#171923",
+    "paper": "#F8F7F3",
+    "white": "#FFFFFF",
+    "muted": "#5C606C",
+    "line": "#DEDFE5",
+    "brand": "#7475D6",
+    "action": "#5153AD",
+    "dark": "#171923",
+    "darkSurface": "#21232E",
+    "darkText": "#F8F7F3",
+    "darkMuted": "#B8BBCB",
+    "darkLink": "#B0B1FF"
+  },
+  "profiles": {
+    "nano": {
+      "name": "Auris Nano",
+      "flashTier": "32–256 KiB",
+      "mark": "#697B8C",
+      "textLight": "#46596B",
+      "textDark": "#C2CFDC",
+      "status": "Future"
+    },
+    "lite": {
+      "name": "Auris Lite",
+      "flashTier": "512 KiB–1 MiB",
+      "mark": "#39897E",
+      "textLight": "#27665D",
+      "textDark": "#83D1C3",
+      "status": "Future"
+    },
+    "micro": {
+      "name": "Auris Micro",
+      "flashTier": "2 MiB",
+      "mark": "#7475D6",
+      "textLight": "#5153AD",
+      "textDark": "#B0B1FF",
+      "status": "First target"
+    },
+    "micro-plus": {
+      "name": "Auris Micro Plus",
+      "flashTier": "4–16 MiB",
+      "mark": "#A16C9B",
+      "textLight": "#784775",
+      "textDark": "#E2AADE",
+      "status": "Future"
+    },
+    "edge": {
+      "name": "Auris Edge",
+      "flashTier": "32 MiB+",
+      "mark": "#B17D50",
+      "textLight": "#83532E",
+      "textDark": "#F0BE8C",
+      "status": "Future"
+    }
+  },
+  "type": {
+    "display": "Space Grotesk",
+    "body": "Inter",
+    "code": "Noto Sans Mono"
+  },
+  "space": [
+    4,
+    8,
+    12,
+    16,
+    24,
+    32,
+    48,
+    64,
+    96
+  ],
+  "radius": {
+    "control": 8,
+    "panel": 12
+  },
+  "semantic": {
+    "success": "#21694F",
+    "warning": "#895418",
+    "error": "#A83642",
+    "info": "#5153AD",
+    "successDark": "#88D1AA",
+    "warningDark": "#F2BE7D",
+    "errorDark": "#FFA2AF",
+    "infoDark": "#B0B1FF"
+  }
+}

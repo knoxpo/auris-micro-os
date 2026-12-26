@@ -1,0 +1,56 @@
+:root {
+  --auris-ink: #171923;
+  --auris-paper: #F8F7F3;
+  --auris-white: #FFFFFF;
+  --auris-muted: #5C606C;
+  --auris-line: #DEDFE5;
+  --auris-brand: #7475D6;
+  --auris-action: #5153AD;
+  --auris-dark: #171923;
+  --auris-dark-surface: #21232E;
+  --auris-dark-text: #F8F7F3;
+  --auris-dark-muted: #B8BBCB;
+  --auris-dark-link: #B0B1FF;
+  --auris-font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --auris-font-body: "Inter", system-ui, sans-serif;
+  --auris-font-code: "Noto Sans Mono", ui-monospace, monospace;
+  --auris-bg: #F8F7F3;
+  --auris-surface: #FFFFFF;
+  --auris-text: #171923;
+  --auris-text-muted: #5C606C;
+  --auris-border: #DEDFE5;
+  --auris-link: #5153AD;
+  --auris-radius-control: 8px;
+  --auris-radius-panel: 12px;
+  --auris-success: #21694F;
+  --auris-warning: #895418;
+  --auris-error: #A83642;
+  --auris-info: #5153AD;
+  --auris-nano-mark: #697B8C;
+  --auris-nano-text: #46596B;
+  --auris-lite-mark: #39897E;
+  --auris-lite-text: #27665D;
+  --auris-micro-mark: #7475D6;
+  --auris-micro-text: #5153AD;
+  --auris-micro-plus-mark: #A16C9B;
+  --auris-micro-plus-text: #784775;
+  --auris-edge-mark: #B17D50;
+  --auris-edge-text: #83532E;
+}
+[data-theme="dark"] {
+  --auris-bg: #171923;
+  --auris-surface: #21232E;
+  --auris-text: #F8F7F3;
+  --auris-text-muted: #B8BBCB;
+  --auris-border: #3F4252;
+  --auris-link: #B0B1FF;
+  --auris-success: #88D1AA;
+  --auris-warning: #F2BE7D;
+  --auris-error: #FFA2AF;
+  --auris-info: #B0B1FF;
+  --auris-nano-text: #C2CFDC;
+  --auris-lite-text: #83D1C3;
+  --auris-micro-text: #B0B1FF;
+  --auris-micro-plus-text: #E2AADE;
+  --auris-edge-text: #F0BE8C;
+}

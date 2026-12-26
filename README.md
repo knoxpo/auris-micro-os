@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/logos/auris-micro-os-dark.svg">
+  <img src="brand/logos/auris-micro-os-light.svg" alt="Auris Micro OS" width="220">
+</picture>
+
 # Auris Micro OS
 
 A small real-time operating system in Rust, with its own kernel and bootloader. The first
@@ -13,6 +18,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `proposals/` | Plans that are not built yet |
+| `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
 ```bash
 scripts/setup.sh                                      # install the pinned toolchains (Apple silicon Mac)
