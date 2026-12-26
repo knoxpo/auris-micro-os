@@ -1,12 +1,24 @@
 # Proposal: command line and workspace
 
-Status: proposal. The `auris` command does not exist yet. Until it does, the scripts in
-`scripts/` do its work.
+Status: agreed on 26 December 2026. `auris new` and `auris build` work, for projects made with
+`--os-path`. `flash`, `monitor` and `doctor` do not exist yet. Until they do, the scripts in
+`scripts/` do their work.
 
 ## Decided
 
 - A developer's project gets the operating system as a Git dependency on a release tag.
 - The command line lives in this repository, in `tools/cli`.
+- The only Espressif code in an image is the radio library (PRD 7.1). The build must refuse
+  anything else.
+- The word after `auris new` is the project's name. `auris new device` creates a folder called
+  `device`, and any other name works too.
+- Projects depend on one package, `auris`. It does not show `esp-hal`, so replacing `esp-hal`
+  does not change anyone's program. Until our own pin code exists, a program can run threads
+  and print, but not use pins.
+- The repository stays private for now, with read access for a few testers. Before a wider
+  release it gets a licence and becomes public.
+- Steps 1 to 3 below start now, beside the radio work. Steps 4 to 6 follow the go or no-go
+  decision (0.6).
 
 ## Commands
 
@@ -15,8 +27,7 @@ auris new device --profile micro --target esp32-wroom-32
 auris build
 ```
 
-`new` creates a project in the shape of the examples, so the examples keep the template
-working. Without `--profile` it lists the five profiles to pick from. In a script, where
+Without `--profile` it lists the five profiles to pick from. In a script, where
 nobody can pick, it prints the list and ends with exit code 2 (wrong usage).
 
 ## Profiles
@@ -53,17 +64,90 @@ The rules:
    are given and disagree, that is an error.
 4. With only `--target`, the project gets a board file of its own, without any wiring yet.
 
-For this repository, when the command line starts to read these files:
+In this repository:
 
 ```
-targets/esp32-wroom-32.toml           chip, minimum_revision, flash_size, crystal_mhz, cores
+targets/esp32-wroom-32.toml           name, chip, minimum_revision, flash_size, crystal_mhz, cores
 boards/esp32-devkit-v1/board.toml     name, target = "esp32-wroom-32", usb_serial
 ```
 
-Today `board.toml` holds all of it, and nothing reads it yet.
+`new --board` puts a copy of the board file into the project.
 
-## Open
+## What `auris new` creates
 
-- Is `device` in `auris new device` the project's name, or a kind of project?
-- Some sizes fall between two profiles, such as 384 KiB or 24 MiB. Suggestion: use the
-  largest profile that fits.
+| File | Holds |
+|---|---|
+| `Cargo.toml` | Name, version, release tag of the operating system, and the optimisation settings |
+| `Cargo.lock` | The package versions that the release was tested with |
+| `auris.toml` | Format version, profile and board |
+| `boards/<name>.toml` | Target, and later the wiring |
+| `build.rs`, `.cargo/config.toml`, `rust-toolchain.toml` | Linker flags, chip and compiler |
+| `src/main.rs` | A small program that prints a line every second |
+| `.gitignore` | `/target` |
+
+The settings have to be in the project, because Cargo does not take them from a dependency.
+Each fact is stored once, so name and version leave the `[app]` table in PRD 8.1.
+
+`src/main.rs` and `build.rs` come unchanged from one new example, `examples/esp32/hello`. The
+four programs there now are chip tests, and never become templates. `scripts/check.sh` creates
+a project and builds it, so the template cannot break unnoticed.
+
+## How the commands behave
+
+- **`build`** compiles the program, and the bootloader from the same release. It then checks
+  the images with the code that the bootloader itself uses. An image over 704 KiB fails with
+  exit code 4. One with more constant data than the chip can address, about 4 MiB, already
+  fails in the linker, so it ends like any other compile error, with exit code 1. Espressif
+  code outside the radio driver fails with exit code 1. The result is `target/auris/flash.bin`,
+  the first 1 MiB of flash. Compiler settings in the developer's environment reach the program,
+  but not the bootloader.
+- **`flash`** builds first. It writes slot A, then the bootloader and an empty slot choice, and
+  restarts the board only at the end. The area for radio calibration and factory data stays.
+- **`monitor`** shows the output, with the fixes from `scripts/serial_log.py` for macOS.
+- **`doctor`** checks compilers, linker and access to the repository. It contacts a board only
+  with `--port`, because that restarts the board.
+- All of them have `--json` and the exit codes of PRD section 11. Only `new` asks questions,
+  and only in a terminal.
+- The command line and the project must use the same release, by its tag. If not, it stops and
+  prints the command that installs the right one, or the tag to set.
+- Images contain no paths from the developer's computer.
+- `new --os-path <folder>` uses a local copy of this repository. It is for people who work on
+  Auris, and the only way until the first release.
+
+## Order of work
+
+Each step is a feature branch that merges into `phase/3-boards-and-sdk`.
+
+| Step | Work | Needs |
+|---|---|---|
+| 1 | The `auris` package and the `hello` example | |
+| 2 | `new`, with `targets/` and the smaller board file | 1 |
+| 3 | `build` | 2 |
+| 4 | `flash` and `monitor`, tested on the board | 3 |
+| 5 | `doctor` | 3 |
+| 6 | First release, `v0.1.0` | 4, 5, and roadmap items 0.3 and 1.0 |
+
+The release waits for 0.3 and 1.0 because programs contain Espressif's `esp-hal` until then.
+Before that, `build` accepts `esp-hal` only in projects made with `--os-path`, and says so.
+Even there, only Auris itself may bring it: a project that adds `esp-hal` or another Espressif
+package to its own dependencies is refused.
+
+The scripts stay until the command line gives the same results on the board. Removing one is a
+separate decision.
+
+## What was tried
+
+Tried in copies, on a Mac: a project outside this repository, with the system as a Git
+dependency on a local tag, builds together with its bootloader. The packer accepts the image.
+
+Later, a project made by `new --os-path` ran on the ESP32, and so did the file that `build`
+made for one. `scripts/project_test.sh` checks that this file equals what the scripts would
+write for the same program.
+
+Not tried: fetching from GitHub, writing flash in two steps on a board, Linux and
+Windows.
+
+## Later
+
+When a second profile works: for a flash size between two profiles, such as 384 KiB or 24 MiB,
+suggest the largest profile that fits.

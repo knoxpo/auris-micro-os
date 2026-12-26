@@ -1,0 +1,9 @@
+# A module: the chip and what is soldered to it. Boards that use it name it as their target.
+[target]
+name = "ESP32-WROOM-32"
+chip = "esp32"
+# Revision 3.0 is the first that the pinned drivers support.
+minimum_revision = "3.0"
+flash_size = "4MB"
+crystal_mhz = 40
+cores = 2
