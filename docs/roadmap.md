@@ -11,7 +11,9 @@ sections 16 to 18 of the PRD v0.2.
 |---|---|---|
 | M0 Facts | 2 of 6 | 2 more partly done |
 | M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal` |
-| M2 to M8 | none | Not started |
+| M2 Radio contract | none | Not started |
+| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello` |
+| M4 to M8 | none | Not started |
 
 **Next: 0.5**, the radio size test, and then the decision in 0.6. It comes first because it is
 the only item that can stop the plan. After that, 0.3 and 1.0 together replace `esp-hal`.
@@ -111,6 +113,9 @@ The PRD does not split these phases into numbered items yet. That happens when a
 
 ### M3 Boards and SDK
 
+- [x] The `auris` package and the `hello` example.
+  Done when: a project outside this repository runs threads and prints with this one package, without naming `esp-hal`, and a panic leaves a crash record.
+  Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang. Both left a record.
 - [ ] I2C and ADC drivers
 - [ ] Board file format and its checks
 - [ ] Generated board module
