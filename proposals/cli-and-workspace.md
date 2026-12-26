@@ -1,8 +1,7 @@
 # Proposal: command line and workspace
 
-Status: agreed on 26 December 2026. `auris new` and `auris build` work, for projects made with
-`--os-path`. `flash`, `monitor` and `doctor` do not exist yet. Until they do, the scripts in
-`scripts/` do their work.
+Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor` and `doctor` work, for
+projects made with `--os-path`. The first release is still to come.
 
 ## Decided
 
@@ -15,8 +14,8 @@ Status: agreed on 26 December 2026. `auris new` and `auris build` work, for proj
 - Projects depend on one package, `auris`. It does not show `esp-hal`, so replacing `esp-hal`
   does not change anyone's program. Until our own pin code exists, a program can run threads
   and print, but not use pins.
-- The repository stays private for now, with read access for a few testers. Before a wider
-  release it gets a licence and becomes public.
+- The repository was private at first and became public on 26 December 2026. It still needs a
+  licence before a wider release.
 - Steps 1 to 3 below start now, beside the radio work. Steps 4 to 6 follow the go or no-go
   decision (0.6).
 
@@ -25,6 +24,7 @@ Status: agreed on 26 December 2026. `auris new` and `auris build` work, for proj
 ```bash
 auris new device --profile micro --target esp32-wroom-32
 auris build
+auris flash --monitor
 ```
 
 Without `--profile` it lists the five profiles to pick from. In a script, where
@@ -103,11 +103,32 @@ a project and builds it, so the template cannot break unnoticed.
   but not the bootloader.
 - **`flash`** builds first. It writes slot A, then the bootloader and an empty slot choice, and
   restarts the board only at the end. The area for radio calibration and factory data stays.
-- **`monitor`** shows the output, with the fixes from `scripts/serial_log.py` for macOS.
-- **`doctor`** checks compilers, linker and access to the repository. It contacts a board only
-  with `--port`, because that restarts the board.
-- All of them have `--json` and the exit codes of PRD section 11. Only `new` asks questions,
-  and only in a terminal.
+  It uses espflash, and only version 4.7.0. Each write gets three tries. `--no-build` writes
+  the last build, but refuses a damaged one, or one for another project version, profile,
+  target or Auris release. It cannot see that source files or a local copy of Auris have
+  changed. `--dry-run` shows what would be written and what stays, without opening the port.
+  `--monitor` shows the output afterwards.
+- **`monitor`** restarts the board and shows the output, with the fixes from
+  `scripts/serial_log.py` for macOS. `--no-reset` leaves the program running, but still drops
+  what arrives in the first 0.3 to 3 seconds. Ctrl-C ends it with exit code 0. With `--seconds`
+  it stops after a time, and with `--until` at a text. It ends with exit code 1 if that text
+  never came, also after Ctrl-C.
+- The port comes from `--port`, then `AURIS_PORT`, and otherwise it is the only USB serial
+  adapter. Several adapters end with exit code 2, because the command needs a choice. None, or
+  a board that does not answer, ends with exit code 3. A port that another program uses is
+  refused with exit code 1, and the message names the program.
+- **`doctor`** checks rustup, both compilers, the linker and espflash, with their exact
+  versions. Inside a project it also checks the settings, whether Cargo can get the project's
+  Auris, and whether this command belongs to it. Every problem comes with its fix, and what
+  depends on it is skipped. It installs nothing and changes no file of the project, but Cargo
+  may load missing packages into its own cache. What is in that cache already counts as
+  reachable. It hides names, passwords and tokens in addresses. It has no time limit for a
+  server that does not answer, but says that it is waiting for Cargo. It contacts a board only
+  with `--port`, because that restarts the board. Then it checks chip, revision and flash size
+  against the project's target, or `esp32-wroom-32` outside a project. `AURIS_PORT` is not
+  enough. It ends with exit code 1 if a check failed, and 3 if the board does not answer.
+- All of them have `--json` and the exit codes of PRD section 11. For `monitor`, that is one
+  JSON object per line of output. Only `new` asks questions, and only in a terminal.
 - The command line and the project must use the same release, by its tag. If not, it stops and
   prints the command that installs the right one, or the tag to set.
 - Images contain no paths from the developer's computer.
@@ -144,8 +165,18 @@ Later, a project made by `new --os-path` ran on the ESP32, and so did the file t
 made for one. `scripts/project_test.sh` checks that this file equals what the scripts would
 write for the same program.
 
-Not tried: fetching from GitHub, writing flash in two steps on a board, Linux and
-Windows.
+On the ESP32, `flash` wrote such a project and it printed. Data at 0x12000 and 0x13000 stayed,
+and so did an update in slot B, which no longer started. Writes that were stopped in the
+middle left a board that did not start, once in the program and once in the bootloader. The
+next `flash` repaired it each time. `monitor` and `scripts/serial_log.py` showed the same text in
+20 starts each, every one right after a write, with no old output.
+
+`doctor` passed with the real programs and the real board. With a rustup without toolchains, an
+Auris folder that is gone, and a GitHub address that does not exist, it named the problem.
+
+Not tried: fetching Auris from GitHub, `doctor` with a board of an older revision or with less
+flash, pulling the cable during a write, several boards at once, Linux and Windows.
+`scripts/setup.sh` has not yet installed espflash on a computer without it.
 
 ## Later
 

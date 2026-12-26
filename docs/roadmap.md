@@ -14,7 +14,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal`. Our own start-up code is there and waits for 1.0 |
 | M2 Radio contract | none | Not started |
-| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new` creates projects and `auris build` builds them |
+| M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
 **Next: 1.0**, the chip basics. It builds on the start-up code from 0.3, and then the kernel and
@@ -35,9 +35,6 @@ A branch is created when its work starts. How branches work is described in
 | 1.0 Chip basics | `feature/chip-basics` | `phase/1-kernel` |
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
-| M3 `auris` package and starter | `feature/auris-package` | `phase/3-boards-and-sdk` |
-| M3 `auris new` | `feature/cli-new` | `phase/3-boards-and-sdk` |
-| M3 `auris build` | `feature/cli-build` | `phase/3-boards-and-sdk` |
 
 ## M0 Facts
 
@@ -129,8 +126,8 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Test bench drivers
 - [ ] Build report
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
-  Works: `auris new` and `auris build`. `scripts/check.sh` creates a project outside this repository, builds it and tests the refusals. The file for flash that `auris build` made printed every second on the ESP32.
-  Missing: `flash` and `monitor`, which come next, `doctor`, and the others in PRD section 11. Until the first release, both commands work only with a local copy of this repository.
+  Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
+  Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
 - [ ] **H-02** Every board check has one passing and one failing example
 - [ ] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code
