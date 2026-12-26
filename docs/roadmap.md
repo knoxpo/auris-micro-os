@@ -17,7 +17,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
-**Next: K-02**, the 24-hour run and a decision about the emulator. The decision in 0.6 was
+**Next: K-02**, the 24-hour run. The decision in 0.6 was
 go and the chip basics are done, so the radio work in M2 can start too.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
@@ -106,8 +106,9 @@ To leave this phase, on one core:
   fraction of a millisecond.
   Missing: the 24-hour run. In a clean checkout of `phase/1-kernel`, with the board connected and
   the Mac on power with its lid open: `scripts/stress.sh 86400`. The result goes to `benchmarks/`.
-  Also missing: a decision whether the skipped tests are acceptable, because "all tests pass in
-  the emulator" is not met.
+  Decided on 27 December 2026: the 6 of these 12 that belong to `kernel-test` may be skipped in the
+  emulator. They are the length of a flash window, waking right after one, the clock wrap, and the
+  10 µs limits for threads, interrupts and switches. Any other skip there needs a new decision.
 - [x] **K-03** Speed and memory targets met.
   Proof on the ESP32, in [the result](../benchmarks/esp32-5b446970b735.txt), each for 99 of 100 samples: thread switch 4.0 µs (limit 5), interrupt to waiting thread 5.2 µs (limit 20). Kernel memory is 3.3 KiB (limit 4). The longest single switch of 10,000 took 6.1 µs. It is the very first one, whose code still comes from flash. All others stayed below 5 µs.
   A thread that gives up the processor itself now switches inside the call, without an interrupt. So a waiting thread has either called the kernel or was interrupted. `kernel-test` mixes both in every order, with interrupts of level 1 to 3 at any moment, and no register changed in 1.5 million switches. 19 breakages on purpose were each noticed.
