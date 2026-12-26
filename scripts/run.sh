@@ -19,9 +19,9 @@ cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=c
   --target-dir target/esp32 -p auris-bootloader-esp32 -p "$package"
 save() {
   espflash save-image --chip esp32 --flash-mode dio --flash-freq 40mhz --flash-size 4mb \
-    "${@:3}" "target/esp32/xtensa-esp32-none-elf/release/$1" "$out/$2" >/dev/null
+    --ignore-app-descriptor "target/esp32/xtensa-esp32-none-elf/release/$1" "$out/$2" >/dev/null
 }
-save auris-bootloader-esp32 boot.bin --ignore-app-descriptor
+save auris-bootloader-esp32 boot.bin
 save "$package" app.bin
 cargo run --quiet --locked --target-dir target/host -p auris-pack -- \
   record "$out/app.bin" 0.0.1 "$out/record.bin"

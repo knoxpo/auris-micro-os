@@ -1,49 +1,113 @@
-//! Bare start: reports the chip, the reset reason and the memory map, then confirms
-//! itself to the bootloader.
+//! Bare start: reports the chip and the reset reason, tests the memory map, then confirms
+//! itself to the bootloader. Links no Espressif package.
 #![no_std]
 #![no_main]
 
-use core::{mem::MaybeUninit, ptr};
+use core::panic::PanicInfo;
 
 use auris_boot::Error;
 use auris_chip_esp32::{
     LAYOUT,
-    console::Console,
     flash::{self, RomFlash},
-    watchdog,
+    reset, watchdog,
 };
-use esp_backtrace as _;
-use esp_hal::{delay::Delay, efuse, main, ram, rtc_cntl, system::Cpu};
-use esp_println::println;
+use auris_runtime_esp32::println;
 
-esp_bootloader_esp_idf::esp_app_desc!();
+auris_runtime_esp32::entry!(main);
+
+#[panic_handler]
+fn panic(info: &PanicInfo) -> ! {
+    auris_runtime_esp32::on_panic(info)
+}
 
 /// How long firmware on trial has to confirm itself.
 const TRIAL_SECONDS: u32 = 5;
 
-const UPPER_RAM_WORDS: usize = 96 * 1024 / 4;
-
-/// Claims all of the upper data RAM, so the link fails if there is less than expected.
-#[ram(reclaimed)]
-static mut UPPER_RAM: MaybeUninit<[u32; UPPER_RAM_WORDS]> = MaybeUninit::uninit();
+/// Left alone below the stack pointer, for the functions that the test calls.
+const STACK_ROOM: usize = 2048;
 
 unsafe extern "C" {
-    static _data_start: u8;
-    static _bss_end: u8;
-    static _stack_start_cpu0: u8;
+    static _iram_end: u32;
+    static _bss_end: u32;
+    static _upper_end: u32;
 }
 
-/// Writes a different value to every word, then reads them all back. Returns the bad words.
-fn check_upper_ram(start: *mut u32) -> usize {
-    let pattern = |i: usize| (i as u32).wrapping_mul(0x9E37_79B9) ^ 0xA5A5_5A5A;
-    for i in 0..UPPER_RAM_WORDS {
-        // SAFETY: `start` covers UPPER_RAM_WORDS words that only this function uses.
-        unsafe { start.add(i).write_volatile(pattern(i)) };
+struct Region {
+    name: &'static str,
+    /// Everything that section 5.3 of the plan gives to this region.
+    start: usize,
+    end: usize,
+    /// The part that nothing uses now, so it can be overwritten.
+    free: (usize, usize),
+}
+
+fn regions() -> [Region; 5] {
+    let here = 0u32;
+    let stack = &raw const here as usize & !3;
+    let region = |name, start, end, free| Region {
+        name,
+        start,
+        end,
+        free,
+    };
+    let iram_end = &raw const _iram_end as usize;
+    let bss_end = &raw const _bss_end as usize;
+    let upper_end = &raw const _upper_end as usize;
+    [
+        region(
+            "Bluetooth data RAM",
+            0x3FFB_0000,
+            0x3FFC_0000,
+            (0x3FFB_0000, 0x3FFC_0000),
+        ),
+        region(
+            "main data RAM",
+            0x3FFC_0000,
+            0x3FFE_0000,
+            (bss_end, stack - STACK_ROOM),
+        ),
+        region(
+            "upper data RAM",
+            0x3FFE_7E30,
+            0x4000_0000,
+            (upper_end, 0x4000_0000),
+        ),
+        region(
+            "instruction RAM",
+            0x4008_0400,
+            0x400A_0000,
+            (iram_end, 0x400A_0000),
+        ),
+        // The bootloader's code was here. The plan does not count it.
+        region(
+            "cache RAM of core 1",
+            0x4007_8000,
+            0x4008_0000,
+            (0x4007_8000, 0x4008_0000),
+        ),
+    ]
+}
+
+/// Fills all regions before it reads any of them back, so two addresses for the same memory
+/// would show up. The second round uses the opposite of every bit. Returns the bad words.
+fn test_memory(regions: &[Region; 5]) -> [usize; 5] {
+    let mut bad = [0; 5];
+    for flip in [0, !0] {
+        let pattern = |at: usize| (at as u32).wrapping_mul(0x9E37_79B9) ^ flip;
+        for at in regions.iter().flat_map(|r| (r.free.0..r.free.1).step_by(4)) {
+            // SAFETY: the free part of a region is memory that nothing uses, and it starts
+            // and ends on a whole word.
+            unsafe { (at as *mut u32).write_volatile(pattern(at)) };
+        }
+        for (r, bad) in regions.iter().zip(&mut bad) {
+            for at in (r.free.0..r.free.1).step_by(4) {
+                // SAFETY: as above, and the loop before has written it.
+                let read = unsafe { (at as *const u32).read_volatile() };
+                *bad += usize::from(read != pattern(at));
+            }
+        }
     }
-    (0..UPPER_RAM_WORDS)
-        // SAFETY: as above, and every word was written by the loop before.
-        .filter(|&i| unsafe { start.add(i).read_volatile() } != pattern(i))
-        .count()
+    bad
 }
 
 /// Tells the bootloader that this version works.
@@ -62,32 +126,26 @@ fn confirm() {
     }
 }
 
-#[main]
 fn main() -> ! {
-    let _peripherals = esp_hal::init(esp_hal::Config::default());
-
-    // The HAL has just moved the peripheral clock to 80 MHz and stopped the watchdog.
-    Console::set_clock(80_000_000);
     watchdog::start(TRIAL_SECONDS);
 
-    let revision = efuse::chip_revision();
-    println!();
-    println!("{} {}", auris_kernel::NAME, auris_kernel::VERSION);
-    println!("chip revision: {}.{}", revision.major, revision.minor);
-    println!("reset reason: {:?}", rtc_cntl::reset_reason(Cpu::ProCpu));
+    let (major, minor) = reset::revision();
+    println!("\n{} {}", auris_kernel::NAME, auris_kernel::VERSION);
+    println!("chip revision: {major}.{minor}");
+    println!("reset reason: {:?}", reset::reason());
 
-    println!(
-        "main data RAM: statics {:p} to {:p}, stack top {:p}",
-        &raw const _data_start, &raw const _bss_end, &raw const _stack_start_cpu0,
-    );
-    let upper = ptr::addr_of_mut!(UPPER_RAM).cast::<u32>();
-    let bad = check_upper_ram(upper);
-    println!(
-        "upper data RAM: {} bytes at {:p}, {} bad words",
-        UPPER_RAM_WORDS * 4,
-        upper,
-        bad
-    );
+    let regions = regions();
+    let bad = test_memory(&regions);
+    for (r, bad) in regions.iter().zip(bad) {
+        println!(
+            "{}: {:08x} to {:08x}, {} bytes, {} tested, {bad} bad words",
+            r.name,
+            r.start,
+            r.end,
+            r.end - r.start,
+            r.free.1 - r.free.0,
+        );
+    }
 
     if cfg!(feature = "fail-trial") {
         println!("fail-trial build: hanging on purpose");
@@ -95,16 +153,14 @@ fn main() -> ! {
             core::hint::spin_loop();
         }
     }
-    if bad == 0 {
+    if bad == [0; 5] {
         confirm();
         watchdog::stop();
         println!("bare start done");
     } else {
         println!("self-test failed, not confirming");
     }
-
-    let delay = Delay::new();
     loop {
-        delay.delay_millis(1000);
+        core::hint::spin_loop();
     }
 }

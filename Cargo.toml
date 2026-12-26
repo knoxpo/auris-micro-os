@@ -20,6 +20,7 @@ auris-kernel = { path = "crates/kernel" }
 # The ESP32 port.
 auris-chip-esp32 = { path = "ports/esp32/chip" }
 auris-kernel-esp32 = { path = "ports/esp32/kernel" }
+auris-runtime-esp32 = { path = "ports/esp32/runtime" }
 
 # Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
 sha2 = { version = "=0.11.3", default-features = false }

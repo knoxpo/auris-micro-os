@@ -13,13 +13,13 @@ supported chip is the ESP32, revision 3.0 or newer.
 | Folder | Contents |
 |---|---|
 | `crates/` | The operating system, independent of the processor: kernel, boot logic, crash records |
-| `ports/` | What each chip needs: register access, thread switching, bootloader. Radio is not implemented yet |
+| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. Radio is not implemented yet |
 | `boards/` | Descriptions of supported boards |
 | `tools/` | Programs for your computer, such as the image packer |
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
-| `docs/` | The roadmap as a checklist, and how branches work |
+| `docs/` | The roadmap as a checklist, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
