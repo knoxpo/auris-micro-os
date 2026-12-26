@@ -7,17 +7,17 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 ## Where we are now
 
-*Updated 26 December 2026.*
+*Updated 27 December 2026.*
 
 | Phase | Items done | State |
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
-| M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 and K-03 are partly done |
+| M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | none | Not started |
 | M3 Boards and SDK | 3 of 10 | The `auris` package and `hello`. Board files are checked, and become a module for the program, which has not run on the board yet. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
-**Next: K-02 and K-03**, the long tests and the speed of a thread switch. The decision in 0.6 was
+**Next: K-02**, the 24-hour run. The decision in 0.6 was
 go and the chip basics are done, so the radio work in M2 can start too.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
@@ -31,8 +31,7 @@ A branch is created when its work starts. How branches work is described in
 | Item | Branch | Merges into |
 |---|---|---|
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
-| K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
-| K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
+| K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
 
 ## M0 Facts
 
@@ -95,10 +94,25 @@ All of them were repeated on 26 December 2026 with our own code from 1.0.
 
 To leave this phase, on one core:
 
-- [ ] **K-02** All kernel tests pass on host, emulator and hardware, and a 24-hour stress run misses no wake-up. *Partly done.* Missing: the emulator and the 24-hour run.
-- [ ] **K-03** Speed and memory targets met. *Partly done.*
-  Met: interrupt to waiting thread 7.7 µs (limit 20), kernel memory 3.3 KiB (limit 4).
-  Missed: thread switch 7.8 µs (limit 5). It was 11.8 µs with `esp-hal`.
+- [ ] **K-02** All kernel tests pass on host, emulator and hardware, and a 24-hour stress run misses no wake-up. *Partly done.*
+  Done: the kernel tests pass on the host and on the board. In Espressif's emulator, everything in
+  `kernel-test`, `start-test` and `crash-test` passes except 12 tests that cannot work there and
+  are skipped: it loses an alarm whose time has already passed, erases flash at once, counts
+  instructions instead of time, has no working watchdog, and does not stop a stack that is too
+  full or a jump into data. All 12 pass on the board.
+  `stress-test` found no fault on the board in 1,800 seconds, with 7.6 million waits. It notices ten faults made on purpose.
+  With a kernel that now and then does not wake a waiter, on seven different paths, it failed each
+  time, mostly at the first loss. It does not see a loss that the next wake-up repairs within a
+  fraction of a millisecond.
+  Missing: the 24-hour run. In a clean checkout of `phase/1-kernel`, with the board connected and
+  the Mac on power with its lid open: `scripts/stress.sh 86400`. The result goes to `benchmarks/`.
+  Decided on 27 December 2026: the 6 of these 12 that belong to `kernel-test` may be skipped in the
+  emulator. They are the length of a flash window, waking right after one, the clock wrap, and the
+  10 µs limits for threads, interrupts and switches. Any other skip there needs a new decision.
+- [x] **K-03** Speed and memory targets met.
+  Proof on the ESP32, in [the result](../benchmarks/esp32-5b446970b735.txt), each for 99 of 100 samples: thread switch 4.0 µs (limit 5), interrupt to waiting thread 5.2 µs (limit 20). Kernel memory is 3.3 KiB (limit 4). The longest single switch of 10,000 took 6.1 µs. It is the very first one, whose code still comes from flash. All others stayed below 5 µs.
+  A thread that gives up the processor itself now switches inside the call, without an interrupt. So a waiting thread has either called the kernel or was interrupted. `kernel-test` mixes both in every order, with interrupts of level 1 to 3 at any moment, and no register changed in 1.5 million switches. 19 breakages on purpose were each noticed.
+  Not reached: the stretch target of 2 µs.
 - [x] **K-04** The kernel builds for RISC-V with no change to portable code. Proof: `scripts/check.sh`.
 
 ## M2 Radio contract

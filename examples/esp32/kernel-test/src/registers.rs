@@ -4,6 +4,12 @@ use core::arch::global_asm;
 
 global_asm!(
     "
+    .macro must_be register, value, kind
+    beq\\kind \\register, \\value, 9f
+    j       .Lbad
+9:
+    .endm
+
     .section .text.check_registers, \"ax\"
     .global check_registers
     .p2align 2
@@ -22,6 +28,14 @@ check_registers:
     wfr     f7, a3
     addi    a3, a2, 41
     wfr     f15, a3
+    .irp    name, scompare1, acclo, m0, m3
+    wsr.\\name a2
+    .endr
+    extui   a3, a2, 0, 16
+    wsr.br  a3
+    extui   a3, a2, 0, 2
+    wur.fcr a3
+    wur.threadptr a2
     extui   a3, a2, 0, 5
     wsr.sar a3
     movi    a14, 0
@@ -46,43 +60,57 @@ check_registers:
     nop
     addi    a14, a14, 1
 .Lloop_end:
-    bnei    a14, 3, .Lbad
-    bnei    a13, 3, .Lbad
+    must_be a14, 3, i
+    must_be a13, 3, i
     addi    a3, a3, -3
-    bne     a3, a2, .Lbad
+    must_be a3, a2
     addi    a4, a4, -4
-    bne     a4, a2, .Lbad
+    must_be a4, a2
     addi    a5, a5, -5
-    bne     a5, a2, .Lbad
+    must_be a5, a2
     addi    a6, a6, -6
-    bne     a6, a2, .Lbad
+    must_be a6, a2
     addi    a7, a7, -7
-    bne     a7, a2, .Lbad
+    must_be a7, a2
     addi    a8, a8, -8
-    bne     a8, a2, .Lbad
+    must_be a8, a2
     addi    a9, a9, -9
-    bne     a9, a2, .Lbad
+    must_be a9, a2
     addi    a10, a10, -10
-    bne     a10, a2, .Lbad
+    must_be a10, a2
     addi    a11, a11, -11
-    bne     a11, a2, .Lbad
+    must_be a11, a2
     addi    a12, a12, -12
-    bne     a12, a2, .Lbad
+    must_be a12, a2
     extui   a15, a15, 29, 3
-    bnei    a15, 1, .Lbad
+    must_be a15, 1, i
     rsr.sar a4
     extui   a3, a2, 0, 5
-    bne     a3, a4, .Lbad
+    must_be a3, a4
     rfr     a3, f0
-    bne     a3, a2, .Lbad
+    must_be a3, a2
     rfr     a3, f7
     addi    a3, a3, -40
-    bne     a3, a2, .Lbad
+    must_be a3, a2
     rfr     a3, f15
     addi    a3, a3, -41
-    bne     a3, a2, .Lbad
+    must_be a3, a2
+    .irp    name, scompare1, acclo, m0, m3
+    rsr.\\name a3
+    must_be a3, a2
+    .endr
+    rsr.br  a3
+    extui   a4, a2, 0, 16
+    must_be a3, a4
+    rur.fcr a3
+    extui   a4, a2, 0, 2
+    must_be a3, a4
+    movi    a4, 0
+    wur.fcr a4
+    rur.threadptr a3
+    must_be a3, a2
     l32i    a3, a1, 16
-    bne     a3, a2, .Lbad
+    must_be a3, a2
     l32i    a3, a1, 20
     addi    a3, a3, -1
     s32i    a3, a1, 20
@@ -91,10 +119,79 @@ check_registers:
     l32i    a2, a1, 20
     retw
     .size check_registers, . - check_registers
+
+    .macro differs from, n      // counts in a9 if a8 is not that register plus n
+    addi    a10, \\from, \\n
+    beq     a8, a10, 9f
+    addi    a9, a9, 1
+9:
+    .endm
+
+    .global check_call
+    .p2align 2
+    .type check_call, @function
+// check_call(pattern: u32, f: extern fn()) -> u32
+// Calls f, and returns how many registers have changed that a call must keep. Leaves other values
+// in those that it need not keep, so that a thread that gets them by mistake notices.
+check_call:
+    entry   a1, 48
+    rur.fcr a4
+    s32i    a4, a1, 0
+    rur.threadptr a4
+    s32i    a4, a1, 4
+    .irp    n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+    wfr     f\\n, a2
+    .endr
+    .irp    name, scompare1, acclo, m0, m1, m2, m3
+    wsr.\\name a2
+    .endr
+    extui   a4, a2, 0, 16
+    wsr.br  a4
+    addi    a4, a2, 1
+    wur.threadptr a4
+    extui   a4, a2, 4, 2        // the rounding mode
+    wur.fcr a4
+    extui   a5, a2, 8, 5        // the results of earlier calculations
+    slli    a5, a5, 7
+    wur.fsr a5
+    addi    a4, a2, 4
+    addi    a5, a2, 5
+    addi    a6, a2, 6
+    addi    a7, a2, 7
+    s32i    a2, a1, 8
+    callx8  a3
+    movi    a9, 0
+    l32i    a8, a1, 8
+    differs a2, 0
+    mov     a8, a4
+    differs a2, 4
+    mov     a8, a5
+    differs a2, 5
+    mov     a8, a6
+    differs a2, 6
+    mov     a8, a7
+    differs a2, 7
+    rur.threadptr a8
+    differs a2, 1
+    rur.fcr a8
+    extui   a4, a2, 4, 2
+    differs a4, 0
+    rur.fsr a8
+    extui   a4, a2, 8, 5
+    slli    a4, a4, 7
+    differs a4, 0
+    l32i    a4, a1, 0
+    wur.fcr a4
+    l32i    a4, a1, 4
+    wur.threadptr a4
+    mov     a2, a9
+    retw
+    .size check_call, . - check_call
     "
 );
 
 unsafe extern "C" {
     /// Only sound while software interrupt 1 is enabled and makes the thread give way.
     pub fn check_registers(pattern: u32, rounds: u32) -> u32;
+    pub safe fn check_call(pattern: u32, f: extern "C" fn()) -> u32;
 }
