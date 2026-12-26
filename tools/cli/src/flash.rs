@@ -1,24 +1,18 @@
 //! `auris flash`: writes a build to the board with espflash, and restarts the board only when
 //! everything is in place.
 
-use std::{
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{ffi::OsStr, path::Path};
 
 use auris_pack::{KEPT, Region, WRITTEN};
 
 use crate::{
+    board,
     build::{self, Image},
     monitor,
     options::Options,
     output::{self, Failure, array, object, string},
     port, project, toolchain,
 };
-
-/// The USB link sometimes breaks during a write.
-const TRIES: u32 = 3;
-const BAUD: &str = "460800";
 
 /// Returns what to print.
 pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
@@ -147,85 +141,21 @@ fn write_all(image: &Image, port: &Path) -> Result<(), Failure> {
 }
 
 fn write(port: &Path, start: u32, file: &Path, after: &str) -> Result<(), Failure> {
-    let mut problem = String::new();
-    for attempt in 1..=TRIES {
-        let mut command = Command::new("espflash");
-        // It also reads settings from the folder it runs in. There are none in this one.
-        command.current_dir(file.parent().unwrap_or(Path::new(".")));
-        command.args(["write-bin", "--skip-update-check", "--non-interactive"]);
-        command.args(["--chip", "esp32", "--baud", BAUD, "--after", after]);
-        command.arg("--port").arg(port);
-        let output = command
-            .arg(format!("{start:#x}"))
-            .arg(file)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| toolchain::no_start("espflash", &e))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        problem = reason(&String::from_utf8_lossy(&output.stderr));
-        if problem.contains("does not match the detected chip") {
-            return Err(Failure::failed(format!(
-                "the board on {} is not an ESP32: {problem}",
+    let start = format!("{start:#x}");
+    board::run(
+        port,
+        after,
+        &[
+            OsStr::new("write-bin"),
+            OsStr::new(&start),
+            file.as_os_str(),
+        ],
+        |problem| {
+            format!(
+                "cannot write to the board on {}: {problem}. The program on it may be incomplete. Check the cable, hold the board's BOOT button if it has one, and run `auris flash` again",
                 port.display()
-            )));
-        }
-        // Another program opened the port after the check, or there is no `lsof`.
-        if problem.contains("Device or resource busy") {
-            return Err(port::in_use(port, "another program"));
-        }
-        output::print_error(&format!("try {attempt} of {TRIES} failed: {problem}"));
-    }
-    Err(Failure::device(format!(
-        "cannot write to the board on {}: {problem}. The program on it may be incomplete. Check the cable, hold the board's BOOT button if it has one, and run `auris flash` again",
-        port.display()
-    )))
-}
-
-/// The lines that matter in an error of espflash, which breaks long lines, such as
-///
-///       × Chip provided with `-c/--chip` (esp32) does not match the detected chip
-///       │ (esp32c3)
-///       ╰─▶ A cause, if there is one
-///       help: Ensure that the correct chip is selected
-fn reason(output: &str) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    for line in output.lines() {
-        if let Some((_, text)) = line.split_once("× ").or(line.split_once("─▶ ")) {
-            parts.push(text.trim().into());
-        } else if let Some(part) = parts.last_mut() {
-            let rest = line.trim().trim_start_matches('│').trim();
-            if rest.is_empty() || rest.starts_with("help:") {
-                break;
-            }
-            *part += " ";
-            *part += rest;
-        }
-    }
-    if parts.is_empty() {
-        return output.trim().to_owned();
-    }
-    parts.join(": ")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_reason_is_short() {
-        let output = "[2026 WARN ] Monitor options\nError:   × Error while connecting to device\n  ╰─▶ No such file or directory (os error 2)\n\n  help: x\n";
-        assert_eq!(
-            reason(output),
-            "Error while connecting to device: No such file or directory (os error 2)"
-        );
-        // From espflash 4.7.0.
-        let output = "[2026 INFO ] Connecting...\nError: espflash::chip_mismatch\n\n  × Chip provided with `-c/--chip` (esp32c3) does not match the detected chip\n  │ (esp32)\n  help: Ensure that the correct chip is selected, or remove the `-c/--chip`\n        option to autodetect the chip\n";
-        assert_eq!(
-            reason(output),
-            "Chip provided with `-c/--chip` (esp32c3) does not match the detected chip (esp32)"
-        );
-        assert_eq!(reason("killed\n"), "killed");
-    }
+            )
+        },
+    )?;
+    Ok(())
 }
