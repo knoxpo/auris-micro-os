@@ -509,6 +509,12 @@ fn giving_way_alone(cx: &ThreadCx) {
     let at = move |cx: &ThreadCx, name| {
         log(format!("{name}{}", (cx.now() - start).as_micros() / 1000));
     };
+    // First, so that it sleeps when `a` starts.
+    spawn("b", 5, move |cx| {
+        cx.sleep(ms(8));
+        at(cx, "b");
+        busy(1_000);
+    });
     spawn("a", 5, move |cx| {
         busy(4_000);
         cx.give_way();
@@ -516,12 +522,6 @@ fn giving_way_alone(cx: &ThreadCx) {
         busy(12_000);
         at(cx, "a");
     });
-    spawn("b", 5, move |cx| {
-        cx.sleep(ms(8));
-        at(cx, "b");
-        busy(1_000);
-    });
-    // So that `b` waits before `a` starts.
     cx.sleep(ms(50));
     drop(all);
     assert_eq!(take(), "b14 a17");

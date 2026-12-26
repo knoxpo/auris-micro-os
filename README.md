@@ -28,7 +28,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 scripts/setup.sh                                      # install the pinned toolchains (Apple silicon Mac)
 scripts/check.sh                                      # test here and build for every target
 scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
-scripts/run.sh kernel-test 30 "kernel tests done"     # test the kernel on the board
+scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts and pins on the board
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/benchmark.sh                                  # measure the kernel and store the results

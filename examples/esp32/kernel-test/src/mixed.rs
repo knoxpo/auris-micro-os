@@ -20,7 +20,7 @@ use auris_runtime_esp32::{
 };
 
 use crate::{
-    GIVE_WAY, MODE, ms,
+    GIVE_WAY, MODE, PING, PONG, ms,
     registers::{check_call, check_registers},
     report,
 };
@@ -224,7 +224,28 @@ fn kinds() -> [[u32; 2]; 2] {
     [0, 1].map(|from: usize| [0, 1].map(|to: usize| SWITCHES[from][to].load(Relaxed)))
 }
 
+/// A switch that is due while interrupts are masked comes right after that, and no earlier. Nothing
+/// else interrupts here that could make up for a request that was lost.
+fn late_switches(cx: &ThreadCx) {
+    let mut ok = true;
+    for n in 0..300 {
+        PONG.store(0, Relaxed);
+        masked(1 + n % 3, || {
+            PING.release(cx);
+            // Longer than an interrupt needs to arrive.
+            let from = cycles();
+            while cycles().wrapping_sub(from) < 500 {}
+            ok &= PONG.load(Relaxed) == 0;
+        });
+        let from = cycles();
+        while cycles().wrapping_sub(from) < 2_400 {}
+        ok &= PONG.load(Relaxed) != 0;
+    }
+    report("a switch waits while interrupts are masked", ok);
+}
+
 pub fn run(cx: &ThreadCx) {
+    late_switches(cx);
     static STACKS: [Stack<2048>; WORKERS + 1] = [const { Stack::new() }; WORKERS + 1];
     MODE.store(GIVE_WAY, Relaxed);
     let before = kinds();
