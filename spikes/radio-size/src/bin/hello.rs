@@ -1,0 +1,33 @@
+//! The baseline without radio: Espressif's `examples/async/embassy_hello_world`, unchanged
+//! apart from the layout. The plan's Bluetooth figure is the difference to this program.
+#![no_std]
+#![no_main]
+
+use embassy_executor::Spawner;
+use embassy_time::{Duration, Timer};
+use esp_backtrace as _;
+use esp_hal::timer::timg::TimerGroup;
+
+esp_bootloader_esp_idf::esp_app_desc!();
+
+#[embassy_executor::task]
+async fn run() {
+    loop {
+        log::info!("Hello world from embassy!");
+        Timer::after(Duration::from_millis(1_000)).await;
+    }
+}
+
+#[esp_hal::main]
+async fn main(spawner: Spawner) {
+    let peripherals = esp_hal::init(esp_hal::Config::default());
+    esp_log::init_uart!(peripherals);
+    log::info!("Init!");
+    let timg0 = TimerGroup::new(peripherals.TIMG0);
+    esp_rtos::start(timg0.timer0);
+    spawner.spawn(run().unwrap());
+    loop {
+        log::info!("Bing!");
+        Timer::after(Duration::from_millis(5_000)).await;
+    }
+}
