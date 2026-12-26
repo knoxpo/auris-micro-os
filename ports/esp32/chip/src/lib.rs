@@ -1,6 +1,7 @@
 //! ESP32 facts and register code that the bootloader and programs share: flash layout,
 //! program format, serial output, watchdog, revision and reset reason. For programs also: clock,
-//! timer, interrupt matrix, serial input, pins, factory data in the fuses and random numbers.
+//! timer, interrupt matrix, serial input, pins, factory data in the fuses, random numbers, and the
+//! radio's power and clocks.
 //! Uses no Espressif library, only the functions in the chip's own ROM.
 #![no_std]
 #![cfg_attr(target_arch = "xtensa", feature(asm_experimental_arch))]
@@ -22,6 +23,8 @@ pub mod console;
 pub mod cpu;
 #[cfg(target_arch = "xtensa")]
 pub mod flash;
+#[cfg(target_arch = "xtensa")]
+pub mod radio;
 #[cfg(target_arch = "xtensa")]
 pub mod serial;
 #[cfg(target_arch = "xtensa")]
