@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes a project with `auris new` outside this repository, builds it with `auris build`, and
-# checks the result and the refusals. Never touches a board.
+# checks the result, the refusals and what `auris flash` would write. Never touches a board.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -94,6 +94,34 @@ mkdir "$work/bin"
 printf '#!/bin/bash\n[ "$1" != --version ] || { echo "espflash 4.7.0"; exit; }\nhead -c 40960 /dev/urandom >"${@: -1}"\n' >"$work/bin/espflash"
 chmod +x "$work/bin/espflash"
 fake=$work/bin: refuses 1 "is not a program that the ESP32 bootloader can load"
+
+# `auris flash` on a stand-in for the board: a file with the 4 MB of flash, full of old data.
+cat >"$work/bin/espflash" <<END
+#!/bin/bash
+[ "\$1" = write-bin ] || exec "$(command -v espflash)" "\$@"
+echo "\${*: -2:1}" >>"$work/writes"
+dd if="\${@: -1}" of="$work/board" bs=4096 seek=\$((\${@: -2:1} / 4096)) conv=notrunc 2>/dev/null
+END
+touch "$work/port"
+dd if=/dev/zero bs=4096 count=1024 2>/dev/null | LC_ALL=C tr '\0' '\125' >"$work/board"
+fake=$work/bin: auris flash --port "$work/port"
+[ "$(paste -sd ' ' "$work/writes")" = "0x20000 0x1000" ] || fail "wrong writes: $(cat "$work/writes")"
+/usr/bin/python3 -I - "$work/board" "$result/flash.bin" <<'END'
+import sys
+board, flash = (open(name, "rb").read() for name in sys.argv[1:])
+old = b"\x55" * len(board)
+assert len(board) == 4 << 20
+assert board[0x1000:0x12000] == flash[0x1000:0x12000]
+assert board[0x20000:0x100000] == flash[0x20000:]
+# Among others, calibration at 0x12000 and factory data at 0x13000.
+for start, end in [(0, 0x1000), (0x12000, 0x20000), (0x100000, len(board))]:
+    assert board[start:end] == old[start:end], hex(start)
+END
+# A program that does not compile is not written, and neither is the last good one.
+echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
+if fake=$work/bin: auris flash --port "$work/port"; then fail "a broken program was written"; fi
+[ "$(wc -l <"$work/writes")" -eq 2 ] || fail "it wrote after a failed build"
+cp "$work/main.rs" src/main.rs
 
 # Leaves a good build behind.
 auris build

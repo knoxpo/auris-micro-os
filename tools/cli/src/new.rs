@@ -183,7 +183,7 @@ fn parse(args: &[String]) -> Result<Options, Failure> {
 }
 
 /// Takes the next argument, unless it is another option.
-trait NextValue {
+pub trait NextValue {
     fn next_if_value(&mut self) -> Option<String>;
 }
 

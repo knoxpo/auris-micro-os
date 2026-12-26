@@ -1,0 +1,329 @@
+//! What `auris flash` does with the board. It gets stand-ins for the compiler and for
+//! espflash, so these tests need neither the ESP32 toolchain nor a board.
+//! scripts/project_test.sh writes a real build to a stand-in.
+
+use std::{
+    fs::{self, File},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+use auris_pack::WRITTEN;
+
+/// Knows one project and compiles nothing.
+const RUSTUP: &str = r#"case "$*" in
+  "run esp rustc --version") echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)' ;;
+  "run esp rustc --print=sysroot") echo "$HERE/sysroot" ;;
+  "run esp cargo metadata "*) /bin/cat "$HERE/metadata.json" ;;
+  *) echo "it does not compile" >&2; exit 1 ;;
+esac"#;
+
+/// Notes every write and keeps what it wrote. OUTCOMES says which ones fail.
+const ESPFLASH: &str = r#"if [ "$1" = --version ]; then echo "espflash ${VERSION:-4.7.0}"; exit; fi
+echo "$@" >>"$HERE/log"
+count=$(/usr/bin/wc -l <"$HERE/log")
+for file; do :; done
+/bin/cp "$file" "$HERE/written-$((count))"
+outcome=$(echo "$OUTCOMES" | /usr/bin/cut -d' ' -f$((count)))
+case "$outcome" in
+  lost) printf 'Error:   \303\227 Communication error\n' >&2; exit 1 ;;
+  other-chip) printf 'Error:   \303\227 Chip provided (esp32) does not match the detected chip (esp32c3)\n' >&2; exit 1 ;;
+esac"#;
+
+struct Test {
+    folder: PathBuf,
+    flash: Vec<u8>,
+}
+
+/// One segment of 8 bytes for data RAM, which the bootloader accepts.
+fn program() -> Vec<u8> {
+    let mut bytes = vec![0; 24];
+    bytes[..2].copy_from_slice(&[0xE9, 1]);
+    bytes[4..8].copy_from_slice(&0x4008_0000u32.to_le_bytes());
+    bytes.extend(0x3FFB_0000u32.to_le_bytes());
+    bytes.extend(8u32.to_le_bytes());
+    bytes.extend([7; 8]);
+    bytes
+}
+
+impl Test {
+    /// A project with a finished build, and an ordinary file as port.
+    fn new(name: &str) -> Self {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("flash-{name}"));
+        let _ = fs::remove_dir_all(&folder);
+        let linker = "sysroot/xtensa-esp-elf/1/xtensa-esp-elf/bin";
+        for part in ["boards", "bin", "target/auris", linker] {
+            fs::create_dir_all(folder.join(part)).unwrap();
+        }
+        let test = Self {
+            flash: {
+                let record = auris_pack::record("app", program(), "0.1.0").unwrap();
+                auris_pack::flash_image(&[1; 64], &program(), &record).unwrap()
+            },
+            folder,
+        };
+        let system = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let system = system.canonicalize().unwrap();
+        let system = system.display();
+        test.write(&format!("{linker}/xtensa-esp32-elf-gcc"), "");
+        test.write("port", "");
+        test.write(
+            "auris.toml",
+            "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n",
+        );
+        test.write(
+            "boards/device.toml",
+            "[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
+        );
+        test.write("metadata.json", &format!(
+            r#"{{"packages":[{{"id":"device","name":"device","version":"0.1.0","targets":[{{"kind":["bin"],"name":"device"}}]}},{{"id":"auris","name":"auris","version":"0.0.0","source":null,"manifest_path":"{system}/crates/auris/Cargo.toml"}}],"resolve":{{"root":"device","nodes":[]}},"target_directory":"{}/target"}}"#,
+            test.folder.display()
+        ));
+        test.write("target/auris/flash.json", &format!(
+            r#"{{"name":"device","version":"0.1.0","profile":"micro","target":"esp32-wroom-32","auris":"{system}"}}"#
+        ));
+        fs::write(test.folder.join("target/auris/flash.bin"), &test.flash).unwrap();
+        for (name, text) in [("rustup", RUSTUP), ("espflash", ESPFLASH)] {
+            let file = format!("bin/{name}");
+            let here = test.folder.display();
+            test.write(&file, &format!("#!/bin/sh\nHERE='{here}'\n{text}\n"));
+            let mode = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(test.folder.join(file), mode).unwrap();
+        }
+        test
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        fs::write(self.folder.join(file), text).unwrap();
+    }
+
+    /// `flash` with these arguments. Never finds a real board: the port is always given.
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
+        command.current_dir(&self.folder);
+        command.env("PATH", self.folder.join("bin"));
+        command.env("AURIS_PORT", self.folder.join("port"));
+        // Another program's variable.
+        command.env("PORT", "/no/such/port");
+        command.arg("flash").args(args);
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    /// The start, the reset and the port of every write.
+    fn writes(&self) -> Vec<(String, String, String)> {
+        let log = fs::read_to_string(self.folder.join("log")).unwrap_or_default();
+        let after = |line: &str, option: &str| {
+            let mut words = line.split(' ').skip_while(|word| *word != option);
+            words.nth(1).unwrap().to_owned()
+        };
+        log.lines()
+            .map(|line| {
+                assert!(line.starts_with("write-bin "), "{line}");
+                let start = line.rsplit(' ').nth(1).unwrap().to_owned();
+                (start, after(line, "--after"), after(line, "--port"))
+            })
+            .collect()
+    }
+
+    /// The writes, without the port.
+    fn order(&self) -> Vec<String> {
+        let writes = self.writes().into_iter();
+        writes
+            .map(|(at, after, _)| format!("{at} {after}"))
+            .collect()
+    }
+}
+
+#[track_caller]
+fn assert_fails(output: &Output, code: i32, message: &str) {
+    assert_eq!(output.status.code(), Some(code), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains(message), "{message:?} is not in {text:?}");
+}
+
+const PROGRAM: &str = "0x20000 no-reset";
+const BOOTLOADER: &str = "0x1000 hard-reset";
+
+#[test]
+fn the_program_comes_first_and_the_reset_last() {
+    let test = Test::new("order");
+    let output = test.run(&["--no-build"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(test.order(), [PROGRAM, BOOTLOADER]);
+    for (i, region) in WRITTEN.iter().enumerate() {
+        let written = fs::read(test.folder.join(format!("written-{}", i + 1))).unwrap();
+        let expected = &test.flash[region.start as usize..region.end.unwrap() as usize];
+        assert!(written == expected, "{}", region.name);
+    }
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Wrote device 0.1.0 to "), "{text}");
+    assert!(text.contains("0x012000 to 0x020000  radio calibration and factory data"));
+}
+
+#[test]
+fn a_broken_link_is_tried_again() {
+    let test = Test::new("retry");
+    let run = |outcomes: &str| {
+        let _ = fs::remove_file(test.folder.join("log"));
+        let mut command = test.command(&["--no-build"]);
+        command.env("OUTCOMES", outcomes).output().unwrap()
+    };
+    let output = run("lost lost ok lost ok");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let expected = [PROGRAM, PROGRAM, PROGRAM, BOOTLOADER, BOOTLOADER];
+    assert_eq!(test.order(), expected);
+
+    // The old bootloader stays if the program does not get there.
+    assert_fails(
+        &run("lost lost lost"),
+        3,
+        "Communication error. The program",
+    );
+    assert_eq!(test.order(), [PROGRAM; 3]);
+    assert_fails(&run("ok lost lost lost"), 3, "cannot write to the board");
+    assert_eq!(test.order(), [PROGRAM, BOOTLOADER, BOOTLOADER, BOOTLOADER]);
+    assert_fails(&run("other-chip"), 1, "is not an ESP32");
+    assert_eq!(test.order(), [PROGRAM]);
+}
+
+#[test]
+fn a_dry_run_and_json() {
+    let test = Test::new("dry");
+    let output = test.run(&["--no-build", "--dry-run", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    for part in [
+        r#""dry_run":true,"written":[{"name":"program and its record, slot A","start":131072,"end":1048576},"#,
+        r#"{"name":"radio calibration and factory data","start":73728,"end":131072}"#,
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    // It shows the same without a board.
+    let output = test.run(&["--no-build", "--dry-run", "--port", "/no/such/port"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("there is no port /no/such/port"), "{text}");
+    assert!(test.writes().is_empty());
+
+    let output = test.run(&["--no-build", "--json"]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with(r#"{"ok":true,"name":"device","version":"0.1.0","port":"#));
+    assert!(text.contains(r#""dry_run":false"#) && text.lines().count() == 1);
+}
+
+#[test]
+fn the_port_comes_from_the_option_or_the_variable() {
+    let test = Test::new("port");
+    test.write("other", "");
+    assert!(test.run(&["--no-build"]).status.success());
+    assert!(test.run(&["--no-build", "--port=other"]).status.success());
+    let ports: Vec<_> = test.writes().into_iter().map(|w| w.2).collect();
+    let port = |name: &str| test.folder.join(name).display().to_string();
+    // espflash runs in another folder, so it gets the whole path.
+    assert_eq!(ports[1..3], [port("port"), port("other")]);
+
+    let count = test.writes().len();
+    let output = test.run(&["--no-build", "--port", "/no/such/port"]);
+    assert_fails(&output, 3, "there is no port /no/such/port");
+    assert_eq!(test.writes().len(), count);
+}
+
+#[test]
+fn a_port_in_use_is_refused() {
+    let test = Test::new("in-use");
+    let _open = File::open(test.folder.join("port")).unwrap();
+    let mut command = test.command(&["--no-build"]);
+    command.env(
+        "PATH",
+        format!("{}/bin:/usr/sbin:/usr/bin", test.folder.display()),
+    );
+    let message = format!("(process {}). Close that program", std::process::id());
+    assert_fails(&command.output().unwrap(), 1, &message);
+    assert!(test.writes().is_empty());
+}
+
+#[test]
+fn another_espflash_is_refused() {
+    let test = Test::new("version");
+    for version in ["4.7.1", "4.7.0-dev"] {
+        let mut command = test.command(&["--no-build"]);
+        let output = command.env("VERSION", version).output().unwrap();
+        let message = format!(
+            "Auris needs espflash 4.7.0, but the one in PATH says: espflash {version}. Run scripts/setup.sh"
+        );
+        assert_fails(&output, 1, &message);
+    }
+    fs::remove_file(test.folder.join("bin/espflash")).unwrap();
+    assert_fails(&test.run(&["--no-build"]), 1, "espflash is not installed");
+}
+
+#[test]
+fn only_a_fitting_build_is_written() {
+    let test = Test::new("fitting");
+    // Without --no-build it compiles first, and that fails here.
+    assert_fails(&test.run(&[]), 1, "device does not compile");
+    assert!(!test.folder.join("target/auris/flash.bin").exists());
+    assert_fails(
+        &test.run(&["--no-build"]),
+        1,
+        "Leave out --no-build to build it again",
+    );
+
+    let test = Test::new("fitting");
+    let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
+    for (key, now, then) in [
+        ("name", "device", "pump"),
+        ("version", "0.1.0", "0.2.0"),
+        ("profile", "micro", "lite"),
+        ("target", "esp32-wroom-32", "esp32-wrover"),
+        ("auris", "/", "git+https://host/auris?tag=v0.1.0#12"),
+    ] {
+        let from = format!(r#""{key}":"{now}"#);
+        assert!(note.contains(&from), "{note}");
+        let changed = note.replace(&from, &format!(r#""{key}":"{then}"#));
+        test.write("target/auris/flash.json", &changed);
+        assert_fails(&test.run(&["--no-build"]), 1, &format!("{key} was {then}"));
+    }
+    test.write("target/auris/flash.json", "{");
+    assert_fails(&test.run(&["--no-build"]), 1, "name was unknown");
+    test.write("target/auris/flash.json", &note);
+
+    let mut damaged = test.flash.clone();
+    damaged[0x2_0000 + 34] ^= 1;
+    for bytes in [&damaged[..], &test.flash[..0x8_0000]] {
+        fs::write(test.folder.join("target/auris/flash.bin"), bytes).unwrap();
+        assert_fails(&test.run(&["--no-build"]), 1, "flash.bin is damaged");
+    }
+    assert!(test.writes().is_empty());
+}
+
+#[test]
+fn wrong_usage() {
+    let test = Test::new("usage");
+    for (args, message) in [
+        (&["--erase"][..], "`flash` does not take --erase"),
+        (&["device"], "`flash` does not take device"),
+        (&["--no-build=yes"], "does not take --no-build=yes"),
+        (&["--port"], "--port needs a value"),
+        (&["--port", "--no-build"], "--port needs a value"),
+        (&["--no-build", "--no-build"], "--no-build is there twice"),
+        (&["--seconds", "3"], "need --monitor"),
+        (
+            &["--monitor", "--seconds", "soon"],
+            "--seconds soon is not a number",
+        ),
+        (&["--monitor", "--dry-run"], "nothing to show"),
+    ] {
+        assert_fails(&test.run(args), 2, message);
+    }
+    let mut command = test.command(&["--port", "/no/such/port"]);
+    let output = command.current_dir("/").output().unwrap();
+    assert_fails(&output, 2, "there is no auris.toml in /");
+    assert!(test.writes().is_empty());
+}

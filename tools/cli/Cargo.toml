@@ -1,6 +1,6 @@
 [package]
 name = "auris-cli"
-description = "The auris command, which creates and builds projects. Runs on the host"
+description = "The auris command, which creates, builds and flashes projects. Runs on the host"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,5 +13,6 @@ path = "src/main.rs"
 [dependencies]
 auris-boot.workspace = true
 auris-pack.workspace = true
+libc.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true

@@ -1,9 +1,13 @@
-//! The `auris` command. It runs on your computer and never touches a board.
+//! The `auris` command. It runs on your computer and reaches a board only through a serial port.
 
 mod build;
+mod flash;
+mod monitor;
 mod new;
+mod options;
 mod output;
 mod packages;
+mod port;
 mod project;
 mod toolchain;
 
@@ -16,6 +20,8 @@ The command line of Auris Micro OS.
 
 usage: auris new <name> --profile <ID> --target <ID> [options]
        auris build [--locked]
+       auris flash [options]
+       auris monitor [options]
 
 `new` creates a project in a folder called <name>.
 
@@ -30,10 +36,28 @@ writes target/auris/flash.bin, which holds the first 1 MiB of flash.
 
   --locked          fail if Cargo.lock would change. For automatic builds
 
-Both commands:
-  --json            print the result as JSON, and never ask
+`flash` builds, writes the program and the bootloader to the board, and restarts it.
+Calibration, factory data and settings on the board stay.
 
-exit codes: 0 success, 1 failed, 2 wrong usage, 4 the program is too big";
+  --port <PORT>     the board's serial port. Without it, AURIS_PORT or the only USB adapter
+  --no-build        write the result of the last build
+  --dry-run         show what would be written and what stays. Does not open the port
+  --monitor         show the output afterwards. Takes --seconds and --until too
+  --locked          as for `build`
+
+`monitor` restarts the board and shows its output until you press Ctrl-C.
+
+  --port <PORT>     as for `flash`
+  --no-reset        do not restart the board
+  --seconds <N>     stop after this time
+  --until <TEXT>    stop when the output contains this text. Fails if it never does
+
+All commands:
+  --json            print the result as JSON, and never ask. `monitor` prints one JSON object
+                    per line of output, and one at the end
+
+exit codes: 0 success, 1 failed, 2 wrong usage, 3 the board was not found or does not answer,
+4 the program is too big";
 
 fn main() -> ExitCode {
     // Read first, so that it works in any place and wrong usage is reported as JSON too.
@@ -52,7 +76,9 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(text) => {
-            output::print(&text);
+            if !text.is_empty() {
+                output::print(&text);
+            }
             ExitCode::SUCCESS
         }
         Err(failure) => failure.report(json),
@@ -67,8 +93,10 @@ fn run(args: &[String], json: bool) -> Result<String, Failure> {
     match args.split_first() {
         Some((command, rest)) if command == "new" => new::run(rest, json),
         Some((command, rest)) if command == "build" => build::run(rest, json),
+        Some((command, rest)) if command == "flash" => flash::run(rest, json),
+        Some((command, rest)) if command == "monitor" => monitor::run(rest, json),
         Some((command, _)) => Err(Failure::usage(format!(
-            "there is no command {command}. The commands are new and build. See auris --help"
+            "there is no command {command}. The commands are new, build, flash and monitor. See auris --help"
         ))),
         None => Err(Failure::usage(
             "a command is missing, such as `auris new`. See auris --help",
