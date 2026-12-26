@@ -29,7 +29,7 @@ pub fn choose(option: Option<&str>) -> Result<PathBuf, Failure> {
     )))
 }
 
-fn adapters() -> Vec<PathBuf> {
+pub fn adapters() -> Vec<PathBuf> {
     let mut found: Vec<_> = fs::read_dir("/dev")
         .into_iter()
         .flatten()
@@ -58,7 +58,7 @@ fn only(mut found: Vec<PathBuf>) -> Result<PathBuf, Failure> {
     }
 }
 
-fn list(ports: &[PathBuf]) -> String {
+pub fn list(ports: &[PathBuf]) -> String {
     if ports.is_empty() {
         return "none".into();
     }

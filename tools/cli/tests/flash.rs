@@ -20,7 +20,7 @@ const RUSTUP: &str = r#"case "$*" in
 esac"#;
 
 /// Notes every write and keeps what it wrote. OUTCOMES says which ones fail.
-const ESPFLASH: &str = r#"if [ "$1" = --version ]; then echo "espflash ${VERSION:-4.7.0}"; exit; fi
+const ESPFLASH: &str = r#"if [ "$1" = --version ]; then echo "espflash ${FAKE_VERSION:-4.7.0}"; exit; fi
 echo "$@" >>"$HERE/log"
 count=$(/usr/bin/wc -l <"$HERE/log")
 for file; do :; done
@@ -265,7 +265,7 @@ fn another_espflash_is_refused() {
     let test = Test::new("version");
     for version in ["4.7.1", "4.7.0-dev"] {
         let mut command = test.command(&["--no-build"]);
-        let output = command.env("VERSION", version).output().unwrap();
+        let output = command.env("FAKE_VERSION", version).output().unwrap();
         let message = format!(
             "Auris needs espflash 4.7.0, but the one in PATH says: espflash {version}. Run scripts/setup.sh"
         );

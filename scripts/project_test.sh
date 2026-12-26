@@ -1,6 +1,7 @@
 #!/bin/bash
 # Makes a project with `auris new` outside this repository, builds it with `auris build`, and
-# checks the result, the refusals and what `auris flash` would write. Never touches a board.
+# checks the result, the refusals, what `auris flash` would write, and what `auris doctor` says.
+# Never touches a board.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -46,6 +47,31 @@ mkdir "$work"
 cd "$work"
 auris new device --profile micro --target esp32-wroom-32 --os-path "$repo"
 cd "$project"
+
+# `auris doctor` with the real programs. It must not touch the new Cargo.lock.
+out=$(auris doctor)
+echo "$out"
+grep -qF "Auris release     local copy in $repo" <<<"$out" || fail "it did not check the release"
+cmp Cargo.lock "$repo/Cargo.lock"
+# A rustup without toolchains, in a folder that asks for one. It must not even try to install it,
+# which would leave files behind. The address makes sure that nothing is downloaded.
+mkdir "$work/rustup" "$work/pinned"
+cp "$repo/rust-toolchain.toml" "$work/pinned"
+if out=$(
+  cd "$work/pinned"
+  unset RUSTUP_AUTO_INSTALL
+  export RUSTUP_HOME=$work/rustup RUSTUP_DIST_SERVER=http://127.0.0.1:9
+  auris doctor 2>&1
+); then fail "doctor found no problem"; fi
+echo "$out"
+grep -qF "problems found with: Rust, ESP32 compiler" <<<"$out" || fail "wrong problems"
+[ -z "$(ls -A "$work/rustup")" ] || fail "doctor tried to install a toolchain"
+sed 's/^auris = { path = "/&\/no\/such/' Cargo.toml >"$work/moved.toml"
+cp Cargo.toml "$work/Cargo.toml"
+cp "$work/moved.toml" Cargo.toml
+if out=$(auris doctor 2>&1); then fail "doctor found no problem"; fi
+grep -qF "Cargo cannot get Auris: failed to load manifest" <<<"$out" || { echo "$out"; fail "wrong problem"; }
+cp "$work/Cargo.toml" Cargo.toml
 
 # The copied Cargo.lock does not name the project yet.
 refuses 1 "run \`auris build\` once without --locked" --locked

@@ -81,7 +81,8 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         None if interactive => {}
         None => {
             return Err(Failure::usage("--profile is missing. Use --profile micro")
-                .with_profiles(profile_list(), profiles_json()));
+                .with_list(profile_list())
+                .with_fields(vec![("profiles", profiles_json())]));
         }
     }
     let (target, chip) =
@@ -335,7 +336,7 @@ fn is_target(id: &str) -> bool {
     find(TARGETS, id).is_some()
 }
 
-fn find(files: &[(&str, &'static str)], id: &str) -> Option<&'static str> {
+pub fn find(files: &[(&str, &'static str)], id: &str) -> Option<&'static str> {
     files.iter().find(|(known, _)| *known == id).map(|f| f.1)
 }
 
