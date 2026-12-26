@@ -36,15 +36,22 @@ To start a project of your own, in a folder outside this one:
 
 ```bash
 cargo build -p auris-cli                              # here; makes target/debug/auris
-. ~/export-esp.sh                                     # the ESP32 linker, for this terminal
 <this folder>/target/debug/auris new device --profile micro --target esp32-wroom-32 --os-path <this folder>
-cd device && cargo build --release
+cd device && <this folder>/target/debug/auris build
 ```
 
-Do the first build without `--locked`: it adds the project itself to `Cargo.lock` and drops the
-packages that it does not use. The versions stay the same, and later builds can use `--locked`.
+`auris build` compiles the program and the bootloader, checks both, and writes
+`target/auris/flash.bin`. It finds the ESP32 compiler and linker by itself. Do the first build
+without `--locked`: it adds the project itself to `Cargo.lock` and drops the packages that it
+does not use. The versions stay the same, and later builds can use `--locked`.
 
-So far `auris new` is the only command, so there is no command yet that writes such a project
-to a board.
+There is no command yet that writes to a board. Until there is, do it from this folder. This
+overwrites the first 1 MiB of the ESP32:
+
+```bash
+scripts/flash.sh 0 <your project>/target/auris/flash.bin && scripts/listen.sh 10
+```
+
+After an update of this folder, build the `auris` command again.
 
 Set `PORT` to the board's serial port if there is more than one.
