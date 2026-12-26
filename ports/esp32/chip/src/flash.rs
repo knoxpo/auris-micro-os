@@ -1,0 +1,269 @@
+//! Flash access through the functions in the chip's ROM.
+//!
+//! Code that runs from flash cannot be fetched while a flash command runs. So each
+//! operation turns the cache off, and the code that does this sits in RAM (`.rwtext`).
+
+use auris_boot::{Flash, Slot};
+
+use crate::{LAYOUT, image::PAGE, reg};
+
+const CACHE_CONTROL: usize = 0x3FF0_0040;
+const CACHE_MASK: usize = 0x3FF0_0044;
+const CACHE_STATE: usize = 0x3FF0_03F0;
+const CACHE_ENABLE: u32 = 1 << 3;
+/// The flash page behind each 64 KiB of address space, for core 0.
+const PAGE_TABLE: usize = 0x3FF1_0000;
+
+// Entry points in the ESP32 ROM. They are fixed in silicon.
+const ROM_READ: usize = 0x4006_2ED8;
+const ROM_PROGRAM: usize = 0x4006_2D50;
+const ROM_ERASE_SECTOR: usize = 0x4006_2CCC;
+const ROM_CONFIGURE: usize = 0x4006_3238;
+const ROM_CACHE_FLUSH: usize = 0x4000_9A14;
+const ROM_PAGES_CLEAR: usize = 0x4000_95A4;
+const ROM_PAGES_SET: usize = 0x4000_95E0;
+/// First word of the ROM's description of the flash chip: its device ID.
+const ROM_CHIP_ID: usize = 0x3FFA_E270;
+
+type RomRead = unsafe extern "C" fn(u32, *mut u32, i32) -> i32;
+type RomProgram = unsafe extern "C" fn(u32, *const u32, i32) -> i32;
+type RomErase = unsafe extern "C" fn(u32) -> i32;
+type RomConfigure = unsafe extern "C" fn(u32, u32, u32, u32, u32, u32) -> i32;
+type RomCore = unsafe extern "C" fn(i32);
+type RomPagesSet = unsafe extern "C" fn(i32, i32, u32, u32, i32, i32) -> u32;
+
+/// Names a ROM function by its address.
+macro_rules! rom {
+    ($address:expr, $signature:ty) => {{
+        #[allow(unused_unsafe, reason = "some callers are already in an unsafe block")]
+        // SAFETY: the address is this function's fixed entry point in the ESP32 ROM.
+        let function = unsafe { core::mem::transmute::<usize, $signature>($address) };
+        function
+    }};
+}
+
+/// The ROM reported a failure or a timeout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FlashError(pub i32);
+
+/// Direct flash access. Only one may be in use.
+pub struct RomFlash(());
+
+impl RomFlash {
+    /// # Safety
+    /// While this exists, no other code may use the flash commands, the second core must
+    /// be stopped, and no interrupt handler may run during an operation. Once the kernel
+    /// runs, `WindowedFlash` in `auris-kernel-esp32` takes care of the interrupts.
+    pub unsafe fn new() -> Self {
+        Self(())
+    }
+
+    /// Tells the ROM how large the chip is, because it refuses addresses beyond that.
+    pub fn configure(&mut self, size: u32) -> Result<(), FlashError> {
+        let configure = rom!(ROM_CONFIGURE, RomConfigure);
+        // SAFETY: the ROM filled in the device ID when it loaded the bootloader. The rest
+        // are the sizes of blocks, sectors and pages, and the status bits, of every
+        // flash chip these modules use.
+        check(unsafe {
+            configure(
+                reg::read(ROM_CHIP_ID),
+                size,
+                0x1_0000,
+                0x1000,
+                0x100,
+                0xFFFF,
+            )
+        })
+    }
+
+    /// Reads straight into memory that may only accept whole words.
+    ///
+    /// # Safety
+    /// `to` must be 4-byte aligned, with `length` bytes that nothing else uses.
+    pub unsafe fn read_to(
+        &mut self,
+        from: u32,
+        to: *mut u32,
+        length: u32,
+    ) -> Result<(), FlashError> {
+        // SAFETY: the memory is promised by the caller, the rest by `new`.
+        check(unsafe { read_uncached(from, to, length as i32) })
+    }
+}
+
+impl Flash for RomFlash {
+    type Error = FlashError;
+
+    fn loadable(&mut self, offset: u32, length: u32) -> Result<bool, FlashError> {
+        crate::image::loadable(self, offset, length)
+    }
+
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), FlashError> {
+        let mut words = [0u32; 64];
+        let mut at = offset;
+        for part in buf.chunks_mut(256) {
+            // SAFETY: `words` holds 256 bytes, and a part is never longer.
+            unsafe {
+                self.read_to(
+                    at,
+                    words.as_mut_ptr(),
+                    part.len().next_multiple_of(4) as u32,
+                )?
+            };
+            for (bytes, word) in part.chunks_mut(4).zip(words) {
+                bytes.copy_from_slice(&word.to_le_bytes()[..bytes.len()]);
+            }
+            at += part.len() as u32;
+        }
+        Ok(())
+    }
+
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), FlashError> {
+        // Goes through RAM, because `data` itself may be in flash.
+        let mut words = [0u32; 64];
+        let mut at = offset;
+        for part in data.chunks(256) {
+            let mut length = 0;
+            for (word, bytes) in words.iter_mut().zip(part.chunks(4)) {
+                let mut padded = [0xFF; 4];
+                padded[..bytes.len()].copy_from_slice(bytes);
+                *word = u32::from_le_bytes(padded);
+                length += 4;
+            }
+            // SAFETY: `words` is in RAM and holds `length` bytes. The rest is from `new`.
+            check(unsafe { program_uncached(at, words.as_ptr(), length) })?;
+            at += part.len() as u32;
+        }
+        Ok(())
+    }
+
+    fn erase_sector(&mut self, offset: u32) -> Result<(), FlashError> {
+        // SAFETY: promised by `new`.
+        check(unsafe { erase_uncached(offset / LAYOUT.sector_size) })
+    }
+}
+
+fn check(status: i32) -> Result<(), FlashError> {
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(FlashError(status))
+    }
+}
+
+/// Turns the cache off and returns its setting.
+///
+/// # Safety
+/// The caller must run from RAM and keep to the rules of [`RomFlash::new`].
+#[inline(always)]
+unsafe fn cache_off() -> u32 {
+    // SAFETY: a fetch in progress must finish first, and state 1 means idle.
+    unsafe {
+        let control = reg::read(CACHE_CONTROL);
+        if control & CACHE_ENABLE != 0 {
+            while (reg::read(CACHE_STATE) >> 7) & 0xFFF != 1 {}
+            reg::write(CACHE_CONTROL, control & !CACHE_ENABLE);
+        }
+        control
+    }
+}
+
+/// # Safety
+/// `control` must come from [`cache_off`].
+#[inline(always)]
+unsafe fn cache_restore(control: u32) {
+    // SAFETY: puts back the setting that was there. The write is still on its way when the
+    // next instruction runs, and that one may be in flash. Reading back waits for it.
+    unsafe {
+        reg::write(CACHE_CONTROL, control);
+        while reg::read(CACHE_CONTROL) & CACHE_ENABLE != control & CACHE_ENABLE {}
+    }
+}
+
+// These three stay separate and free of branches on data, so the compiler has no reason
+// to put a table in flash.
+
+#[inline(never)]
+#[unsafe(link_section = ".rwtext.auris.read")]
+unsafe extern "C" fn read_uncached(from: u32, to: *mut u32, length: i32) -> i32 {
+    // SAFETY: this function is in RAM, and the callers keep the other rules.
+    unsafe {
+        let control = cache_off();
+        let status = rom!(ROM_READ, RomRead)(from, to, length);
+        cache_restore(control);
+        status
+    }
+}
+
+#[inline(never)]
+#[unsafe(link_section = ".rwtext.auris.program")]
+unsafe extern "C" fn program_uncached(to: u32, from: *const u32, length: i32) -> i32 {
+    // SAFETY: as in `read_uncached`. The flush drops the old contents from the cache.
+    unsafe {
+        let control = cache_off();
+        let status = rom!(ROM_PROGRAM, RomProgram)(to, from, length);
+        rom!(ROM_CACHE_FLUSH, RomCore)(0);
+        cache_restore(control);
+        status
+    }
+}
+
+#[inline(never)]
+#[unsafe(link_section = ".rwtext.auris.erase")]
+unsafe extern "C" fn erase_uncached(sector: u32) -> i32 {
+    // SAFETY: as in `program_uncached`.
+    unsafe {
+        let control = cache_off();
+        let status = rom!(ROM_ERASE_SECTOR, RomErase)(sector);
+        rom!(ROM_CACHE_FLUSH, RomCore)(0);
+        cache_restore(control);
+        status
+    }
+}
+
+/// Forgets every flash page that was mapped, and leaves the cache off.
+///
+/// # Safety
+/// Nothing may be running from flash.
+pub unsafe fn unmap_all() {
+    // SAFETY: promised by the caller.
+    unsafe {
+        cache_off();
+        rom!(ROM_CACHE_FLUSH, RomCore)(0);
+        rom!(ROM_PAGES_CLEAR, RomCore)(0);
+    }
+}
+
+/// Maps whole pages of flash into core 0's address space.
+///
+/// # Safety
+/// The cache must be off.
+pub unsafe fn map(address: u32, flash: u32, pages: u32) -> Result<(), FlashError> {
+    // SAFETY: promised by the caller. The page size is in KiB.
+    let status =
+        unsafe { rom!(ROM_PAGES_SET, RomPagesSet)(0, 0, address, flash, 64, pages as i32) };
+    check(status as i32)
+}
+
+/// Turns the cache on for constants and code in flash.
+///
+/// # Safety
+/// [`map`] must have mapped everything that will be used.
+pub unsafe fn cache_on() {
+    // SAFETY: promised by the caller. Bits 0 and 4 block code and constants.
+    unsafe {
+        rom!(ROM_CACHE_FLUSH, RomCore)(0);
+        reg::write(CACHE_MASK, reg::read(CACHE_MASK) & !(1 | (1 << 4)));
+        reg::write(CACHE_CONTROL, reg::read(CACHE_CONTROL) | CACHE_ENABLE);
+    }
+}
+
+/// The slot this firmware was started from, read from the page behind its constants.
+pub fn running_slot() -> Option<Slot> {
+    // SAFETY: reading the page table changes nothing. Entry 0 is address 0x3F400000.
+    let flash = unsafe { reg::read(PAGE_TABLE) } * PAGE;
+    Slot::ALL.into_iter().find(|&slot| {
+        let start = LAYOUT.slot(slot);
+        (start..start + LAYOUT.slot_size).contains(&flash)
+    })
+}

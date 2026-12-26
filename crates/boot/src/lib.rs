@@ -1,0 +1,321 @@
+//! The part of the Auris bootloader that is the same on every processor.
+//!
+//! It decides which slot to start and goes back to the last good one when an update
+//! fails. It knows nothing about the chip or the format of the program in a slot: a
+//! port supplies [`Flash`] and starts whatever [`choose`] returns.
+//!
+//! Two kinds of record live in flash:
+//! - An image record in the last sector of each slot says how long the program is and
+//!   what it hashes to. It is written last, so a half-written slot never passes.
+//! - Two selection sectors, used in turn, say which slot was selected last. After the
+//!   erase, a state change only clears bits, so it never needs a second erase.
+#![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
+
+mod record;
+
+pub use record::{IMAGE_RECORD_LEN, ImageRecord, SELECTION_RECORD_LEN, Selection, crc32};
+use sha2::{Digest, Sha256};
+
+/// Flash as the bootloader needs it. Offsets are from the start of flash.
+///
+/// `program` can only turn 1 bits into 0. Offsets and lengths passed here are always
+/// multiples of 4.
+pub trait Flash {
+    type Error;
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error>;
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error>;
+    fn erase_sector(&mut self, offset: u32) -> Result<(), Self::Error>;
+    /// Whether the port could load the program of this length at `offset`. The hash has
+    /// already matched, so this catches a program that was made wrong, not damage.
+    fn loadable(&mut self, _offset: u32, _length: u32) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    A,
+    B,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 2] = [Slot::A, Slot::B];
+
+    pub fn other(self) -> Slot {
+        match self {
+            Slot::A => Slot::B,
+            Slot::B => Slot::A,
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Where things are in flash, and which target this device accepts.
+#[derive(Clone, Copy, Debug)]
+pub struct Layout {
+    /// Two whole sectors for the selection records.
+    pub selection: [u32; 2],
+    pub slots: [u32; 2],
+    pub slot_size: u32,
+    pub sector_size: u32,
+    /// An image built for another target is never started.
+    pub target: u32,
+}
+
+impl Layout {
+    pub fn slot(&self, slot: Slot) -> u32 {
+        self.slots[slot.index()]
+    }
+
+    /// The image record sits at the start of the slot's last sector.
+    pub fn image_record(&self, slot: Slot) -> u32 {
+        self.slot(slot) + self.max_image()
+    }
+
+    pub fn max_image(&self) -> u32 {
+        self.slot_size - self.sector_size
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// This slot was selected and has confirmed that it works.
+    Confirmed,
+    /// First start after an update. It must confirm, or the next start goes back.
+    Trial,
+    /// Nothing usable was selected, so this is simply a slot with a valid image.
+    Fallback,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub slot: Slot,
+    pub image: ImageRecord,
+    pub reason: Reason,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error<E> {
+    Flash(E),
+    /// No slot holds an image that may start. The device needs serial recovery.
+    NothingToStart,
+    /// The slot does not hold a complete, matching image.
+    InvalidImage,
+    /// There is no trial of this slot to confirm.
+    NotOnTrial,
+    /// Flash did not keep what was written.
+    WriteFailed,
+}
+
+impl<E> From<E> for Error<E> {
+    fn from(e: E) -> Self {
+        Error::Flash(e)
+    }
+}
+
+/// Picks the slot to start. Call once per reset: it uses up an update's one trial.
+pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<F::Error>> {
+    let mut refused = [false; 2];
+    // The newest slot that was refused, and the record that still has to say so.
+    let mut newest_refused = None;
+    let mut failed = None;
+
+    for (offset, selection) in selections(flash, layout)?.into_iter().flatten() {
+        let slot = selection.slot;
+        if selection.rejected {
+            refused[slot.index()] = true;
+            newest_refused.get_or_insert(slot);
+            continue;
+        }
+        if selection.tried && !selection.confirmed {
+            // It had its one start and did not confirm. That is only written down once
+            // there is something else to start.
+            refused[slot.index()] = true;
+            newest_refused.get_or_insert(slot);
+            failed.get_or_insert((offset, slot));
+            continue;
+        }
+        let Some(image) = check_image(flash, layout, slot)? else {
+            continue;
+        };
+        if selection.confirmed {
+            reject(flash, failed, slot)?;
+            return Ok(Choice {
+                slot,
+                image,
+                reason: Reason::Confirmed,
+            });
+        }
+        // Start it only if the mark really is in flash. Otherwise a broken image could
+        // be tried for ever.
+        if set_flag(flash, offset + record::TRIED_AT)? {
+            reject(flash, failed, slot)?;
+            return Ok(Choice {
+                slot,
+                image,
+                reason: Reason::Trial,
+            });
+        }
+        refused[slot.index()] = true;
+        newest_refused.get_or_insert(slot);
+    }
+
+    // A refused slot is still better than nothing, for example when the power went before
+    // the only image could confirm. The one that failed last comes last.
+    let last = newest_refused.unwrap_or(Slot::B);
+    let order = [last.other(), last];
+    let accepted = order.iter().filter(|s| !refused[s.index()]);
+    let others = order.iter().filter(|s| refused[s.index()]);
+    for &slot in accepted.chain(others) {
+        if let Some(image) = check_image(flash, layout, slot)? {
+            reject(flash, failed, slot)?;
+            return Ok(Choice {
+                slot,
+                image,
+                reason: Reason::Fallback,
+            });
+        }
+    }
+    Err(Error::NothingToStart)
+}
+
+/// Writes down that a trial failed, now that `starting` is started instead.
+fn reject<F: Flash>(
+    flash: &mut F,
+    failed: Option<(u32, Slot)>,
+    starting: Slot,
+) -> Result<(), F::Error> {
+    match failed {
+        Some((offset, slot)) if slot != starting => {
+            flash.program(offset + record::REJECTED_AT, &record::SET)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Selects a slot for a trial at the next reset. The slot must hold a valid image.
+///
+/// The record of the version to go back to is left alone.
+pub fn select<F: Flash>(flash: &mut F, layout: &Layout, slot: Slot) -> Result<(), Error<F::Error>> {
+    if check_image(flash, layout, slot)?.is_none() {
+        return Err(Error::InvalidImage);
+    }
+    let current = selections(flash, layout)?;
+    let sequence = current[0].map_or(0, |(_, newest)| newest.sequence.wrapping_add(1));
+
+    // Keep the record we would go back to: the newest one for the other slot that was
+    // not refused. With none, overwrite the oldest.
+    let keep = current
+        .iter()
+        .flatten()
+        .find(|(_, s)| s.slot != slot && s.confirmed && !s.rejected)
+        .or(current[0].as_ref())
+        .map(|(offset, _)| *offset);
+    let offset = if keep == Some(layout.selection[0]) {
+        layout.selection[1]
+    } else {
+        layout.selection[0]
+    };
+
+    flash.erase_sector(offset)?;
+    let bytes = Selection::new(sequence, slot).to_bytes();
+    flash.program(offset, &bytes)?;
+    let mut back = [0; SELECTION_RECORD_LEN];
+    flash.read(offset, &mut back)?;
+    if back == bytes {
+        Ok(())
+    } else {
+        Err(Error::WriteFailed)
+    }
+}
+
+/// Called by firmware on trial once its self-test passes. Safe to call again.
+pub fn confirm<F: Flash>(
+    flash: &mut F,
+    layout: &Layout,
+    slot: Slot,
+) -> Result<(), Error<F::Error>> {
+    let newest = selections(flash, layout)?
+        .into_iter()
+        .flatten()
+        .find(|(_, s)| !s.rejected);
+    match newest {
+        Some((_, s)) if s.slot == slot && s.confirmed => Ok(()),
+        Some((offset, s)) if s.slot == slot && s.tried => {
+            if set_flag(flash, offset + record::CONFIRMED_AT)? {
+                Ok(())
+            } else {
+                Err(Error::WriteFailed)
+            }
+        }
+        _ => Err(Error::NotOnTrial),
+    }
+}
+
+/// Returns the slot's image record if the image is complete, intact, for this target and
+/// one that the port can load.
+pub fn check_image<F: Flash>(
+    flash: &mut F,
+    layout: &Layout,
+    slot: Slot,
+) -> Result<Option<ImageRecord>, F::Error> {
+    let mut bytes = [0; IMAGE_RECORD_LEN];
+    flash.read(layout.image_record(slot), &mut bytes)?;
+    let Some(image) = ImageRecord::from_bytes(&bytes) else {
+        return Ok(None);
+    };
+    if image.target != layout.target
+        || image.length == 0
+        || image.length > layout.max_image()
+        || !image.length.is_multiple_of(4)
+    {
+        return Ok(None);
+    }
+
+    let mut hash = Sha256::new();
+    let mut chunk = [0; 1024];
+    let mut done = 0;
+    while done < image.length {
+        let n = (image.length - done).min(chunk.len() as u32);
+        let part = &mut chunk[..n as usize];
+        flash.read(layout.slot(slot) + done, part)?;
+        hash.update(&*part);
+        done += n;
+    }
+    let digest: [u8; 32] = hash.finalize().into();
+    let good = digest == image.sha256 && flash.loadable(layout.slot(slot), image.length)?;
+    Ok(good.then_some(image))
+}
+
+type Found = Option<(u32, Selection)>;
+
+/// Both selection records with their offsets, newest first. Damaged ones are left out.
+fn selections<F: Flash>(flash: &mut F, layout: &Layout) -> Result<[Found; 2], F::Error> {
+    let mut found = [None; 2];
+    for (entry, offset) in found.iter_mut().zip(layout.selection) {
+        let mut bytes = [0; SELECTION_RECORD_LEN];
+        flash.read(offset, &mut bytes)?;
+        *entry = Selection::from_bytes(&bytes).map(|s| (offset, s));
+    }
+    let swap = match (&found[0], &found[1]) {
+        (Some((_, a)), Some((_, b))) => b.is_newer_than(a),
+        (None, Some(_)) => true,
+        _ => false,
+    };
+    if swap {
+        found.swap(0, 1);
+    }
+    Ok(found)
+}
+
+/// Clears one state word and reports whether flash kept it.
+fn set_flag<F: Flash>(flash: &mut F, offset: u32) -> Result<bool, F::Error> {
+    flash.program(offset, &record::SET)?;
+    let mut back = [0xFF; 4];
+    flash.read(offset, &mut back)?;
+    Ok(back == record::SET)
+}

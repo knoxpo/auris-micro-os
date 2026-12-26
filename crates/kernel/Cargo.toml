@@ -1,0 +1,18 @@
+[package]
+name = "auris-kernel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# The tests need a port, so they are all in tests/.
+test = false
+
+[features]
+# Records what the scheduler does. Costs time in critical sections, and about 3 KiB.
+trace = []
+
+[[test]]
+name = "trace"
+required-features = ["trace"]

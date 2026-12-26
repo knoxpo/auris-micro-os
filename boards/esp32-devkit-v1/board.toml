@@ -1,0 +1,10 @@
+[board]
+name = "ESP32 DevKit V1"
+module = "ESP32-WROOM-32"
+chip = "esp32"
+# Revision 3.0 is the first that the pinned drivers support.
+minimum_revision = "3.0"
+flash_size = "4MB"
+crystal_mhz = 40
+cores = 2
+usb_serial = "CP2102"

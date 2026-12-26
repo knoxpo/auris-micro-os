@@ -1,0 +1,263 @@
+//! Reads the ESP32 program format: a header, then segments of address, length and data.
+
+use auris_boot::Flash;
+
+pub const HEADER_LEN: u32 = 24;
+pub const SEGMENT_HEADER_LEN: u32 = 8;
+pub const PAGE: u32 = 0x1_0000;
+const MAX_SEGMENTS: u8 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    BadHeader,
+    /// A segment runs past the end of the image.
+    TooLong,
+    /// A segment would land outside the memory that firmware may use.
+    BadAddress(u32),
+    Misaligned(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Header {
+    pub segments: u8,
+    pub entry: u32,
+}
+
+impl Header {
+    pub fn parse(b: &[u8; HEADER_LEN as usize]) -> Result<Self, Error> {
+        let entry = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        // 0xE9 marks the format, and chip ID 0 is the original ESP32.
+        if b[0] != 0xE9 || b[12] != 0 || b[13] != 0 || b[1] == 0 || b[1] > MAX_SEGMENTS {
+            return Err(Error::BadHeader);
+        }
+        if !within(entry, 4, IRAM) && !within(entry, 4, CODE_IN_FLASH) {
+            return Err(Error::BadAddress(entry));
+        }
+        Ok(Self {
+            segments: b[1],
+            entry,
+        })
+    }
+}
+
+/// What to do with one segment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Load {
+    /// Copy `length` bytes from `flash` to `address`.
+    Copy {
+        address: u32,
+        flash: u32,
+        length: u32,
+    },
+    /// Make `pages` flash pages from `flash` readable at `address`.
+    Map {
+        address: u32,
+        flash: u32,
+        pages: u32,
+    },
+    /// Filler between segments.
+    Skip,
+}
+
+type Range = (u32, u32);
+const DATA_IN_FLASH: Range = (0x3F40_0000, 0x3F80_0000);
+const CODE_IN_FLASH: Range = (0x400D_0000, 0x4040_0000);
+const IRAM: Range = (0x4008_0000, 0x400A_0000);
+/// Leaves out the ROM's own data and stacks on both sides, and with them the bootloader.
+const DRAM: Range = (0x3FFB_0000, 0x3FFE_0000);
+const RTC_FAST_CODE: Range = (0x400C_0000, 0x400C_2000);
+const RTC_FAST_DATA: Range = (0x3FF8_0000, 0x3FF8_2000);
+const RTC_SLOW: Range = (0x5000_0000, 0x5000_2000);
+const COPY_TO: [Range; 5] = [IRAM, DRAM, RTC_FAST_CODE, RTC_FAST_DATA, RTC_SLOW];
+
+fn within(address: u32, length: u32, (start, end): Range) -> bool {
+    address >= start && address.checked_add(length).is_some_and(|last| last <= end)
+}
+
+/// Plans one segment. `at` is where its header sits in the image. Returns the plan and
+/// where the next segment header sits.
+pub fn plan(
+    header: &[u8; SEGMENT_HEADER_LEN as usize],
+    slot: u32,
+    at: u32,
+    image_length: u32,
+) -> Result<(Load, u32), Error> {
+    let address = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+    let length = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+    let data = at + SEGMENT_HEADER_LEN;
+    let next = data.checked_add(length).ok_or(Error::TooLong)?;
+    if next > image_length {
+        return Err(Error::TooLong);
+    }
+    let flash = slot + data;
+
+    let load = if address == 0 || length == 0 {
+        Load::Skip
+    } else if within(address, length, DATA_IN_FLASH) || within(address, length, CODE_IN_FLASH) {
+        let offset = address % PAGE;
+        if flash % PAGE != offset {
+            return Err(Error::Misaligned(address));
+        }
+        Load::Map {
+            address: address - offset,
+            flash: flash - offset,
+            pages: (offset + length).div_ceil(PAGE),
+        }
+    } else if COPY_TO.iter().any(|&range| within(address, length, range)) {
+        if !address.is_multiple_of(4) || !length.is_multiple_of(4) {
+            return Err(Error::Misaligned(address));
+        }
+        Load::Copy {
+            address,
+            flash,
+            length,
+        }
+    } else {
+        return Err(Error::BadAddress(address));
+    };
+    Ok((load, next))
+}
+
+/// Whether every segment of the program at `slot` could be loaded.
+pub fn loadable<F: Flash>(flash: &mut F, slot: u32, length: u32) -> Result<bool, F::Error> {
+    let mut bytes = [0; HEADER_LEN as usize];
+    flash.read(slot, &mut bytes)?;
+    let Ok(header) = Header::parse(&bytes) else {
+        return Ok(false);
+    };
+    let mut at = HEADER_LEN;
+    for _ in 0..header.segments {
+        if at + SEGMENT_HEADER_LEN > length {
+            return Ok(false);
+        }
+        let mut bytes = [0; SEGMENT_HEADER_LEN as usize];
+        flash.read(slot + at, &mut bytes)?;
+        match plan(&bytes, slot, at, length) {
+            Ok((_, next)) => at = next,
+            Err(_) => return Ok(false),
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SLOT: u32 = 0x2_0000;
+
+    fn segment(address: u32, length: u32) -> [u8; 8] {
+        let mut b = [0; 8];
+        b[..4].copy_from_slice(&address.to_le_bytes());
+        b[4..].copy_from_slice(&length.to_le_bytes());
+        b
+    }
+
+    /// The segments that the bare start program had on the real board.
+    #[test]
+    fn plans_the_bare_start_image() {
+        let segments = [
+            (
+                0x3F40_0020,
+                0x1BA8,
+                Load::Map {
+                    address: 0x3F40_0000,
+                    flash: SLOT,
+                    pages: 1,
+                },
+            ),
+            (
+                0x3FFC_0000,
+                0x508,
+                Load::Copy {
+                    address: 0x3FFC_0000,
+                    flash: 0x2_1BD0,
+                    length: 0x508,
+                },
+            ),
+            (
+                0x4008_0000,
+                0x1B64,
+                Load::Copy {
+                    address: 0x4008_0000,
+                    flash: 0x2_20E0,
+                    length: 0x1B64,
+                },
+            ),
+            (0, 0xC3CC, Load::Skip),
+            (
+                0x400D_0020,
+                0x4CBC,
+                Load::Map {
+                    address: 0x400D_0000,
+                    flash: 0x3_0000,
+                    pages: 1,
+                },
+            ),
+        ];
+        let mut at = HEADER_LEN;
+        for (address, length, expected) in segments {
+            let (load, next) = plan(&segment(address, length), SLOT, at, 0x1_5000).unwrap();
+            assert_eq!(load, expected);
+            at = next;
+        }
+    }
+
+    #[test]
+    fn refuses_memory_that_is_not_the_firmwares() {
+        // The bootloader's code and data, ROM data, registers, and a range that wraps.
+        for address in [
+            0x4007_8000,
+            0x3FFF_0000,
+            0x3FFA_E000,
+            0x3FF4_8000,
+            0xFFFF_FFF0,
+        ] {
+            let got = plan(&segment(address, 64), SLOT, HEADER_LEN, 0x1000);
+            assert_eq!(got, Err(Error::BadAddress(address)));
+        }
+        // Starts inside instruction RAM but runs past its end.
+        let got = plan(&segment(0x4009_FFF0, 64), SLOT, HEADER_LEN, 0x1000);
+        assert_eq!(got, Err(Error::BadAddress(0x4009_FFF0)));
+    }
+
+    #[test]
+    fn refuses_bad_lengths_and_alignment() {
+        let at = HEADER_LEN;
+        assert_eq!(
+            plan(&segment(0x3FFC_0000, 0x1000), SLOT, at, 0x1000),
+            Err(Error::TooLong)
+        );
+        assert_eq!(
+            plan(&segment(0x3FFC_0000, u32::MAX), SLOT, at, 0x1000),
+            Err(Error::TooLong)
+        );
+        let odd = Err(Error::Misaligned(0x3FFC_0002));
+        assert_eq!(plan(&segment(0x3FFC_0002, 8), SLOT, at, 0x1000), odd);
+        let shifted = Err(Error::Misaligned(0x400D_0000));
+        assert_eq!(plan(&segment(0x400D_0000, 8), SLOT, at, 0x1000), shifted);
+    }
+
+    #[test]
+    fn checks_the_header() {
+        let mut b = [0; HEADER_LEN as usize];
+        b[0] = 0xE9;
+        b[1] = 5;
+        b[4..8].copy_from_slice(&0x4008_1234u32.to_le_bytes());
+        assert_eq!(
+            Header::parse(&b),
+            Ok(Header {
+                segments: 5,
+                entry: 0x4008_1234
+            })
+        );
+        b[12] = 9; // ESP32-S3
+        assert_eq!(Header::parse(&b), Err(Error::BadHeader));
+        b[12] = 0;
+        b[1] = 17;
+        assert_eq!(Header::parse(&b), Err(Error::BadHeader));
+        b[1] = 1;
+        b[4..8].copy_from_slice(&0x3FFC_0000u32.to_le_bytes());
+        assert_eq!(Header::parse(&b), Err(Error::BadAddress(0x3FFC_0000)));
+    }
+}

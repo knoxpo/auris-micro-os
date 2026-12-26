@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "ports/*/*", "tools/*", "examples/*/*"]
+# What plain cargo commands build and test on this computer. The rest needs the `esp`
+# toolchain; see scripts/check.sh.
+default-members = ["crates/*", "ports/esp32/chip", "tools/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# Exact pins, tested together on chip revision 3.0 or newer.
+[workspace.dependencies]
+# The operating system. Runs on any processor that has a port.
+auris-boot = { path = "crates/boot" }
+auris-crash = { path = "crates/crash" }
+auris-kernel = { path = "crates/kernel" }
+# The ESP32 port.
+auris-chip-esp32 = { path = "ports/esp32/chip" }
+auris-kernel-esp32 = { path = "ports/esp32/kernel" }
+
+# Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
+sha2 = { version = "=0.11.3", default-features = false }
+# Hardware layer. 1.2.0 and later need chip revision 3.0.
+esp-hal = { version = "=1.3.0", features = ["esp32", "unstable"] }
+# Bluetooth controller. This release requires esp-hal 1.3 and rtos-driver 0.5.
+esp-radio = { version = "=1.0.0-rc.0", features = ["esp32", "ble", "unstable"] }
+# The contract our kernel implements for the radio.
+esp-radio-rtos-driver = "=0.5.0"
+# Bluetooth host. 0.8.0 expects a different bt-hci than esp-radio does.
+trouble-host = "=0.7.0"
+# Panic output, serial printing, and a descriptor that `espflash save-image` asks for. The
+# Auris bootloader does not read it.
+esp-backtrace = { version = "=0.21.0", features = ["esp32", "panic-handler", "println"] }
+esp-println = { version = "=0.19.0", features = ["esp32"] }
+esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32"] }
+
+[profile.release]
+debug = 2
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# The kernel blocks interrupts while it works, so speed matters more than size.
+[profile.release.package.auris-kernel]
+opt-level = 3
+[profile.release.package.auris-kernel-esp32]
+opt-level = 3
