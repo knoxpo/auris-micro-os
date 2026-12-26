@@ -36,6 +36,8 @@ a test fails or is stopped.
   the lock shows the Claude session or the user.
 - To keep the board for several steps, run them as one command:
   `scripts/board.sh bash -c 'first step && second step'`.
+- The `auris` command does not know this lock, because it also works outside this repository.
+  Run it as `scripts/board.sh auris flash --monitor`, or by full path from another folder.
 - Never use the board without these scripts. A program that skips the lock is noticed only if
   it is using the serial port at that moment.
 
