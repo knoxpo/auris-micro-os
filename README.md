@@ -19,7 +19,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
-| `docs/` | The roadmap: every phase as a checklist |
+| `docs/` | The roadmap as a checklist, and how branches work |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 

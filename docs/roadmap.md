@@ -19,6 +19,21 @@ the only item that can stop the plan. After that, 0.3 and 1.0 together replace `
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
 is set in the same commit as the work.
 
+### Branches for the open items
+
+None of these exists yet. They start once the finished work is in `main`. How branches work is
+described in [branches.md](branches.md).
+
+| Item | Branch | Merges into |
+|---|---|---|
+| 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
+| 0.3 Own start-up code | `feature/own-start-up` | `phase/0-facts` |
+| 0.5 Radio size test | `feature/radio-size-test` | `phase/0-facts` |
+| 0.6 Go or no-go | `feature/go-or-no-go` | `phase/0-facts` |
+| 1.0 Chip basics | `feature/chip-basics` | `phase/1-kernel` |
+| K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
+| K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
+
 ## M0 Facts
 
 - [x] **0.1 Read the board.**
