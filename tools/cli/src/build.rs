@@ -10,7 +10,7 @@ use auris_pack::FlashFile;
 use serde_json::Value;
 
 use crate::{
-    output::{Failure, array, object, string},
+    output::{Failure, object, string},
     packages::{self, Espressif, Packages, System},
     project::{self, Project},
     toolchain::Toolchain,
@@ -65,22 +65,14 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
         cargo.args(locked.then_some("--locked"));
     })?;
     let radio = |p: &Value| packages::is_radio_driver(p, &system.folder);
-    let espressif = packages.espressif(root, &built.for_chip, radio);
-    let own = |p: &Value| packages::is_auris(p, &system.folder);
-    let added = packages.espressif(root, &built.for_chip, own);
-    check_espressif(&espressif, &added, system.local)?;
+    check_espressif(&packages.espressif(root, &built.for_chip, radio))?;
 
     let bootloader = build_bootloader(&toolchain, &system, &out)?;
-    let boot = toolchain.save_image(
-        &bootloader,
-        project.flash_size,
-        &out.join("bootloader.bin"),
-        // The descriptor is for Espressif's bootloader.
-        &["--ignore-app-descriptor"],
-    )?;
+    let boot =
+        toolchain.save_image(&bootloader, project.flash_size, &out.join("bootloader.bin"))?;
     check_size("the bootloader", boot.len(), MAX_BOOTLOADER)?;
     let app_file = out.join("app.bin");
-    let app = toolchain.save_image(&built.program, project.flash_size, &app_file, &[])?;
+    let app = toolchain.save_image(&built.program, project.flash_size, &app_file)?;
     check_size(name, app.len(), MAX_PROGRAM)?;
 
     let flash = pack(&app_file, &boot, &app, version, numbers)?;
@@ -98,8 +90,6 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
         flash,
     };
 
-    let mut names: Vec<_> = espressif.iter().map(|e| e.name.as_str()).collect();
-    names.dedup();
     if json {
         let text = object(&[
             ("ok", "true".into()),
@@ -111,12 +101,11 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
             ("program_limit", MAX_PROGRAM.to_string()),
             ("bootloader_bytes", boot.len().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
-            ("espressif", array(names.iter().map(|n| string(n)))),
         ]);
         return Ok((image, text));
     }
     let shown = flash_file.strip_prefix(&here).unwrap_or(&flash_file);
-    let mut text = format!(
+    let text = format!(
         "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} KiB\n  for flash   {}",
         project.profile,
         project.target,
@@ -125,12 +114,6 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
         boot.len().div_ceil(1024),
         shown.display()
     );
-    if !names.is_empty() {
-        text += &format!(
-            "\nnote: the program contains Espressif code: {}. Auris itself still needs it to start the chip. That is allowed only in projects made with --os-path, until Auris has start-up code of its own",
-            names.join(", ")
-        );
-    }
     Ok((image, text))
 }
 
@@ -248,16 +231,12 @@ fn program_of(package: &Value) -> Result<&str, Failure> {
     }
 }
 
-/// `found` is everything outside the radio driver. `added` is the part of it that does not
-/// come from Auris itself.
-fn check_espressif(found: &[Espressif], added: &[Espressif], local: bool) -> Result<(), Failure> {
-    // Auris itself still needs esp-hal. Goes away with roadmap items 0.3 and 1.0, and then
-    // everything in `found` is refused.
-    let refused = if local { added } else { found };
-    if refused.is_empty() {
+/// `found` is everything outside the radio driver.
+fn check_espressif(found: &[Espressif]) -> Result<(), Failure> {
+    if found.is_empty() {
         return Ok(());
     }
-    let list: Vec<_> = refused
+    let list: Vec<_> = found
         .iter()
         .map(|e| format!("{} (used by {})", e.name, e.used_by))
         .collect();
@@ -358,16 +337,19 @@ mod tests {
     }
 
     #[test]
-    fn only_a_local_auris_may_bring_espressif_code() {
-        let found = [espressif("esp-hal", "auris-start-esp32")];
-        assert!(check_espressif(&found, &[], true).is_ok());
-        assert!(check_espressif(&[], &[], false).is_ok());
-        let error = check_espressif(&found, &[], false).unwrap_err();
-        let error = format!("{error:?}");
-        assert!(error.contains("code: 1") && error.contains("esp-hal (used by auris-start-esp32)"));
-        let added = [espressif("esp-println", "device")];
-        let error = format!("{:?}", check_espressif(&found, &added, true).unwrap_err());
-        assert!(error.contains("esp-println (used by device)") && !error.contains("esp-hal"));
+    fn espressif_code_is_refused() {
+        assert!(check_espressif(&[]).is_ok());
+        // Also when Auris itself brings it.
+        let found = [
+            espressif("esp-hal", "auris-start-esp32"),
+            espressif("esp-println", "device"),
+        ];
+        let error = format!("{:?}", check_espressif(&found).unwrap_err());
+        assert!(error.contains("code: 1"), "{error}");
+        assert!(
+            error.contains("esp-hal (used by auris-start-esp32), esp-println (used by device)"),
+            "{error}"
+        );
     }
 
     #[test]

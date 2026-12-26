@@ -1,5 +1,6 @@
 #!/bin/bash
-# Adds up the static memory of a built ESP32 example: the kernel, and every thread stack.
+# Adds up the static memory of a built ESP32 example: the kernel, the start-up code, and every
+# stack.
 # Usage: memory.sh <example>
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +14,9 @@ nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtens
   { size = $2; name = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", name) }
   name ~ /STACKS?$/ { stacks += size; printf "stack  %7d  %s\n", size, name; next }
   name ~ /auris_kernel/ { kernel += size; printf "kernel %7d  %s\n", size, name }
+  name ~ /auris_(runtime|chip|start)/ { start += size; printf "start  %7d  %s\n", size, name }
   END {
     printf "result kernel RAM without stacks: %d bytes%s\n", kernel, (kernel <= 4096 ? ", target met" : ", TARGET MISSED")
+    printf "result start-up code RAM without stacks: %d bytes\n", start
     printf "result stacks: %d bytes\n", stacks
   }'

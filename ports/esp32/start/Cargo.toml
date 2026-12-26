@@ -19,6 +19,4 @@ auris-chip-esp32.workspace = true
 auris-crash.workspace = true
 auris-kernel.workspace = true
 auris-kernel-esp32.workspace = true
-# Both go away with roadmap items 0.3 and 1.0. Programs never see them.
-esp-bootloader-esp-idf.workspace = true
-esp-hal.workspace = true
+auris-runtime-esp32.workspace = true

@@ -108,7 +108,6 @@ impl Toolchain {
         program: &Path,
         flash_size: &str,
         out: &Path,
-        extra: &[&str],
     ) -> Result<Vec<u8>, Failure> {
         let mut command = Command::new("espflash");
         // It also reads settings from the folder it runs in. There are none in this one.
@@ -116,8 +115,9 @@ impl Toolchain {
         command.args(["save-image", "--skip-update-check", "--chip", "esp32"]);
         command.args(["--flash-mode", "dio", "--flash-freq", "40mhz"]);
         command.args(["--flash-size", &flash_size.to_lowercase()]);
+        // The descriptor is for Espressif's bootloader.
+        command.arg("--ignore-app-descriptor");
         let output = command
-            .args(extra)
             .args([program, out])
             .output()
             .map_err(|e| no_start("espflash", &e))?;

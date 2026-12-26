@@ -1,0 +1,32 @@
+//! Processor registers that more than one module needs.
+
+use core::arch::asm;
+
+/// The cycle counter. At 240 MHz it wraps after about 18 seconds.
+#[inline(always)]
+pub fn cycles() -> u32 {
+    let n: u32;
+    // SAFETY: only reads the counter.
+    unsafe { asm!("rsr.ccount {0}", out(reg) n) };
+    n
+}
+
+/// Runs `work` with every interrupt of level 1 to 5 masked. Keep it to a few instructions.
+#[inline(always)]
+pub fn masked<R>(work: impl FnOnce() -> R) -> R {
+    let state: u32;
+    // SAFETY: masks interrupts and puts the old state back. The compiler must assume that memory
+    // changes at both, so it moves no access out of `work`.
+    unsafe { asm!("rsil {0}, 5", out(reg) state) };
+    let result = work();
+    // SAFETY: as above.
+    unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
+    result
+}
+
+/// Waits at least this many cycles, up to about half of what the counter holds.
+#[inline(always)]
+pub(crate) fn wait(cycle_count: u32) {
+    let start = cycles();
+    while cycles().wrapping_sub(start) < cycle_count {}
+}

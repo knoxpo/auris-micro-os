@@ -12,14 +12,13 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | Phase | Items done | State |
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
-| M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal`. Our own start-up code is there and waits for 1.0 |
+| M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 and K-03 are partly done |
 | M2 Radio contract | none | Not started |
 | M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
-**Next: 1.0**, the chip basics. It builds on the start-up code from 0.3, and then the kernel and
-the other examples can leave `esp-hal`. The decision in 0.6 was go, so the radio work in M2 can
-follow.
+**Next: K-02 and K-03**, the long tests and the speed of a thread switch. The decision in 0.6 was
+go and the chip basics are done, so the radio work in M2 can start too.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
 is set in the same commit as the work.
@@ -32,7 +31,6 @@ A branch is created when its work starts. How branches work is described in
 | Item | Branch | Merges into |
 |---|---|---|
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
-| 1.0 Chip basics | `feature/chip-basics` | `phase/1-kernel` |
 | K-02 Emulator and 24-hour run | `feature/long-tests` | `phase/1-kernel` |
 | K-03 Thread switch speed | `feature/faster-switch` | `phase/1-kernel` |
 
@@ -49,7 +47,7 @@ A branch is created when its work starts. How branches work is described in
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
   Proof on the ESP32: `bare-start` prints revision 3.1 and the reset reason, tests its memory and confirms itself, and its `fail-trial` build is rolled back. `start-test` passes. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no Espressif package.
   The sizes in the PRD hold. [Every difference](esp32-memory.md) is written down.
-  Not covered: only `bare-start` and `start-test` use this code. An overflow of the main stack is not noticed.
+  All ESP32 programs use this code now, see 1.0. `start-test` also shows that an overflow of the main stack is reported.
 - [x] **0.4 Own bootloader and slots.**
   Done when: with no Espressif package linked, it starts a good image from either slot, refuses a damaged one, and goes back when a new one is not confirmed. Images are loaded over serial.
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
@@ -62,13 +60,17 @@ A branch is created when its work starts. How branches work is described in
 
 ## M1 Kernel
 
-The board results below were measured with `esp-hal` doing the start-up and interrupt entry.
-All of them must be repeated once 1.0 has replaced it.
+The board results below were first measured with `esp-hal` doing the start-up and interrupt entry.
+All of them were repeated on 26 December 2026 with our own code from 1.0.
 
-- [ ] **1.0 Chip basics: clocks, timer, interrupt routing, serial, pins.** *Partly done.*
+- [x] **1.0 Chip basics: clocks, timer, interrupt routing, serial, pins.**
   Done when: 240 MHz is confirmed against an outside clock, and a pin, a timer interrupt and serial input all work, with no Espressif package linked.
-  Works: our own serial output and watchdog, both used by the bootloader, and the start-up code and exception report from 0.3.
-  Missing: our own clocks, timer interrupt, interrupt routing, pins and serial input, and the outside clock check.
+  Works, all in our own code and without an Espressif package: 240 MHz from the PLL, a microsecond timer with an alarm, handlers for interrupt levels 1 to 3 with a thread switch on the way out, serial input by interrupt, and pins.
+  Proof on the ESP32: `chip-test`, with `scripts/chip_test.py` at the other end of the serial line. It fits 240 MHz within 40 ppm, compared with a Mac's clock three times for 120 seconds, in [the result](../benchmarks/esp32-clock-f99c0e156719.txt). The measured errors were -7.4, -2.5 and -7.2 ppm, each with an uncertainty of up to 35.2 ppm from the serial line. The Mac's clock is the outside clock, and its own error, which nobody has measured, comes on top. 22 breakages on purpose were each noticed.
+  The kernel and all examples use this code. No package of the workspace is from Espressif, and `scripts/own_code.sh` checks that for `Cargo.lock` and for every ESP32 program. `auris build` refuses such packages in a project.
+  Handlers in RAM, such as the one for serial input, go on while the kernel writes flash. `kernel-test` shows that. If the serial interrupt still comes too late, the bytes that the chip mixed up are dropped and the loss is reported.
+  Only the comparison with the outside clock shows the real speed. The board alone cannot tell a wrong PLL setting from the right one.
+  Not covered: a pin with something wired to it, pins 34 to 39, and the strapping pins.
 - [x] **1.1 Port interface and first switch.**
   Done when: two threads alternate, and every register is intact after 1 million switches.
   Proof: `kernel-test` on the ESP32.
@@ -95,17 +97,24 @@ To leave this phase, on one core:
 
 - [ ] **K-02** All kernel tests pass on host, emulator and hardware, and a 24-hour stress run misses no wake-up. *Partly done.* Missing: the emulator and the 24-hour run.
 - [ ] **K-03** Speed and memory targets met. *Partly done.*
-  Met: interrupt to waiting thread 12.0 µs (limit 20), kernel memory 2.6 KiB (limit 4).
-  Missed: thread switch 11.8 µs (limit 5).
+  Met: interrupt to waiting thread 7.7 µs (limit 20), kernel memory 3.3 KiB (limit 4).
+  Missed: thread switch 7.8 µs (limit 5). It was 11.8 µs with `esp-hal`.
 - [x] **K-04** The kernel builds for RISC-V with no change to portable code. Proof: `scripts/check.sh`.
 
 ## M2 Radio contract
 
 This phase is also C0 of Auris Connect, the radio adapter.
 
+Decided on 26 December 2026: we keep our own copy of Espressif's `esp-radio` and change it,
+instead of writing a new thin driver as the PRD planned. Its calls to `esp-hal` are replaced with
+our own hardware layer, so an Auris image still never holds `esp-hal`. `esp-phy`, which it needs
+for the radio's analog part, is treated the same way. Both are published under MIT or Apache-2.0,
+and the copy keeps their licence texts.
+
+- [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
 - [ ] **2.1 eFuse and random numbers.** Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
-- [ ] **2.2 Callback table.** Done when: each of the 45 non-Wi-Fi callbacks has a test on hardware, without the library.
-- [ ] **2.3 Radio start-up.** Done when: the library starts, and calibration data is stored and reused.
+- [ ] **2.2 Copy without `esp-hal`.** Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
+- [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
 - [ ] **2.5 First connection.** Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
 
@@ -119,7 +128,8 @@ the same work as an item from the PRD, the two are joined then.
 
 - [x] The `auris` package and the `hello` example.
   Done when: a project outside this repository runs threads and prints with this one package, without naming `esp-hal`, and a panic leaves a crash record.
-  Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang. Both left a record.
+  Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang with all interrupts masked. Both left a record.
+  Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
 - [ ] I2C and ADC drivers
 - [ ] Board file format and its checks
 - [ ] Generated board module
