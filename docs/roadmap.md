@@ -133,7 +133,7 @@ the same work as an item from the PRD, the two are joined then.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
 - [ ] I2C and ADC drivers. *Written, not yet run on the ESP32.*
   Works on the host: whole I2C transfers on a simulated bus, with chunks, clock stretching, refused bytes, stuck lines and dropped transfers, and the ADC's calibration.
-  Missing: `bus-test` on the ESP32, which needs no wires. After that, a real I2C device with its own pull-up resistors at 100 and 400 kHz, known voltages for the ADC, and pin 36 or 39 held high while the ADC starts.
+  Missing: `bus-test` on the ESP32, which needs no wires. It also ends a transfer while flash is erased. After that, a real I2C device with its own pull-up resistors at 100 and 400 kHz, known voltages for the ADC, and pin 36 or 39 held high while the ADC starts.
 - [ ] Board file format and its checks
 - [ ] Generated board module
 - [ ] Test bench drivers

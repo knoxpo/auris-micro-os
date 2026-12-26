@@ -228,6 +228,11 @@ mod tests {
         for (attenuation, expected) in ALL.into_iter().zip([557, 718, 992, 1792]) {
             assert_eq!(calibration.millivolts(2048, attenuation), Ok(expected));
         }
+        // Readings 282 and 3269 at 150 and 850 mV. So 4096 steps are 959.9 mV, and 0 is 84 mV.
+        let calibration = with_points(1, 1);
+        for (attenuation, expected) in ALL.into_iter().zip([564, 722, 993, 1781]) {
+            assert_eq!(calibration.millivolts(2048, attenuation), Ok(expected));
+        }
     }
 
     #[test]

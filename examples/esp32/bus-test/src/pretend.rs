@@ -71,7 +71,7 @@ impl Wait for LetGoAfter {
     }
 }
 
-fn bus<W>(wait: W) -> I2c<W> {
+pub fn bus<W>(wait: W) -> I2c<W> {
     let config = Config {
         frequency_hz: 10_000,
         ..Config::default()
@@ -79,10 +79,11 @@ fn bus<W>(wait: W) -> I2c<W> {
     I2c::new(Bus::Zero, CLOCK, DATA, config, wait).expect("the bus is not in use")
 }
 
-/// Set by the waker of `block_on`.
-static WOKEN: AtomicBool = AtomicBool::new(false);
+/// Set by `waker`.
+pub static WOKEN: AtomicBool = AtomicBool::new(false);
 
-fn waker() -> Waker {
+/// Its functions are in flash, like those of most programs.
+pub fn waker() -> Waker {
     static TABLE: RawWakerVTable = RawWakerVTable::new(
         |_| RawWaker::new(ptr::null(), &TABLE),
         |_| WOKEN.store(true, Relaxed),

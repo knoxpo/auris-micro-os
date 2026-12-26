@@ -11,6 +11,7 @@ test = false
 bench = false
 
 [dependencies]
+auris-boot.workspace = true
 auris-kernel.workspace = true
 auris-kernel-esp32.workspace = true
 auris-chip-esp32.workspace = true

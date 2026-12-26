@@ -2,6 +2,8 @@
 //!
 //! `scripts/run.sh bus-test 60 "bus tests done"`
 //!
+//! It erases 4 KiB of flash at 0x1E0000, which nothing uses.
+//!
 //! The chip's own pulls play everything that is not there. With the pull-up, a line is free. With
 //! the pull-down it stays low when the driver lets go, as if a device held it. `pretend.rs` makes
 //! a whole device of that.
@@ -30,6 +32,7 @@ mod analog;
 mod device;
 mod lines;
 mod pretend;
+mod window;
 
 auris_runtime_esp32::entry!(main);
 
@@ -84,6 +87,7 @@ fn test(cx: ThreadCx) -> ! {
     digital();
     lines::run();
     pretend::run(&cx);
+    window::run(&cx);
     analog::run();
     match FAILED.load(Relaxed) {
         0 => println!("bus tests done, all passed"),

@@ -110,7 +110,8 @@ impl Bus {
 }
 
 /// Must run in the handler of [`Bus::source`]. Wakes an async transfer. A blocking one needs it
-/// only if its [`Wait`] waits for the interrupt.
+/// only if its [`Wait`] waits for the interrupt. The handler must be in flash, so that it waits
+/// while flash is written: the waker that it calls may be there too.
 pub fn on_interrupt(bus: Bus) {
     // SAFETY: only keeps this controller from interrupting. `listen` allows it again.
     unsafe { reg::write(bus.facts().base + at::INT_ENABLE, 0) };

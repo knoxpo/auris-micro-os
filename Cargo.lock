@@ -183,6 +183,7 @@ dependencies = [
 name = "example-esp32-bus-test"
 version = "0.0.0"
 dependencies = [
+ "auris-boot",
  "auris-chip-esp32",
  "auris-kernel",
  "auris-kernel-esp32",

@@ -35,9 +35,9 @@ scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, wi
 scripts/benchmark.sh                                  # measure the kernel and store the results
 ```
 
-The test commands fail if the board reports a failure. Some tests also erase flash above the
-first 1 MiB: `kernel-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from `0x1F0000`, and
-`chip-test` the last 4 KiB, at `0x3FF000`.
+The test commands fail if the board reports a failure. Some tests also erase flash above the first
+1 MiB: `kernel-test` and `bus-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from
+`0x1F0000`, and `chip-test` the last 4 KiB, at `0x3FF000`.
 
 To start a project of your own, in a folder outside this one:
 

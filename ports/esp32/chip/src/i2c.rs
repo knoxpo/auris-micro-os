@@ -4,7 +4,8 @@
 //! address, up to 32 bytes, or the stop at a time. Between two steps the controller holds the
 //! clock low, so it does not matter how late the program goes on. The interrupt handler only wakes
 //! the program and touches no data. So a future that is dropped or forgotten leaves nothing behind
-//! that could still write to its buffers.
+//! that could still write to its buffers. The device may take the clocks that free the bus for
+//! data: after a write that failed or was dropped, the last byte that it stored is unknown.
 //!
 //! A device may hold the clock low for up to [`Config::stretch_us`] at each bit. After an error, the
 //! driver frees the bus: it clocks a device that hangs in the middle of a byte until it lets go,

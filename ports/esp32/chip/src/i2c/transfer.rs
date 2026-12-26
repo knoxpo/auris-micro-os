@@ -187,12 +187,16 @@ impl<H: Hardware> Master<H> {
     fn raise_clock(&mut self) -> Result<(), Error> {
         self.hardware.set_clock(true);
         let end = self.hardware.now() + u64::from(self.timing.stretch_us) + 1;
-        while !self.hardware.clock() {
-            if self.hardware.now() > end {
+        loop {
+            // First the time, in case this thread was interrupted for long.
+            let late = self.hardware.now() > end;
+            if self.hardware.clock() {
+                return Ok(());
+            }
+            if late {
                 return Err(Error::ClockStuck);
             }
         }
-        Ok(())
     }
 
     /// Clocks until the device lets go of the data line, then sends a stop. A device can hang in

@@ -1,0 +1,75 @@
+//! An async transfer that ends while flash is written. Its waker is in flash, so the interrupt has to
+//! wait until flash can be read again.
+
+use core::{
+    future::Future,
+    pin::pin,
+    sync::atomic::Ordering::Relaxed,
+    task::{Context, Poll},
+};
+
+use auris_boot::Flash;
+use auris_chip_esp32::{
+    flash::RomFlash,
+    i2c::{Error, Spin},
+    timer,
+};
+use auris_kernel::{ThreadCx, flash_window};
+use auris_kernel_esp32::flash::WindowedFlash;
+use auris_runtime_esp32::println;
+use embedded_hal_async::i2c::I2c;
+
+use crate::{
+    check,
+    pretend::{WOKEN, bus, waker},
+    wait_us,
+};
+
+/// Unused flash between slot B and the crash records.
+const SPARE: u32 = 0x1E_0000;
+
+/// Starts a transfer to nobody, which ends after about 1 ms, and runs `during` meanwhile. Returns
+/// its result, and whether the waker was called afterwards and the transfer ended as it should.
+fn transfer_during<R>(during: impl FnOnce() -> R) -> (R, bool) {
+    let mut i2c = bus(Spin);
+    let mut future = pin!(i2c.write(0x43, &[]));
+    let waker = waker();
+    let mut context = Context::from_waker(&waker);
+    WOKEN.store(false, Relaxed);
+    let started = future.as_mut().poll(&mut context).is_pending();
+    let result = during();
+    let woken = WOKEN.load(Relaxed);
+    let ended = future.as_mut().poll(&mut context) == Poll::Ready(Err(Error::NoDevice));
+    (result, started && woken && ended)
+}
+
+pub fn run(cx: &ThreadCx) {
+    // First without a flash command, so that a waker that comes too early does no harm.
+    let (early, right) = transfer_during(|| {
+        flash_window(cx, || {
+            wait_us(5_000);
+            WOKEN.load(Relaxed)
+        })
+    });
+    check(!early && right, "in a flash window, no waker is called");
+    if early {
+        // With a real flash command, the chip would crash now.
+        return;
+    }
+
+    // SAFETY: nothing else uses flash commands, and the windows keep handlers in flash waiting.
+    let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
+    let mut all_right = true;
+    let mut shortest = u64::MAX;
+    for _ in 0..5 {
+        let from = timer::now();
+        let (erased, right) = transfer_during(|| flash.erase_sector(SPARE));
+        shortest = shortest.min(timer::now() - from);
+        all_right &= erased.is_ok() && right;
+    }
+    println!("the shortest erase with a transfer took {shortest} us");
+    check(
+        all_right && shortest > 2_000,
+        "async transfer that ends while flash is erased",
+    );
+}

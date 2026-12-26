@@ -11,8 +11,21 @@ use crate::in_interrupt;
 static READY: [Semaphore; 2] = [const { Semaphore::with_max(0, 1) }; 2];
 static CONNECTED: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 
+/// Whoever waits brings a waker of their own, and that is normally in flash. So these handlers are
+/// in flash on purpose, unlike the rest of this package: then the runtime keeps them waiting while
+/// flash is written.
+#[unsafe(link_section = ".text.i2c_handler")]
+fn bus_zero() {
+    handle(Bus::Zero);
+}
+
+#[unsafe(link_section = ".text.i2c_handler")]
+fn bus_one() {
+    handle(Bus::One);
+}
+
 fn handle(bus: Bus) {
-    // SAFETY: only `connect` uses this, for an interrupt of level 1.
+    // SAFETY: only the two handlers above use this, for an interrupt of level 1.
     unsafe {
         in_interrupt(|cx| {
             on_interrupt(bus);
@@ -26,8 +39,8 @@ fn handle(bus: Bus) {
 pub fn connect(bus: Bus) {
     if !CONNECTED[bus as usize].swap(true, Relaxed) {
         let handler = match bus {
-            Bus::Zero => || handle(Bus::Zero),
-            Bus::One => || handle(Bus::One),
+            Bus::Zero => bus_zero,
+            Bus::One => bus_one,
         };
         interrupt::connect(bus.source(), Level::One, handler);
     }

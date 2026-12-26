@@ -1,10 +1,12 @@
 //! The first analog-to-digital converter, ADC1, on pins 32 to 39. One reading at a time. ADC2
-//! belongs to the radio, so nothing here touches it.
+//! belongs to the radio, and nothing here reads it or changes its settings. But the two have one
+//! switch for their power. So [`Adc`] turns it on and never off, not even when it is dropped. The
+//! radio, and random numbers from ADC2, must not turn it off either while an [`Adc`] exists.
 //!
 //! When the converter gets power, pins 36 and 39 read low for about 80 ns, also as digital inputs
-//! (chip fault 3.11). So [`Adc`] turns it on once and leaves it on, instead of at every reading,
-//! and drops the edges that this causes for `Pin::watch`. An edge that is real and comes in the
-//! same few microseconds is lost too. Create the `Adc` before anything relies on these two pins.
+//! (chip fault 3.11). So [`Adc`] turns it on once, instead of at every reading, and drops
+//! the edges that this causes for `Pin::watch`. An edge that is real and comes in the same few
+//! microseconds is lost too. Create the `Adc` before anything relies on these two pins.
 
 mod calibration;
 pub use calibration::{Calibration, Fuses, OutOfRange, Source};

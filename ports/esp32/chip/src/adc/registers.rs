@@ -23,10 +23,9 @@ const HALL: usize = SENSORS + 0x58;
 const SAMPLE_12_BITS: u32 = 3 << 16;
 const FAST_CONTROLLER: u32 = 1 << 27;
 const UPRIGHT: u32 = 1 << 28;
-/// In `POWER`: the amplifier always off, the converters off or on.
+/// In `POWER`: the amplifier always off, and ADC1 and ADC2 on, which share these bits.
 const POWER_BITS: u32 = 3 << 18 | 3 << 16;
 const AMPLIFIER_OFF: u32 = 2 << 16;
-const CONVERTERS_OFF: u32 = 2 << 18;
 const CONVERTERS_ON: u32 = 3 << 18;
 /// In `HALL`: only software turns the Hall sensor on, which shares pins 36 and 39. So it stays off.
 const HALL_BY_SOFTWARE: u32 = 3 << 26;
@@ -53,7 +52,7 @@ pub struct Input {
     channel: u8,
 }
 
-/// The converter. Dropping it takes its power away.
+/// The converter. Dropping it leaves the power on, because ADC2 has the same switch.
 pub struct Adc {
     calibration: Calibration,
 }
@@ -71,8 +70,9 @@ impl Adc {
         if TAKEN.swap(true, Relaxed) {
             return None;
         }
-        // SAFETY: `TAKEN` makes this the only user of ADC1. Others share some registers, so only
-        // its own bits change, and nothing may come in between.
+        // SAFETY: `TAKEN` makes this the only user of ADC1. Others share some registers, so
+        // nothing may come in between, and only its own bits change. The power is also that of
+        // ADC2, which loses nothing when it is on.
         cpu::masked(|| unsafe {
             change(WIDTH, 0, 3);
             change(READ_CONTROL, FAST_CONTROLLER, SAMPLE_12_BITS | UPRIGHT);
@@ -141,8 +141,6 @@ impl Adc {
 
 impl Drop for Adc {
     fn drop(&mut self) {
-        // SAFETY: as in `new`.
-        cpu::masked(|| unsafe { change(POWER, POWER_BITS, AMPLIFIER_OFF | CONVERTERS_OFF) });
         TAKEN.store(false, Relaxed);
     }
 }

@@ -27,6 +27,10 @@ struct Bus {
     /// Something else on the bus pulls a line low until this time.
     clock_held_until: u64,
     data_held_until: u64,
+    /// How long the clock line needs to rise when the driver lets it go by hand.
+    rise_us: u64,
+    /// The driver is interrupted for this long after it next sees a low clock.
+    interrupted_us: Cell<u64>,
     /// This many clocks from now, the device holds the clock low for so many microseconds.
     stretch: Option<(u32, u64)>,
     /// The controller does not run any commands and reports nothing.
@@ -49,6 +53,8 @@ impl Bus {
             device_free: true,
             clock_held_until: 0,
             data_held_until: 0,
+            rise_us: 0,
+            interrupted_us: Cell::new(0),
             stretch: None,
             dead: false,
             extra_events: 0,
@@ -59,10 +65,14 @@ impl Bus {
         }
     }
 
+    fn clock_is_high(&self) -> bool {
+        self.clock_free && self.time.get() >= self.clock_held_until
+    }
+
     /// Tells the device about the lines until it does nothing new.
     fn settle(&mut self) {
         loop {
-            let free = self.device.on_change(self.clock(), self.data());
+            let free = self.device.on_change(self.clock_is_high(), self.data());
             if core::mem::replace(&mut self.device_free, free) == free {
                 break;
             }
@@ -224,6 +234,9 @@ impl Hardware for Bus {
     fn set_clock(&mut self, free: bool) {
         self.clocks_by_hand += u32::from(free);
         self.clock_free = free;
+        if free && self.rise_us > 0 {
+            self.clock_held_until = self.time.get() + self.rise_us;
+        }
         self.settle();
     }
 
@@ -233,7 +246,12 @@ impl Hardware for Bus {
     }
 
     fn clock(&self) -> bool {
-        self.clock_free && self.time.get() >= self.clock_held_until
+        let high = self.clock_is_high();
+        if self.clock_free && !high {
+            self.time
+                .set(self.time.get() + self.interrupted_us.replace(0));
+        }
+        high
     }
 
     fn data(&self) -> bool {
@@ -404,6 +422,17 @@ fn reports_lines_that_stay_low() {
     assert_eq!(master.hardware.device.starts, 4);
 }
 
+/// The clock rises while something else has the processor, for longer than a device may stretch.
+#[test]
+fn interrupted_while_the_clock_rises() {
+    let mut master = master();
+    master.hardware.rise_us = 3;
+    master.hardware.interrupted_us.set(20_000);
+    let result = run(&mut master, ADDRESS + 1, &mut [Write(&[])]);
+    assert_eq!(result, Err(Error::NoDevice));
+    assert_eq!(master.hardware.interrupted_us.get(), 0);
+}
+
 #[test]
 fn data_line_that_goes_low_during_a_transfer() {
     let mut master = master();
@@ -447,6 +476,34 @@ fn controller_that_does_nothing() {
     assert!(master.hardware.time.get() - before < 25_000);
     master.hardware.dead = false;
     check_reading(&mut master);
+}
+
+/// Every byte may take its time on the wire and one stretch, and so may the stop.
+#[test]
+fn steps_get_enough_time() {
+    let mut master = master();
+    let Timing {
+        byte_us,
+        stretch_us,
+        ..
+    } = master.timing;
+    let mut operations = [Write(&[0; 32])];
+    let mut transfer = master.begin(ADDRESS, &mut operations).unwrap();
+    // The address has run. Now the 32 bytes, then the stop, which is as long as a byte at most.
+    for bytes in [32, 1] {
+        transfer.master_mut().hardware.dead = true;
+        let events = transfer.master_mut().hardware.events;
+        assert_ne!(events, 0);
+        transfer.one_step();
+        let now = transfer.master_mut().hardware.time.get();
+        let Ok(Progress::Until(until)) = transfer.advance() else {
+            panic!("a dead controller finished a step");
+        };
+        // Twice the time on the wire, because the clock rises slowly.
+        assert!(until - now >= bytes * u64::from(2 * byte_us + stretch_us));
+        // The controller reports the end after all.
+        transfer.master_mut().hardware.events = event::PAUSED;
+    }
 }
 
 /// The clock is low during a pause. If the program goes on late, the controller may call that a
