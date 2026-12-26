@@ -91,7 +91,7 @@ cp "$work/main.rs" src/main.rs
 
 # An espflash that makes random data.
 mkdir "$work/bin"
-printf '#!/bin/bash\nhead -c 40960 /dev/urandom >"${@: -1}"\n' >"$work/bin/espflash"
+printf '#!/bin/bash\n[ "$1" != --version ] || { echo "espflash 4.7.0"; exit; }\nhead -c 40960 /dev/urandom >"${@: -1}"\n' >"$work/bin/espflash"
 chmod +x "$work/bin/espflash"
 fake=$work/bin: refuses 1 "is not a program that the ESP32 bootloader can load"
 
