@@ -9,11 +9,11 @@ sections 16 to 18 of the PRD v0.2.
 
 | Phase | Items done | State |
 |---|---|---|
-| M0 Facts | 2 of 6 | 2 more partly done |
+| M0 Facts | 3 of 6 | 2 more partly done |
 | M1 Kernel | 7 of 8 | Works on the ESP32, but still starts through Espressif's `esp-hal` |
 | M2 to M8 | none | Not started |
 
-**Next: 0.5**, the radio size test, and then the decision in 0.6. It comes first because it is
+**Next: 0.6**, the go or no-go decision, from the numbers of 0.5. It comes first because it is
 the only item that can stop the plan. After that, 0.3 and 1.0 together replace `esp-hal`.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
@@ -50,8 +50,9 @@ described in [branches.md](branches.md).
 - [x] **0.4 Own bootloader and slots.**
   Done when: with no Espressif package linked, it starts a good image from either slot, refuses a damaged one, and goes back when a new one is not confirmed. Images are loaded over serial.
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
-- [ ] **0.5 Radio size test.**
+- [x] **0.5 Radio size test.**
   Done when: the size and memory of Espressif's Bluetooth example, with pairing on, are reported at `s` and `z`. Throwaway code.
+  Proof: 455.6 KiB at `s` and 462.4 KiB at `z`, started and advertising on the ESP32, in [the result](../benchmarks/radio-size-a2a81739bc1e.txt). No phone has connected yet.
 - [ ] **0.6 Go or no-go.**
   Done when: one page gives the numbers and the decision. Up to 504 KiB: go. Up to 568 KiB: go, with a plan for the difference. Above that: stop.
 
