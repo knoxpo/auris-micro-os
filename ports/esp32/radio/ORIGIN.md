@@ -22,11 +22,11 @@ then everything that stays in one package, then our own hardware layer and kerne
 | `controller.rs` | esp-radio `ble/btdm/mod.rs` | Same steps and settings. The sleep clock is fixed, and nothing switches off again |
 | `callbacks.rs` | esp-radio `ble/btdm/os_adapter_esp32.rs` | Same table. It counts calls, and answers for Wi-Fi are fixed |
 | `services.rs`, `queue.rs` | esp-radio `common_adapter.rs`, `compat/` | Written again on the Auris kernel |
-| `packet.rs` | esp-radio `ble/mod.rs` | Written again. The host comes later |
+| `packet.rs` | esp-radio `ble/mod.rs` | Written again. The host comes later. Drops advertising reports when too many wait |
 | `phy.rs` | esp-phy `lib.rs`, `common_adapter.rs` | One start, no stop |
 | `phy/init_data.rs` | esp-phy | Only the names of the package |
-| `auris-radio.x` | none | The ROM addresses that the closed libraries need |
-| `calibration.rs`, `heap.rs` | none | New |
+| `auris-radio.x` | `esp-rom-sys` 0.1.6, linker files for the ESP32 | Only the names and addresses in the ROM that the closed libraries need, 279 of them |
+| `calibration.rs`, `heap.rs`, `report.rs` | none | New |
 | `radio.rs` in `ports/esp32/chip` | esp-radio `radio_clocks`, `common_adapter.rs` | Power and clocks |
 
 ## What is left from Espressif
@@ -49,8 +49,10 @@ These need a decision by a person before a product or a release goes out.
 
 - **The closed libraries have no licence text.** `esp-wifi-sys-esp32` states `MIT OR Apache-2.0`
   for itself, but its published file holds neither text, nor a copyright line for the libraries.
-  Its README says only that they come from ESP-IDF. So the terms for the binaries themselves have
-  to be read at Espressif, for exactly these versions.
+  Its README says only that they come from ESP-IDF. Espressif publishes such libraries in its own
+  repositories, and `esp32-bt-lib` (Bluetooth) and `esp-phy-lib` (`libphy.a`, `librtc.a`) state
+  Apache-2.0 there, as seen on 27 December 2026. Nobody has confirmed yet that this covers exactly
+  these versions, nor what applies to `libprintf.a`.
 - **`libbtdm_app.a` may hold code of another company.** Names such as `rwip_` and `r_llm_` suggest
   a controller that Espressif has licensed. No text in the file says so.
 - **`libprintf.a`** looks like a public `printf` with its own MIT licence. It comes without the

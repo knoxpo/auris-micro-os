@@ -4,13 +4,13 @@ use core::{
     ops::Deref,
     ptr::{NonNull, null_mut},
     slice,
-    sync::atomic::{AtomicPtr, Ordering::Relaxed},
+    sync::atomic::{AtomicPtr, AtomicU32, Ordering::Relaxed},
 };
 
 use auris_chip_esp32::cpu;
 use auris_kernel::Semaphore;
 
-use crate::services;
+use crate::{report::is_advertising_report, services};
 
 /// The start of a block, with the bytes of the packet behind it.
 struct Block {
@@ -45,17 +45,40 @@ pub static WAITING: Semaphore = Semaphore::new(0);
 static FIRST: AtomicPtr<Block> = AtomicPtr::new(null_mut());
 static LAST: AtomicPtr<Block> = AtomicPtr::new(null_mut());
 
+/// How many advertising reports may wait, at most about 9 KiB. Other devices decide how many
+/// come, so they must not be able to fill the heap.
+const MAX_REPORTS: u32 = 32;
+static REPORTS: AtomicU32 = AtomicU32::new(0);
+static DROPPED: AtomicU32 = AtomicU32::new(0);
+
+/// How many advertising reports were dropped because the program read too slowly.
+pub fn dropped_reports() -> u32 {
+    DROPPED.load(Relaxed)
+}
+
 /// Copies a packet and puts it last. The library calls this from its thread or from a handler, so
-/// it cannot wait for the host.
+/// it cannot wait for the host. Drops an advertising report if too many wait or the heap is full.
 ///
 /// # Panics
-/// If the heap is full. After a lost packet, the host and the controller would no longer agree.
+/// If the heap is full, for any other packet. After losing one of those, the host and the
+/// controller would no longer agree.
 ///
 /// # Safety
 /// `data` must point to `length` bytes.
 pub unsafe extern "C" fn received(data: *const u8, length: u16) -> i32 {
     let length = length.into();
-    let Some(block) = services::allocate(size_of::<Block>() + length) else {
+    // SAFETY: promised by the caller.
+    let report = is_advertising_report(unsafe { slice::from_raw_parts(data, length) });
+    let block = if report && REPORTS.load(Relaxed) >= MAX_REPORTS {
+        None
+    } else {
+        services::allocate(size_of::<Block>() + length)
+    };
+    let Some(block) = block else {
+        if report {
+            DROPPED.fetch_add(1, Relaxed);
+            return 0;
+        }
         panic!(
             "no memory for a Bluetooth packet of {length} bytes, with {} packets unread: {:?}",
             unread(),
@@ -72,6 +95,7 @@ pub unsafe extern "C" fn received(data: *const u8, length: u16) -> i32 {
             .add(1)
             .cast::<u8>()
             .copy_from_nonoverlapping(data, length);
+        REPORTS.fetch_add(report.into(), Relaxed);
         let state = cpu::mask();
         let last = LAST.load(Relaxed);
         if last.is_null() {
@@ -99,7 +123,9 @@ pub fn take() -> Packet {
         }
         cpu::restore(state);
     }
-    Packet(first)
+    let packet = Packet(first);
+    REPORTS.fetch_sub(is_advertising_report(&packet).into(), Relaxed);
+    packet
 }
 
 fn unread() -> usize {

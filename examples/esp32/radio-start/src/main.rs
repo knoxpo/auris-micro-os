@@ -12,7 +12,7 @@ use auris_chip_esp32::{
 };
 use auris_kernel::{MAX_THREADS, info};
 use auris_kernel_esp32::flash::WindowedFlash;
-use auris_radio_esp32::{Calibration, Radio, callbacks, heap_use};
+use auris_radio_esp32::{Calibration, Radio, callbacks, dropped_reports, heap_use};
 
 static STACK: Stack<8192> = Stack::new();
 static MAIN: Thread = Thread::new("main", Priority::new(5), &STACK, main);
@@ -126,7 +126,10 @@ fn listen(cx: &ThreadCx, radio: &Radio) {
         heard += u32::from(packet[..2] == [EVENT, LE_EVENT]);
     }
     command(cx, radio, ENABLE_SCAN, &[0, 0]);
-    println!("heard {heard} advertisements while advertising");
+    println!(
+        "heard {heard} advertisements while advertising, and dropped {}",
+        dropped_reports()
+    );
 }
 
 fn report() {

@@ -11,7 +11,7 @@
 //! - the 64 KiB of RAM below `0x3FFC0000`, and a heap of 48 KiB in the upper data RAM;
 //! - the interrupt lines 5, 7 and 8, all at level 1. They wait while flash is written;
 //! - ADC1 and ADC2 while it starts, and ADC2 for good;
-//! - the processor's clock, which has to stay at 240 MHz;
+//! - the processor's clock: `clock::set` panics from then on;
 //! - one thread, with priority [`PRIORITY`].
 //!
 //! It cannot be switched off, because the kernel cannot end the library's thread from outside. The
@@ -25,6 +25,7 @@
 mod calibration;
 mod heap;
 mod queue;
+mod report;
 
 #[cfg(target_arch = "xtensa")]
 mod callbacks;
@@ -44,7 +45,7 @@ pub use heap::HeapUse;
 pub use {
     callbacks::callbacks,
     controller::{MAX_PACKET, Radio, SendError, StartError},
-    packet::Packet,
+    packet::{Packet, dropped_reports},
     phy::Calibration,
     services::heap_use,
 };

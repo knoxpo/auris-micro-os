@@ -11,7 +11,7 @@ use core::{
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
 
-use auris_chip_esp32::{interrupt, random};
+use auris_chip_esp32::{cpu, interrupt, random};
 
 use crate::services;
 
@@ -154,8 +154,9 @@ callbacks! {
         }
         services::end_thread()
     }
+    // Also yes in a thread that has masked interrupts, as upstream answers.
     fn is_in_isr() -> i32 {
-        services::in_handler().into()
+        (services::in_handler() || cpu::level() > 0).into()
     }
     fn cause_sw_intr_to_core(_core: i32, line: i32) -> i32 {
         assert!(line as u32 == interrupt::RADIO_SOFTWARE_LINE);

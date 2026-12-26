@@ -110,8 +110,8 @@ impl Radio {
         }
         services::give_memory();
 
-        // SAFETY: this runs only once, in a thread, and the runtime set 240 MHz. The addresses are
-        // the controller's own memory, which our linker script leaves free. The library gets a
+        // SAFETY: this runs only once, in a thread, and the runtime started the PLL. The addresses
+        // are the controller's own memory, which our linker script leaves free. The library gets a
         // table that fits its version, and every step in the order that upstream uses.
         let calibration = unsafe {
             radio::power_on();
@@ -142,7 +142,7 @@ impl Radio {
         // Until the controller says so, it accepts nothing.
         let radio = Self(());
         radio
-            .wait_until_ready(cx)
+            .wait_until_ready(cx, Deadline::at(cx.now() + Duration::from_millis(1000)))
             .map_err(|_| StartError::Library {
                 step: "ready",
                 code: 0,
@@ -157,13 +157,16 @@ impl Radio {
         }
         let timed_out = |_: TimedOut| SendError::TimedOut;
         MAY_SEND.acquire(cx, deadline).map_err(timed_out)?;
-        let sent = self.wait_until_ready(cx).map_err(timed_out).and_then(|()| {
-            // SAFETY: the library copies the packet before it returns, and it has room for it.
-            match unsafe { API_vhci_host_send_packet(packet.as_ptr(), packet.len() as u16) } {
-                0 => Ok(()),
-                code => Err(SendError::Refused(code)),
-            }
-        });
+        let sent = self
+            .wait_until_ready(cx, deadline)
+            .map_err(timed_out)
+            .and_then(|()| {
+                // SAFETY: the library copies the packet before it returns, and it has room for it.
+                match unsafe { API_vhci_host_send_packet(packet.as_ptr(), packet.len() as u16) } {
+                    0 => Ok(()),
+                    code => Err(SendError::Refused(code)),
+                }
+            });
         if sent.is_err() {
             // Nothing is on its way, so `may_send` will not come.
             MAY_SEND.release(cx);
@@ -179,15 +182,15 @@ impl Radio {
 
     /// The library says when it is ready again after a packet, but not at the start. Later this
     /// returns at once.
-    fn wait_until_ready(&self, cx: &ThreadCx) -> Result<(), TimedOut> {
-        for _ in 0..1000 {
-            // SAFETY: the controller runs.
-            if unsafe { API_vhci_host_check_send_available() } {
-                return Ok(());
+    fn wait_until_ready(&self, cx: &ThreadCx, deadline: Deadline) -> Result<(), TimedOut> {
+        // SAFETY: the controller runs.
+        while !unsafe { API_vhci_host_check_send_available() } {
+            if deadline <= Deadline::at(cx.now()) {
+                return Err(TimedOut);
             }
             cx.sleep(Duration::from_millis(1));
         }
-        Err(TimedOut)
+        Ok(())
     }
 }
 

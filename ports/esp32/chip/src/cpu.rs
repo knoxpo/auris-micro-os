@@ -44,6 +44,15 @@ pub unsafe fn restore(state: u32) {
     unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
 }
 
+/// The highest interrupt level that cannot interrupt this code. 0 in a thread that masks nothing.
+#[inline(always)]
+pub fn level() -> u32 {
+    let state: u32;
+    // SAFETY: only reads the register.
+    unsafe { asm!("rsr.ps {0}", out(reg) state) };
+    state & 0xF
+}
+
 /// Waits at least this many cycles, up to about half of what the counter holds.
 #[inline(always)]
 pub(crate) fn wait(cycle_count: u32) {
