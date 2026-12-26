@@ -36,6 +36,16 @@ pub fn start(seconds: u32) {
     }
 }
 
+/// Starts the time that [`start`] gave anew.
+pub fn feed() {
+    // SAFETY: as in `start`.
+    unsafe {
+        reg::write(PROTECT, KEY);
+        reg::write(FEED, 1 << 31);
+        reg::write(PROTECT, 0);
+    }
+}
+
 pub fn stop() {
     // SAFETY: as in `start`.
     unsafe {

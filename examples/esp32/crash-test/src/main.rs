@@ -1,4 +1,4 @@
-//! Crashes in three ways, one per reset, then reads the records back.
+//! Crashes in four ways, one per reset, then reads the records back.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -37,6 +37,18 @@ thread!(OVERFLOW, "overflow", |cx| {
     // Reaches the guard at the bottom of the stack, but not beyond it.
     deeper(&cx, 0);
     unreachable!("the overflow was not noticed");
+});
+// These two switch by calling the kernel, and no interrupt helps.
+thread!(CALLER, "caller", |cx| {
+    for _ in 0..10 {
+        cx.give_way();
+    }
+    panic!("after giving way");
+});
+thread!(PEER, "peer", |cx| {
+    loop {
+        cx.give_way();
+    }
 });
 thread!(PANIC, "panic", |cx| {
     cx.sleep(Duration::from_millis(5));
@@ -87,12 +99,16 @@ fn main() -> ! {
         Err(e) => println!("FAIL storing the record: {e:?}"),
     }
 
-    static CRASHES: [[&Thread; 1]; 3] = [[&OVERFLOW], [&PANIC], [&HANG]];
+    static CRASHES: [&[&Thread]; 4] = [&[&OVERFLOW], &[&CALLER, &PEER], &[&PANIC], &[&HANG]];
     let count = AREA
         .latest(&mut flash)
         .unwrap()
         .map_or(0, |r| r.sequence as usize);
-    if let Some(threads) = CRASHES.get(count) {
+    let emulated = reset::emulated();
+    if let Some(threads) = CRASHES.get(count)
+        // The last one needs the watchdog.
+        && !(emulated && count == CRASHES.len() - 1)
+    {
         watchdog::start(LIMIT_SECONDS);
         start(threads);
     }
@@ -100,10 +116,15 @@ fn main() -> ! {
     let mut passed = true;
     let wanted = [
         (Kind::Panic, "overflow", "overrun its stack"),
+        (Kind::Panic, "caller", "after giving way"),
         (Kind::Panic, "panic", "on purpose, 2"),
         (Kind::Watchdog, "hang", "no sign of life"),
     ];
     for (sector, (kind, thread, message)) in (0..).zip(wanted) {
+        if emulated && kind == Kind::Watchdog {
+            println!("skip {thread}: the emulator has no RTC watchdog");
+            continue;
+        }
         let ok = AREA.read(&mut flash, sector).unwrap().is_some_and(|r| {
             r.kind == kind && r.thread.as_str() == thread && r.message.as_str().contains(message)
         });
@@ -115,14 +136,22 @@ fn main() -> ! {
     let us = unsafe { (&raw const HUNG_UNTIL).read_volatile() };
     let limit = LIMIT_SECONDS * 1_000_000;
     let ok = (limit / 4 * 3..limit / 2 * 3).contains(&us);
-    println!(
-        "{} watchdog after {us} us instead of {limit}",
-        if ok { "pass" } else { "FAIL" }
-    );
-    passed &= ok;
+    if emulated {
+        println!("skip time of the watchdog: the emulator has no RTC watchdog");
+    } else {
+        println!(
+            "{} watchdog after {us} us instead of {limit}",
+            if ok { "pass" } else { "FAIL" }
+        );
+        passed &= ok;
+    }
     println!(
         "crash tests done, {}",
-        if passed { "all passed" } else { "FAILED" }
+        match (passed, emulated) {
+            (false, _) => "FAILED",
+            (true, true) => "2 skipped, the others passed",
+            (true, false) => "all passed",
+        }
     );
     loop {
         core::hint::spin_loop();
