@@ -14,6 +14,9 @@ unsafe impl Sync for Global {}
 static KERNEL: Global = Global(UnsafeCell::new(Core::new()));
 
 /// Runs `f` in a critical section. `f` must be short and must not call `with` again.
+///
+/// Never inlined, so that a port can place all critical sections in fast memory.
+#[inline(never)]
 pub(crate) fn with<R>(f: impl FnOnce(&mut Core) -> R) -> R {
     // SAFETY: with interrupts masked on the only core, nothing else can hold this
     // reference, and no `f` in this crate calls `with`.

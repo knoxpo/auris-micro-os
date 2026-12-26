@@ -104,12 +104,23 @@ impl Slot {
     };
 }
 
+/// The numbers of the bits that are set.
+fn bits(mut set: u32) -> impl Iterator<Item = u8> {
+    core::iter::from_fn(move || {
+        let lowest = (set != 0).then(|| set.trailing_zeros() as u8)?;
+        set &= set - 1;
+        Some(lowest)
+    })
+}
+
 pub(crate) struct Core {
     pub slots: [Slot; MAX_THREADS],
     first: [u8; PRIORITIES],
     last: [u8; PRIORITIES],
     /// One bit per priority whose list is not empty.
     ready: u32,
+    /// One bit per blocked thread, so that a search only looks at those.
+    blocked: u32,
     current: u8,
     order: u32,
     /// When the running thread started running.
@@ -127,6 +138,7 @@ impl Core {
             first: [NONE; PRIORITIES],
             last: [NONE; PRIORITIES],
             ready: 0,
+            blocked: 0,
             current: NONE,
             order: 0,
             since: 0,
@@ -183,6 +195,7 @@ impl Core {
             self.unlink(index);
         }
         self.alarm_stale = true;
+        self.blocked &= !(1 << index);
         self.slots[index as usize].state = State::Free;
         self.slots[index as usize].owner = NONE;
         if owner != NONE {
@@ -194,6 +207,7 @@ impl Core {
     pub fn block(&mut self, on: usize, until: u64, owner: Option<ThreadId>) {
         let index = self.current;
         self.unlink(index);
+        self.blocked |= 1 << index;
         self.order = self.order.wrapping_add(1);
         let slot = &mut self.slots[index as usize];
         slot.state = State::Blocked { on, until };
@@ -211,6 +225,7 @@ impl Core {
     }
 
     pub fn wake(&mut self, index: u8, timed_out: bool) {
+        self.blocked &= !(1 << index);
         let slot = &mut self.slots[index as usize];
         debug_assert!(matches!(slot.state, State::Blocked { .. }));
         slot.state = State::Ready;
@@ -225,7 +240,8 @@ impl Core {
     /// The waiter for `on` that goes first: highest priority, then longest wait.
     pub fn first_waiter(&self, on: usize) -> Option<u8> {
         let mut best: Option<u8> = None;
-        for (index, slot) in self.slots.iter().enumerate() {
+        for index in bits(self.blocked) {
+            let slot = &self.slots[index as usize];
             if !matches!(slot.state, State::Blocked { on: o, .. } if o == on) {
                 continue;
             }
@@ -235,7 +251,7 @@ impl Core {
                     || slot.level == b.level && (slot.order.wrapping_sub(b.order) as i32) < 0
             });
             if better {
-                best = Some(index as u8);
+                best = Some(index);
             }
         }
         best
@@ -255,7 +271,8 @@ impl Core {
     pub fn hand_over(&mut self, on: usize, from: ThreadId) -> Option<ThreadId> {
         let next = self.first_waiter(on);
         if let Some(next) = next {
-            for slot in &mut self.slots {
+            for index in bits(self.blocked) {
+                let slot = &mut self.slots[index as usize];
                 if matches!(slot.state, State::Blocked { on: o, .. } if o == on) {
                     slot.owner = next;
                 }
@@ -270,7 +287,7 @@ impl Core {
 
     /// Wakes every thread whose deadline has passed.
     pub fn expire(&mut self, now: u64) {
-        for index in 0..MAX_THREADS as u8 {
+        for index in bits(self.blocked) {
             if matches!(self.slots[index as usize].state, State::Blocked { until, .. } if until <= now)
             {
                 self.wake(index, true);
@@ -314,7 +331,7 @@ impl Core {
 
     /// The next time the kernel has something to do by itself.
     pub fn next_alarm(&self) -> u64 {
-        let deadlines = self.slots.iter().filter_map(|s| match s.state {
+        let deadlines = bits(self.blocked).filter_map(|i| match self.slots[i as usize].state {
             State::Blocked { until, .. } => Some(until),
             _ => None,
         });
@@ -351,10 +368,9 @@ impl Core {
         let mut index = start;
         // A chain cannot be longer than the number of threads, even in a deadlock.
         for _ in 0..MAX_THREADS {
-            let inherited = self
-                .slots
-                .iter()
-                .filter(|s| s.owner == index && matches!(s.state, State::Blocked { .. }))
+            let inherited = bits(self.blocked)
+                .map(|i| &self.slots[i as usize])
+                .filter(|s| s.owner == index)
                 .map(|s| s.level)
                 .max()
                 .unwrap_or(0);

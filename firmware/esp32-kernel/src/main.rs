@@ -178,13 +178,21 @@ fn report(name: &str, passed: bool) {
 
 fn test(cx: ThreadCx) -> ! {
     println!("kernel started, {} us", cx.now().as_micros());
-    sleeping(&cx);
-    primitives(&cx);
-    inheritance(&cx);
-    nested_interrupts(&cx);
-    benchmark(&cx);
-    register_test(&cx);
-    let longest = auris_kernel_esp32::measure::take_longest() * 1000 / CPU_MHZ;
+    let mut longest = 0;
+    let parts: [(&str, fn(&ThreadCx)); 6] = [
+        ("sleeping", sleeping),
+        ("primitives", primitives),
+        ("inheritance", inheritance),
+        ("nested interrupts", nested_interrupts),
+        ("benchmark", benchmark),
+        ("registers", register_test),
+    ];
+    for (name, part) in parts {
+        part(&cx);
+        let ns = auris_kernel_esp32::measure::take_longest() * 1000 / CPU_MHZ;
+        println!("bench longest critical section in {name}: {ns} ns");
+        longest = longest.max(ns);
+    }
     println!("bench longest critical section: {longest} ns");
     report("critical sections within 10 us", longest <= 10_000);
 
@@ -327,6 +335,14 @@ fn show(name: &str, Stats(min, max, mean): Stats) {
 }
 
 fn benchmark(cx: &ThreadCx) {
+    show(
+        "reading the clock",
+        measure(|| {
+            let start = cycles();
+            black_box(cx.now());
+            cycles().wrapping_sub(start)
+        }),
+    );
     show(
         "empty measurement",
         measure(|| cycles().wrapping_neg().wrapping_add(cycles())),

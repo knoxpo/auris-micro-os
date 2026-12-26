@@ -38,3 +38,9 @@ debug = 2
 opt-level = "s"
 lto = "fat"
 codegen-units = 1
+
+# The kernel blocks interrupts while it works, so speed matters more than size.
+[profile.release.package.auris-kernel]
+opt-level = 3
+[profile.release.package.auris-kernel-esp32]
+opt-level = 3
