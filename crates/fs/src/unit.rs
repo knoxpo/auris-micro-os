@@ -40,9 +40,11 @@ pub fn copy(to: &mut [u8], from: &[u8]) {
 }
 
 /// The sizes of a volume, and the unit that was read last.
+#[repr(C)]
 pub struct Units {
     pub blocks: u32,
-    pub block_bits: u32,
+    /// The units in a block, as a power of two.
+    pub per_block_bits: u32,
     unit_bits: u32,
     /// Whether complete units of the log get a mark.
     pub marks: bool,
@@ -54,7 +56,7 @@ pub struct Units {
 impl Units {
     pub const EMPTY: Self = Self {
         blocks: 0,
-        block_bits: 0,
+        per_block_bits: 0,
         unit_bits: UNIT_BITS,
         marks: false,
         at: NONE,
@@ -68,17 +70,18 @@ impl Units {
         self.blocks = 0;
         self.at = NONE;
         self.unit_bits = bits(needed);
-        self.block_bits = bits(block);
-        if needed as usize > UNIT_MAX || block != 1 << self.block_bits {
+        let block_bits = bits(block);
+        self.per_block_bits = block_bits - self.unit_bits;
+        if needed as usize > UNIT_MAX || block != 1 << block_bits {
             return Err(Error::Unsupported);
         }
         // More than fits a `u32` is too large in any case.
         let units = u32::try_from(info.size >> UNIT_BITS).unwrap_or(NONE);
-        let blocks = units >> (self.block_bits - UNIT_BITS);
+        let blocks = units >> (block_bits - UNIT_BITS);
         if blocks < 8 {
             return Err(Error::TooSmall);
         }
-        if blocks > MAX_BLOCKS as u32 || self.block_bits > 21 {
+        if blocks > MAX_BLOCKS as u32 || block_bits > 21 {
             return Err(Error::TooLarge);
         }
         self.blocks = blocks;
@@ -104,21 +107,20 @@ impl Units {
         self.unit() - TRAILER
     }
 
-    /// The units in a block, as a power of two.
-    pub fn per_block_bits(&self) -> u32 {
-        self.block_bits - self.unit_bits()
+    pub fn block_bits(&self) -> u32 {
+        self.per_block_bits + self.unit_bits()
     }
 
     pub fn per_block(&self) -> u32 {
-        1 << self.per_block_bits()
+        1 << self.per_block_bits
     }
 
     pub fn first_of(&self, block: u32) -> u32 {
-        block << self.per_block_bits()
+        block << self.per_block_bits
     }
 
     pub fn block_of(&self, at: u32) -> u32 {
-        at >> self.per_block_bits()
+        at >> self.per_block_bits
     }
 
     pub fn is_last(&self, at: u32) -> bool {
@@ -214,7 +216,7 @@ impl Volume<'_> {
     /// Says for all time that this unit was complete.
     pub(crate) fn mark(&mut self, at: u32) -> Result<()> {
         if self.fs.units.marks {
-            self.disk.sync()?;
+            self.sync_disk()?;
             let end = self.fs.units.position(at + 1);
             self.disk.write(end - MARK as u64, &[0; MARK])?;
         }
@@ -234,15 +236,20 @@ impl Volume<'_> {
         self.fs.units.at = NONE;
         self.fs.units.buf.fill(0);
         self.rewrite(at)?;
-        Ok(self.disk.sync()?)
+        self.sync_disk()
     }
 
-    pub(crate) fn erase(&mut self, block: u32) -> Result<(), DiskError> {
+    /// Erases the block that starts with this unit.
+    pub(crate) fn erase(&mut self, at: u32) -> Result<()> {
         let units = &mut self.fs.units;
         units.at = NONE;
-        let at = units.position(units.first_of(block));
-        self.disk.erase(at, 1 << units.block_bits)?;
-        self.disk.sync()
+        self.disk
+            .erase(units.position(at), 1 << units.block_bits())?;
+        self.sync_disk()
+    }
+
+    pub(crate) fn sync_disk(&mut self) -> Result<()> {
+        Ok(self.disk.sync()?)
     }
 }
 

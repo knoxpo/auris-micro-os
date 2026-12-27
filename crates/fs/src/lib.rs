@@ -167,8 +167,8 @@ struct Slot {
     parent: u32,
     is_open: bool,
     writes: bool,
-    /// The last block of the file, if it can take more.
-    block: u32,
+    /// The block after the last one of the file, if that one can take more. Otherwise 0.
+    next: u32,
 }
 
 impl Slot {
@@ -177,7 +177,7 @@ impl Slot {
         parent: 0,
         is_open: false,
         writes: false,
-        block: NONE,
+        next: 0,
     };
 }
 
@@ -208,18 +208,8 @@ pub struct List {
 }
 
 /// The state of a volume. It holds no disk.
+#[repr(C)] // The order makes smaller code: what is used often first, and buffers last.
 pub struct Fs {
-    units: Units,
-    log: Log,
-    writer: Writer,
-    cursor: Cursor,
-    used: Map,
-    /// The block after the one that was taken last, so that all get their turn.
-    turn: u32,
-    /// The highest number of a log that was ever seen here.
-    newest: u32,
-    last_id: u32,
-    mounts: u32,
     read_only: bool,
     /// Whether the log on the disk is known to end where the state says. If not, it moves
     /// before anything else is written.
@@ -227,7 +217,20 @@ pub struct Fs {
     /// What a start found: a log that is damaged, and more than one log.
     broken: bool,
     others: bool,
+    /// The block after the one that was taken last, so that all get their turn.
+    turn: u32,
+    /// The first unit of that block.
+    new: u32,
+    /// The highest number of a log that was ever seen here.
+    newest: u32,
+    last_id: u32,
+    mounts: u32,
+    cursor: Cursor,
     slots: [Slot; MAX_OPEN],
+    log: Log,
+    used: Map,
+    units: Units,
+    writer: Writer,
 }
 
 impl Default for Fs {
@@ -252,6 +255,7 @@ impl Fs {
             cursor: Cursor::EMPTY,
             used: Map::EMPTY,
             turn: 0,
+            new: 0,
             newest: 0,
             last_id: 0,
             mounts: 0,
@@ -394,7 +398,7 @@ impl Fs {
     /// How many bytes still fit, in whole blocks.
     pub fn space(&self) -> u32 {
         let blocks = self.free().saturating_sub(self.kept_back());
-        (blocks << self.units.per_block_bits()) * self.units.content() as u32
+        (blocks << self.units.per_block_bits) * self.units.content() as u32
     }
 
     fn check_open(&self, file: &File, writes: bool) -> Result<()> {
@@ -560,30 +564,32 @@ impl Volume<'_> {
         } else {
             return Err(Error::NotFound);
         }
-        let mut slot = MAX_OPEN;
-        for (n, s) in self.fs.slots.iter().enumerate() {
+        let (mut slot, mut next) = (MAX_OPEN, 0);
+        for (n, s) in self.fs.slots.iter_mut().enumerate() {
+            let is_same = s.id == file.id;
             if s.is_open {
-                if s.id == file.id && (s.writes || file.writes) {
+                if is_same && (s.writes || file.writes) {
                     return Err(Error::Busy);
                 }
-            } else if slot == MAX_OPEN || s.id == file.id {
+                continue;
+            }
+            if is_same {
+                next = s.next;
+                *s = Slot::EMPTY;
+            }
+            // Each file has its own favorite place, so that a few files do not push each other
+            // out.
+            if slot == MAX_OPEN || n == file.id as usize % MAX_OPEN {
                 slot = n;
             }
         }
-        let s = self.fs.slots.get_mut(slot).ok_or(Error::TooManyOpen)?;
-        let last = file.extents.last();
-        file.fresh = s.id == file.id && last != NONE && last == s.block;
-        *s = Slot {
+        file.fresh = next != 0 && next == file.extents.last().wrapping_add(1);
+        *self.fs.slots.get_mut(slot).ok_or(Error::TooManyOpen)? = Slot {
             id: file.id,
             parent: file.parent,
             is_open: true,
             writes: file.writes,
-            // A reader changes nothing about the last block.
-            block: if file.fresh && !file.writes {
-                last
-            } else {
-                NONE
-            },
+            next,
         };
         (file.slot, file.mount) = (slot, self.fs.mounts);
         Ok(())
@@ -668,12 +674,13 @@ impl Volume<'_> {
                     }
                 }
             }
-            let new = self.allocate(old.wrapping_add(1), self.fs.kept_back())?;
+            self.allocate(old.wrapping_add(1), self.fs.kept_back())?;
+            let new = self.fs.new;
             file.fresh = true;
             for n in 0..unit {
                 self.load(self.fs.units.first_of(old) + n, tag)?;
                 self.fs.writer.unit = self.fs.units.buf;
-                match self.store(self.fs.units.first_of(new) + n, tag) {
+                match self.store(new + n, tag) {
                     Err(Error::Disk(DiskError::NotKept)) => file.fresh = false,
                     result => result?,
                 }
@@ -685,8 +692,9 @@ impl Volume<'_> {
                 file.extents.pop();
             }
             replaces = true;
-            if !file.extents.push(new) {
-                self.fs.used.set(new, false);
+            let block = self.fs.units.block_of(new);
+            if !file.extents.push(block) {
+                self.fs.used.set(block, false);
                 return Err(Error::Full);
             }
         }
@@ -715,8 +723,11 @@ impl Volume<'_> {
         self.fs.check_open(file, file.writes)?;
         if let Some(slot) = self.fs.slots.get_mut(file.slot) {
             slot.is_open = false;
+            if file.writes {
+                slot.next = 0;
+            }
             if file.fresh {
-                slot.block = file.extents.last();
+                slot.next = file.extents.last().wrapping_add(1);
             }
         }
         Ok(())
@@ -734,11 +745,9 @@ impl Volume<'_> {
             // The blocks that only this file knows are free again.
             let mut own = Map::EMPTY;
             file.extents.each(|block| own.set(block, true));
-            if self.find_id(file.id)? {
-                let mut known = Map::EMPTY;
-                self.claim_file(&mut known)?;
-                own.remove(&known);
-            }
+            let mut known = Map::EMPTY;
+            self.claim_id(file.id, &mut known)?;
+            own.remove(&known);
             self.fs.used.remove(&own);
         }
         Ok(())
