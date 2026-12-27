@@ -172,13 +172,9 @@ An error frees the bus for the next device, if whatever blocks it lets go.
 
 ### Not proven on the board yet
 
-- Every driver. They pass tests on the host with simulated parts, and `board-test` and
-  [`bench`](../examples/esp32/bench) build, but neither has run on the ESP32 with them.
-- That a panic or an exception switches outputs off. `board-test` and `start-test` check it.
-- What a shared bus and a voltage do in a program, because `board-test` and `bus-test` have not run
-  since they were added.
-- The I2C error for a device that does not answer. The first try reported a wrong one, and the
-  correction has not run on the ESP32.
+- The drivers with real parts. They pass tests on the host with simulated parts, and `board-test`
+  passes on the ESP32 with nothing connected. [`bench`](../examples/esp32/bench) names every part
+  as missing there.
 - I2C with any real device, and how exact a distance or a voltage is.
 
 The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
