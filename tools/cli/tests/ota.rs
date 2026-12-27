@@ -921,6 +921,17 @@ fn keys_are_kept_well() {
     assert_ne!(fs::read(folder.join("other.pub")).unwrap(), public);
     all.push(run(&["lamp"]));
     assert_ends(&all[2], 1, "is never overwritten");
+    // Before a private key is made.
+    fs::write(folder.join("taken.pub"), "mine").unwrap();
+    let taken = run(&["taken"]);
+    assert_ends(&taken, 1, "is never overwritten");
+    assert!(!folder.join("home/keys/taken.key").exists());
+    assert_ends(
+        &run(&["taken", "--public", "--file", "home/keys/lamp.key"]),
+        1,
+        "is never overwritten",
+    );
+    assert_eq!(fs::read(folder.join("taken.pub")).unwrap(), b"mine");
     all.push(run(&["new", "--file", "home/keys/lamp.key"]));
     assert_ends(&all[3], 1, "is never overwritten");
     symlink("nothing", folder.join("link.key")).unwrap();
@@ -998,6 +1009,16 @@ fn signing_is_exact_and_repeatable() {
     assert_eq!((manifest.version, manifest.size), ([0, 2, 0], SIZE));
     assert_eq!((manifest.epoch, manifest.release, manifest.key), (2, 7, 5));
     assert_eq!(manifest.boards.as_slice(), [2, 3]);
+    assert_eq!((manifest.product, manifest.target), ("lamp", LAYOUT.target));
+    assert_eq!(manifest.sha256, device::manifest(2).sha256);
+    // What `auris::update` compares them with.
+    assert_eq!((manifest.settings, manifest.flash_layout), (1, 1));
+    assert_eq!(manifest.oldest_bootloader, 0);
+    let build: String = manifest.sha256[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(manifest.build, build);
 
     let one_slot = {
         let layout = &auris_pack::layout::NANO;
@@ -1012,6 +1033,12 @@ fn signing_is_exact_and_repeatable() {
     };
     fs::write(folder().join("nano.bin"), one_slot).unwrap();
     fs::write(folder().join("note.txt"), "mine").unwrap();
+    let locked = folder().join("locked.txt");
+    fs::write(&locked, "mine").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o200)).unwrap();
+    let mut changed = flash_file(2);
+    changed[LAYOUT.slot(Slot::A) as usize + 1000] ^= 1;
+    fs::write(folder().join("changed.bin"), changed).unwrap();
     let lamp = ["--product", "lamp"];
     for (args, code, message) in [
         (
@@ -1020,7 +1047,17 @@ fn signing_is_exact_and_repeatable() {
             "the profile nano has room for one program only",
         ),
         (&["--file", "2.ota"], 1, "there is no whole program in it"),
+        (
+            &["--file", "changed.bin"],
+            1,
+            "there is no whole program in it",
+        ),
         (&["--file", "none.bin"], 1, "cannot read none.bin"),
+        (
+            &["--file", "2.bin", "--out", "locked.txt"],
+            1,
+            "cannot be read",
+        ),
         (
             &["--file", "2.bin", "--out", "note.txt"],
             1,
@@ -1061,6 +1098,8 @@ fn signing_is_exact_and_repeatable() {
         "--product is missing",
     );
     assert_eq!(release("note.txt"), b"mine");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(release("locked.txt"), b"mine");
     let mut install = in_folder(&["ota", "install"]);
     assert_ends(&install.output().unwrap(), 2, "the release is missing");
 }
