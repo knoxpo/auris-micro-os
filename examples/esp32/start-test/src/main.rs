@@ -1,6 +1,7 @@
-//! Tests the start-up code: static data, floating point, register windows, and then one
-//! exception per reset. Each must end in a panic with the right cause and addresses, and with the
-//! output on GPIO23 switched off before anything is printed. Nothing has to be connected.
+//! Tests the start-up code: static data, floating point, register windows, the flash page that
+//! holds both constants and code, and then one exception per reset. Each must end in a panic with
+//! the right cause and addresses, and with the output on GPIO23 switched off before anything is
+//! printed. Nothing has to be connected.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -8,7 +9,8 @@
 use core::{fmt::Write, hint::black_box, panic::PanicInfo};
 
 use auris_chip_esp32::{
-    flash::RomFlash,
+    LAYOUT,
+    flash::{RomFlash, running_slot},
     interrupt::Source,
     pin::{Output, Pin},
     reg, reset,
@@ -234,6 +236,36 @@ fn check_windows() {
     }
 }
 
+/// The flash page where the constants end is also the first page of the code. Reads all of it
+/// through both addresses, and compares it with what the ROM reads from flash.
+fn check_shared_page() {
+    const PAGE: usize = 0x1_0000;
+    const CONSTANTS: usize = 0x3F40_0000;
+    const CODE: usize = 0x400D_0000;
+    unsafe extern "C" {
+        static _constants_end: u8;
+    }
+    let page = (&raw const _constants_end as usize - CONSTANTS) / PAGE * PAGE;
+    let slot = running_slot().expect("started from a slot");
+    for at in (0..PAGE).step_by(256) {
+        let mut words = [0u32; 64];
+        // SAFETY: nothing else uses flash, and `words` is this long.
+        unsafe {
+            let from = LAYOUT.slot(slot) + (page + at) as u32;
+            RomFlash::new().read_to(from, words.as_mut_ptr(), 256)
+        }
+        .unwrap();
+        for (n, &word) in words.iter().enumerate() {
+            let at = at + 4 * n;
+            // SAFETY: both pages are mapped, and nothing writes to them.
+            let read = unsafe {
+                [CONSTANTS + page + at, CODE + at].map(|a| (a as *const u32).read_volatile())
+            };
+            assert_eq!(read, [word; 2], "at {at:#x} in the page");
+        }
+    }
+}
+
 fn main() -> ! {
     watchdog::start(5);
     let (mut failed, mut next) = kept();
@@ -246,6 +278,10 @@ fn main() -> ! {
     }
     check_statics();
     check_windows();
+    if next == 0 {
+        // Only once, because it takes a while.
+        check_shared_page();
+    }
     assert_eq!(black_box(1.5f32) * black_box(3.0), 4.5);
 
     if next > 0 && reason != Reset::Software {
@@ -271,6 +307,8 @@ fn main() -> ! {
 
     keep(0, 0);
     watchdog::stop();
+    // It would not have got here otherwise.
+    println!("pass constants and code in one flash page");
     let mut skipped = 0;
     for (i, crash) in CRASHES.iter().enumerate() {
         if let Some(why) = skip(crash) {

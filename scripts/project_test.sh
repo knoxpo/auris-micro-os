@@ -91,6 +91,7 @@ assert report["main_stack_bytes"] + main["used_bytes"] == main["size_bytes"]
 flash = sum(p["flash_bytes"] for p in report["packages"])
 flash += report["unnamed_flash_bytes"] + report["padding_bytes"]
 assert flash == build["program_bytes"] == report["budgets"][0]["bytes"]
+assert build["program_bytes"] < 50 * 1024 and report["padding_bytes"] < 256, report["budgets"]
 END
 cmp "$result/report.json" "$work/report.json" || fail "the same program gave another report"
 no_paths_in_report() {
@@ -237,7 +238,7 @@ full_program() {
 import json, sys
 budget = json.load(open(sys.argv[1]))["budgets"][0]
 left = budget["limit_bytes"] - budget["bytes"]
-# A page of constants moves everything behind it by a page.
+# Most of it as constants, because code reaches only 256 KiB far for its own.
 print(16 + left // 65536 * 65536, 16 + left % 65536, 16, 16, 16, 16)
 END
 }
@@ -263,7 +264,7 @@ full=$(/usr/bin/python3 -I - "$result/report.json" <<'END'
 import json, sys
 left = [b["limit_bytes"] - b["bytes"] for b in json.load(open(sys.argv[1]))["budgets"]]
 program, _, main, upper, code, rtc = left
-# Full instruction RAM is in the program too, but first fills the padding, so measure again then.
+# Full instruction RAM is in the program too, so measure again then.
 print(16, 16, *(16 + n for n in (main, upper, code, rtc)))
 END
 )
@@ -273,7 +274,7 @@ full=$(/usr/bin/python3 -I - "$result/report.json" $full <<'END'
 import json, sys
 budgets = json.load(open(sys.argv[1]))["budgets"]
 left = [b["limit_bytes"] - b["bytes"] for b in budgets]
-# A page of constants moves everything behind it by a page.
+# Most of it as constants, because code reaches only 256 KiB far for its own.
 print(16 + left[0] // 65536 * 65536, 16 + left[0] % 65536, *sys.argv[4:])
 END
 )
@@ -288,6 +289,34 @@ for budget in json.load(open(sys.argv[1]))["budgets"]:
     most = {"bootloader": 49152, "main data RAM": 63}.get(budget["name"], 0)
     assert budget["ok"] and 0 <= left <= most, budget
 END
+# Constants that end around the start of a flash page. The code has to follow them directly: there
+# must be no filler of up to 64 KiB, which espflash adds if an address does not fit.
+fill 16 16 16 16 16 16
+auris build >/dev/null
+to_page=$(/usr/bin/python3 -I - "$result/app.bin" <<'END'
+import struct, sys
+address, length = struct.unpack_from("<II", open(sys.argv[1], "rb").read(), 24)
+assert address == 0x3F400020
+print(16 + 0x10000 - 0x20 - length)
+END
+)
+for past in -12 -8 -4 0 4 32 36 40; do
+  fill $((to_page + past)) 16 16 16 16 16
+  auris build >/dev/null
+  /usr/bin/python3 -I - "$result/app.bin" "$past" <<'END'
+import struct, sys
+app, past, at, parts = open(sys.argv[1], "rb").read(), int(sys.argv[2]), 24, []
+for _ in range(app[1]):
+    address, length = struct.unpack_from("<II", app, at)
+    parts.append((address, at + 8, at + 8 + length))
+    at += 8 + length
+(_, _, constants_end), (code, code_at, _) = parts[:2]
+# espflash wants at least 36 bytes in the last page.
+assert constants_end == 0x10000 + (past if past < 0 else max(past, 36)), hex(constants_end)
+assert code >> 16 == 0x400D and code % 65536 == code_at % 65536 and code_at == constants_end + 8
+assert all(address for address, _, _ in parts), parts
+END
+done
 read -r constants code main upper iram rtc <<<"$full"
 fill "$constants" $((code + 16)) "$main" "$upper" "$iram" "$rtc"
 refuses 4 "the program is 705 KiB, but the limit is 704 KiB. Make it 16 bytes smaller"

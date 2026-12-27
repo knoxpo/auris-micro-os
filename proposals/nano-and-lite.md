@@ -32,9 +32,45 @@ On the ESP32, at commit `e364a7f`, built at opt-level `s`:
 | `bench`, with all drivers | 89.6 KiB | 65.2 KiB |
 | `signature-test` | 120.3 KiB | 81.9 KiB |
 
-The rest is filler. The chip shows flash to a program in pages of 64 KiB, and constants and code
-each start in a page of their own. It should work to show the same page twice, once for constants
-and once for code. Our own bootloader and tools can do that, but it is not proven on the chip.
+The rest was filler. The chip shows flash to a program in pages of 64 KiB, and constants and code
+each started in a page of their own.
+
+### Without the filler
+
+Built on this branch, for Micro, from the file that goes to flash:
+
+| | Before | Now |
+|---|---|---|
+| `hello` | 83,184 bytes | 40,976 bytes, 40.0 KiB |
+| `buttons` | not measured again | 41,056 bytes |
+| `bench`, with all drivers | not measured again | 64,016 bytes |
+
+Now the code follows the constants directly, in the same page of flash. The
+[linker script](../ports/esp32/runtime/auris-sections.x) gives the code the address that fits its place
+in the file. The page where the constants end is then mapped twice, once for the constants and once for
+the code. Nothing else had to change:
+
+- **The image format is the same**, and espflash still writes it. Without a gap to fill, it adds no
+  filler. If the constants would end in the first 36 bytes of a page, espflash makes them longer and
+  the addresses no longer fit, so the linker script makes them longer first.
+- **The bootloader is the same, byte for byte.** It always mapped the pages of each part by itself. So an
+  older bootloader starts new programs, and a new one starts old programs. If an address did not fit its
+  place in flash, both would refuse the program, as before.
+- **Addresses in crash records** are still those of the program file, so its debugging symbols fit.
+- **What can be seen by accident:** the mapped pages have always shown what is next to a part in the file,
+  such as headers and the first content of RAM. Now also the constants can be read as code in that one
+  page, and the code as constants. Nobody can write there, and nothing in it is secret.
+
+This ran in the emulator: `kernel-test`, `start-test`, `crash-test`, `flash-test` and `hello`. `start-test`
+reads the whole page through both addresses and compares it with flash. It also passed there with
+80 KB more constants and code, so that the shared page is not the first one. **A page that is mapped twice
+has not been seen on the ESP32.** This makes 100 starts in a row there:
+
+```bash
+scripts/run.sh hello 10 "running for 1" && scripts/board.sh bash -c 'for n in $(seq 100); do
+  scripts/listen.sh 10 "hello, running for 1" >target/logs/start.log || { cat target/logs/start.log; echo "start $n FAILED"; exit 1; }
+done; echo "100 starts, all good"'
+```
 
 32 KiB is out of reach for Nano on this chip: the bootloader alone takes 22 KiB. That needs a chip
 that runs programs straight from flash, so it waits for a second port.

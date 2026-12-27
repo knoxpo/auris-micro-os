@@ -36,8 +36,8 @@ parts. If a region overflows, the linker makes no program, so there is nothing t
 message then names the region and, if the linker says it, the bytes. In JSON they are in
 `over_budget`, where `bytes_over` can be `null`.
 
-The parts of a program in flash start on pages of 64 KiB, so a small program has a lot of padding.
-New code fills that first, and then the size grows.
+The parts of a program follow each other in flash without gaps, so every new byte counts. Only headers,
+checksums and a few bytes for alignment are extra, about 100 bytes in `hello`.
 
 ## Optional code
 

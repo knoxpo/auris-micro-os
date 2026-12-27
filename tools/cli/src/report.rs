@@ -20,7 +20,7 @@ const LARGEST: usize = 10;
 
 pub struct Report {
     pub budgets: Vec<Budget>,
-    /// Part of the program: headers, and the gaps in front of parts that start on a flash page.
+    /// Part of the program: headers, the checksums at its end, and gaps between its parts.
     padding: usize,
     memory: Vec<Memory>,
     main_stack: usize,
@@ -330,7 +330,7 @@ impl Report {
         }
         let _ = writeln!(
             out,
-            "  {} bytes of the program are headers and padding. New code and constants fill that first",
+            "  {} bytes of the program are headers and padding",
             self.padding
         );
         out += "\n";

@@ -207,6 +207,32 @@ mod tests {
         }
     }
 
+    /// The segments of `hello`, linked by auris-sections.x. The code follows the constants, so
+    /// both need the same page.
+    #[test]
+    fn maps_one_page_for_constants_and_code() {
+        let map = |address, flash, pages| Load::Map {
+            address,
+            flash,
+            pages,
+        };
+        for (constants, code, expected) in [
+            (0x1CD8, 0x400D_1D00, map(0x400D_0000, SLOT, 1)),
+            // The constants fill a page and end in the next one, and so does the code.
+            (0x1_1000, 0x400D_1028, map(0x400D_0000, SLOT + PAGE, 2)),
+            // Only the header of the code is left in the page of the constants.
+            (0xFFD8, 0x400D_0000, map(0x400D_0000, SLOT + PAGE, 1)),
+        ] {
+            let segment_a = segment(0x3F40_0020, constants);
+            let (load, at) = plan(&segment_a, SLOT, HEADER_LEN, 0x4_0000).unwrap();
+            let pages = (0x20 + constants).div_ceil(PAGE);
+            assert_eq!(load, map(0x3F40_0000, SLOT, pages));
+            let length = if constants < PAGE / 2 { 0x44A8 } else { 0xF800 };
+            let (load, _) = plan(&segment(code, length), SLOT, at, 0x4_0000).unwrap();
+            assert_eq!(load, expected, "{constants:#x}");
+        }
+    }
+
     #[test]
     fn refuses_memory_that_is_not_the_firmwares() {
         // The bootloader's code and data, ROM data, registers, and a range that wraps.
