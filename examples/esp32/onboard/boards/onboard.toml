@@ -1,0 +1,19 @@
+# What an ESP32 DevKit V1 usually has soldered on: the BOOT button, and a light at D2. Nothing has
+# to be wired. The chip reads both pins when it resets, so do not hold BOOT during a reset.
+schema = 1
+
+[board]
+name = "ESP32 DevKit V1, onboard parts"
+target = "esp32-wroom-32"
+test_only = true
+
+[devices.boot]
+driver = "auris-gpio-button"
+bind = { input = 0 }
+active_low = true
+pull = "up"
+
+[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 2 }
+active_low = false

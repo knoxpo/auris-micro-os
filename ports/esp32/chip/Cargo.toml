@@ -4,7 +4,12 @@ description = "ESP32 facts and register code shared by the bootloader and the fi
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
 auris-boot.workspace = true
+embedded-hal.workspace = true
+
+[target.'cfg(target_arch = "xtensa")'.dependencies]
+embedded-hal-async.workspace = true

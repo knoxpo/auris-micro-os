@@ -61,7 +61,18 @@ SECTIONS
 
 /* The stack takes what is left of the main data RAM and grows down from its end. */
 _stack_top = ORIGIN(main_data) + LENGTH(main_data);
-ASSERT(_stack_top - _bss_end >= 8K, "less than 8 KiB of the main data RAM is left for the stack");
+_stack_least = 8K;
+ASSERT(_stack_top - _bss_end >= _stack_least, "less than 8 KiB of the main data RAM is left for the stack");
+
+/* Only for `auris build`, which reports how much of each region is in use. */
+_region_main_data = ORIGIN(main_data);
+_region_main_data_size = LENGTH(main_data);
+_region_upper = ORIGIN(upper);
+_region_upper_size = LENGTH(upper);
+_region_iram = ORIGIN(iram);
+_region_iram_size = LENGTH(iram);
+_region_rtc_slow = ORIGIN(rtc_slow);
+_region_rtc_slow_size = LENGTH(rtc_slow);
 
 /* Exceptions are reported on the 11 KiB stack that the ROM and the bootloader used. It is
    idle by now, and it still works when the program has ruined its own. */

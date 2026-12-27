@@ -1,0 +1,10 @@
+# GPIO23 is on no ADC.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 23 }  # refused: HW-007

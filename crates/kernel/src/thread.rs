@@ -98,7 +98,8 @@ impl ThreadCx {
     }
 
     /// Ends this thread and frees its place. Its stack is in use until the switch away
-    /// from it, so only another thread may reuse that memory. Panics if it holds a mutex,
+    /// from it, so only another thread may reuse that memory. Its variables are not dropped: do
+    /// that first for whatever has to be switched off or given back. Panics if it holds a mutex,
     /// because nobody could ever unlock it.
     pub fn exit(self) -> ! {
         let held = with(|core| {

@@ -2,6 +2,7 @@
 //! right only if espflash reports the same one, so compare the two.
 
 use auris_chip_esp32::{
+    adc::Adc,
     efuse,
     random::{self, AdcNoise, NoNoise, Noise},
     reg,
@@ -58,6 +59,7 @@ fn numbers() {
         source.is_some() && second.is_none() && random::noise() == Noise::Adc,
         "noise from the ADC, started once",
     );
+    check(Adc::new().is_none(), "no voltages meanwhile");
     looks_random();
 
     let owner = ADC[2];
@@ -75,6 +77,13 @@ fn numbers() {
     check(
         refuses() && registers() == before,
         "noise source stopped, and the ADC as before",
+    );
+    let adc = Adc::new();
+    // SAFETY: as above.
+    let source = unsafe { AdcNoise::start() };
+    check(
+        adc.is_some() && source.is_none() && refuses(),
+        "voltages again, and no noise meanwhile",
     );
 }
 

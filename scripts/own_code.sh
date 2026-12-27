@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 target=xtensa-esp32-none-elf
 nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-nm | head -1)
 # Everything else is refused, so a new package has to be added here on purpose.
-packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
+packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|embedded-hal(-async)?|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
 # What only a program with the radio driver may hold: the package with the closed libraries, those
 # libraries, and the names of theirs that look like a package.
@@ -31,8 +31,9 @@ bluetooth_packages+='|convert_case|darling|darling_core|darling_macro|document-f
 bluetooth_packages+='|ident_case|litrs|proc-macro2|quote|strsim|syn|trouble-host-macros|unicode-ident'
 bluetooth_packages+='|unicode-segmentation|version_check'
 fail() { echo "$1" >&2; exit 1; }
-tree() { cargo tree --locked --target $target -e normal,build --prefix none "$@" | awk '{ print $1 }' | sort -u; }
+tree() { cargo tree --locked --target $target -e normal,build,no-proc-macro --prefix none "$@" | awk '{ print $1 }' | sort -u; }
 
+# Macros run on this computer, so their packages are only looked at here.
 others=$(grep -E '^name = "(esp-|esp32|xtensa-lx)' Cargo.lock | grep -vxF "name = \"$radio_package\"" || true)
 [ -z "$others" ] || fail "Cargo.lock holds: $others"
 others=$(awk -F '"' -v radio="$radio_package" -v driver="$driver" '

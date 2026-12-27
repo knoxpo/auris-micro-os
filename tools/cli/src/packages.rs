@@ -38,6 +38,26 @@ pub struct Espressif {
     pub used_by: String,
 }
 
+/// A package that Cargo compiled for the chip.
+#[derive(Debug, Default, PartialEq)]
+pub struct Package {
+    pub name: String,
+    pub version: String,
+    /// The names in the program. The project can have two: its library and its program.
+    pub crate_names: Vec<String>,
+    /// Part of Auris.
+    pub auris: bool,
+    pub features: Vec<String>,
+    /// Who depends on it, and which features each of them asks for.
+    pub used_by: Vec<(String, Vec<String>)>,
+}
+
+impl Package {
+    pub fn has_crate(&self, name: &str) -> bool {
+        self.crate_names.iter().any(|n| n == name)
+    }
+}
+
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
 }
@@ -86,7 +106,7 @@ impl<'a> Packages<'a> {
         let folder = folder.unwrap_or(Path::new("")).to_owned();
         let local = auris["source"].is_null();
         if local {
-            same_folder(&folder, Path::new(BUILT_FROM))?;
+            same_folder(&folder, BUILT_FROM.map(Path::new))?;
         } else {
             same_release(text(auris, "source"), text(auris, "version"), VERSION)?;
         }
@@ -99,6 +119,79 @@ impl<'a> Packages<'a> {
             local,
             source,
         })
+    }
+
+    /// What Cargo compiled for the chip, without Rust's own library.
+    pub fn compiled(&self, for_chip: &HashSet<String>, system: &Path) -> Vec<Package> {
+        let nodes = || {
+            let nodes = list(&self.metadata["resolve"], "nodes");
+            nodes.filter(|n| for_chip.contains(text(n, "id")))
+        };
+        let strings = |list: &mut dyn Iterator<Item = &Value>| -> Vec<String> {
+            list.filter_map(Value::as_str).map(str::to_owned).collect()
+        };
+        let mut found = Vec::new();
+        for node in nodes() {
+            let id = text(node, "id");
+            let Some(package) = self.by_id(id) else {
+                continue;
+            };
+            let name = text(package, "name");
+            let mut used_by = Vec::new();
+            for user_node in nodes() {
+                let mut kinds = list(user_node, "deps")
+                    .filter(|d| text(d, "pkg") == id)
+                    .flat_map(|d| list(d, "dep_kinds"));
+                if !kinds.any(|kind| kind["kind"].is_null()) {
+                    continue;
+                }
+                let Some(user) = self.by_id(text(user_node, "id")) else {
+                    continue;
+                };
+                let mut asked = Vec::new();
+                // A feature of the user can ask as well, such as "name/feature" or "name?/feature".
+                let active = list(user_node, "features").filter_map(Value::as_str);
+                for setting in active.flat_map(|f| strings(&mut list(&user["features"], f))) {
+                    if let Some((of, feature)) = setting.split_once('/')
+                        && of.trim_end_matches('?') == name
+                    {
+                        asked.push(feature.to_owned());
+                    }
+                }
+                let asks = list(user, "dependencies")
+                    .filter(|d| text(d, "name") == name && d["kind"].is_null());
+                for dependency in asks {
+                    if dependency["uses_default_features"] == true
+                        && !package["features"]["default"].is_null()
+                    {
+                        asked.push("default".to_owned());
+                    }
+                    asked.extend(strings(&mut list(dependency, "features")));
+                }
+                asked.sort();
+                asked.dedup();
+                used_by.push((text(user, "name").to_owned(), asked));
+            }
+            used_by.sort();
+            // Of a dependency, Cargo compiles only the library.
+            let is_root = id == text(&self.metadata["resolve"], "root");
+            let is_code = |t: &&Value| {
+                let mut kinds = list(t, "kind").filter_map(Value::as_str);
+                kinds.any(|kind| kind.ends_with("lib") || (is_root && kind == "bin"))
+            };
+            let targets = list(package, "targets").filter(is_code);
+            let crate_names = targets.map(|t| text(t, "name").replace('-', "_"));
+            found.push(Package {
+                name: name.into(),
+                version: text(package, "version").into(),
+                crate_names: crate_names.collect(),
+                auris: is_auris(package, system),
+                features: strings(&mut list(node, "features")),
+                used_by,
+            });
+        }
+        found.sort_by(|a, b| (&a.name, &a.version).cmp(&(&b.name, &b.version)));
+        found
     }
 
     /// The Espressif packages in a program, without what they need themselves. Leaves out the
@@ -151,7 +244,7 @@ impl<'a> Packages<'a> {
 /// Whether a package is part of the Auris in this folder.
 fn is_auris(package: &Value, system: &Path) -> bool {
     let manifest = Path::new(text(package, "manifest_path"));
-    ["crates", "ports"]
+    ["crates", "drivers", "ports"]
         .iter()
         .any(|part| manifest.starts_with(system.join(part)))
 }
@@ -176,14 +269,18 @@ fn is_espressif(package: &Value) -> bool {
     }
 }
 
-/// Every version is 0.0.0 until the first release, so only the folder can tell.
-fn same_folder(used: &Path, built_from: &Path) -> Result<(), Failure> {
+/// Only a command that was built from this folder is sure to fit it.
+fn same_folder(used: &Path, built_from: Option<&Path>) -> Result<(), Failure> {
     let real = |path: &Path| path.canonicalize().ok();
-    if real(used).is_some() && real(used) == real(built_from) {
+    if real(used).is_some() && real(used) == built_from.and_then(real) {
         return Ok(());
     }
+    let origin = match built_from {
+        Some(_) => "was built from another folder",
+        None => "is a release, which works only with its own version of Auris",
+    };
     Err(Failure::failed(format!(
-        "the project uses Auris from {0}, but this command was built from another folder. Run `cargo build -p auris-cli` in {0} and use the command from there",
+        "the project uses Auris from {0}, but this command {origin}. Run `cargo build -p auris-cli` in {0} and use the command from there",
         used.display()
     )))
 }
@@ -326,6 +423,40 @@ mod tests {
     }
 
     #[test]
+    fn a_package_says_who_asked_for_its_features() {
+        let mut metadata = metadata();
+        let kernel = json!({"name": "auris", "kind": null, "uses_default_features": true, "features": ["esp32"]});
+        metadata["packages"][0]["dependencies"] = json!([kernel]);
+        metadata["packages"][1]["features"] = json!({"default": []});
+        metadata["packages"][0]["features"] =
+            json!({"loud": ["auris?/print"], "off": ["auris/no"]});
+        metadata["resolve"]["nodes"][0]["features"] = json!(["loud"]);
+        let library = json!({"kind": ["lib"], "name": "auris_x"});
+        let program = |name: &str| json!({"kind": ["bin"], "name": name});
+        metadata["packages"][1]["targets"] = json!([library, program("tool")]);
+        let library = json!({"kind": ["lib"], "name": "logic"});
+        metadata["packages"][0]["targets"] = json!([library, program("my-device")]);
+        metadata["resolve"]["nodes"][1]["features"] = json!(["default", "esp32"]);
+        let for_chip = ["device", "auris"].map(str::to_owned).into();
+        let found = Packages::new(&metadata).compiled(&for_chip, Path::new("/os"));
+        let text = |list: &[&str]| list.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            found[0],
+            Package {
+                name: "auris".into(),
+                version: "1.0.0".into(),
+                crate_names: text(&["auris_x"]),
+                auris: true,
+                features: text(&["default", "esp32"]),
+                used_by: vec![("device".into(), text(&["default", "esp32", "print"]))],
+            }
+        );
+        assert!(!found[1].auris && found[1].used_by.is_empty());
+        assert_eq!(found[1].crate_names, ["logic", "my_device"]);
+    }
+
+    #[test]
     fn espressif_packages_are_known_by_origin_or_name() {
         for (name, repository, expected) in [
             ("esp-hal", Some("https://github.com/esp-rs/esp-hal"), true),
@@ -369,9 +500,9 @@ mod tests {
 
     #[test]
     fn a_local_auris_has_to_be_the_one_this_command_was_built_from() {
-        let ours = Path::new(BUILT_FROM);
-        assert!(same_folder(&ours.canonicalize().unwrap(), ours).is_ok());
-        assert!(same_folder(Path::new("/"), ours).is_err());
-        assert!(same_folder(Path::new("/no/such"), Path::new("/no/such")).is_err());
+        let ours = Path::new(BUILT_FROM.unwrap());
+        assert!(same_folder(&ours.canonicalize().unwrap(), Some(ours)).is_ok());
+        assert!(same_folder(Path::new("/"), Some(ours)).is_err());
+        assert!(same_folder(Path::new("/no/such"), Some(Path::new("/no/such"))).is_err());
     }
 }

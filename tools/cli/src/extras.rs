@@ -1,0 +1,271 @@
+//! Code that a program holds only if something in the project asks for it: radio, ADC, update and
+//! battery. `auris build` refuses it otherwise.
+
+use auris_board::{Board, is_driver};
+
+use crate::{packages::Package, program};
+
+pub struct Extra {
+    pub name: &'static str,
+    /// Words in the name of a package. Inside Auris, also in the name of a source file or module,
+    /// so new code for one of these has to have such a name. Digits do not matter: `adc1` counts.
+    words: &'static [&'static str],
+    /// Packages whose names do not say it.
+    known: &'static [&'static str],
+}
+
+pub const EXTRAS: [Extra; 4] = [
+    Extra {
+        name: "radio",
+        words: &[
+            "radio",
+            "ble",
+            "bluetooth",
+            "wifi",
+            "hci",
+            "nimble",
+            "bluedroid",
+        ],
+        known: &["trouble-host", "esp-phy"],
+    },
+    Extra {
+        name: "ADC",
+        words: &["adc"],
+        known: &[],
+    },
+    Extra {
+        name: "update",
+        words: &["update", "updates", "updater", "ota"],
+        known: &[],
+    },
+    Extra {
+        name: "battery",
+        words: &["battery", "power", "charger"],
+        known: &[],
+    },
+];
+
+/// Whether one of them is in the program, and why.
+#[derive(Debug, PartialEq)]
+pub struct Found {
+    pub name: &'static str,
+    /// Packages, and files of Auris such as `auris-chip-esp32/adc.rs`.
+    pub found: Vec<String>,
+    pub asked_by: Vec<String>,
+}
+
+impl Found {
+    pub fn is_unwanted(&self) -> bool {
+        !self.found.is_empty() && self.asked_by.is_empty()
+    }
+}
+
+impl Extra {
+    fn is_package(&self, name: &str) -> bool {
+        self.known.contains(&name) || self.has_word(name)
+    }
+
+    fn has_word(&self, name: &str) -> bool {
+        name.split(|c: char| !c.is_ascii_alphabetic())
+            .any(|word| self.words.contains(&word))
+    }
+
+    /// `packages` were compiled for the chip. `sources` are the crate and file of all code in the
+    /// program, and `names` all names in it.
+    pub fn find<'a>(
+        &self,
+        root: &str,
+        packages: &[Package],
+        sources: impl Iterator<Item = (&'a str, &'a str)>,
+        names: impl Iterator<Item = &'a str>,
+        board: &Board,
+    ) -> Found {
+        let mut found = Vec::new();
+        let mut asked_by = Vec::new();
+        let ours = |p: &Package| p.auris && is_driver(&p.name);
+        // Being compiled is enough, because code from C has no source file here. Every program
+        // compiles our own drivers of devices, which have none, so those count further down.
+        for package in packages.iter().filter(|p| p.name != root && !ours(p)) {
+            if self.is_package(&package.name) {
+                found.push(package.name.clone());
+                if package.used_by.iter().any(|(user, _)| user == root) {
+                    asked_by.push(format!("{} in Cargo.toml", package.name));
+                }
+            }
+        }
+        let auris = |name: &str| packages.iter().find(|p| p.auris && p.has_crate(name));
+        for (name, file) in sources {
+            let wanted = |p: &&Package| self.has_word(file) || ours(p) && self.is_package(&p.name);
+            if let Some(package) = auris(name).filter(wanted) {
+                found.push(format!("{}/{file}", package.name));
+            }
+        }
+        // Variables and constants have no source file, but the name of their module.
+        for path in names.flat_map(program::paths) {
+            let Some((name, rest)) = path.split_once("::") else {
+                continue;
+            };
+            let modules = rest.rsplit_once("::").map_or("", |(modules, _)| modules);
+            if let Some(package) = auris(name).filter(|_| self.has_word(modules)) {
+                let file = modules.replace("::", "/");
+                found.push(format!("{}/{file}.rs", package.name));
+            }
+        }
+        found.sort();
+        found.dedup();
+        // The services for the others do not work yet, so nothing but Cargo.toml can ask for them.
+        if self.name == "ADC" {
+            let devices = board.devices.iter().filter(|d| d.kind == "VoltageInput");
+            asked_by.extend(devices.map(|d| format!("the device {}", d.name)));
+        }
+        Found {
+            name: self.name,
+            found,
+            asked_by,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use auris_board::Device;
+
+    use super::*;
+
+    fn package(name: &str, auris: bool, used_by: &str) -> Package {
+        Package {
+            name: name.into(),
+            crate_names: vec![name.replace('-', "_")],
+            auris,
+            used_by: vec![(used_by.into(), Vec::new())],
+            ..Package::default()
+        }
+    }
+
+    fn board(kinds: &[&'static str]) -> Board {
+        let device = |kind: &&'static str| Device {
+            name: "level".into(),
+            line: None,
+            driver: "",
+            kind,
+            place: String::new(),
+            fields: Vec::new(),
+        };
+        Board {
+            buses: Vec::new(),
+            devices: kinds.iter().map(device).collect(),
+        }
+    }
+
+    /// The names of what is unwanted, with this as well in an ordinary program.
+    fn unwanted(more: Option<Package>, file: (&str, &str), name: &str, board: &Board) -> String {
+        let mut packages = vec![
+            package("battery-lamp", false, ""),
+            package("auris-chip-esp32", true, "auris"),
+            package("other", false, "battery-lamp"),
+        ];
+        packages.extend(more);
+        let files = [
+            // The project itself and other packages may name their files as they like.
+            ("battery_lamp", "power.rs"),
+            ("other", "adc.rs"),
+            ("auris_chip_esp32", "pin.rs"),
+            ("core", "num/mod.rs"),
+            file,
+        ];
+        let names = [
+            "battery_lamp::battery::LEVEL",
+            "auris_chip_esp32::pin::X",
+            name,
+        ];
+        let found = EXTRAS.iter().map(|extra| {
+            extra.find(
+                "battery-lamp",
+                &packages,
+                files.into_iter(),
+                names.into_iter(),
+                board,
+            )
+        });
+        let unwanted = found.filter(Found::is_unwanted);
+        let list: Vec<_> = unwanted
+            .map(|f| format!("{}: {}", f.name, f.found.join(", ")))
+            .collect();
+        list.join("; ")
+    }
+
+    const NO_FILE: (&str, &str) = ("core", "");
+
+    #[test]
+    fn a_program_with_buttons_only_has_none() {
+        assert_eq!(unwanted(None, NO_FILE, "", &board(&["Button"])), "");
+    }
+
+    #[test]
+    fn packages_that_nobody_asked_for_are_found() {
+        for (name, expected) in [
+            ("auris-radio-esp32", "radio: auris-radio-esp32"),
+            ("trouble-host", "radio: trouble-host"),
+            ("esp-wifi-sys-esp32", "radio: esp-wifi-sys-esp32"),
+            ("bt-hci", "radio: bt-hci"),
+            ("fast-adc", "ADC: fast-adc"),
+            ("auris-update", "update: auris-update"),
+            ("auris-power", "battery: auris-power"),
+            ("adc1", "ADC: adc1"),
+            ("esp32adc", "ADC: esp32adc"),
+            ("wifi6", "radio: wifi6"),
+            ("bluetooth5", "radio: bluetooth5"),
+            ("bluedroid", "radio: bluedroid"),
+            ("esp32-nimble", "radio: esp32-nimble"),
+            ("ota2-client", "update: ota2-client"),
+            ("updater", "update: updater"),
+            ("charger", "battery: charger"),
+            ("quota", ""),
+            ("i2c-cable", ""),
+        ] {
+            let found = |used_by| {
+                let more = Some(package(name, false, used_by));
+                unwanted(more, NO_FILE, "", &board(&[]))
+            };
+            assert_eq!(found("other"), expected);
+            // Naming it in Cargo.toml asks for it.
+            assert_eq!(found("battery-lamp"), "");
+        }
+    }
+
+    /// Unlike other packages, being compiled does not count.
+    #[test]
+    fn our_own_drivers_count_only_in_the_program() {
+        let voltage = |auris| Some(package("auris-adc-voltage", auris, "auris"));
+        let file = ("auris_adc_voltage", "lib.rs");
+        let none = board(&["Button"]);
+        assert_eq!(unwanted(voltage(true), NO_FILE, "", &none), "");
+        let expected = "ADC: auris-adc-voltage/lib.rs";
+        assert_eq!(unwanted(voltage(true), file, "", &none), expected);
+        let analog = board(&["VoltageInput"]);
+        assert_eq!(unwanted(voltage(true), file, "", &analog), "");
+        // Somebody else's package with this name is not ours.
+        let expected = "ADC: auris-adc-voltage";
+        assert_eq!(unwanted(voltage(false), NO_FILE, "", &none), expected);
+    }
+
+    #[test]
+    fn code_inside_auris_is_found_by_its_file_or_module() {
+        let none = board(&["Button"]);
+        let file = ("auris_chip_esp32", "adc/registers.rs");
+        let expected = "ADC: auris-chip-esp32/adc/registers.rs";
+        assert_eq!(unwanted(None, file, "", &none), expected);
+        let numbered = ("auris_chip_esp32", "adc1.rs");
+        let expected = "ADC: auris-chip-esp32/adc1.rs";
+        assert_eq!(unwanted(None, numbered, "", &none), expected);
+        let name = "<auris_chip_esp32::adc::Curve as core::fmt::Debug>::fmt";
+        let expected = "ADC: auris-chip-esp32/adc.rs";
+        assert_eq!(unwanted(None, NO_FILE, name, &none), expected);
+        let radio = ("auris_chip_esp32", "radio.rs");
+        assert!(unwanted(None, radio, "", &none).starts_with("radio: "));
+        // A device asks for the ADC, but not for the radio.
+        let analog = board(&["VoltageInput"]);
+        assert_eq!(unwanted(None, file, name, &analog), "");
+        assert!(unwanted(None, radio, "", &analog).starts_with("radio: "));
+    }
+}

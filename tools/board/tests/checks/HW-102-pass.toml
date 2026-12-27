@@ -1,0 +1,10 @@
+# A button on GPIO39 is good as long as nothing uses the ADC.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.start]
+driver = "auris-gpio-button"
+bind = { input = 39 }

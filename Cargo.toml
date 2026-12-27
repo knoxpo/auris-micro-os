@@ -1,14 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "ports/*/*", "tools/*", "examples/*/*"]
+members = ["crates/*", "drivers/*", "ports/*/*", "tools/*", "examples/*/*"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.
-default-members = ["crates/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]
+default-members = ["crates/*", "drivers/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]
 
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
+license = "MIT OR Apache-2.0"
 publish = false
 
 # Exact pins, tested together on chip revision 3.0 or newer.
@@ -21,6 +22,13 @@ auris-bluetooth = { path = "crates/bluetooth" }
 auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
+auris-macros = { path = "crates/macros" }
+# Drivers of components. They know no chip, no pin and no kernel.
+auris-adc-voltage = { path = "drivers/adc-voltage" }
+auris-gpio-button = { path = "drivers/gpio-button" }
+auris-gpio-led = { path = "drivers/gpio-led" }
+auris-mock-indicator = { path = "drivers/mock-indicator" }
+auris-vl53l0x = { path = "drivers/vl53l0x" }
 # The ESP32 port.
 auris-chip-esp32 = { path = "ports/esp32/chip" }
 auris-kernel-esp32 = { path = "ports/esp32/kernel" }
@@ -28,15 +36,38 @@ auris-radio-esp32 = { path = "ports/esp32/radio" }
 auris-runtime-esp32 = { path = "ports/esp32/runtime" }
 auris-start-esp32 = { path = "ports/esp32/start" }
 
-# Packs images on this computer.
+# These run on this computer: they check board files and pack images.
+auris-board = { path = "tools/board" }
 auris-pack = { path = "tools/pack" }
+
+# The traits between chip drivers and the drivers of components. They hold no code of their own.
+embedded-hal = "=1.0.0"
+embedded-hal-async = "=1.0.0"
 
 # Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
 sha2 = { version = "=0.11.3", default-features = false }
-# Only for the `auris` command: what Cargo reports, and the settings of a project.
+# Lists, text input and the spinner of the auris command. It draws again in place, and gives the
+# terminal back after Ctrl-C.
+cliclack = "=0.5.8"
+# Its colours, and the size of the terminal. cliclack uses the same one.
+console = "=0.16.8"
+# The settings and codes of the terminal for the full screen of `auris monitor`, and its keys on
+# Windows. Everything that is drawn there comes from our own code.
+crossterm = { version = "=0.29.0", default-features = false, features = ["events", "windows"] }
+# How many columns a character takes. console uses the same one.
+unicode-width = "=0.2.3"
+# Only for this computer: what Cargo reports, and the settings of a project.
 serde_json = "=1.0.157"
 # Settings and control lines of a serial port, which Rust's own library does not cover.
 libc = "=0.2.192"
+# The same for Windows, from Microsoft.
+windows-sys = { version = "=0.101.0", features = [
+    "Win32_Devices_Communication",
+    "Win32_Foundation",
+    "Win32_System_Console",
+] }
+# Finds the command that was meant when one is mistyped.
+strsim = "=0.11.1"
 toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
 
 # The async layer: Embassy's executor and time, on our kernel. The state is what `auris_port_enter`

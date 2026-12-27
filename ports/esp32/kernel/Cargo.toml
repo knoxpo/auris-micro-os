@@ -3,6 +3,7 @@ name = "auris-kernel-esp32"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]
@@ -19,3 +20,4 @@ auris-crash.workspace = true
 auris-kernel.workspace = true
 auris-chip-esp32.workspace = true
 auris-runtime-esp32.workspace = true
+embedded-hal.workspace = true

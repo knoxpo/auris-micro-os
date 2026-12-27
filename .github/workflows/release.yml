@@ -1,0 +1,143 @@
+# Builds the `auris` command for every system and tests the installers, without publishing.
+# With `publish` on a version tag, it then makes a draft release and publishes on npm.
+# Only starts by hand. It is not CI. The button on GitHub appears once this file is on main.
+# How a release is made: docs/install.md
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish on npm and make a draft release. Only works on a version tag
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-15, python: python3 }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, python: python3 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, python: python3 }
+          - { target: x86_64-pc-windows-msvc, os: windows-2025, python: python }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Install the pinned Rust
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - run: cargo test --locked -p auris-cli -p auris-board -p auris-pack
+      - run: ${{ matrix.python }} -I scripts/release.py build --target ${{ matrix.target }}
+      - name: Install it here, with the script and with the npm launcher
+        run: |
+          ${{ matrix.python }} -I scripts/release.py pack
+          ${{ matrix.python }} -I scripts/release.py test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: files-${{ matrix.target }}
+          path: |
+            target/release-files/github/auris-*
+            target/release-files/npm
+          if-no-files-found: error
+
+  windows-install:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: files-x86_64-pc-windows-msvc
+          path: target/release-files
+      - run: python -I scripts/release.py pack
+      # `powershell` is the old 5.1 that every Windows has.
+      - name: Install, install again, update a running command, and uninstall
+        shell: powershell
+        run: scripts\install_test.ps1
+
+  assemble:
+    needs: [build, windows-install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: files-*
+          path: target/release-files
+          merge-multiple: true
+      - name: Pack, and make sure that no system is missing
+        run: |
+          python3 -I scripts/release.py pack | tee "$RUNNER_TEMP/packed"
+          ! grep "still missing" "$RUNNER_TEMP/packed"
+      - name: Test the files, the installer and the launcher
+        run: |
+          python3 -I scripts/release.py test
+          python3 -I scripts/release_test.py
+          scripts/install_test.sh
+      - name: Show what would be published, and what is in the way
+        run: python3 -I scripts/release.py publish
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release
+          path: target/release-files
+          if-no-files-found: error
+
+  publish:
+    needs: assemble
+    if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Set this environment up on GitHub with yourself as the reviewer, so that this waits for you.
+    environment: release
+    permissions:
+      contents: write # the draft release
+      id-token: write # shows on npm which workflow built the packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release
+          path: target/release-files
+      - name: Stop if anything is in the way
+        run: |
+          python3 -I scripts/release.py check
+          cd target/release-files/github && sha256sum --check --strict SHA256SUMS
+      - name: Make a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" target/release-files/github/* --draft --verify-tag \
+              --title "Auris ${GITHUB_REF_NAME#v}" --notes "See docs/install.md for how to install it."
+      - name: Publish on npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: python3 -I scripts/release.py publish --yes
