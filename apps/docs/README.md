@@ -144,5 +144,5 @@ glyph changes, run `bun scripts/icons.ts` on a Mac and commit the result.
 bun run publish-site   # checks, builds, and pushes the site to the branch gh-pages
 ```
 
-GitHub Pages shows that branch at <https://knoxpo.github.io/auris-micro-os/>. No workflow does this:
+GitHub Pages shows that branch at <https://auris.knoxpo.com/>. No workflow does this:
 the site changes only when somebody runs the command. It needs all changes to be committed.
