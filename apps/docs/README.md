@@ -86,11 +86,17 @@ Logos, icons, colours and profile names come straight from [brand/](../../brand/
 there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a
 gradient, so nothing here animates it.
 
-The processor on the home page is `src/processor.ts`, made with three.js. It is not the logo, and not
-a true picture of the chip. `src/hero.tsx` has its steps, which have to stay true to
-[How it works](content/docs/how-it-works.md). With reduced motion it stands still, and without WebGL
-the page works without it. The numbers on the home page are those of
-[Measured speed and memory](content/docs/kernel/performance.md).
+The marks of the four modules and the icons of the pages are in `src/marks.tsx`. A new page needs an
+icon there.
+
+The processor on the home page is `src/processor.ts`, made with three.js. `src/circuit.ts` draws its
+board, package and silicon, with a map of every path. Light can only run along those paths. It is
+not the logo, and not the real layout of the chip. With reduced motion it stands still, and without
+WebGL the page works without it.
+
+`src/home.tsx` shows numbers from
+[Measured speed and memory](content/docs/kernel/performance.md) and steps from
+[How it works](content/docs/how-it-works.md). Change them together.
 
 ## What the build makes
 

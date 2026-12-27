@@ -1,9 +1,4 @@
 import type { CSSProperties } from 'react';
-import edgeIcon from '../../../brand/icons/auris-edge-color.svg';
-import liteIcon from '../../../brand/icons/auris-lite-color.svg';
-import microIcon from '../../../brand/icons/auris-micro-color.svg';
-import microPlusIcon from '../../../brand/icons/auris-micro-plus-color.svg';
-import nanoIcon from '../../../brand/icons/auris-nano-color.svg';
 import edgeDark from '../../../brand/logos/auris-edge-dark.svg';
 import edgeLight from '../../../brand/logos/auris-edge-light.svg';
 import liteDark from '../../../brand/logos/auris-lite-dark.svg';
@@ -17,11 +12,11 @@ import nanoLight from '../../../brand/logos/auris-nano-light.svg';
 import tokens from '../../../brand/tokens/auris.tokens.json';
 
 const pictures = {
-  nano: { icon: nanoIcon, light: nanoLight, dark: nanoDark },
-  lite: { icon: liteIcon, light: liteLight, dark: liteDark },
-  micro: { icon: microIcon, light: microLight, dark: microDark },
-  'micro-plus': { icon: microPlusIcon, light: microPlusLight, dark: microPlusDark },
-  edge: { icon: edgeIcon, light: edgeLight, dark: edgeDark },
+  nano: { light: nanoLight, dark: nanoDark },
+  lite: { light: liteLight, dark: liteDark },
+  micro: { light: microLight, dark: microDark },
+  'micro-plus': { light: microPlusLight, dark: microPlusDark },
+  edge: { light: edgeLight, dark: edgeDark },
 };
 /** What each profile is for, from the brand guidelines. */
 const purposes = {
@@ -32,24 +27,21 @@ const purposes = {
   edge: 'Richer embedded and edge computing',
 };
 
-export type Profile = (typeof profiles)[number];
-
 /** The five profiles, with the names, colours and flash budgets of the brand kit. */
-export const profiles = (Object.keys(pictures) as Array<keyof typeof pictures>).map((id) => ({
+const profiles = (Object.keys(pictures) as Array<keyof typeof pictures>).map((id) => ({
   id,
   ...pictures[id],
   name: tokens.profiles[id].name,
-  short: tokens.profiles[id].name.replace('Auris ', ''),
   flash: tokens.profiles[id].flashTier,
   mark: tokens.profiles[id].mark,
   purpose: purposes[id],
   works: id === 'micro',
 }));
 
-/** A card for each profile, with its own logo and colour. */
-export function ProfileCards() {
+/** The family in one panel: each profile with its own logo and colour. */
+export function ProfilePanel() {
   return (
-    <ul className="au-profile-cards">
+    <ul className="au-panels au-family" data-count="5">
       {profiles.map((profile) => (
         <li
           key={profile.id}
@@ -60,13 +52,13 @@ export function ProfileCards() {
             } as CSSProperties
           }
         >
-          <div className="au-lockup">
-            <img src={profile.light} alt={profile.name} className="dark:hidden" />
-            <img src={profile.dark} alt={profile.name} className="not-dark:hidden" />
-          </div>
-          <p className="font-mono text-sm text-(--au-mark-text)">{profile.flash}</p>
-          <p className="text-sm text-fd-muted-foreground">{profile.purpose}</p>
-          <p className="au-status">{profile.works ? 'First target' : 'Roadmap'}</p>
+          <img src={profile.light} alt={profile.name} className="dark:hidden" />
+          <img src={profile.dark} alt={profile.name} className="not-dark:hidden" />
+          <p className="au-flash">{profile.flash}</p>
+          <p className="au-purpose">{profile.purpose}</p>
+          <p className="au-chip" data-on={profile.works || undefined}>
+            {profile.works ? 'First target' : 'Roadmap'}
+          </p>
         </li>
       ))}
     </ul>

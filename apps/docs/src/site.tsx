@@ -1,57 +1,102 @@
-import type * as PageTree from 'fumadocs-core/page-tree';
-import { Cpu, type LucideIcon, Radio, RefreshCw, Terminal } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
 
 export const repository = 'https://github.com/knoxpo/auris-micro-os';
 
-/** The full lockup. The brand guide asks for at least 160 px in width. */
-export function Logo({ className = '' }: { className?: string }) {
+/** The full lockup, never below the 160 px in width that the brand guide asks for. */
+export function Logo({ className = 'w-40' }: { className?: string }) {
   return (
-    <span className="inline-flex">
-      <img src={light} alt="Auris Micro OS" className={`${className} min-w-40 dark:hidden`} />
-      <img src={dark} alt="Auris Micro OS" className={`${className} min-w-40 not-dark:hidden`} />
+    <span className="au-logo">
+      <img src={light} alt="Auris Micro OS" className={`${className} dark:hidden`} />
+      <img src={dark} alt="Auris Micro OS" className={`${className} not-dark:hidden`} />
     </span>
   );
 }
 
+const columns: Array<[title: string, links: Array<[label: string, url: string]>]> = [
+  [
+    'Start',
+    [
+      ['Overview', '/docs'],
+      ['Installation', '/docs/installation'],
+      ['Quick start', '/docs/quick-start'],
+      ['How it works', '/docs/how-it-works'],
+      ['Project status', '/docs/status'],
+    ],
+  ],
+  [
+    'System',
+    [
+      ['Kernel', '/docs/kernel/threads'],
+      ['SDK', '/docs/sdk/package'],
+      ['Boards', '/docs/boards'],
+      ['Profiles', '/docs/boards/profiles'],
+      ['ESP32 port', '/docs/esp32/start-up'],
+    ],
+  ],
+  [
+    'Tools',
+    [
+      ['CLI', '/docs/cli'],
+      ['Auris Connect', '/docs/connect'],
+      ['Auris OTA', '/docs/ota'],
+      ['llms.txt', `${import.meta.env.BASE_URL}llms.txt`],
+    ],
+  ],
+  [
+    'Project',
+    [
+      ['GitHub', repository],
+      ['Roadmap', `${repository}/blob/main/docs/roadmap.md`],
+      ['Contributing', '/docs/contributing/branches'],
+      ['Knoxpo', 'https://knoxpo.com'],
+    ],
+  ],
+];
+
+function FooterLink({ url, children }: { url: string; children: ReactNode }) {
+  return url.startsWith('/docs') ? <Link to={url}>{children}</Link> : <a href={url}>{children}</a>;
+}
+
+/** The foot of the home page: where everything is. */
 export function Footer() {
   return (
-    <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-6 text-xs text-fd-muted-foreground">
-      <p>
-        © 2026{' '}
-        <a href="https://knoxpo.com" className="hover:text-fd-foreground">
-          Knoxpo Solutions
-        </a>
-      </p>
-      <p>The logo and colours are a v1.0 proposal, not yet approved.</p>
+    <footer className="au-footer">
+      <div className="au-wide">
+        <div className="au-footer-top">
+          <div>
+            <Logo className="w-44" />
+            <p>A small real-time operating system in Rust, for constrained microcontrollers.</p>
+          </div>
+          {columns.map(([title, links]) => (
+            <nav key={title} aria-label={title}>
+              <h2>{title}</h2>
+              <ul>
+                {links.map(([label, url]) => (
+                  <li key={label}>
+                    <FooterLink url={url}>{label}</FooterLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
+        </div>
+        <Copyright />
+      </div>
     </footer>
   );
 }
 
-const icons: Record<string, LucideIcon> = {
-  'Auris Micro OS': Cpu,
-  CLI: Terminal,
-  'Auris Connect': Radio,
-  'Auris OTA': RefreshCw,
-};
-
-export function ModuleIcon({ name }: { name: string }) {
-  const Icon = icons[name] ?? Cpu;
+/** The last line of every page. */
+export function Copyright() {
   return (
-    <span className="au-tile" style={{ '--au-tone': 'var(--color-fd-primary)' } as CSSProperties}>
-      <Icon />
-    </span>
+    <div className="au-copyright">
+      <p>
+        © 2026 <a href="https://knoxpo.com">Knoxpo Solutions</a>
+      </p>
+      <p>No release yet</p>
+    </div>
   );
 }
-
-/** Give the modules their icons. The tree comes from JSON, which cannot hold them. */
-export const withIcons = (tree: PageTree.Root): PageTree.Root => ({
-  ...tree,
-  children: tree.children.map((node) =>
-    node.type === 'folder' && typeof node.name === 'string'
-      ? { ...node, icon: <ModuleIcon name={node.name} /> }
-      : node,
-  ),
-});

@@ -37,7 +37,8 @@ import { Illustration } from './blocks';
 import { Home } from './home';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
-import { Footer, Logo, repository, withIcons } from './site';
+import { withIcons } from './marks';
+import { Copyright, Logo, repository } from './site';
 import './style.css';
 
 type Data = SiteData<PageTree.Root>;
@@ -134,7 +135,7 @@ function MarkdownLinks({ page }: { page: Page }) {
 const footer = {
   children: (
     <div className="mt-auto w-full pt-8">
-      <Footer />
+      <Copyright />
     </div>
   ),
 };
@@ -220,7 +221,7 @@ function Documentation({ data }: { data: Data }) {
   return (
     <DocsLayout
       tree={tree}
-      nav={{ title: <Logo className="h-9" />, url: '/', mode: 'top' }}
+      nav={{ title: <Logo />, url: '/', mode: 'top' }}
       githubUrl={repository}
     >
       {page ? <Article key={page.url} page={page} /> : <NotFound />}
@@ -238,7 +239,7 @@ function App({ data }: { data: Data }) {
       {/* A new page starts at the top, and Back returns to where the reader was. */}
       <ScrollRestoration />
       <Routes>
-        <Route path="/" element={<Home tree={data.tree} />} />
+        <Route path="/" element={<Home />} />
         <Route path="*" element={<Documentation data={data} />} />
       </Routes>
     </RootProvider>

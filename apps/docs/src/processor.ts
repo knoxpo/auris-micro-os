@@ -1,541 +1,436 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  BOARD,
+  boardPaths,
+  CRYSTAL,
+  DIE,
+  dieSurface,
+  diePaths,
+  FLASH,
+  LEADS,
+  leadAt,
+  PACKAGE,
+  packagePaths,
+  WIRES,
+  wireAt,
+} from './circuit';
 
 /*
- * The processor on the home page: the parts of an ESP32 that Auris works with, on a board with
- * its flash. It shows how the parts work together, and is not a true picture of the silicon.
+ * The processor on the home page: silicon in its package, on a board with its flash. The parts
+ * stand still, and light runs along the paths that `circuit.ts` draws.
  *
  * It is not the logo. The brand guide does not allow the glyph to be turned or made 3D.
  */
 
-export type BlockId =
-  | 'core0'
-  | 'core1'
-  | 'ram'
-  | 'rom'
-  | 'timer'
-  | 'interrupts'
-  | 'serial'
-  | 'rtc'
-  | 'radio'
-  | 'boot'
-  | 'slotA'
-  | 'slotB'
-  | 'records';
-
 export interface Scene {
-  /** Blocks that light up, and the ways that data takes between them. */
-  show(active: BlockId[], flows: Array<[BlockId, BlockId]>): void;
   colour(accent: string, dark: boolean): void;
   dispose(): void;
 }
 
-interface Place {
-  x: number;
-  z: number;
-  width: number;
-  depth: number;
-  height: number;
-  /** Bottom of the block. */
-  y: number;
-}
+const TOP = 0.26; // of the package
+const DIE_TOP = TOP + 0.13;
 
-interface Block {
-  mesh: THREE.Mesh;
-  material: THREE.MeshStandardMaterial;
-  light: THREE.Sprite;
-  /** How much it is lit now, and how much it should be. */
-  level: number;
-  wanted: number;
-}
-
-const DIE = 0.34;
-const FLASH = 0.42;
-const places: Record<BlockId, Place> = {
-  core0: { x: -0.72, z: -0.78, width: 1.32, depth: 1.2, height: 0.3, y: DIE },
-  core1: { x: 0.72, z: -0.78, width: 1.32, depth: 1.2, height: 0.2, y: DIE },
-  ram: { x: -0.36, z: 0.32, width: 2.04, depth: 0.8, height: 0.18, y: DIE },
-  rom: { x: 1.04, z: 0.32, width: 0.68, depth: 0.8, height: 0.18, y: DIE },
-  timer: { x: -1.16, z: 1.1, width: 0.46, depth: 0.52, height: 0.22, y: DIE },
-  interrupts: { x: -0.58, z: 1.1, width: 0.5, depth: 0.52, height: 0.22, y: DIE },
-  serial: { x: 0.01, z: 1.1, width: 0.46, depth: 0.52, height: 0.22, y: DIE },
-  rtc: { x: 0.58, z: 1.1, width: 0.46, depth: 0.52, height: 0.22, y: DIE },
-  radio: { x: 1.15, z: 1.1, width: 0.46, depth: 0.52, height: 0.16, y: DIE },
-  boot: { x: 3.93, z: -0.82, width: 1.1, depth: 0.22, height: 0.12, y: FLASH },
-  slotA: { x: 3.93, z: -0.3, width: 1.1, depth: 0.66, height: 0.12, y: FLASH },
-  slotB: { x: 3.93, z: 0.46, width: 1.1, depth: 0.66, height: 0.12, y: FLASH },
-  records: { x: 3.93, z: 1.0, width: 1.1, depth: 0.22, height: 0.12, y: FLASH },
+/** What the surfaces with paths share. */
+const shared = {
+  time: { value: 0 },
+  accent: { value: new THREE.Color() },
+  path: { value: new THREE.Color() },
+  spark: { value: new THREE.Color() },
+  pointer: { value: new THREE.Vector3(0, 0, 99) },
+  idle: { value: 0.1 },
+  power: { value: 1 },
+  /** 1 on a bright board, where a signal colours its path instead of glowing. */
+  ink: { value: 0 },
 };
-const ids = Object.keys(places) as BlockId[];
 
-/** A square with round corners around the middle, as a shape or as a hole. */
-function roundedSquare(half: number, radius: number, path = new THREE.Shape()) {
-  path.moveTo(-half + radius, -half);
-  path.lineTo(half - radius, -half);
-  path.absarc(half - radius, -half + radius, radius, -Math.PI / 2, 0, false);
-  path.lineTo(half, half - radius);
-  path.absarc(half - radius, half - radius, radius, 0, Math.PI / 2, false);
-  path.lineTo(-half + radius, half);
-  path.absarc(-half + radius, half - radius, radius, Math.PI / 2, Math.PI, false);
-  path.lineTo(-half, -half + radius);
-  path.absarc(-half + radius, -half + radius, radius, Math.PI, Math.PI * 1.5, false);
-  return path;
+/** A material that shows a map of paths, and moves light along them. */
+function withPaths(
+  material: THREE.MeshStandardMaterial,
+  map: THREE.Texture,
+  { pace, fade }: { pace: number; fade: boolean },
+) {
+  material.defines = { ...material.defines, USE_UV: '' };
+  material.transparent = fade;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, shared, { paths: { value: map } });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 place;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nplace = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        varying vec3 place;
+        uniform sampler2D paths;
+        uniform float time, idle, power, ink;
+        uniform vec3 accent, path, spark, pointer;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        vec3 drawn = texture2D(paths, vUv).rgb;
+        float covered = drawn.r;
+        // The edges of a path are mixed with black, so divide that out again.
+        float along = drawn.g / max(covered, 0.02);
+        float use = drawn.b / max(covered, 0.02);
+        float busy = smoothstep(0.46, 0.54, use);
+        float behind = fract(along - time * ${pace.toFixed(3)} * (0.75 + use * 0.5) + use * 5.3);
+        float signal = pow(behind, 9.0) * busy;
+        vec2 away = place.xz - pointer.xz;
+        float close = exp(-dot(away, away) * 0.55);
+        diffuseColor.rgb = mix(diffuseColor.rgb, path, covered * 0.85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, accent * 0.55, covered * ink * min(1.0, signal * 1.4 + close * 0.6));`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.85, covered);',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        /* glsl */ `#include <emissivemap_fragment>
+        totalEmissiveRadiance += covered * power * (
+          accent * (idle * (0.35 + busy) + signal * 1.5 + close * 0.55)
+          + spark * pow(behind, 46.0) * busy * 1.6);`,
+      );
+    if (fade)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        'diffuseColor.a *= 1.0 - smoothstep(5.6, 11.6, length(place.xz));\n#include <opaque_fragment>',
+      );
+  };
+  return material;
 }
 
-function ringGeometry(inner: number, width: number) {
-  const shape = roundedSquare(inner + width, 0.42 + (inner + width - 1.6) * 0.75);
-  shape.holes.push(roundedSquare(inner, 0.42 + (inner - 1.6) * 0.75) as THREE.Path);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.16,
-    bevelEnabled: true,
-    bevelThickness: 0.035,
-    bevelSize: 0.03,
-    bevelSegments: 4,
-    curveSegments: 20,
-  });
-  geometry.rotateX(-Math.PI / 2);
-  return geometry;
-}
-
-const fluxVertex = /* glsl */ `
-  varying vec2 place;
-  void main() {
-    place = uv;
-    gl_Position = vec4(position.xy, 1.0, 1.0);
-  }
+const glowVertex = /* glsl */ `
+  varying vec2 at;
+  void main() { at = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }
 `;
-/* Slow ribbons of light behind the processor. The pointer pushes them aside, and fine grain keeps
-   the gradients from showing bands. */
-const fluxFragment = /* glsl */ `
+/* A quiet light behind the board. The pointer bends it, and grain keeps it free of bands. */
+const glowFragment = /* glsl */ `
   precision highp float;
-  varying vec2 place;
+  varying vec2 at;
   uniform float time, ratio, strength;
-  uniform vec2 pointer, push;
-  uniform vec3 accent;
-
-  float hash(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-  }
-  float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
-               mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-  }
-  float layers(vec2 p) {
-    float sum = 0.0, size = 0.5;
-    for (int i = 0; i < 4; i++) {
-      sum += size * noise(p);
-      p = p * 2.03 + 17.1;
-      size *= 0.5;
-    }
-    return sum;
-  }
+  uniform vec2 pointer, middle;
+  uniform vec3 tint;
+  float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   void main() {
-    vec2 p = vec2(place.x * ratio, place.y);
-    vec2 away = p - vec2(pointer.x * ratio, pointer.y);
-    float near = exp(-dot(away, away) * 9.0);
-    p -= push * near * 0.55;
-    p += vec2(-away.y, away.x) * near * 0.35;
-
-    float bend = layers(p * 0.85 + vec2(time * 0.03, -time * 0.018)) - 0.47;
-    float light = near * 0.1;
-    for (int i = 0; i < 3; i++) {
-      float n = float(i);
-      float middle = 0.16 + n * 0.31 + bend * (0.95 - n * 0.2)
-        + 0.10 * sin(p.x * (1.5 + n * 0.4) + time * (0.11 + n * 0.03) + n * 2.1);
-      float gap = p.y - middle;
-      // Falls off slowly below the ribbon and fast above it, like light on an edge.
-      float edge = gap > 0.0 ? exp(-gap * gap * 900.0) : exp(gap * (7.0 + n * 3.0));
-      float along = smoothstep(0.32, 0.72, noise(vec2(p.x * 1.25 - time * 0.05 + n * 7.3, n * 3.1)));
-      light += edge * along * (0.62 - n * 0.16);
-    }
-    light *= smoothstep(0.0, 0.2, place.y) * strength;
-    light += (hash(place * 913.0 + fract(time)) - 0.5) * 0.028 * step(0.004, light);
-    light = clamp(light, 0.0, 1.0);
-    gl_FragColor = vec4(accent * light, light);
+    vec2 p = vec2((at.x - middle.x) * ratio, at.y - middle.y);
+    vec2 q = vec2((at.x - pointer.x) * ratio, at.y - pointer.y);
+    p += q * exp(-dot(q, q) * 7.0) * 0.45;
+    float wave = sin(p.x * 3.1 + time * 0.16) * 0.05 + sin(p.x * 1.7 - time * 0.11 + 2.0) * 0.07;
+    float light = exp(-dot(p, p) * 3.2) * 0.5;
+    float line = p.y - wave - p.x * 0.22;
+    light += exp(-line * line * 26.0) * exp(-p.x * p.x * 0.9) * 0.42;
+    light += exp(-dot(q, q) * 16.0) * 0.1;
+    light = clamp(light * strength + (hash(at * 917.0 + fract(time)) - 0.5) * 0.02, 0.0, 1.0);
+    light *= smoothstep(0.0, 0.25, at.y);
+    gl_FragColor = vec4(tint * light, light);
   }
 `;
 
-/** Hex colour as the three numbers that go to the screen unchanged. */
-const plain = (hex: string) => {
+const screen = (hex: string) => {
   const value = Number.parseInt(hex.slice(1), 16);
   return new THREE.Vector3((value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255);
 };
 
-function glowTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const context = canvas.getContext('2d');
-  if (context) {
-    const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
-    gradient.addColorStop(0, 'rgba(255,255,255,1)');
-    gradient.addColorStop(0.35, 'rgba(255,255,255,0.35)');
-    gradient.addColorStop(1, 'rgba(255,255,255,0)');
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, 128, 128);
-  }
-  return new THREE.CanvasTexture(canvas);
+/** Turns something made for the right side to one of the four sides. */
+const turned = (side: number) => new THREE.Matrix4().makeRotationY((-side * Math.PI) / 2);
+
+function frame(inner: number, width: number, height: number) {
+  const square = (half: number, radius: number) => {
+    const shape = new THREE.Shape();
+    const inside = half - radius;
+    shape.absarc(inside, inside, radius, 0, Math.PI / 2, false);
+    shape.absarc(-inside, inside, radius, Math.PI / 2, Math.PI, false);
+    shape.absarc(-inside, -inside, radius, Math.PI, Math.PI * 1.5, false);
+    shape.absarc(inside, -inside, radius, Math.PI * 1.5, Math.PI * 2, false);
+    shape.closePath();
+    return shape;
+  };
+  const shape = square(inner + width, 0.36);
+  shape.holes.push(square(inner, 0.24));
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: height,
+    bevelThickness: 0.03,
+    bevelSize: 0.03,
+    bevelSegments: 4,
+    curveSegments: 16,
+  });
+  return geometry.rotateX(-Math.PI / 2);
 }
 
 /**
  * Draws on `canvas` until `dispose`. If `gap` has a height, the processor goes there, and
- * otherwise to the right half. `labels` are elements that follow their block while it is lit.
- * With `still`, nothing moves by itself: it only draws when something changes.
+ * otherwise to the right half. With `still`, nothing moves by itself.
  * Throws if the browser has no WebGL.
  */
-export function createProcessor(
-  canvas: HTMLCanvasElement,
-  gap: HTMLElement,
-  labels: ReadonlyMap<BlockId, HTMLElement>,
-  still: boolean,
-): Scene {
+export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, still: boolean): Scene {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.autoClear = false;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Nothing moves but the light, so the shadows are drawn once.
+  renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
   const generator = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
-  const environment = generator.fromScene(room, 0.03);
+  const environment = generator.fromScene(room, 0.02);
   scene.environment = environment.texture;
   room.dispose();
   generator.dispose();
 
-  const camera = new THREE.PerspectiveCamera(26, 1, 1, 400);
+  const camera = new THREE.PerspectiveCamera(28, 1, 1, 400);
   const model = new THREE.Group();
   scene.add(model);
-  const accent = new THREE.Color('#7475d6');
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    model.add(mesh);
+    return mesh;
+  };
+  const many = (geometry: THREE.BufferGeometry, material: THREE.Material, places: THREE.Matrix4[]) => {
+    const mesh = new THREE.InstancedMesh(geometry, material, places.length);
+    places.forEach((place, i) => mesh.setMatrixAt(i, place));
+    mesh.castShadow = mesh.receiveShadow = true;
+    model.add(mesh);
+  };
 
-  // ---- the flux behind everything
-  const flux = new THREE.ShaderMaterial({
-    vertexShader: fluxVertex,
-    fragmentShader: fluxFragment,
+  const detail = innerWidth < 1024 ? 1024 : 2048;
+  const smooth = renderer.capabilities.getMaxAnisotropy();
+  const maps = {
+    board: boardPaths(detail * 2, smooth),
+    package: packagePaths(detail, smooth),
+    surface: dieSurface(detail, smooth),
+    die: diePaths(detail, smooth),
+  };
+
+  const board = withPaths(new THREE.MeshStandardMaterial({ metalness: 0.2, roughness: 0.55 }), maps.board, { pace: 0.16, fade: true });
+  const carrier = withPaths(new THREE.MeshStandardMaterial({ metalness: 0.3, roughness: 0.42 }), maps.package, { pace: 0.42, fade: false });
+  const silicon = withPaths(
+    new THREE.MeshPhysicalMaterial({
+      map: maps.surface,
+      bumpMap: maps.surface,
+      bumpScale: 1.2,
+      metalness: 0.72,
+      roughness: 0.3,
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+    }),
+    maps.die,
+    { pace: 0.3, fade: false },
+  );
+  const edge = new THREE.MeshStandardMaterial({ metalness: 0.5, roughness: 0.4 });
+  const gold = new THREE.MeshStandardMaterial({ color: '#d3ab62', metalness: 1, roughness: 0.26 });
+  const steel = new THREE.MeshStandardMaterial({ metalness: 1, roughness: 0.2 });
+  const plastic = new THREE.MeshStandardMaterial({ metalness: 0.1, roughness: 0.5 });
+  const ceramic = new THREE.MeshStandardMaterial({ metalness: 0, roughness: 0.6 });
+
+  const flat = (half: number) => new THREE.PlaneGeometry(half * 2, half * 2).rotateX(-Math.PI / 2);
+  add(flat(BOARD), board).castShadow = false;
+  // The package, its contacts and its metal frame.
+  add(new RoundedBoxGeometry(PACKAGE * 2, TOP, PACKAGE * 2, 3, 0.05), edge, 0, TOP / 2);
+  add(flat(PACKAGE - 0.05), carrier, 0, TOP + 0.002).castShadow = false;
+  add(frame(PACKAGE - 0.5, 0.34, 0.2), steel, 0, TOP);
+  const sides = [0, 1, 2, 3];
+  const contacts = Array.from({ length: LEADS }, (_, i) => i);
+  many(
+    new RoundedBoxGeometry(0.3, 0.12, 0.2, 2, 0.03),
+    gold,
+    sides.flatMap((side) =>
+      contacts.map((i) => turned(side).multiply(new THREE.Matrix4().makeTranslation(PACKAGE + 0.08, 0.06, leadAt(i)))),
+    ),
+  );
+  // The silicon, and the wires that connect it to the package.
+  add(new THREE.BoxGeometry(DIE * 2, 0.13, DIE * 2), edge, 0, TOP + 0.065);
+  add(flat(DIE), silicon, 0, DIE_TOP + 0.002).castShadow = false;
+  const wires = sides.flatMap((side) =>
+    Array.from({ length: WIRES }, (_, i) => {
+      const at = wireAt(i);
+      const curve = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(DIE - 0.085, DIE_TOP, at),
+        new THREE.Vector3(DIE - 0.03, DIE_TOP + 0.24, at),
+        new THREE.Vector3(DIE + 0.24, DIE_TOP + 0.16, at),
+        new THREE.Vector3(DIE + 0.42, TOP, at),
+      );
+      return new THREE.TubeGeometry(curve, 14, 0.0125, 6).applyMatrix4(turned(side));
+    }),
+  );
+  add(mergeGeometries(wires), gold);
+  for (const wire of wires) wire.dispose();
+
+  // The flash, the crystal and the small parts around them.
+  add(new RoundedBoxGeometry(FLASH.width, 0.5, FLASH.depth, 4, 0.06), plastic, FLASH.x, 0.33, FLASH.z);
+  many(
+    new RoundedBoxGeometry(0.5, 0.08, 0.26, 2, 0.03),
+    gold,
+    [-1, 1].flatMap((side) =>
+      [0, 1, 2, 3].map((i) =>
+        new THREE.Matrix4().makeTranslation(FLASH.x + side * (FLASH.width / 2 + 0.14), 0.06, FLASH.z + (i - 1.5) * 0.7),
+      ),
+    ),
+  );
+  add(new RoundedBoxGeometry(CRYSTAL.width, 0.4, CRYSTAL.depth, 6, 0.16), steel, CRYSTAL.x, 0.22, CRYSTAL.z);
+  const small: Array<[x: number, z: number, across: boolean]> = [
+    [4.75, -3.1, false], [5.25, -3.1, false], [5.75, -3.1, false], [4.9, 3.3, true], [4.9, 3.75, true],
+    [1.6, -4.6, true], [2.3, -4.6, true], [-4.7, -4.5, false], [-5.2, -4.5, false], [-4.6, 4.7, true],
+    [3.2, 5.1, false], [3.7, 5.1, false],
+  ];
+  const spot = ([x, z, across]: (typeof small)[number], shift: number) =>
+    new THREE.Matrix4()
+      .makeTranslation(x, 0.12, z)
+      .multiply(new THREE.Matrix4().makeRotationY(across ? Math.PI / 2 : 0))
+      .multiply(new THREE.Matrix4().makeTranslation(0, 0, shift));
+  many(new RoundedBoxGeometry(0.26, 0.22, 0.32, 2, 0.03), ceramic, small.map((place) => spot(place, 0)));
+  many(new RoundedBoxGeometry(0.28, 0.24, 0.12, 2, 0.03), steel, small.flatMap((place) => [spot(place, -0.2), spot(place, 0.2)]));
+
+  const key = new THREE.DirectionalLight('#ffffff', 2);
+  key.position.set(-7, 12, -5);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 40 });
+  key.shadow.radius = 5;
+  key.shadow.normalBias = 0.03;
+  const lamp = new THREE.PointLight('#ffffff', 30, 16, 1.7);
+  model.add(key, key.target, lamp);
+
+  const glow = new THREE.ShaderMaterial({
+    vertexShader: glowVertex,
+    fragmentShader: glowFragment,
     uniforms: {
-      time: { value: 20 },
+      time: shared.time,
       ratio: { value: 1 },
-      strength: { value: 0.6 },
+      strength: { value: 0.5 },
       pointer: { value: new THREE.Vector2(0.7, 0.5) },
-      push: { value: new THREE.Vector2() },
-      accent: { value: new THREE.Vector3() },
+      middle: { value: new THREE.Vector2(0.72, 0.5) },
+      tint: { value: new THREE.Vector3() },
     },
     transparent: true,
-    premultipliedAlpha: true,
     blending: THREE.NoBlending,
     depthTest: false,
     depthWrite: false,
   });
   const backdrop = new THREE.Scene();
-  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), flux);
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), glow);
   sheet.frustumCulled = false;
   backdrop.add(sheet);
 
-  // ---- the board
-  const board = new THREE.MeshStandardMaterial({ metalness: 0.25, roughness: 0.62 });
-  const gold = new THREE.MeshStandardMaterial({ color: '#c9a45c', metalness: 1, roughness: 0.32 });
-  const metal = new THREE.MeshStandardMaterial({
-    metalness: 1,
-    roughness: 0.13,
-    envMap: environment.texture,
-  });
-  const base = new THREE.MeshStandardMaterial({ metalness: 0.5, roughness: 0.45 });
-  const trace = new THREE.MeshStandardMaterial({ metalness: 0.7, roughness: 0.4 });
-
-  const slab = new THREE.Mesh(new RoundedBoxGeometry(8.6, 0.24, 6.9, 5, 0.12), board);
-  slab.position.set(0.95, -0.12, 0);
-  model.add(slab);
-
-  const pads: THREE.Matrix4[] = [];
-  for (let i = 0; i < 17; i++)
-    for (const side of [-1, 1])
-      pads.push(new THREE.Matrix4().makeTranslation(-2.85 + i * 0.475, -0.1, side * 3.42));
-  const padMesh = new THREE.InstancedMesh(new RoundedBoxGeometry(0.24, 0.27, 0.3, 2, 0.04), gold, pads.length);
-  pads.forEach((matrix, i) => padMesh.setMatrixAt(i, matrix));
-  model.add(padMesh);
-
-  // Traces from the rings to the flash and to the pads.
-  const strip = (x: number, z: number, width: number, depth: number) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.02, depth), trace);
-    mesh.position.set(x, 0.012, z);
-    model.add(mesh);
-  };
-  for (let i = 0; i < 6; i++) strip(2.95, -0.75 + i * 0.3, 1.1, 0.045);
-  for (let i = 0; i < 9; i++)
-    for (const side of [-1, 1]) strip(-1.9 + i * 0.475, side * 2.95, 0.045, 0.75);
-  for (let i = 0; i < 4; i++)
-    for (const side of [-1, 1]) strip(3.3 + i * 0.475, side * 2.3, 0.045, 1.9);
-
-  // ---- metal rings around the die. They dip and rise when the pointer or a signal passes.
-  const rings = Array.from({ length: 5 }, (_, i) => {
-    const mesh = new THREE.Mesh(ringGeometry(1.62 + i * 0.2, 0.1), metal);
-    model.add(mesh);
-    return mesh;
-  });
-
-  // ---- the die and the flash
-  const die = new THREE.Mesh(new RoundedBoxGeometry(3.06, 0.34, 3.06, 4, 0.1), base);
-  die.position.y = DIE / 2;
-  model.add(die);
-  const flash = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.42, 2.5, 4, 0.08), base);
-  flash.position.set(3.93, FLASH / 2, 0.09);
-  model.add(flash);
-
-  const glow = glowTexture();
-  const blocks = new Map(
-    ids.map((id): [BlockId, Block] => {
-      const place = places[id];
-      const material = new THREE.MeshStandardMaterial({ metalness: 0.55, roughness: 0.34 });
-      const mesh = new THREE.Mesh(
-        new RoundedBoxGeometry(place.width, place.height, place.depth, 4, 0.05),
-        material,
-      );
-      mesh.position.set(place.x, place.y + place.height / 2 - 0.02, place.z);
-      const light = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: glow,
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          toneMapped: false,
-        }),
-      );
-      light.position.set(place.x, place.y + place.height + 0.05, place.z);
-      light.scale.set(place.width * 2.1, place.depth * 2.1, 1);
-      model.add(mesh, light);
-      return [id, { mesh, material, light, level: 0, wanted: 0 }];
-    }),
-  );
-  // A grid of memory cells on the RAM, and lines on the cores.
-  const cells = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.03, 0.17), trace, 8 * 3);
-  for (let i = 0; i < 24; i++)
-    cells.setMatrixAt(
-      i,
-      new THREE.Matrix4().makeTranslation(
-        -0.36 - 0.84 + (i % 8) * 0.24,
-        DIE + 0.165,
-        0.32 - 0.24 + Math.floor(i / 8) * 0.24,
-      ),
-    );
-  model.add(cells);
-
-  // ---- signals that travel between blocks
-  const signalMaterial = new THREE.ShaderMaterial({
-    vertexShader: /* glsl */ `
-      varying float along;
-      void main() { along = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-    `,
-    fragmentShader: /* glsl */ `
-      varying float along;
-      uniform float time, shine;
-      uniform vec3 accent;
-      void main() {
-        float head = fract(along - time * 0.55);
-        float pulse = smoothstep(0.55, 1.0, head);
-        float light = 0.35 + pulse * 0.9;
-        gl_FragColor = vec4(mix(accent, vec3(1.0), pulse * pulse * shine), light);
-      }
-    `,
-    uniforms: { time: { value: 0 }, shine: { value: 0 }, accent: { value: new THREE.Vector3() } },
-    transparent: true,
-    depthWrite: false,
-  });
-  let signals: THREE.Mesh[] = [];
-  const top = (id: BlockId) => {
-    const place = places[id];
-    return new THREE.Vector3(place.x, place.y + place.height, place.z);
-  };
-
-  // ---- light
-  const key = new THREE.DirectionalLight('#ffffff', 1.6);
-  key.position.set(-4, 8, 3);
-  const follow = new THREE.PointLight('#ffffff', 40, 14, 1.8);
-  follow.position.set(0, 3, 2);
-  scene.add(key, follow);
-
-  // ---- pointer
-  const pointer = { x: 0, y: 0, inside: false };
-  const eased = new THREE.Vector2();
-  const push = new THREE.Vector2();
-  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.3);
+  const wanted = new THREE.Vector2(0.3, 0.1);
+  const eased = wanted.clone();
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -DIE_TOP);
   const ray = new THREE.Raycaster();
-  const hit = new THREE.Vector3(0, -9, 0);
-  let ripple = -10;
-
+  const hit = new THREE.Vector3();
   const onMove = (event: PointerEvent) => {
     const box = canvas.getBoundingClientRect();
-    pointer.x = ((event.clientX - box.left) / box.width) * 2 - 1;
-    pointer.y = 1 - ((event.clientY - box.top) / box.height) * 2;
-    pointer.inside = Math.abs(pointer.x) <= 1 && Math.abs(pointer.y) <= 1;
+    wanted.set(
+      THREE.MathUtils.clamp(((event.clientX - box.left) / box.width) * 2 - 1, -1, 1),
+      THREE.MathUtils.clamp(1 - ((event.clientY - box.top) / box.height) * 2, -1, 1),
+    );
   };
 
-  const size = { width: 0, height: 0 };
-  const resize = () => {
-    const { clientWidth: width, clientHeight: height } = canvas;
-    if (!width || !height) return;
-    size.width = width;
-    size.height = height;
-    renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    const free = gap.getBoundingClientRect();
-    let distance = Math.max(20.5, 35 / Math.min(camera.aspect, 2));
-    let shift = [-width * 0.205, height * 0.045];
-    if (free.height) {
-      // On a narrow screen, it fills the gap below the text.
-      const across = Math.min(width, free.height * 1.7);
-      distance = (24 / camera.aspect) * (width / across);
-      const middle = free.top + free.height / 2 - canvas.getBoundingClientRect().top;
-      shift = [0, height / 2 - middle];
-    }
-    camera.position.set(-0.3, 0.66, 0.8).multiplyScalar(distance);
-    camera.lookAt(free.height ? 0.8 : 0, 0, 0);
-    camera.setViewOffset(width, height, shift[0], shift[1], width, height);
-    camera.updateProjectionMatrix();
-    flux.uniforms.ratio.value = camera.aspect;
-    draw(0);
-  };
-
-  let clock = 0;
-  const projected = new THREE.Vector3();
   function draw(step: number) {
-    clock += step;
-    const smooth = still ? 1 : 1 - Math.exp(-step * 5);
-    const before = eased.clone();
-    eased.x += ((still ? 0 : pointer.x) - eased.x) * smooth;
-    eased.y += ((still ? 0 : pointer.y) - eased.y) * smooth;
-    push.multiplyScalar(Math.exp(-step * 2.5)).add(eased.clone().sub(before).multiplyScalar(0.6));
-
-    flux.uniforms.time.value = 20 + clock;
-    flux.uniforms.pointer.value.set(eased.x / 2 + 0.5, eased.y / 2 + 0.5);
-    flux.uniforms.push.value.copy(push);
-    signalMaterial.uniforms.time.value = still ? 0.3 : clock;
-
-    model.rotation.y = -0.55 + eased.x * 0.12;
-    model.rotation.x = -eased.y * 0.05;
-    model.position.y = still ? 0 : Math.sin(clock * 0.7) * 0.05;
-
-    ray.setFromCamera(eased, camera);
-    if (ray.ray.intersectPlane(ground, hit)) follow.position.set(hit.x, 1.7, hit.z);
-    const reach = still || !pointer.inside ? 0 : Math.exp(-Math.max(0, model.worldToLocal(hit.clone()).length() - 2.4) * 0.8);
-    const radius = Math.max(Math.abs(hit.x), Math.abs(hit.z));
-    rings.forEach((ring, i) => {
-      const at = 1.7 + i * 0.2;
-      const wave = still ? 0 : Math.exp(-(((clock - ripple) * 2.6 - i * 0.5 - 0.6) ** 2) * 3) * 0.24;
-      const rise = Math.exp(-((radius - at) ** 2) * 9) * 0.22 * reach;
-      const wanted = 0.03 + i * 0.045 + rise + wave;
-      ring.position.y += (wanted - ring.position.y) * (still ? 1 : 1 - Math.exp(-step * 9));
-    });
-
-    for (const [id, block] of blocks) {
-      block.level += (block.wanted - block.level) * smooth;
-      const breathe = still ? 1 : 0.88 + 0.12 * Math.sin(clock * 3);
-      block.material.emissive.copy(accent);
-      block.material.emissiveIntensity = block.level * 1.15 * breathe;
-      block.light.material.opacity = block.level * 0.42 * breathe;
-      block.mesh.position.y = places[id].y + places[id].height / 2 - 0.02 + block.level * 0.07;
-      const label = labels.get(id);
-      if (label && size.width) {
-        projected.copy(top(id)).setY(top(id).y + 0.12);
-        model.localToWorld(projected).project(camera);
-        label.style.transform = `translate(${((projected.x + 1) / 2) * size.width}px, ${((1 - projected.y) / 2) * size.height}px) translate(${id === 'interrupts' ? -92 : id === 'serial' ? -8 : -50}%, -100%)`;
-      }
-    }
+    shared.time.value += step;
+    eased.lerp(wanted, still ? 1 : 1 - Math.exp(-step * 4));
+    model.rotation.set(-eased.y * 0.035, 0.62 + eased.x * 0.06, 0);
     model.updateMatrixWorld();
+    ray.setFromCamera(eased, camera);
+    if (ray.ray.intersectPlane(ground, hit)) {
+      if (!still) shared.pointer.value.copy(hit);
+      lamp.position.copy(model.worldToLocal(hit.clone().setY(2.6)));
+    }
+    glow.uniforms.pointer.value.set(eased.x / 2 + 0.5, eased.y / 2 + 0.5);
     renderer.clear();
     renderer.render(backdrop, camera);
     renderer.render(scene, camera);
   }
 
+  const resize = () => {
+    const { clientWidth: width, clientHeight: height } = canvas;
+    if (!width || !height) return;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    const free = gap.getBoundingClientRect();
+    let distance = Math.max(24, 42 / Math.min(camera.aspect, 2.2));
+    let middle: [number, number] = [0.7, 0.5];
+    if (free.height) {
+      distance = (22 / camera.aspect) * (width / Math.min(width, free.height * 1.25));
+      middle = [0.5, (free.top + free.height / 2 - canvas.getBoundingClientRect().top) / height];
+    }
+    camera.position.set(0, 0.8, 0.6).normalize().multiplyScalar(distance);
+    camera.lookAt(0, 0, 0);
+    camera.setViewOffset(width, height, (0.5 - middle[0]) * width, (0.5 - middle[1]) * height, width, height);
+    camera.updateProjectionMatrix();
+    glow.uniforms.ratio.value = camera.aspect;
+    glow.uniforms.middle.value.set(middle[0], 1 - middle[1]);
+    draw(0);
+  };
+
   // Draws only while the canvas is on the screen.
-  let frame = 0;
+  let request = 0;
   let last = 0;
-  let visible = false;
   const loop = (now: number) => {
-    frame = requestAnimationFrame(loop);
+    request = requestAnimationFrame(loop);
     draw(Math.min((now - last) / 1000, 0.05));
     last = now;
   };
   const watch = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    cancelAnimationFrame(frame);
-    if (visible && !still) {
-      last = performance.now();
-      frame = requestAnimationFrame(loop);
-    } else if (visible) draw(0);
+    cancelAnimationFrame(request);
+    if (!entry.isIntersecting) return;
+    if (still) return draw(0);
+    last = performance.now();
+    request = requestAnimationFrame(loop);
   });
-  watch.observe(canvas);
   const measure = new ResizeObserver(resize);
-  measure.observe(canvas);
-  if (!still) addEventListener('pointermove', onMove, { passive: true });
-  resize();
-
-  const clearSignals = () => {
-    for (const signal of signals) {
-      model.remove(signal);
-      signal.geometry.dispose();
-    }
-    signals = [];
-  };
+  if (still) shared.time.value = 3;
+  else addEventListener('pointermove', onMove, { passive: true });
 
   return {
-    show(active, flows) {
-      for (const [id, block] of blocks) block.wanted = active.includes(id) ? 1 : 0;
-      clearSignals();
-      signals = flows.map(([from, to]) => {
-        const [a, b] = [top(from), top(to)];
-        const middle = a.clone().lerp(b, 0.5);
-        middle.y += 0.5 + a.distanceTo(b) * 0.32;
-        const curve = new THREE.QuadraticBezierCurve3(a, middle, b);
-        const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.036, 8), signalMaterial);
-        model.add(mesh);
-        return mesh;
-      });
-      ripple = clock;
-      if (still) draw(0);
-    },
     colour(hex, dark) {
-      accent.set(hex);
-      flux.uniforms.accent.value = plain(hex);
-      flux.uniforms.strength.value = dark ? 0.9 : 0.5;
-      const signal = new THREE.Color(hex);
-      signal.offsetHSL(0, dark ? 0.1 : 0.12, dark ? 0.12 : -0.14);
-      signalMaterial.uniforms.accent.value = plain(`#${signal.getHexString()}`);
-      signalMaterial.uniforms.shine.value = dark ? 0.8 : 0.1;
-      follow.color.set(hex).lerp(new THREE.Color('#ffffff'), 0.55);
-      board.color.set(dark ? '#23273a' : '#d3d4e2');
-      base.color.set(dark ? '#262938' : '#b4b6c8');
-      metal.color.set(dark ? '#7f829c' : '#c9cad8');
-      metal.envMapIntensity = dark ? 0.85 : 0.95;
-      trace.color.set(dark ? '#5a5e78' : '#9093ab');
-      scene.environmentIntensity = dark ? 0.6 : 0.95;
-      key.intensity = dark ? 1.1 : 1.7;
-      renderer.toneMappingExposure = dark ? 1 : 1.05;
-      for (const [id, block] of blocks) {
-        const off = id === 'core1' || id === 'radio';
-        block.material.color.set(dark ? (off ? '#2a2d3b' : '#4a4e68') : off ? '#a9abba' : '#8486a4');
-        block.light.material.color.set(hex);
-        // Added light would only wash out a bright page.
-        block.light.visible = dark;
-      }
-      if (still) draw(0);
+      shared.accent.value.set(hex);
+      shared.spark.value.set(dark ? '#e9e9ff' : hex);
+      shared.path.value.set(dark ? '#565a86' : '#a3a5c6');
+      shared.idle.value = dark ? 0.16 : 0.05;
+      shared.power.value = dark ? 1.6 : 0.3;
+      shared.ink.value = dark ? 0 : 1;
+      silicon.color.set(dark ? '#a9a8f5' : '#a3a2ea');
+      board.color.set(dark ? '#191c2b' : '#e4e4ec');
+      carrier.color.set(dark ? '#191c2b' : '#d2d3e0');
+      edge.color.set(dark ? '#262a3d' : '#b9bbcd');
+      steel.color.set(dark ? '#7d809a' : '#d4d5e0');
+      plastic.color.set(dark ? '#1b1d29' : '#33364a');
+      ceramic.color.set(dark ? '#4a4457' : '#a99f9b');
+      lamp.color.set(hex).lerp(new THREE.Color('#ffffff'), 0.5);
+      lamp.intensity = dark ? 34 : 14;
+      key.intensity = dark ? 1.5 : 2.1;
+      scene.environmentIntensity = dark ? 0.55 : 0.85;
+      glow.uniforms.tint.value = screen(hex);
+      glow.uniforms.strength.value = dark ? 0.62 : 0.34;
+      renderer.shadowMap.needsUpdate = true;
+      watch.observe(canvas);
+      measure.observe(canvas);
+      resize();
     },
     dispose() {
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(request);
       watch.disconnect();
       measure.disconnect();
       removeEventListener('pointermove', onMove);
-      clearSignals();
       for (const root of [scene, backdrop])
         root.traverse((object) => {
-          if (!(object instanceof THREE.Mesh || object instanceof THREE.Sprite)) return;
+          if (!(object instanceof THREE.Mesh)) return;
           object.geometry.dispose();
           for (const material of [object.material].flat()) material.dispose();
         });
-      signalMaterial.dispose();
-      glow.dispose();
+      for (const map of Object.values(maps)) map.dispose();
       environment.dispose();
       renderer.dispose();
     },
