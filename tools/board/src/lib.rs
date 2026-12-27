@@ -6,6 +6,7 @@ mod check;
 mod drivers;
 mod module;
 mod profile;
+mod rules;
 mod target;
 mod toml;
 
@@ -13,6 +14,7 @@ use std::{cell::RefCell, fmt, fs, path::Path};
 
 pub use check::{Board, Device};
 pub use profile::{PROFILES, Profile, profile};
+pub use rules::{RULES, Rule};
 pub use target::{Target, flash_kib};
 use toml::File;
 
@@ -140,25 +142,11 @@ pub fn read_with(
     }
 
     let board_file = app.text("board").map_err(one)?;
-    let file = File::open(board_file, open).map_err(one)?;
-    file.root()
-        .only(&["schema", "board", "buses", "devices"])
-        .map_err(one)?;
-    let board = file.root().table("board").map_err(one)?;
-    let id = board.text("target").map_err(one)?;
-    let Some((id, text)) = targets.iter().find(|(known, _)| *known == id) else {
-        let known: Vec<_> = targets.iter().map(|t| t.0).collect();
-        let text = format!(
-            "there is no target {id}. The targets are: {}",
-            known.join(", ")
-        );
-        return Err(one(board.problem("target", None, text)));
-    };
-    let target = Target::read(id, text).map_err(one)?;
+    let (file, target) = board_and_target(board_file, &open, targets).map_err(one)?;
     if target.flash_kib < profile.flash_kib {
         let text = format!(
-            "the profile {} needs {} KiB of flash, but {id} has {} KiB. Choose a smaller profile or another target",
-            profile.id, profile.flash_kib, target.flash_kib
+            "the profile {} needs {} KiB of flash, but {} has {} KiB. Choose a smaller profile or another target",
+            profile.id, profile.flash_kib, target.id, target.flash_kib
         );
         problems.push(app.problem("profile", Some("HW-008"), text));
     }
@@ -176,4 +164,53 @@ pub fn read_with(
         }),
         _ => Err(Refused { problems, warnings }),
     }
+}
+
+/// A board file that passed every check, without a project around it.
+#[derive(Debug)]
+pub struct Wiring {
+    pub board: Board,
+    pub target: Target,
+    pub warnings: Vec<Problem>,
+}
+
+/// Checks one board file against its target. `open` also gets the paths that the file names.
+pub fn read_board(
+    board_file: &str,
+    open: impl Fn(&str) -> Result<String, String>,
+) -> Result<Wiring, Refused> {
+    let (file, target) = board_and_target(board_file, &open, TARGETS).map_err(|p| Refused {
+        problems: vec![p],
+        warnings: Vec::new(),
+    })?;
+    let (mut problems, mut warnings) = (Vec::new(), Vec::new());
+    match check::board(&file, &open, &target, &mut problems, &mut warnings) {
+        Some(board) if problems.is_empty() => Ok(Wiring {
+            board,
+            target,
+            warnings,
+        }),
+        _ => Err(Refused { problems, warnings }),
+    }
+}
+
+fn board_and_target(
+    board_file: &str,
+    open: &dyn Fn(&str) -> Result<String, String>,
+    targets: &[(&str, &str)],
+) -> Result<(File, Target), Problem> {
+    let file = File::open(board_file, open)?;
+    file.root().only(&["schema", "board", "buses", "devices"])?;
+    let board = file.root().table("board")?;
+    let id = board.text("target")?;
+    let Some((id, text)) = targets.iter().find(|(known, _)| *known == id) else {
+        let known: Vec<_> = targets.iter().map(|t| t.0).collect();
+        let text = format!(
+            "there is no target {id}. The targets are: {}",
+            known.join(", ")
+        );
+        return Err(board.problem("target", None, text));
+    };
+    let target = Target::read(id, text)?;
+    Ok((file, target))
 }
