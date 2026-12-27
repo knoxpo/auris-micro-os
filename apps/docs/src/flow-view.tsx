@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { type CSSProperties, useState } from 'react';
 import type { Flow, Party } from './flows';
+import { RadioLogo, type RadioName } from './radio-logo';
 
 const icons: Record<Party, LucideIcon> = {
   device: Cpu,
@@ -112,7 +113,7 @@ export function FlowView({ flow: { parties, steps } }: { flow: Flow }) {
 }
 
 /** Several ways, one at a time. */
-export function FlowTabs({ flows }: { flows: Array<{ name: string; flow: Flow; text?: string }> }) {
+export function FlowTabs({ flows }: { flows: Array<{ name: string; flow: Flow; text?: string; logo?: RadioName }> }) {
   const [chosen, setChosen] = useState(0);
   const { name, flow, text } = flows[chosen];
   return (
@@ -120,6 +121,7 @@ export function FlowTabs({ flows }: { flows: Array<{ name: string; flow: Flow; t
       <div className="au-tabs" role="group" aria-label="Ways">
         {flows.map((entry, i) => (
           <button key={entry.name} type="button" aria-pressed={i === chosen} onClick={() => setChosen(i)}>
+            {entry.logo && <RadioLogo of={entry.logo} />}
             {entry.name}
           </button>
         ))}

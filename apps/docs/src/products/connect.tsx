@@ -14,12 +14,24 @@ import {
 } from '../flows';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from '../link';
 import { Points, ProductPage, Section, Today } from '../product';
+import { RadioLogo, type RadioName } from '../radio-logo';
+
+interface Radio {
+  name: string;
+  logo: RadioName;
+  id: string;
+  ring: number;
+  state: string;
+  text: string;
+  hardware: string;
+}
 
 /** The radios, by how far they reach. `ring` is a place in `rings`. */
 const rings = ['A room', 'A house', 'Kilometres', 'Mobile network'];
-const radios = [
+const radios: Radio[] = [
   {
     name: 'Bluetooth LE',
+    logo: 'bluetooth',
     id: 'bluetooth',
     ring: 0,
     state: 'In work, for version 0.1',
@@ -28,6 +40,7 @@ const radios = [
   },
   {
     name: 'Classic Bluetooth',
+    logo: 'bluetooth',
     id: 'classic',
     ring: 0,
     state: 'After version 0.1, first as a proof',
@@ -36,6 +49,7 @@ const radios = [
   },
   {
     name: 'Wi-Fi',
+    logo: 'wifi',
     id: 'wifi',
     ring: 1,
     state: 'After version 0.1',
@@ -44,6 +58,7 @@ const radios = [
   },
   {
     name: 'Zigbee and Thread',
+    logo: 'zigbee',
     id: 'far',
     ring: 1,
     state: 'After version 0.1',
@@ -52,6 +67,7 @@ const radios = [
   },
   {
     name: 'LoRa',
+    logo: 'lorawan',
     id: 'far',
     ring: 2,
     state: 'After version 0.1',
@@ -60,6 +76,7 @@ const radios = [
   },
   {
     name: 'GSM and cellular',
+    logo: 'gsm',
     id: 'far',
     ring: 3,
     state: 'After version 0.1',
@@ -93,8 +110,9 @@ function Reach() {
         <rect x="211" y="201" width="18" height="12" rx="3" className="core" />
       </svg>
       <div className="au-choices" role="group" aria-label="Radios">
-        {radios.map(({ name }, i) => (
+        {radios.map(({ name, logo }, i) => (
           <button key={name} type="button" aria-pressed={i === chosen} onClick={() => setChosen(i)}>
+            <RadioLogo of={logo} />
             {name}
           </button>
         ))}
@@ -322,6 +340,7 @@ export default function Connect() {
     >
       <Section
         id="bluetooth"
+        logo="bluetooth"
         chip="Planned for version 0.1"
         title="Bluetooth LE: from first sight to trust"
         text="Pairing happens once. After that, the phone and the device find each other by themselves. Go through the steps."
@@ -339,6 +358,7 @@ export default function Connect() {
 
       <Section
         id="classic"
+        logo="bluetooth"
         chip="Planned after version 0.1"
         title="Classic Bluetooth: a line that stays open"
         text="LE is made for short messages. Classic is made for a stream. A proof comes first, to show that both fit on one device."
@@ -363,6 +383,7 @@ export default function Connect() {
 
       <Section
         id="wifi"
+        logo="wifi"
         chip="Planned after version 0.1"
         title="Wi-Fi: into the home network"
         text="A new device does not know the password. There are two ways to tell it: through a phone that is already paired, or through an access point that the device opens itself."
@@ -385,6 +406,7 @@ export default function Connect() {
           flows={[
             {
               name: 'Zigbee',
+              logo: 'zigbee',
               flow: zigbee,
               text: 'For lamps, sensors and switches of many makers around one hub.',
             },
@@ -395,11 +417,13 @@ export default function Connect() {
             },
             {
               name: 'LoRa',
+              logo: 'lorawan',
               flow: lora,
               text: 'For fields, tanks and meters that report a few bytes. Shown with LoRaWAN.',
             },
             {
               name: 'GSM and cellular',
+              logo: 'gsm',
               flow: cellular,
               text: 'For devices on the move. GSM is being switched off in some countries, so LTE-M and NB-IoT matter as well.',
             },
@@ -484,6 +508,11 @@ export default function Connect() {
           'After version 0.1: Classic Bluetooth, Wi-Fi, Zigbee and Thread, LoRa and cellular',
         ]}
       />
+
+      <p className="au-marks-note">
+        The logos of Bluetooth, Wi-Fi, Zigbee, LoRaWAN and GSM are trademarks of their owners. They name the
+        technology here. They do not mean that Auris is certified, or that an owner supports it.
+      </p>
     </ProductPage>
   );
 }

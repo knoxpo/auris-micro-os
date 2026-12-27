@@ -2539,6 +2539,55 @@ button.au-part:hover,
   line-height: 1.6;
 }
 
+/* The logo of a radio, on white because its own colours need it. */
+.au-radio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 3rem;
+  padding-inline: 0.875rem;
+  border-radius: 8px;
+  background: #fff;
+}
+.au-radio img {
+  width: auto;
+  height: 1.5rem;
+}
+.au-radio[data-of="wifi"] img {
+  height: 2.25rem;
+}
+.au-radio[data-of="lorawan"] img {
+  height: 2.125rem;
+}
+.au-radio[data-of="zigbee"] img {
+  height: 2rem;
+}
+.au-radio[data-of="gsm"] img {
+  height: 1.125rem;
+}
+.au-section > header > .au-radio {
+  width: fit-content;
+  border: 1px solid var(--color-fd-border);
+}
+.au-tabs button:has(.au-radio) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 1rem 0.375rem 0.375rem;
+}
+.au-tabs .au-radio {
+  height: 2.5rem;
+  padding-inline: 0.625rem;
+}
+.au-tabs .au-radio img {
+  max-height: 1.75rem;
+}
+.au-marks-note {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
 /* How far each radio carries. */
 .au-reach > svg {
   width: 100%;
@@ -2571,17 +2620,25 @@ button.au-part:hover,
 }
 .au-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
   margin-top: 1.25rem;
 }
 .au-choices button {
-  min-height: 2.75rem;
-  padding: 0.375rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.5rem 0.625rem;
   border: 1px solid #343849;
   border-radius: var(--auris-radius-control);
   font-size: 0.875rem;
   font-weight: 600;
+  align-items: center;
+}
+.au-choices .au-radio {
+  display: flex;
+  align-self: stretch;
+  height: 3rem;
+  margin-bottom: 0.5rem;
 }
 .au-choices button:hover {
   border-color: #b0b1ff;
