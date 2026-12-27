@@ -11,11 +11,16 @@ host() {
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
     cargo test --locked --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
+    # The part of the bench without a chip. Its program does not build here.
+    rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
+    target/host/bench-states &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py
 }
 riscv() {
-  cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash --target "$RISCV_TARGET" --target-dir target/riscv
+  cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash \
+    -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
+    --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
   # Every crate in the workspace, except the tools for this computer.

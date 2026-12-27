@@ -9,3 +9,4 @@ target = "esp32-wroom-32"
 type = "i2c"
 bind = { sda = 21 }  # refused: HW-007
 frequency_hz = 100000
+pull_up_ohms = 4700

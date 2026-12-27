@@ -17,10 +17,11 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
+| `drivers/` | Drivers for buttons, lights, a distance sensor and a voltage. They work on any chip |
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
-| `docs/` | The roadmap as a checklist, board files, the build report, how branches work, and the memory of the ESP32 |
+| `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -29,9 +30,11 @@ scripts/setup.sh                                      # install the pinned toolc
 scripts/check.sh                                      # test here and build for every target
 scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
-scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts and pins on the board
-scripts/run.sh board-test 10 "board tests done"        # test the pins of a generated board module
+scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
+scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
+scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
+scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
@@ -39,9 +42,9 @@ scripts/setup.sh emulator                             # optional: get Espressif'
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 ```
 
-The test commands fail if the board reports a failure. Some tests also erase flash above the
-first 1 MiB: `kernel-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from `0x1F0000`, and
-`chip-test` the last 4 KiB, at `0x3FF000`.
+The test commands fail if the board reports a failure. Some tests also erase flash above the first
+1 MiB: `kernel-test` and `bus-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from
+`0x1F0000`, and `chip-test` the last 4 KiB, at `0x3FF000`.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
 not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a

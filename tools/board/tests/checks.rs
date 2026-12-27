@@ -1,22 +1,28 @@
 //! Every check of a board file has one example that passes and one that does not, in
-//! tests/checks. The line at fault carries a comment such as `# refused: HW-001`.
+//! tests/checks. Some have more, with a word after the code, such as HW-001-bus. The line at fault carries a comment such as `# refused: HW-001`.
 
 use std::{collections::BTreeSet, fs, path::Path};
 
 use auris_board::{Project, Refused, SETTINGS, TARGETS, lines, read_with};
-use auris_chip_esp32::pin::Pin;
+use auris_chip_esp32::{adc, i2c::FREQUENCIES_HZ, pin::Pin};
 
-const CODES: [&str; 10] = [
-    "HW-001", "HW-002", "HW-003", "HW-004", "HW-005", "HW-006", "HW-007", "HW-008", "HW-101",
-    "HW-102",
+const CODES: [&str; 12] = [
+    "HW-001", "HW-002", "HW-003", "HW-004", "HW-005", "HW-006", "HW-007", "HW-008", "HW-009",
+    "HW-101", "HW-102", "HW-103",
 ];
 const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
+const CALIBRATION: &str =
+    include_str!("../../../examples/esp32/board-test/boards/calibration.toml");
 const BOARD: &str = "schema = 1\n[board]\nname = \"x\"\ntarget = \"esp32-wroom-32\"\n";
 
 fn read(app: &str, board: &str, targets: &[(&str, &str)]) -> Result<Project, Refused> {
     let open = |file: &str| match file {
         SETTINGS => Ok(app.to_owned()),
         "board.toml" => Ok(board.to_owned()),
+        "boards/calibration.toml" => Ok(CALIBRATION.to_owned()),
+        "falls.toml" => Ok(CALIBRATION.replace("measured_mv = 4100", "measured_mv = 1050")),
+        "mixed.toml" => Ok(CALIBRATION.replace("reported_mv = 4000", "reported_mv = 1000")),
+        "half.toml" => Ok(CALIBRATION.replace("[high]", "[higher]")),
         _ => Err("no such file".to_owned()),
     };
     read_with(open, targets)
@@ -29,22 +35,40 @@ fn example(name: &str) -> Option<String> {
 
 #[test]
 fn every_check_has_a_passing_and_a_failing_example() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/checks");
+    let files = fs::read_dir(folder).unwrap().map(|file| {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        let name = name.strip_suffix(".toml").unwrap();
+        let pair = name
+            .strip_suffix("-pass")
+            .or(name.strip_suffix("-fail"))
+            .unwrap();
+        pair.to_owned()
+    });
+    let pairs: BTreeSet<_> = files.collect();
     for code in CODES {
-        let pass = example(&format!("{code}-pass.toml")).expect(code);
+        assert!(pairs.contains(code), "{code} has no example");
+    }
+    for pair in &pairs {
+        let code = CODES
+            .into_iter()
+            .find(|&code| pair.starts_with(code))
+            .expect(pair);
+        let pass = example(&format!("{pair}-pass.toml")).expect(pair);
         let project =
-            read(APP, &pass, TARGETS).unwrap_or_else(|r| panic!("{code}: {}", lines(&r.problems)));
-        assert_eq!(lines(&project.warnings), "", "{code}");
+            read(APP, &pass, TARGETS).unwrap_or_else(|r| panic!("{pair}: {}", lines(&r.problems)));
+        assert_eq!(lines(&project.warnings), "", "{pair}");
 
-        let fail = example(&format!("{code}-fail.toml")).expect(code);
+        let fail = example(&format!("{pair}-fail.toml")).expect(pair);
         let (mark, found) = match read(APP, &fail, TARGETS) {
             Ok(project) => ("# warned: ", project.warnings),
             Err(refused) => ("# refused: ", refused.problems),
         };
         let [problem] = &found[..] else {
-            panic!("{code}: {}", lines(&found));
+            panic!("{pair}: {}", lines(&found));
         };
         let mark = format!("{mark}{code}");
-        let line = 1 + fail.lines().position(|l| l.ends_with(&mark)).expect(code);
+        let line = 1 + fail.lines().position(|l| l.ends_with(&mark)).expect(pair);
         assert_eq!((problem.code, problem.line), (Some(code), Some(line)));
         println!("{problem}");
     }
@@ -54,9 +78,11 @@ fn every_check_has_a_passing_and_a_failing_example() {
 fn wrong_board_files_are_refused() {
     const I2C: &str =
         "[buses.i2c0]\ntype = \"i2c\"\nbind = { sda = 21, scl = 22 }\nfrequency_hz = 100000\n";
+    let fast = format!("{}pull_up_ohms = ", I2C.replace("100000", "400000"));
     const LED: &str = "[devices.led]\ndriver = \"auris-gpio-led\"\n";
     const BUTTON: &str = "[devices.start]\ndriver = \"auris-gpio-button\"\n";
     const SENSOR: &str = "[devices.level]\ndriver = \"auris-vl53l0x\"\n";
+    const VOLTAGE: &str = "[devices.v]\ndriver = \"auris-adc-voltage\"\nbind = { input = 34 }\n";
     // Each file starts with the four lines of BOARD.
     for (rest, message) in [
         // Pins.
@@ -176,6 +202,64 @@ fn wrong_board_files_are_refused() {
             ":12: address in [devices.level] has to be",
         ),
         (
+            "I2CSENSORbind = { bus = \"i2c0\" }\naddress = 0x2a",
+            ":12: HW-008: auris-vl53l0x works only with the address 0x29, but level has 0x2a",
+        ),
+        (
+            "BUTTONbind = { input = 4 }\nlong_press_ms = 60001",
+            ":8: long_press_ms in [devices.start] has to be a number from 0 to 60000",
+        ),
+        // A voltage.
+        (
+            "VOLTAGEupper_ohms = 100000",
+            ":8: v needs both resistors that divide the voltage",
+        ),
+        ("VOLTAGElower_ohms = 100000", ":8: v needs both resistors"),
+        (
+            "VOLTAGEupper_ohms = 100000\nlower_ohms = 0",
+            ":9: v needs both resistors",
+        ),
+        (
+            "VOLTAGEupper_ohms = 10000001\nlower_ohms = 1",
+            ":8: upper_ohms in [devices.v] has to be a number from 0 to 10000000",
+        ),
+        (
+            "VOLTAGEcalibration = true",
+            ":8: calibration in [devices.v] has to be text in quotes",
+        ),
+        (
+            "VOLTAGEcalibration = \"nowhere.toml\"",
+            "nowhere.toml: cannot read this file: no such file",
+        ),
+        (
+            "VOLTAGEcalibration = \"falls.toml\"",
+            "falls.toml:8: both voltages have to be higher in [high] than in [low]",
+        ),
+        (
+            "VOLTAGEcalibration = \"mixed.toml\"",
+            "mixed.toml:8: both voltages have to be higher",
+        ),
+        (
+            "VOLTAGEcalibration = \"half.toml\"",
+            "half.toml:8: unknown setting higher",
+        ),
+        (
+            "I2Cpull_up_ohms = 999",
+            ":9: HW-009: 999 ohm is so low that a device may not be able to pull the line down",
+        ),
+        (
+            "I2Cpull_up_ohms = 23501",
+            ":9: HW-009: 23501 ohm is so high that the line rises too slowly for i2c0 at 100000 Hz. Use 1000 to 23500 ohm",
+        ),
+        (
+            "FAST7001",
+            ":9: HW-009: 7001 ohm is so high that the line rises too slowly for i2c0 at 400000 Hz. Use 1000 to 7000 ohm",
+        ),
+        (
+            "I2Cpull_up_ohms = true",
+            ":9: pull_up_ohms in [buses.i2c0] has to be a number",
+        ),
+        (
             "[devices.led]\nbind = { output = 4 }",
             ":5: driver in [devices.led] is missing. It has to be text in quotes",
         ),
@@ -200,16 +284,39 @@ fn wrong_board_files_are_refused() {
     ] {
         let rest = rest
             .replacen("I2C", I2C, usize::from(rest.starts_with("I2C")))
+            .replace("FAST", &fast)
             .replace("LED", LED)
             .replace("BUTTON", BUTTON)
-            .replace("SENSOR", SENSOR);
+            .replace("SENSOR", SENSOR)
+            .replace("VOLTAGE", VOLTAGE);
         let error = match read(APP, &format!("{BOARD}{rest}\n"), TARGETS) {
             Ok(_) => panic!("accepted:\n{rest}"),
             Err(refused) => lines(&refused.problems),
         };
-        let message = format!("board.toml{message}");
+        let message = match message.starts_with(':') {
+            true => format!("board.toml{message}"),
+            false => message.to_owned(),
+        };
         assert!(error.starts_with(&message), "{message}\nis not in\n{error}");
         assert!(!error.contains('\n'), "{error}");
+    }
+}
+
+/// The numbers next to those that are refused above.
+#[test]
+fn pull_ups_at_the_limits_are_accepted() {
+    for (frequency, ohms) in [
+        (100_000, 1000),
+        (100_000, 23_500),
+        (400_000, 1000),
+        (400_000, 7000),
+    ] {
+        let board = format!(
+            "{BOARD}[buses.i2c0]\ntype = \"i2c\"\nbind = {{ sda = 21, scl = 22 }}\nfrequency_hz = {frequency}\npull_up_ohms = {ohms}\n"
+        );
+        if let Err(refused) = read(APP, &board, TARGETS) {
+            panic!("{}", lines(&refused.problems));
+        }
     }
 }
 
@@ -326,6 +433,21 @@ fn the_target_file_and_the_chip_code_agree_on_pins() {
     assert_eq!(chip.difference(&module).collect::<Vec<_>>(), [&37, &38]);
 }
 
+/// The drivers refuse other pins and frequencies when the program runs, which is too late.
+#[test]
+fn the_target_file_and_the_drivers_agree_on_buses_and_the_adc() {
+    let target = read(APP, BOARD, TARGETS).unwrap().target;
+    for &pin in &target.pins.available {
+        let on_adc1 = adc::channel(pin).is_some();
+        assert_eq!(on_adc1, target.pins.adc1.contains(&pin), "GPIO{pin}");
+    }
+    assert_eq!(target.buses.len(), 2);
+    for bus in &target.buses {
+        let range = bus.min_frequency_hz..=bus.max_frequency_hz;
+        assert_eq!(range, FREQUENCIES_HZ, "{}", bus.name);
+    }
+}
+
 /// A pin that is missing in one of these lists would switch off a check for it, so they are
 /// here a second time.
 #[test]
@@ -337,6 +459,23 @@ fn the_target_file_has_every_special_pin() {
     assert_eq!(pins.edge_groups, [[0, 31], [32, 39]]);
     let strapping: Vec<_> = pins.strapping.iter().map(|(pin, _)| *pin).collect();
     assert_eq!(strapping, [0, 2, 5, 12, 15]);
+}
+
+/// The board file of the test bench, as the example uses it. HW-005 only looks at analog inputs, but
+/// the bench keeps every pin off the second ADC.
+#[test]
+fn the_bench_passes_without_a_warning() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/esp32/bench");
+    let project = auris_board::read(&folder).unwrap();
+    assert_eq!(project.warnings, []);
+    assert_eq!(project.board.devices.len(), 7);
+    let text = fs::read_to_string(folder.join(&project.board_file)).unwrap();
+    let binds = text.lines().filter(|line| line.starts_with("bind = "));
+    let numbers = binds.flat_map(|line| line.split(|c: char| !c.is_ascii_alphanumeric()));
+    let pins: Vec<u8> = numbers.filter_map(|word| word.parse().ok()).collect();
+    assert_eq!(pins, [21, 22, 32, 33, 23, 19, 18, 34]);
+    let adc2 = &project.target.pins.adc2;
+    assert!(!pins.iter().any(|pin| adc2.contains(pin)));
 }
 
 /// The whole module, because a mistake in it could switch something on at the start. If a change
@@ -357,7 +496,11 @@ driver = "auris-gpio-button"
 bind = { input = 35 }
 wake = true
 "#;
-    let code = read(APP, &board, TARGETS).unwrap().module();
+    let project = read(APP, &board, TARGETS).unwrap();
+    // Cargo builds again when one of these changes.
+    let files = [SETTINGS, "board.toml", "boards/calibration.toml"];
+    assert_eq!(project.files, files);
+    let code = project.module();
     let expected = include_str!("module.txt");
     assert!(code == expected, "the module is now:\n{code}");
 }

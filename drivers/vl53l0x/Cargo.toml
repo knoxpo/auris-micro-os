@@ -1,0 +1,13 @@
+[package]
+name = "auris-vl53l0x"
+description = "Driver for the distance sensor VL53L0X"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+embedded-hal.workspace = true

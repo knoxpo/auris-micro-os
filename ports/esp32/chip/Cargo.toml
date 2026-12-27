@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 auris-boot.workspace = true
-
-# The board check uses the pin numbers of this package on the host, without this.
-[target.'cfg(target_arch = "xtensa")'.dependencies]
 embedded-hal.workspace = true
+
+[target.'cfg(target_arch = "xtensa")'.dependencies]
+embedded-hal-async.workspace = true

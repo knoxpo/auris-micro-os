@@ -385,9 +385,26 @@ impl Debug {
             let rest = file.strip_prefix(folder.as_str())?;
             Some((folder.len(), name, rest))
         });
-        let (_, name, rest) = inside.max_by_key(|(length, ..)| *length)?;
-        Some((name.clone(), rest.into()))
+        match inside.max_by_key(|(length, ..)| *length) {
+            Some((_, name, rest)) => Some((name.clone(), rest.into())),
+            None => cargo_source(file),
+        }
     }
+}
+
+/// A package with nothing but generic code, such as a driver, has no unit of its own. Then only the
+/// path is left that Cargo writes: `/cargo/deps/auris-vl53l0x-0.0.0/src/lib.rs`.
+fn cargo_source(file: &str) -> Option<(String, String)> {
+    let (folder, rest) = file.strip_prefix("/cargo/")?.split_once("/src/")?;
+    let folder = folder.rsplit('/').next()?;
+    // Such as 1.0.0-rc.1, but not 2d-1.0.0.
+    let is_version = |text: &str| {
+        let mut parts = text.split('.');
+        parts.next().is_some_and(|p| p.parse::<u32>().is_ok()) && parts.count() >= 2
+    };
+    let mut dashes = folder.match_indices('-');
+    let (at, _) = dashes.find(|(at, _)| is_version(&folder[at + 1..]))?;
+    Some((folder[..at].replace('-', "_"), rest.into()))
 }
 
 #[cfg(test)]
@@ -507,7 +524,13 @@ Idx Name           Size      VMA       LMA       File off  Algn  Flags
                 Some(("chip", "adc/registers.rs")),
             ),
             ("chip.9d9cbd250a2046ee-cgu.0", Some(("chip", ""))),
-            ("/cargo/deps/chip-0.0.0-other/src/lib.rs", None),
+            // These have no unit.
+            (
+                "/cargo/registry/25cdd57f/two-2d-1.0.0-rc.1/src/i2c.rs",
+                Some(("two_2d", "i2c.rs")),
+            ),
+            ("/cargo/deps/chip/src/lib.rs", None),
+            ("/elsewhere/chip-0.0.0/src/lib.rs", None),
             ("??", None),
         ] {
             let expected = expected.map(|(a, b)| (a.to_owned(), b.to_owned()));

@@ -132,7 +132,7 @@ END
 cat >>src/main.rs <<'END'
 auris::board!();
 #[used]
-static LIGHT: fn() -> Option<auris::wiring::Switch> = || Some(board::Board::take()?.light);
+static LIGHT: fn() -> Option<auris::wiring::Light> = || Some(board::Board::take()?.light);
 END
 auris build
 no_paths "$result/flash.bin"
@@ -142,8 +142,8 @@ cargo check --locked
 sed -i.bak 's/light/lamp/' boards/device.toml
 refuses 1 "no field \`light\` on type"
 # A program cannot drive a pin that belongs to a driver.
-echo 'pub fn raw(battery: auris::wiring::AnalogInput) { battery.input.output(true) }' >>src/main.rs
-refuses 1 "no method named \`output\` found for struct \`WiredPin\`"
+echo 'pub fn raw(battery: auris::wiring::VoltageInput) { battery.pin.output(true) }' >>src/main.rs
+refuses 1 "field \`pin\` of struct \`VoltageInput\` is private"
 sed -i.bak '$d' src/main.rs
 sed -i.bak 's/lamp/light/; s/23/34/' boards/device.toml
 refuses 1 "boards/device.toml:10: HW-001: output of light has to drive GPIO34"
@@ -151,6 +151,69 @@ if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong board"; f
 grep -qF "boards/device.toml:10: HW-001: output of light has to drive GPIO34" <<<"$out" ||
   { echo "$out"; fail "wrong message from Cargo"; }
 rm boards/device.toml.bak src/main.rs.bak
+cp "$work/board.toml" boards/device.toml
+cp "$work/main.rs" src/main.rs
+
+# Every driver, with two devices on one bus, named only through the board module.
+cat >>boards/device.toml <<'END'
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+pull_up_ohms = 4700
+[devices.level]
+driver = "auris-vl53l0x"
+bind = { bus = "i2c0" }
+address = 0x29
+[devices.clock]
+driver = "auris-i2c-device"
+bind = { bus = "i2c0" }
+address = 0x68
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }
+calibration = "boards/calibration.toml"
+[devices.pump]
+driver = "auris-mock-indicator"
+bind = { output = 25 }
+[devices.start]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+END
+cp "$repo/examples/esp32/board-test/boards/calibration.toml" boards
+cat >>src/main.rs <<'END'
+auris::board!();
+#[used]
+static MEASURE: fn(&ThreadCx) -> Option<u32> = |cx| {
+    use auris::embedded_hal::i2c::I2c;
+    let mut board = board::Board::take()?;
+    board.clock.bus.in_thread(cx).write(board.clock.address, &[0]).ok()?;
+    let event = board.start.next(cx, auris::Deadline::NEVER).ok()?;
+    board.pump.set(event == auris::wiring::ButtonEvent::Pressed);
+    let distance = board.level.measure(cx).ok()?.value.millimeters;
+    Some(board.battery.measure(cx).ok()?.value.millivolts + u32::from(distance))
+};
+END
+auris build
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+adc = next(c for c in report["optional_code"] if c["name"] == "ADC")
+assert adc["compiled"] and adc["asked_by"] == ["the device battery"], adc
+files = {p["name"]: p["files"] for p in report["packages"]}["auris-kernel-esp32"]
+assert "adc.rs" in files and "i2c.rs" in files, files
+drivers = {d["name"] for d in report["drivers"]} - {"auris-i2c-device"}
+used = {p["name"] for p in report["packages"] if p["in_image"]}
+assert len(drivers) == 4 and drivers <= used, (drivers, used)
+END
+# Cargo notices that only the calibration has changed.
+cargo check --locked
+sed -i.bak 's/^measured_mv = 4100/measured_mv = 0/' boards/calibration.toml
+if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong calibration"; fi
+grep -qF "boards/calibration.toml:8: both voltages have to be higher" <<<"$out" ||
+  { echo "$out"; fail "wrong message from Cargo"; }
+rm boards/calibration.toml boards/calibration.toml.bak
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 
@@ -243,6 +306,23 @@ assert found[0]["data_ram_bytes"] >= 4096, found
 END
 rm src/lib.rs
 cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
+
+# The test bench, with its real board file. All of it fits with a lot to spare for the radio.
+cp "$repo"/examples/esp32/bench/src/*.rs src
+cp "$repo/boards/esp32-bench/board.toml" boards/device.toml
+auris build
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+devices = sorted(d for driver in report["drivers"] for d in driver["devices"])
+assert devices == ["action_button", "battery", "liquid_sensor", "power_button", "pump",
+                   "status_led", "valve"], devices
+asked = [c["name"] for c in report["optional_code"] if c["compiled"]]
+assert asked == ["ADC"], asked
+END
+rm src/states.rs
+cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 
 # A program with nothing but buttons. First, everything in it has to be known here, so that new

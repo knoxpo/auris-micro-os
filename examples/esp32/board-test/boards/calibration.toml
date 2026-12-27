@@ -1,0 +1,10 @@
+# Made up. No number is there twice, so that a test notices two that are swapped. A real one belongs to one board, see docs/board-files.md.
+schema = 1
+
+[low]
+reported_mv = 1000
+measured_mv = 1050
+
+[high]
+reported_mv = 4000
+measured_mv = 4100

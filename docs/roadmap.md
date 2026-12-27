@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | none | Not started |
+| M2 Radio contract | none | The code of 2.1 is here, for the claim on the ADC. Its state and the rest of the phase are on `phase/2-radio-contract` |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -32,6 +32,7 @@ A branch is created when its work starts. How branches work is described in
 |---|---|---|
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
+| M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, which has `feature/i2c-adc` in it | `phase/3-boards-and-sdk` |
 
 ## M0 Facts
 
@@ -126,7 +127,10 @@ for the radio's analog part, is treated the same way. Both are published under M
 and the copy keeps their licence texts.
 
 - [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
-- [ ] **2.1 eFuse and random numbers.** Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
+- [ ] **2.1 eFuse and random numbers.** *Partly done.*
+  Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
+  Written: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
+  Missing: nothing of this has run on the ESP32. `chip-test` prints the address, to compare with `espflash board-info`, and tests the ADC's noise source.
 - [ ] **2.2 Copy without `esp-hal`.** Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
 - [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
@@ -144,15 +148,23 @@ the same work as an item from the PRD, the two are joined then.
   Done when: a project outside this repository runs threads and prints with this one package, without naming `esp-hal`, and a panic leaves a crash record.
   Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang with all interrupts masked. Both left a record.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
-- [ ] I2C and ADC drivers
+- [ ] I2C and ADC drivers. *Partly done.*
+  Works on the host: whole I2C transfers on a simulated bus, with chunks, clock stretching, refused bytes, stuck lines and dropped transfers, and the ADC's calibration.
+  In programs: the board module hands out buses and voltages, and devices in several threads can share a bus. The ADC driver and the noise source of the random numbers cannot use the ADC at the same time. All of this builds, but only the board checks and the claim on the ADC have tests that ran, on the host.
+  Works on the ESP32, with nothing wired to it: the ADC, and I2C with a device that the same chip pretends, blocking, async, asleep, and with a clock that is held.
+  Found on the ESP32: the controller reports a missing answer to the last byte before a pause only in the next step, at every speed that was traced. Its status bit for the last answer already says "answered" in that pause, so the driver does not use it. It tells a refused address from a refused byte by the step, and in a longer write by the bytes that are still waiting. All checks of `bus-test` pass with that.
+  Missing: `bus-test`, `board-test` and `chip-test` on the ESP32 with the shared bus. After that, a real I2C device with its own pull-up resistors at 100 and 400 kHz, known voltages for the ADC, and pin 36 or 39 held high while the ADC starts. Also not explained yet: 10,000 Hz was measured as 10,101.
 - [x] Board file format and its checks
   Done when: the build reads the board and target files, and refuses a wrong one with its file, line and reason.
   Proof: `tools/board`, whose tests run in `scripts/check.sh`. `auris build` and plain Cargo refuse the same files. The [format](board-files.md) has a version, and its page lists what cannot be checked yet.
 - [x] Generated board module
   Done when: a program names devices and not pins, and `board-test` passes on the ESP32.
   Proof on the ESP32: `board-test` passed on 27 December 2026, at commit `423bdd6`, with nothing wired to the pins. `auris::board!` makes the module, and a program outside this repository compiles with it.
-  Not covered: the module gives out pins and settings until there are drivers. For the bus, the sensor and the analog input, the test only compares numbers.
-- [ ] Test bench drivers
+  Not covered: the bus and the analog input work through the module only since a later commit, and `board-test` has not run on the ESP32 with it.
+- [ ] Test bench drivers. *Partly done.*
+  Works on the host, with simulated parts: buttons with bouncing, long presses and a button that is stuck at the start, lights that start off, the distance sensor VL53L0X, and a voltage behind two resistors with a calibration. A missing sensor, a stuck bus, a failure of any single transfer, a sensor that never finishes and an old result that stays are each an error within half a second, and the next call works. 47 breakages on purpose were each noticed, two of them only after better tests.
+  In programs: `auris.toml` and the board file choose them by name, and the program gets a device to use, not a pin. `board-test` tests them with nothing connected, and `bench` uses all of them. They build, but neither has run on the ESP32 yet. The emulator has no pins, bus or ADC, so it shows nothing about them.
+  Missing: `board-test` on the ESP32, `bench` with the real parts, a ruler beside the distance and a multimeter beside the voltage. What ST's own code sets up in the VL53L0X, and what it writes before each start, is left out, so its range and accuracy are not known, and only a real sensor can show whether it measures at all. `start-test` has to pass again, because an exception now switches the outputs off before its report. Buttons look every 5 ms, and use neither the edge interrupt nor the wake-up yet.
 - [x] Build report
   Done when: `auris build` shows image size, each memory region with stacks and heap, the largest parts, what is in the image and why, and what is left out, as text and as stable JSON, and ends with exit code 4 when a budget is exceeded.
   Proof: `scripts/project_test.sh` fills the program to exactly 704 KiB, and the upper data RAM, the instruction RAM and the RTC memory to the last byte. That builds, and a little more is refused each time. The main data RAM goes to within 63 bytes, and the next step of 64 is refused. The [page](build-report.md) describes the JSON, and a test keeps its fields.
@@ -160,12 +172,15 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
   Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
   Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
-- [ ] **H-01** All bench devices work through the generated board module
+- [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
+  Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. In the emulator, which has no pins, bus or ADC, it names all seven devices as missing.
+  Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
+  Missing: all of it on the ESP32 with the real parts. Done when `bench` prints `bench: ok`, by the steps in [bench.md](bench.md#test-it).
 - [x] **H-02** Every board check has one passing and one failing example.
-  Proof: HW-001 to HW-008, HW-101 and HW-102 in `tools/board/tests/checks`, run by `scripts/check.sh`.
+  Proof: HW-001 to HW-009 and HW-101 to HW-103 in `tools/board/tests/checks`, run by `scripts/check.sh`.
 - [x] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code.
   Proof: `scripts/project_test.sh` builds the `buttons` example as a project. Its report finds none of the four, and every package and Auris file in it is on [a list](../scripts/buttons_only.py). With four stand-in packages for such code, the build and the list both refuse it. `auris build` makes [this check](build-report.md#optional-code) for every project.
-  Not covered: this branch has no real code for any of the four yet. In throwaway merges, the check also found the ADC code of `feature/i2c-adc` and the radio code of `feature/radio-copy`. It goes by names, so new code needs a name that says what it is.
+  The ADC code of Auris is found too, in a project that has a voltage in its board file. Not covered: there is no real code for the other three here yet. In a throwaway merge, the check also found the radio code of `feature/radio-copy`. It goes by names, so new code needs a name that says what it is.
 
 ### M4 Auris OTA core, over serial
 

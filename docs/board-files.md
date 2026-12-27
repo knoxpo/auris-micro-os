@@ -23,6 +23,7 @@ target = "esp32-wroom-32"
 type = "i2c"
 bind = { sda = 21, scl = 22 }
 frequency_hz = 100000
+pull_up_ohms = 4700             # the resistors from each line to 3.3 V
 
 [devices.light]                 # any name in small letters
 driver = "auris-gpio-led"
@@ -32,6 +33,12 @@ bind = { output = 23 }
 driver = "auris-vl53l0x"
 bind = { bus = "i2c0" }
 address = 0x29
+
+[devices.bell]
+driver = "auris-gpio-button"
+bind = { input = 32 }           # the button is between this pin and ground
+active_low = true
+pull = "up"
 ```
 
 An unknown or misspelled setting is an error, and so is a wrong `schema`.
@@ -39,13 +46,11 @@ An unknown or misspelled setting is an error, and so is a wrong `schema`.
 ## In a program
 
 ```rust
-use auris::embedded_hal::digital::OutputPin;
-
 auris::board!();
 
 fn ring(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only this thread takes the board");
-    let _ = board.light.output.set_high();
+    board.light.set(true);
     // ...
 }
 ```
@@ -56,23 +61,149 @@ A program without `board!` also works, but then only `auris build` checks the bo
 `board!` refuses the same files, but only `auris build` shows warnings. It shows them together with
 any problems, and its JSON has them as `warnings`, also when a later step fails.
 
+Each device has the driver that the file names. A thread owns the device and passes its `&cx`, so
+that other threads run while the driver waits. A device can also be sent to another thread, through a
+`Queue`.
+
+### Buttons
+
+```rust
+use auris::wiring::ButtonEvent;
+
+if board.bell.next(&cx, Deadline::NEVER) == Ok(ButtonEvent::Pressed) { /* ... */ }
+```
+
+`next` sleeps until the button is `Pressed`, `LongPressed` or `Released`. A thread with several
+buttons calls `poll` on each of them every 5 ms instead. A button that is held or stuck at the start
+does nothing until it was let go once. A press counts once the contact has been steady for
+`debounce_ms`. Nothing uses the edge interrupt or the wake-up from sleep yet, so a button always costs
+a look every 5 ms.
+
+### Lights
+
+`set(true)` and `set(false)`, and `is_on()` for what was set last. `auris-mock-indicator` stands for a
+pump or a valve on a test bench. **It is only for a light.** Nothing here makes it safe to connect a
+real pump, valve or motor.
+
+When a light is off:
+
+| | What keeps it off |
+|---|---|
+| From `Board::take` on | The driver, until the program switches it on |
+| After an exception | The runtime, before it prints anything. If that itself fails, the chip resets |
+| After a panic | The first thing that the panic handler does. A program that brings its own panic handler has to do it there |
+| While the chip resets, until `Board::take` | **Only a resistor on the board**, because no software can drive the pin then. For a light that is on when the pin is high, 10 kOhm from the pin to ground |
+| If the program hangs | Nothing. The pin stays as it is. The watchdog runs only for the first 5 seconds of a program |
+
+There is no brightness, because nothing needs it yet.
+
+### A distance
+
+```rust
+match board.distance.measure(&cx) {
+    Ok(reading) => println!("{} mm", reading.value.millimeters),
+    Err(error) => println!("no distance: {error:?}"),
+}
+```
+
+It takes about 40 ms. There is a distance or an error, never a number that stands for "nothing". A
+missing sensor and a stuck bus are `Bus`, another device at the address is `WrongModel`, and a sensor
+that does not finish within half a second is `Timeout`. If the light did not come back well enough, it
+is `NoDistance` with the reason. After any error, the next call starts from the beginning, so a sensor
+that was plugged in again works. `reading.at` is when it was measured.
+
+The datasheet of the VL53L0X does not say how to measure. The few register numbers here are facts from
+ST's own C code, which has a BSD licence, and [the driver](../drivers/vl53l0x/src/lib.rs) says which
+file each comes from. It leaves out ST's unexplained settings, the self-calibration, and an unexplained
+sequence of seven writes before each start, so **the range and accuracy in the datasheet are not
+promised**. Compare it with a ruler before a program relies on it.
+
+### A voltage
+
+`board.battery.measure(&cx)` reads the pin 16 times and gives the average in millivolts. The pin
+itself has to be between 0.15 and about 2.2 V. Outside that, there is an error and no number.
+A higher voltage needs two resistors, and the driver multiplies:
+
+```toml
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }
+upper_ohms = 100000             # from the voltage to the pin
+lower_ohms = 100000             # from the pin to ground
+calibration = "boards/calibration.toml"     # optional
+```
+
+**The pin must never get more than 3.3 V.** With two resistors of 100 kOhm, 4.2 V become 2.1 V. Put
+100 nF from the pin to ground, because so large resistors charge the ADC slowly.
+
+Resistors and ADC can both be several percent off. To correct that for one board, leave out
+`calibration`, apply two voltages that are far apart, and write down what the program reports and what
+a multimeter shows:
+
+```toml
+schema = 1
+
+[low]
+reported_mv = 3012
+measured_mv = 3050
+
+[high]
+reported_mv = 4118
+measured_mv = 4180
+```
+
+These numbers belong to one board, so another one needs its own file. `reading.value.calibrated` says
+whether there was one. The result is a voltage and not how full a battery is.
+
+### Any other device on a bus
+
+```rust
+use auris::embedded_hal::i2c::I2c;
+
+let mut i2c = board.clock.bus.in_thread(&cx);
+i2c.write(board.clock.address, &[0])?;
+```
+
+`auris-i2c-device` gives the bus with the `I2c` trait of `embedded-hal`, so a driver that takes this
+trait works with it. Any number of devices, also in different threads, can use one bus. A transaction
+waits until those of other threads are done, and the thread sleeps meanwhile. Use `write_read` or
+`transaction` for steps that belong together, because another thread can come in between two calls.
+An error frees the bus for the next device, if whatever blocks it lets go.
+
+### Not proven on the board yet
+
+- Every driver. They pass tests on the host with simulated parts, and `board-test` and
+  [`bench`](../examples/esp32/bench) build, but neither has run on the ESP32 with them.
+- That a panic or an exception switches outputs off. `board-test` and `start-test` check it.
+- What a shared bus and a voltage do in a program, because `board-test` and `bus-test` have not run
+  since they were added.
+- The I2C error for a device that does not answer. The first try reported a wrong one, and the
+  correction has not run on the ESP32.
+- I2C with any real device, and how exact a distance or a voltage is.
+
+The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
+all of these devices.
+
+## Pins by number
+
 `auris` gives a program no pin by its number. The exceptions are the names in `auris::wiring` that
 start with two underscores. The macro needs them, and programs must not use them.
 
 ## Drivers
 
-**These drivers do not exist yet.** For now the names only say what a device needs, and the module
-hands out exactly that: pins with the traits of `embedded-hal` 1.0, and the settings. The program
-has to act on the settings itself. The pins of buses and analog inputs are not set up, because
-their drivers will do that. Until then, a program can only ask for their numbers.
+Each driver is a package in [drivers/](../drivers) that knows no chip, no pin and no kernel, only the
+traits of `embedded-hal` 1.0. `auris::wiring` connects them. Every program compiles all of them, and
+the linker keeps those that the board file names. The pins of a bus or a voltage are set up when they
+are first used.
 
 | Driver | `bind` | Settings | Type |
 |---|---|---|---|
-| `auris-gpio-button` | `input` | `active_low`, `pull` (`"up"`, `"down"`, `"none"`), `debounce_ms` (50), `wake`, `edge_interrupt` | `Button` |
-| `auris-gpio-led` | `output` | `active_low` | `Switch` |
-| `auris-mock-indicator` | `output` | `active_low` | `Switch` |
-| `auris-vl53l0x` | `bus` | `address`, required | `I2cDevice` |
-| `auris-adc-voltage` | `input` | | `AnalogInput` |
+| `auris-gpio-button` | `input` | `active_low`, `pull` (`"up"`, `"down"`, `"none"`), `debounce_ms` (50), `long_press_ms` (1000, or 0 for never), `wake`, `edge_interrupt` | `Button` |
+| `auris-gpio-led` | `output` | `active_low` | `Light` |
+| `auris-mock-indicator` | `output` | `active_low` | `Indicator` |
+| `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | `DistanceSensor` |
+| `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | `VoltageInput` |
+| `auris-i2c-device`, for any other, with a driver from the program | `bus` | `address`, required, `0x08` to `0x77` | `I2cDevice` |
 
 ## Checks
 
@@ -89,19 +220,28 @@ another pin, such as GPIO4`.
 | HW-005 | An analog input on ADC2, also without the radio |
 | HW-006 | Two edge interrupts in one group of pins, which chip fault 3.14 does not allow |
 | HW-007 | A binding that is missing or of the wrong kind, or a pin that the module does not have |
-| HW-008 | A driver, bus or profile that does not fit the target |
+| HW-008 | A driver, bus or profile that does not fit the target, or an address that the device cannot have |
+| HW-009 | Pull-up resistors that are too low or too high for the bus |
 | HW-101 | Only warns: a pin that decides how the chip starts |
 | HW-102 | Only warns: an input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |
+| HW-103 | Only warns: a bus without `pull_up_ohms` |
 
-Each has an example that passes and one that fails, in [its tests](../tools/board/tests/checks).
+Each has at least one example that passes and one that fails, in [its tests](../tools/board/tests/checks).
 
 The radio blocks ADC2, and no driver supports it. That is why HW-005 refuses it for now, also in a
 program without the radio.
+
+For HW-009, `pull_up_ohms` is what all resistors on one line are together. Two of 10 kOhm side by
+side are 5 kOhm. The pull-ups inside the chip are about 45 kOhm, which is too weak for a bus. The
+limits are 1000 to 23,500 ohm up to 100 kHz, and 1000 to 7000 ohm above. They come from the I2C
+standard, for a bus with 50 pF. Longer wires need lower values than the check asks for.
 
 ## Not checked yet
 
 - Whether a driver really uses an edge interrupt. HW-006 believes the setting `edge_interrupt`.
 - What a driver from a package needs. The list above is part of Auris until drivers are packages.
-- The calibration of a voltage. It has no format, so there is no setting for it.
+- Whether the resistors are really there, and how long the wires are.
+- Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to
+  this board.
 - `test_only` boards in a release, because there is no release build yet.
 - Whether `wake` works on the pin. That needs the power service.

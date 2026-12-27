@@ -1,0 +1,10 @@
+# GPIO32 is on ADC1.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 32 }

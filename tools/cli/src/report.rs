@@ -336,7 +336,7 @@ impl Report {
             "without a package", self.unnamed
         );
 
-        out += "\nDrivers in the board file. They are planned, so the program does their work itself\n";
+        out += "\nDrivers in the board file\n";
         for (name, devices) in &self.drivers {
             let _ = writeln!(out, "  {name}: for {}", devices.join(", "));
         }

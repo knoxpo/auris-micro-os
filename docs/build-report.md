@@ -42,7 +42,8 @@ The check looks for words such as `radio`, `ble`, `adc`, `update` or `power` in 
 packages, and inside Auris also in the names of source files and modules. Digits do not matter, so
 `adc1` counts too. All words are in [extras.rs](../tools/cli/src/extras.rs). So **new code in Auris for
 one of these needs such a name**. A package counts as soon as it is compiled, even if the linker drops
-it. The project's own code is not checked, and neither is code with a name that says nothing.
+it. Only [Auris's own drivers](board-files.md#drivers) are compiled for every program, so they count when
+their code is in it. The project's own code is not checked, and neither is code with a name that says nothing.
 
 `scripts/project_test.sh` is stricter with the [buttons example](../examples/esp32/buttons/src/main.rs):
 every package and every Auris file in it has to be on the list in
@@ -67,7 +68,7 @@ time. Names for people, such as those of regions, stay the same too. All sizes a
 | `largest_in_flash`, `largest_in_memory` | The ten largest functions, constants and variables, as in `stacks`. One that is copied from flash to RAM is in both |
 | `packages` | Everything compiled for the chip, largest first: `name`, `version`, `flash_bytes`, `data_ram_bytes`, `instruction_ram_bytes`, `in_image`, `files`, `features`, and `used_by` with the `features` that each user asks for |
 | `unnamed_flash_bytes` | Flash that belongs to no package: text, numbers beside code, assembly and closed libraries |
-| `drivers` | `name` of each driver in the board file, and the `devices` that ask for it. The drivers do not exist yet |
+| `drivers` | `name` of each driver in the board file, and the `devices` that ask for it. |
 | `optional_code` | For radio, ADC, update and battery: `name`, `compiled` for this program, what was `found`, and `asked_by`. The linker may still have dropped it, see `in_image` in `packages` |
 
 Rust's own library has an empty `version` and no `used_by`.

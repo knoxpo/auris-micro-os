@@ -9,7 +9,7 @@ mod profile;
 mod target;
 mod toml;
 
-use std::{fmt, fs, path::Path};
+use std::{cell::RefCell, fmt, fs, path::Path};
 
 pub use check::{Board, Device};
 pub use profile::{PROFILES, Profile, profile};
@@ -33,6 +33,12 @@ pub const KEYWORDS: &[&str] = &[
     "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type",
     "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
+
+/// Whether this is a package of Auris that drives a device. Every program compiles all of them, and
+/// the linker keeps those that the board file names.
+pub fn is_driver(package: &str) -> bool {
+    drivers::DRIVERS.iter().any(|d| d.name == package)
+}
 
 /// Planned. Their names are known, so that the message can say that they do not work yet.
 const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power"];
@@ -79,6 +85,8 @@ pub struct Refused {
 #[derive(Debug)]
 pub struct Project {
     pub profile: &'static Profile,
+    /// The paths of all files that were read, as in the settings.
+    pub files: Vec<String>,
     /// Path of the board file, as in the settings.
     pub board_file: String,
     pub board: Board,
@@ -104,11 +112,16 @@ pub fn read_with(
     open: impl Fn(&str) -> Result<String, String>,
     targets: &[(&str, &str)],
 ) -> Result<Project, Refused> {
+    let files = RefCell::new(Vec::new());
+    let open = |file: &str| {
+        files.borrow_mut().push(file.to_owned());
+        open(file)
+    };
     let one = |problem| Refused {
         problems: vec![problem],
         warnings: Vec::new(),
     };
-    let settings = File::open(SETTINGS, &open).map_err(one)?;
+    let settings = File::open(SETTINGS, open).map_err(one)?;
     let root = settings.root();
     root.only(&["schema", "app", "services"]).map_err(one)?;
     let app = root.table("app").map_err(one)?;
@@ -127,7 +140,7 @@ pub fn read_with(
     }
 
     let board_file = app.text("board").map_err(one)?;
-    let file = File::open(board_file, &open).map_err(one)?;
+    let file = File::open(board_file, open).map_err(one)?;
     file.root()
         .only(&["schema", "board", "buses", "devices"])
         .map_err(one)?;
@@ -151,10 +164,11 @@ pub fn read_with(
     }
 
     let mut warnings = Vec::new();
-    let board = check::board(&file, &target, &mut problems, &mut warnings);
+    let board = check::board(&file, &open, &target, &mut problems, &mut warnings);
     match board {
         Some(board) if problems.is_empty() => Ok(Project {
             profile,
+            files: files.take(),
             board_file: board_file.to_owned(),
             board,
             target,

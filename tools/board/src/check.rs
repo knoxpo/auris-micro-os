@@ -2,7 +2,9 @@
 
 use crate::{
     Problem,
-    drivers::{ACTIVE_LOW, ADDRESS, Bind, DRIVERS, Driver, EDGE, PULL, Setting},
+    drivers::{
+        ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, LOWER, PULL, Setting, UPPER,
+    },
     target::Target,
     toml::{File, Section},
 };
@@ -32,7 +34,7 @@ pub struct Device {
     pub kind: &'static str,
     /// Where it is connected, such as GPIO23 or i2c0.
     pub place: String,
-    /// Name and value, as Rust code.
+    /// Name and value, as Rust code. Its type takes the values in this order.
     pub fields: Vec<(&'static str, String)>,
 }
 
@@ -44,6 +46,22 @@ enum Use {
     Analog,
     /// Driven by both sides, so it has to be able to drive.
     BusLine,
+}
+
+/// Of a bus: the resistors from each line to 3.3 V, all together.
+const PULL_UPS: &str = "pull_up_ohms";
+/// I2C devices only have to pull 3 mA, and then the line may still be at 0.4 V.
+const LOWEST_PULL_UP: u32 = 1000;
+
+/// The I2C standard lets a line take 1000 ns to rise up to 100 kHz, and 300 ns above that. This
+/// takes 0.85 times the resistance and the capacitance. Both lines have 50 pF here, a bus with
+/// short wires and few devices. Longer wires need lower resistors, which nothing checks.
+fn highest_pull_up(frequency_hz: u32) -> u32 {
+    if frequency_hz <= 100_000 {
+        23_500
+    } else {
+        7_000
+    }
 }
 
 struct Claim {
@@ -58,11 +76,13 @@ struct Checker<'a> {
     /// Every number in the file that could be a pin, so that no advice names one of them.
     mentioned: Vec<i64>,
     warnings: &'a mut Vec<Problem>,
+    open: &'a dyn Fn(&str) -> Result<String, String>,
 }
 
 /// Reports one problem at most for each bus and device. `None` if the file cannot be used.
 pub fn board(
     file: &File,
+    open: &dyn Fn(&str) -> Result<String, String>,
     target: &Target,
     problems: &mut Vec<Problem>,
     warnings: &mut Vec<Problem>,
@@ -99,6 +119,7 @@ pub fn board(
         claims: console.collect(),
         mentioned,
         warnings,
+        open,
     };
 
     let mut buses = Vec::new();
@@ -152,7 +173,7 @@ fn about(root: &Section) -> Result<(), Problem> {
 
 impl Checker<'_> {
     fn bus(&mut self, section: &Section) -> Result<Bus, Problem> {
-        section.only(&["type", "bind", "frequency_hz"])?;
+        section.only(&["type", "bind", "frequency_hz", PULL_UPS])?;
         let name = short_name(section);
         let kind = section.text("type")?;
         let buses = &self.target.buses;
@@ -173,13 +194,43 @@ impl Checker<'_> {
             port.min_frequency_hz..=port.max_frequency_hz,
         )?;
         let bind = bindings(section, &["sda", "scl"], &format!("the bus {name}"))?;
-        Ok(Bus {
+        let bus = Bus {
             sda: self.pin(&bind, "sda", &name, Use::BusLine)?,
             scl: self.pin(&bind, "scl", &name, Use::BusLine)?,
             name,
             line: section.line,
             frequency_hz,
-        })
+        };
+        self.pull_ups(section, &bus)?;
+        Ok(bus)
+    }
+
+    /// The resistors that pull both lines of a bus up.
+    fn pull_ups(&mut self, section: &Section, bus: &Bus) -> Result<(), Problem> {
+        let Bus {
+            name, frequency_hz, ..
+        } = bus;
+        let highest = highest_pull_up(*frequency_hz);
+        if !section.has(PULL_UPS) {
+            let text = format!(
+                "{name} does not say which resistors pull its lines up. Those inside the chip are far too weak. If the devices bring none, put 4700 ohm from each line to 3.3 V, and write {PULL_UPS} = 4700"
+            );
+            self.warnings
+                .push(section.problem(PULL_UPS, Some("HW-103"), text));
+            return Ok(());
+        }
+        let ohms = section.number(PULL_UPS, 1..=1_000_000)?;
+        let reason = if ohms < LOWEST_PULL_UP {
+            "so low that a device may not be able to pull the line down"
+        } else if ohms > highest {
+            "so high that the line rises too slowly"
+        } else {
+            return Ok(());
+        };
+        let text = format!(
+            "{ohms} ohm is {reason} for {name} at {frequency_hz} Hz. Use {LOWEST_PULL_UP} to {highest} ohm, such as 4700. Resistors of several devices on one bus count together, and are lower than each alone"
+        );
+        Err(section.problem(PULL_UPS, Some("HW-009"), text))
     }
 
     fn device(
@@ -215,10 +266,7 @@ impl Checker<'_> {
                 }
                 (
                     format!("GPIO{pin}"),
-                    Some(format!(
-                        "::auris::wiring::Input::new({}, {pull})",
-                        code(pin)
-                    )),
+                    format!("::auris::wiring::Input::new({}, {pull})", code(pin)),
                 )
             }
             Bind::Output => {
@@ -226,33 +274,50 @@ impl Checker<'_> {
                 let off = section.has(ACTIVE_LOW) && section.flag(ACTIVE_LOW)?;
                 (
                     format!("GPIO{pin}"),
-                    Some(format!(
-                        "::auris::wiring::Output::new({}, {off})",
-                        code(pin)
-                    )),
+                    format!("::auris::wiring::Output::new({}, {off})", code(pin)),
                 )
             }
             Bind::Analog => {
                 let pin = self.pin(&bind, bind_name, &name, Use::Analog)?;
                 later.adc = true;
-                (format!("GPIO{pin}"), Some(wired(pin)))
+                (
+                    format!("GPIO{pin}"),
+                    format!(
+                        "const {{ ::auris::wiring::AnalogPin::new(::auris::wiring::__pin({pin})) }}"
+                    ),
+                )
             }
-            Bind::Bus(kind) => (bus_name(&bind, bind_name, driver, kind, buses)?, None),
+            Bind::Bus(kind) => {
+                let bus = bus_name(&bind, bind_name, driver, kind, buses)?;
+                (bus.clone(), bus)
+            }
         };
 
-        let mut fields = Vec::new();
-        if let Some(bound) = bound {
-            fields.push((bind_name, bound));
-        }
+        let mut fields = vec![(bind_name, bound)];
         for &(key, setting) in driver.settings {
             let value = match setting {
                 Setting::Flag => (section.has(key) && section.flag(key)?).to_string(),
                 Setting::Number { default, .. } if !section.has(key) => default.to_string(),
                 Setting::Number { max, .. } => section.number(key, 0..=max)?.to_string(),
-                Setting::I2cAddress => format!("0x{:02x}", section.number(key, 0x08..=0x77)?),
+                Setting::Calibration => match section.has(key) {
+                    true => self.calibration(section)?,
+                    false => "::core::option::Option::None".into(),
+                },
+                Setting::I2cAddress { only } => {
+                    let address = section.number(key, 0x08..=0x77)?;
+                    if let Some(only) = only.filter(|&only| only != address) {
+                        let text = format!(
+                            "{} works only with the address 0x{only:02x}, but {name} has 0x{address:02x}. Write {key} = 0x{only:02x}, and put a second one on another bus",
+                            driver.name
+                        );
+                        return Err(section.problem(key, Some("HW-008"), text));
+                    }
+                    format!("0x{address:02x}")
+                }
             };
             fields.push((key, value));
         }
+        resistors(section, &name)?;
         self.edge(section, &bind, bind_name, &name, later)?;
         address(section, &place, &name, later)?;
         Ok(Device {
@@ -263,6 +328,27 @@ impl Checker<'_> {
             place,
             fields,
         })
+    }
+
+    /// The two points of a calibration, as Rust code. They are in a file of their own, because they
+    /// belong to one board and not to all boards with the same wiring.
+    fn calibration(&self, section: &Section) -> Result<String, Problem> {
+        let path = section.text(CALIBRATION)?;
+        let file = File::open(path, self.open)?;
+        let root = file.root();
+        root.only(&["schema", "low", "high"])?;
+        let point = |name| {
+            let point = root.table(name)?;
+            point.only(&["reported_mv", "measured_mv"])?;
+            let number = |key| point.number(key, 0..=1_000_000);
+            Ok((number("reported_mv")?, number("measured_mv")?))
+        };
+        let (low, high) = (point("low")?, point("high")?);
+        if low.0 >= high.0 || low.1 >= high.1 {
+            let text = "both voltages have to be higher in [high] than in [low]. Measure twice, at two voltages that are far apart".into();
+            return Err(root.problem("high", None, text));
+        }
+        Ok(format!("::core::option::Option::Some([{low:?}, {high:?}])"))
     }
 
     fn driver(&self, section: &Section) -> Result<&'static Driver, Problem> {
@@ -433,6 +519,20 @@ impl Checker<'_> {
     }
 }
 
+/// A divider has both resistors or none.
+fn resistors(section: &Section, name: &str) -> Result<(), Problem> {
+    let zero = |key| section.integer(key) == Some(0);
+    for (key, other) in [(UPPER, LOWER), (LOWER, UPPER)] {
+        if section.has(key) && (zero(key) || !section.has(other)) {
+            let text = format!(
+                "{name} needs both resistors that divide the voltage: {UPPER} from the voltage to the pin, and {LOWER} from the pin to ground. Leave out both if the voltage is on the pin itself"
+            );
+            return Err(section.problem(key, None, text));
+        }
+    }
+    Ok(())
+}
+
 /// `bind`, with all of these names and no others.
 fn bindings<'a>(
     section: &Section<'a>,
@@ -502,7 +602,7 @@ fn address(section: &Section, bus: &str, name: &str, later: &mut Later) -> Resul
     if let Some((_, _, other, line)) = later.addresses.iter().find(same) {
         let line = line.map(|n| format!(" in line {n}")).unwrap_or_default();
         let text = format!(
-            "{name} has the address 0x{address:02x} on {bus}, and so has {other}{line}. Change the address of one of them, or put it on another bus"
+            "{name} has the address 0x{address:02x} on {bus}, and so has {other}{line}. Put one of them on another bus, or give it another address if it can have one"
         );
         return Err(section.problem(ADDRESS, Some("HW-004"), text));
     }
@@ -543,9 +643,4 @@ fn check_name(section: &Section, name: &str, buses: &[Section]) -> Result<(), Pr
 /// In a constant, so that a pin that programs cannot use does not compile.
 fn code(pin: u8) -> String {
     format!("const {{ ::auris::wiring::__pin({pin}) }}")
-}
-
-/// A pin that only a driver may use.
-pub fn wired(pin: u8) -> String {
-    format!("::auris::wiring::WiredPin::__new({})", code(pin))
 }
