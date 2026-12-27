@@ -1,10 +1,15 @@
-# The test bench: two buttons, three lights, a distance sensor and a voltage. It tests the operating
-# system. The pump and the valve are lights, and no real one may be connected.
+# The test bench around an ESP32 DevKit V1. docs/bench.md in the Auris repository has the
+# parts and the wiring. It tests the operating system. The pump and the valve are lights, and no real
+# one may be connected.
+#
+# No pin here decides how the chip starts, belongs to the flash or the serial port, or is on the
+# second ADC, which the radio needs.
 schema = 1
 
 [board]
-name = "Test bench"
+name = "ESP32 test bench"
 target = "esp32-wroom-32"
+usb_serial = "CP2102"
 test_only = true
 
 [buses.i2c0]
@@ -36,11 +41,11 @@ bind = { output = 23 }
 
 [devices.pump]
 driver = "auris-mock-indicator"
-bind = { output = 25 }
+bind = { output = 19 }
 
 [devices.valve]
 driver = "auris-mock-indicator"
-bind = { output = 26 }
+bind = { output = 18 }
 
 [devices.liquid_sensor]
 driver = "auris-vl53l0x"
@@ -48,7 +53,7 @@ bind = { bus = "i2c0" }
 address = 0x29
 
 # Two resistors of 100 kOhm halve the voltage, and 100 nF from the pin to ground keep it steady.
-# After a calibration, add: calibration = "boards/calibration.toml"
+# After a calibration, add: calibration = "calibration.toml", which is a file in the project.
 [devices.battery]
 driver = "auris-adc-voltage"
 bind = { input = 34 }

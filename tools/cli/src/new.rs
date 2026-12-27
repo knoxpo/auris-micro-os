@@ -13,10 +13,16 @@ use crate::output::{Failure, array, object, string};
 /// The repository that this command was built from.
 pub const BUILT_FROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-const BOARDS: &[(&str, &str)] = &[(
-    "esp32-devkit-v1",
-    include_str!("../../../boards/esp32-devkit-v1/board.toml"),
-)];
+const BOARDS: &[(&str, &str)] = &[
+    (
+        "esp32-bench",
+        include_str!("../../../boards/esp32-bench/board.toml"),
+    ),
+    (
+        "esp32-devkit-v1",
+        include_str!("../../../boards/esp32-devkit-v1/board.toml"),
+    ),
+];
 
 const MANIFEST: &str = include_str!("../template/Cargo.toml.in");
 const LOCKFILE: &str = include_str!("../../../Cargo.lock");

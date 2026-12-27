@@ -437,6 +437,23 @@ fn the_target_file_has_every_special_pin() {
     assert_eq!(strapping, [0, 2, 5, 12, 15]);
 }
 
+/// The board file of the test bench, as the example uses it. HW-005 only looks at analog inputs, but
+/// the bench keeps every pin off the second ADC.
+#[test]
+fn the_bench_passes_without_a_warning() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/esp32/bench");
+    let project = auris_board::read(&folder).unwrap();
+    assert_eq!(project.warnings, []);
+    assert_eq!(project.board.devices.len(), 7);
+    let text = fs::read_to_string(folder.join(&project.board_file)).unwrap();
+    let binds = text.lines().filter(|line| line.starts_with("bind = "));
+    let numbers = binds.flat_map(|line| line.split(|c: char| !c.is_ascii_alphanumeric()));
+    let pins: Vec<u8> = numbers.filter_map(|word| word.parse().ok()).collect();
+    assert_eq!(pins, [21, 22, 32, 33, 23, 19, 18, 34]);
+    let adc2 = &project.target.pins.adc2;
+    assert!(!pins.iter().any(|pin| adc2.contains(pin)));
+}
+
 /// The whole module, because a mistake in it could switch something on at the start. If a change
 /// is wanted, check each line of tests/module.txt against the board file. That the module
 /// compiles is tested in examples/esp32/board-test, which has the first part of this board.
