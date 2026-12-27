@@ -2,7 +2,7 @@
 
 mod common;
 
-use auris_boot::{Error as BootError, Flash, RangeError, Reason, RegionError, Slot};
+use auris_boot::{Error as BootError, Flash, RangeError, Reason, Region, RegionError, Slot};
 use auris_ota::{Device, Error, Keys, Manifest, PUBLIC_KEY_LEN, Refusal, Signature, Verifier};
 use common::*;
 use p256::ecdsa::{Signature as Signed, SigningKey, signature::Signer};
@@ -190,4 +190,25 @@ fn the_limit_holds_against_the_update_itself() {
     // The slot that runs is untouched.
     let own = LAYOUT.slot(Slot::A) as usize..LAYOUT.slot(Slot::B) as usize;
     assert!(f.data[own.clone()] == before[own]);
+}
+
+/// Tries every sector of flash. The sectors next to the progress belong to others.
+#[test]
+fn the_limit_opens_only_the_parts_of_this_device() {
+    for running in Slot::ALL {
+        let mut f = from_cable();
+        let sectors = (0..f.data.len() as u32).step_by(SECTOR);
+        let device = device(running);
+        let mut limited = device.limit(&mut f, || ());
+        for at in sectors {
+            let parts = [LAYOUT.slot_region(running.other()), PROGRESS];
+            let inside = |part: &Region| (part.start..part.end).contains(&at);
+            let wanted = if LAYOUT.selection.contains(&at) || parts.iter().any(inside) {
+                Ok(())
+            } else {
+                Err(RegionError::Refused(RangeError::Outside))
+            };
+            assert_eq!(limited.erase_sector(at), wanted, "{running:?} {at:#x}");
+        }
+    }
 }
