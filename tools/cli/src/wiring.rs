@@ -188,6 +188,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_that_appears_after_the_checks_is_not_replaced() {
+        let folder = std::env::temp_dir().join(format!("auris-wiring-{}", std::process::id()));
+        write(&folder, "boards/a.toml", "first").unwrap();
+        let error = write(&folder, "boards/a.toml", "second").unwrap_err();
+        let text = fs::read_to_string(folder.join("boards/a.toml")).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(error.message().contains("exists already"), "{error:?}");
+        assert_eq!(text, "first");
+    }
+
+    #[test]
     fn the_examples_in_a_new_file_are_right() {
         let read = |text: String| {
             let wiring = auris_board::read_board("x.toml", |_| Ok(text.clone())).unwrap();

@@ -96,4 +96,5 @@ Rust's own library has an empty `version` and no `used_by`.
 - A heap is a variable whose name ends in `HEAP`. Auris has no heap yet, so this is only a rule for
   later.
 - The library and the program of the project count together.
-- Two versions of one package count together.
+- Two versions of one package count together, at the first. `auris explain` then says that it cannot
+  tell them apart.

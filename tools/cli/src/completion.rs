@@ -187,6 +187,8 @@ fn arguments(command: &Command, before: &[&str], word: &str) -> Vec<Candidate> {
     let mut all: Vec<Candidate> = match command.name {
         _ if before.iter().any(|word| !word.starts_with('-')) => Vec::new(),
         "help" => first_words(),
+        // Options in the list would keep the shell from showing files.
+        "board check" if word.is_empty() => return Vec::new(),
         // The rest needs a build to be known.
         "explain" => RULES
             .iter()
@@ -310,7 +312,10 @@ mod tests {
         assert_eq!(of("help board c"), "check");
         assert_eq!(of("help board check "), "--json --no-input --help");
         assert_eq!(of("board init x --target "), "esp32-wroom-32");
-        assert_eq!(of("board check bo"), "", "the shell completes a file");
+        for line in ["board check ", "board check bo"] {
+            assert_eq!(of(line), "", "the shell completes a file");
+        }
+        assert_eq!(of("board check --j"), "--json");
         assert_eq!(of("board nonsense "), "");
         assert_eq!(of("explain HW-10"), "HW-101 HW-102 HW-103");
         assert_eq!(
