@@ -286,7 +286,8 @@ import json, sys
 left = [b["limit_bytes"] - b["bytes"] for b in json.load(open(sys.argv[1]))["budgets"]]
 program, _, main, upper, code, rtc = left
 # Full instruction RAM is in the program too, so measure again then.
-print(16, 16, *(16 + n for n in (main, upper, code, rtc)))
+# Main data RAM fills up in steps of 64 bytes, because one variable starts on such an address.
+print(16, 16, *(16 + n for n in (main // 64 * 64, upper, code, rtc)))
 END
 )
 fill $full
@@ -302,14 +303,16 @@ END
 echo "full: $full"
 fill $full
 auris build
-/usr/bin/python3 -I - "$result/report.json" <<'END'
+main_left=$(/usr/bin/python3 -I - "$result/report.json" <<'END'
 import json, sys
 for budget in json.load(open(sys.argv[1]))["budgets"]:
     left = budget["limit_bytes"] - budget["bytes"]
-    # Main data RAM fills up in steps of 64 bytes, because one variable starts on such an address.
     most = {"bootloader": 49152, "main data RAM": 63}.get(budget["name"], 0)
     assert budget["ok"] and 0 <= left <= most, budget
+    if budget["name"] == "main data RAM":
+        print(left)
 END
+)
 # Constants that end around the start of a flash page. The code has to follow them directly: there
 # must be no filler of up to 64 KiB, which espflash adds if an address does not fit.
 fill 16 16 16 16 16 16
@@ -373,7 +376,7 @@ done
 fill 16 16 $((main + 64)) 16 16 16
 refuses 4 "main data RAM has less than 8 KiB left for the main stack"
 fill 16 16 $((main + 8192 + 64)) 16 16 16
-refuses 4 "main data RAM is 16 bytes over its limit"
+refuses 4 "main data RAM is $((64 - main_left)) bytes over its limit"
 cp "$work/main.rs" src/main.rs
 
 # A project with a library of its own. It is one package in the report, not two.
