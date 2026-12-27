@@ -2,8 +2,8 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, build, completion, doctor, explain, flash, inspect, monitor, new, output::Failure,
-    setup, wiring,
+    IS_RELEASE, build, completion, crashes, doctor, explain, flash, inspect, monitor, new,
+    output::Failure, setup, wiring,
 };
 
 pub struct Command {
@@ -62,7 +62,10 @@ const SAVE: Flag = flag(
 /// The first word of the commands that have two, and what they are about.
 pub const GROUPS: [(&str, &str); 2] = [
     ("board", "Check a board file, or start a new one"),
-    ("inspect", "Show the pins or the memory of a project"),
+    (
+        "inspect",
+        "Show the pins, the memory or the crashes of a project",
+    ),
 ];
 
 pub const COMMANDS: &[Command] = &[
@@ -217,6 +220,18 @@ measured in the finished program, and not on a running board.",
         options: &[LOCKED],
         example: "auris inspect memory --json",
         run: inspect::memory,
+    },
+    Command {
+        name: "inspect crashes",
+        about: "Show the crash records of the board",
+        word: "",
+        details: "\
+Reads the records of the last crashes from the board, the latest first, and restarts the board.
+Each one says which thread it was, why, and when. The build ID is the one that `auris build`
+shows. It changes nothing on the board, and the program on it does not have to run.",
+        options: &[PORT],
+        example: "auris inspect crashes",
+        run: crashes::run,
     },
     Command {
         name: "explain",
@@ -615,7 +630,7 @@ mod tests {
             ),
             (
                 "inspect --json",
-                "Use `auris inspect pins` or `auris inspect memory`",
+                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes`",
             ),
             (
                 "board chek",

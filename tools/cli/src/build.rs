@@ -9,6 +9,7 @@ use std::{
 use auris_boot::{Slot, crc32};
 use auris_pack::{FlashFile, FlashLayout};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
     commands::Options,
@@ -169,11 +170,13 @@ fn compile(
         layout,
     };
 
+    let id = id_text(Sha256::digest(&app).first_chunk().expect("it is longer"));
     if json {
         let text = object(&[
             ("ok", "true".into()),
             ("name", string(name)),
             ("version", string(version)),
+            ("build_id", string(&id)),
             ("profile", string(project.files.profile.id)),
             ("flash_size", string(project.files.flash_size.id)),
             ("target", string(project.target())),
@@ -188,7 +191,7 @@ fn compile(
     }
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
-        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  for flash   {}",
+        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n  for flash   {}",
         project.files.profile_name(),
         project.target(),
         app.len().div_ceil(1024),
@@ -245,6 +248,11 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
     })
 }
 
+/// The start of the hash of a program, which its crash records have too.
+pub fn id_text(id: &[u8; 8]) -> String {
+    format!("{:016x}", u64::from_be_bytes(*id))
+}
+
 /// What has to be the same for `flash --no-build`.
 fn built_for(
     project: &Project,
@@ -261,7 +269,7 @@ fn built_for(
     ]
 }
 
-fn layout_of(project: &Project) -> &'static FlashLayout {
+pub fn layout_of(project: &Project) -> &'static FlashLayout {
     let name = project.files.flash_size.layout;
     FlashLayout::named(name).unwrap_or_else(|| panic!("there is no flash layout {name}"))
 }
