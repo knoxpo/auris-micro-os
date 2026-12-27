@@ -13,7 +13,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | Folder | Contents |
 |---|---|
 | `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, crash records |
-| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. The Bluetooth controller starts on the board. No phone has connected yet |
+| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. An iPhone has paired with the Bluetooth example, and stayed connected for an hour |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |

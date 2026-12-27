@@ -17,8 +17,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
-**Next: K-02**, the 24-hour run. The decision in 0.6 was
-go and the chip basics are done, so the radio work in M2 can start too.
+**Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
 is set in the same commit as the work.
