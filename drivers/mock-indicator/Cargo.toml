@@ -3,6 +3,7 @@ name = "auris-mock-indicator"
 description = "Driver for a light that stands for a pump or a valve on a test bench"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

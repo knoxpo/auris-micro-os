@@ -14,8 +14,8 @@ for projects that use a local copy of this repository. The first release is stil
 - Projects depend on one package, `auris`. It does not show the chip's code, so a change there
   does not change anyone's program. A program can run threads, print, and use what the
   [board file](../docs/board-files.md) names.
-- The repository was private at first and became public on 26 December 2026. It still needs a
-  licence before a wider release.
+- The repository was private at first and became public on 26 December 2026. Its licence is
+  MIT or Apache-2.0, at the choice of the user, decided on 27 December 2026.
 - Steps 1 to 3 below start now, beside the radio work. Steps 4 to 6 follow the go or no-go
   decision (0.6).
 

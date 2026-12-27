@@ -3,6 +3,7 @@ name = "auris-macros"
 description = "The macros of the auris package that read files. Programs use them through auris"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

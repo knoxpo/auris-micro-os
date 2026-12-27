@@ -126,8 +126,7 @@ Rust and the ESP32 compiler stay, because other projects may use them. To remove
 
 ## How a release is made
 
-There has been none yet. The repository also has no licence yet, and the script below refuses to
-publish without one.
+There has been none yet.
 
 1. `. scripts/env.sh`, then `python3 -I scripts/release.py version 0.1.0`. It changes `Cargo.toml` and
    `Cargo.lock`. For the first release, also change the texts that say there is none: this page, both
