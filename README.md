@@ -63,8 +63,8 @@ cd device && <this folder>/target/debug/auris flash --monitor
 ```
 
 There is no release yet, so building it here is the only way to get the command. An install script
-for macOS and Linux, one for Windows and an npm package are written for the first release, but nothing
-is published, and the one for Windows has never run. [Installing](docs/install.md) describes them.
+for macOS and Linux, one for Windows and an npm package are written and tested for the first release,
+but nothing is published. [Installing](docs/install.md) describes them.
 
 `auris` alone shows a list of what you can do in the folder. In a terminal it asks for what is
 missing, and then shows the same command without questions, such as
@@ -93,8 +93,9 @@ a project, its settings and its Auris, and says how to fix what is wrong. With `
 checks the board, which restarts it. It installs nothing, and works outside a project too.
 `auris setup` installs what is missing, and `auris setup --dry-run` only shows it.
 
-macOS on Apple silicon is the only system where all this was tried. The command also compiles for
-Windows and Linux, but nobody has run it there.
+macOS on Apple silicon is the only system where all this was tried. On Linux and on Windows x64,
+`setup`, `new`, `build` and `doctor` work on GitHub's computers. Nobody has used a board there yet, and on
+Windows `flash`, `monitor` and the questions have not been tried at all.
 
 `auris build` only compiles the program and the bootloader, checks both, and writes
 `target/auris/flash.bin`. Its [report](docs/build-report.md) shows what takes flash and memory, and

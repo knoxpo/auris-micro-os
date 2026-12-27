@@ -42,7 +42,7 @@ A branch is created when its work starts. How branches work is described in
   Done when: one command installs the pinned toolchain, and builds run for host, ESP32 and RISC-V.
   Proof: [the setup test](https://github.com/knoxpo/auris-micro-os/actions/runs/52058916533) of commit 9e42a16 on a temporary Apple silicon Mac from GitHub, with macOS 26.7.3 and its own Rust and Homebrew hidden. `scripts/setup.sh` installed everything in 2 minutes, `scripts/check.sh` built and tested all three in 2 more, and a second `scripts/setup.sh` ended without an error.
   Only Apple silicon Macs. Espressif makes this compiler for Linux and Windows too, but not for Intel Macs, and `scripts/setup.sh` itself still needs an Apple silicon Mac.
-  Since then, `scripts/setup.sh` leaves everything for the ESP32 to `auris setup`, with the same versions and checksums, for Linux and Windows too. That was tried only with stand-ins, so the setup test has to run again.
+  Since then, `scripts/setup.sh` leaves everything for the ESP32 to `auris setup`, with the same versions and checksums, for Linux and Windows too. [The setup test](https://github.com/knoxpo/auris-micro-os/actions/runs/52092342563) of commit c8639ea passed with that on temporary Macs with macOS 26 and 15.
 - [x] **0.3 Bare start.**
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
   Proof on the ESP32: `bare-start` prints revision 3.1 and the reset reason, tests its memory and confirms itself, and its `fail-trial` build is rolled back. `start-test` passes. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no Espressif package.
@@ -174,11 +174,13 @@ the same work as an item from the PRD, the two are joined then.
   Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `auris` alone shows a list, `new` asks for what is missing, and the Tab key completes. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
   Works too: `auris monitor --screen`, a full screen that scrolls, searches, pauses, saves, and connects again by itself. Tests in pseudo terminals with a stand-in for the board cover it. On the ESP32, `flash --monitor --screen` wrote a program, showed it, restarted the board with a key, searched, paused, and saved with `--save`. Not tried there: the key that saves, and pulling out a real adapter.
   Works too, on this Mac only: `scripts/install.sh` and the npm launcher, with files that `scripts/release.py` built and a server on the same computer. See [installing](install.md).
-  Not tried: `scripts/install.ps1` and the release workflow have never run, and nobody has started `auris` on Windows or Linux. Real npm was not used either.
+  Works on Linux x64 and arm64 and on Windows x64, on [GitHub's computers](https://github.com/knoxpo/auris-micro-os/actions/runs/52092342563): `auris setup` with the real compiler, `new`, `build`, `doctor`, and the install scripts. On Linux, all tests of the command pass too.
+  Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and the release workflow.
   Missing: a first release. Nothing is published. Until then, projects work only with a local copy of this repository. The other commands in PRD section 11 are missing too.
 - [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
   Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
   Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
+  With what is on the board, without wiring: the `onboard` example is written for the BOOT button and the light at D2. It starts on the ESP32, and somebody still has to press the button.
   Missing: the real parts. Done when `bench` prints `bench: ok`, by the steps in [bench.md](bench.md#test-it).
 - [x] **H-02** Every board check has one passing and one failing example.
   Proof: HW-001 to HW-009 and HW-101 to HW-103 in `tools/board/tests/checks`, run by `scripts/check.sh`.

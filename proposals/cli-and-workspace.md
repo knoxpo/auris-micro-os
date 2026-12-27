@@ -286,10 +286,14 @@ closed window, and Ctrl-Z, `bg`, `fg` and `kill` in a shell. On the ESP32,
 paused, and saved the output. The key that saves and a real adapter that is unplugged were not tried
 there.
 
-Not tried: a whole `setup` on a computer without the tools, completion in fish and PowerShell,
+A whole `setup`, `new`, `build` and `doctor` ran on temporary computers of GitHub: Linux on x64 and
+arm64, and Windows on x64. On a Mac without the tools, `setup` and the build of this repository ran.
+
+Not tried: completion in fish and PowerShell,
 fetching Auris from GitHub, `doctor` with a board of an older revision or with less flash, pulling
-the cable during a write, and several boards at once. For Windows and Linux,
-`scripts/check.sh` only compiles the command. Nobody has run it there.
+the cable during a write, several boards at once, any board on Windows or Linux, and `flash`,
+`monitor` and the questions on Windows. `scripts/check.sh` only compiles the command for those two. The
+setup test, which is started by hand, runs it there.
 
 ## Later
 
