@@ -7,6 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
+mkdir -p target
 target=xtensa-esp32-none-elf
 tools=$(ls -d "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin | head -1)
 elf=target/fs-size/$target/release/example-esp32-fs-size
