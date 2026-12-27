@@ -1,0 +1,330 @@
+import { type RefObject, useEffect, useRef, useState } from 'react';
+import { bundle, draw, type Point, route } from './lanes';
+
+/** One lane, and the stretch of the page over which the light runs along it. */
+interface Lane {
+  path: string;
+  from: number;
+  to: number;
+  /** A bridge of the layers: it has its own drawing, so only the light is added. */
+  bridge?: boolean;
+  /** It comes out of the circuit at the top, and fades in there. */
+  first?: boolean;
+}
+interface Plan {
+  lanes: Lane[];
+  pins: Point[];
+  /** Where lanes end on the uppermost layer. */
+  landings: Point[];
+  /** The panels, and how far down the light has to be to reach each. */
+  panels: Array<[panel: Element, at: number]>;
+  width: number;
+  height: number;
+  start: number;
+}
+
+/** The lanes come up where the circuit fades out. */
+const FADE = 72;
+/** Below this width the headings leave no room beside them, and two lanes run along the edge. */
+const WIDE = 896;
+
+function plan(root: HTMLElement): Plan | null {
+  const origin = root.getBoundingClientRect();
+  const box = (element: Element) => {
+    const { left, right, top, bottom, width } = element.getBoundingClientRect();
+    return {
+      element,
+      left: left - origin.left,
+      right: right - origin.left,
+      top: top - origin.top,
+      bottom: bottom - origin.top,
+      middle: left - origin.left + width / 2,
+    };
+  };
+  type Box = ReturnType<typeof box>;
+  const one = (selector: string) => {
+    const found = root.querySelector(selector);
+    return found && box(found);
+  };
+  const all = (selector: string) => [...root.querySelectorAll(selector)].map(box);
+
+  const hero = one('.au-hero');
+  const modules = all('.au-module');
+  const emulator = one('.au-emulator');
+  const screens = all('.au-emulator > *');
+  const layers = one('.au-layers');
+  const slabs = all('.au-layers .au-slab .top');
+  const sides = all('.au-layers .au-slab .side');
+  const text = one('.au-layers-main > :last-child');
+  const boards = one('.au-boards > .au-dark');
+  const choice = one('.au-boards-ways > button');
+  const numbers = all('.au-panels[data-count="3"] > *');
+  const family = all('.au-family > *');
+  const closing = one('.au-closing');
+  if (!hero || modules.length !== 4 || !emulator || !layers || !text || !boards || !choice || !closing) return null;
+  if (!slabs.length || !sides.length || !numbers.length || !family.length) return null;
+
+  const width = origin.width;
+  const height = origin.height;
+  const wide = width >= WIDE;
+  const count = wide ? 4 : 2;
+  const pitch = wide ? 8 : 6;
+  const corridor = wide ? modules[0].left + (modules[1].right - modules[0].left) * 0.8 : width - 10;
+  /** Where lanes meet a panel that they do not spread over. */
+  const port = wide ? corridor : closing.right - 48;
+
+  const lanes: Lane[] = [];
+  const pins: Point[] = [];
+  const panels: Plan['panels'] = [];
+  const row = (xs: number[], y: number): Point[] => xs.map((x) => [x, y]);
+  const link = (
+    from: Point[],
+    to: Point[],
+    leave: number,
+    enter: number,
+    { middle = corridor, first }: { middle?: number; first?: boolean } = {},
+  ) => {
+    for (const points of route({ from, to, corridor: middle, leave, enter, pitch })) {
+      const [start, end] = [points[0], points[points.length - 1]];
+      lanes.push({ path: draw(points, wide ? 12 : 8), from: start[1], to: end[1], first });
+      if (!first) pins.push([start[0], leave]);
+      pins.push([end[0], enter]);
+    }
+  };
+  const reach = (panel: Box) => panels.push([panel.element, panel.top]);
+
+  // Out of the circuit, to the four parts.
+  const start = hero.bottom - FADE;
+  const begin = row(bundle(wide ? corridor : width * 0.7, count, pitch), start);
+  const [micro, cli, ota, connect] = modules;
+  const inTwo = (left: Box, y: number): Point[] => [
+    ...row(bundle(left.left + (left.right - left.left) * 0.7, 2, pitch), y),
+    ...row(bundle(corridor, 4, pitch).slice(2), y),
+  ];
+  if (wide) {
+    link(begin, inTwo(micro, micro.top), hero.bottom, micro.top, { first: true });
+    for (const [above, below] of [[micro, ota], [cli, connect]]) {
+      const xs = [0.3, 0.7].flatMap((share) =>
+        bundle(above.left + (above.right - above.left) * share, 2, pitch),
+      );
+      for (const x of xs) {
+        lanes.push({ path: `M${x} ${above.bottom}V${below.top}`, from: above.bottom, to: below.top });
+        pins.push([x, above.bottom], [x, below.top]);
+      }
+    }
+    link(inTwo(ota, ota.bottom), row(bundle(port, count, pitch), emulator.top), ota.bottom, emulator.top);
+  } else {
+    link(begin, row(bundle(port, count, pitch), micro.top), hero.bottom, micro.top, { first: true });
+    for (const [i, above] of modules.slice(0, -1).entries()) {
+      const below = modules[i + 1];
+      for (const x of bundle(port, count, pitch)) {
+        lanes.push({ path: `M${x} ${above.bottom}V${below.top}`, from: above.bottom, to: below.top });
+        pins.push([x, above.bottom], [x, below.top]);
+      }
+    }
+    link(
+      row(bundle(port, count, pitch), connect.bottom),
+      row(bundle(port, count, pitch), emulator.top),
+      connect.bottom,
+      emulator.top,
+    );
+  }
+  for (const panel of [...modules, ...screens]) reach(panel);
+
+  // Onto the uppermost layer. The layers are drawn from the lowest to the uppermost.
+  const upper = slabs[slabs.length - 1];
+  link(
+    row(bundle(port, count, pitch), emulator.bottom),
+    row(bundle(upper.middle, count, pitch), upper.top + 20),
+    emulator.bottom,
+    layers.top,
+  );
+  const landings = row(bundle(upper.middle, count, pitch), upper.top + 20);
+  reach(layers);
+  // Down the bridges that there are, and out of the board at the bottom.
+  for (const bridge of all('.au-layers .bridge:not([data-planned])'))
+    lanes.push({
+      path: `M${bridge.middle} ${bridge.top}V${bridge.bottom}`,
+      from: bridge.top,
+      to: bridge.bottom,
+      bridge: true,
+    });
+  const lowest = sides[0];
+  // The choices of a board stand above their panel where there is no room beside it.
+  const door = choice.top < boards.top - 4 ? choice.top : boards.top;
+  // Where the text stands below the drawing, the lanes come out of the panel instead of crossing it.
+  const beside = text.top < lowest.bottom;
+  link(
+    beside
+      ? bundle(lowest.right, count, pitch).map((x) => [x, lowest.bottom - Math.abs(x - lowest.right) * 0.46])
+      : row(bundle(port, count, pitch), layers.bottom),
+    row(bundle(port, count, pitch), door),
+    layers.bottom,
+    door,
+  );
+  reach(boards);
+
+  // One lane for each number, each profile and each column of the footer, where there is room.
+  const spread = (boxes: Box[], y: 'top' | 'bottom'): Point[] =>
+    wide ? boxes.map((each) => [each.middle, each[y]]) : row(bundle(port, count, pitch), y === 'top' ? boxes[0].top : boxes[boxes.length - 1].bottom);
+  const table = numbers[0].element.parentElement as Element;
+  const profiles = family[0].element.parentElement as Element;
+  const [tableBox, profilesBox] = [box(table), box(profiles)];
+  link(
+    row(bundle(port, wide ? numbers.length : count, pitch), boards.bottom),
+    spread(numbers, 'top').map(([x]) => [x, tableBox.top]),
+    boards.bottom,
+    tableBox.top,
+  );
+  reach(tableBox);
+  link(
+    row(bundle(port, wide ? family.length : count, pitch), tableBox.bottom),
+    spread(family, 'top').map(([x]) => [x, profilesBox.top]),
+    tableBox.bottom,
+    profilesBox.top,
+  );
+  reach(profilesBox);
+  const centre = closing.middle;
+  link(
+    spread(family, 'bottom').map(([x]) => [x, profilesBox.bottom]),
+    row(bundle(centre, wide ? family.length : count, pitch), closing.top),
+    profilesBox.bottom,
+    closing.top,
+    { middle: centre },
+  );
+  reach(closing);
+  // The footer comes right after the root, so its edge is the end of the drawing.
+  const footer = root.nextElementSibling;
+  const columns = footer ? [...footer.querySelectorAll('.au-footer-top > *')].map(box) : [];
+  const line = columns.filter((column) => Math.abs(column.top - columns[columns.length - 1].top) < 4);
+  const ends = wide && line.length > 1 ? line.map((column) => column.left + 22) : bundle(centre, count, pitch);
+  link(
+    row(bundle(centre, ends.length, pitch), closing.bottom),
+    row(ends, height),
+    closing.bottom,
+    height,
+    { middle: centre },
+  );
+  return { lanes, pins, landings, panels, width, height, start };
+}
+
+/** The length of the bright end of the light. */
+const HEAD = 90;
+
+/**
+ * The lanes of the circuit at the top go on down the page: into each panel, through the layers and
+ * to the footer. The light on them follows the scrolling, and rests when the page does.
+ */
+export function BoardLanes({ root }: { root: RefObject<HTMLElement | null> }) {
+  const [drawn, setDrawn] = useState<Plan | null>(null);
+  const group = useRef<SVGGElement>(null);
+
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    let last = '';
+    const measure = () => {
+      const next = plan(element);
+      const key = next ? JSON.stringify([next.lanes, next.pins]) : '';
+      if (key === last) return;
+      last = key;
+      setDrawn(next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const panel of element.querySelectorAll('.au-section > :last-child')) observer.observe(panel);
+    return () => observer.disconnect();
+  }, [root]);
+
+  useEffect(() => {
+    const element = root.current;
+    if (!drawn || !group.current || !element) return;
+    const lanes = [...group.current.children].map((child, i) => {
+      const [lit, head] = child.querySelectorAll<SVGPathElement>('[data-light]');
+      return { ...drawn.lanes[i], lit, head, length: lit.getTotalLength(), shown: -1 };
+    });
+    const show = (light: number) => {
+      for (const lane of lanes) {
+        const size = Math.min(HEAD, lane.length);
+        const share = Math.min(1, Math.max(0, (light - lane.from) / (lane.to - lane.from)));
+        const place = share * (lane.length + size);
+        if (place === lane.shown) continue;
+        lane.shown = place;
+        const rest = lane.length + 10;
+        const end = Math.min(place, lane.length);
+        const back = Math.max(0, place - size);
+        lane.lit.style.strokeDasharray = `${lane.bridge ? 0 : end} ${rest}`;
+        lane.head.style.strokeDasharray = `0 ${back} ${Math.max(0, end - back)} ${rest}`;
+      }
+      for (const [panel, at] of drawn.panels) panel.toggleAttribute('data-powered', light >= at);
+    };
+    const clear = () => {
+      for (const [panel] of drawn.panels) panel.removeAttribute('data-powered');
+    };
+
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0;
+    let light = -1;
+    /** A little below the middle of the window, and at its lower edge at the end of the page. */
+    const goal = () => {
+      const page = document.documentElement;
+      const room = page.scrollHeight - innerHeight;
+      const share = room > 0 ? Math.min(1, Math.max(0, scrollY / room)) : 1;
+      return innerHeight * (0.55 + 0.45 * share) - element.getBoundingClientRect().top;
+    };
+    const move = () => {
+      const to = goal();
+      light = light < 0 || Math.abs(to - light) < 0.5 ? to : light + (to - light) * 0.16;
+      show(light);
+      frame = light === to ? 0 : requestAnimationFrame(move);
+    };
+    const wake = () => {
+      if (still.matches) show(Number.MAX_SAFE_INTEGER);
+      else if (!frame) frame = requestAnimationFrame(move);
+    };
+    if (still.matches) wake();
+    else show((light = goal()));
+    addEventListener('scroll', wake, { passive: true });
+    addEventListener('resize', wake);
+    still.addEventListener('change', wake);
+    return () => {
+      cancelAnimationFrame(frame);
+      removeEventListener('scroll', wake);
+      removeEventListener('resize', wake);
+      still.removeEventListener('change', wake);
+      clear();
+    };
+  }, [drawn, root]);
+
+  if (!drawn) return null;
+  const { lanes, pins, landings, width, height, start } = drawn;
+  return (
+    <svg className="au-board-lanes" width={width} height={height} aria-hidden="true">
+      <defs>
+        <linearGradient id="au-lane-fade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={start} y2={start + FADE}>
+          <stop stopColor="#000" />
+          <stop offset="1" stopColor="#fff" />
+        </linearGradient>
+        <mask id="au-lane-mask" maskUnits="userSpaceOnUse" x="0" y={start} width={width} height={height}>
+          <rect y={start} width={width} height={height} fill="url(#au-lane-fade)" />
+        </mask>
+      </defs>
+      <g ref={group}>
+        {lanes.map(({ path, bridge, first }, i) => (
+          <g key={i} mask={first ? 'url(#au-lane-mask)' : undefined}>
+            {!bridge && <path d={path} />}
+            <path d={path} data-light="on" strokeDasharray="0 99999" />
+            <path d={path} data-light="head" strokeDasharray="0 99999" />
+          </g>
+        ))}
+      </g>
+      {pins.map(([x, y], i) => (
+        <rect key={i} className="pin" x={x - 2.5} y={y - 5} width="5" height="10" rx="1" />
+      ))}
+      {landings.map(([x, y], i) => (
+        <circle key={i} cx={x} cy={y} r="2.75" />
+      ))}
+    </svg>
+  );
+}

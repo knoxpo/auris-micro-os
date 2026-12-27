@@ -757,6 +757,52 @@ button.au-part:hover,
   }
 }
 
+/* The lanes of the circuit go on down the home page, from panel to panel. */
+.au-board {
+  position: relative;
+}
+/* Room for the lanes between a heading and its panel. */
+@media (min-width: 56rem) {
+  .au-board .au-section {
+    gap: 3.5rem;
+  }
+}
+.au-board-lanes {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.au-board-lanes path {
+  fill: none;
+  stroke: color-mix(in oklab, var(--auris-brand) 48%, var(--color-fd-background));
+  stroke-width: 2;
+}
+.au-board-lanes [data-light="on"] {
+  stroke: var(--auris-brand);
+}
+.au-board-lanes [data-light="head"] {
+  stroke: color-mix(in oklab, var(--color-fd-primary) 60%, var(--color-fd-foreground));
+}
+/* The gold of the pins of the processor. */
+.au-board-lanes .pin {
+  fill: #b99a62;
+}
+.au-board-lanes circle {
+  fill: var(--color-fd-card);
+  stroke: var(--auris-brand);
+  stroke-width: 2;
+}
+.au-board .au-panels,
+.au-board .au-layers,
+.au-board .au-closing,
+.au-board .au-dark {
+  transition: border-color 300ms;
+}
+.au-board [data-powered]:not(:hover) {
+  border-color: color-mix(in oklab, var(--auris-brand) 65%, var(--color-fd-border));
+}
+
 .au-sections {
   display: grid;
   gap: clamp(5rem, 9vw, 8rem);

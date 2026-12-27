@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Link } from 'react-router';
+import { BoardLanes } from './board-lanes';
 import { Boards } from './boards';
 import CliEmulator from './demos/cli-emulator';
 import SystemLayers from './demos/system-layers';
@@ -133,113 +134,117 @@ const numbers = [
 ];
 
 export function Home() {
+  const board = useRef<HTMLDivElement>(null);
   return (
     <SiteLayout title="Auris Micro OS: build closer to hardware">
-      <Hero />
+      <div ref={board} className="au-board">
+        <Hero />
 
-      <div className="au-wide au-sections">
-        <Section
-          title="One system, four parts"
-          text="Everything between your code and the chip, made to work together."
-        >
-          <div className="au-modules">
-            <Module
-              name="Auris Micro OS"
-              url="/micro-os"
-              title="The most urgent thread always runs"
-              text="Threads with fixed priorities, and everything they need to work together, in a kernel that never allocates memory."
-            >
-              <KernelPicture />
-            </Module>
-            <Module
-              name="CLI"
-              url="/cli"
-              title="One command from idea to board"
-              text="Create a project, build it, write it to the board and watch it run. If something is missing, auris doctor says how to fix it."
-            >
-              <CliPicture />
-            </Module>
-            <Module
-              name="Auris OTA"
-              url="/ota"
-              title="A new version has to prove itself"
-              text="Two slots, and one trial for each update. If it fails, the last good version comes back."
-            >
-              <OtaPicture />
-            </Module>
-            <Module
-              name="Auris Connect"
-              url="/connect"
-              title="Next: talk to a phone"
-              text="The groundwork for Bluetooth is there. Connections do not work yet."
-              note="In development"
-            >
-              <ConnectPicture />
-            </Module>
-          </div>
-        </Section>
+        <div className="au-wide au-sections">
+          <Section
+            title="One system, four parts"
+            text="Everything between your code and the chip, made to work together."
+          >
+            <div className="au-modules">
+              <Module
+                name="Auris Micro OS"
+                url="/micro-os"
+                title="The most urgent thread always runs"
+                text="Threads with fixed priorities, and everything they need to work together, in a kernel that never allocates memory."
+              >
+                <KernelPicture />
+              </Module>
+              <Module
+                name="CLI"
+                url="/cli"
+                title="One command from idea to board"
+                text="Create a project, build it, write it to the board and watch it run. If something is missing, auris doctor says how to fix it."
+              >
+                <CliPicture />
+              </Module>
+              <Module
+                name="Auris OTA"
+                url="/ota"
+                title="A new version has to prove itself"
+                text="Two slots, and one trial for each update. If it fails, the last good version comes back."
+              >
+                <OtaPicture />
+              </Module>
+              <Module
+                name="Auris Connect"
+                url="/connect"
+                title="Next: talk to a phone"
+                text="The groundwork for Bluetooth is there. Connections do not work yet."
+                note="In development"
+              >
+                <ConnectPicture />
+              </Module>
+            </div>
+          </Section>
 
-        <Section
-          title="Try the command line"
-          text="No board needed. Start typing and the list shows what fits, or type auris alone and choose. Then write a program to the emulated board, and make it crash."
-        >
-          <CliEmulator />
-        </Section>
+          <Section
+            title="Try the command line"
+            text="No board needed. Start typing and the list shows what fits, or type auris alone and choose. Then write a program to the emulated board, and make it crash."
+          >
+            <CliEmulator />
+          </Section>
 
-        <Section
-          title="Layers with clear bridges"
-          text="Your program sees only the top, and the kernel knows no chip. Choose a layer to see what is in it, or see how the layers work together."
-        >
-          <SystemLayers />
-        </Section>
+          <Section
+            title="Layers with clear bridges"
+            text="Your program sees only the top, and the kernel knows no chip. Choose a layer to see what is in it, or see how the layers work together."
+          >
+            <SystemLayers />
+          </Section>
 
-        <Boards />
+          <Boards />
 
-        <Section
-          title="Measured on the board"
-          text={
-            <>
-              On the first board, with one core at 240 MHz. The times hold for 99 of 100 samples.{' '}
-              <Link to="/docs/kernel/performance">See all results</Link>
-            </>
-          }
-        >
-          <dl className="au-panels" data-count="3">
-            {numbers.map(([value, text]) => (
-              <div key={value}>
-                <dt>{value}</dt>
-                <dd>{text}</dd>
-              </div>
-            ))}
-          </dl>
-        </Section>
+          <Section
+            title="Measured on the board"
+            text={
+              <>
+                On the first board, with one core at 240 MHz. The times hold for 99 of 100 samples.{' '}
+                <Link to="/docs/kernel/performance">See all results</Link>
+              </>
+            }
+          >
+            <dl className="au-panels" data-count="3">
+              {numbers.map(([value, text]) => (
+                <div key={value}>
+                  <dt>{value}</dt>
+                  <dd>{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </Section>
 
-        <Section
-          id="profiles"
-          title="One family, five sizes"
-          text={
-            <>
-              A profile is a planned budget for the whole flash. Micro comes first, and the others are
-              on the roadmap. <Link to="/micro-os#family">See the family</Link>
-            </>
-          }
-        >
-          <ProfilePanel />
-        </Section>
+          <Section
+            id="profiles"
+            title="One family, five sizes"
+            text={
+              <>
+                A profile is a planned budget for the whole flash. Micro comes first, and the others are
+                on the roadmap. <Link to="/micro-os#family">See the family</Link>
+              </>
+            }
+          >
+            <ProfilePanel />
+          </Section>
 
-        <section className="au-closing">
-          <h2>Start with one thread.</h2>
-          <p>Three steps take you from the repository to a program on your board.</p>
-          <Command />
-          <div className="flex flex-wrap justify-center gap-3">
-            <Link to="/docs/quick-start" className="au-button" data-primary>
-              Quick start
-            </Link>
-            <a href={repository} className="au-button">
-              View on GitHub
-            </a>
-          </div>
-        </section>
+          <section className="au-closing">
+            <h2>Start with one thread.</h2>
+            <p>Three steps take you from the repository to a program on your board.</p>
+            <Command />
+            <div className="flex flex-wrap justify-center gap-3">
+              <Link to="/docs/quick-start" className="au-button" data-primary>
+                Quick start
+              </Link>
+              <a href={repository} className="au-button">
+                View on GitHub
+              </a>
+            </div>
+          </section>
+        </div>
+        <BoardLanes root={board} />
       </div>
     </SiteLayout>
   );
