@@ -247,6 +247,87 @@ fn the_new_program_starts_after_any_slot_choice() {
     }
 }
 
+/// The bootloader has to begin to listen before its watchdog restarts the device.
+#[test]
+fn no_slot_is_read_twice_before_it_begins() {
+    struct Counts(Sim, usize);
+    impl Flash for Counts {
+        type Error = PowerCut;
+        fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), PowerCut> {
+            self.1 += buf.len();
+            self.0.read(offset, buf)
+        }
+        fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
+            self.0.program(offset, data)
+        }
+        fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
+            self.0.erase_sector(offset)
+        }
+    }
+    let records = 2 * (IMAGE_RECORD_LEN + SELECTION_RECORD_LEN);
+    for (first, second) in [
+        (Slot::A, Slot::B),
+        (Slot::B, Slot::A),
+        (Slot::A, Slot::A),
+        (Slot::B, Slot::B),
+    ] {
+        for (tried, confirmed) in [(false, false), (true, false), (true, true)] {
+            let mut f = damaged(&TWO);
+            for (at, sequence, slot) in [(0x1000, 4, first), (0x2000, 5, second)] {
+                let selection = Selection {
+                    tried,
+                    confirmed,
+                    ..Selection::new(sequence, slot)
+                };
+                f.data[at..at + SELECTION_RECORD_LEN].copy_from_slice(&selection.to_bytes());
+            }
+            let mut f = Counts(f, 0);
+            assert_eq!(next(choose(&mut f, &TWO)), Next::Recover);
+            assert_eq!(f.1, records + 2 * LENGTH as usize, "{first:?} {second:?}");
+        }
+    }
+}
+
+/// An erase that fails must not pass as done, even if the bytes behind it can be written.
+#[test]
+fn a_failed_erase_is_reported() {
+    struct Stuck(Sim, u32);
+    impl Flash for Stuck {
+        type Error = PowerCut;
+        fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), PowerCut> {
+            self.0.read(offset, buf)
+        }
+        fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
+            self.0.program(offset, data)
+        }
+        fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
+            if offset == self.1 {
+                return Err(PowerCut);
+            }
+            self.0.erase_sector(offset)
+        }
+    }
+    let refused = Reply::Refused(Reason::Flash);
+    let answer = |stuck: u32, requests: &[Request]| {
+        let mut f = Stuck(damaged(&TWO), stuck);
+        // Already empty, so that a write alone would work.
+        f.0.data[stuck as usize..stuck as usize + SECTOR].fill(0xFF);
+        let mut recovery = Recovery::new(&TWO, 1);
+        let replies = requests.iter().map(|request| {
+            let message = bytes(|put| request.write(put));
+            recovery.answer(&mut f, request.kind(), &message).unwrap()
+        });
+        replies.collect::<Vec<_>>()
+    };
+    let begin = Request::Begin(record(2));
+    let part = Request::Part {
+        offset: 0,
+        data: &[0; PART],
+    };
+    assert_eq!(answer(TWO.image_record(Slot::A), &[begin]), [refused]);
+    assert_eq!(answer(TWO.slot_a, &[begin, part]), [Reply::Good, refused]);
+}
+
 #[test]
 fn the_power_goes_at_every_write_and_erase() {
     for layout in [ONE, TWO] {
@@ -391,6 +472,17 @@ fn what_does_not_fit_is_refused_before_anything_is_erased() {
         let reply = device.ask(Request::Compare { offset, crc: 0 });
         assert_eq!(reply, Ok(Reply::Refused(Reason::Part)), "{offset}");
     }
+    // A program that ends with a sector. Nothing begins behind it.
+    let mut whole = good;
+    whole.length = SECTOR as u32;
+    assert_eq!(device.ask(Request::Begin(whole)), Ok(Reply::Good));
+    device.flash.log.clear();
+    let (offset, crc) = (SECTOR as u32, 0);
+    let behind = device.ask(Request::Compare { offset, crc });
+    assert_eq!(behind, Ok(Reply::Refused(Reason::Part)));
+    let data = &data[..4];
+    let behind = device.ask(Request::Part { offset, data });
+    assert_eq!(behind, Ok(Reply::Refused(Reason::Part)));
     assert!(device.flash.log.is_empty());
 }
 

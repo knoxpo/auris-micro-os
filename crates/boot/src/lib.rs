@@ -160,6 +160,9 @@ impl<E> From<E> for Error<E> {
 }
 
 /// Picks the slot to start. Call once per reset: it uses up an update's one trial.
+///
+/// It reads the program in each slot at most once, because that takes most of the time that the
+/// watchdog allows.
 pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<F::Error>> {
     let Some(slot_b) = &layout.slot_b else {
         let image = check_image(flash, layout, Slot::A)?.ok_or(Error::NothingToStart)?;
@@ -168,6 +171,13 @@ pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<
             image,
             reason: Reason::Fallback,
         });
+    };
+    let mut checked = [None; 2];
+    let mut image_in = |flash: &mut F, slot: Slot| -> Result<_, F::Error> {
+        if checked[slot.index()].is_none() {
+            checked[slot.index()] = Some(check_image(flash, layout, slot)?);
+        }
+        Ok(checked[slot.index()].flatten())
     };
     let mut refused = [false; 2];
     // The newest slot that was refused, and the record that still has to say so.
@@ -189,7 +199,7 @@ pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<
             failed.get_or_insert((offset, slot));
             continue;
         }
-        let Some(image) = check_image(flash, layout, slot)? else {
+        let Some(image) = image_in(flash, slot)? else {
             continue;
         };
         if selection.confirmed {
@@ -221,7 +231,7 @@ pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<
     let accepted = order.iter().filter(|s| !refused[s.index()]);
     let others = order.iter().filter(|s| refused[s.index()]);
     for &slot in accepted.chain(others) {
-        if let Some(image) = check_image(flash, layout, slot)? {
+        if let Some(image) = image_in(flash, slot)? {
             reject(flash, failed, slot)?;
             return Ok(Choice {
                 slot,
