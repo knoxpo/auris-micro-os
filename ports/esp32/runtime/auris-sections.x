@@ -39,7 +39,9 @@ SECTIONS
   /* Never cleared: what a program leaves for the next start. */
   .rtc_slow (NOLOAD) : ALIGN(4) { *(.rtc_slow.auris) *(.rtc_slow .rtc_slow.*) } > rtc_slow
 
-  .rodata : ALIGN(4)
+  /* At a fixed address, also if a constant wants a larger alignment. That one then gets it inside.
+     Otherwise all constants would move away from the headers, and the filler would be back. */
+  .rodata (ORIGIN(constants)) :
   {
     *(.rodata .rodata.* .srodata .srodata.*)
     . = ALIGN(4);
