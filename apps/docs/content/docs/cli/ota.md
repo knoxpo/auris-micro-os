@@ -86,3 +86,7 @@ If the cable comes off or you press Ctrl-C, the device goes on with its old vers
 `--port` chooses [the port](index.md#which-port). With `--json`, the result has `version`, `version_before`, `image_bytes` and `continued_at`, the byte where the transfer went on.
 
 Close `auris monitor` first: only one program can have the port. While an update runs, the text of the device is not shown.
+
+## auris ota recover
+
+For a device on which no program can start. It sends a program to the bootloader, without a signature. [Recovery over the cable](../ota/recovery.md) describes it.
