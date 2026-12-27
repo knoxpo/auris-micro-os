@@ -1,0 +1,46 @@
+---
+description: Create a project for a target or a known board.
+branch: main
+code: [tools/cli/src/new.rs, tools/cli/src/main.rs]
+---
+
+# auris new
+
+```bash
+auris new
+```
+
+Creates a project in a new folder. In a terminal, it asks for whatever is missing: the name, the profile and the board. At the end, it shows the same command without questions, such as:
+
+```bash
+auris new device --profile micro --board esp32-devkit-v1 --os-path <the repository>
+```
+
+It checks everything first, so a command that fails writes nothing. The [files](first-project.md) are described on their own page.
+
+| Option | Meaning |
+|---|---|
+| `--profile <ID>` | The budget for the flash. Only `micro` works |
+| `--target <ID>` | The chip or module, such as `esp32-wroom-32` |
+| `--board <ID>` | A [known board](../boards/index.md#boards), such as `esp32-devkit-v1`. Selects the target as well |
+| `--os-path <DIR>` | The copy of the repository that this command was built from. Needed until the first release |
+| `--json` | Prints the result as JSON, and never asks |
+
+In a script, nothing is asked. A missing name, profile or target then ends with exit code 2, and so does a missing `--os-path`.
+
+## Names
+
+A name starts with a letter from a to z, and has only a to z, 0 to 9, `-` and `_`. Names that Rust, Cargo or Windows use are refused. So is a folder that exists already.
+
+## Profiles
+
+```text
+Profiles, with their planned budget for the whole flash:
+  1  nano        32-256 KiB      planned
+  2  lite        512 KiB-1 MiB   planned
+  3  micro       2 MiB
+  4  micro-plus  4-16 MiB        planned
+  5  edge        32 MiB or more  planned
+```
+
+A planned profile is refused.

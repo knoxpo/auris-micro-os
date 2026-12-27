@@ -1,0 +1,70 @@
+import { expect, test } from 'bun:test';
+import { Glob } from 'bun';
+import meta from '../content/docs/meta.json';
+import cli from './cli-data.json';
+import * as flows from './flows';
+import { parts as boardParts, ways } from './boards';
+import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
+import { products } from './products';
+import { after, begin, press, running, step } from './scheduler';
+import { afterCut, phases } from './update';
+import { compared, programSize, variants } from './variants';
+
+test('every link of the home and product pages leads somewhere', async () => {
+  const known = new Set<string>(['/', ...products.map(({ url }) => url)]);
+  // Every address is in the list as text, however deep its folder is.
+  for (const [, page] of JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g))
+    known.add(`/docs/${page}`.replace(/\/index$/, ''));
+  const links: string[] = [];
+  for await (const file of new Glob('**/*.{ts,tsx}').scan(import.meta.dir)) {
+    if (file.endsWith('.test.ts')) continue;
+    const text = await Bun.file(`${import.meta.dir}/${file}`).text();
+    for (const [, url] of text.matchAll(/(?:to=|url[=:] ?|docs: |, )["'](\/[a-z][^"'#]*)/g)) links.push(url);
+  }
+  expect(links.length).toBeGreaterThan(40);
+  expect(links.filter((url) => !known.has(url) && !url.startsWith('/dev/'))).toEqual([]);
+});
+
+test('the pump runs at once, and the others go on after it', () => {
+  const pressed = step(press(begin()));
+  expect(pressed.past.at(-1)).toBe('pump');
+  expect(running(after(pressed, 40))).not.toBe('pump');
+});
+
+test('a power cut leaves the version that the bootloader would choose', () => {
+  const at = (index: number) => afterCut(phases[index].from + 1).slot;
+  expect([at(0), at(1), at(2), at(3)]).toEqual(['A', 'A', 'A', 'B']);
+});
+
+test('each step of a workflow goes between two parties that are shown', () => {
+  for (const { parties, steps } of Object.values(flows))
+    for (const { from, to } of steps) {
+      expect(from).not.toBe(to);
+      expect(Math.max(from, to)).toBeLessThan(parties.length);
+    }
+});
+
+test('the pump does not go on without the phone that answers for it', () => {
+  const away = leave(fromPhone(beginLink()));
+  expect(away.device).toEqual({ on: false, version: 3 });
+  expect(away.phone).toEqual({ on: true, version: 2 });
+  expect(fromPhone(away)).toBe(away);
+  expect(comeBack(away).phone).toEqual(away.device);
+  // Switched on at the device, it goes on.
+  expect(leave(fromDevice(beginLink())).device.on).toBe(true);
+});
+
+test('the parts of each variant fill its flash', () => {
+  for (const { flash, parts } of Object.values(variants))
+    expect(parts.reduce((sum, [, size]) => sum + size, 0)).toBe(flash);
+  for (const row of compared) expect(row.length).toBe(6);
+  expect(Math.round(Number(/program +(\d+)/.exec(cli.report)?.[1]) / 1024)).toBe(programSize);
+});
+
+test('each way to a board names parts that exist, and leaves the kernel alone', () => {
+  for (const { needs } of ways) {
+    for (const part of Object.keys(needs)) expect(boardParts).toContain(part);
+    expect(needs.Kernel).toBeUndefined();
+    expect(needs['Your program']).toBeUndefined();
+  }
+});

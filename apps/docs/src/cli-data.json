@@ -1,0 +1,383 @@
+{
+  "commit": "709d2ba",
+  "version": "auris 0.0.0 (built from source, not a release)",
+  "overview": "The command line of Auris Micro OS. Alone, in a terminal, it shows a list to choose from.\n\nusage: auris <command> [options]\n\n  new         Create a project\n  build       Compile and check the program, without a board\n  flash       Build, write it to the board, and restart the board\n  monitor     Restart the board and show its output\n  setup       Install the compiler and tools for the ESP32\n  doctor      Check this computer and this project\n  completion  Print the script that completes with the Tab key\n  help        Show every command, or explain one\n\nAll commands:\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help      explain a command. Also -h\n  --version   print the version. Also -V\n\n`auris <command> --help` explains one command.\n\nexit codes: 0 success, 1 failed, 2 wrong usage, 3 the board was not found or does not answer,\n4 a budget is exceeded, 130 a question was cancelled",
+  "start": [
+    [
+      "new",
+      "Create a project"
+    ],
+    [
+      "build",
+      "Compile and check the program, without a board"
+    ],
+    [
+      "flash",
+      "Build, write it to the board, and restart the board"
+    ],
+    [
+      "monitor",
+      "Restart the board and show its output"
+    ],
+    [
+      "setup",
+      "Install the compiler and tools for the ESP32"
+    ],
+    [
+      "doctor",
+      "Check this computer and this project"
+    ],
+    [
+      "completion",
+      "Print the script that completes with the Tab key"
+    ],
+    [
+      "help",
+      "Show every command, or explain one"
+    ],
+    [
+      "--version",
+      "print the version. Also -V"
+    ],
+    [
+      "--help",
+      "explain a command. Also -h"
+    ]
+  ],
+  "commands": [
+    [
+      "new",
+      "Create a project"
+    ],
+    [
+      "build",
+      "Compile and check the program, without a board"
+    ],
+    [
+      "flash",
+      "Build, write it to the board, and restart the board"
+    ],
+    [
+      "monitor",
+      "Restart the board and show its output"
+    ],
+    [
+      "setup",
+      "Install the compiler and tools for the ESP32"
+    ],
+    [
+      "doctor",
+      "Check this computer and this project"
+    ],
+    [
+      "completion",
+      "Print the script that completes with the Tab key"
+    ],
+    [
+      "help",
+      "Show every command, or explain one"
+    ]
+  ],
+  "help": {
+    "new": "Creates a project in a folder called <name>. In a terminal, it asks for what is missing.\n\nusage: auris new <name> [options]\n\n  --profile <ID>   flash budget: micro. The other profiles are planned\n  --target <ID>    chip or module, such as esp32-wroom-32\n  --board <ID>     known board, such as esp32-devkit-v1. Selects the target as well\n  --os-path <DIR>  the copy of the Auris repository that this command was built from.\n                   Needed until the first release\n  --json           print the result as JSON, and never ask. `monitor` prints one JSON object\n                   per line of output, and one at the end\n  --no-input       never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help           explain a command. Also -h\n\nexample: auris new device --profile micro --board esp32-devkit-v1 --os-path ../auris-micro-os",
+    "build": "Compiles the project in the current folder and its bootloader, checks them, and writes\ntarget/auris/flash.bin, which holds the first 1 MiB of flash. It reports how much flash and\nmemory they take, what is in the program and why, and also writes that to\ntarget/auris/report.json.\n\nusage: auris build [options]\n\n  --locked    fail if Cargo.lock would change. For automatic builds\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help      explain a command. Also -h\n\nexample: auris build --locked",
+    "flash": "Builds, writes the program and the bootloader to the board, and restarts it. Calibration,\nfactory data and settings on the board stay.\n\nusage: auris flash [options]\n\n  --port <PORT>   the board's serial port. Without it, AURIS_PORT or the only USB adapter\n  --no-build      write the result of the last build\n  --dry-run       show what would be written and what stays. Does not open the port\n  --monitor       show the output afterwards. Takes --seconds, --until, --screen and --save too\n  --screen        full screen, to scroll back, search, pause and restart. Shows its keys with ?\n                  Plain output if nobody can press a key, or in a small window\n  --save <FILE>   write the output to a new file too, without colours and control characters\n  --seconds <N>   stop after this time\n  --until <TEXT>  stop when the output contains this text. Fails if it never does\n  --locked        fail if Cargo.lock would change. For automatic builds\n  --json          print the result as JSON, and never ask. `monitor` prints one JSON object\n                  per line of output, and one at the end\n  --no-input      never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help          explain a command. Also -h\n\nexample: auris flash --monitor",
+    "monitor": "Restarts the board and shows its output until you press Ctrl-C. With --screen, it fills the\nwindow, waits for a board that is unplugged, and connects again.\n\nusage: auris monitor [options]\n\n  --port <PORT>   the board's serial port. Without it, AURIS_PORT or the only USB adapter\n  --screen        full screen, to scroll back, search, pause and restart. Shows its keys with ?\n                  Plain output if nobody can press a key, or in a small window\n  --save <FILE>   write the output to a new file too, without colours and control characters\n  --no-reset      do not restart the board\n  --seconds <N>   stop after this time\n  --until <TEXT>  stop when the output contains this text. Fails if it never does\n  --json          print the result as JSON, and never ask. `monitor` prints one JSON object\n                  per line of output, and one at the end\n  --no-input      never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help          explain a command. Also -h\n\nexample: auris monitor --until \"hello, running for\" --seconds 10",
+    "setup": "Installs what `build` and `flash` need: Espressif's Rust compiler with its linker, and espflash.\nEverything goes to your home folder, and no password is needed. It shows what is missing and\nhow big it is, and installs nothing without a yes. Safe to run again.\n\nusage: auris setup [options]\n\n  --yes       install without asking\n  --dry-run   only show what would be installed\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help      explain a command. Also -h\n\nexample: auris setup --dry-run",
+    "doctor": "Checks the programs that Auris needs on this computer and, inside a project, its settings and\nits Auris. Every problem comes with its fix. Changes nothing.\n\nusage: auris doctor [options]\n\n  --port <PORT>  check this board too, which restarts it. Without it, no port is opened\n  --json         print the result as JSON, and never ask. `monitor` prints one JSON object\n                 per line of output, and one at the end\n  --no-input     never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help         explain a command. Also -h\n\nexample: auris doctor",
+    "completion": "Prints the script that completes commands, options and ports with the Tab key, for bash, zsh,\nfish or powershell. It works when `auris` is in PATH. Add this line to the file:\n\n  ~/.bashrc    eval \"$(auris completion bash)\"\n  ~/.zshrc     eval \"$(auris completion zsh)\"\n  $PROFILE     auris completion powershell | Out-String | Invoke-Expression\n\nFor fish: auris completion fish > ~/.config/fish/completions/auris.fish\n\nusage: auris completion <shell> [options]\n\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help      explain a command. Also -h\n\nexample: auris completion zsh",
+    "help": "Shows every command, or explains one of them.\n\nusage: auris help <command> [options]\n\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal\n  --help      explain a command. Also -h\n\nexample: auris help flash"
+  },
+  "options": {
+    "new": [
+      {
+        "name": "--profile",
+        "about": "flash budget: micro. The other profiles are planned",
+        "value": "<ID>"
+      },
+      {
+        "name": "--target",
+        "about": "chip or module, such as esp32-wroom-32",
+        "value": "<ID>"
+      },
+      {
+        "name": "--board",
+        "about": "known board, such as esp32-devkit-v1. Selects the target as well",
+        "value": "<ID>"
+      },
+      {
+        "name": "--os-path",
+        "about": "the copy of the Auris repository that this command was built from.",
+        "value": "<DIR>"
+      },
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ],
+    "build": [
+      {
+        "name": "--locked",
+        "about": "fail if Cargo.lock would change. For automatic builds",
+        "value": ""
+      },
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ],
+    "flash": [
+      {
+        "name": "--port",
+        "about": "the board's serial port. Without it, AURIS_PORT or the only USB adapter",
+        "value": "<PORT>"
+      },
+      {
+        "name": "--no-build",
+        "about": "write the result of the last build",
+        "value": ""
+      },
+      {
+        "name": "--dry-run",
+        "about": "show what would be written and what stays. Does not open the port",
+        "value": ""
+      },
+      {
+        "name": "--monitor",
+        "about": "show the output afterwards. Takes --seconds, --until, --screen and --save too",
+        "value": ""
+      },
+      {
+        "name": "--screen",
+        "about": "full screen, to scroll back, search, pause and restart. Shows its keys with ?",
+        "value": ""
+      },
+      {
+        "name": "--save",
+        "about": "write the output to a new file too, without colours and control characters",
+        "value": "<FILE>"
+      },
+      {
+        "name": "--seconds",
+        "about": "stop after this time",
+        "value": "<N>"
+      },
+      {
+        "name": "--until",
+        "about": "stop when the output contains this text. Fails if it never does",
+        "value": "<TEXT>"
+      },
+      {
+        "name": "--locked",
+        "about": "fail if Cargo.lock would change. For automatic builds",
+        "value": ""
+      },
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ],
+    "monitor": [
+      {
+        "name": "--port",
+        "about": "the board's serial port. Without it, AURIS_PORT or the only USB adapter",
+        "value": "<PORT>"
+      },
+      {
+        "name": "--screen",
+        "about": "full screen, to scroll back, search, pause and restart. Shows its keys with ?",
+        "value": ""
+      },
+      {
+        "name": "--save",
+        "about": "write the output to a new file too, without colours and control characters",
+        "value": "<FILE>"
+      },
+      {
+        "name": "--no-reset",
+        "about": "do not restart the board",
+        "value": ""
+      },
+      {
+        "name": "--seconds",
+        "about": "stop after this time",
+        "value": "<N>"
+      },
+      {
+        "name": "--until",
+        "about": "stop when the output contains this text. Fails if it never does",
+        "value": "<TEXT>"
+      },
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ],
+    "setup": [
+      {
+        "name": "--yes",
+        "about": "install without asking",
+        "value": ""
+      },
+      {
+        "name": "--dry-run",
+        "about": "only show what would be installed",
+        "value": ""
+      },
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ],
+    "doctor": [
+      {
+        "name": "--port",
+        "about": "check this board too, which restarts it. Without it, no port is opened",
+        "value": "<PORT>"
+      },
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ],
+    "completion": [
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ],
+    "help": [
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ]
+  },
+  "values": {
+    "--profile": [
+      [
+        "micro",
+        "2 MiB of flash"
+      ]
+    ],
+    "--board": [
+      [
+        "esp32-devkit-v1",
+        "ESP32 DevKit V1, with esp32-wroom-32"
+      ],
+      [
+        "esp32-bench",
+        "ESP32 test bench, with esp32-wroom-32"
+      ]
+    ],
+    "--target": [
+      [
+        "esp32-wroom-32",
+        "another board with this module, no wiring yet"
+      ]
+    ]
+  },
+  "shells": [
+    [
+      "bash"
+    ],
+    [
+      "zsh"
+    ],
+    [
+      "fish"
+    ],
+    [
+      "powershell"
+    ]
+  ],
+  "report": "Budgets                bytes     limit      left\n  program              82128    720896    638768\n  bootloader           22560     49152     26592\n  main data RAM        15120    122880    107760\n  upper data RAM           0     98768     98768\n  instruction RAM      11988    130048    118060\n  RTC memory             716      8192      7476\n  42560 bytes of the program are headers and padding. New code and constants fill that first\n\nMemory                  size    stacks      heap     other    unused\n  main data RAM       131072    128240         0      2832         0\n  upper data RAM       98768         0         0         0     98768\n  instruction RAM     130048         0         0     11988    118060\n  RTC memory            8192         0         0       716      7476\n\nStacks\n   115952  main data RAM    main stack, which gets the rest\n     4096  main data RAM    auris_runtime_esp32::interrupt::STACK\n     4096  main data RAM    device::STACK\n     2048  main data RAM    auris_kernel::thread::IDLE_STACK\n     2048  main data RAM    auris_start_esp32::main::STACK\n\nLargest in flash\n     2680  main data RAM    auris_kernel::thread::KERNEL\n     1840  flash            auris_start_esp32::main\n     1614  flash            auris_start_esp32::end_trial\n     1461  flash            core::unicode::unicode_data::cn_planes_0_3::OFFSETS\n      929  instruction RAM  auris_kernel::thread::with::<core::result::Result<(auris_kernel::sched::ThreadId, bool)...\n      852  instruction RAM  auris_interrupt_1\n      832  flash            compiler_builtins::int::specialized_div_rem::u64_div_rem\n      779  instruction RAM  auris_kernel_esp32::crash::on_panic\n      779  flash            core::unicode::unicode_data::grapheme_extend::OFFSETS\n      741  flash            <auris_crash::Record>::from_bytes\n\nLargest in memory\n     4096  main data RAM    auris_runtime_esp32::interrupt::STACK\n     4096  main data RAM    device::STACK\n     2680  main data RAM    auris_kernel::thread::KERNEL\n     2048  main data RAM    auris_kernel::thread::IDLE_STACK\n     2048  main data RAM    auris_start_esp32::main::STACK\n      716  RTC memory       auris_kernel_esp32::crash::KEPT\n      128  main data RAM    auris_runtime_esp32::interrupt::HANDLERS\n        4  main data RAM    auris_runtime_esp32::fault::auris_fault_report::REPORTING\n        4  main data RAM    auris_runtime_esp32::interrupt::IN_RAM\n        4  main data RAM    auris_runtime_esp32::interrupt::SWITCH_TO\n\nPackages        flash  data RAM  instruction RAM\n  core                 17744         0             3985  Rust's own library\n  auris-kernel          7278      4728             4404  for auris, auris-kernel-esp32, auris-start-esp32\n  auris-chip-esp32      1260         0              590  for auris-kernel-esp32, auris-runtime-esp32, auris-start-esp32\n  auris-crash           1225         0              209  for auris-kernel-esp32, auris-start-esp32\n  auris-runtime-esp32    974      4236              195  for auris-kernel-esp32, auris-start-esp32\n  auris-boot             819         0               33  for auris-chip-esp32, auris-crash, auris-kernel-esp32, auris-start-esp32\n  auris-kernel-esp32     810         0              594  for auris-start-esp32\n  compiler-builtins      456         0                0  Rust's own library\n  auris-start-esp32      319      2048                0  for auris, with panic-handler\n  device                 222      4096               66  the project\n  without a package     8461  text, numbers beside code, assembly, closed libraries\n\nDrivers in the board file\n  none, because the board file has no devices\n\nOptional code\n  radio    left out, nothing asks for it\n  ADC      left out, nothing asks for it\n  update   left out, nothing asks for it\n  battery  left out, nothing asks for it\n  Compiled, but the linker kept nothing of them: auris, auris-adc-voltage, auris-gpio-button, auris-gpio-led, auris-mock-indicator, auris-vl53l0x, block-buffer, cfg-if, crypto-common, digest, embedded-hal, embedded-hal-async, hybrid-array, sha2, typenum"
+}

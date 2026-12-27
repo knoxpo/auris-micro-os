@@ -1,0 +1,148 @@
+# Documentation site
+
+The documentation of Auris Micro OS, made with [Fumadocs](https://fumadocs.dev), React, Vite and
+[Bun](https://bun.sh). It follows the documentation of [Joinbud](https://github.com/knoxpo/joinbud),
+and parts of `scripts/` and `src/` come from there (MIT or Apache-2.0).
+
+```bash
+cd apps/docs
+bun install
+bun run dev      # shows the site, and renders it again when a page changes
+bun run check    # checks links, pages and types, and builds the site to dist/
+```
+
+`DOCS_BASE` sets the path of a site that is not at the root of its host, such as `/docs-site/`.
+
+## Write a page
+
+Pages are Markdown files in `content/docs`. [meta.json](content/docs/meta.json) lists them: modules,
+one per product, with sections, and the pages of each. A page that is not listed is an error.
+
+An entry of a section can also be a folder: `title`, `folder` and `pages`. Boards are sorted that way,
+by manufacturer and then by board, so another board gets a folder beside `esp32-devkit-v1`, and another
+manufacturer one beside `espressif`. Sections in `hidden` are not in the sidebar. The footer links to
+them, and the sidebar shows them while a reader is there.
+
+Each page starts like this:
+
+```markdown
+---
+description: One sentence, for the top of the page and for search.
+branch: main
+code: [crates/kernel/src/time.rs]
+---
+
+# Title
+```
+
+- `branch` is where the described code is finished. Anything but `main` puts a note at the top of the
+  page. Change it when that branch has merged.
+- `code` lists the files that the page describes. The build fails if one of them is gone from that
+  branch, so a page is looked at again when its code moves. A branch that is not in your clone is
+  not checked.
+
+Describe only what is finished, and look at the code first. The [roadmap](../../docs/roadmap.md) says
+what was tested.
+
+Links are relative, also to files outside this folder. The build checks each one, and in Markdown files
+its heading too. It does not check web addresses. A file that is only on a phase branch needs its full
+address on GitHub, because links to files always lead to `main`.
+
+## Figures and demos
+
+A fence named `layers` or `steps` makes a figure. `# * Name` highlights a group:
+
+````markdown
+```steps What the figure shows
+# First step | A short note
+- [Part](kernel/time.md): What it is
+# * The important step
+```
+````
+
+`states` and `map` draw a graph that the reader can walk through: a state machine, or which part uses
+which. `@ column,row` places a box, and each `- ` line is an arrow to another box:
+
+````markdown
+```states The states of a thread
+# * Ready @ 0,1 | It can run
+- Running: It is the first thread of the highest list
+# Running @ 1,1 | It has the processor
+```
+````
+
+`::demo <name> <caption>` shows the React component `src/demos/<name>.tsx`. The parts in
+`src/kit.tsx` are for demos. The caption has to make sense alone, because the Markdown version of a
+page holds only that.
+
+| Demo | Follows |
+|---|---|
+| `kernel-ready-queue` | `crates/kernel/src/sched.rs` |
+| `boot-slots` | `crates/boot/src/lib.rs` |
+| `cli-emulator` | `tools/cli/src`. `scripts/cli-data.ts` takes help and completions from the real command, and `src/emulator.test.ts` checks the rest |
+| `system-layers` | `docs/roadmap.md` for what works, and the code for the bridges |
+| `profiles` | `brand/tokens/auris.tokens.json` |
+| `esp32-memory` | `tools/pack/src/lib.rs`, `ports/esp32/runtime/auris-memory.x` |
+
+Ideas for later: priority inheritance, the build report, a checker for board files, and a decoder for
+crash records. Joinbud itself can be used once its packages are published.
+
+## Product pages
+
+`/micro-os`, `/cli`, `/connect` and `/ota` present one product each and lead to its documentation.
+They are in `src/products/`, their names and addresses in `src/products.ts`, and the parts that they
+share in `src/product.tsx`. Each ends with what works today and what does not, so update that list
+when an item is finished. `src/site.test.ts` checks their links.
+
+Two of them also show plans, always marked as such: `src/flows.ts` holds the steps of each kind of
+connection, and `src/variants.ts` what each variant is meant to hold. The roadmap decides. When it
+changes, change these too.
+
+These pages speak of "your board" and "the first board", because Auris is meant for many. They name
+the ESP32 only where a reader needs to know what runs today. The documentation is exact about it.
+`src/boards.tsx` holds what each way to a board needs: add a new port there.
+
+Code on these pages is in `src/snippets.ts`. `scripts/highlight.ts` colours it, together with the code
+of the documentation, in the colours of the brand.
+
+## Brand and home page
+
+Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change
+there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a
+gradient, so nothing here animates it.
+
+The marks of the four modules and the icons of the groups in the sidebar are in `src/marks.tsx`. A new
+group needs an icon there.
+
+The processor on the home page is `src/processor.ts`, made with three.js. `src/circuit.ts` draws its
+board, package and silicon, with a map of every path. Light can only run along those paths. It is
+not the logo, and not the real layout of the chip. With reduced motion it stands still, and without
+WebGL the page works without it.
+
+`src/home.tsx` shows numbers from
+[Measured speed and memory](content/docs/kernel/performance.md) and steps from
+[How it works](content/docs/how-it-works.md). Change them together.
+
+## What the build makes
+
+`dist/` is a static site. It also has a Markdown version of every page beside its address, and
+`llms.txt`, a list of them for AI agents.
+
+## App and icons
+
+The built site can be installed as an app, and works without a network after the first visit.
+`scripts/generate.ts` writes `manifest.webmanifest`, and `scripts/static-routes.ts` writes `sw.js`
+from `scripts/worker.ts`. Pages come from the network first, so nobody online reads an old one. The
+development server has no service worker.
+
+`icons/` holds the app icons: the glyph of the brand kit on the dark colour of the brand. If the
+glyph changes, run `bun scripts/icons.ts` on a Mac and commit the result.
+
+## Publish
+
+```bash
+bun run publish-site   # checks, builds, and pushes the site to the branch gh-pages
+```
+
+GitHub Pages shows that branch at <https://knoxpo.github.io/auris-micro-os/>. No workflow does this:
+the site changes only when somebody runs the command. It needs all changes to be committed.

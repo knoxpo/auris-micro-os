@@ -1,0 +1,41 @@
+/** The four products, each with a page of its own beside the documentation. */
+export const products = [
+  {
+    name: 'Auris Micro OS',
+    url: '/micro-os',
+    docs: '/docs',
+    title: 'Auris Micro OS: a system that keeps time',
+    description:
+      'A small real-time operating system in Rust. The most urgent thread always runs, and one family is planned for five sizes of device.',
+    short: 'The kernel, the package for your program, and the boards.',
+  },
+  {
+    name: 'CLI',
+    url: '/cli',
+    docs: '/docs/cli',
+    title: 'Auris CLI: one command, from idea to board',
+    description:
+      'The auris command creates a project, builds it, writes it to the board and shows what it prints. Try it in the browser.',
+    short: 'Create, build, flash and watch a project.',
+  },
+  {
+    name: 'Auris Connect',
+    url: '/connect',
+    docs: '/docs/connect',
+    title: 'Auris Connect: six ways to reach a device',
+    description:
+      'How Auris devices will connect: Bluetooth LE and Classic, Wi-Fi, Zigbee and Thread, LoRa and cellular, step by step. In development, no connection works yet.',
+    short: 'Connections to phones and other devices. In development.',
+  },
+  {
+    name: 'Auris OTA',
+    url: '/ota',
+    docs: '/docs/ota',
+    title: 'Auris OTA: updates that have to prove themselves',
+    description:
+      'Two slots and one trial for each new version. If it fails, the last good one comes back. Images come over serial today.',
+    short: 'Two slots, one trial, and a way back.',
+  },
+] as const;
+
+export type ProductName = (typeof products)[number]['name'];
