@@ -2,6 +2,8 @@ import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { ArrowRight, Check, Copy } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import CliEmulator from './demos/cli-emulator';
+import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
 import { ModuleMark } from './marks';
 import { ProfilePanel } from './profiles';
@@ -146,13 +148,6 @@ function ConnectPicture() {
   );
 }
 
-const start: Array<[title: string, text: string, url: string]> = [
-  ['Power on', "The chip's ROM loads the Auris bootloader.", '/docs/how-it-works'],
-  ['Check', 'It checks every byte of your program, and picks a slot.', '/docs/ota/slots'],
-  ['Set up', 'Stack, vectors, 240 MHz, and a clock in microseconds.', '/docs/esp32/start-up'],
-  ['Run', 'The kernel starts your threads, the most urgent first.', '/docs/kernel/threads'],
-];
-
 const numbers = [
   ['4.0 µs', 'from one thread to the next'],
   ['5.2 µs', 'from an interrupt to the waiting thread, on an idle system'],
@@ -237,19 +232,17 @@ export function Home() {
         </Section>
 
         <Section
-          title="From power-on to your code"
-          text="No Espressif package runs in between. Each step is part of Auris, and documented."
+          title="Try the command line"
+          text="No board needed. Create a project, write it to an emulated board, then make it crash and see what comes back."
         >
-          <ol className="au-path">
-            {start.map(([title, text, url]) => (
-              <li key={title}>
-                <Link to={url}>
-                  <h3>{title}</h3>
-                  <p>{text}</p>
-                </Link>
-              </li>
-            ))}
-          </ol>
+          <CliEmulator />
+        </Section>
+
+        <Section
+          title="Layers with clear bridges"
+          text="Your program sees only the top, and the kernel knows no chip. Choose a layer to see what is in it, or follow a call on its way down."
+        >
+          <SystemLayers />
         </Section>
 
         <Section

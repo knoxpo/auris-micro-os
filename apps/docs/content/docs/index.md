@@ -1,14 +1,40 @@
 ---
-description: What Auris Micro OS is, what it has today, and where to start.
+description: Why Auris Micro OS exists, what it has today, and how its layers fit together.
 branch: main
-code: [README.md, crates/kernel/src/lib.rs, crates/auris/src/lib.rs, crates/boot/src/lib.rs]
+code: [README.md, crates/kernel/src/lib.rs, crates/auris/src/lib.rs, crates/kernel/src/port.rs, crates/boot/src/lib.rs, docs/roadmap.md]
 ---
 
 # Overview
 
-Auris Micro OS is a small real-time operating system in Rust. It has its own kernel and its own bootloader. The first supported chip is the ESP32, revision 3.0 or newer.
+Auris Micro OS is a small real-time operating system in Rust, for devices with little memory. It has its own kernel and its own bootloader. The first supported chip is the ESP32, revision 3.0 or newer.
 
-There is no release yet. Projects work with a local copy of [the repository](https://github.com/knoxpo/auris-micro-os), on Apple silicon Macs.
+## Why it exists
+
+Think of a small device: a pump controller, a door bell, a sensor in a field. Its own logic is often small. But the device also has to do this:
+
+1. **React in time.** The pump must stop now, also while the device prints a log or works something out.
+2. **Survive a bad update.** Nobody will open the case and connect a cable when a new version does not start.
+3. **Say what went wrong.** A device that restarts at night, far away, has to tell why.
+4. **Fit.** All of this has to share a few megabytes of flash, and much less memory.
+
+None of that is the product, and every product needs it. If each team builds it again, it is tested once, on one board, by the people who are in a hurry to ship. And if it is tied to one chip, the next chip means doing it again.
+
+**So this work belongs in one system, below the product, where it is done once and tested hard.** That is the reason for Auris.
+
+## What follows from that
+
+| The need | What Auris does about it | Today |
+|---|---|---|
+| React in time | The most urgent thread always runs. A call that could block an interrupt [does not compile](kernel/interrupts.md) | Works, and is [measured](kernel/performance.md) |
+| Survive a bad update | A new version gets [one trial](ota/trial.md). If it fails, the last good one comes back | Works over serial. The transfer by radio is planned |
+| Say what went wrong | A [crash record](kernel/crash-records.md) survives the reset | Works |
+| Fit | One image with only what the program asks for, and a build that [refuses](cli/build.md#if-the-program-is-too-big) what is too big | Works. Optional services are planned |
+| Move to the next chip | The kernel reaches the chip only through [one small interface](how-it-works.md#ports) | Works for the ESP32. The kernel also builds for RISC-V |
+| Be pleasant to use | [One command](cli/index.md) creates, builds, writes and watches a project | Works on Apple silicon Macs |
+
+## When it is not for you yet
+
+There is no release. Projects work with a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. [Where the project stands](status.md) keeps the list.
 
 ## What it has today
 
@@ -20,21 +46,11 @@ There is no release yet. Projects work with a local copy of [the repository](htt
 
 No Auris program links a package from Espressif. A script checks that for the bootloader and for every example.
 
-```layers From your program down to the chip
-# Your program | Threads and the app! macro
-- auris: The one package that a program needs. It passes on the threads and primitives of the kernel, and has app! and println!.
-# * Kernel | The same on every processor
-- [auris-kernel](kernel/threads.md): Threads, time and primitives. It reaches the chip only through one list of functions.
-- [auris-crash](kernel/crash-records.md): What a crash leaves behind, and how it is kept in flash.
-- [auris-boot](ota/trial.md): Which of the two slots to start. The bootloader uses it, and the running program confirms itself with it.
-# ESP32 port | Everything that knows the chip
-- [Start-up](esp32/start-up.md): From the bootloader to the first line of the program.
-- [Clock and timers](esp32/clock-and-timers.md): 240 MHz, and a clock in microseconds.
-- [Interrupts](esp32/interrupts.md): Handlers of level 1 to 3, and the way to switch threads.
-- [Serial and pins](esp32/serial-and-pins.md): Output, input and plain pins.
-- [Watchdog](esp32/watchdog.md): Resets the chip when a new version hangs during its trial.
-# ESP32 | Revision 3.0 or newer
-```
+## The layers
+
+Each layer reaches what is below it through a small interface, a bridge. That is why another chip changes neither the kernel nor your program.
+
+::demo system-layers Choose a layer to see its parts, what works today, and the bridge to the next layer. Or follow a call through all of them.
 
 ## Where to start
 

@@ -1,10 +1,16 @@
 import type * as PageTree from 'fumadocs-core/page-tree';
 import {
-  Activity, AlarmClock, Binary, Blocks, Bluetooth, BookOpen, Boxes, Cable, CircuitBoard, Clock, Cpu,
-  Download, Dices, FileCode, FileWarning, Fingerprint, FolderPlus, Gauge, GitBranch, Hammer, Hand,
-  Layers, ListChecks, type LucideIcon, MemoryStick, Microchip, MonitorDot, Package, PackageCheck, Plug,
-  Power, RefreshCw, Rocket, Ruler, ScrollText, ShieldCheck, Split, Stethoscope, Target, TriangleAlert,
-  Users, Workflow, Zap,
+  Antenna,
+  BookText,
+  CircuitBoard,
+  GitBranch,
+  Layers,
+  Lightbulb,
+  type LucideIcon,
+  Microchip,
+  Package,
+  Rocket,
+  SquareTerminal,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -55,72 +61,55 @@ export function ModuleMark({ name }: { name: string }) {
   );
 }
 
-const pages: Record<string, LucideIcon> = {
-  '/docs': BookOpen,
-  '/docs/installation': Download,
-  '/docs/quick-start': Rocket,
-  '/docs/how-it-works': Workflow,
-  '/docs/status': ListChecks,
-  '/docs/kernel/threads': Layers,
-  '/docs/kernel/time': Clock,
-  '/docs/kernel/primitives': Blocks,
-  '/docs/kernel/interrupts': Zap,
-  '/docs/kernel/flash-windows': Hand,
-  '/docs/kernel/crash-records': FileWarning,
-  '/docs/kernel/trace': Activity,
-  '/docs/kernel/performance': Gauge,
-  '/docs/sdk/package': Package,
-  '/docs/sdk/hello': FileCode,
-  '/docs/sdk/failures': TriangleAlert,
-  '/docs/sdk/board-module': Plug,
-  '/docs/boards': Target,
-  '/docs/boards/profiles': Boxes,
-  '/docs/boards/board-files': CircuitBoard,
-  '/docs/boards/checks': ShieldCheck,
-  '/docs/boards/esp32-devkit-v1': Microchip,
-  '/docs/esp32/start-up': Power,
-  '/docs/esp32/clock-and-timers': AlarmClock,
-  '/docs/esp32/interrupts': Split,
-  '/docs/esp32/serial-and-pins': Cable,
-  '/docs/esp32/watchdog': ShieldCheck,
-  '/docs/esp32/memory': MemoryStick,
-  '/docs/contributing/branches': GitBranch,
-  '/docs/contributing/test-board': Users,
-  '/docs/contributing/scripts': ScrollText,
-  '/docs/cli': BookOpen,
-  '/docs/cli/first-project': FileCode,
-  '/docs/cli/new': FolderPlus,
-  '/docs/cli/build': Hammer,
-  '/docs/cli/flash': Zap,
-  '/docs/cli/monitor': MonitorDot,
-  '/docs/cli/doctor': Stethoscope,
-  '/docs/cli/build-report': Ruler,
-  '/docs/cli/optional-code': PackageCheck,
-  '/docs/connect': BookOpen,
-  '/docs/connect/factory-data': Fingerprint,
-  '/docs/connect/random-numbers': Dices,
-  '/docs/connect/radio-copy': Bluetooth,
-  '/docs/connect/size-test': Ruler,
-  '/docs/ota': BookOpen,
-  '/docs/ota/slots': Layers,
-  '/docs/ota/trial': RefreshCw,
-  '/docs/ota/image-format': Binary,
+/** The icons of the groups in the sidebar. The pages in a group have none. */
+const groups: Record<string, LucideIcon> = {
+  'Getting started': Rocket,
+  Kernel: Layers,
+  SDK: Package,
+  Boards: CircuitBoard,
+  'ESP32 port': Microchip,
+  Contributing: GitBranch,
+  Commands: SquareTerminal,
+  Reference: BookText,
+  Radio: Antenna,
+  Concepts: Lightbulb,
 };
 
-/** Give modules their marks and pages their icons. The tree comes from JSON, which has neither. */
+/** Turns each heading and the pages after it into a group that is open and can be closed. */
+function grouped(nodes: PageTree.Node[], module: string): PageTree.Node[] {
+  const result: PageTree.Node[] = [];
+  let group: PageTree.Folder | undefined;
+  for (const node of nodes) {
+    if (node.type === 'separator') {
+      const name = String(node.name);
+      const Icon = groups[name] ?? Lightbulb;
+      group = {
+        type: 'folder',
+        $id: `${module}/${name}`,
+        name,
+        icon: <Icon />,
+        defaultOpen: true,
+        children: [],
+      };
+      result.push(group);
+    } else if (group) group.children.push(node);
+    else result.push(node);
+  }
+  return result;
+}
+
+/** Give modules their marks and groups their icons. The tree comes from JSON, which has neither. */
 export function withIcons(tree: PageTree.Root): PageTree.Root {
-  const page = <T extends PageTree.Node>(node: T): T => {
-    if (node.type === 'folder') return { ...node, children: node.children.map(page) };
-    if (node.type !== 'page') return node;
-    const Icon = pages[node.url] ?? Cpu;
-    return { ...node, icon: <Icon /> };
-  };
   return {
     ...tree,
     children: tree.children.map((node) =>
       node.type === 'folder' && typeof node.name === 'string'
-        ? { ...page(node), icon: <ModuleMark name={node.name} /> }
-        : page(node),
+        ? {
+            ...node,
+            icon: <ModuleMark name={node.name} />,
+            children: grouped(node.children, node.name),
+          }
+        : node,
     ),
   };
 }

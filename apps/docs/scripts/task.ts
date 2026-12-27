@@ -13,7 +13,10 @@ const task = process.argv[2];
 if (!['dev', 'generate', 'check', 'build'].includes(task)) throw new Error('Unknown docs task');
 run('scripts/generate.ts');
 if (task === 'dev') run('--bun', 'vite', ...process.argv.slice(3));
-if (task === 'check') run('x', 'tsc', '-p', 'tsconfig.json');
+if (task === 'check') {
+  run('x', 'tsc', '-p', 'tsconfig.json');
+  run('test', 'src');
+}
 if (task === 'check' || task === 'build') {
   run('--bun', 'vite', 'build');
   run('scripts/static-routes.ts');

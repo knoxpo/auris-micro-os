@@ -31,6 +31,10 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 - Project: You change the program
 ```
 
+## Try it here
+
+::demo cli-emulator The auris command, emulated in the browser, with a board that is emulated too. Its messages are those of the real command. Write a program to the board, then make it panic or hang.
+
 ## Build it
 
 There is no release yet, so build the command in a copy of the repository:

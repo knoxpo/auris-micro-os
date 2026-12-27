@@ -74,6 +74,8 @@ page holds only that.
 |---|---|
 | `kernel-ready-queue` | `crates/kernel/src/sched.rs` |
 | `boot-slots` | `crates/boot/src/lib.rs` |
+| `cli-emulator` | `tools/cli/src`. `src/emulator.test.ts` compares it with real output |
+| `system-layers` | `docs/roadmap.md` for what works, and the code for the bridges |
 | `profiles` | `brand/tokens/auris.tokens.json` |
 | `esp32-memory` | `tools/pack/src/lib.rs`, `ports/esp32/runtime/auris-memory.x` |
 
@@ -86,8 +88,8 @@ Logos, icons, colours and profile names come straight from [brand/](../../brand/
 there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a
 gradient, so nothing here animates it.
 
-The marks of the four modules and the icons of the pages are in `src/marks.tsx`. A new page needs an
-icon there.
+The marks of the four modules and the icons of the groups in the sidebar are in `src/marks.tsx`. A new
+group needs an icon there.
 
 The processor on the home page is `src/processor.ts`, made with three.js. `src/circuit.ts` draws its
 board, package and silicon, with a map of every path. Light can only run along those paths. It is
