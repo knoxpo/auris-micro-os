@@ -330,8 +330,10 @@ fn progress_is_saved_again_after_a_cut_save() {
         // Another update, because the same one would write the same bytes there again.
         let r = release(3);
         let mut update = begin(&mut f, Slot::A, &r).unwrap();
-        send(&mut f, &mut update, &r).unwrap();
+        for (i, part) in r.image[..SAVE_EVERY as usize].chunks(SECTOR).enumerate() {
+            update.write(&mut f, (i * SECTOR) as u32, part).unwrap();
+        }
         let update = begin(&mut f, Slot::A, &r).unwrap();
-        assert_eq!(update.written(), SIZE, "{damage:?}");
+        assert_eq!(update.written(), SAVE_EVERY, "{damage:?}");
     }
 }
