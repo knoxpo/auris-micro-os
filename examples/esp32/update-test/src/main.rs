@@ -18,6 +18,8 @@ const PRODUCT: Product = Product {
 };
 const NAME: &str = if cfg!(feature = "broken") {
     "broken"
+} else if cfg!(feature = "loud") {
+    "loud"
 } else if cfg!(feature = "second") {
     "second"
 } else {
@@ -69,16 +71,21 @@ fn ready() -> Result<(), NotReady> {
 
 /// Never sleeps, so updates have to work beside a program that is always busy. It is also what the
 /// emulator needs: that loses an alarm if two threads want to wake at nearly the same time.
+///
+/// How often it worked between two lines shows how much time it got.
 fn text(cx: ThreadCx) -> ! {
     let mut next = cx.now();
     let mut stack_used = 0;
+    let mut worked = 0;
     loop {
         NOW.store((cx.now().as_micros() / 1000) as u32, Relaxed);
-        if cx.now() < next {
+        if !cfg!(feature = "loud") && cx.now() < next {
             work();
+            worked += 1;
             continue;
         }
-        println!("update test: the {NAME} program runs");
+        println!("update test: the {NAME} program runs, worked {worked} times");
+        worked = 0;
         next += Duration::from_millis(200);
         let updates = (0..MAX_THREADS).filter_map(info);
         let used = updates

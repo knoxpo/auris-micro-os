@@ -21,7 +21,7 @@ class Board:
         run("monitor", "--seconds", "1")
 
     def wait_for(self, sent):
-        # One KiB takes 95 to 125 ms, which is calculated. The check of the offer takes 1.2 s, and the
+        # One KiB takes 98 to 154 ms, and 111 on average. The check of the offer takes 1.2 s, and the
         # program says no for 1.5 s. So this stops between 64 and 100 KiB.
         time.sleep(3.7 + sent / 9216)
 
