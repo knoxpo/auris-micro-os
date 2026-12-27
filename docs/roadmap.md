@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 2 of 6 | 2.1 and 2.2 are done. The Bluetooth controller starts on the ESP32. That has to be repeated with the newest kernel, see 2.3. The Bluetooth host and an example for a phone are built, and wait for the board |
+| M2 Radio contract | 3 of 6 | 2.1, 2.2 and 2.4 are done. The Bluetooth controller starts on the ESP32, and our host talks to it. What is left needs a phone |
 | M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -32,8 +32,8 @@ A branch is created when its work starts. How branches work is described in
 |---|---|---|
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
-| 2.3 Radio start-up | `feature/radio-copy`, merged. Board tests with the newest kernel are still to come | `phase/2-radio-contract` |
-| 2.3 callback tests, 2.4 and 2.5 | `feature/bluetooth-host`. All board tests are still to come | `phase/2-radio-contract` |
+| 2.3 Radio start-up | `feature/radio-copy`, merged. What is left needs a phone | `phase/2-radio-contract` |
+| 2.3 callback tests, 2.4 and 2.5 | `feature/bluetooth-host`. What is left needs a phone | `phase/2-radio-contract` |
 
 ## M0 Facts
 
@@ -140,17 +140,15 @@ and the copy keeps their licence texts.
 - [ ] **2.3 Radio start-up.** *Partly done.*
   Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
   Works on the ESP32, at the same commit as in 2.1: `radio-start` ended with ok, in [the result](../benchmarks/radio-start-cee4c15a6961.txt). The controller ran after 226 ms, answered 10 commands, and heard 124 advertisements with its own advertising switched on. It reused calibration data that the start before had stored. The library called 33 of its 61 callbacks, and the 28 others are listed.
+  With the newest kernel, at commit b8c55b3: `radio-start` passed again. After its stored calibration was erased, it measured a new one and started in 245 ms, and the next start reused that and took 223 ms. Also, `callback-test` passed at commit a599c13. It checks 55 of the 61 callbacks, and `radio-start` checks `patch_apply`. The [list](../ports/esp32/radio/CALLBACKS.md) has all 61, with the 28 that were never called.
   Missing:
-  - The same run with the newest kernel, which switches threads in another way. The run above was before that.
-  - `callback-test` on the ESP32. It calls 55 of the 61 callbacks and checks what each does, but so far it has only passed in the emulator. It covers 32 of the 33. `radio-start` now checks the last one, `patch_apply`. The [list](../ports/esp32/radio/CALLBACKS.md) has all 61, with the 28 that were never called.
   - The callbacks during a connection. The list covers only the start, advertising and listening. The `bluetooth` example prints each new one.
   - Another device that sees its advertisements. The controller only accepted the commands for them.
-  - The output of a start that measures and stores the calibration. Only the start after it was recorded.
-- [ ] **2.4 Packet path.** *Built, not run on a board.*
+- [x] **2.4 Packet path.**
   Done when: the Bluetooth host resets the controller and reads its version.
   Built: `auris-async` runs Embassy's executor in a kernel thread, `auris-bluetooth` connects the TrouBLE host to the radio driver, and the `bluetooth` example prints the version. Flow control lets the controller send at most 8 packets of data that the host has not read. The host's random numbers come from `random::fill`.
   Tested on this computer and in the emulator: two of the real hosts connect, pair and exchange data through this code, without a radio. There, 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait.
-  Missing: the run on the ESP32. Only that shows whether the closed controller accepts the flow control. If it refuses, the example stops with an error.
+  Proof on the ESP32, at commit b8c55b3: `async-test` ended with ok, and `bluetooth` reset the controller, read its version, Bluetooth 4.2, and started to advertise as Auris. So the closed controller accepts the flow control.
 - [ ] **2.5 First connection.** *Prepared.*
   Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
   Built: the `bluetooth` example, a device named Auris that a phone can pair with. It counts connection time, lost connections and memory. Keys are not stored, and anyone near can pair at any time, so it is only for this test.
