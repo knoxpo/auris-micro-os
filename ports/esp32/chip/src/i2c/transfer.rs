@@ -16,9 +16,9 @@ pub mod event {
     /// The stop is sent.
     pub const STOPPED: u32 = 1 << 7;
     pub const TIMEOUT: u32 = 1 << 8;
-    /// A byte got no answer. For the last byte before a pause, the controller most likely reports
-    /// this only after the next `start`, and then runs none of the new commands. That fits the
-    /// first run of `bus-test`, but no trace of the controller has shown it yet.
+    /// A byte got no answer. For the last byte before a pause, the controller reports this only
+    /// after the next `start`. It then sends a stop and none of the new bytes, but if the new
+    /// commands begin with a start, it goes on with them after that. `bus-test` traces this.
     pub const NO_ANSWER: u32 = 1 << 10;
     pub const ALL: u32 = PAUSED | ARBITRATION_LOST | STOPPED | TIMEOUT | NO_ANSWER;
 }
@@ -48,8 +48,8 @@ pub trait Hardware {
     fn events(&self) -> u32;
     /// Interrupts once at the next event, or at once if there was one.
     fn listen(&mut self);
-    /// Whether the last byte got no answer. Only means something in the pause after sending.
-    fn unanswered(&self) -> bool;
+    /// How many bytes given to `start` the controller has not begun to send.
+    fn unsent(&self) -> usize;
     /// Takes the bytes that were read. False if there are fewer.
     fn take(&mut self, bytes: &mut [u8]) -> bool;
 
@@ -273,7 +273,7 @@ impl<H: Hardware> Master<H> {
             operations,
             plan: Plan::default(),
             step: None,
-            late_refusal: None,
+            refusal_before: None,
             until: 0,
         };
         if !transfer.operations.is_empty() {
@@ -301,8 +301,8 @@ pub struct Transfer<'m, 'o, 'b, H: Hardware> {
     operations: &'o mut [Operation<'b>],
     plan: Plan,
     step: Option<Step>,
-    /// What a refusal means if it is reported in this step but belongs to the one before.
-    late_refusal: Option<Error>,
+    /// What it means if the byte before this step got no answer, which is reported in this step.
+    refusal_before: Option<Error>,
     until: u64,
 }
 
@@ -315,11 +315,7 @@ impl<H: Hardware> Transfer<'_, '_, '_, H> {
             return;
         };
         self.master.ready = false;
-        // If this step expects no answer, a refusal can only be a late one. Otherwise the last
-        // answer decides, and it must be read before the new commands start.
-        self.late_refusal = before
-            .and_then(Step::refusal)
-            .filter(|_| step.refusal().is_none() || self.master.hardware.unanswered());
+        self.refusal_before = before.and_then(Step::refusal);
         let address = [self.address << 1 | u8::from(step == Step::Address { read: true })];
         let mut bytes: &[u8] = &[];
         // Every list ends with the pause at the same place, because the controller may still look
@@ -365,8 +361,13 @@ impl<H: Hardware> Transfer<'_, '_, '_, H> {
         let late = self.master.hardware.now() > self.until;
         let events = self.master.hardware.events();
         if events & event::NO_ANSWER != 0 {
-            let refusal = self.late_refusal.or(step.refusal());
-            return Err(refusal.unwrap_or(Error::Refused));
+            // A step never reports its own last byte, so only a longer write can mean itself. If it
+            // has sent nothing, it does not. The count says nothing after a new start, see
+            // `NO_ANSWER`.
+            let own = matches!(step, Step::Write { count, .. }
+                if count > 1 && self.master.hardware.unsent() < count);
+            let refusal = if own { None } else { self.refusal_before };
+            return Err(refusal.or(step.refusal()).unwrap_or(Error::Refused));
         }
         if events & event::ARBITRATION_LOST != 0 {
             return Err(Error::ArbitrationLost);
