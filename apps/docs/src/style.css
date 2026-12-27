@@ -692,6 +692,9 @@ button.au-part:hover,
   #nd-nav [data-search-full] {
     max-width: 10rem;
   }
+  #nd-subnav [data-search-full] > div {
+    display: none;
+  }
 }
 .au-version:hover {
   border-color: var(--color-fd-primary);
