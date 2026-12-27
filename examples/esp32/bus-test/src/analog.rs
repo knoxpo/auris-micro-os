@@ -1,7 +1,8 @@
 //! The ADC on pins that only have the chip's own pulls.
 
 use auris_chip_esp32::{
-    adc::{Adc, Attenuation, Fuses},
+    adc::{Adc, Attenuation},
+    efuse,
     pin::{Pin, Pull},
     timer,
 };
@@ -20,7 +21,10 @@ pub fn run() {
     let mut adc = Adc::new().expect("nothing else has the ADC");
     check(Adc::new().is_none(), "the ADC has only one owner");
     let source = adc.calibration().source();
-    println!("calibration: {source:?}, from {:x?}", Fuses::read());
+    println!(
+        "calibration: {source:?}, from {:?}",
+        efuse::adc_calibration()
+    );
 
     let (mut low, mut high, mut digital) = (true, true, true);
     for number in [32, 33] {

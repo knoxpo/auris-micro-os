@@ -86,7 +86,7 @@ mod registers {
     use core::sync::atomic::{AtomicU8, Ordering::SeqCst};
 
     use super::{ADC, Hardware, I2S, NoNoise, Noise, Setting, judge};
-    use crate::{cpu, reg};
+    use crate::{adc::Claim, cpu, reg};
 
     const DATA: usize = 0x6003_5144;
     const PERIPHERAL_CLOCK: usize = 0x3FF0_00C0;
@@ -170,27 +170,32 @@ mod registers {
     pub struct AdcNoise {
         /// What was in the bits that `ADC` sets.
         before: [u32; ADC.len()],
+        _claim: Claim,
     }
 
     impl AdcNoise {
-        /// `None` if a source is already on.
+        /// `None` if a source is already on, or an [`Adc`](crate::adc::Adc) exists.
         ///
         /// # Safety
-        /// Nothing else may use ADC1, ADC2 or I2S0 while this exists. The processor must run from
+        /// Nothing else may use ADC2 or I2S0 while this exists. The processor must run from
         /// the PLL, as after `clock::set`, because I2S0 needs it.
         pub unsafe fn start() -> Option<Self> {
+            let claim = Claim::take()?;
             if !change(Noise::Off, Noise::Adc) {
                 return None;
             }
-            // SAFETY: the caller gives us the ADCs and I2S0. Other drivers use other bits of the
-            // clock and reset registers, so no interrupt may come in between.
+            // SAFETY: the claim gives us ADC1, and the caller ADC2 and I2S0. Other drivers use other
+            // bits of the clock and reset registers, so no interrupt may come in between.
             Some(cpu::masked(|| unsafe {
                 put((PERIPHERAL_CLOCK, I2S0, I2S0));
                 put((PERIPHERAL_RESET, I2S0, I2S0));
                 put((PERIPHERAL_RESET, I2S0, 0));
                 let before = ADC.map(|(address, bits, _)| reg::read(address) & bits);
                 ADC.into_iter().chain(I2S).for_each(|setting| put(setting));
-                Self { before }
+                Self {
+                    before,
+                    _claim: claim,
+                }
             }))
         }
     }

@@ -1,10 +1,8 @@
 //! The registers of ADC1. The low-power part of the chip controls it, by software.
 
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
-
-use super::{Attenuation, Calibration, Fuses, channel};
+use super::{Attenuation, Calibration, Claim, channel};
 use crate::{
-    cpu,
+    cpu, efuse,
     pin::{Pin, Pull, forget_edges, waiting_edges},
     reg, timer,
 };
@@ -40,8 +38,6 @@ const LIMIT_US: u64 = 1_000;
 /// The pins of chip fault 3.11.
 const DISTURBED: u64 = 1 << 36 | 1 << 39;
 
-static TAKEN: AtomicBool = AtomicBool::new(false);
-
 /// The converter gave no result. It has no power, or something else changed its settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoResult;
@@ -55,6 +51,7 @@ pub struct Input {
 /// The converter. Dropping it leaves the power on, because ADC2 has the same switch.
 pub struct Adc {
     calibration: Calibration,
+    _claim: Claim,
 }
 
 /// # Safety
@@ -65,12 +62,11 @@ unsafe fn change(address: usize, clear: u32, set: u32) {
 }
 
 impl Adc {
-    /// Gives the converter power, or returns `None` if another [`Adc`] exists.
+    /// Gives the converter power, or returns `None` if another [`Adc`] or the noise source of
+    /// [`random`](crate::random) exists.
     pub fn new() -> Option<Self> {
-        if TAKEN.swap(true, Relaxed) {
-            return None;
-        }
-        // SAFETY: `TAKEN` makes this the only user of ADC1. Others share some registers, so
+        let claim = Claim::take()?;
+        // SAFETY: the claim makes this the only user of ADC1. Others share some registers, so
         // nothing may come in between, and only its own bits change. The power is also that of
         // ADC2, which loses nothing when it is on.
         cpu::masked(|| unsafe {
@@ -94,7 +90,8 @@ impl Adc {
             forget_edges(DISTURBED & !real);
         });
         Some(Self {
-            calibration: Calibration::new(Fuses::read()),
+            calibration: Calibration::new(efuse::adc_calibration()),
+            _claim: claim,
         })
     }
 
@@ -136,11 +133,5 @@ impl Adc {
     /// What turns readings into millivolts on this chip.
     pub const fn calibration(&self) -> &Calibration {
         &self.calibration
-    }
-}
-
-impl Drop for Adc {
-    fn drop(&mut self) {
-        TAKEN.store(false, Relaxed);
     }
 }
