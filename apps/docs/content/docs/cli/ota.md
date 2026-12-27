@@ -52,6 +52,7 @@ Builds the project and writes one file, `target/auris/<product>-<version>.ota`. 
 |---|---|
 | `--key <FILE>` | The private key. Without it, the one called like the product |
 | `--no-build` | Signs the result of the last build |
+| `--locked` | As for [`auris build`](build.md) |
 | `--file <FILE>` | Signs the program in this `flash.bin`, also outside a project |
 | `--product <NAME>` | The name in the program. Without it, the name of the project |
 | `--boards <LIST>` | The board revisions that it runs on, such as `1,2`. Without it, 1 |
@@ -75,13 +76,15 @@ The file holds these bytes. Numbers have the lowest byte first:
 
 Checks the file, asks the device who it is, sends the release, and waits until the new version has proved itself. For 100 KiB, expect about 20 seconds: 12 for the transfer, and the rest for the restart and the trial.
 
-If the cable comes off or you press Ctrl-C, the device goes on with its old version. Run the same command again, and it continues where the device last saved its progress, at most 64 KiB back.
+If the cable comes off or you press Ctrl-C during the transfer, the device goes on with its old version. Run the same command again, and it continues where the device last saved its progress, at most 64 KiB back.
+
+Once everything was sent, the device no longer needs the computer. It restarts with the new version by itself, also if you press Ctrl-C then. If you run the same command again and it says that the device runs this version already, the update has worked. That still ends with exit code 1, because `auris` sees only the number of the version there, and not whether it is the same build.
 
 | Exit code | Meaning |
 |---|---|
 | 0 | The new version runs and has confirmed itself |
-| 1 | The device refused the release, or went back to its old version, or you pressed Ctrl-C |
-| 3 | No device answers, or it stopped answering |
+| 1 | The device refused the release, or went back to its old version, or its program was not ready, or you pressed Ctrl-C |
+| 3 | No device answers, or it stopped answering. Or it has the new version, but has not restarted within 45 seconds, because its program does not agree yet |
 
 `--port` chooses [the port](index.md#which-port). With `--json`, the result has `version`, `version_before`, `image_bytes` and `continued_at`, the byte where the transfer went on.
 

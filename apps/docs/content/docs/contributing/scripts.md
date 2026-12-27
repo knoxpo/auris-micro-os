@@ -89,14 +89,17 @@ scripts/update_test.sh emulator
 scripts/update_test.sh board
 ```
 
-This makes two keys for the run, builds three versions of `update-test`, signs them, and sends them with the real `auris ota install`. It takes 1.5 minutes in the emulator. **It has not run on the board yet.**
+This makes two keys for the run, builds three versions of `update-test`, signs them, and sends them with the real `auris ota install`. It takes about 2 minutes in the emulator. **It has not run on the board yet.**
 
 It ends with `update tests done, all passed` and exit code 0, or with `update tests done, FAILED` and 1. In between, it prints one line for each check:
 
 - A release with the wrong key is refused, and so is one for another product.
+- The program says that it is busy at the first offer after each start, and the release is refused.
 - Ctrl-C stops the transfer after 64 KiB. After a restart, it goes on there, and version 0.0.2 is installed.
+- The program says no during the transfer, which waits, and for ten seconds before the restart, which waits too.
 - Version 0.0.2 again and version 0.0.1 are refused.
 - Version 0.0.3 panics after two seconds, and the device goes back to 0.0.2.
+- Nothing behind the profile was written. Only the emulator can show that, so on the board the line says `skip`.
 
 On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. Settings and crash records stay, but the panic of version 0.0.3 adds a crash record. The board is left with 0.0.2 in slot B, confirmed.
 

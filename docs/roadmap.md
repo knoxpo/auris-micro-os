@@ -226,7 +226,7 @@ the same work as an item from the PRD, the two are joined then.
   The transfer over serial exists now, but only `scripts/update_test.sh` uses it: one break after 64 KiB and a restart.
   Missing: all of it on the ESP32 over serial.
 - [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks. *Partly done.*
-  Works on the computer and in the emulator: the release file, receive, resume, trial, confirm and roll back, over the cable. A program can refuse an update while it is busy, has too little power or has an output on.
+  Works on the computer and in the emulator: the release file, receive, resume, trial, confirm and roll back, over the cable. A program can refuse an update while it is busy, has too little power or has an output on. It is asked before each part and before the restart, and both wait for it.
   Missing: all of it on the ESP32, and a service that knows the power.
 
 ### M5 Packages and power
