@@ -1,8 +1,8 @@
 //! Stores settings and pairing keys, restarts the chip, and looks for them again.
 //!
-//! It erases the 64 KiB for settings from 0x1E0000, and nothing else. What to check after a
-//! restart is itself a setting. Cutting the power is not part of it: a restart of the chip
-//! leaves its flash in peace.
+//! It erases the part of flash for settings, and nothing else. What to check after a restart is
+//! itself a setting. Cutting the power is not part of it: a restart of the chip leaves its flash in
+//! peace. Nano has no place for pairing keys, so there the test checks that they are refused.
 #![no_std]
 #![no_main]
 
@@ -10,7 +10,7 @@ use core::panic::PanicInfo;
 
 use auris_boot::Flash;
 use auris_chip_esp32::{
-    SETTINGS,
+    LAYOUT as FLASH_LAYOUT, SETTINGS,
     console::Console,
     flash::{FlashError, RomFlash},
     reset::{self, Reset},
@@ -28,9 +28,14 @@ fn panic(info: &PanicInfo) -> ! {
     crash::on_panic(info)
 }
 
-const SECTOR: u32 = 0x1000;
-const SECTORS: u32 = 16;
-const LAYOUT: Layout = Layout::new(SETTINGS.start, SECTOR);
+const SECTOR: u32 = FLASH_LAYOUT.sector_size;
+const LAYOUT: Layout = Layout::new(SETTINGS, SECTOR);
+/// The kinds that this device has a place for.
+const KINDS: &[Kind] = match LAYOUT.pairing {
+    Some(_) => &[Kind::Setting, Kind::Pairing],
+    None => &[Kind::Setting],
+};
+const PAIRING: bool = LAYOUT.pairing.is_some();
 
 /// The test itself. Its settings say how far it is, and which checks failed.
 const TEST: Owner = Owner::new(1, 1);
@@ -47,7 +52,7 @@ const COUNTER_2: Key = Key::setting(APP_2, 3, 8);
 const SECRET: Key = Key::pairing(APP, 1, 32);
 
 const SECRET_VALUE: [u8; 32] = *b"this is a secret of the test....";
-/// A bank for settings holds about 700 of them.
+/// A bank for settings holds about 700 of them in Micro, 350 in Lite and 100 in Nano.
 const CHANGES: u32 = 2000;
 
 type Outcome<T = ()> = Result<T, Error<FlashError>>;
@@ -103,9 +108,9 @@ fn step(cx: &ThreadCx, flash: &mut WindowedFlash) -> Outcome<Option<u8>> {
 
     let reason = reset::reason();
     if reason == Reset::PowerOn {
-        println!("first start, erasing the settings");
-        for sector in 0..SECTORS {
-            flash.erase_sector(SETTINGS.start + sector * SECTOR)?;
+        println!("first start, erasing the settings, {SETTINGS:x?}");
+        for sector in (SETTINGS.start..SETTINGS.end).step_by(SECTOR as usize) {
+            flash.erase_sector(sector)?;
         }
     }
     let began = cx.now();
@@ -118,10 +123,14 @@ fn step(cx: &ThreadCx, flash: &mut WindowedFlash) -> Outcome<Option<u8>> {
         _ => 0,
     };
     if step > 0 {
-        report("the chip restarted itself", reason == Reset::Software);
+        // In the emulator, a watchdog that the ROM starts sometimes resets once more, before the
+        // bootloader runs. On a chip that would be a fault.
+        let restarted =
+            reason == Reset::Software || (reset::emulated() && reason == Reset::TimerWatchdog);
+        report("the chip restarted itself", restarted);
         report(
             "nothing was lost or damaged",
-            [Kind::Setting, Kind::Pairing]
+            KINDS
                 .iter()
                 .all(|&kind| !storage.was_empty(kind) && !storage.was_damaged(kind)),
         );
@@ -142,16 +151,26 @@ fn step(cx: &ThreadCx, flash: &mut WindowedFlash) -> Outcome<Option<u8>> {
             storage.set(flash, &NAME, b"kitchen")?;
             storage.set(flash, &LONG, &long)?;
             storage.set(flash, &COUNTER, &0u32.to_le_bytes())?;
-            storage.set(flash, &SECRET, &SECRET_VALUE)?;
-            report("the secret is in flash", holds(flash, &SECRET_VALUE)?);
+            let stored = storage.set(flash, &SECRET, &SECRET_VALUE);
+            if PAIRING {
+                stored?;
+                report("the secret is in flash", holds(flash, &SECRET_VALUE)?);
+            } else {
+                report(
+                    "a pairing key is refused, and not in flash",
+                    stored == Err(Error::NoPairing) && !holds(flash, &SECRET_VALUE)?,
+                );
+            }
         }
         1 => {
             let name = storage.get(flash, &NAME, &mut buf)?;
             report("a short value", name == Some(b"kitchen"));
             let value = storage.get(flash, &LONG, &mut buf)?;
             report("the longest value", value == Some(&long));
-            let secret = storage.get(flash, &SECRET, &mut buf)?;
-            report("a pairing key", secret == Some(&SECRET_VALUE));
+            if PAIRING {
+                let secret = storage.get(flash, &SECRET, &mut buf)?;
+                report("a pairing key", secret == Some(&SECRET_VALUE));
+            }
 
             storage.remove(flash, &NAME)?;
             let (mut longest, began) = (Duration::from_millis(0), cx.now());
@@ -174,8 +193,10 @@ fn step(cx: &ThreadCx, flash: &mut WindowedFlash) -> Outcome<Option<u8>> {
             let value = storage.get(flash, &LONG, &mut buf)?;
             report("a value that moved", value == Some(&long));
 
-            storage.clear(flash, Kind::Pairing)?;
-            report("a cleared secret is erased", !holds(flash, &SECRET_VALUE)?);
+            if PAIRING {
+                storage.clear(flash, Kind::Pairing)?;
+                report("a cleared secret is erased", !holds(flash, &SECRET_VALUE)?);
+            }
             storage.migrate(flash, Kind::Setting, APP, APP_2, |m| {
                 let mut old = [0; 4];
                 match m.get(&COUNTER, &mut old)? {
@@ -188,8 +209,10 @@ fn step(cx: &ThreadCx, flash: &mut WindowedFlash) -> Outcome<Option<u8>> {
             })?;
         }
         _ => {
-            let secret = storage.get(flash, &SECRET, &mut buf)?;
-            report("a cleared pairing key stays away", secret.is_none());
+            if PAIRING {
+                let secret = storage.get(flash, &SECRET, &mut buf)?;
+                report("a cleared pairing key stays away", secret.is_none());
+            }
             let counter = storage.get(flash, &COUNTER_2, &mut buf)?;
             report(
                 "a migrated value",
@@ -213,7 +236,7 @@ fn step(cx: &ThreadCx, flash: &mut WindowedFlash) -> Outcome<Option<u8>> {
 /// Whether these bytes are anywhere in the region.
 fn holds(flash: &mut WindowedFlash, wanted: &[u8; 32]) -> Outcome<bool> {
     let mut chunk = [0; 256];
-    let end = SETTINGS.start + SECTORS * SECTOR;
+    let end = SETTINGS.end;
     // The last bytes of a chunk are read again with the next one.
     for at in (SETTINGS.start..end - 32).step_by(256 - 32) {
         let chunk = &mut chunk[..256.min(end - at) as usize];

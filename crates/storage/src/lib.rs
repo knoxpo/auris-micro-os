@@ -8,7 +8,8 @@
 //! const APP: Owner = Owner::new(1, 1);
 //! const VOLUME: Key = Key::setting(APP, 1, 4);
 //!
-//! let mut storage = Storage::open(flash, &Layout::new(0x1E_0000, 0x1000))?;
+//! let region = auris_boot::Region::new(0x1E_0000, 0x1F_0000);
+//! let mut storage = Storage::open(flash, &Layout::new(region, 0x1000))?;
 //! storage.set(flash, &VOLUME, &[7])?;
 //! let mut buf = [0; 4];
 //! assert_eq!(storage.get(flash, &VOLUME, &mut buf)?, Some(&[7][..]));
@@ -28,7 +29,7 @@
 mod log;
 mod record;
 
-use auris_boot::Flash;
+use auris_boot::{Flash, Region};
 use log::{Log, VERSION};
 
 /// The most bytes that a value can have.
@@ -98,7 +99,7 @@ impl Key {
 
 /// Sectors next to each other. Half of them hold records, the other half is empty for the
 /// next rewrite.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {
     start: u32,
     sectors: u32,
@@ -126,19 +127,38 @@ impl Area {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub settings: Area,
-    pub pairing: Area,
+    /// Without it, there are only settings, and every call for pairing keys is refused.
+    pub pairing: Option<Area>,
 }
 
 impl Layout {
-    /// 16 sectors: 12 for settings and 4 for pairing keys. Another split would lose what
-    /// devices already hold.
-    pub const fn new(start: u32, sector_size: u32) -> Self {
+    /// 16 or 8 sectors: the last quarter is for pairing keys, and the rest for settings. Or two
+    /// sectors, which have room only for settings. Another split would lose what devices already
+    /// hold.
+    ///
+    /// # Panics
+    /// For any other region. In a constant, that stops the build.
+    pub const fn new(region: Region, sector_size: u32) -> Self {
+        assert!(region.size().is_multiple_of(sector_size));
+        let (settings, pairing) = match region.size() / sector_size {
+            16 => (12, 4),
+            8 => (6, 2),
+            2 => (2, 0),
+            _ => panic!("settings take 2, 8 or 16 sectors"),
+        };
         Self {
-            settings: Area::new(start, 12, sector_size),
-            pairing: Area::new(start + 12 * sector_size, 4, sector_size),
+            settings: Area::new(region.start, settings, sector_size),
+            pairing: match pairing {
+                0 => None,
+                _ => Some(Area::new(
+                    region.start + settings * sector_size,
+                    pairing,
+                    sector_size,
+                )),
+            },
         }
     }
 }
@@ -154,6 +174,8 @@ pub enum Error<E> {
     BufferTooSmall,
     /// There is no room, also not after a rewrite. Nothing changed.
     Full,
+    /// This device has no place for pairing keys, see [`Layout::pairing`].
+    NoPairing,
     /// There are already [`MAX_KEYS`].
     TooManyKeys,
     /// The value was stored, but it changed in flash since. `set` and `remove` still work. If
@@ -176,7 +198,7 @@ impl<E> From<E> for Error<E> {
 /// ESP32.
 pub struct Storage {
     settings: Log,
-    pairing: Log,
+    pairing: Option<Log>,
 }
 
 impl Storage {
@@ -184,34 +206,37 @@ impl Storage {
     pub fn open<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Self, Error<F::Error>> {
         Ok(Self {
             settings: Log::open(flash, layout.settings, false)?,
-            pairing: Log::open(flash, layout.pairing, true)?,
+            pairing: match layout.pairing {
+                Some(area) => Some(Log::open(flash, area, true)?),
+                None => None,
+            },
         })
     }
 
-    fn log(&self, kind: Kind) -> &Log {
+    fn log<E>(&self, kind: Kind) -> Result<&Log, Error<E>> {
         match kind {
-            Kind::Setting => &self.settings,
-            Kind::Pairing => &self.pairing,
+            Kind::Setting => Ok(&self.settings),
+            Kind::Pairing => self.pairing.as_ref().ok_or(Error::NoPairing),
         }
     }
 
-    fn log_mut(&mut self, kind: Kind) -> &mut Log {
+    fn log_mut<E>(&mut self, kind: Kind) -> Result<&mut Log, Error<E>> {
         match kind {
-            Kind::Setting => &mut self.settings,
-            Kind::Pairing => &mut self.pairing,
+            Kind::Setting => Ok(&mut self.settings),
+            Kind::Pairing => self.pairing.as_mut().ok_or(Error::NoPairing),
         }
     }
 
     /// Whether `open` found nothing that it could use: the device is new, or the area was
-    /// destroyed.
+    /// destroyed. Always so for pairing keys without a place.
     pub fn was_empty(&self, kind: Kind) -> bool {
-        self.log(kind).empty
+        self.log::<()>(kind).map_or(true, |log| log.empty)
     }
 
     /// Whether `open` found a finished record whose key cannot be read any more. That key now
     /// has an older value or none. Damage to a value alone is an error of [`Storage::get`].
     pub fn was_damaged(&self, kind: Kind) -> bool {
-        self.log(kind).damaged
+        self.log::<()>(kind).is_ok_and(|log| log.damaged)
     }
 
     /// Reads a value into `buf` and returns the part that it fills.
@@ -221,7 +246,7 @@ impl Storage {
         key: &Key,
         buf: &'a mut [u8],
     ) -> Result<Option<&'a [u8]>, Error<F::Error>> {
-        let log = self.log(key.kind);
+        let log = self.log(key.kind)?;
         log.check_version(flash, key.owner)?;
         let length = log.read(flash, key.owner.id, key.id, buf)?;
         Ok(length.map(|n| &buf[..n]))
@@ -238,14 +263,14 @@ impl Storage {
         if value.len() > key.limit {
             return Err(Error::TooLong);
         }
-        self.log_mut(key.kind).settle(flash)?;
+        self.log_mut(key.kind)?.settle(flash)?;
         match self.get(flash, key, &mut [0; MAX_VALUE]) {
             Ok(Some(old)) if old == value => return Ok(()),
             // A damaged version is not a damaged value: the others would be misread.
-            Err(Error::Damaged) => self.log(key.kind).check_version(flash, owner)?,
+            Err(Error::Damaged) => self.log(key.kind)?.check_version(flash, owner)?,
             other => drop(other?),
         }
-        let log = self.log_mut(key.kind);
+        let log = self.log_mut(key.kind)?;
         let room = log.has_room(owner.id, id, value.len())?;
         let erase_old = key.kind == Kind::Pairing && log.has(owner.id, id);
         if room && !erase_old {
@@ -262,7 +287,7 @@ impl Storage {
     /// Removes a value. It is no error if there is none.
     pub fn remove<F: Flash>(&mut self, flash: &mut F, key: &Key) -> Result<(), Error<F::Error>> {
         let (owner, id) = (key.owner.id, key.id);
-        let log = self.log_mut(key.kind);
+        let log = self.log_mut(key.kind)?;
         log.settle(flash)?;
         log.check_version(flash, key.owner)?;
         if !log.has(owner, id) {
@@ -276,7 +301,7 @@ impl Storage {
 
     /// Removes all values of one kind at once, of any version, and erases them from flash.
     pub fn clear<F: Flash>(&mut self, flash: &mut F, kind: Kind) -> Result<(), Error<F::Error>> {
-        self.log_mut(kind)
+        self.log_mut(kind)?
             .rewrite(flash, |_| false, |_, _, _| Ok(()))
     }
 
@@ -288,7 +313,7 @@ impl Storage {
         kind: Kind,
         owner: u16,
     ) -> Result<(), Error<F::Error>> {
-        self.log_mut(kind)
+        self.log_mut(kind)?
             .rewrite(flash, |e| e.owner != owner, |_, _, _| Ok(()))
     }
 
@@ -299,7 +324,7 @@ impl Storage {
         kind: Kind,
         owner: u16,
     ) -> Result<Option<u16>, Error<F::Error>> {
-        self.log(kind).version(flash, owner)
+        self.log(kind)?.version(flash, owner)
     }
 
     /// Moves an owner's values to a new version. Does nothing if they have it already, or if
@@ -320,7 +345,7 @@ impl Storage {
         convert: impl FnOnce(&mut Migration<F>) -> Result<(), Error<F::Error>>,
     ) -> Result<(), Error<F::Error>> {
         assert_eq!(from.id, to.id, "a migration has one owner");
-        let log = self.log_mut(kind);
+        let log = self.log_mut(kind)?;
         log.settle(flash)?;
         match log.version(flash, from.id)? {
             None => return Ok(()),

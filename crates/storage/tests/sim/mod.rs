@@ -2,18 +2,20 @@
 //! during any of them.
 #![allow(dead_code, reason = "each test file uses a part")]
 
-use auris_boot::Flash;
+use std::ops::Range;
+
+use auris_boot::{Flash, Region};
 use auris_storage::{Area, Layout};
 
 pub const SECTOR: usize = 512;
-/// Where the region starts. What comes before and after must never change.
+/// Where the region starts in the data. What comes before and after must never change.
 pub const START: usize = 0x1000;
 /// As small as it can be, so that rewrites come often.
 pub const SMALL: Layout = Layout {
     settings: Area::new(START as u32, 4, SECTOR as u32),
-    pairing: Area::new((START + 4 * SECTOR) as u32, 2, SECTOR as u32),
+    pairing: Some(Area::new((START + 4 * SECTOR) as u32, 2, SECTOR as u32)),
 };
-pub const PAIRING: core::ops::Range<usize> = START + 4 * SECTOR..START + 6 * SECTOR;
+pub const PAIRING: Range<usize> = START + 4 * SECTOR..START + 6 * SECTOR;
 
 /// Numbers that are the same in each run.
 #[derive(Clone)]
@@ -53,6 +55,10 @@ pub enum Damage {
 #[derive(Clone)]
 pub struct Sim {
     pub data: Vec<u8>,
+    /// The offset in flash of the first byte in `data`.
+    base: usize,
+    /// How long the region is, if there is something behind it that must never change.
+    region: usize,
     pub sector: usize,
     /// Writes and erases left before the power goes.
     pub left: Option<(usize, Damage)>,
@@ -72,6 +78,8 @@ impl Sim {
         data[..START].fill(0xA5);
         Self {
             data,
+            base: 0,
+            region: 6 * SECTOR,
             sector,
             left: None,
             fail_once: None,
@@ -82,6 +90,16 @@ impl Sim {
         }
     }
 
+    /// One region of a larger flash, with a sector on both sides.
+    pub fn around(region: Region, sector: usize) -> Self {
+        let size = region.size() as usize;
+        let mut sim = Self::new(START + size + sector, sector);
+        sim.data[START + size..].fill(0x5A);
+        sim.base = region.start as usize - START;
+        sim.region = size;
+        sim
+    }
+
     pub fn small() -> Self {
         let mut sim = Self::new(START + 7 * SECTOR, SECTOR);
         sim.data[START + 6 * SECTOR..].fill(0x5A);
@@ -90,7 +108,7 @@ impl Sim {
 
     pub fn neighbours_are_untouched(&self) -> bool {
         self.data[..START].iter().all(|&b| b == 0xA5)
-            && self.data[START + 6 * SECTOR..].iter().all(|&b| b == 0x5A)
+            && self.data[START + self.region..].iter().all(|&b| b == 0x5A)
     }
 
     fn apply(&mut self, at: usize, new: Vec<u8>) -> Result<(), PowerCut> {
@@ -144,18 +162,18 @@ impl Flash for Sim {
     type Error = PowerCut;
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), PowerCut> {
         assert!(offset.is_multiple_of(4) && buf.len().is_multiple_of(4));
-        buf.copy_from_slice(&self.data[offset as usize..][..buf.len()]);
+        buf.copy_from_slice(&self.data[offset as usize - self.base..][..buf.len()]);
         Ok(())
     }
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
         assert!(offset.is_multiple_of(4) && data.len().is_multiple_of(4));
-        let at = offset as usize;
+        let at = offset as usize - self.base;
         let old = &self.data[at..][..data.len()];
         let new = data.iter().zip(old).map(|(n, o)| n & o).collect();
         self.apply(at, new)
     }
     fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
-        let at = offset as usize;
+        let at = offset as usize - self.base;
         assert_eq!(at % self.sector, 0);
         self.erases[at / self.sector] += 1;
         self.apply(at, vec![0xFF; self.sector])

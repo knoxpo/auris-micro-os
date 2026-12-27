@@ -11,4 +11,6 @@ publish.workspace = true
 auris-boot.workspace = true
 
 [dev-dependencies]
+# Where the settings are in each profile of the ESP32.
+auris-chip-esp32.workspace = true
 sha2.workspace = true
