@@ -1,6 +1,6 @@
 # Proposal: one storage API
 
-Status: third draft, 27 December 2026, after three independent checks. Nothing here is built. Agreed: a file system of our own, the
+Status: third draft, 27 December 2026, after three independent checks. Nothing here is built yet. Agreed, with step 1 started: a file system of our own, the
 style of the program code and of the project file, and encryption that is off unless chosen.
 
 A program should use storage as on a normal operating system: open something by name, read, write,
@@ -114,6 +114,21 @@ for entry in disk.list(cx)? { /* name and size */ }
 let free = disk.space(cx)?;
 ```
 
+Everything that it does:
+
+| To do this | Call |
+|---|---|
+| Create a file, or put new content in it | `disk.put(cx, "a.txt", data)`, or `open` with `Replace` |
+| Read it | `disk.get(cx, "a.txt", &mut buf)`, or `open` with `Read` |
+| Add to its end | `disk.append(cx, "a.txt", data)`, or `open` with `Append` |
+| Copy, also to another volume | `disk.copy(cx, "a.txt", &other, "b.txt")` |
+| Move or rename, "cut and paste" | `disk.rename(cx, "a.txt", "docs/a.txt")` |
+| Move to another volume | `copy`, then `remove`. After a power cut both can exist, never none |
+| Delete | `disk.remove(cx, "a.txt")` |
+| Make or delete a folder | `disk.create_dir(cx, "docs")`, `disk.remove(cx, "docs")` if it is empty |
+| List a folder, size of a file, free room | `list`, `size`, `space` |
+| Encrypt or decrypt a file | `copy` to or from an encrypted volume |
+
 - **Safe:** after a power cut, a file has what it had at its last `sync`, never a mix.
 - **Closing:** `close` does a `sync` and says if it failed. A file that is only dropped loses what
   came after the last `sync`.
@@ -122,8 +137,8 @@ let free = disk.space(cx)?;
 - **Threads first:** async tasks must not wait for flash. They get a storage thread later.
 - **No heap:** open files and buffers have a fixed number and size, chosen at build time.
 - **Wear:** writes are spread over the free part of the volume.
-- **Not in the first version:** writing in the middle of a file.
-- **First version:** names in one level. The format has room for folders.
+- **Folders** are in the first version.
+- **Not in the first version:** changing bytes in the middle of a file. `put` replaces all of it.
 
 ## Encryption: a choice for each volume
 
@@ -205,8 +220,10 @@ without a general heap, because a heap can run out while a device works.
 | Lock of the kernel, if nothing else uses it | about 2.7 KiB | Measured in `bench` |
 | Encryption | 2 to 3 KiB with Bluetooth in the program, else 7 to 8.5 KiB | Partly measured |
 
-A limit for the first three steps: disk, volumes and files together at most 16 KiB. If the trial
-is larger, features go before anything else is built.
+**Small is a rule, not a wish.** Disk, volumes and files with everything in the table above have a
+goal of 8 KiB, and a hard limit of 16 KiB. The goal may be too low: the trial shows it. Each
+group of calls costs nothing if a program does not use it. The size of each is measured on every
+change, and if the limit does not hold, features go before anything else is built.
 
 | Profile | Room for a volume in flash |
 |---|---|
@@ -237,10 +254,12 @@ report shows it. The smallest volume has 8 blocks: 2 KiB in RAM, and 32 KiB in f
 - Files and volumes, with our own file system.
 - The style of the program code and of `[storage.<name>]`.
 - Encryption is possible for each volume, and off by default.
+- Files, folders, copy, move and delete in the first version, in as little code as possible.
+- The volumes of Micro lie behind the first 2 MiB, on boards that have more flash.
 
 ## Still open
 
-1. **Where is the data in Micro?** Proposed: behind the first 2 MiB, on boards that have more flash.
-2. **Which key comes first?** Proposed: the program hands over the key, so every source in the table
+1. **Which key comes first?** Proposed: the program hands over the key, so every source in the table
    is possible, and Auris does not pretend that a key in flash is safe.
-3. **Outside devices last?** Proposed: yes, but the format and `Disk` are tested for them from step 1.
+2. **Outside devices last?** Proposed: yes, but the format and `Disk` are tested for them from step 1.
+3. **The package `aes-siv`**, before step 4.
