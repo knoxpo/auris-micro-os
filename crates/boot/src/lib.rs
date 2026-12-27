@@ -9,6 +9,9 @@
 //!   what it hashes to. It is written last, so a half-written slot never passes.
 //! - Two selection sectors, used in turn, say which slot was selected last. After the
 //!   erase, a state change only clears bits, so it never needs a second erase.
+//!
+//! A device without room for slot B has only the first kind. It starts slot A if that is whole, and
+//! otherwise nothing. There is no trial and no way back.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
@@ -59,18 +62,40 @@ impl Slot {
 /// Where things are in flash, and which target this device accepts.
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
-    /// Two whole sectors for the selection records.
-    pub selection: [u32; 2],
-    pub slots: [u32; 2],
+    pub slot_a: u32,
+    /// What updates with a trial need. Without it, there is only slot A.
+    pub slot_b: Option<SlotB>,
     pub slot_size: u32,
     pub sector_size: u32,
     /// An image built for another target is never started.
     pub target: u32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct SlotB {
+    pub start: u32,
+    /// Two whole sectors for the selection records.
+    pub selection: [u32; 2],
+}
+
 impl Layout {
+    /// The slots that there are.
+    pub fn slots(&self) -> &'static [Slot] {
+        if self.slot_b.is_some() {
+            &Slot::ALL
+        } else {
+            &[Slot::A]
+        }
+    }
+
+    /// # Panics
+    /// For slot B in a layout without one.
     pub fn slot(&self, slot: Slot) -> u32 {
-        self.slots[slot.index()]
+        match (slot, &self.slot_b) {
+            (Slot::A, _) => self.slot_a,
+            (Slot::B, Some(b)) => b.start,
+            (Slot::B, None) => panic!("this layout has no slot B"),
+        }
     }
 
     /// The whole slot with its image record. An update gets the one that does not run.
@@ -94,7 +119,8 @@ pub enum Reason {
     Confirmed,
     /// First start after an update. It must confirm, or the next start goes back.
     Trial,
-    /// Nothing usable was selected, so this is simply a slot with a valid image.
+    /// Nothing usable was selected, so this is simply a slot with a valid image. With one slot,
+    /// it is always this.
     Fallback,
 }
 
@@ -112,7 +138,8 @@ pub enum Error<E> {
     NothingToStart,
     /// The slot does not hold a complete, matching image.
     InvalidImage,
-    /// There is no trial of this slot to confirm.
+    /// There is no trial of this slot to confirm, or there are no trials because there is only
+    /// one slot.
     NotOnTrial,
     /// The running firmware is itself on trial. The other slot is still needed to go back.
     NotConfirmed,
@@ -128,12 +155,20 @@ impl<E> From<E> for Error<E> {
 
 /// Picks the slot to start. Call once per reset: it uses up an update's one trial.
 pub fn choose<F: Flash>(flash: &mut F, layout: &Layout) -> Result<Choice, Error<F::Error>> {
+    let Some(slot_b) = &layout.slot_b else {
+        let image = check_image(flash, layout, Slot::A)?.ok_or(Error::NothingToStart)?;
+        return Ok(Choice {
+            slot: Slot::A,
+            image,
+            reason: Reason::Fallback,
+        });
+    };
     let mut refused = [false; 2];
     // The newest slot that was refused, and the record that still has to say so.
     let mut newest_refused = None;
     let mut failed = None;
 
-    for (offset, selection) in selections(flash, layout)?.into_iter().flatten() {
+    for (offset, selection) in selections(flash, slot_b)?.into_iter().flatten() {
         let slot = selection.slot;
         if selection.rejected {
             refused[slot.index()] = true;
@@ -210,10 +245,11 @@ fn reject<F: Flash>(
 ///
 /// The record of the version to go back to is left alone.
 pub fn select<F: Flash>(flash: &mut F, layout: &Layout, slot: Slot) -> Result<(), Error<F::Error>> {
+    let slot_b = layout.slot_b.as_ref().ok_or(Error::NotOnTrial)?;
     if check_image(flash, layout, slot)?.is_none() {
         return Err(Error::InvalidImage);
     }
-    let current = selections(flash, layout)?;
+    let current = selections(flash, slot_b)?;
 
     // Keep the record we would go back to: the newest one for the other slot that was
     // not refused. With none, overwrite the oldest.
@@ -223,10 +259,10 @@ pub fn select<F: Flash>(flash: &mut F, layout: &Layout, slot: Slot) -> Result<()
         .find(|(_, s)| s.slot != slot && s.confirmed && !s.rejected)
         .or(current[0].as_ref())
         .map(|(offset, _)| *offset);
-    let offset = if keep == Some(layout.selection[0]) {
-        layout.selection[1]
+    let offset = if keep == Some(slot_b.selection[0]) {
+        slot_b.selection[1]
     } else {
-        layout.selection[0]
+        slot_b.selection[0]
     };
 
     flash.erase_sector(offset)?;
@@ -240,13 +276,15 @@ pub fn select<F: Flash>(flash: &mut F, layout: &Layout, slot: Slot) -> Result<()
 ///
 /// Without this, an old selection of the other slot could start a new image there with no
 /// trial. It writes only if `running` is not already the confirmed choice, for example after
-/// the first start from a cable, and refuses while `running` is on trial.
+/// the first start from a cable, and refuses while `running` is on trial. With one slot there is
+/// nothing else to change, so it refuses there too.
 pub fn keep<F: Flash>(
     flash: &mut F,
     layout: &Layout,
     running: Slot,
 ) -> Result<(), Error<F::Error>> {
-    let current = selections(flash, layout)?;
+    let slot_b = layout.slot_b.as_ref().ok_or(Error::NotOnTrial)?;
+    let current = selections(flash, slot_b)?;
     match current.iter().flatten().find(|(_, s)| !s.rejected) {
         Some((_, s)) if s.slot == running && s.confirmed => return Ok(()),
         Some((_, s)) if s.slot == running => return Err(Error::NotConfirmed),
@@ -254,8 +292,8 @@ pub fn keep<F: Flash>(
     }
     // Overwrite the older record, or an empty one.
     let offset = match current[0] {
-        Some((newest, _)) if newest == layout.selection[0] => layout.selection[1],
-        _ => layout.selection[0],
+        Some((newest, _)) if newest == slot_b.selection[0] => slot_b.selection[1],
+        _ => slot_b.selection[0],
     };
     let selection = Selection {
         tried: true,
@@ -278,7 +316,8 @@ pub fn confirm<F: Flash>(
     layout: &Layout,
     slot: Slot,
 ) -> Result<(), Error<F::Error>> {
-    let newest = selections(flash, layout)?
+    let slot_b = layout.slot_b.as_ref().ok_or(Error::NotOnTrial)?;
+    let newest = selections(flash, slot_b)?
         .into_iter()
         .flatten()
         .find(|(_, s)| !s.rejected);
@@ -344,9 +383,9 @@ pub fn hash_flash<F: Flash>(
 type Found = Option<(u32, Selection)>;
 
 /// Both selection records with their offsets, newest first. Damaged ones are left out.
-fn selections<F: Flash>(flash: &mut F, layout: &Layout) -> Result<[Found; 2], F::Error> {
+fn selections<F: Flash>(flash: &mut F, slot_b: &SlotB) -> Result<[Found; 2], F::Error> {
     let mut found = [None; 2];
-    for (entry, offset) in found.iter_mut().zip(layout.selection) {
+    for (entry, offset) in found.iter_mut().zip(slot_b.selection) {
         let mut bytes = [0; SELECTION_RECORD_LEN];
         flash.read(offset, &mut bytes)?;
         *entry = Selection::from_bytes(&bytes).map(|s| (offset, s));

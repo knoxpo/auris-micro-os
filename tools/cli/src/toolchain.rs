@@ -127,9 +127,16 @@ impl Toolchain {
     }
 
     /// What Cargo knows about the package in this folder and everything it depends on.
-    pub fn metadata(&self, folder: &Path, locked: bool) -> Result<Value, Failure> {
+    /// `features` are arguments for Cargo.
+    pub fn metadata(
+        &self,
+        folder: &Path,
+        locked: bool,
+        features: &[String],
+    ) -> Result<Value, Failure> {
         let mut command = self.cargo(folder);
-        command.args(METADATA).args(locked.then_some("--locked"));
+        command.args(METADATA).args(features);
+        command.args(locked.then_some("--locked"));
         let output = command.output().map_err(|e| no_start("rustup", &e))?;
         if !output.status.success() {
             let hint = if locked {

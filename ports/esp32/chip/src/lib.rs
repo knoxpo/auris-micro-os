@@ -10,12 +10,14 @@
 extern crate std;
 
 use auris_boot::{Layout, Region};
+use layout::FlashLayout;
 
 pub mod adc;
 pub mod efuse;
 pub mod i2c;
 pub mod image;
 pub mod interrupt;
+pub mod layout;
 pub mod pin;
 pub mod random;
 pub mod reset;
@@ -39,67 +41,34 @@ pub mod watchdog;
 #[cfg(target_arch = "xtensa")]
 pub mod wiring;
 
-/// Marks images built for this chip.
-pub const TARGET: u32 = u32::from_le_bytes(*b"ES32");
+#[cfg(any(
+    all(feature = "nano", feature = "lite-512k"),
+    all(feature = "nano", feature = "lite-1m"),
+    all(feature = "lite-512k", feature = "lite-1m"),
+))]
+compile_error!(
+    "`auris build` chooses nano, lite-512k or lite-1m, so leave all of them out of Cargo.toml"
+);
 
-/// Slots start on a 64 KiB boundary because the flash cache maps whole pages.
-pub const LAYOUT: Layout = Layout {
-    selection: [0x1_0000, 0x1_1000],
-    slots: [0x2_0000, 0x10_0000],
-    slot_size: 0xE_0000,
-    sector_size: 0x1000,
-    target: TARGET,
+/// The layout that this bootloader or program is built for.
+pub const FLASH: FlashLayout = if cfg!(feature = "nano") {
+    layout::NANO
+} else if cfg!(feature = "lite-512k") {
+    layout::LITE_512K
+} else if cfg!(feature = "lite-1m") {
+    layout::LITE_1M
+} else {
+    layout::MICRO
 };
 
-// The other parts of flash, each in whole sectors. What is in no region is reserved.
-
-/// The program that the ROM starts, and later its signature.
-pub const BOOTLOADER: Region = Region::new(0x1000, 0xE000);
-/// Kept free for a partition table, which Auris does not use.
-pub const PARTITION_TABLE: Region = Region::new(0xE000, 0xF000);
-pub const RADIO_CALIBRATION: Region = Region::new(0x1_2000, 0x1_3000);
-/// Serial number, label code secret, board revision and calibration.
-pub const FACTORY_DATA: Region = Region::new(0x1_3000, 0x1_7000);
-/// How far an update has come. Two sectors, so that one can be erased while the other is valid.
-pub const UPDATE_PROGRESS: Region = Region::new(0x1_7000, 0x1_9000);
-/// Reserved flash. The tests on the ESP32 use this sector, and a program must not.
-pub const TEST_SECTOR: Region = Region::new(0x1_9000, 0x1_A000);
-/// Settings and pairing keys.
-pub const SETTINGS: Region = Region::new(0x1E_0000, 0x1F_0000);
-/// Crash records use all of it today.
-pub const CRASH_AND_LOGS: Region = Region::new(0x1F_0000, 0x20_0000);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use auris_boot::Slot;
-    use std::vec::Vec;
-
-    #[test]
-    fn the_parts_of_flash_do_not_overlap() {
-        let mut regions = Vec::from([
-            BOOTLOADER,
-            PARTITION_TABLE,
-            RADIO_CALIBRATION,
-            FACTORY_DATA,
-            UPDATE_PROGRESS,
-            TEST_SECTOR,
-            SETTINGS,
-            CRASH_AND_LOGS,
-        ]);
-        regions.extend(LAYOUT.selection.map(|at| Region::new(at, at + 0x1000)));
-        regions.extend(Slot::ALL.map(|slot| LAYOUT.slot_region(slot)));
-        regions.sort_by_key(|region| region.start);
-        for region in &regions {
-            assert_eq!(region.start % LAYOUT.sector_size, 0, "{region:x?}");
-            assert_eq!(region.end % LAYOUT.sector_size, 0, "{region:x?}");
-        }
-        for pair in regions.windows(2) {
-            assert!(pair[0].end <= pair[1].start, "{pair:x?}");
-        }
-        assert_eq!(regions.last().unwrap().end, 2 * 1024 * 1024);
-    }
-}
+// Short names for its parts.
+pub const LAYOUT: Layout = FLASH.boot;
+pub const BOOTLOADER: Region = FLASH.bootloader;
+/// Settings, and pairing keys where there is room for them.
+pub const SETTINGS: Region = FLASH.settings;
+pub const CRASH_AND_LOGS: Region = FLASH.crash_and_logs;
+/// What a test may erase. Any other program must not.
+pub const TEST_SECTOR: Region = FLASH.test_sector();
 
 #[cfg(target_arch = "xtensa")]
 pub mod reg {

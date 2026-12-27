@@ -11,3 +11,6 @@ publish.workspace = true
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
 sha2.workspace = true
+
+[dev-dependencies]
+auris-crash.workspace = true

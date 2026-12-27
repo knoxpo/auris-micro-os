@@ -201,9 +201,9 @@ fn the_limit_opens_only_the_parts_of_this_device() {
         let device = device(running);
         let mut limited = device.limit(&mut f, || ());
         for at in sectors {
-            let parts = [LAYOUT.slot_region(running.other()), PROGRESS];
+            let parts = [LAYOUT.slot_region(running.other()), PROGRESS, CHOICE];
             let inside = |part: &Region| (part.start..part.end).contains(&at);
-            let wanted = if LAYOUT.selection.contains(&at) || parts.iter().any(inside) {
+            let wanted = if parts.iter().any(inside) {
                 Ok(())
             } else {
                 Err(RegionError::Refused(RangeError::Outside))

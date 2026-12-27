@@ -24,13 +24,13 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
 | `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, the memory of the ESP32, and [how settings are stored](docs/storage.md) |
-| `proposals/` | Plans that are not built yet |
+| `proposals/` | Plans. The one for Nano and Lite also has its results |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
 ```bash
 scripts/setup.sh                                      # install the pinned toolchains (Apple silicon Mac)
 scripts/check.sh                                      # test here and build for every target
-scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
+scripts/run.sh hello 10                               # run an example; overwrites flash up to the end of slot A, 1 MiB
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
@@ -49,11 +49,21 @@ scripts/setup.sh emulator                             # optional: get Espressif'
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 ```
 
-The test commands fail if the board reports a failure. Some tests also erase flash above the first
-1 MiB: `flash-test` and `ota-test` all of slot B, `storage-test` the settings and pairing keys, 64 KiB from
-`0x1E0000`, `crash-test` the crash records from `0x1F0000`, and `chip-test` the last 4 KiB, at
-`0x3FF000`. `kernel-test`, `bus-test` and `ota-test` use 4 KiB at `0x019000`, which is reserved.
-`ota-test` ends in slot B. The next `run.sh` or `auris flash` starts from slot A again.
+The test commands fail if the board reports a failure, or if the program crashes or restarts without
+a plan. Some tests also erase flash above the first 1 MiB: `flash-test` and `ota-test` all of slot
+B, `storage-test` the settings and pairing keys, 64 KiB from `0x1E0000`, and `crash-test` the crash
+records from `0x1F0000`. `kernel-test`, `bus-test`, `chip-test` and `ota-test` use 4 KiB at
+`0x019000`, which is reserved. `ota-test` ends in slot B. The next `run.sh` or `auris flash` starts
+from slot A again.
+
+`AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before `scripts/run.sh` or `scripts/emulator.sh` runs
+an example in the flash layout of Lite or Nano. Then nothing beyond the first 1 MiB, 512 KiB or 256
+KiB is written. Lite and Nano have no reserved flash, so there the tests that need 4 KiB use the
+first ones of the settings. In Nano, each `run.sh` also empties the settings, crash records and
+factory data, because they are in front of the slot. Nano has no slot B: `flash-test` erases the
+settings and leaves out what needs more sectors than those two, `storage-test` has no pairing keys,
+and `ota-test` does not build.
+[What ran on the ESP32 and what did not](proposals/nano-and-lite.md).
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
 not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a
@@ -109,6 +119,16 @@ Windows `flash`, `monitor` and the questions have not been tried at all.
 why it is there. A program over a limit fails with exit code 4. It finds the ESP32 compiler and linker by itself. Do the first build
 without `--locked`: it adds the project itself to `Cargo.lock` and drops the packages that it
 does not use. The versions stay the same, and later builds can use `--locked`.
+
+Some commands need no board, and those about board files no compiler either:
+
+| Command | Does |
+|---|---|
+| `auris board check` | Checks the settings and the board file, or one board file that you name |
+| `auris board init` | Starts another [board file](docs/board-files.md) in the project |
+| `auris inspect pins` | Shows which pins are used and which are free |
+| `auris inspect memory` | Builds, and shows what takes the memory |
+| `auris explain <what>` | Says what a code such as HW-001 means, or builds and says why a package, a driver or a device's code is in the program |
 
 After an update of this folder, build the `auris` command again.
 

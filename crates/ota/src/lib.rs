@@ -12,6 +12,8 @@
 //!   the other slot is the way back.
 //! - **The flash can refuse the rest.** [`Device::limit`] gives a view of flash that an update can
 //!   use, and that can write nowhere else. Use it for every call here.
+//! - **With one slot, every update is refused.** There is no other slot to write, so a cable is the
+//!   only way.
 //! - **Versions only go up.** The version that runs is refused, and so is every older one.
 //!   A newer version that failed its trial may be sent again.
 //! - **After a break**, call `begin` again with the same manifest and go on at
@@ -54,7 +56,8 @@ pub trait Verifier {
 pub struct Device<'a, V> {
     pub layout: Layout,
     /// Whole sectors for the progress of an update, at least two. Nothing else may use them.
-    pub progress: Region,
+    /// Without them, the device cannot update itself.
+    pub progress: Option<Region>,
     /// The slot that the bootloader started.
     pub running: Slot,
     pub product: &'a str,
@@ -69,6 +72,8 @@ pub struct Device<'a, V> {
 /// Why an update was refused. Flash was not changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
+    /// This device has only one slot, or no place for the progress. It takes no update at all.
+    NoUpdates,
     /// The manifest is damaged, or its format is not known here.
     Manifest,
     Signature,
@@ -154,11 +159,14 @@ impl<V: Verifier> Device<'_, V> {
         signature: &Signature,
         ready: impl FnOnce(&Manifest) -> Result<(), NotReady>,
     ) -> Result<Update, Error<F::Error>> {
+        let layout = &self.layout;
+        let (Some(_), Some(progress)) = (&layout.slot_b, self.progress) else {
+            return Err(Refusal::NoUpdates.into());
+        };
         let m = Manifest::decode(manifest).ok_or(Refusal::Manifest)?;
         if !self.verifier.verify(m.key, manifest, signature) {
             return Err(Refusal::Signature.into());
         }
-        let layout = &self.layout;
         let running = auris_boot::check_image(flash, layout, self.running)
             .map_err(Error::flash)?
             .ok_or(auris_boot::Error::InvalidImage)?;
@@ -166,8 +174,7 @@ impl<V: Verifier> Device<'_, V> {
         ready(&m).map_err(Refusal::NotReady)?;
 
         auris_boot::keep(flash, layout, self.running)?;
-        let (log, saved) =
-            Log::open(flash, self.progress, layout.sector_size).map_err(Error::flash)?;
+        let (log, saved) = Log::open(flash, progress, layout.sector_size).map_err(Error::flash)?;
         let mut update = Update {
             layout: *layout,
             slot: self.running.other(),

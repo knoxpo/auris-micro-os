@@ -3,7 +3,8 @@
 # its output. Erases the slot choice, so the bootloader falls back to slot A every time.
 # Usage: run.sh <example> <seconds to listen> [stop text]
 # For example: run.sh kernel-test 30 "kernel tests done"
-# PORT chooses the board if there are several.
+# PORT chooses the board if there are several. AURIS_PROFILE=lite-1m, lite-512k or nano uses the
+# flash layout of Lite or Nano instead of Micro, with nothing beyond its 1 MiB, 512 KiB or 256 KiB.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -12,10 +13,11 @@ cd "$(dirname "$0")/.."
   exit 2
 }
 package=example-esp32-$1
+choose_layout
 find_port
 out=target/flash/run
 cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-  --target-dir target/esp32 -p auris-bootloader-esp32 -p "$package"
+  --target-dir target/esp32 -p auris-bootloader-esp32 -p "$package" $layout_args
 built=target/esp32/xtensa-esp32-none-elf/release
 scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/$package" 0.0.1 "$out"
 # Nobody else gets the board between writing and listening.

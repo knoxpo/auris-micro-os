@@ -4,7 +4,7 @@ branch: main
 code:
   - docs/esp32-memory.md
   - ports/esp32/runtime/auris-memory.x
-  - ports/esp32/chip/src/lib.rs
+  - ports/esp32/chip/src/layout.rs
   - tools/pack/src/lib.rs
 ---
 
@@ -14,12 +14,13 @@ code:
 
 ## Flash
 
+This is the map of the profile `micro`. [Lite](../../profiles.md#lite) and [Nano](../../profiles.md#nano) have their own.
+
 | From | To | Use |
 |---|---|---|
 | `0x000000` | `0x001000` | Reserved |
 | `0x001000` | `0x00E000` | Bootloader, at most 48 KiB, and later its signature |
-| `0x00E000` | `0x00F000` | Kept free for a partition table, which Auris does not use |
-| `0x00F000` | `0x010000` | Reserved |
+| `0x00E000` | `0x010000` | Reserved. Auris does not use a partition table |
 | `0x010000` | `0x012000` | Slot choice, two sectors |
 | `0x012000` | `0x013000` | Set aside for radio calibration |
 | `0x013000` | `0x017000` | Set aside for factory data |

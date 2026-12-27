@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use auris_board::{Problem, SETTINGS};
+use auris_board::{Problem, Refused, SETTINGS};
 
 use crate::output::{Failure, array, object, print_error, string};
 
@@ -21,9 +21,13 @@ impl Project {
     }
 
     pub fn show_warnings(&self) {
-        if !self.files.warnings.is_empty() {
-            print_error(&warning_lines(&self.files.warnings));
-        }
+        show_warnings(&self.files.warnings);
+    }
+}
+
+pub fn show_warnings(warnings: &[Problem]) {
+    if !warnings.is_empty() {
+        print_error(&warning_lines(warnings));
     }
 }
 
@@ -47,27 +51,35 @@ pub fn name(folder: &Path) -> String {
     name.unwrap_or(&folder).to_owned()
 }
 
-pub fn find(from: &Path) -> Result<Project, Failure> {
-    let Some(folder) = folder(from) else {
-        return Err(Failure::usage(format!(
+/// As [`folder`], or says that there is none.
+pub fn need_folder(from: &Path) -> Result<&Path, Failure> {
+    folder(from).ok_or_else(|| {
+        Failure::usage(format!(
             "there is no {SETTINGS} in {} or above it. Go to the folder of a project that `auris new` made",
             from.display()
-        )));
-    };
-    let files = auris_board::read(folder).map_err(|refused| {
-        let failure = Failure::failed(auris_board::lines(&refused.problems))
-            .with_field("problems", problems_json(&refused.problems))
-            .with_field("warnings", problems_json(&refused.warnings));
-        if refused.warnings.is_empty() {
-            failure
-        } else {
-            failure.with_list(warning_lines(&refused.warnings))
-        }
-    })?;
+        ))
+    })
+}
+
+pub fn find(from: &Path) -> Result<Project, Failure> {
+    let folder = need_folder(from)?;
+    let files = auris_board::read(folder).map_err(refused)?;
     Ok(Project {
         folder: folder.to_owned(),
         files,
     })
+}
+
+/// The problems as the message, and everything as JSON.
+pub fn refused(refused: Refused) -> Failure {
+    let failure = Failure::failed(auris_board::lines(&refused.problems))
+        .with_field("problems", problems_json(&refused.problems))
+        .with_field("warnings", problems_json(&refused.warnings));
+    if refused.warnings.is_empty() {
+        failure
+    } else {
+        failure.with_list(warning_lines(&refused.warnings))
+    }
 }
 
 fn warning_lines(warnings: &[Problem]) -> String {

@@ -10,7 +10,7 @@ Auris OTA is the part of Auris for updates. Today it has the half that makes an 
 
 **The transfer does not exist yet.** A device cannot receive an update from a phone or a network. Images are written over serial, and [`auris flash`](../cli/flash.md) always writes to slot A, without a signature.
 
-The part on the device that checks a signed update and writes it is on the branch of phase 4. [Take an update](updates.md) describes it. It has run in the emulator, not on the ESP32.
+The part on the device that checks a signed update and writes it is on the branch of phase 4. [Take an update](updates.md) describes it. Its test passed on the ESP32 with the profiles `micro` and `lite`.
 
 ## What works
 

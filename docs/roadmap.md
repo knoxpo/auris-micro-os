@@ -17,6 +17,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store and the tests of power cuts are partly done, on `phase/4-ota-core` |
 | M5 to M10 | none | Not started |
+| Nano and Lite | 4 of 6 | Both run on the ESP32. Settings and the update core for them ran only on the computer and in the emulator |
 
 **Next: K-02**, the 24-hour run. The decision in 0.6 was
 go and the chip basics are done, so the radio work in M2 can start too.
@@ -176,8 +177,9 @@ the same work as an item from the PRD, the two are joined then.
   Works too: `auris monitor --screen`, a full screen that scrolls, searches, pauses, saves, and connects again by itself. Tests in pseudo terminals with a stand-in for the board cover it. On the ESP32, `flash --monitor --screen` wrote a program, showed it, restarted the board with a key, searched, paused, and saved with `--save`. Not tried there: the key that saves, and pulling out a real adapter.
   Works too, on this Mac only: `scripts/install.sh` and the npm launcher, with files that `scripts/release.py` built and a server on the same computer. See [installing](install.md).
   Works on Linux x64 and arm64 and on Windows x64, on [GitHub's computers](https://github.com/knoxpo/auris-micro-os/actions/runs/52092342563): `auris setup` with the real compiler, `new`, `build`, `doctor`, and the install scripts. On Linux, all tests of the command pass too.
+  Works too, on this Mac only: `auris board check` and `board init`, `inspect pins` and `inspect memory`, and `explain`, for the codes of the checks and for why something is in a program. They need no board. `scripts/project_test.sh` compares them with the report of a real build.
   Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and the release workflow.
-  Missing: a first release. Nothing is published. Until then, projects work only with a local copy of this repository. The other commands in PRD section 11 are missing too.
+  Missing: a first release. Nothing is published. Until then, projects work only with a local copy of this repository. Of the commands that PRD section 11 lists for M1, `test`, `bench` and `inspect tasks` are missing too, and the plan says [why they wait](../proposals/cli-and-workspace.md#commands-that-wait).
 - [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
   Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
   Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
@@ -192,7 +194,7 @@ the same work as an item from the PRD, the two are joined then.
 ### M4 Auris OTA core, over serial
 
 - [x] Own flash driver
-  Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and a test shows that none overlap. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
+  Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and each profile has its own layout of them. A test shows that in none of the four layouts two parts overlap or one lies outside. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
   `flash-test` passed on the ESP32 on 27 December 2026. Of 224 erases of 4 KiB, the longest took 23.8 ms and the typical one 20.1 ms. Writing 256 bytes took at most 0.6 ms.
   Still open: the same measurement on worn or warm flash, where an erase takes longer. The emulator loses an alarm whose time has already passed, so some builds of `flash-test` stand still there in the middle.
 - [ ] Signing. *Partly done.*
@@ -204,10 +206,12 @@ the same work as an item from the PRD, the two are joined then.
   Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
   The flash is limited: `Device::limit` can write only the other slot, the slot choice and the progress, and can only read the running slot. All tests of whole updates and power cuts use it. `crates/ota/tests/signed.rs` runs whole updates with the real signature check and cuts the power at every write and erase. The other tests use a stand-in for that check, because it is faster.
   On the ESP32: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes on the ESP32, also after 14 hard resets at random moments, with [these times](../benchmarks/ota-test-esp32.txt).
+  In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes on the ESP32 in both sizes, also after 12 resets in the middle of the test in each, with [these results](../benchmarks/lite-updates-esp32.txt). Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
   Missing: a real power cut, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
 - [ ] Storage. *Partly done.*
-  Works on the host: `crates/storage`, a store for settings and pairing keys in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
+  Works on the host: `crates/storage`, a store for settings and pairing keys, in Micro in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
   `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
+  In Lite and Nano: the cuts run on the computer in the place and size of each layout, and `storage-test` passes on the ESP32 in all of them. Nano has settings but no place for pairing keys.
   Missing: cuts of the real power. No service or program uses the store yet.
 - [ ] Diagnostics
 - [ ] Supervisor
@@ -216,8 +220,8 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] **U-04** Serial recovery works with both slots damaged
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
 - [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*
-  Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11.
-  Missing: all of it on the ESP32 over serial, and point 10, which needs the settings.
+  Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11. `crates/storage/tests/update.rs` has point 10, the settings. Both run in the layouts of Micro and of both sizes of Lite.
+  Missing: all of it on the ESP32 over serial.
 - [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks
 
 ### M5 Packages and power
@@ -290,7 +294,27 @@ After v0.1. It needs Wi-Fi from M9.
 
 These are O6 to O10.
 
+## Nano and Lite, beside Micro
+
+Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
+[proposal](../proposals/nano-and-lite.md#steps). The results are in
+[one file](../benchmarks/lite-and-nano-esp32.txt).
+
+- [x] **L1** One layout for each profile.
+  Proof: `ports/esp32/chip/src/layout.rs` is the only place with addresses, and its tests hold the places of all four layouts.
+- [x] **L2** Lite runs, in 1 MiB and in 512 KiB.
+  Proof on the ESP32: `kernel-test`, `start-test`, `crash-test` and `board-test` pass in both sizes, an update that hangs goes back, and the flash behind the profile is unchanged.
+- [ ] **L3** Lite keeps settings and takes signed updates by cable. *Partly done.*
+  Proof on the ESP32: the settings, and the part on the device that checks and writes a signed update, pass in both sizes, with [these results](../benchmarks/lite-updates-esp32.txt).
+  Missing: the transfer over the cable, see [M4](#m4-auris-ota-core-over-serial).
+- [x] **N1** Smaller programs, without filler.
+  Proof on the ESP32: `hello` takes about 40 KiB instead of 81, and in Micro it started 100 times in a row.
+- [x] **N2** Nano runs, with one slot.
+  Proof on the ESP32: the four tests of L2 pass. A write that was cut never starts, and the next `auris flash` repairs the board. The cut was a killed `auris flash`. Nobody has pulled the cable yet.
+  The settings of Nano came later, and `storage-test` passes there too.
+- [ ] **N3** Preview: the install page and the site say that Nano and Lite work, and what they lack. Not decided yet.
+
 ## After v0.1
 
 M9 and M10 above. Each of these gets a PRD of its own: a RISC-V board, a public registry, free thread movement,
-a mobile SDK, and the other profiles.
+a mobile SDK, and the profiles Micro Plus and Edge.

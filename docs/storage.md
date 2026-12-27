@@ -1,7 +1,20 @@
 # Settings and pairing keys
 
 `crates/storage` keeps small values in flash, through restarts and power cuts. It knows no chip.
-On the ESP32 it has the 64 KiB from `0x1E0000` to `0x1F0000`. No other part of Auris uses it yet.
+No other part of Auris uses it yet. Its place on the ESP32 depends on the profile:
+
+| | Micro | Lite, 1 MiB | Lite, 512 KiB | Nano |
+|---|---|---|---|---|
+| Place | `0x1E0000` | `0x0F0000` | `0x070000` | `0x00A000` |
+| Sectors of 4 KiB for settings | 12 | 6 | 6 | 2 |
+| All settings together | about 18 KiB | about 9 KiB | about 9 KiB | about 3 KiB |
+| Sectors for pairing keys | 4 | 2 | 2 | none |
+| All pairing keys together | about 6 KiB | about 3 KiB | about 3 KiB | none |
+
+`Layout::new(SETTINGS, SECTOR)` makes this split, and stops the build for a region of another size.
+In Nano, each call for a pairing key returns `NoPairing` and does not touch flash. It has no radio
+either. `storage-test` passed on the ESP32 in Micro. In Lite and Nano it has run only in the
+emulator.
 
 ## Keys
 
@@ -17,8 +30,6 @@ const BOND: Key = Key::pairing(APP, 1, 64);
 |---|---|---|
 | One value | 256 bytes | 256 bytes |
 | Keys, with one for each owner's version | 64 | 64 |
-| All values together | about 18 KiB | about 6 KiB |
-| Sectors of 4 KiB | 12 | 4 |
 
 Each value takes 16 bytes more than its length, which is rounded up to a multiple of 16.
 
@@ -50,9 +61,10 @@ A program can fill three quarters of a bank. The rest keeps room for changes, so
 full store does not erase flash for each of them. Beyond that, `set` returns `Full` and changes
 nothing.
 
-By its tests, a rewrite comes after about 750 changes of a small setting, and each sector is
+In Micro, by its tests, a rewrite comes after about 750 changes of a small setting, and each sector is
 erased once in 1,500. With the 100,000 erases that flash usually allows, that is 150 million
-changes.
+changes. The banks of Lite are half as large and those of Nano a sixth, so there it is about 75 and
+25 million.
 
 ## Damage
 

@@ -8,22 +8,18 @@ pub mod sim;
 use auris_boot::{
     Choice, Error as BootError, Flash, ImageRecord, Layout, Reason, Region, RegionError, Slot,
 };
+use auris_chip_esp32::layout::FlashLayout;
 use auris_ota::{Boards, Device, Error, MAX_MANIFEST, Manifest, Signature, Update, Verifier};
-use std::sync::OnceLock;
-
 use sha2::{Digest, Sha256};
 pub use sim::{DAMAGE, Damage, Op, PowerCut, SECTOR, Sim};
+use std::sync::OnceLock;
 
-/// As on the ESP32, with smaller slots.
-pub const LAYOUT: Layout = Layout {
-    selection: [0x1_0000, 0x1_1000],
-    slots: [0x2_0000, 0x5_0000],
-    slot_size: 0x3_0000,
-    sector_size: SECTOR as u32,
-    target: 7,
-};
-pub const PROGRESS: Region = Region::new(0x1_7000, 0x1_9000);
-const END: usize = 0x8_0000;
+/// The one that a program for the ESP32 gets: that of Micro, or with the feature `lite-1m` or
+/// `lite-512k` of the chip package that of Lite. `scripts/check.sh` runs these tests with all three.
+pub const FLASH: FlashLayout = auris_chip_esp32::FLASH;
+pub const LAYOUT: Layout = FLASH.boot;
+pub const PROGRESS: Region = FLASH.update_progress.expect("one slot takes no updates");
+pub const CHOICE: Region = FLASH.slot_choice().expect("one slot has no choice");
 /// Two saves on the way and one at the end, which is in the middle of a sector.
 pub const SIZE: u32 = 2 * 0x1_0000 + 5000;
 
@@ -45,7 +41,7 @@ pub fn fake_signature(message: &[u8]) -> Signature {
 pub fn device(running: Slot) -> Device<'static, FakeVerifier> {
     Device {
         layout: LAYOUT,
-        progress: PROGRESS,
+        progress: Some(PROGRESS),
         running,
         product: "lamp",
         board_revision: 3,
@@ -70,7 +66,7 @@ pub fn manifest(version: u16) -> Manifest<'static> {
     Manifest {
         product: "lamp",
         boards: Boards::new(&[2, 3]).unwrap(),
-        target: 7,
+        target: LAYOUT.target,
         size: SIZE,
         sha256: Sha256::digest(image(version)).into(),
         version: [0, version, 0],
@@ -107,12 +103,24 @@ pub fn release(version: u16) -> Release {
 
 /// Flash with version 1 in slot A as a cable leaves it: nothing is selected.
 pub fn from_cable() -> Sim {
-    let mut f = Sim::new(END);
-    // What an update must not touch: factory data and what follows the slots.
-    f.data[0x1_2000..0x1_7000].fill(0x5A);
-    f.data[..0x1_0000].fill(0xA5);
+    let mut f = Sim::new(FLASH.size as usize);
+    // What an update must not touch.
+    for part in others() {
+        f.data[part].fill(0x5A);
+    }
     put(&mut f, Slot::A, 1);
     f
+}
+
+/// The parts of flash that belong to neither the slots nor an update.
+pub fn others() -> [std::ops::Range<usize>; 4] {
+    [
+        FLASH.bootloader,
+        FLASH.factory_data,
+        FLASH.settings,
+        FLASH.crash_and_logs,
+    ]
+    .map(|part| part.start as usize..part.end as usize)
 }
 
 pub fn put(f: &mut Sim, slot: Slot, version: u16) {
@@ -121,7 +129,7 @@ pub fn put(f: &mut Sim, slot: Slot, version: u16) {
     f.data[at..at + LAYOUT.slot_size as usize].fill(0xFF);
     f.data[at..at + image.len()].copy_from_slice(image);
     let record = ImageRecord {
-        target: 7,
+        target: LAYOUT.target,
         length: SIZE,
         version: [0, version, 0],
         sha256: Sha256::digest(image).into(),
@@ -176,12 +184,15 @@ pub fn install_and_confirm(f: &mut Sim, running: Slot, r: &Release) -> Result<()
     Ok(auris_boot::confirm(&mut f, &LAYOUT, choice.slot)?)
 }
 
-/// A reset. Whatever starts has to be a whole image.
+/// A reset. Whatever starts has to be a whole image, and nothing that lasts may have changed.
 pub fn boot(f: &mut Sim) -> (u16, Choice) {
     let choice = auris_boot::choose(f, &LAYOUT).expect("must always find something to start");
     let at = LAYOUT.slot(choice.slot) as usize;
     let version = choice.image.version[1];
     assert!(f.data[at..].starts_with(image(version)));
+    for part in others() {
+        assert!(f.data[part.clone()] == [0x5A; 0x1_0000][..part.len()]);
+    }
     (version, choice)
 }
 

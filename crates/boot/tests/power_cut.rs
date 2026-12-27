@@ -4,12 +4,15 @@ mod sim;
 
 use auris_boot::*;
 use sha2::{Digest, Sha256};
-use sim::{DAMAGE, PowerCut, SECTOR, Sim};
+use sim::{DAMAGE, Damage, PowerCut, SECTOR, Sim};
 
 const FLASH: usize = 0xA000;
 const LAYOUT: Layout = Layout {
-    selection: [0, 0x1000],
-    slots: [0x2000, 0x6000],
+    slot_a: 0x2000,
+    slot_b: Some(SlotB {
+        start: 0x6000,
+        selection: [0, 0x1000],
+    }),
     slot_size: 0x4000,
     sector_size: SECTOR as u32,
     target: 7,
@@ -157,6 +160,33 @@ fn wrong_target_damage_and_bad_lengths_are_refused() {
         f.program(at, &bad.to_bytes()).unwrap();
         assert_eq!(select(&mut f, &LAYOUT, Slot::B), Err(Error::InvalidImage));
         assert_eq!(boot(&mut f), (1, Reason::Confirmed));
+    }
+}
+
+/// The first word of a record is always the same, so a program could count it as its own last one
+/// and still have the right hash.
+#[test]
+fn an_image_that_reaches_into_its_record_is_refused() {
+    let one = Layout {
+        slot_b: None,
+        ..LAYOUT
+    };
+    for (extra, starts) in [(0, true), (4, false)] {
+        let mut f = Sim::new(FLASH);
+        let length = LAYOUT.max_image() + extra;
+        let mut whole = vec![1; LAYOUT.max_image() as usize];
+        f.program(LAYOUT.slot_a, &whole).unwrap();
+        whole.extend(&record(1, 7).to_bytes()[..extra as usize]);
+        let image = ImageRecord {
+            length,
+            sha256: Sha256::digest(&whole).into(),
+            ..record(1, 7)
+        };
+        f.program(LAYOUT.image_record(Slot::A), &image.to_bytes())
+            .unwrap();
+        for layout in [&LAYOUT, &one] {
+            assert_eq!(choose(&mut f, layout).is_ok(), starts, "{extra}");
+        }
     }
 }
 
@@ -333,4 +363,70 @@ fn a_lost_write_of_the_selection_is_noticed() {
     assert_eq!(keep(&mut f, &LAYOUT, Slot::A), Err(Error::WriteFailed));
     assert_eq!(select(&mut f, &LAYOUT, Slot::A), Err(Error::WriteFailed));
     assert_eq!(boot(&mut f.0), (1, Reason::Fallback));
+}
+
+/// Without slot B, an update writes over the only program. Whatever a power cut leaves, a mix of
+/// both versions never starts, and writing again repairs it.
+#[test]
+fn with_one_slot_only_a_whole_image_starts() {
+    let one = Layout {
+        slot_b: None,
+        ..LAYOUT
+    };
+    assert_eq!(
+        choose(&mut Sim::new(FLASH), &one),
+        Err(Error::NothingToStart)
+    );
+    let mut old = Sim::new(FLASH);
+    old.write_image(Slot::A, 1).unwrap();
+    // What was slot choice and slot B in another layout means nothing here.
+    select(&mut old, &LAYOUT, Slot::A).unwrap();
+    old.write_image(Slot::B, 9).unwrap();
+
+    let (mut cuts, mut nothing) = (0, 0);
+    let mut started = [0; 3];
+    for at in 0.. {
+        let mut finished = false;
+        for damage in DAMAGE {
+            let mut f = old.clone();
+            f.left = Some((at, damage));
+            finished = f.write_image(Slot::A, 2).is_ok();
+            if finished {
+                break;
+            }
+            cuts += 1;
+            // A start changes nothing, so the power can go at any time during it.
+            f.left = Some((0, Damage::Nothing));
+            let before = f.data.clone();
+            match choose(&mut f, &one) {
+                Ok(c) => {
+                    assert_eq!((c.slot, c.reason), (Slot::A, Reason::Fallback));
+                    assert_eq!(check_image(&mut f, &one, Slot::A), Ok(Some(c.image)));
+                    started[c.image.version[1] as usize] += 1;
+                }
+                Err(e) => {
+                    assert_eq!(e, Error::NothingToStart);
+                    nothing += 1;
+                }
+            }
+            assert!(f.data == before);
+            f.left = None;
+            f.write_image(Slot::A, 3).unwrap();
+            assert_eq!(choose(&mut f, &one).unwrap().image.version, [0, 3, 0]);
+        }
+        if finished {
+            break;
+        }
+    }
+    // The old version only if nothing was erased yet, and the new one only if its record is there.
+    assert_eq!(started, [0, 1, 1]);
+    assert_eq!(nothing, cuts - 2);
+
+    // None of these changes flash.
+    let refused = Err(Error::NotOnTrial);
+    let writes = old.log.clone();
+    assert_eq!(select(&mut old, &one, Slot::A), refused);
+    assert_eq!(confirm(&mut old, &one, Slot::A), refused);
+    assert_eq!(keep(&mut old, &one, Slot::A), refused);
+    assert!(old.log == writes);
 }

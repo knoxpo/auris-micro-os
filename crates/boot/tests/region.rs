@@ -1,6 +1,6 @@
 //! A view of one region refuses everything else, before it reaches the flash.
 
-use auris_boot::{Flash, Layout, RangeError::*, Region, RegionError::*, RegionFlash, Slot};
+use auris_boot::{Flash, Layout, RangeError::*, Region, RegionError::*, RegionFlash, Slot, SlotB};
 
 const SECTOR: u32 = 0x1000;
 const REGION: Region = Region::new(0x2000, 0x5000);
@@ -149,19 +149,32 @@ fn notices_what_flash_did_not_keep() {
 #[test]
 fn a_slot_region_is_that_slot_with_its_image_record() {
     let layout = Layout {
-        selection: [0x0000, 0x1000],
-        slots: [0x2000, 0x6000],
+        slot_a: 0x2000,
+        slot_b: Some(SlotB {
+            start: 0x6000,
+            selection: [0x0000, 0x1000],
+        }),
         slot_size: 0x4000,
         sector_size: SECTOR,
         target: 0,
     };
     assert_eq!(layout.slot_region(Slot::A), Region::new(0x2000, 0x6000));
     assert_eq!(layout.slot_region(Slot::B), Region::new(0x6000, 0xA000));
+    assert_eq!(layout.slots(), Slot::ALL);
+    let one = Layout {
+        slot_b: None,
+        ..layout
+    };
+    assert_eq!(one.slots(), [Slot::A]);
+    assert_eq!(one.slot_region(Slot::A), Region::new(0x2000, 0x6000));
 }
 
 const LAYOUT: Layout = Layout {
-    selection: [0x1000, 0x2000],
-    slots: [0x4000, 0x8000],
+    slot_a: 0x4000,
+    slot_b: Some(SlotB {
+        start: 0x8000,
+        selection: [0x1000, 0x2000],
+    }),
     slot_size: 0x4000,
     sector_size: SECTOR,
     target: 0,
@@ -190,7 +203,7 @@ fn an_update_writes_only_its_parts_and_reads_the_running_slot() {
         let mut sim = Sim::new();
         sim.data = vec![0; FLASH_END as usize];
         sim.data[own.0 as usize..own.1 as usize].fill(0x5A);
-        let mut view = RegionFlash::for_update(&mut sim, &LAYOUT, running, PROGRESS, || ());
+        let mut view = RegionFlash::for_update(&mut sim, &LAYOUT, running, Some(PROGRESS), || ());
         for sector in (0..FLASH_END).step_by(SECTOR as usize) {
             let may = parts.iter().any(|&part| inside(sector, SECTOR, part));
             let wanted = if may { Ok(()) } else { Err(Refused(Outside)) };
@@ -234,10 +247,32 @@ fn an_update_writes_only_its_parts_and_reads_the_running_slot() {
 fn the_running_slot_stays_closed_if_another_region_covers_it() {
     let mut sim = Sim::new();
     let progress = Region::new(0x3000, 0x5000);
-    let mut view = RegionFlash::for_update(&mut sim, &LAYOUT, Slot::A, progress, || ());
+    let mut view = RegionFlash::for_update(&mut sim, &LAYOUT, Slot::A, Some(progress), || ());
     assert_eq!(view.erase_sector(0x4000), Err(Refused(Outside)));
     assert_eq!(view.program(0x4000, &[0; 4]), Err(Refused(Outside)));
     assert_eq!(view.program(0x3FFC, &[0; 8]), Err(Refused(Outside)));
     assert_eq!(view.program(0x3FFC, &[0; 4]), Ok(()));
     assert_eq!(view.erase_sector(0x3000), Ok(()));
+}
+
+/// Without slot B or without a place for the progress, there is no update, so nothing is open but the
+/// running slot, and that only to read.
+#[test]
+fn without_updates_nothing_can_be_written() {
+    let one = Layout {
+        slot_b: None,
+        ..LAYOUT
+    };
+    for (layout, progress) in [(one, None), (one, Some(PROGRESS)), (LAYOUT, None)] {
+        let mut sim = Sim::new();
+        sim.data = vec![0; FLASH_END as usize];
+        let mut view = RegionFlash::for_update(&mut sim, &layout, Slot::A, progress, || ());
+        for sector in (0..FLASH_END).step_by(SECTOR as usize) {
+            assert_eq!(view.erase_sector(sector), Err(Refused(Outside)));
+            assert_eq!(view.program(sector, &[0; 4]), Err(Refused(Outside)));
+            let own = (0x4000..0x8000).contains(&sector);
+            assert_eq!(view.read(sector, &mut [0; 4]).is_ok(), own, "{sector:#x}");
+        }
+        assert_eq!(sim.data, vec![0; FLASH_END as usize]);
+    }
 }

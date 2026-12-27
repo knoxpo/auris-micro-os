@@ -2,6 +2,8 @@
 
 mod sim;
 
+use auris_boot::Region;
+use auris_chip_esp32::layout;
 use auris_storage::*;
 use sim::*;
 
@@ -12,7 +14,7 @@ const NAME: Key = Key::setting(APP, 1, 32);
 const VOLUME: Key = Key::setting(APP, 2, 4);
 const PEER: Key = Key::pairing(RADIO, 1, 32);
 
-const ESP32: Layout = Layout::new(0x1E_0000, 0x1000);
+const ESP32: Layout = Layout::new(layout::MICRO.settings, 0x1000);
 
 fn esp32() -> Sim {
     Sim::new(0x20_0000, 0x1000)
@@ -542,4 +544,76 @@ fn a_migration_that_fails_changes_nothing() {
     let third = Owner::new(1, 3);
     let skipped = s.migrate(&mut f, Kind::Setting, APP_2, third, |_| Ok(()));
     assert_eq!(skipped, Err(Error::OtherVersion(1)));
+}
+
+/// Devices in the field have their values there. Another split would lose them.
+#[test]
+fn each_profile_splits_its_settings_as_documented() {
+    for (profile, wanted) in [
+        (
+            layout::MICRO,
+            Layout {
+                settings: Area::new(0x1E_0000, 12, 0x1000),
+                pairing: Some(Area::new(0x1E_C000, 4, 0x1000)),
+            },
+        ),
+        (
+            layout::LITE_1M,
+            Layout {
+                settings: Area::new(0xF_0000, 6, 0x1000),
+                pairing: Some(Area::new(0xF_6000, 2, 0x1000)),
+            },
+        ),
+        (
+            layout::LITE_512K,
+            Layout {
+                settings: Area::new(0x7_0000, 6, 0x1000),
+                pairing: Some(Area::new(0x7_6000, 2, 0x1000)),
+            },
+        ),
+        (
+            layout::NANO,
+            Layout {
+                settings: Area::new(0xA000, 2, 0x1000),
+                pairing: None,
+            },
+        ),
+    ] {
+        let layout = Layout::new(profile.settings, profile.boot.sector_size);
+        assert_eq!(layout, wanted, "{}", profile.name);
+    }
+}
+
+/// Four sectors could only be split into banks of one and of a half.
+#[test]
+#[should_panic(expected = "settings take 2, 8 or 16 sectors")]
+fn another_number_of_sectors_is_refused() {
+    Layout::new(Region::new(0x1000, 0x5000), 0x1000);
+}
+
+#[test]
+fn without_a_place_for_pairing_keys_only_settings_work() {
+    let nano = layout::NANO;
+    let layout = Layout::new(nano.settings, nano.boot.sector_size);
+    let mut f = Sim::around(nano.settings, 0x1000);
+    let mut s = Storage::open(&mut f, &layout).unwrap();
+    s.set(&mut f, &NAME, b"kitchen").unwrap();
+    let before = f.operations;
+    let refused = Err(Error::NoPairing);
+    assert_eq!(s.set(&mut f, &PEER, b"secret"), refused);
+    assert_eq!(s.remove(&mut f, &PEER), refused);
+    assert_eq!(s.clear(&mut f, Kind::Pairing), refused);
+    assert_eq!(s.clear_owner(&mut f, Kind::Pairing, RADIO.id), refused);
+    let next = Owner::new(RADIO.id, 2);
+    let moved = s.migrate(&mut f, Kind::Pairing, RADIO, next, |_| Ok(()));
+    assert_eq!(moved, refused);
+    assert_eq!(get(&s, &mut f, &PEER), Err(Error::NoPairing));
+    let version = s.version(&mut f, Kind::Pairing, RADIO.id);
+    assert_eq!(version, Err(Error::NoPairing));
+    assert!(s.was_empty(Kind::Pairing) && !s.was_damaged(Kind::Pairing));
+    assert_eq!(f.operations, before);
+
+    let s = Storage::open(&mut f, &layout).unwrap();
+    assert_eq!(get(&s, &mut f, &NAME), Ok(Some(b"kitchen".to_vec())));
+    assert!(f.neighbours_are_untouched());
 }

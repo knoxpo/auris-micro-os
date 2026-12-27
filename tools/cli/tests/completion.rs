@@ -50,6 +50,12 @@ fn bash_completes() {
         ("auris new x --profile=mi", "micro"),
         ("~/my\\ bin/auris fl", ""),
         ("auris nothing ", ""),
+        ("auris board ", "check init"),
+        ("auris board init x --board esp32-b", "esp32-bench"),
+        (
+            "auris explain HW-00",
+            "HW-001 HW-002 HW-003 HW-004 HW-005 HW-006 HW-007 HW-008 HW-009",
+        ),
     ] {
         let script = r#"set -u
             eval "$(auris completion bash)"
@@ -89,6 +95,8 @@ fn zsh_completes_when_its_settings_read_the_script() {
     zsh.wait_for("auris monitor");
     zsh.press("--port=\t\t");
     zsh.wait_for(BOARD_2);
+    zsh.press("\x15auris inspect m\t");
+    zsh.wait_for("auris inspect memory");
     zsh.press("\x15auris \t\t");
     zsh.wait_for("Compile and check the program, without a board");
     zsh.press("\x15exit\r");

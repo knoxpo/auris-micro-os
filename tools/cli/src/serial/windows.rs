@@ -60,9 +60,9 @@ pub fn has_no_lines(e: &io::Error) -> bool {
     is(e, ERROR_INVALID_FUNCTION)
 }
 
-pub struct Serial(File);
+pub struct Port(File);
 
-impl Serial {
+impl Port {
     pub fn open(port: &Path) -> Result<Self, Failure> {
         // Without this start, only COM1 to COM9 can be opened.
         let name = format!(r"\\.\{}", port.display());
