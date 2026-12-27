@@ -535,7 +535,7 @@ cp "$work/auris.toml" auris.toml
 sed 's/^\(auris = .*features = \[\)/\1"lite-1m", /' "$work/Cargo.toml" >Cargo.toml
 refuses 1 "a Cargo.toml asks for the flash layout lite-1m, but auris.toml says micro"
 lite 512KB
-refuses 1 "\`auris build\` sets one, so leave them out of Cargo.toml"
+refuses 1 "chooses lite-512k or lite-1m, so leave both out of Cargo.toml"
 cp "$work/auris.toml" auris.toml
 cp "$work/Cargo.toml" Cargo.toml
 # Micro again, after both others were built in the same folder.
