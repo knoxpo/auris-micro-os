@@ -1,6 +1,7 @@
 //! The test bench: buttons, lights, distance sensor and battery voltage together, named only through
-//! the board module. Any part can be missing: its line says so, and the others go on. It prints
-//! `bench: ok` once every device has answered. docs/bench.md has the wiring and how to use it.
+//! the board module. Any part can be missing: its line says so, and the others go on. Only GPIO34
+//! always needs its resistor to ground. It prints `bench: ok` once every device has answered.
+//! docs/bench.md has the wiring and how to use it.
 //!
 //! It is a test of the operating system. The pump and the valve are lights.
 //!
@@ -51,7 +52,7 @@ struct Shared {
     voltage: Option<Result<Reading<Voltage>, AnalogError>>,
 }
 
-/// An open pin can have any voltage. Less than this is not taken for a battery.
+/// Less than this is not taken for a battery. An open pin can have any voltage, also more.
 const LOWEST_BATTERY_MV: u32 = 2500;
 const PRINT_EVERY: Duration = Duration::from_millis(5000);
 

@@ -14,6 +14,10 @@ emulator, where every device is missing.
 
 You can leave out any part. The program names it as missing and goes on with the others.
 
+**One exception: always connect 100 kOhm from GPIO34 to GND, also without a battery.** An open pin can
+show any voltage. The program could take that for a battery, and then stop with a fault once the
+voltage goes away. With the resistor, the pin is at 0 V and the battery is reported as `TooLow`.
+
 | Part | How many | For | Without it |
 |---|---|---|---|
 | ESP32 DevKit V1 and a USB cable that carries data | 1 | Everything | Nothing works |
@@ -24,7 +28,7 @@ You can leave out any part. The program names it as missing and goes on with the
 | Resistor 10 kOhm | 3 | Keeps each LED off while the chip resets | A light may flash or glow for a moment at a reset |
 | VL53L0X on a small board for 3.3 V, with pins VIN, GND, SDA, SCL | 1 | Distance | No distance |
 | Resistor 4.7 kOhm | 2 | Pull-ups for the sensor, only if its board has none. Most have them | |
-| Resistor 100 kOhm | 2 | Halve the battery voltage | **Do not connect the battery** |
+| Resistor 100 kOhm | 2 | Halve the battery voltage | With only one, put it from GPIO34 to GND and **do not connect the battery** |
 | Capacitor 100 nF, often marked 104 | 1 | Keeps the voltage steady | The voltage may be wrong |
 | One lithium cell of 3.7 V, with its own protection, in a holder | 1 | Battery | Use the 3.3 V pin instead, see below |
 | Multimeter and ruler | 1 | To compare the numbers | You only see that there is a number |
@@ -99,8 +103,9 @@ This overwrites the first 1 MiB of the ESP32. For a project of your own with the
 | Press the power button | Stops at once, from any state |
 | Hold the power button for a second | Maintenance |
 
-If a sensor stops answering while the bench runs or is paused, that is a fault. Everything stays off
-until you press the power button. After that it also starts without the sensor.
+A sensor counts as there after three good answers in a row, which takes about 2 seconds. If it stops
+answering while the bench runs or is paused, that is a fault. Everything stays off until you press the
+power button. After that it also starts without the sensor.
 
 The pulses are made up. They only have to be easy to tell apart.
 
@@ -118,6 +123,8 @@ liquid_sensor: ok, 231 mm
 battery: ok, 3950 mV
 bench: 4 of 7 missing
 ```
+
+Until a sensor has answered three times, its line says `missing` with a number.
 
 1. Press the action button and let it go. Its line says `ok`.
 2. Hold the power button for a second and let it go. Its line says `ok`, and maintenance starts.
@@ -138,12 +145,12 @@ If a line stays at `missing`:
 
 | Line | Look at |
 |---|---|
-| `Bus(NoDevice)` | Is VIN at 3V3? Are SDA and SCL swapped? |
+| `Bus(NoDevice)` | Is VIN at 3V3? Are SDA and SCL swapped? Without a sensor, nothing shows that these two are right |
 | `Bus(ClockStuck)` or another `Bus` error | Short circuits, missing pull-ups, the supply of the sensor |
 | `WrongModel` | Another sensor, such as the VL53L1X, has the same address |
 | `NoDistance(...)` with `ok` | The sensor works, but nothing is in reach |
 | `TooLow` or `TooHigh` | The two resistors at GPIO34, and the battery |
-| `battery: missing` with a number | Below 2500 mV it is not taken for a battery. An open pin can show any number, so without the resistors even `ok` would mean nothing |
+| `battery: missing` with a number | Below 2500 mV it is not taken for a battery. Without the resistor to GND the pin can show any number, and even `ok` would mean nothing |
 | A button | Is it between its pin and GND? A button that is pressed at the start counts only after it was let go |
 
 ## Size and memory

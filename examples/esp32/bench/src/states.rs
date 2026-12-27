@@ -26,10 +26,15 @@ pub struct Lights {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sensor {
+    /// It has answered [`ENOUGH`] times, and still does.
     pub answers: bool,
-    /// It has answered, so the bench stops without it. One that was never there is not missed.
+    in_a_row: u8,
+    /// It was there, so the bench stops without it. One that was never there is not missed.
     needed: bool,
 }
+
+/// A pin with nothing on it can give a good reading now and then, so one is not enough.
+const ENOUGH: u8 = 3;
 
 /// A light cannot say whether it is there. So somebody looks at all three, see [`State::Maintenance`].
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +58,7 @@ impl Bench {
     pub const fn new() -> Self {
         let never = Sensor {
             answers: false,
+            in_a_row: 0,
             needed: false,
         };
         Self {
@@ -163,9 +169,14 @@ impl Bench {
 }
 
 impl Sensor {
-    pub fn measured(&mut self, answers: bool) {
-        self.answers = answers;
-        self.needed |= answers;
+    pub fn measured(&mut self, good: bool) {
+        self.in_a_row = if good {
+            ENOUGH.min(self.in_a_row + 1)
+        } else {
+            0
+        };
+        self.answers = self.in_a_row == ENOUGH;
+        self.needed |= self.answers;
     }
 }
 
@@ -183,6 +194,12 @@ mod tests {
         *now += 10;
         bench.action_held(*now);
         tap(bench, now);
+    }
+
+    fn comes(sensor: &mut Sensor) {
+        for _ in 0..ENOUGH {
+            sensor.measured(true);
+        }
     }
 
     fn pump_or_valve(bench: &mut Bench, start: u64) -> bool {
@@ -241,7 +258,7 @@ mod tests {
         for sensor in sensors {
             for presses in [1, 2] {
                 let (mut bench, mut now) = (Bench::new(), 0);
-                sensor(&mut bench).measured(true);
+                comes(sensor(&mut bench));
                 for _ in 0..presses {
                     tap(&mut bench, &mut now);
                 }
@@ -250,7 +267,7 @@ mod tests {
                 assert_eq!(bench.state(), Fault);
                 now += 5000;
                 // Neither the sensor nor the action button ends it.
-                sensor(&mut bench).measured(true);
+                comes(sensor(&mut bench));
                 tap(&mut bench, &mut now);
                 hold(&mut bench, &mut now);
                 assert_eq!(bench.state(), Fault);
@@ -261,7 +278,7 @@ mod tests {
                 tap(&mut bench, &mut now);
                 assert_eq!(bench.state(), Stimulation);
                 // If it comes back, it counts again.
-                sensor(&mut bench).measured(true);
+                comes(sensor(&mut bench));
                 sensor(&mut bench).measured(false);
                 bench.lights(now);
                 assert_eq!(bench.state(), Fault);
@@ -270,9 +287,30 @@ mod tests {
     }
 
     #[test]
+    fn stray_good_readings_are_no_sensor() {
+        let (mut bench, mut now) = (Bench::new(), 0);
+        for round in 0..10 {
+            bench.power_pressed(now);
+            tap(&mut bench, &mut now);
+            for good in [true, false, true, true, false] {
+                bench.battery.measured(good);
+                assert!(!bench.battery.answers);
+                bench.lights(now);
+                assert_eq!(bench.state(), Stimulation, "round {round}");
+            }
+        }
+        for good in [true, true] {
+            bench.battery.measured(good);
+            assert!(!bench.battery.answers);
+        }
+        bench.battery.measured(true);
+        assert!(bench.battery.answers);
+    }
+
+    #[test]
     fn a_pause_does_not_hide_a_lost_sensor() {
         let (mut bench, mut now) = (Bench::new(), 0);
-        bench.battery.measured(true);
+        comes(&mut bench.battery);
         tap(&mut bench, &mut now);
         hold(&mut bench, &mut now);
         bench.battery.measured(false);
@@ -289,7 +327,7 @@ mod tests {
         assert!(pump_or_valve(&mut bench, now));
         // Lost while nothing runs is no fault, but then it does not start.
         bench.power_pressed(now);
-        bench.battery.measured(true);
+        comes(&mut bench.battery);
         bench.battery.measured(false);
         bench.lights(now);
         assert_eq!(bench.state(), Idle);
@@ -337,9 +375,9 @@ mod tests {
         assert_eq!(bench.answers().iter().filter(|a| **a).count(), 1);
         bench.action_released(now + 3000);
         assert_eq!(bench.answers().iter().filter(|a| **a).count(), 5);
-        bench.liquid_sensor.measured(true);
+        comes(&mut bench.liquid_sensor);
         assert!(!bench.answers()[6]);
-        bench.battery.measured(true);
+        comes(&mut bench.battery);
         assert_eq!(bench.answers(), [true; 7]);
         bench.liquid_sensor.measured(false);
         assert!(!bench.answers()[5]);
