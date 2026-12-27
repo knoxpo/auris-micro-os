@@ -1,6 +1,6 @@
 //! A view of one region refuses everything else, before it reaches the flash.
 
-use auris_boot::{Flash, RangeError::*, Region, RegionError::*, RegionFlash};
+use auris_boot::{Flash, Layout, RangeError::*, Region, RegionError::*, RegionFlash, Slot};
 
 const SECTOR: u32 = 0x1000;
 const REGION: Region = Region::new(0x2000, 0x5000);
@@ -144,4 +144,17 @@ fn notices_what_flash_did_not_keep() {
     // Clearing more bits is fine, but setting some needs an erase.
     assert_eq!(view.program(0x3000, &[0x0E; 4]), Ok(()));
     assert_eq!(view.program(0x3000, &[0xF0; 4]), Err(NotKept));
+}
+
+#[test]
+fn a_slot_region_is_that_slot_with_its_image_record() {
+    let layout = Layout {
+        selection: [0x0000, 0x1000],
+        slots: [0x2000, 0x6000],
+        slot_size: 0x4000,
+        sector_size: SECTOR,
+        target: 0,
+    };
+    assert_eq!(layout.slot_region(Slot::A), Region::new(0x2000, 0x6000));
+    assert_eq!(layout.slot_region(Slot::B), Region::new(0x6000, 0xA000));
 }

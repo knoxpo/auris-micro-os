@@ -17,7 +17,9 @@ code:
 | From | To | Use |
 |---|---|---|
 | `0x000000` | `0x001000` | Reserved |
-| `0x001000` | `0x010000` | Bootloader, at most 48 KiB |
+| `0x001000` | `0x00E000` | Bootloader, at most 48 KiB, and later its signature |
+| `0x00E000` | `0x00F000` | Kept free for a partition table, which Auris does not use |
+| `0x00F000` | `0x010000` | Reserved |
 | `0x010000` | `0x012000` | Slot choice, two sectors |
 | `0x012000` | `0x013000` | Set aside for radio calibration |
 | `0x013000` | `0x017000` | Set aside for factory data |
