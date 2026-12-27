@@ -174,14 +174,15 @@ fn arguments(command: &Command, before: &[&str], word: &str) -> Vec<Candidate> {
     let find = |name: &str| command.options.iter().find(|flag| flag.name == name);
     // `--port=x` is one word, and gets the option back in front of each value.
     if let Some((name, _)) = word.split_once('=') {
-        let values = find(name).map(values).unwrap_or_default();
+        let values = find(name).map(|flag| values(flag, before));
+        let values = values.unwrap_or_default();
         let with_name = |(value, about)| (format!("{name}={value}"), about);
         return values.into_iter().map(with_name).collect();
     }
     if let Some(flag) = before.last().and_then(|name| find(name))
         && !flag.value.is_empty()
     {
-        return values(flag);
+        return values(flag, before);
     }
     let mut all: Vec<Candidate> = match command.name {
         _ if before.iter().any(|word| !word.starts_with('-')) => Vec::new(),
@@ -220,7 +221,15 @@ fn flags(flags: &[&Flag]) -> Vec<Candidate> {
 }
 
 /// What an option can get here and now. Reads names only, and opens nothing.
-fn values(flag: &Flag) -> Vec<Candidate> {
+fn values(flag: &Flag, before: &[&str]) -> Vec<Candidate> {
+    // The profile that is there already, as `--profile lite` or `--profile=lite`.
+    let profile = before.iter().enumerate().find_map(|(i, word)| {
+        let next = before.get(i + 1).copied();
+        match word.strip_prefix("--profile")? {
+            "" => next,
+            value => value.strip_prefix('='),
+        }
+    });
     match flag.name {
         "--profile" => PROFILES
             .iter()
@@ -229,6 +238,7 @@ fn values(flag: &Flag) -> Vec<Candidate> {
             .collect(),
         "--flash-size" => PROFILES
             .iter()
+            .filter(|p| profile.is_none_or(|id| p.id == id))
             .flat_map(|p| p.sizes.iter().map(move |s| (p, s)))
             .map(|(p, s)| (s.id.into(), format!("for {}", p.id)))
             .collect(),
@@ -277,10 +287,14 @@ mod tests {
         assert_eq!(of("new device --profile "), "lite micro");
         assert_eq!(of("new --profile=m"), "--profile=micro");
         assert_eq!(of("new --profile=x"), "");
+        assert_eq!(of("new device --flash-size "), "1MB 512KB 2MB");
+        assert_eq!(of("new device --profile lite --flash-size "), "1MB 512KB");
         assert_eq!(
-            of("new device --profile lite --flash-size "),
-            "1MB 512KB 2MB"
+            of("new --profile=lite --flash-size=5"),
+            "--flash-size=512KB"
         );
+        assert_eq!(of("new --profile micro --flash-size "), "2MB");
+        assert_eq!(of("new --profile nano --flash-size "), "");
         assert_eq!(of("new --board "), "esp32-devkit-v1 esp32-bench");
         assert_eq!(
             of("new --board=esp32-devkit-v1 --b"),
