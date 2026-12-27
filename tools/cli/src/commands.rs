@@ -343,6 +343,10 @@ impl Options {
                     .ok_or_else(|| Failure::usage(format!("{name} needs a value")))?
             };
             if options.has(name) {
+                // A script may add it to a command that has it already.
+                if name == LOCKED.name {
+                    continue;
+                }
                 return Err(Failure::usage(format!("{name} is there twice")));
             }
             options.values.push((flag.name, value));
@@ -436,5 +440,18 @@ mod tests {
         assert!(hint("--mointor").contains("does not take --mointor. Did you mean --monitor? See"));
         assert!(hint("--dry-run=yes").contains("Did you mean --dry-run?"));
         assert!(!hint("--erase").contains("Did you mean"));
+    }
+
+    #[test]
+    fn only_locked_may_be_repeated() {
+        let parse = |name, args: [&str; 2]| {
+            Options::parse(find(name).ok().unwrap(), &args.map(str::to_owned))
+        };
+        assert!(
+            parse("build", ["--locked", "--locked"])
+                .unwrap()
+                .has("--locked")
+        );
+        assert!(parse("flash", ["--no-build", "--no-build"]).is_err());
     }
 }
