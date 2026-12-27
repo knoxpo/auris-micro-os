@@ -34,6 +34,7 @@ import {
 } from 'react-router';
 import { Illustration } from './blocks';
 import { Code, Snippets } from './code';
+import Compare from './compare-page';
 import { Home } from './home';
 import Cli from './products/cli';
 import Connect from './products/connect';
@@ -247,6 +248,7 @@ function App({ data }: { data: Data }) {
         <Route path="/cli" element={<Cli />} />
         <Route path="/connect" element={<Connect />} />
         <Route path="/ota" element={<Ota />} />
+        <Route path="/compare" element={<Compare />} />
         <Route path="*" element={<Documentation data={data} />} />
       </Routes>
     </RootProvider>

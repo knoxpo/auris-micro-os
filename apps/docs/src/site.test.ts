@@ -6,13 +6,14 @@ import { play } from './inheritance';
 import * as flows from './flows';
 import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
-import { products } from './products';
+import { ecosystem, kernel, systems } from './compare';
+import { comparePage, products } from './products';
 import { after, begin, press, running, step } from './scheduler';
 import { afterCut, phases } from './update';
 import { compared, programSize, variants } from './variants';
 
 test('every link of the home and product pages leads somewhere', async () => {
-  const known = new Set<string>(['/', ...products.map(({ url }) => url)]);
+  const known = new Set<string>(['/', comparePage.url, ...products.map(({ url }) => url)]);
   // Every address is in the list as text, however deep its folder is.
   for (const [, page] of JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g))
     known.add(`/docs/${page}`.replace(/\/index$/, ''));
@@ -68,6 +69,13 @@ test('the parts of each variant fill its flash', () => {
     expect(parts.reduce((sum, [, size]) => sum + size, 0)).toBe(flash);
   for (const row of compared) expect(row.length).toBe(6);
   expect(Math.round(Number(/program +(\d+)/.exec(cli.report)?.[1]) / 1024)).toBe(programSize);
+});
+
+test('the comparison says something about each system in each row', () => {
+  for (const row of [...kernel, ...ecosystem]) {
+    expect(row.length).toBe(systems.length + 2);
+    expect(row.every(Boolean)).toBe(true);
+  }
 });
 
 test('each way to a board names parts that exist, and leaves the kernel alone', () => {

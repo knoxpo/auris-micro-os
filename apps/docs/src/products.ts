@@ -48,3 +48,11 @@ export const products = [
 ] as const;
 
 export type ProductName = (typeof products)[number]['name'];
+
+/** Not a product, so it is in the footer and not in the menu. */
+export const comparePage = {
+  url: '/compare',
+  title: 'How Auris compares: Ariel OS, Embassy, FreeRTOS, ESP-IDF, Zephyr and Arduino',
+  description:
+    'Auris Micro OS beside other systems for small devices: the kernels, the hardware, radio, updates and tools, and when to take which.',
+};
