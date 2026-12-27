@@ -113,16 +113,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
 
     let folder = Path::new(&name);
     let (board, board_file) = match &board {
-        Some(id) => {
-            let file = find(BOARDS, id).unwrap_or_default().to_owned();
-            (id.clone(), file)
-        }
-        None => (
-            name.clone(),
-            format!(
-                "# No wiring yet. docs/board-files.md in the Auris repository describes this file.\nschema = 1\n\n[board]\nname = \"{name}\"\ntarget = \"{target}\"\n"
-            ),
-        ),
+        Some(id) => (id.clone(), known_board(id)),
+        None => (name.clone(), empty_board(&name, target)),
     };
     let board = format!("boards/{board}.toml");
     let manifest = MANIFEST
@@ -168,6 +160,18 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     Ok(text + &format!("\nNext:\n  cd {name}\n  {flash}"))
 }
 
+/// A board file without any wiring.
+pub fn empty_board(name: &str, target: &str) -> String {
+    format!(
+        "# No wiring yet. docs/board-files.md in the Auris repository describes this file.\nschema = 1\n\n[board]\nname = \"{name}\"\ntarget = \"{target}\"\n"
+    )
+}
+
+/// The file of a board that `choose_target` has accepted.
+pub fn known_board(id: &str) -> String {
+    find(BOARDS, id).unwrap_or_default().to_owned()
+}
+
 /// Names that Cargo refuses, or accepts with a warning, beside the words of Rust.
 #[rustfmt::skip]
 const RESERVED: &[&str] = &[
@@ -176,18 +180,33 @@ const RESERVED: &[&str] = &[
     "proc_macro", "std", "std_detect", "test",
     // Folders that Cargo makes.
     "build", "deps", "examples", "incremental",
-    // Windows devices.
+];
+
+/// No file on Windows can have one of these names, with any ending.
+#[rustfmt::skip]
+const WINDOWS_DEVICES: &[&str] = &[
     "aux", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "con",
     "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9", "nul", "prn",
 ];
 
-fn check_name(name: &str) -> Result<(), Failure> {
+/// Whether every system can have a file with this name. `what` is what gets the name.
+pub fn check_file_name(name: &str, what: &str) -> Result<(), Failure> {
     let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
     if !name.starts_with(|c: char| c.is_ascii_lowercase()) || !name.chars().all(allowed) {
         return Err(Failure::usage(format!(
-            "{name:?} cannot be a project name. Start with a letter from a to z, and use only a to z, 0 to 9, - and _"
+            "{name:?} cannot be a {what} name. Start with a letter from a to z, and use only a to z, 0 to 9, - and _"
         )));
     }
+    if WINDOWS_DEVICES.contains(&name) {
+        return Err(Failure::usage(format!(
+            "{name} cannot be a {what} name, because Windows uses it. Choose another name, such as {name}-1"
+        )));
+    }
+    Ok(())
+}
+
+fn check_name(name: &str) -> Result<(), Failure> {
+    check_file_name(name, "project")?;
     if name == "auris" {
         return Err(Failure::usage(
             "auris cannot be a project name, because the system itself has it. Choose another name, such as auris-app",
@@ -195,7 +214,7 @@ fn check_name(name: &str) -> Result<(), Failure> {
     }
     if RESERVED.contains(&name) || auris_board::KEYWORDS.contains(&name) {
         return Err(Failure::usage(format!(
-            "{name} cannot be a project name, because Rust, Cargo or Windows uses it. Choose another name, such as {name}-app"
+            "{name} cannot be a project name, because Rust or Cargo uses it. Choose another name, such as {name}-app"
         )));
     }
     Ok(())
@@ -278,7 +297,7 @@ fn ask_profile() -> Result<String, Failure> {
 }
 
 /// Returns a target or a board, as if it came from an option.
-fn ask_module() -> Result<(Option<String>, Option<String>), Failure> {
+pub fn ask_module() -> Result<(Option<String>, Option<String>), Failure> {
     let boards = boards().into_iter();
     let boards = boards.map(|(id, about)| ((None, Some(id.clone())), id, about));
     let targets = targets().into_iter();
@@ -288,7 +307,7 @@ fn ask_module() -> Result<(Option<String>, Option<String>), Failure> {
 }
 
 /// Returns the target ID and its chip.
-fn choose_target(
+pub fn choose_target(
     targets: &[(&'static str, &'static str)],
     target: Option<&str>,
     board: Option<&str>,
@@ -445,7 +464,7 @@ fn check_free(name: &str) -> Result<(), Failure> {
     }
 }
 
-fn exists(name: &str) -> Failure {
+pub fn exists(name: &str) -> Failure {
     Failure::usage(format!(
         "{name} exists already. Choose another name, or remove it first"
     ))

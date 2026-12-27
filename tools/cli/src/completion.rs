@@ -4,10 +4,10 @@
 
 use std::io::{self, Write};
 
-use auris_board::PROFILES;
+use auris_board::{PROFILES, RULES};
 
 use crate::{
-    commands::{self, COMMANDS, Command, Flag, Options, SHARED, VERSION, did_you_mean},
+    commands::{self, COMMANDS, Command, Flag, GROUPS, Options, SHARED, VERSION, did_you_mean},
     new,
     output::{Failure, object, string},
     port,
@@ -130,18 +130,44 @@ type Candidate = (String, String);
 fn candidates(before: &[&str], word: &str) -> Vec<Candidate> {
     let all = match before.split_first() {
         None => {
-            let mut all: Vec<_> = COMMANDS.iter().map(described).collect();
+            let mut all = first_words();
             all.extend(flags(&[&VERSION, &SHARED[SHARED.len() - 1]]));
             all
         }
-        Some((name, before)) => match commands::find(name) {
-            Ok(command) => arguments(command, before, word),
-            Err(_) => Vec::new(),
-        },
+        Some((&"help", [group])) if is_group(group) => second_words(group),
+        Some((group, [])) if is_group(group) => second_words(group),
+        Some((group, [second, before @ ..])) if is_group(group) => {
+            known(&format!("{group} {second}"), before, word)
+        }
+        Some((name, before)) => known(name, before, word),
     };
     all.into_iter()
         .filter(|(name, _)| name.starts_with(word))
         .collect()
+}
+
+fn is_group(name: &str) -> bool {
+    GROUPS.iter().any(|(group, _)| *group == name)
+}
+
+/// Every command, or the first word of those with two.
+fn first_words() -> Vec<Candidate> {
+    let one = COMMANDS.iter().filter(|c| !c.name.contains(' '));
+    let groups = GROUPS.map(|(name, about)| (name.into(), about.into()));
+    one.map(described).chain(groups).collect()
+}
+
+fn second_words(group: &str) -> Vec<Candidate> {
+    let commands = commands::group(group);
+    let second = |c: &&Command| (c.name[group.len() + 1..].into(), c.about.into());
+    commands.iter().map(second).collect()
+}
+
+fn known(name: &str, before: &[&str], word: &str) -> Vec<Candidate> {
+    match commands::find(name) {
+        Ok(command) => arguments(command, before, word),
+        Err(_) => Vec::new(),
+    }
 }
 
 fn arguments(command: &Command, before: &[&str], word: &str) -> Vec<Candidate> {
@@ -159,7 +185,12 @@ fn arguments(command: &Command, before: &[&str], word: &str) -> Vec<Candidate> {
     }
     let mut all: Vec<Candidate> = match command.name {
         _ if before.iter().any(|word| !word.starts_with('-')) => Vec::new(),
-        "help" => COMMANDS.iter().map(described).collect(),
+        "help" => first_words(),
+        // The rest needs a build to be known.
+        "explain" => RULES
+            .iter()
+            .map(|rule| (rule.code.into(), rule.about.into()))
+            .collect(),
         "completion" => SHELLS.map(|(name, _)| (name.into(), String::new())).into(),
         _ => Vec::new(),
     };
@@ -221,7 +252,11 @@ mod tests {
     fn every_command_and_option_completes() {
         let all = names("");
         for command in COMMANDS {
-            assert!(all.contains(&command.name.to_owned()), "{}", command.name);
+            let (first, second) = command.name.split_once(' ').unwrap_or((command.name, ""));
+            assert!(all.contains(&first.to_owned()), "{}", command.name);
+            if !second.is_empty() {
+                assert!(names(&format!("{first} ")).contains(&second.to_owned()));
+            }
             let own = names(&format!("{} --", command.name));
             for flag in command.options.iter().chain(SHARED) {
                 assert!(own.contains(&flag.name.to_owned()), "{}", flag.name);
@@ -246,6 +281,14 @@ mod tests {
         assert_eq!(of("new --target e"), "esp32-wroom-32");
         assert_eq!(of("help mo"), "monitor");
         assert_eq!(of("help monitor mo"), "");
+        assert_eq!(of("b"), "build board");
+        assert_eq!(of("board "), "check init");
+        assert_eq!(of("help board c"), "check");
+        assert_eq!(of("help board check "), "--json --no-input --help");
+        assert_eq!(of("board init x --target "), "esp32-wroom-32");
+        assert_eq!(of("board check bo"), "", "the shell completes a file");
+        assert_eq!(of("board nonsense "), "");
+        assert_eq!(of("explain HW-10"), "HW-101 HW-102 HW-103");
         assert_eq!(
             of("completion "),
             "bash zsh fish powershell --json --no-input --help"

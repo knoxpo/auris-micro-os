@@ -204,6 +204,11 @@ are first used.
 
 ## Checks
 
+`auris board check` runs these checks without a compiler and without a board, and
+`auris board check <file>` checks one board file, also outside a project. `auris explain HW-001` prints
+the long version of a code. `auris inspect pins` shows which pins are free, and `auris board init`
+starts another board file.
+
 A message looks like this:
 `boards/device.toml:10: HW-001: output of light has to drive GPIO34, which is only an input, so use
 another pin, such as GPIO4`.

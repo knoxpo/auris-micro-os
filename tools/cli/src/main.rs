@@ -5,9 +5,11 @@ mod build;
 mod commands;
 mod completion;
 mod doctor;
+mod explain;
 mod extras;
 mod flash;
 mod full_screen;
+mod inspect;
 mod menu;
 mod monitor;
 mod new;
@@ -22,6 +24,7 @@ mod serial;
 mod setup;
 mod toolchain;
 mod ui;
+mod wiring;
 
 use std::{env, process::ExitCode};
 
@@ -90,9 +93,8 @@ fn run(args: &[String], json: bool) -> Result<String, Failure> {
     if name == "--version" || name == "-V" {
         return Ok(version(json));
     }
-    let command = commands::find(name);
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return Ok(command.map_or_else(|_| commands::overview(), |c| c.help()));
+        return Ok(commands::help_for(args));
     }
     commands::run(args, json)
 }

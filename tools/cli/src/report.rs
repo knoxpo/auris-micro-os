@@ -27,10 +27,11 @@ pub struct Report {
     stacks: Vec<(String, usize, &'static str)>,
     in_flash: Vec<(String, usize, &'static str)>,
     in_memory: Vec<(String, usize, &'static str)>,
-    packages: Vec<Usage>,
+    pub packages: Vec<Usage>,
     /// Code and constants that no package can be found for.
     unnamed: usize,
-    drivers: Vec<(&'static str, Vec<String>)>,
+    /// With the devices in the board file that use them.
+    pub drivers: Vec<(&'static str, Vec<String>)>,
     pub extras: Vec<Found>,
 }
 
@@ -51,14 +52,21 @@ struct Memory {
 
 /// What a package takes.
 #[derive(Default)]
-struct Usage {
-    package: Package,
+pub struct Usage {
+    pub package: Package,
     flash: usize,
     /// In both data regions, without the instruction RAM.
     data: usize,
     instruction: usize,
     /// Its source files with code in the program.
     files: Vec<String>,
+}
+
+/// JSON of names and numbers.
+type Fields = Vec<(&'static str, String)>;
+
+fn strings(list: &[String]) -> String {
+    array(list.iter().map(|s| string(s)))
 }
 
 impl Budget {
@@ -186,7 +194,20 @@ impl Report {
     }
 
     pub fn json(&self) -> String {
-        let strings = |list: &[String]| array(list.iter().map(|s| string(s)));
+        object(&self.fields())
+    }
+
+    /// Only what `memory_text` shows.
+    pub fn memory_fields(&self) -> Fields {
+        let mut fields = self.fields();
+        fields.retain(|(name, _)| {
+            let shown = "memory main_stack_bytes stacks largest_in_memory packages";
+            shown.split(' ').any(|shown| shown == *name)
+        });
+        fields
+    }
+
+    fn fields(&self) -> Fields {
         let parts = |list: &[(String, usize, &str)]| {
             array(list.iter().map(|(name, bytes, place)| {
                 object(&[
@@ -213,34 +234,12 @@ impl Report {
                 ("heap_bytes", m.heap.to_string()),
             ])
         });
-        let packages = self.packages.iter().map(|p| {
-            let used_by = p.package.used_by.iter().map(|(name, features)| {
-                object(&[("name", string(name)), ("features", strings(features))])
-            });
-            object(&[
-                ("name", string(&p.package.name)),
-                ("version", string(&p.package.version)),
-                ("flash_bytes", p.flash.to_string()),
-                ("data_ram_bytes", p.data.to_string()),
-                ("instruction_ram_bytes", p.instruction.to_string()),
-                ("in_image", p.in_image().to_string()),
-                ("files", strings(&p.files)),
-                ("features", strings(&p.package.features)),
-                ("used_by", array(used_by)),
-            ])
-        });
+        let packages = self.packages.iter().map(|p| object(&p.fields()));
         let drivers = self.drivers.iter().map(|(name, devices)| {
             object(&[("name", string(name)), ("devices", strings(devices))])
         });
-        let extras = self.extras.iter().map(|e| {
-            object(&[
-                ("name", string(e.name)),
-                ("compiled", (!e.found.is_empty()).to_string()),
-                ("found", strings(&e.found)),
-                ("asked_by", strings(&e.asked_by)),
-            ])
-        });
-        object(&[
+        let extras = self.extras.iter().map(|e| object(&extra_fields(e)));
+        vec![
             ("schema", SCHEMA.to_string()),
             ("budgets", array(budgets)),
             ("padding_bytes", self.padding.to_string()),
@@ -253,7 +252,60 @@ impl Report {
             ("unnamed_flash_bytes", self.unnamed.to_string()),
             ("drivers", array(drivers)),
             ("optional_code", array(extras)),
-        ])
+        ]
+    }
+
+    /// Of each region, and every stack.
+    fn add_memory(&self, out: &mut String) {
+        *out += "Memory                  size    stacks      heap     other    unused\n";
+        for m in &self.memory {
+            // The main stack gets the rest of its region.
+            let main_stack = if m.name == REGIONS[0].1 {
+                self.main_stack
+            } else {
+                0
+            };
+            let _ = writeln!(
+                out,
+                "  {:<17}{:>9} {:>9} {:>9} {:>9} {:>9}",
+                m.name,
+                m.size,
+                m.stacks + main_stack,
+                m.heap,
+                m.used.saturating_sub(m.stacks + m.heap),
+                m.size - m.used - main_stack
+            );
+        }
+        let main_stack = (
+            "main stack, which gets the rest".to_owned(),
+            self.main_stack,
+        );
+        let mut stacks = vec![(main_stack.0, main_stack.1, REGIONS[0].1)];
+        stacks.extend(self.stacks.iter().cloned());
+        self.add_parts(out, "Stacks", &stacks);
+    }
+
+    fn add_parts(&self, out: &mut String, title: &str, list: &[(String, usize, &str)]) {
+        let _ = writeln!(out, "\n{title}");
+        for (name, bytes, place) in list {
+            let _ = writeln!(out, "{bytes:>9}  {place:<15}  {}", short(name));
+        }
+    }
+
+    /// Only the memory, for people.
+    pub fn memory_text(&self) -> String {
+        let mut out = String::new();
+        self.add_memory(&mut out);
+        self.add_parts(&mut out, "Largest in memory", &self.in_memory);
+        out += "\nPackages in memory   data RAM  instruction RAM\n";
+        let mut packages: Vec<_> = self.packages.iter().collect();
+        packages.retain(|p| p.data + p.instruction > 0);
+        packages.sort_by_key(|p| std::cmp::Reverse(p.data + p.instruction));
+        for p in packages {
+            let (name, data) = (&p.package.name, p.data);
+            let _ = writeln!(out, "  {name:<19}{data:>8} {:>16}", p.instruction);
+        }
+        out.trim_end().into()
     }
 
     /// For people.
@@ -281,42 +333,10 @@ impl Report {
             "  {} bytes of the program are headers and padding. New code and constants fill that first",
             self.padding
         );
-        out += "\nMemory                  size    stacks      heap     other    unused\n";
-        for m in &self.memory {
-            // The main stack gets the rest of its region.
-            let main_stack = if m.name == REGIONS[0].1 {
-                self.main_stack
-            } else {
-                0
-            };
-            let _ = writeln!(
-                out,
-                "  {:<17}{:>9} {:>9} {:>9} {:>9} {:>9}",
-                m.name,
-                m.size,
-                m.stacks + main_stack,
-                m.heap,
-                m.used.saturating_sub(m.stacks + m.heap),
-                m.size - m.used - main_stack
-            );
-        }
-        let main_stack = (
-            "main stack, which gets the rest".to_owned(),
-            self.main_stack,
-        );
-        let mut stacks = vec![(main_stack.0, main_stack.1, REGIONS[0].1)];
-        stacks.extend(self.stacks.iter().cloned());
-        for (title, list) in [
-            ("Stacks", &stacks),
-            ("Largest in flash", &self.in_flash),
-            ("Largest in memory", &self.in_memory),
-        ] {
-            let _ = writeln!(out, "\n{title}");
-            for (name, bytes, place) in list {
-                let _ = writeln!(out, "{bytes:>9}  {place:<15}  {}", short(name));
-            }
-        }
-
+        out += "\n";
+        self.add_memory(&mut out);
+        self.add_parts(&mut out, "Largest in flash", &self.in_flash);
+        self.add_parts(&mut out, "Largest in memory", &self.in_memory);
         out += "\nPackages        flash  data RAM  instruction RAM\n";
         let (inside, dropped): (Vec<_>, Vec<_>) = self.packages.iter().partition(|p| p.in_image());
         for p in inside {
@@ -380,9 +400,44 @@ impl Report {
     }
 }
 
+/// Of the radio, ADC, update or battery code.
+pub fn extra_fields(extra: &Found) -> Fields {
+    vec![
+        ("name", string(extra.name)),
+        ("compiled", (!extra.found.is_empty()).to_string()),
+        ("found", strings(&extra.found)),
+        ("asked_by", strings(&extra.asked_by)),
+    ]
+}
+
 impl Usage {
-    fn in_image(&self) -> bool {
+    pub fn in_image(&self) -> bool {
         self.flash + self.data + self.instruction > 0
+    }
+
+    pub fn fields(&self) -> Fields {
+        let used_by = self.package.used_by.iter().map(|(name, features)| {
+            object(&[("name", string(name)), ("features", strings(features))])
+        });
+        vec![
+            ("name", string(&self.package.name)),
+            ("version", string(&self.package.version)),
+            ("flash_bytes", self.flash.to_string()),
+            ("data_ram_bytes", self.data.to_string()),
+            ("instruction_ram_bytes", self.instruction.to_string()),
+            ("in_image", self.in_image().to_string()),
+            ("files", strings(&self.files)),
+            ("features", strings(&self.package.features)),
+            ("used_by", array(used_by)),
+        ]
+    }
+
+    /// For people.
+    pub fn takes(&self) -> String {
+        format!(
+            "{} bytes of flash, {} of data RAM, {} of instruction RAM",
+            self.flash, self.data, self.instruction
+        )
     }
 
     fn why(&self) -> String {
