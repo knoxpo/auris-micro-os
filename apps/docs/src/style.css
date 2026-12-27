@@ -3365,32 +3365,6 @@ button.au-part:hover,
   border-radius: var(--auris-radius-panel);
   background: var(--color-fd-card);
 }
-.au-flows {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-}
-.au-flows > span {
-  margin-inline-end: 0.25rem;
-  color: var(--color-fd-muted-foreground);
-}
-.au-flows button {
-  padding: 0.375rem 0.75rem;
-  border: 1px solid var(--color-fd-border);
-  border-radius: var(--auris-radius-control);
-  background: var(--color-fd-background);
-  font-weight: 500;
-}
-.au-flows button:hover {
-  border-color: var(--color-fd-primary);
-}
-.au-flows button[aria-pressed="true"] {
-  border-color: transparent;
-  background: var(--color-fd-primary);
-  color: var(--color-fd-primary-foreground);
-}
 .au-layers-main {
   display: grid;
   gap: 1.5rem;
@@ -3401,8 +3375,8 @@ button.au-part:hover,
     gap: 2.5rem;
   }
   #nd-page .au-layers-main {
-    grid-template-columns: 1.3fr 1fr;
-    gap: 1.25rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
   }
 }
 .au-stack {
@@ -3516,25 +3490,25 @@ button.au-part:hover,
   }
 }
 .au-layer-text {
-  display: grid;
-  align-content: start;
-  gap: 0.875rem;
-  min-height: 24rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2rem;
   color: var(--color-fd-muted-foreground);
   font-size: 0.9375rem;
   line-height: 1.55;
+}
+.au-layer-text > :first-child {
+  display: grid;
+  align-content: start;
+  gap: 0.875rem;
 }
 .au-layer-name {
   color: var(--color-fd-foreground);
   font: 600 1.375rem / 1.2 var(--font-display);
   letter-spacing: -0.02em;
 }
-.au-layer-step {
-  min-height: 3rem;
-  color: var(--color-fd-foreground);
-  font-size: 1.0625rem;
-}
-.au-layer-text > a {
+.au-layer-text a {
   width: fit-content;
   color: var(--color-fd-primary);
   font-weight: 600;
@@ -3563,32 +3537,147 @@ button.au-part:hover,
   color: var(--color-fd-foreground);
   font-weight: 600;
 }
-.au-flow-steps {
-  display: grid;
-  gap: 0.125rem;
+/* Layers that have no part in the story fade. */
+.au-level,
+.au-stack li {
+  transition: opacity 250ms;
 }
-.au-flow-steps button {
+:is(.au-level, .au-stack li)[data-aside] {
+  opacity: 0.35;
+}
+.au-stories h3 {
+  margin: 0 0 0.75rem;
+  color: var(--color-fd-foreground);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.au-stories ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.5rem;
+}
+.au-stories button {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.25rem 0;
-  font-size: 0.875rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-background);
+  color: var(--color-fd-foreground);
+  font-weight: 500;
+  text-align: start;
 }
-.au-flow-steps button::before {
+.au-stories button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-stories svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-fd-primary);
+}
+.au-story {
+  display: grid;
+  align-content: start;
+  gap: 1.25rem;
+}
+.au-story-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.au-story-head h3 {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.au-story-head button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+}
+.au-story-head button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-story-head svg {
+  width: 1rem;
+}
+/* One line runs through all steps, and it is filled up to the chosen one. */
+.au-story li button {
+  position: relative;
+  display: grid;
+  gap: 0.0625rem;
+  width: 100%;
+  padding: 0.4375rem 0.75rem 0.4375rem 1.75rem;
+  border-radius: 0.5rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  text-align: start;
+}
+.au-story li button::before {
   content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0.8125rem;
+  left: 0.5rem;
   width: 0.625rem;
   height: 0.625rem;
-  border: 2px solid color-mix(in oklab, var(--color-fd-muted-foreground) 60%, transparent);
+  border: 2px solid var(--color-fd-muted-foreground);
   border-radius: 0.1875rem;
+  background: var(--color-fd-card);
 }
-.au-flow-steps button[data-done]::before,
-.au-flow-steps button[aria-current]::before {
+.au-story li:not(:last-child) button::after {
+  content: "";
+  position: absolute;
+  top: 1.25rem;
+  left: 0.75rem;
+  width: 2px;
+  height: 100%;
+  background: var(--color-fd-border);
+}
+.au-story li button:is([data-done], [aria-current])::before {
   border-color: var(--color-fd-primary);
   background: var(--color-fd-primary);
 }
-.au-flow-steps button[aria-current] {
-  color: var(--color-fd-foreground);
+.au-story li button[data-done]::after {
+  background: var(--color-fd-primary);
+}
+.au-story li strong {
   font-weight: 600;
+}
+.au-story li button:is(:hover, [aria-current]) {
+  color: var(--color-fd-foreground);
+}
+.au-story li button[aria-current] {
+  background: var(--color-fd-accent);
+}
+.au-story li button[aria-current] strong {
+  color: var(--color-fd-primary);
+}
+.au-story-act {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.au-story-act p {
+  margin: 0 0 0 0.5rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-story-act .au-button:disabled {
+  opacity: 0.45;
+  pointer-events: none;
 }
 @media (max-width: 40rem) {
   .au-section .au-layers {

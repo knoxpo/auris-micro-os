@@ -188,7 +188,7 @@ export function Home() {
 
         <Section
           title="Layers with clear bridges"
-          text="Your program sees only the top, and the kernel knows no chip. Choose a layer to see what is in it, or follow a call on its way down."
+          text="Your program sees only the top, and the kernel knows no chip. Choose a layer to see what is in it, or see how the layers work together."
         >
           <SystemLayers />
         </Section>

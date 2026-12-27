@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 
 type State = 'works' | 'branch' | 'started' | 'planned';
@@ -111,12 +112,13 @@ const at = (id: string) => layers.findIndex((layer) => layer.id === id);
 const below = (level: number) => (layers[level].to ? at(layers[level].to) : level + 1);
 
 interface Flow {
+  /** Goes on after "What happens when". */
   name: string;
   steps: Array<[layer: string, text: string]>;
 }
 const flows: Flow[] = [
   {
-    name: 'A thread sleeps',
+    name: 'a thread sleeps',
     steps: [
       ['program', 'The thread calls cx.sleep.'],
       ['auris', 'It is the type of the kernel, passed on as it is.'],
@@ -130,7 +132,7 @@ const flows: Flow[] = [
     ],
   },
   {
-    name: 'A line is printed',
+    name: 'a line is printed',
     steps: [
       ['program', 'The thread calls println!.'],
       ['auris', 'The macro formats the line, without a buffer of its own.'],
@@ -140,7 +142,7 @@ const flows: Flow[] = [
     ],
   },
   {
-    name: 'The device starts',
+    name: 'the device starts',
     steps: [
       ['board', 'The ROM loads the bootloader.'],
       ['boot', 'It checks the program, and starts one of the two slots.'],
@@ -150,7 +152,7 @@ const flows: Flow[] = [
     ],
   },
   {
-    name: 'A new version proves itself',
+    name: 'a new version is tried',
     steps: [
       ['boot', 'The bootloader notes that the one trial is used, and starts the new version.'],
       ['port', 'The start package sets the watchdog, and waits for five seconds.'],
@@ -238,14 +240,10 @@ export default function SystemLayers() {
   const level = at(active);
   const layer = layers[level];
 
-  useEffect(() => {
-    if (!flow || step >= flow.steps.length - 1) return;
-    const timer = setTimeout(() => setStep(step + 1), 2600);
-    return () => clearTimeout(timer);
-  }, [flow, step]);
-
   const before = flow && step > 0 ? at(flow.steps[step - 1][0]) : undefined;
   const [x] = spot(10, 10, 0);
+  /** Whether a layer has no part in the story that is shown. */
+  const aside = (id: string) => (flow && !flow.steps.some(([at]) => at === id)) || undefined;
   const edge = (i: number) => spot(10, 10, i)[1];
   const choose = (id: string) => {
     setFlow(undefined);
@@ -253,22 +251,6 @@ export default function SystemLayers() {
   };
   return (
     <div className="au-layers">
-      <div className="au-flows" role="group" aria-label="Follow a call through the layers">
-        <span>Follow</span>
-        {flows.map((entry) => (
-          <button
-            key={entry.name}
-            type="button"
-            aria-pressed={entry === flow}
-            onClick={() => {
-              setFlow(entry);
-              setStep(0);
-            }}
-          >
-            {entry.name}
-          </button>
-        ))}
-      </div>
       <div className="au-layers-main">
         <div className="au-stack">
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true">
@@ -276,7 +258,7 @@ export default function SystemLayers() {
               .map((entry, i) => ({ entry, i }))
               .reverse()
               .map(({ entry, i }) => (
-                <g key={entry.id}>
+                <g key={entry.id} className="au-level" data-aside={aside(entry.id)}>
                   {/* The bridges to the layer below: thin posts at the front, and none to what is not there yet. */}
                   {i < layers.length - 1 &&
                     posts(entry, i).map(([post, from, to]) => (
@@ -308,7 +290,7 @@ export default function SystemLayers() {
           </svg>
           <ol>
             {layers.map((entry, i) => (
-              <li key={entry.id} style={{ top: `${((spot(10, 0, i)[1] + THICK / 2) / HEIGHT) * 100}%` }}>
+              <li key={entry.id} data-aside={aside(entry.id)} style={{ top: `${((spot(10, 0, i)[1] + THICK / 2) / HEIGHT) * 100}%` }}>
                 <button type="button" aria-pressed={i === level} onClick={() => choose(entry.id)}>
                   {entry.name}
                 </button>
@@ -316,28 +298,60 @@ export default function SystemLayers() {
             ))}
           </ol>
         </div>
-        <div className="au-layer-text" role="status">
-          <p className="au-layer-name">{layer.name}</p>
-          {flow ? (
-            <>
-              <p className="au-layer-step">{flow.steps[step][1]}</p>
-              <ol className="au-flow-steps">
-                {flow.steps.map(([id, text], i) => (
-                  <li key={`${id}${text}`}>
-                    <button
-                      type="button"
-                      aria-current={i === step ? 'step' : undefined}
-                      data-done={i < step || undefined}
-                      onClick={() => setStep(i)}
-                    >
-                      {layers[at(id)].name}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : (
-            <>
+        {flow ? (
+          <div className="au-story">
+            <div className="au-story-head">
+              <h3>When {flow.name}</h3>
+              <button type="button" onClick={() => choose(active)} aria-label="Back to the layers">
+                <X />
+              </button>
+            </div>
+            <ol>
+              {flow.steps.map(([id, text], i) => (
+                <li key={text}>
+                  <button
+                    type="button"
+                    aria-current={i === step ? 'step' : undefined}
+                    data-done={i < step || undefined}
+                    onClick={() => setStep(i)}
+                  >
+                    <strong>{layers[at(id)].name}</strong>
+                    <span>{text}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <div className="au-story-act">
+              <button
+                type="button"
+                className="au-button"
+                aria-label="The step before"
+                disabled={step === 0}
+                onClick={() => setStep(step - 1)}
+              >
+                <ArrowLeft />
+              </button>
+              <button
+                type="button"
+                className="au-button"
+                data-primary
+                onClick={() => setStep((step + 1) % flow.steps.length)}
+              >
+                {step + 1 < flow.steps.length ? 'Next step' : 'From the start'}
+                {step + 1 < flow.steps.length && <ArrowRight />}
+              </button>
+              <p role="status">
+                Step {step + 1} of {flow.steps.length}
+                <span className="sr-only">
+                  : {layer.name}. {flow.steps[step][1]}
+                </span>
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="au-layer-text">
+            <div role="status">
+              <p className="au-layer-name">{layer.name}</p>
               <p>{layer.text}</p>
               <ul className="au-layer-parts">
                 {layer.parts.map(([name, state]) => (
@@ -354,9 +368,28 @@ export default function SystemLayers() {
                 </div>
               )}
               {layer.url && <Link to={layer.url}>Read more</Link>}
-            </>
-          )}
-        </div>
+            </div>
+            <div className="au-stories">
+              <h3>What happens when…</h3>
+              <ul>
+                {flows.map((entry) => (
+                  <li key={entry.name}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFlow(entry);
+                        setStep(0);
+                      }}
+                    >
+                      {entry.name}
+                      <ArrowRight />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

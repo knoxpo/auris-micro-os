@@ -52,7 +52,7 @@ Each layer reaches what is below it through a small interface, a bridge. That is
 
 Drivers for connected parts, such as buttons and sensors, lie beside the kernel. They reach the chip through the common traits of `embedded-hal`, so they work without knowing the chip. These drivers are in development.
 
-::demo system-layers Choose a layer to see its parts, what works today, and where its bridge leads. Or follow a call through all of them.
+::demo system-layers Choose a layer to see its parts, what works today, and where its bridge leads. Or choose what happens, and go through it step by step.
 
 ## Where to start
 
