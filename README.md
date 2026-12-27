@@ -105,6 +105,16 @@ why it is there. A program over a limit fails with exit code 4. It finds the ESP
 without `--locked`: it adds the project itself to `Cargo.lock` and drops the packages that it
 does not use. The versions stay the same, and later builds can use `--locked`.
 
+Some commands need no board, and those about board files no compiler either:
+
+| Command | Does |
+|---|---|
+| `auris board check` | Checks the settings and the board file, or one board file that you name |
+| `auris board init` | Starts another [board file](docs/board-files.md) in the project |
+| `auris inspect pins` | Shows which pins are used and which are free |
+| `auris inspect memory` | Builds, and shows what takes the memory |
+| `auris explain <what>` | Says what a code such as HW-001 means, or builds and says why a package, a driver or a device's code is in the program |
+
 After an update of this folder, build the `auris` command again.
 
 If there is more than one USB serial adapter, `auris` asks for the board's port. In scripts, choose it with `--port` or

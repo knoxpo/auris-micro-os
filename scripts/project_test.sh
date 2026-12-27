@@ -278,6 +278,10 @@ END
 read -r constants code main upper iram rtc <<<"$full"
 fill "$constants" $((code + 16)) "$main" "$upper" "$iram" "$rtc"
 refuses 4 "the program is 705 KiB, but the limit is 704 KiB. Make it 16 bytes smaller"
+# What takes the memory can still be seen, with the reason.
+out=$(auris inspect memory 2>&1) || fail "inspect memory needs a program that fits"
+grep -qF "refuses this program: the program is 705 KiB" <<<"$out" || { echo "$out"; fail "no reason"; }
+grep -qF "main stack, which gets the rest" <<<"$out" || { echo "$out"; fail "no stacks"; }
 /usr/bin/python3 -I - "$result/report.json" <<'END'
 import json, sys
 over = [b["name"] for b in json.load(open(sys.argv[1]))["budgets"] if not b["ok"]]
@@ -321,6 +325,31 @@ assert devices == ["action_button", "battery", "liquid_sensor", "power_button", 
 asked = [c["name"] for c in report["optional_code"] if c["compiled"]]
 assert asked == ["ADC"], asked
 END
+# The commands that show parts of this report. They say the same as the build, and keep its result.
+auris inspect memory
+auris inspect memory --json >"$work/memory.json"
+auris explain battery
+auris explain battery --json >"$work/battery.json"
+auris explain auris_kernel --json >"$work/kernel.json"
+[ -e "$result/flash.bin" ] || fail "inspect or explain removed flash.bin"
+/usr/bin/python3 -I - "$result/report.json" "$work"/{memory,battery,kernel}.json <<'END'
+import json, sys
+report, memory, battery, kernel = (json.load(open(name)) for name in sys.argv[1:])
+assert memory["ok"] and memory["name"] == "device" and memory["build_refused"] is None
+for field in ("memory", "main_stack_bytes", "stacks", "largest_in_memory", "packages"):
+    assert memory[field] == report[field], field
+# The name of a device, and also of optional code that is not there.
+code, device, driver = battery["found"]
+assert (code["kind"], code["compiled"]) == ("optional_code", False), code
+assert (device["driver"], device["place"]) == ("auris-adc-voltage", "GPIO34"), device
+assert driver["devices"] == ["battery"] and driver["in_image"], driver
+[kernel] = kernel["found"]
+assert kernel["path"] == ["device", "auris", "auris-kernel"], kernel
+same = next(p for p in report["packages"] if p["name"] == "auris-kernel")
+assert same.items() <= kernel.items(), kernel
+END
+if out=$(auris explain auris-kernl 2>&1); then fail "it explained an unknown name"; fi
+grep -qF "Did you mean auris-kernel?" <<<"$out" || { echo "$out"; fail "no hint"; }
 rm src/states.rs
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
@@ -350,6 +379,9 @@ refuses 1 "radio code (trouble-host), ADC code (fast-adc1), update code (auris-u
 if /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"; then
   fail "the list of known code let something else in"
 fi
+# Even then, it can be explained who brings it.
+out=$(auris explain trouble-host 2>&1) || fail "a refused program cannot be explained"
+grep -qF "why       device -> helper -> trouble-host" <<<"$out" || { echo "$out"; fail "wrong reason"; }
 # The project may ask for one of them, and then only the others are refused.
 echo "fast-adc1 = { path = \"$work/fast-adc1\" }" >"$work/line"
 sed -i.bak "/^helper = /r $work/line" Cargo.toml

@@ -60,18 +60,36 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String, Report), Failur
     }
     let warnings = problems_json(&project.files.warnings);
     let start = Instant::now();
-    let built = compile(&here, &project, locked, json);
+    let built = compile(&here, &project, locked, json).and_then(|(report, checked)| {
+        let (image, text) = checked.map_err(|failure| {
+            let failure = failure.with_field("report", report.json());
+            failure.with_list(report.text())
+        })?;
+        Ok((image, text, report))
+    });
     let built = built.map_err(|f| f.with_field("warnings", warnings))?;
     ui::took("Built", start.elapsed());
     Ok(built)
 }
+
+/// Builds, and returns the project and its report. If the program is refused only because of what
+/// is in the report, such as its size, there is a report too, and the reason beside it.
+pub fn measure(locked: bool, json: bool) -> Result<(Project, Report, Option<Failure>), Failure> {
+    let here = project::here()?;
+    let project = project::find(&here)?;
+    let (report, checked) = compile(&here, &project, locked, json)?;
+    Ok((project, report, checked.err()))
+}
+
+/// The image, and what to print about it. An error if the report has something that is refused.
+type Checked = Result<(Image, String), Failure>;
 
 fn compile(
     here: &Path,
     project: &Project,
     locked: bool,
     json: bool,
-) -> Result<(Image, String, Report), Failure> {
+) -> Result<(Report, Checked), Failure> {
     let flash_size = &project.files.target.flash_size;
     let toolchain = Toolchain::find()?;
 
@@ -125,10 +143,9 @@ fn compile(
         ],
     );
     write(&report_file, report.json().as_bytes())?;
-    check_report(&report).map_err(|failure| {
-        let failure = failure.with_field("report", report.json());
-        failure.with_list(report.text())
-    })?;
+    if let Err(failure) = check_report(&report) {
+        return Ok((report, Err(failure)));
+    }
 
     let flash = pack(&app_file, &boot, &app, version, numbers)?;
     // The program last, so that it is never there with an older note.
@@ -159,7 +176,7 @@ fn compile(
             ("warnings", problems_json(&project.files.warnings)),
             ("report", report.json()),
         ]);
-        return Ok((image, text, report));
+        return Ok((report, Ok((image, text))));
     }
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
@@ -172,7 +189,7 @@ fn compile(
         MAX_BOOTLOADER / 1024,
         shown.display()
     );
-    Ok((image, text, report))
+    Ok((report, Ok((image, text))))
 }
 
 /// The result of an earlier build, if it still fits the project.

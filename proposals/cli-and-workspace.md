@@ -1,7 +1,8 @@
 # Proposal: command line and workspace
 
-Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor` and `setup` work,
-for projects that use a local copy of this repository. The first release is still to come.
+Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor`, `setup`, `board check`,
+`board init`, `inspect pins`, `inspect memory` and `explain` work, for projects that use a local copy of
+this repository. The first release is still to come.
 
 ## Decided
 
@@ -217,6 +218,20 @@ which of the two it is.
   None, or
   a board that does not answer, ends with exit code 3. A port that another program uses is
   refused with exit code 1, and the message names the program.
+- **`board check`** runs the checks of `tools/board`, as `build` does, but needs no compiler. With a
+  file, it checks only that one, also outside a project. A file that this board file names, such as a
+  calibration, is looked for in the folder of the project. A problem ends with exit code 1, and a warning
+  with 0.
+- **`board init`** writes `boards/<name>.toml` with the module and examples in comments, or with the
+  wiring of a known board. It replaces no file, and leaves the choice in `auris.toml` alone. It asks for
+  the name and the module. It does not ask for each device, because an option for every answer would be
+  a second format for wiring.
+- **`inspect pins`** joins the target file and the board file: who uses a pin, and what to know about a
+  free one. It is refused if the board file has a problem.
+- **`inspect memory`** and **`explain`** always build first, so that they never show an old program.
+  They also work if the program is refused because of its size or its optional code, end with exit code
+  0 then, and give the reason. If a memory region overflows there is no program, so they fail as `build`
+  does. `explain` with a code such as HW-001 needs no project. An unknown name ends with exit code 2.
 - **`doctor`** checks rustup, both compilers, the linker and espflash, with their exact
   versions, and the C linker of this computer. Inside a project it also checks the settings, whether Cargo can get the project's
   Auris, and whether this command belongs to it. Every problem comes with its fix, and what
@@ -234,6 +249,16 @@ which of the two it is.
 - Images contain no paths from the developer's computer.
 - `new --os-path <folder>` uses a local copy of this repository. It is for people who work on
   Auris, and the only way until the first release.
+
+## Commands that wait
+
+PRD section 11 also lists these for M1. Each needs something that is not there yet:
+
+| Command | Why it waits |
+|---|---|
+| `test` | A project's program is for the chip and has no tests that run on a computer. Tests on the board need an agreed way to say which test runs and how it ended. Until then, `cargo test` works for logic in a package of its own, and `monitor --until` lets a script wait for a text of a test program |
+| `bench` | The measurements are in `examples/esp32/benchmark` and measure the kernel, not a project. `scripts/benchmark.sh` runs them, stores them with the build ID, and takes the lock of the test board, which `auris` does not know |
+| `inspect tasks` | A running program does not say which threads it has, how deep their stacks went or how much time they took. The kernel would have to count that, and send it over the serial port, which belongs to the diagnostics of M4. `inspect memory` shows the stacks as they are planned |
 
 ## Order of work
 
@@ -272,6 +297,9 @@ next `flash` repaired it each time. `monitor` and `scripts/serial_log.py` showed
 
 `doctor` passed with the real programs and the real board. With a rustup without toolchains, an
 Auris folder that is gone, and a GitHub address that does not exist, it named the problem.
+
+`board check`, `board init`, `inspect` and `explain` ran on a Mac, with the board file of the test bench,
+and with programs that `build` refuses. For Linux and Windows they are only compiled.
 
 The questions, the list, `setup` and completion were tried in pseudo terminals of several sizes,
 with stand-ins for the board and for the programs that `setup` runs, on a Mac. Completion was tried

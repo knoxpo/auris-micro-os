@@ -4,6 +4,17 @@
 With `--json` the report is in the field `report`. The same JSON is in `target/auris/report.json`.
 `auris flash` builds in the same way, but shows only the first lines.
 
+Two commands build too, and then show a part of the report. They also work if `auris build` refuses the
+program because of what is in the report, such as its size, and then say so. In JSON, the reason is in
+`build_refused`.
+
+- `auris inspect memory` shows the memory, the stacks, and what each package takes there. Its JSON has the
+  fields `memory`, `main_stack_bytes`, `stacks`, `largest_in_memory` and `packages`, as below.
+- `auris explain <name>` says whether a package, a driver, a device of the board file or optional code is
+  in the program, and why. The JSON has a list `found`, because a name can mean several things. The
+  `kind` of each is `package`, `driver`, `device`, `optional_code` or `check`. A package has the fields
+  below, and `path`, which is the shortest way to it from the project.
+
 ## Budgets
 
 If one of these is exceeded, the build ends with exit code 4 and leaves no `flash.bin`.
