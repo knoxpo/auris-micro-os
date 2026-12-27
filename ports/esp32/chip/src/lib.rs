@@ -42,7 +42,7 @@ pub mod watchdog;
 pub mod wiring;
 
 #[cfg(all(feature = "lite-512k", feature = "lite-1m"))]
-compile_error!("a program is built for one flash layout, so choose lite-512k or lite-1m");
+compile_error!("lite-512k and lite-1m are both there. `auris build` sets one, so leave them out of Cargo.toml");
 
 /// The layout that this bootloader or program is built for.
 pub const FLASH: FlashLayout = if cfg!(feature = "lite-512k") {

@@ -438,9 +438,25 @@ if fake=$work/bin: auris flash --port "$work/port"; then fail "a broken program 
 [ "$(wc -l <"$work/writes")" -eq 2 ] || fail "it wrote after a failed build"
 cp "$work/main.rs" src/main.rs
 
+# The compiler has to get the layout too, not only what puts the parts together. Its mark is a
+# number that the code compares with, so it is in the bootloader and in the program.
+only_mark() {
+  local file mark
+  for file in "$result/bootloader.bin" "$result/app.bin"; do
+    for mark in ES32 EL1M EL5K; do
+      if LC_ALL=C grep -qaF $mark "$file"; then
+        [ $mark = "$1" ] || fail "$file is compiled for $mark, not $1"
+      else
+        [ $mark != "$1" ] || fail "$file is not compiled for $1"
+      fi
+    done
+  done
+}
+
 # Lite, in both sizes. The stand-in has Micro at first, then 1 MB, then 512 KB, and then Micro again.
 micro_flash=$work/micro-flash.bin
 auris build >/dev/null
+only_mark ES32
 command cp -f "$result/flash.bin" "$micro_flash"
 cp auris.toml "$work/auris.toml"
 lite() { sed "s/^profile = .*/profile = \"lite\"\nflash_size = \"$1\"/" "$work/auris.toml" >auris.toml; }
@@ -451,14 +467,15 @@ board = open(sys.argv[1], "r+b")
 board.seek(0x100000)
 board.write(b"\x33" * 0x300000)
 END
-for size in 1MB:lite-1m:0x80000:444 512KB:lite-512k:0x40000:188; do
-  IFS=: read -r size layout slot_b limit <<<"$size"
+for size in 1MB:lite-1m:0x80000:444:EL1M 512KB:lite-512k:0x40000:188:EL5K; do
+  IFS=: read -r size layout slot_b limit mark <<<"$size"
   lite "$size"
   if fake=$work/bin: auris flash --no-build --port "$work/port" 2>"$work/other"; then
     fail "it wrote a build for another layout"
   fi
   grep -qF "profile was " "$work/other" || { cat "$work/other"; fail "no reason"; }
   auris build --json >"$work/build.json"
+  only_mark "$mark"
   AURIS_PROFILE=$layout "$repo/scripts/flash_file.sh" "$result/bootloader/$built/auris-bootloader-esp32" \
     "$CARGO_TARGET_DIR/$built/device" 0.1.0 "$result/compare"
   cmp "$result/flash.bin" "$result/compare/all.img"
@@ -517,6 +534,9 @@ done
 cp "$work/auris.toml" auris.toml
 sed 's/^\(auris = .*features = \[\)/\1"lite-1m", /' "$work/Cargo.toml" >Cargo.toml
 refuses 1 "a Cargo.toml asks for the flash layout lite-1m, but auris.toml says micro"
+lite 512KB
+refuses 1 "\`auris build\` sets one, so leave them out of Cargo.toml"
+cp "$work/auris.toml" auris.toml
 cp "$work/Cargo.toml" Cargo.toml
 # Micro again, after both others were built in the same folder.
 fake=$work/bin: auris flash --port "$work/port"
