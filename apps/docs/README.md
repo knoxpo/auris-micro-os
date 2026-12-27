@@ -39,7 +39,9 @@ code: [crates/kernel/src/time.rs]
 Describe only what is finished, and look at the code first. The [roadmap](../../docs/roadmap.md) says
 what was tested.
 
-Links are relative, also to files outside this folder. The build checks each one, with its heading.
+Links are relative, also to files outside this folder. The build checks each one, and in Markdown files
+its heading too. It does not check web addresses. A file that is only on a phase branch needs its full
+address on GitHub, because links to files always lead to `main`.
 
 ## Figures and demos
 
@@ -53,6 +55,17 @@ A fence named `layers` or `steps` makes a figure. `# * Name` highlights a group:
 ```
 ````
 
+`states` and `map` draw a graph that the reader can walk through: a state machine, or which part uses
+which. `@ column,row` places a box, and each `- ` line is an arrow to another box:
+
+````markdown
+```states The states of a thread
+# * Ready @ 0,1 | It can run
+- Running: It is the first thread of the highest list
+# Running @ 1,1 | It has the processor
+```
+````
+
 `::demo <name> <caption>` shows the React component `src/demos/<name>.tsx`. The parts in
 `src/kit.tsx` are for demos. The caption has to make sense alone, because the Markdown version of a
 page holds only that.
@@ -61,10 +74,23 @@ page holds only that.
 |---|---|
 | `kernel-ready-queue` | `crates/kernel/src/sched.rs` |
 | `boot-slots` | `crates/boot/src/lib.rs` |
+| `profiles` | `brand/tokens/auris.tokens.json` |
 | `esp32-memory` | `tools/pack/src/lib.rs`, `ports/esp32/runtime/auris-memory.x` |
 
 Ideas for later: priority inheritance, the build report, a checker for board files, and a decoder for
 crash records. Joinbud itself can be used once its packages are published.
+
+## Brand and home page
+
+Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change
+there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a
+gradient, so nothing here animates it.
+
+The processor on the home page is `src/processor.ts`, made with three.js. It is not the logo, and not
+a true picture of the chip. `src/hero.tsx` has its steps, which have to stay true to
+[How it works](content/docs/how-it-works.md). With reduced motion it stands still, and without WebGL
+the page works without it. The numbers on the home page are those of
+[Measured speed and memory](content/docs/kernel/performance.md).
 
 ## What the build makes
 

@@ -30,19 +30,21 @@ export interface SiteData<Tree> {
   tree: Tree;
 }
 
-/** One box of a `layers` block, or one step of a `steps` block. */
+/** One box of a `layers`, `states` or `map` block, or one step of a `steps` block. */
 export interface BlockGroup {
   name: string;
   /** Short text beside the heading. */
   note?: string;
   /** Drawn as the subject of the figure. */
   primary: boolean;
+  /** Column and row of a box in a `states` or `map` block. */
+  at?: [column: number, row: number];
   parts: Array<{ name: string; href?: string; text: string }>;
 }
 
 /** A figure in a page. `scripts/blocks.ts` documents how to write one. */
 export type Block =
-  | { kind: 'layers' | 'steps'; title: string; groups: BlockGroup[] }
+  | { kind: 'layers' | 'steps' | 'states' | 'map'; title: string; groups: BlockGroup[] }
   | { kind: 'demo'; name: string; title: string };
 
 /** Path of a page's Markdown version, written beside its route. */

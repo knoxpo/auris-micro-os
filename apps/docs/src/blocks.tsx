@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router';
+import { Graph } from './graph';
 import { Arrow } from './kit';
 import type { Block, BlockGroup } from './model';
 
@@ -36,6 +37,9 @@ export function Illustration({ block }: { block: Block }) {
       </figcaption>
       {block.kind === 'layers' && <Layers groups={block.groups} />}
       {block.kind === 'steps' && <Steps groups={block.groups} />}
+      {(block.kind === 'states' || block.kind === 'map') && (
+        <Graph kind={block.kind} groups={block.groups} />
+      )}
       {Demo && (
         <Boundary>
           <Suspense fallback={<p className="min-h-64 text-sm">Loading the demo…</p>}>

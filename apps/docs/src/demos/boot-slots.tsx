@@ -82,7 +82,7 @@ function select(flash: Flash, slot: Slot) {
 }
 
 const reasons: Record<Reason, string> = {
-  Confirmed: 'It was selected last, and has confirmed that it works.',
+  Confirmed: 'It was selected and has confirmed that it works.',
   Trial: 'This is its one trial. It must confirm, or the next start goes back.',
   Fallback: 'No selection can be used, so this is simply a slot with a good image.',
 };
@@ -179,8 +179,8 @@ export default function BootSlots() {
         <Action onClick={confirm} disabled={!onTrial}>
           Let the trial succeed
         </Action>
-        <Action onClick={() => restart('The program hung, and the watchdog reset the chip. ')} disabled={!running}>
-          Let the program hang
+        <Action onClick={() => restart('The program hung, and the watchdog reset the chip. ')} disabled={!onTrial}>
+          Let the trial hang
         </Action>
         <Action onClick={() => setState(begin())}>Start again</Action>
       </div>

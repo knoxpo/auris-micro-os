@@ -8,22 +8,42 @@ import { docsDir } from './paths';
  *
  * - A `layers` or `steps` code fence with a title. `# Name | note` starts a group, `# * Name`
  *   highlights it, and `- [Part](guide.md): text` or `- Part: text` adds a part to it.
+ * - A `states` or `map` fence is a graph. `# Name @ column,row | note` places a state or a module, and
+ *   `- Name: text` is an arrow to another one: what leads there, or what it is used for.
  * - `::demo name Caption.` shows `src/demos/<name>.tsx`. The caption says what the reader can
  *   learn from it, because readers of the Markdown twin get only the caption.
  */
-const pattern = /^\x60{3}(layers|steps) (.+)\n([\s\S]+?)\n\x60{3}$|^::demo ([\w-]+) (.+)$/gm;
+const pattern = /^\x60{3}(layers|steps|states|map) (.+)\n([\s\S]+?)\n\x60{3}$|^::demo ([\w-]+) (.+)$/gm;
 
 function groups(source: string, title: string, path: string): BlockGroup[] {
   const out: BlockGroup[] = [];
   for (const line of source.split('\n').filter((text) => text.trim())) {
-    const group = /^# (\* )?([^|]+?)(?: \| (.+))?$/.exec(line);
+    const group = /^# (\* )?([^|@]+?)(?: @ (\d+),(\d+))?(?: \| (.+))?$/.exec(line);
     const part = /^- (?:\[([^\]]+)\]\(([^)\s]+)\)|([^:]+))(?:: (.+))?$/.exec(line);
-    if (group) out.push({ name: group[2], note: group[3], primary: !!group[1], parts: [] });
+    if (group) out.push({
+        name: group[2],
+        note: group[5],
+        primary: !!group[1],
+        at: group[3] ? [Number(group[3]), Number(group[4])] : undefined,
+        parts: [],
+      });
     else if (part && out.length)
       out.at(-1)?.parts.push({ name: part[1] ?? part[3], href: part[2], text: part[4] ?? '' });
     else throw new Error(`Malformed line "${line}" in block "${title}" of ${path}`);
   }
   return out;
+}
+
+/** Every arrow of a graph has to lead to one of its own boxes, and each box needs a place. */
+function checkGraph(kind: string, list: BlockGroup[], title: string, path: string) {
+  if (kind !== 'states' && kind !== 'map') return list;
+  const places = new Set(list.map((group) => String(group.at)));
+  if (places.size !== list.length || list.some((group) => !group.at))
+    throw new Error(`Two boxes share a place, or one has none, in "${title}" of ${path}`);
+  for (const part of list.flatMap((group) => group.parts))
+    if (!list.some((group) => group.name === part.name))
+      throw new Error(`Unknown box "${part.name}" in "${title}" of ${path}`);
+  return list;
 }
 
 /** Take the illustrations out of a guide, leaving `::au-block <index>` where each one stood. */
@@ -35,11 +55,11 @@ export function extractBlocks(body: string, path: string) {
     blocks.push(
       demo
         ? { kind: 'demo', name: demo, title: caption }
-        : { kind, title, groups: groups(source, title, path) },
+        : { kind, title, groups: checkGraph(kind, groups(source, title, path), title, path) },
     );
     return `::au-block ${blocks.length - 1}`;
   });
-  const malformed = /^(?:::demo|\x60{3}(?:layers|steps)\b).*$/m.exec(text);
+  const malformed = /^(?:::demo|\x60{3}(?:layers|steps|states|map)\b).*$/m.exec(text);
   if (malformed) throw new Error(`Malformed illustration "${malformed[0]}" in ${path}`);
   return { text, blocks };
 }
@@ -51,7 +71,7 @@ export function describeBlock(block: Block) {
     `${block.kind === 'steps' ? `${index + 1}.` : '-'} **${group.name}**${group.note ? `: ${group.note}` : ''}`,
     ...group.parts.map(
       (part) =>
-        `   - ${part.href ? `[${part.name}](${part.href})` : part.name}${part.text ? `: ${part.text}` : ''}`,
+        `   - ${block.kind === 'states' ? 'to ' : block.kind === 'map' ? 'uses ' : ''}${part.href ? `[${part.name}](${part.href})` : part.name}${part.text ? `: ${part.text}` : ''}`,
     ),
   ]);
   const order = block.kind === 'layers' ? ', from top to bottom' : '';

@@ -14,7 +14,7 @@ interface Region {
    ports/esp32/kernel/src/crash.rs. Memory: auris-memory.x and docs/esp32-memory.md. */
 const maps: Record<'flash' | 'memory', Region[]> = {
   flash: [
-    { name: 'Reserved', start: 0, end: 0x1000, kind: 'chip', text: 'The chip looks for the bootloader behind it. Nothing writes here.' },
+    { name: 'Reserved', start: 0, end: 0x1000, kind: 'chip', text: 'The chip looks for the bootloader behind it. auris flash does not write here.' },
     { name: 'Bootloader', start: 0x1000, end: 0x1_0000, kind: 'system', text: 'Checks the slots and starts one of them. The build allows it 48 KiB.' },
     { name: 'Slot choice', start: 0x1_0000, end: 0x1_2000, kind: 'system', text: 'Two sectors, used in turn, that say which slot was selected last.' },
     { name: 'Calibration and factory data', start: 0x1_2000, end: 0x2_0000, kind: 'free', text: 'Kept for radio calibration and factory data. auris flash leaves it alone.' },
