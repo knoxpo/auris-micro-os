@@ -79,3 +79,6 @@ codegen-units = 1
 opt-level = 3
 [profile.release.package.auris-kernel-esp32]
 opt-level = 3
+# It waits for the disk most of the time, so only its size matters.
+[profile.release.package.auris-fs]
+opt-level = "z"

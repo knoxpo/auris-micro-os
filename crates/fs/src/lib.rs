@@ -131,6 +131,7 @@ pub struct File<'a> {
 
 impl<'a> File<'a> {
     /// A new and empty file without a name.
+    #[inline(never)] // It is needed in many places.
     fn new() -> Self {
         Self {
             name: &[],
@@ -416,7 +417,7 @@ impl Fs {
 impl Volume<'_> {
     fn reset(&mut self) -> Result<()> {
         let fs = &mut *self.fs;
-        fs.log = Log::EMPTY;
+        fs.log.clear();
         fs.used = Map::EMPTY;
         (fs.turn, fs.newest, fs.last_id) = (0, 0, 0);
         fs.mounts = fs.mounts.wrapping_add(1);
@@ -440,7 +441,7 @@ impl Volume<'_> {
         self.reset()?;
         (self.fs.newest, self.fs.read_only) = (newest, false);
         self.commit(None, 0)?;
-        self.scan(0, true).map(drop)
+        self.retire_others()
     }
 
     // --- Names ---

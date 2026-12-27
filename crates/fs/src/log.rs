@@ -51,6 +51,12 @@ impl Log {
         changes: 0,
     };
 
+    pub fn clear(&mut self) {
+        (self.first, self.generation, self.end) = (NONE, 0, NONE);
+        (self.units, self.base, self.torn) = (0, 0, NONE);
+        (self.changes, self.map) = (0, Map::EMPTY);
+    }
+
     /// Notes that a file changed.
     fn note(&mut self, id: u32) -> Result<()> {
         let place = self.changed.get_mut(self.changes).ok_or(Error::Damaged)?;
@@ -389,40 +395,53 @@ impl Volume<'_> {
 
     // --- Starting ---
 
-    /// Finds the newest log before `limit`, a generation and a unit, or returns 0. With
-    /// `retire`, makes all others useless instead.
-    pub(crate) fn scan(&mut self, limit: u64, retire: bool) -> Result<u64> {
-        let mut best = 0;
+    /// Finds the newest log with a number below `limit`. Its first unit is `NONE` if there is
+    /// no such log.
+    fn find_log(&mut self, limit: u32) -> Result<()> {
+        self.fs.log.clear();
         for block in 0..self.fs.units.blocks {
             let at = self.fs.units.first_of(block);
-            self.raw(at)?;
-            let units = &self.fs.units;
-            let generation = word(&units.buf, 8);
-            if word(&units.buf, 0) != MAGIC {
-                continue;
+            let generation = self.look_at(at)?;
+            self.fs.others |= generation != 0 && self.fs.log.first != NONE;
+            if generation > self.fs.log.generation && generation < limit {
+                (self.fs.log.first, self.fs.log.generation) = (at, generation);
             }
-            if !units.is_good(at, generation) {
-                self.fs.broken |= units.is_marked();
-            } else if !retire {
-                self.fs.others |= best != 0;
-                let key = u64::from(generation) << 32 | u64::from(at);
-                if key < limit {
-                    best = best.max(key);
-                }
-            } else if at != self.fs.log.first {
+        }
+        Ok(())
+    }
+
+    /// The number of the log that starts in this unit, or 0.
+    fn look_at(&mut self, at: u32) -> Result<u32> {
+        self.raw(at)?;
+        let units = &self.fs.units;
+        let generation = word(&units.buf, 8);
+        if word(&units.buf, 0) != MAGIC {
+            return Ok(0);
+        }
+        if !units.is_good(at, generation) {
+            self.fs.broken |= units.is_marked();
+            return Ok(0);
+        }
+        Ok(generation)
+    }
+
+    /// Makes all other logs useless.
+    pub(crate) fn retire_others(&mut self) -> Result<()> {
+        for block in 0..self.fs.units.blocks {
+            let at = self.fs.units.first_of(block);
+            if at != self.fs.log.first && self.look_at(at)? != 0 {
                 self.retire(at)?;
             }
         }
-        Ok(best)
+        Ok(())
     }
 
-    /// Reads the log that starts here, and with `repair` makes its last unit safe. Returns
+    /// Reads the log that was found, and with `repair` makes its last unit safe. Returns
     /// whether the log was finished.
-    fn read_log(&mut self, first: u32, generation: u32, repair: bool) -> Result<bool> {
-        self.fs.log = Log::EMPTY;
-        (self.fs.log.first, self.fs.log.generation) = (first, generation);
+    fn read_log(&mut self, repair: bool) -> Result<bool> {
+        let generation = self.fs.log.generation;
         let mut map = Map::EMPTY;
-        let (mut at, mut units) = (first, 0);
+        let (mut at, mut units) = (self.fs.log.first, 0);
         while at != NONE {
             if self.fs.units.is_first(at) {
                 self.claim(self.fs.units.block_of(at), &mut map)?;
@@ -485,16 +504,16 @@ impl Volume<'_> {
     /// Starts from what is on the disk.
     pub(crate) fn start(&mut self, read_only: bool) -> Result<()> {
         self.reset()?;
-        let mut limit = u64::MAX;
+        let mut limit = NONE;
         // A cut leaves a log that is not finished. The next good start removes it.
         loop {
-            limit = self.scan(limit, false)?;
-            if limit == 0 {
+            self.find_log(limit)?;
+            if self.fs.log.first == NONE {
                 break;
             }
-            let (first, generation) = (limit as u32, (limit >> 32) as u32);
-            self.fs.newest = self.fs.newest.max(generation);
-            match self.load(first, generation) {
+            limit = self.fs.log.generation;
+            self.fs.newest = self.fs.newest.max(limit);
+            match self.load(self.fs.log.first, limit) {
                 // It was good a moment ago. So this is a log that was just being retired.
                 Err(Error::Damaged) => continue,
                 result => result?,
@@ -512,7 +531,7 @@ impl Volume<'_> {
                 return Err(Error::OtherSize);
             }
             let read_only = read_only || word(head, 16) >> 16 != 0;
-            if self.read_log(first, generation, !read_only)? {
+            if self.read_log(!read_only)? {
                 self.read_records()?;
                 self.fs.read_only = read_only;
                 return Ok(());
@@ -532,7 +551,7 @@ impl Volume<'_> {
     /// change could come back after its blocks got other content.
     pub(crate) fn clean_up(&mut self) -> Result<()> {
         if self.fs.others {
-            self.scan(0, true)?;
+            self.retire_others()?;
         }
         if self.fs.log.torn != NONE {
             self.retire(self.fs.log.torn)?;
@@ -725,7 +744,7 @@ impl Volume<'_> {
                 break;
             }
             // What was written of the new log points to blocks that others will use.
-            _ = self.scan(0, true);
+            _ = self.retire_others();
             self.fs.used = before;
             if result == Err(Error::Full) {
                 break;

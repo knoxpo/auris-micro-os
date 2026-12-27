@@ -27,6 +27,11 @@ pub fn word(b: &[u8], at: usize) -> u32 {
     bytes.map_or(0, |b| u32::from_le_bytes(*b))
 }
 
+/// The power of two that is not smaller than `n`.
+fn bits(n: u32) -> u32 {
+    (0..31).find(|b| 1 << b >= n).unwrap_or(31)
+}
+
 /// Copies as much as both have. Has no way to panic, which would take room.
 pub fn copy(to: &mut [u8], from: &[u8]) {
     for (to, from) in to.iter_mut().zip(from) {
@@ -62,19 +67,21 @@ impl Units {
         let block = info.erase_unit.max(2 * needed);
         self.blocks = 0;
         self.at = NONE;
-        self.unit_bits = needed.trailing_zeros();
-        self.block_bits = block.trailing_zeros();
-        let blocks = info.size >> self.block_bits;
-        if needed as usize > UNIT_MAX || !block.is_power_of_two() {
+        self.unit_bits = bits(needed);
+        self.block_bits = bits(block);
+        if needed as usize > UNIT_MAX || block != 1 << self.block_bits {
             return Err(Error::Unsupported);
         }
+        // More than fits a `u32` is too large in any case.
+        let units = u32::try_from(info.size >> UNIT_BITS).unwrap_or(NONE);
+        let blocks = units >> (self.block_bits - UNIT_BITS);
         if blocks < 8 {
             return Err(Error::TooSmall);
         }
-        if blocks > MAX_BLOCKS as u64 || self.block_bits > 21 {
+        if blocks > MAX_BLOCKS as u32 || self.block_bits > 21 {
             return Err(Error::TooLarge);
         }
-        self.blocks = blocks as u32;
+        self.blocks = blocks;
         self.marks = info.erases && info.write_unit <= MARK as u32;
         Ok(())
     }
