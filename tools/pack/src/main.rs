@@ -1,5 +1,6 @@
 //! Makes the records and images that the bootloader reads. It only writes files, never a device.
-//! `<layout>` is micro, lite-1m or lite-512k.
+//! `<layout>` is nano, lite-1m, lite-512k or micro. Nano has no slot B, so `slot`
+//! refuses it.
 //!
 //!     auris-pack record <layout> <image.bin> <major.minor.patch> <out.bin>
 //!     auris-pack select <a|b> <sequence> <out.bin>
@@ -97,6 +98,9 @@ fn slot(
         "b" => Slot::B,
         _ => return Err("the slot is a or b".into()),
     };
+    if !layout.boot.slots().contains(&slot) {
+        return Err(format!("the layout {} has only slot A", layout.name).into());
+    }
     let record = auris_pack::record(layout, path, program.clone(), version)?;
     let flash = auris_pack::slot_image(layout, slot, &program, &record)?;
     Ok(fs::write(out, flash)?)
@@ -107,9 +111,11 @@ fn show(layout: &str) -> Result<(), Box<dyn Error>> {
     println!("size {}", layout.size);
     println!("header_kib {}", auris_pack::header_kib(layout, 4096));
     println!("program_limit {}", layout.program_limit);
-    println!("slot_choice {:#x}", layout.boot.selection[0]);
-    println!("slot_a {:#x}", layout.boot.slot(Slot::A));
-    println!("slot_b {:#x}", layout.boot.slot(Slot::B));
+    println!("slot_a {:#x}", layout.boot.slot_a);
+    if let Some(b) = layout.boot.slot_b {
+        println!("slot_choice {:#x}", b.selection[0]);
+        println!("slot_b {:#x}", b.start);
+    }
     Ok(())
 }
 

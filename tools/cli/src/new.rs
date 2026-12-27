@@ -90,7 +90,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         }
         None => {
             return Err(Failure::usage(
-                "--profile is missing. Use --profile lite or --profile micro",
+                "--profile is missing. Use --profile nano, --profile lite or --profile micro",
             )
             .with_list(profile_list())
             .with_fields(vec![("profiles", profiles_json())]));

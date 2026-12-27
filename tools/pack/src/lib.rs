@@ -143,28 +143,34 @@ fn region(name: &'static str, start: u32, end: u32) -> Region {
 }
 
 /// The parts of a `flash_image` to write to a board, in this order: the bootloader is
-/// replaced only when a complete program is in place. Its part has an empty slot choice, so
-/// that an update in slot B does not start any more.
+/// replaced only when a complete program is in place. If there is a slot B, the part of the
+/// bootloader has an empty slot choice, so that an update in slot B does not start any more.
 pub fn written(layout: &FlashLayout) -> [Region; 2] {
     let slot = layout.boot.slot_region(Slot::A);
+    let boot = layout.bootloader;
     [
         region("program and its record, slot A", slot.start, slot.end),
-        region(
-            "bootloader and empty slot choice",
-            layout.bootloader.start,
-            layout.slot_choice().end,
-        ),
+        match layout.slot_choice() {
+            Some(choice) => region("bootloader and empty slot choice", boot.start, choice.end),
+            None => region("bootloader", boot.start, boot.end),
+        },
     ]
 }
 
 /// Everything else.
 pub fn kept(layout: &FlashLayout) -> Vec<Region> {
     let slot = layout.boot.slot_region(Slot::A);
-    let choice_end = layout.slot_choice().end;
+    let two_slots = layout.boot.slot_b.is_some();
+    let boot_end = layout
+        .slot_choice()
+        .map_or(layout.bootloader.end, |c| c.end);
     let mut kept = vec![region("reserved", 0, layout.bootloader.start)];
-    if choice_end < slot.start {
-        let name = "radio calibration and factory data";
-        kept.push(region(name, choice_end, slot.start));
+    if boot_end < slot.start {
+        let name = match two_slots {
+            true => "radio calibration and factory data",
+            false => "settings, crash records and factory data",
+        };
+        kept.push(region(name, boot_end, slot.start));
     }
     if layout.size < layout.visible {
         kept.push(Region {
@@ -173,8 +179,10 @@ pub fn kept(layout: &FlashLayout) -> Vec<Region> {
             end: None,
         });
     } else {
-        let name = "slot B, settings, crash records and factory data";
-        kept.push(region(name, slot.end, layout.size));
+        if two_slots {
+            let name = "slot B, settings, crash records and factory data";
+            kept.push(region(name, slot.end, layout.size));
+        }
         kept.push(Region {
             name: "not used by this profile",
             start: layout.size,
@@ -182,6 +190,11 @@ pub fn kept(layout: &FlashLayout) -> Vec<Region> {
         });
     }
     kept
+}
+
+fn last_slot(layout: &FlashLayout) -> auris_boot::Region {
+    let slot = layout.boot.slots().last().expect("there is always slot A");
+    layout.boot.slot_region(*slot)
 }
 
 /// A flash image in memory, to run the bootloader's own code on it.
@@ -203,7 +216,7 @@ impl<'a> FlashFile<'a> {
         name: &str,
         bytes: Vec<u8>,
     ) -> Result<Self, Box<dyn Error>> {
-        let end = layout.boot.slot_region(Slot::B).end;
+        let end = last_slot(layout).end;
         if bytes.len() < end as usize {
             return Err(format!("{name} ends before the last slot, at {end:#x}").into());
         }
@@ -212,7 +225,7 @@ impl<'a> FlashFile<'a> {
 
     /// The same, with nothing in the rest of flash.
     pub fn padded(layout: &'a FlashLayout, mut bytes: Vec<u8>) -> Self {
-        let end = layout.boot.slot_region(Slot::B).end as usize;
+        let end = last_slot(layout).end as usize;
         bytes.resize(bytes.len().max(end), 0xFF);
         Self { layout, bytes }
     }
@@ -279,6 +292,11 @@ mod tests {
         bytes.extend(8u32.to_le_bytes());
         bytes.extend([7; 8]);
         bytes
+    }
+
+    /// The layouts that take an update into another slot.
+    fn two_slots() -> impl Iterator<Item = &'static FlashLayout> {
+        ALL.iter().filter(|layout| layout.boot.slot_b.is_some())
     }
 
     fn refusal(bytes: Vec<u8>, version: &str) -> String {
@@ -367,6 +385,10 @@ mod tests {
             written(&LITE_512K).each_ref().map(range),
             [(0x1_0000, Some(0x4_0000)), (0x1000, Some(0x1_0000))]
         );
+        assert_eq!(
+            written(&NANO).each_ref().map(range),
+            [(0x1_0000, Some(0x4_0000)), (0x1000, Some(0xA000))]
+        );
         for layout in &ALL {
             let mut all = [&written(layout)[..], &kept(layout)].concat();
             all.sort_by_key(|r| r.start);
@@ -375,12 +397,8 @@ mod tests {
             assert_eq!(all.last().unwrap().end, None);
             for region in written(layout) {
                 assert!(region.end.unwrap() <= layout.size, "{}", layout.name);
-                for data in [
-                    layout.settings,
-                    layout.crash_and_logs,
-                    layout.update_progress,
-                    layout.factory_data,
-                ] {
+                let data = [layout.settings, layout.crash_and_logs, layout.factory_data];
+                for data in data.into_iter().chain(layout.update_progress) {
                     assert!(region.end.unwrap() <= data.start || region.start >= data.end);
                 }
             }
@@ -397,6 +415,8 @@ mod tests {
         // There is no smaller number in the format.
         assert_eq!(header_kib(&LITE_512K, 4096), 1024);
         assert_eq!(header_kib(&LITE_512K, 512), 1024);
+        assert_eq!(header_kib(&NANO, 4096), 1024);
+        assert_eq!(header_kib(&NANO, 256), 1024);
     }
 
     /// A board as `auris flash` leaves it, whatever was in flash before. `writes` is how many
@@ -430,7 +450,7 @@ mod tests {
     /// Two writes give the same start as the whole image, whatever was in flash before.
     #[test]
     fn an_old_update_does_not_start_after_the_two_writes() {
-        for layout in &ALL {
+        for layout in two_slots() {
             let mut board = vec![0x55; CHIP];
             flash(layout, &mut board, "1.0.0", 2);
             update(layout, &mut board, "9.0.0", true);
@@ -445,8 +465,8 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_update_goes_back_in_every_layout() {
-        for layout in &ALL {
+    fn a_failed_update_goes_back_in_every_layout_with_two_slots() {
+        for layout in two_slots() {
             let mut board = vec![0x55; CHIP];
             flash(layout, &mut board, "1.0.0", 2);
             update(layout, &mut board, "2.0.0", false);
@@ -463,8 +483,8 @@ mod tests {
         }
     }
 
-    /// Every way from one layout to another, from a board that runs an update in slot B and has
-    /// crash records.
+    /// Every way from one layout to another, from a board that has crash records, and runs an
+    /// update in slot B if there is one.
     #[test]
     fn a_board_can_change_its_layout() {
         for old in &ALL {
@@ -472,7 +492,11 @@ mod tests {
                 let name = format!("{} to {}", old.name, new.name);
                 let mut board = vec![0x55; CHIP];
                 flash(old, &mut board, "1.0.0", 2);
-                update(old, &mut board, "2.0.0", true);
+                let mut running = [1, 0, 0];
+                if old.boot.slot_b.is_some() {
+                    update(old, &mut board, "2.0.0", true);
+                    running = [2, 0, 0];
+                }
                 let mut file = FlashFile::padded(old, board);
                 crashes(old).store(&mut file, crash("old")).unwrap();
 
@@ -483,7 +507,7 @@ mod tests {
                 match half.reset() {
                     Ok(start) => {
                         assert_eq!(start.choice.image.target, old.boot.target, "{name}");
-                        assert_eq!(start.choice.image.version, [2, 0, 0], "{name}");
+                        assert_eq!(start.choice.image.version, running, "{name}");
                     }
                     Err(e) => assert_eq!(e.to_string(), "NothingToStart", "{name}"),
                 }
@@ -503,10 +527,80 @@ mod tests {
                 let found = area.latest(&mut file).unwrap().unwrap();
                 assert_eq!(found.message.as_str(), "new", "{name}");
                 assert!(file.reset().is_ok(), "{name}");
+                if new.boot.slot_b.is_none() {
+                    continue;
+                }
                 // An update still works, and still goes back.
                 update(new, &mut file.bytes, "4.0.0", false);
                 assert_eq!(file.reset().unwrap().choice.slot, Slot::B, "{name}");
                 assert_eq!(file.reset().unwrap().choice.slot, Slot::A, "{name}");
+            }
+        }
+    }
+
+    /// The cable comes off after every sector of `auris flash`, on a board of every layout. The
+    /// sectors that are not written yet hold what was there, or are erased already. The board starts
+    /// a whole program of its own bootloader's layout, or says that there is none. Then the next
+    /// `auris flash` repairs it.
+    #[test]
+    fn a_cable_that_comes_off_never_leaves_garbage() {
+        // Longer than two sectors, and different in all of them.
+        let program = |seed: u32| {
+            let mut bytes = program();
+            bytes[28..32].copy_from_slice(&10_000u32.to_le_bytes());
+            bytes.truncate(32);
+            bytes.extend((0..10_000).map(|i| ((i * seed) >> 8) as u8));
+            bytes
+        };
+        let image = |layout: &FlashLayout, version: &str, seed| {
+            let record = record(layout, "app.bin", program(seed), version).unwrap();
+            flash_image(layout, &[1; 5000], &program(seed), &record).unwrap()
+        };
+        let sector = LITE_1M.boot.sector_size as usize;
+        for old in &ALL {
+            for new in &ALL {
+                for erased in [false, true] {
+                    let name = format!("{} to {}, erased: {erased}", old.name, new.name);
+                    let before = image(old, "1.0.0", 77);
+                    let after = image(new, "3.0.0", 99);
+                    let mut board = FlashFile::padded(old, before);
+                    board.bytes.resize(CHIP, 0x55);
+                    let [slot, boot] =
+                        written(new).map(|part| part.start as usize..part.end.unwrap() as usize);
+                    if erased {
+                        board.bytes[slot.clone()].fill(0xFF);
+                    }
+                    let (mut started, mut nothing) = (0, 0);
+                    for at in slot.step_by(sector) {
+                        board.bytes[at..at + sector].copy_from_slice(&after[at..at + sector]);
+                        match board.reset() {
+                            Ok(start) => {
+                                let image = start.choice.image;
+                                assert_eq!(image.target, old.boot.target, "{name}");
+                                assert!([[1, 0, 0], [3, 0, 0]].contains(&image.version));
+                                started += 1;
+                            }
+                            Err(e) => {
+                                assert_eq!(e.to_string(), "NothingToStart", "{name}");
+                                nothing += 1;
+                            }
+                        }
+                    }
+                    if old.name == new.name {
+                        // Nothing starts before the last sector, which has the record.
+                        assert_eq!(started, 1, "{name}");
+                    }
+                    assert!(nothing > 0, "{name}");
+                    // Half a bootloader is up to the ROM. This is the next `auris flash`.
+                    let mut board = FlashFile::padded(new, board.bytes);
+                    let [slot, _] = written(new);
+                    for part in [slot.start as usize..slot.end.unwrap() as usize, boot] {
+                        board.bytes[part.clone()].copy_from_slice(&after[part]);
+                    }
+                    let choice = board.reset().unwrap().choice;
+                    assert_eq!(choice.image.version, [3, 0, 0], "{name}");
+                    assert_eq!(choice.slot, Slot::A, "{name}");
+                }
             }
         }
     }
@@ -540,6 +634,9 @@ mod tests {
                 let mut board = FlashFile::padded(layout, flash);
                 let error = board.reset().err().unwrap().to_string();
                 assert_eq!(error, "NothingToStart", "{} {}", layout.name, other.name);
+                if layout.boot.slot_b.is_none() {
+                    continue;
+                }
                 // Nor can an update select it.
                 let slot = slot_image(layout, Slot::B, &program(), &foreign).unwrap();
                 let start = layout.boot.slot(Slot::B) as usize;
@@ -556,7 +653,7 @@ mod tests {
         for layout in &ALL {
             let record = record(layout, "app.bin", program(), "1.2.3").unwrap();
             let most = layout.boot.max_image() as usize;
-            for slot in Slot::ALL {
+            for &slot in layout.boot.slots() {
                 let image = slot_image(layout, slot, &vec![0; most], &record).unwrap();
                 assert_eq!(image.len(), layout.boot.slot_size as usize);
                 assert!(slot_image(layout, slot, &vec![0; most + 4], &record).is_err());
@@ -571,9 +668,12 @@ mod tests {
     fn parts_never_overlap() {
         for layout in &ALL {
             let record = record(layout, "app.bin", program(), "1.2.3").unwrap();
-            assert!(flash_image(layout, &[0; 0xD000], &program(), &record).is_ok());
-            let error = flash_image(layout, &[0; 0xD001], &program(), &record).unwrap_err();
-            assert!(error.to_string().contains("the bootloader is 53249 bytes"));
+            let most = layout.bootloader.size() as usize;
+            let image =
+                |bootloader: usize| flash_image(layout, &vec![0; bootloader], &program(), &record);
+            assert!(image(most).is_ok());
+            let error = image(most + 1).unwrap_err().to_string();
+            assert!(error.contains(&format!("the bootloader is {} bytes", most + 1)));
         }
     }
 }

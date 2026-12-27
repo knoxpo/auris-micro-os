@@ -202,11 +202,13 @@ fn new_asks_only_for_what_is_missing() {
     assert!(new.screen.text().contains("cannot be a project name"));
     new.press("\x7fpump\r");
     new.wait_for("How much flash may it take?");
-    // The list starts at micro, with lite and then a planned one above it.
-    new.press(UP);
-    new.press(UP);
+    // The list starts at micro, with a planned one below it.
+    new.press(DOWN);
     new.press(ENTER);
-    new.wait_for("the profile nano is planned and does not work yet. Use lite or micro");
+    new.wait_for(
+        "the profile micro-plus is planned and does not work yet. Use nano, lite or micro",
+    );
+    // It starts at micro again.
     new.press(ENTER);
     new.wait_for("Which board do you have?");
     assert!(
@@ -286,7 +288,7 @@ fn new_checks_what_is_there_before_the_first_question() {
     let folder = empty("new-check");
     fs::write(folder.join("taken"), "").unwrap();
     for (words, message) in [
-        ("new --profile nano", "nano is planned"),
+        ("new --profile edge", "edge is planned"),
         ("new Pump", "cannot be a project name"),
         ("new taken", "taken exists already"),
         ("new --target esp8266", "no target esp8266"),

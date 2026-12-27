@@ -468,27 +468,29 @@ if fake=$work/bin: auris flash --port "$work/port"; then fail "a broken program 
 cp "$work/main.rs" src/main.rs
 
 # The compiler has to get the layout too, not only what puts the parts together. Its mark is a
-# number that the code compares with, so it is in the bootloader and in the program.
+# number that the code compares with, so it is in the bootloader and in the program. A program for
+# Nano has no other version to look at, so it has no mark.
 only_mark() {
   local file mark
   for file in "$result/bootloader.bin" "$result/app.bin"; do
-    for mark in ES32 EL1M EL5K; do
+    for mark in ES32 EL1M EL5K EN25; do
       if LC_ALL=C grep -qaF $mark "$file"; then
         [ $mark = "$1" ] || fail "$file is compiled for $mark, not $1"
-      else
+      elif [ "$1:$file" != "EN25:$result/app.bin" ]; then
         [ $mark != "$1" ] || fail "$file is not compiled for $1"
       fi
     done
   done
 }
 
-# Lite, in both sizes. The stand-in has Micro at first, then 1 MB, then 512 KB, and then Micro again.
+# Lite in both sizes, and Nano. The stand-in has Micro at first, then 1 MB, 512 KB and 256 KB, and
+# then Micro again.
 micro_flash=$work/micro-flash.bin
 auris build >/dev/null
 only_mark ES32
 command cp -f "$result/flash.bin" "$micro_flash"
 cp auris.toml "$work/auris.toml"
-lite() { sed "s/^profile = .*/profile = \"lite\"\nflash_size = \"$1\"/" "$work/auris.toml" >auris.toml; }
+choose() { sed "s/^profile = .*/profile = \"$1\"\nflash_size = \"$2\"/" "$work/auris.toml" >auris.toml; }
 # What is behind the profile must stay, whatever it is.
 /usr/bin/python3 -I - "$work/board" <<'END'
 import sys
@@ -496,9 +498,11 @@ board = open(sys.argv[1], "r+b")
 board.seek(0x100000)
 board.write(b"\x33" * 0x300000)
 END
-for size in 1MB:lite-1m:0x80000:444:EL1M 512KB:lite-512k:0x40000:188:EL5K; do
-  IFS=: read -r size layout slot_b limit mark <<<"$size"
-  lite "$size"
+# `end` is where slot A ends, and `boot_end` where the write of the bootloader ends.
+for size in lite:1MB:lite-1m:0x80000:0x10000:444:EL1M lite:512KB:lite-512k:0x40000:0x10000:188:EL5K \
+  nano:256KB:nano:0x40000:0xA000:188:EN25; do
+  IFS=: read -r profile size layout end boot_end limit mark <<<"$size"
+  choose "$profile" "$size"
   if fake=$work/bin: auris flash --no-build --port "$work/port" 2>"$work/other"; then
     fail "it wrote a build for another layout"
   fi
@@ -515,19 +519,27 @@ for size in 1MB:lite-1m:0x80000:444:EL1M 512KB:lite-512k:0x40000:188:EL5K; do
   : >"$work/writes"
   fake=$work/bin: auris flash --no-build --port "$work/port"
   [ "$(paste -sd ' ' "$work/writes")" = "0x10000 0x1000" ] || fail "wrong writes: $(cat "$work/writes")"
-  /usr/bin/python3 -I - "$work" "$result/flash.bin" "$slot_b" "$limit" "$size" <<'END'
+  command cp -f "$result/app.bin" "$work/program.bin"
+  command cp -f "$result/report.json" "$work/report.json"
+  /usr/bin/python3 -I - "$work" "$result/flash.bin" "$end" "$boot_end" "$limit" "$profile" "$size" <<'END'
 import json, sys
-work, flash, slot_b, limit, size = sys.argv[1:]
+work, flash, end, boot_end, limit, profile, size = sys.argv[1:]
 before, board, flash = (open(f, "rb").read() for f in (f"{work}/before", f"{work}/board", flash))
-slot_b = int(slot_b, 0)
-assert len(board) == 4 << 20 and len(flash) == slot_b
-assert board[0x1000:slot_b] == flash[0x1000:]
-assert board[:0x1000] == before[:0x1000] and board[slot_b:] == before[slot_b:]
+end, boot_end = int(end, 0), int(boot_end, 0)
+assert len(board) == 4 << 20 and len(flash) == end
+assert board[0x1000:boot_end] == flash[0x1000:boot_end]
+assert board[0x10000:end] == flash[0x10000:]
+for kept in (slice(0, 0x1000), slice(boot_end, 0x10000), slice(end, None)):
+    assert board[kept] == before[kept], kept
 # Both images say 1 MB, the smallest that there is.
 assert [flash[at + 3] >> 4 for at in (0x1000, 0x10000)] == [0, 0]
 build = json.load(open(f"{work}/build.json"))
-assert (build["profile"], build["flash_size"]) == ("lite", size), build
+assert (build["profile"], build["flash_size"]) == (profile, size), build
 assert build["program_limit"] == int(limit) * 1024, build
+# Only two slots need the thread that ends a trial. It has a stack of its own.
+program = open(f"{work}/program.bin", "rb").read()
+assert (b"auris trial" in program) == (profile != "nano")
+assert len(json.load(open(f"{work}/report.json"))["stacks"]) == (3 if profile == "nano" else 4)
 END
   # The largest program, to the last byte, and then one word more.
   full=$(full_program)
@@ -545,7 +557,7 @@ END
   # For the next one to refuse.
   auris build >/dev/null
 done
-for wrong in 'lite"' 'lite"\nflash_size = "2MB"' 'micro"\nflash_size = "1MB"' 'nano"'; do
+for wrong in 'lite"' 'lite"\nflash_size = "2MB"' 'micro"\nflash_size = "1MB"' 'nano"\nflash_size = "32KB"' 'edge"'; do
   sed "s/^profile = .*/profile = \"$wrong/" "$work/auris.toml" >auris.toml
   # These settings stop everything before the build, so an old program stays, but cannot be written.
   : >"$work/writes"
@@ -553,7 +565,8 @@ for wrong in 'lite"' 'lite"\nflash_size = "2MB"' 'micro"\nflash_size = "1MB"' 'n
   [ ! -s "$work/writes" ] || fail "it wrote with wrong settings"
   rm -f "$result/flash.bin"
   case $wrong in
-    nano*) refuses 1 "the profile nano is planned and does not work yet. Use lite or micro" ;;
+    edge*) refuses 1 "the profile edge is planned and does not work yet. Use nano, lite or micro" ;;
+    nano*) refuses 1 "the profile nano takes 256KB of flash, not 32KB" ;;
     micro*) refuses 1 "the profile micro takes 2MB of flash, not 1MB" ;;
     *MB*) refuses 1 "the profile lite takes 1MB or 512KB of flash, not 2MB" ;;
     *) refuses 1 "the profile lite needs a flash_size, which is 1MB or 512KB" ;;
@@ -563,13 +576,15 @@ done
 cp "$work/auris.toml" auris.toml
 sed 's/^\(auris = .*features = \[\)/\1"lite-1m", /' "$work/Cargo.toml" >Cargo.toml
 refuses 1 "a Cargo.toml asks for the flash layout lite-1m, but auris.toml says micro"
-lite 512KB
-refuses 1 "chooses lite-512k or lite-1m, so leave both out of Cargo.toml"
+for other in "lite 512KB" "nano 256KB"; do
+  choose $other
+  refuses 1 "chooses nano, lite-512k or lite-1m, so leave all of them out of Cargo.toml"
+done
 cp "$work/auris.toml" auris.toml
 cp "$work/Cargo.toml" Cargo.toml
-# Micro again, after both others were built in the same folder.
+# Micro again, after the others were built in the same folder.
 fake=$work/bin: auris flash --port "$work/port"
-cmp "$result/flash.bin" "$micro_flash" || fail "Micro is not the same after Lite"
+cmp "$result/flash.bin" "$micro_flash" || fail "Micro is not the same after the others"
 /usr/bin/python3 -I - "$work/board" "$micro_flash" <<'END'
 import sys
 board, flash = (open(name, "rb").read() for name in sys.argv[1:])

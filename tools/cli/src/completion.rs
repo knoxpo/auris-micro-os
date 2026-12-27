@@ -284,17 +284,18 @@ mod tests {
         let of = |line: &str| names(line).join(" ");
         assert_eq!(of("f"), "flash");
         assert_eq!(of("--"), "--version --help");
-        assert_eq!(of("new device --profile "), "lite micro");
+        assert_eq!(of("new device --profile "), "nano lite micro");
         assert_eq!(of("new --profile=m"), "--profile=micro");
         assert_eq!(of("new --profile=x"), "");
-        assert_eq!(of("new device --flash-size "), "1MB 512KB 2MB");
+        assert_eq!(of("new device --flash-size "), "256KB 1MB 512KB 2MB");
         assert_eq!(of("new device --profile lite --flash-size "), "1MB 512KB");
         assert_eq!(
             of("new --profile=lite --flash-size=5"),
             "--flash-size=512KB"
         );
         assert_eq!(of("new --profile micro --flash-size "), "2MB");
-        assert_eq!(of("new --profile nano --flash-size "), "");
+        assert_eq!(of("new --profile nano --flash-size "), "256KB");
+        assert_eq!(of("new --profile edge --flash-size "), "");
         assert_eq!(of("new --board "), "esp32-devkit-v1 esp32-bench");
         assert_eq!(
             of("new --board=esp32-devkit-v1 --b"),

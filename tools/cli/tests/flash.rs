@@ -14,7 +14,7 @@ use std::{
 
 use auris_pack::{
     FlashLayout,
-    layout::{ALL, LITE_1M, LITE_512K, MICRO},
+    layout::{ALL, LITE_1M, LITE_512K, MICRO, NANO},
 };
 
 /// Knows one project and compiles nothing.
@@ -66,6 +66,7 @@ impl Test {
         let (settings, profile) = match layout.name {
             "lite-1m" => ("lite\"\nflash_size = \"1MB", "lite with 1MB of flash"),
             "lite-512k" => ("lite\"\nflash_size = \"512KB", "lite with 512KB of flash"),
+            "nano" => ("nano", "nano"),
             _ => ("micro", "micro"),
         };
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("flash-{name}"));
@@ -193,6 +194,7 @@ fn nothing_beyond_the_profile_is_written() {
         (MICRO, [PROGRAM, BOOTLOADER]),
         (LITE_1M, ["0x10000 no-reset", BOOTLOADER]),
         (LITE_512K, ["0x10000 no-reset", BOOTLOADER]),
+        (NANO, ["0x10000 no-reset", BOOTLOADER]),
     ] {
         let test = Test::with(&format!("layout-{}", layout.name), &layout);
         let output = test.run(&["--no-build"]);
@@ -208,8 +210,14 @@ fn nothing_beyond_the_profile_is_written() {
             written[start..][..bytes.len()].fill(true);
         }
         let end = written.iter().rposition(|w| *w).unwrap() + 1;
-        assert_eq!(end as u32, layout.boot.slots[1], "{}", layout.name);
+        let slot_b = layout.boot.slot_b.map_or(layout.size, |b| b.start);
+        assert_eq!(end as u32, slot_b, "{}", layout.name);
         assert!(end as u32 <= layout.size);
+        let data = [layout.settings, layout.crash_and_logs, layout.factory_data];
+        for part in data.into_iter().chain(layout.update_progress) {
+            let part = part.start as usize..part.end as usize;
+            assert!(!written[part].contains(&true), "{}", layout.name);
+        }
         let text = String::from_utf8(output.stdout).unwrap();
         let beyond = format!("{:#08x} to end       not used by this profile", layout.size);
         assert_eq!(text.contains(&beyond), layout.name != "micro", "{text}");
@@ -219,7 +227,7 @@ fn nothing_beyond_the_profile_is_written() {
 /// A build stays in the folder when the settings change. It must not get to the board then.
 #[test]
 fn a_build_for_another_layout_is_refused() {
-    for (layout, other) in ALL.iter().zip([MICRO, LITE_512K, LITE_1M]) {
+    for (layout, other) in ALL.iter().zip([MICRO, NANO, LITE_512K, LITE_1M]) {
         let test = Test::with("other-layout", layout);
         let settings = fs::read_to_string(test.folder.join("auris.toml")).unwrap();
         let new = Test::with("other-layout", &other);

@@ -400,6 +400,8 @@ fn a_flash_size_has_to_belong_to_the_profile() {
     for (settings, name) in [
         ("profile = \"micro\"", "micro"),
         ("profile = \"micro\"\nflash_size = \"2MB\"", "micro"),
+        ("profile = \"nano\"", "nano"),
+        ("profile = \"nano\"\nflash_size = \"256KB\"", "nano"),
         (
             "profile = \"lite\"\nflash_size = \"1MB\"",
             "lite with 1MB of flash",
@@ -434,8 +436,12 @@ fn a_flash_size_has_to_belong_to_the_profile() {
             "auris.toml:4: the profile micro takes 2MB of flash, not 4MB",
         ),
         (
-            "profile = \"nano\"\nflash_size = \"256KB\"",
-            "auris.toml:3: the profile nano is planned and does not work yet. Use lite or micro",
+            "profile = \"nano\"\nflash_size = \"32KB\"",
+            "auris.toml:4: the profile nano takes 256KB of flash, not 32KB",
+        ),
+        (
+            "profile = \"edge\"\nflash_size = \"256KB\"",
+            "auris.toml:3: the profile edge is planned and does not work yet. Use nano, lite or micro",
         ),
     ] {
         let error = lines(&read(&with(settings), BOARD, TARGETS).unwrap_err().problems);
@@ -480,6 +486,15 @@ fn profile_target_and_driver_have_to_fit() {
             .layout,
         "lite-512k"
     );
+
+    let nano = APP.replace("\"micro\"", "\"nano\"");
+    let smallest = text.replace("\"4MB\"", "\"256KB\"");
+    let project = read(&nano, BOARD, &[(id, &smallest)]).unwrap();
+    assert_eq!(project.flash_size.layout, "nano");
+    let less = text.replace("\"4MB\"", "\"128KB\"");
+    let error = lines(&read(&nano, BOARD, &[(id, &less)]).unwrap_err().problems);
+    let message = "auris.toml:3: HW-008: the profile nano needs 256 KiB of flash, but esp32-wroom-32 has 128 KiB. Choose a smaller profile or another target";
+    assert_eq!(error, message);
 
     let other = text.replace("chip = \"esp32\"", "chip = \"esp32c6\"");
     let board = example("HW-101-pass.toml").unwrap();

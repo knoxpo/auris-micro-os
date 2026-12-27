@@ -45,14 +45,15 @@ esp32() {
   # Every crate in the workspace, except the tools for this computer.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
-    lite &&
+    small &&
     refuses_unoptimised &&
     scripts/own_code.sh
 }
-# The bootloader and the tests that run on the board, in both layouts of Lite. Each has to fit.
-lite() {
+# The bootloader and the tests that run on the board, in both layouts of Lite and in
+# Nano. Each has to fit.
+small() {
   local AURIS_PROFILE test built=target/esp32/xtensa-esp32-none-elf/release
-  for AURIS_PROFILE in lite-1m lite-512k; do
+  for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
     for test in kernel-test start-test crash-test board-test flash-test; do

@@ -3,7 +3,8 @@
 #[derive(Debug)]
 pub struct Profile {
     pub id: &'static str,
-    /// Planned budget, to show.
+    /// Budget, to show. For Nano, smaller ones are planned too, for chips that run programs straight
+    /// from flash.
     pub flash: &'static str,
     /// What it works with, the largest first. Nothing for a profile that is only planned.
     pub sizes: &'static [FlashSize],
@@ -32,7 +33,11 @@ const fn planned(id: &'static str, flash: &'static str) -> Profile {
 }
 
 pub static PROFILES: [Profile; 5] = [
-    planned("nano", "32-256 KiB"),
+    Profile {
+        id: "nano",
+        flash: "256 KiB",
+        sizes: &[size("256KB", 256, "nano")],
+    },
     Profile {
         id: "lite",
         flash: "512 KiB-1 MiB",
@@ -84,6 +89,14 @@ impl Profile {
     }
 }
 
+/// Such as `nano, lite or micro`.
+fn list(ids: &[&str], last: &str) -> String {
+    match ids {
+        [first @ .., end] if !first.is_empty() => format!("{} {last} {end}", first.join(", ")),
+        _ => ids.concat(),
+    }
+}
+
 /// Finds a profile that works, or says why not.
 pub fn profile(id: &str) -> Result<&'static Profile, String> {
     let ids = |works: bool| -> Vec<_> {
@@ -94,12 +107,12 @@ pub fn profile(id: &str) -> Result<&'static Profile, String> {
         Some(p) if p.works() => Ok(p),
         Some(_) => Err(format!(
             "the profile {id} is planned and does not work yet. Use {}",
-            ids(true).join(" or ")
+            list(&ids(true), "or")
         )),
         None => Err(format!(
             "there is no profile {id}. The profiles are {}. Only {} work so far",
             ids(false).join(", "),
-            ids(true).join(" and ")
+            list(&ids(true), "and")
         )),
     }
 }

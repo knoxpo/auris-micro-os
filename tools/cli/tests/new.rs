@@ -166,6 +166,24 @@ fn lite_writes_its_size() {
     }
 }
 
+/// One size, so there is nothing to choose and nothing to write down.
+#[test]
+fn nano_needs_no_size() {
+    let folder = empty("nano");
+    for (name, option) in [("one", ""), ("two", "--flash-size 256KB")] {
+        let output = new(
+            &folder,
+            &format!("{name} --profile nano {option} --target {TARGET}"),
+        );
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(stdout(&output).contains("profile  nano\n"));
+        assert_eq!(
+            read(&folder.join(name), "auris.toml"),
+            format!("schema = 1\n\n[app]\nprofile = \"nano\"\nboard = \"boards/{name}.toml\"\n")
+        );
+    }
+}
+
 #[test]
 fn a_board_selects_its_target() {
     let folder = empty("board");
@@ -190,7 +208,7 @@ fn without_a_profile_it_lists_all_five() {
     let output = new(&folder, "device --target esp32-wroom-32");
     assert_refused(&output, "--profile is missing");
     for line in [
-        "nano        32-256 KiB      planned",
+        "nano        256 KiB\n",
         "lite        512 KiB-1 MiB\n",
         "micro       2 MiB\n",
         "micro-plus  4-16 MiB        planned",
@@ -205,7 +223,7 @@ fn without_a_profile_it_lists_all_five() {
 fn wrong_usage_is_refused_and_leaves_nothing() {
     let folder = empty("refused");
     let good = "--profile micro --target esp32-wroom-32";
-    for profile in ["nano", "micro-plus", "edge"] {
+    for profile in ["micro-plus", "edge"] {
         let output = new(
             &folder,
             &format!("device --profile {profile} --target {TARGET}"),
@@ -264,6 +282,10 @@ fn wrong_usage_is_refused_and_leaves_nothing() {
         (
             "device --profile micro --flash-size 1MB --target esp32-wroom-32",
             "the profile micro takes 2MB of flash, not 1MB",
+        ),
+        (
+            "device --profile nano --flash-size 32KB --target esp32-wroom-32",
+            "the profile nano takes 256KB of flash, not 32KB",
         ),
         (
             "device --profile lite --flash-size",
@@ -397,8 +419,8 @@ fn json() {
     assert_eq!(
         stdout(&output),
         concat!(
-            r#"{"ok":false,"exit_code":2,"error":"--profile is missing. Use --profile lite or --profile micro","#,
-            r#""profiles":[{"id":"nano","flash":"32-256 KiB","flash_sizes":[],"available":false},"#,
+            r#"{"ok":false,"exit_code":2,"error":"--profile is missing. Use --profile nano, --profile lite or --profile micro","#,
+            r#""profiles":[{"id":"nano","flash":"256 KiB","flash_sizes":["256KB"],"available":true},"#,
             r#"{"id":"lite","flash":"512 KiB-1 MiB","flash_sizes":["1MB","512KB"],"available":true},"#,
             r#"{"id":"micro","flash":"2 MiB","flash_sizes":["2MB"],"available":true},"#,
             r#"{"id":"micro-plus","flash":"4-16 MiB","flash_sizes":[],"available":false},"#,

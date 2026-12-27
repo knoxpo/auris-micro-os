@@ -504,14 +504,15 @@ mod tests {
                 budget("bootloader", bootloader, layout.bootloader_limit() as usize),
             ])
         };
-        for (layout, limit) in [
-            (layout::MICRO, 720_896),
-            (layout::LITE_1M, 454_656),
-            (layout::LITE_512K, 192_512),
+        for (layout, limit, bootloader) in [
+            (layout::MICRO, 720_896, 49_152),
+            (layout::LITE_1M, 454_656, 49_152),
+            (layout::LITE_512K, 192_512, 49_152),
+            (layout::NANO, 192_512, 32_768),
         ] {
-            assert!(check(&layout, limit, 49_152).is_ok(), "{}", layout.name);
-            assert!(check(&layout, limit + 1, 49_152).is_err());
-            assert!(check(&layout, limit, 49_153).is_err());
+            assert!(check(&layout, limit, bootloader).is_ok(), "{}", layout.name);
+            assert!(check(&layout, limit + 1, bootloader).is_err());
+            assert!(check(&layout, limit, bootloader + 1).is_err());
         }
         for (layout, program, bootloader, message) in [
             (
@@ -531,6 +532,12 @@ mod tests {
                 720_896,
                 49_153,
                 "the bootloader is 49 KiB, but the limit is 48 KiB. Make it 1 bytes smaller",
+            ),
+            (
+                layout::NANO,
+                192_512,
+                32_772,
+                "the bootloader is 33 KiB, but the limit is 32 KiB. Make it 4 bytes smaller",
             ),
         ] {
             let error = format!("{:?}", check(&layout, program, bootloader).unwrap_err());
@@ -559,6 +566,8 @@ mod tests {
         };
         assert!(check_layout(&[chip(&[])], &layout::MICRO).is_ok());
         assert!(check_layout(&[chip(&["lite-1m"])], &layout::LITE_1M).is_ok());
+        assert!(check_layout(&[chip(&["nano"])], &layout::NANO).is_ok());
+        assert!(check_layout(&[chip(&["nano"])], &layout::MICRO).is_err());
         for (layout, expected) in [
             (layout::MICRO, "says micro"),
             (layout::LITE_512K, "says lite-512k"),

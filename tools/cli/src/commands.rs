@@ -75,7 +75,7 @@ pub const COMMANDS: &[Command] = &[
             flag(
                 "--profile",
                 "<ID>",
-                "flash budget: lite or micro. The other profiles are planned",
+                "flash budget: nano, lite or micro. The other profiles are planned",
             ),
             flag(
                 "--flash-size",

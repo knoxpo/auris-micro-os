@@ -92,8 +92,8 @@ fn board_check_says_what_is_wrong_and_where() {
         assert_eq!(result["problems"][0]["line"], 7);
         assert_eq!(result["problems"][0]["code"], "HW-001");
     }
-    fs::write(folder.join("auris.toml"), SETTINGS.replace("micro", "nano")).unwrap();
-    let message = "auris.toml:3: the profile nano is planned";
+    fs::write(folder.join("auris.toml"), SETTINGS.replace("micro", "edge")).unwrap();
+    let message = "auris.toml:3: the profile edge is planned";
     fails(&auris(&folder, "board check"), 1, message);
 }
 
