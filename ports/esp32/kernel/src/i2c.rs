@@ -65,10 +65,10 @@ impl Wait for Sleep<'_> {
 }
 
 /// The controllers that a [`I2cBus`] uses. Each is set up at the first transfer.
-static SHARED: [Mutex<Option<I2c<()>>>; 2] = [const { Mutex::new(None) }; 2];
+static SHARED: [Mutex<Option<(I2cBus, I2c<()>)>>; 2] = [const { Mutex::new(None) }; 2];
 
 /// A bus for any number of devices and threads. Copies are the same bus.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct I2cBus {
     bus: Bus,
     clock: Pin,
@@ -78,7 +78,8 @@ pub struct I2cBus {
 
 impl I2cBus {
     /// Changes nothing on the pins yet. Only one per controller, and nothing else may use the
-    /// controller, or the first transfer panics. In a constant, wrong pins do not compile.
+    /// controller: a transfer on a second one, with other pins or another speed, panics. In a
+    /// constant, wrong pins do not compile.
     ///
     /// # Panics
     /// If both lines are on one pin, or on one that is only an input.
@@ -96,8 +97,10 @@ impl I2cBus {
         }
     }
 
-    /// The pins of the clock and of the data.
-    pub const fn lines(&self) -> (Pin, Pin) {
+    /// The pins of the clock and of the data. Only for the check of their order in
+    /// `auris-start-esp32`: nothing else may use the pins of a bus.
+    #[doc(hidden)]
+    pub const fn __lines(&self) -> (Pin, Pin) {
         (self.clock, self.data)
     }
 
@@ -129,13 +132,19 @@ impl embedded_hal::i2c::I2c for ThreadBus<'_> {
             data,
             config,
         } = self.shared;
-        let mut i2c = SHARED[bus as usize]
+        let mut shared = SHARED[bus as usize]
             .lock(self.cx, Deadline::NEVER)
             .expect("waits as long as it takes");
-        i2c.get_or_insert_with(|| {
+        let (first, i2c) = shared.get_or_insert_with(|| {
             connect(bus);
-            I2c::new(bus, clock, data, config, ()).expect("the board module has checked the bus")
-        })
-        .transaction_with(address, operations, &mut Sleep(self.cx))
+            let i2c = I2c::new(bus, clock, data, config, ());
+            let i2c = i2c.expect("the board module has checked the bus");
+            (self.shared, i2c)
+        });
+        assert!(
+            *first == self.shared,
+            "two different buses on one controller"
+        );
+        i2c.transaction_with(address, operations, &mut Sleep(self.cx))
     }
 }

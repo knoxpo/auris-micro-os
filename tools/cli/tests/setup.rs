@@ -229,3 +229,35 @@ fn it_asks_once_in_a_terminal() {
         );
     }
 }
+
+#[test]
+fn espup_in_path_gets_a_folder_for_its_file() {
+    let test = Test::new("no-home");
+    fs::remove_dir_all(test.folder.join("home")).unwrap();
+    // Like the real one, it writes the file last, and does not make the folder.
+    let writes = "while [ \"$1\" != --export-file ]; do shift; done\necho export >\"$2\"";
+    test.program("bin/espup", &format!("{ESPUP}\n{writes}"));
+    let output = test.run(&["--yes"]);
+    assert_ends(&output, 0, "Everything is installed", "");
+    assert!(test.has("home/export-esp.sh"));
+}
+
+#[test]
+fn a_broken_espflash_does_not_hide_a_good_one() {
+    let test = Test::new("broken-espflash");
+    let broken = fs::Permissions::from_mode(0o644);
+    fs::set_permissions(test.folder.join("bin/espflash"), broken).unwrap();
+    let output = test.run(&["--dry-run"]);
+    assert_ends(
+        &output,
+        0,
+        "espflash 4.7.0             will be installed",
+        "",
+    );
+    test.program(
+        "home/tools/espflash-4.7.0/espflash",
+        "echo 'espflash 4.7.0'",
+    );
+    let output = test.run(&["--dry-run"]);
+    assert_ends(&output, 0, "espflash 4.7.0             already there", "");
+}

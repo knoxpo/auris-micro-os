@@ -1,8 +1,8 @@
 //! A light that stands for a pump or a valve on a test bench. It is only for a light: nothing here
 //! makes it safe to connect a motor, a pump or a valve. Uses no heap and no buffer.
 //!
-//! Unlike a status light, it goes off when the program drops it, so that it is never on without an
-//! owner.
+//! Unlike a status light, it goes off when the program drops it. A thread that ends with
+//! `ThreadCx::exit` drops nothing, so switch it off before that.
 #![no_std]
 #![forbid(unsafe_code)]
 

@@ -187,6 +187,10 @@ fn wrong_usage_is_refused_and_leaves_nothing() {
     }
     for (words, message) in [
         (
+            "auris --profile micro --target esp32-wroom-32",
+            "because the system itself has it",
+        ),
+        (
             "device --profile Micro --target esp32-wroom-32",
             "no profile Micro",
         ),

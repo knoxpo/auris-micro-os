@@ -188,6 +188,11 @@ fn check_name(name: &str) -> Result<(), Failure> {
             "{name:?} cannot be a project name. Start with a letter from a to z, and use only a to z, 0 to 9, - and _"
         )));
     }
+    if name == "auris" {
+        return Err(Failure::usage(
+            "auris cannot be a project name, because the system itself has it. Choose another name, such as auris-app",
+        ));
+    }
     if RESERVED.contains(&name) || auris_board::KEYWORDS.contains(&name) {
         return Err(Failure::usage(format!(
             "{name} cannot be a project name, because Rust, Cargo or Windows uses it. Choose another name, such as {name}-app"

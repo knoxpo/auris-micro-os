@@ -281,9 +281,10 @@ in place of GitHub.
 
 The full screen of `monitor` was tried in pseudo terminals on a Mac, with another one in place of the
 board: the keys, a board that is unplugged and comes back, several sizes, every way to end it, a
-closed window, and Ctrl-Z, `bg`, `fg` and `kill` in a shell. It was not run with the board. The
-stand-in has no reset line, so the restart with `r` and `flash --monitor --screen` were not tried at
-all.
+closed window, and Ctrl-Z, `bg`, `fg` and `kill` in a shell. On the ESP32,
+`flash --monitor --screen --save` wrote a program, showed it, restarted the board with `r`, searched,
+paused, and saved the output. The key that saves and a real adapter that is unplugged were not tried
+there.
 
 Not tried: a whole `setup` on a computer without the tools, completion in fish and PowerShell,
 fetching Auris from GitHub, `doctor` with a board of an older revision or with less flash, pulling

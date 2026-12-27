@@ -4,7 +4,7 @@ use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use auris_chip_esp32::{
     interrupt::Source,
-    pin::{Edge, Pin, Pull, take_edges},
+    pin::{Edge, Output, Pin, Pull, outputs_off, take_edges},
 };
 use auris_runtime_esp32::{interrupt, interrupt::Level, println};
 
@@ -68,6 +68,25 @@ pub fn run() {
     check(
         wrong_pull == 0,
         "the same pins as inputs with pull-up and pull-down",
+    );
+
+    // One in each of the two groups. Both are free, and nothing else here is an `Output`.
+    let mut right = true;
+    for pin in WATCHED.map(pin) {
+        for off in [false, true] {
+            drop(Output::new(pin, off));
+            pin.set(!off);
+            outputs_off();
+            right &= settled(pin) == off;
+            pin.output(!off);
+            outputs_off();
+            right &= settled(pin) != off;
+        }
+        pin.input(Pull::None);
+    }
+    check(
+        right,
+        "outputs go off together, and no pin that is something else by now",
     );
 
     interrupt::connect(Source::PINS, Level::One, on_edge);

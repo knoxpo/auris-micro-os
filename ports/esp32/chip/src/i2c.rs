@@ -7,8 +7,9 @@
 //! that could still write to its buffers. The device may take the clocks that free the bus for
 //! data: after a write that failed or was dropped, the last byte that it stored is unknown.
 //!
-//! A device may hold the clock low for up to [`Config::stretch_us`] at each bit. After an error, the
-//! driver frees the bus: it clocks a device that hangs in the middle of a byte until it lets go,
+//! A device may hold the clock low for up to [`Config::stretch_us`] at a time. All of that in one
+//! step, which is the address or up to 32 bytes, may take about as long as one full hold for each
+//! byte and one more. After an error, the driver frees the bus: it clocks a device that hangs in the middle of a byte until it lets go,
 //! and sends a stop. The error is [`Error::ClockStuck`] or [`Error::DataStuck`] if that did not
 //! help, and the next transfer tries it again first.
 //!
@@ -46,7 +47,7 @@ pub const FREQUENCIES_HZ: RangeInclusive<u32> = 10_000..=400_000;
 pub struct Config {
     /// One of [`FREQUENCIES_HZ`]. The bus is never faster than this.
     pub frequency_hz: u32,
-    /// How long a device may hold the clock low at a time. At most about 13,000, because the
+    /// How long a device may hold the clock low at a time. On average, once for each byte. At most about 13,000, because the
     /// controller cannot count further.
     pub stretch_us: u32,
 }

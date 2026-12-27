@@ -1,7 +1,13 @@
 //! `auris doctor`: checks everything that the other commands need, and says how to fix what is
 //! wrong. The rules themselves are in the modules that `build` and `flash` use.
 
-use std::{env, ffi::OsStr, fs, path::Path, process};
+use std::{
+    env,
+    ffi::OsStr,
+    fs, io,
+    path::{Path, PathBuf},
+    process,
+};
 
 use auris_board::{TARGETS, Target, flash_kib};
 use serde_json::Value;
@@ -203,9 +209,7 @@ fn check_auris(report: &mut Report, folder: &Path) {
 }
 
 fn read_project(folder: &Path) -> Result<Value, Failure> {
-    let copy = env::temp_dir().join(format!("auris-doctor-{}", process::id()));
-    fs::create_dir_all(&copy)
-        .map_err(|e| Failure::failed(format!("cannot create {}: {e}", copy.display())))?;
+    let copy = new_folder(&env::temp_dir())?;
     let metadata = toolchain::quiet_metadata(folder, &copy);
     let _ = fs::remove_dir_all(&copy);
     metadata?.map_err(|said| {
@@ -218,6 +222,26 @@ fn read_project(folder: &Path) -> Result<Value, Failure> {
             format!("Cargo cannot read the project: {reason}. Correct this and try again")
         })
     })
+}
+
+/// A new folder that only this user can read. Everyone can write to the folder for temporary files
+/// on some systems, so one that is there already can hold a trap, such as a link.
+fn new_folder(parent: &Path) -> Result<PathBuf, Failure> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let mut number = 0;
+    loop {
+        let folder = parent.join(format!("auris-doctor-{}-{number}", process::id()));
+        match builder.create(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && number < 100 => number += 1,
+            Err(e) => {
+                let folder = folder.display();
+                return Err(Failure::failed(format!("cannot create {folder}: {e}")));
+            }
+        }
+    }
 }
 
 /// The lines that matter in an error of Cargo: the first line of the error and of every
@@ -388,6 +412,25 @@ mod tests {
 
     /// From espflash 4.7.0.
     const INFO: &str = "Chip type:         esp32 (revision v3.1)\nCrystal frequency: 40 MHz\nFlash size:        4MB\nFeatures:          WiFi, BT\n";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_somebody_else_made_is_not_used() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let parent = env::temp_dir().join(format!("auris-test-doctor-{}", process::id()));
+        fs::create_dir(&parent).unwrap();
+        fs::write(parent.join("mine"), "as before").unwrap();
+        let trap = parent.join(format!("auris-doctor-{}-0", process::id()));
+        fs::create_dir(&trap).unwrap();
+        symlink(parent.join("mine"), trap.join("Cargo.lock")).unwrap();
+        let folder = new_folder(&parent).unwrap();
+        let mode = fs::metadata(&folder).unwrap().permissions().mode();
+        let is_empty = fs::read_dir(&folder).unwrap().next().is_none();
+        fs::remove_dir_all(&parent).unwrap();
+        assert!(folder != trap && is_empty);
+        assert_eq!(mode & 0o777, 0o700);
+    }
 
     #[test]
     fn revision_and_flash_size_have_a_minimum() {

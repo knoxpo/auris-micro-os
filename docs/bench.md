@@ -7,8 +7,8 @@ voltage. The program [`bench`](../examples/esp32/bench/src/main.rs) uses all of 
 **It tests the operating system. It is not a medical device.** The "pump" and the "valve" are two lights.
 Never connect a real pump, valve, motor or relay.
 
-**Not proven yet:** nobody has built this bench or run the program on the ESP32. It has run in the
-emulator, where every device is missing.
+**Not proven yet:** nobody has built this bench with its parts. On the ESP32 without parts, and in the
+emulator, the program names all seven devices as missing.
 
 ## Parts
 

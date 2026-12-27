@@ -44,7 +44,7 @@ pub mod wiring {
 
     /// Swapped lines would look like a missing device, so the compiler checks them.
     const _: () = {
-        let (clock, data) = i2c_bus(0, pin(21), pin(22), 100_000).lines();
+        let (clock, data) = i2c_bus(0, pin(21), pin(22), 100_000).__lines();
         assert!(data.number() == 21 && clock.number() == 22);
     };
 }

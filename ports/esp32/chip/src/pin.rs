@@ -42,6 +42,8 @@ impl Pin {
 
 #[cfg(target_arch = "xtensa")]
 mod registers {
+    use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
     use super::{Edge, Pin, Pull};
     use crate::{cpu, reg};
 
@@ -121,7 +123,31 @@ mod registers {
         Some((0x3FF4_8400 + offset, 1 << select, 1 << input))
     }
 
+    /// Pins that are an `Output` with this level when it is off, first low and then high. One bit
+    /// for each pin, in two groups of 32.
+    static OFF: [[AtomicU32; 2]; 2] = [const { [const { AtomicU32::new(0) }; 2] }; 2];
+
+    pub fn outputs_off() {
+        for (level, groups) in OFF.iter().enumerate() {
+            for (group, pins) in groups.iter().enumerate() {
+                set_all(group, pins.load(Relaxed), level == 1);
+            }
+        }
+    }
+
     impl Pin {
+        /// From now on, [`outputs_off`] sets this pin to that level.
+        pub(super) fn remember_off(self, high: bool) {
+            OFF[usize::from(high)][usize::from(self.0 / 32)].fetch_or(self.bit(), Relaxed);
+        }
+
+        /// Every other set-up of the pin calls this, so that [`outputs_off`] leaves it alone.
+        fn forget_off(self) {
+            for groups in &OFF {
+                groups[usize::from(self.0 / 32)].fetch_and(!self.bit(), Relaxed);
+            }
+        }
+
         const fn bit(self) -> u32 {
             1 << (self.0 % 32)
         }
@@ -184,6 +210,7 @@ mod registers {
         /// If pins 34 to 39 should pull, which they cannot.
         pub fn input(self, pull: Pull) {
             self.check_pull(pull);
+            self.forget_off();
             // SAFETY: only affects this pin.
             unsafe { reg::write(self.of(ENABLE_CLEAR), self.bit()) };
             self.set_pad(pull, false);
@@ -200,6 +227,7 @@ mod registers {
                 self.0
             );
             self.check_pull(pull);
+            self.forget_off();
             // SAFETY: only affects this pin.
             unsafe { reg::write(self.of(ENABLE_CLEAR), self.bit()) };
             self.set_pad(pull, true);
@@ -233,6 +261,7 @@ mod registers {
 
         fn start_output(self, high: bool, open_drain: bool, pull: Pull) {
             assert!(!self.is_input_only(), "pin {} is only an input", self.0);
+            self.forget_off();
             self.set(high);
             self.set_open_drain(open_drain);
             self.leave_peripheral();
@@ -354,27 +383,24 @@ pub use registers::take_edges;
 pub(crate) use registers::{forget_edges, waiting_edges};
 
 /// Sets every pin that is an [`Output`] to the level it started with, which has to be the one that
-/// switches it off. For a panic: nothing may set a pin after this. Pins that were set up in
-/// another way stay as they are.
+/// switches it off, also if the [`Output`] was dropped. For a panic: nothing may set a pin after
+/// this. Pins that were set up in another way since then stay as they are.
 ///
 /// Only software does this. While the chip resets, no output drives its pin, so only a resistor on
 /// the board decides its level then.
 #[cfg(target_arch = "xtensa")]
 pub fn outputs_off() {
-    traits::outputs_off();
+    registers::outputs_off();
 }
 
 /// The `embedded-hal` traits. An `Input` cannot be set and an `Output` always drives its pin.
 #[cfg(target_arch = "xtensa")]
 mod traits {
-    use core::{
-        convert::Infallible,
-        sync::atomic::{AtomicU32, Ordering::Relaxed},
-    };
+    use core::convert::Infallible;
 
     use embedded_hal::digital::{ErrorType, InputPin, OutputPin, StatefulOutputPin};
 
-    use super::{Pin, Pull, registers::set_all};
+    use super::{Pin, Pull};
 
     /// A pin as an input.
     #[derive(Debug)]
@@ -402,18 +428,6 @@ mod traits {
         }
     }
 
-    /// Pins that are an [`Output`] with this level when it is off, first low and then high. One bit
-    /// for each pin, in two groups of 32.
-    static OFF: [[AtomicU32; 2]; 2] = [const { [const { AtomicU32::new(0) }; 2] }; 2];
-
-    pub fn outputs_off() {
-        for (level, groups) in OFF.iter().enumerate() {
-            for (group, pins) in groups.iter().enumerate() {
-                set_all(group, pins.load(Relaxed), level == 1);
-            }
-        }
-    }
-
     /// A pin as an output.
     #[derive(Debug)]
     pub struct Output(Pin);
@@ -425,9 +439,7 @@ mod traits {
         /// As [`Pin::output`] does.
         pub fn new(pin: Pin, high: bool) -> Self {
             pin.output(high);
-            let (group, bit) = (usize::from(pin.number() / 32), 1 << (pin.number() % 32));
-            OFF[usize::from(!high)][group].fetch_and(!bit, Relaxed);
-            OFF[usize::from(high)][group].fetch_or(bit, Relaxed);
+            pin.remember_off(high);
             Self(pin)
         }
     }

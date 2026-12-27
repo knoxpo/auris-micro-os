@@ -270,6 +270,8 @@ fn install_compiler(home: &Path) -> Result<(), Failure> {
     } else {
         "export-esp.sh"
     };
+    // espup writes the export file there last, and does not make the folder.
+    create(home)?;
     let mut espup = Command::new(program);
     espup.args(["install", "--targets", "esp32", "--name", "esp"]);
     espup.args(["--toolchain-version", version("XTENSA_VERSION")]);

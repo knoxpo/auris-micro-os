@@ -93,6 +93,7 @@ When a light is off:
 | After an exception | The runtime, before it prints anything. If that itself fails, the chip resets |
 | After a panic | The first thing that the panic handler does. A program that brings its own panic handler has to do it there |
 | While the chip resets, until `Board::take` | **Only a resistor on the board**, because no software can drive the pin then. For a light that is on when the pin is high, 10 kOhm from the pin to ground |
+| If the thread that owns it ends | Nothing for a status light. A stand-in for a pump or a valve goes off when it is dropped, but `cx.exit()` drops nothing. Switch it off first |
 | If the program hangs | Nothing. The pin stays as it is. The watchdog runs only for the first 5 seconds of a program |
 
 There is no brightness, because nothing needs it yet.

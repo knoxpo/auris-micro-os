@@ -83,8 +83,9 @@ restarts the board and shows its output. For scripts, `--seconds` and `--until` 
 `auris monitor --screen` and `auris flash --monitor --screen` show the output on a full screen
 instead. There you can scroll back, search, pause, restart the board, and save the output with a
 key. `?` shows the keys. It connects again when the adapter comes back. `--save <file>` writes the
-output to a file, with and without `--screen`. The full screen was tried only with a stand-in, not
-with the board.
+output to a file, with and without `--screen`. On the board, the full screen
+was tried once: writing, restarting, searching, pausing and `--save`. The rest was tried only with a
+stand-in, such as the key that saves and an adapter that is unplugged.
 
 If something does not work, `auris doctor` checks the compilers, the linker, espflash and, inside
 a project, its settings and its Auris, and says how to fix what is wrong. With `--port` it also

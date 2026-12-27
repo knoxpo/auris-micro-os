@@ -360,24 +360,24 @@ pub fn check_espflash() -> Result<&'static Path, Failure> {
     let needed = version("ESPFLASH_VERSION");
     let own = tool_folder(&auris_home()?, "espflash", needed).join(exe("espflash"));
     let in_path = in_path("espflash");
-    let mut other = None;
+    let mut problem = None;
     for program in in_path.into_iter().chain(own.is_file().then_some(own)) {
-        let output = Command::new(&program)
-            .arg("--version")
-            .output()
-            .map_err(|e| no_start("espflash", &e))?;
-        let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if version == format!("espflash {needed}") {
-            return Ok(FOUND.get_or_init(|| program));
-        }
-        other.get_or_insert(version);
+        // One that is wrong or cannot start must not hide the next one.
+        let found = match Command::new(&program).arg("--version").output() {
+            Ok(output) => {
+                let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                if version == format!("espflash {needed}") {
+                    return Ok(FOUND.get_or_init(|| program));
+                }
+                Failure::failed(format!(
+                    "Auris needs espflash {needed}, but the one in PATH says: {version}. {INSTALL}"
+                ))
+            }
+            Err(e) => no_start("espflash", &e),
+        };
+        problem.get_or_insert(found);
     }
-    Err(match other {
-        Some(version) => Failure::failed(format!(
-            "Auris needs espflash {needed}, but the one in PATH says: {version}. {INSTALL}"
-        )),
-        None => no_start("espflash", &io::ErrorKind::NotFound.into()),
-    })
+    Err(problem.unwrap_or_else(|| no_start("espflash", &io::ErrorKind::NotFound.into())))
 }
 
 /// Cargo links build scripts and macros for this computer with it. Only the system's own
