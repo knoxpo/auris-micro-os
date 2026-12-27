@@ -109,6 +109,7 @@ fn slot(
 fn show(layout: &str) -> Result<(), Box<dyn Error>> {
     let layout = named(layout)?;
     println!("size {}", layout.size);
+    println!("visible {}", layout.visible);
     println!("header_kib {}", auris_pack::header_kib(layout, 4096));
     println!("program_limit {}", layout.program_limit);
     println!("slot_a {:#x}", layout.boot.slot_a);

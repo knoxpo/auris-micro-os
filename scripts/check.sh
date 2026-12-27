@@ -64,7 +64,7 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test volume-test signature-test"
     [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test"
     for test in $tests; do
       cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \

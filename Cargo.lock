@@ -1007,6 +1007,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-volume-test"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-fs",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "auris-storage",
+]
+
+[[package]]
 name = "ff"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
