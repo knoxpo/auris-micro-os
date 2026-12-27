@@ -67,7 +67,7 @@ fn damaged(layout: &Layout) -> Sim {
 
 fn bytes(write: impl FnOnce(&mut dyn FnMut(&[u8]))) -> Vec<u8> {
     let mut bytes = Vec::new();
-    write(&mut |part| bytes.extend(part));
+    write(&mut |part| bytes.extend_from_slice(part));
     bytes
 }
 

@@ -30,8 +30,8 @@
 //! kept in flash. The record is written last, so half a program never starts.
 
 use crate::{
-    Choice, Error, Flash, IMAGE_RECORD_LEN, ImageRecord, Layout, RegionError, RegionFlash, Slot,
-    holds, record::crc32_add,
+    Choice, Error, Flash, IMAGE_RECORD_LEN, ImageRecord, Layout, RegionFlash, Slot, holds,
+    record::crc32_add,
 };
 
 /// The most bytes of an image in one request.
@@ -117,7 +117,7 @@ impl<'a> Request<'a> {
     }
 
     /// Hands out the message in pieces.
-    pub fn write(&self, mut put: impl FnMut(&[u8])) {
+    pub fn write(&self, put: &mut dyn FnMut(&[u8])) {
         match self {
             Self::Hello | Self::Finish => {}
             Self::Begin(image) => put(&image.to_bytes()),
@@ -175,7 +175,7 @@ impl Reply {
     }
 
     /// Hands out the message in pieces.
-    pub fn write(&self, mut put: impl FnMut(&[u8])) {
+    pub fn write(&self, put: &mut dyn FnMut(&[u8])) {
         match self {
             Self::Waiting {
                 bootloader,
@@ -247,16 +247,11 @@ impl Recovery {
     /// One call erases one sector at most.
     pub fn answer<F: Flash>(&mut self, flash: &mut F, kind: u8, message: &[u8]) -> Option<Reply> {
         let request = Request::read(kind, message)?;
-        let slot = self.layout.slot_region(Slot::A);
-        let mut flash = RegionFlash::new(flash, slot, self.layout.sector_size, || ());
-        let reply = request.and_then(|request| self.handle(&mut flash, request));
+        let reply = request.and_then(|request| self.handle(flash, request));
         Some(reply.unwrap_or_else(Reply::Refused))
     }
 
-    fn handle<F: Flash>(&mut self, flash: &mut F, request: Request) -> Result<Reply, Reason>
-    where
-        Reason: From<F::Error>,
-    {
+    fn handle<F: Flash>(&mut self, flash: &mut F, request: Request) -> Result<Reply, Reason> {
         let layout = &self.layout;
         let (start, sector) = (layout.slot_a, layout.sector_size);
         let image = self.image.ok_or(Reason::NotBegun);
@@ -277,7 +272,7 @@ impl Recovery {
                     return Err(Reason::Record);
                 }
                 // The old record goes first, so it can never vouch for the new image.
-                flash.erase_sector(layout.image_record(Slot::A))?;
+                write(flash, layout, layout.image_record(Slot::A), true, &[])?;
                 self.image = Some(image);
                 Ok(Reply::Good)
             }
@@ -286,7 +281,8 @@ impl Recovery {
                 if !offset.is_multiple_of(sector) || offset >= length {
                     return Err(Reason::Part);
                 }
-                let there = crc_flash(flash, start + offset, sector.min(length - offset))?;
+                let there = crc_flash(flash, start + offset, sector.min(length - offset))
+                    .map_err(|_| Reason::Flash)?;
                 Ok(if there == crc {
                     Reply::Good
                 } else {
@@ -303,29 +299,38 @@ impl Recovery {
                 {
                     return Err(Reason::Part);
                 }
-                if offset.is_multiple_of(sector) {
-                    flash.erase_sector(start + offset)?;
-                }
-                flash.program(start + offset, data)?;
+                let first = offset.is_multiple_of(sector);
+                write(flash, layout, start + offset, first, data)?;
                 Ok(Reply::Good)
             }
             Request::Finish => {
                 let image = image?;
-                if !holds(flash, layout, Slot::A, &image)? {
+                if !holds(flash, layout, Slot::A, &image).map_err(|_| Reason::Flash)? {
                     return Err(Reason::WrongImage);
                 }
-                flash.program(layout.image_record(Slot::A), &image.to_bytes())?;
+                let record = layout.image_record(Slot::A);
+                write(flash, layout, record, false, &image.to_bytes())?;
                 Ok(Reply::Starts)
             }
         }
     }
 }
 
-/// The flash has said no, and the computer only has to know that much.
-impl<E> From<RegionError<E>> for Reason {
-    fn from(_: RegionError<E>) -> Self {
-        Self::Flash
+/// The only way in which recovery changes flash. It cannot leave slot A, and reads back what it
+/// wrote.
+fn write<F: Flash>(
+    flash: &mut F,
+    layout: &Layout,
+    at: u32,
+    erase: bool,
+    data: &[u8],
+) -> Result<(), Reason> {
+    let slot = layout.slot_region(Slot::A);
+    let mut slot = RegionFlash::new(flash, slot, layout.sector_size, || ());
+    if erase {
+        slot.erase_sector(at).map_err(|_| Reason::Flash)?;
     }
+    slot.program(at, data).map_err(|_| Reason::Flash)
 }
 
 fn crc_flash<F: Flash>(flash: &mut F, offset: u32, length: u32) -> Result<u32, F::Error> {
