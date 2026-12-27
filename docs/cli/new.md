@@ -17,7 +17,7 @@ It checks everything first, so a command that fails writes nothing. The [files](
 | `--profile <ID>` | The budget for the flash. Only `micro` works |
 | `--target <ID>` | The chip or module, such as `esp32-wroom-32` |
 | `--board <ID>` | A [known board](/docs/boards.md#boards), such as `esp32-devkit-v1`. Selects the target as well |
-| `--os-path <DIR>` | The copy of the repository that this command was built from. Needed until the first release |
+| `--os-path <DIR>` | The copy of the repository that this command was built from. Only for a command that is not a release, which needs it |
 | `--json` | Prints the result as JSON, and never asks |
 
 In a script, nothing is asked. A missing name, profile or target then ends with exit code 2, and so does a missing `--os-path`.

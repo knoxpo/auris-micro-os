@@ -14,7 +14,7 @@ One flash window:
 
 ## What still runs
 
-On the ESP32, the kernel's code is in RAM. A handler that is in RAM too, with everything that it calls, runs during a window. The handler for [serial input](/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md#input) is one, so input is not lost while flash is written.
+On the ESP32, the kernel's code is in RAM. A handler that is in RAM too, with everything that it calls, runs during a window. The handler for [serial input](/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md#input) is one, so input is not lost while flash is written. The interrupts of the [radio](/docs/connect/radio-copy.md#what-it-takes) wait.
 
 ## Listen to windows
 

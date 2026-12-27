@@ -46,7 +46,7 @@ Which package uses which. Choose one to see why:
    - uses auris-boot: Chooses the slot
    - uses auris-chip-esp32: Flash, watchdog and serial output
 
-The packages of the port use some of the lower ones directly too. The map leaves those lines out.
+The packages of the port use some of the lower ones directly too. The map leaves those lines out. It also leaves out the packages for Bluetooth, which have [a map of their own](/docs/connect/first-connection.md#how-it-is-put-together).
 
 ## Ideas behind it
 

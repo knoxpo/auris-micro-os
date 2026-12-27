@@ -26,7 +26,7 @@ What it does:
 
 1. **Reads the project**: auris.toml, the board file and what Cargo knows
 2. **Compiles the program**: With the ESP32 compiler and linker, which it finds by itself
-3. **Refuses Espressif packages**: An Auris program holds none
+3. **Refuses Espressif packages**: Only the radio driver may bring one
 4. **Checks the wiring**
    - [Board checks](/docs/boards/checks.md): A mistake in the board file stops the build.
 5. **Compiles the bootloader**: From the same copy of Auris

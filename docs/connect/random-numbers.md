@@ -19,7 +19,7 @@ What feeds the generator:
 - **Adc**: A number takes about 64 µs
    - to Off: AdcNoise is dropped, or somebody else takes the ADC
 - **Radio**: A number takes less than 1 µs
-   - to Off: The radio driver switches the radio off
+   - to Off: Only a reset. The radio driver cannot switch the radio off
 
 ## Without the radio
 
@@ -40,4 +40,4 @@ drop(source);
 
 A source counts only if its owner has started it **and** the registers of the chip agree. So if somebody else takes the ADC, the numbers are refused from then on. The test on the ESP32 shows that.
 
-Nothing here can measure how good the noise is, or tell real noise from numbers that only look random. No board test covers the answer `Radio` yet.
+Nothing here can measure how good the noise is, or tell real noise from numbers that only look random. No board test asks yet whether `noise()` answers `Radio` while the radio is on. The [`bluetooth` example](/docs/connect/first-connection.md) takes the numbers for its keys from `fill` with the radio on, and an iPhone paired with it.

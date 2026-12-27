@@ -1,19 +1,33 @@
 # Auris Connect
 
-Auris Connect is the part of Auris for connections to phones and other devices, at first over Bluetooth.
+Auris Connect is the part of Auris for connections to phones and other devices, at first over Bluetooth LE.
 
-**No connection works yet.** A program cannot use the radio, and the `auris` package has nothing for it. These pages describe the groundwork that is finished:
+**An iPhone has paired with an example on the ESP32, and stayed connected for an hour.** That is the groundwork. There is no Bluetooth in the `auris` package yet, so a project from `auris new` cannot use it in a supported way.
 
-| What | Where |
+## What works
+
+| What | State |
 |---|---|
-| [The size test](/docs/connect/size-test.md) of a Bluetooth program, and the decision to go on | `main` |
-| [Factory data](/docs/connect/factory-data.md): the address of the device and the ADC calibration | `main` |
-| [Random numbers](/docs/connect/random-numbers.md) that are refused when they would not be random | `main` |
-| [The radio copy](/docs/connect/radio-copy.md): Espressif's driver on Auris' own hardware layer | `phase/2-radio-contract` |
+| [The `bluetooth` example](/docs/connect/first-connection.md) | A phone can see it, connect, pair, and get a number every second |
+| [The Bluetooth host](/docs/connect/host.md) | TrouBLE, connected to the radio driver by `auris-bluetooth` |
+| [The radio driver](/docs/connect/radio-copy.md) | Starts the controller on the kernel and the hardware layer of Auris |
+| [Async tasks](/docs/kernel/async-tasks.md) | Run the host inside a kernel thread |
+| [Factory data](/docs/connect/factory-data.md) and [random numbers](/docs/connect/random-numbers.md) | The address of the device, and numbers for keys |
 
-The [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md) lists what comes next.
+[What was measured](/docs/connect/measured.md) has the size, the memory and the times.
 
-## Why a copy
+## What does not exist yet
+
+- **An interface for your program.** The example names the packages below `auris` itself, and those can change.
+- **Stored keys.** A phone pairs again on each connection.
+- **A decision about who may pair,** and what a paired phone may do.
+- **Reconnecting,** and a protocol for devices.
+- **Updates over Bluetooth.**
+- **Classic Bluetooth, Wi-Fi and other radios.**
+
+The [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md) has these in the phases M6, M7 and M9.
+
+## Why a copy of the driver
 
 The part of the ESP32 that controls Bluetooth has no public source code. Espressif publishes closed libraries for it, and an open driver around them, `esp-radio`. That driver needs Espressif's hardware layer, `esp-hal`.
 

@@ -37,7 +37,7 @@ Interactive on the website: The auris command, emulated in the browser, with a b
 
 ## Build it
 
-There is no release yet, so build the command in a copy of the repository:
+Previews for macOS, Linux and Windows are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, or to work on Auris itself, build the command in a copy of the repository:
 
 ```bash
 cargo build -p auris-cli

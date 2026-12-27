@@ -1,12 +1,12 @@
 # Where the project stands
 
-The checklist of all phases is the [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 27 December 2026.
+The checklist of all phases is the [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 28 December 2026.
 
 | Phase | State | Where |
 |---|---|---|
 | M0 Facts | Done, 6 of 6 items | `main` |
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
-| M2 Radio contract | 3 of 6 items done | `phase/2-radio-contract`. One of them is in `main` too |
+| M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 10 items done, the other 4 partly | `main` |
 | M4 to M10 | Not started | |
 
@@ -18,6 +18,15 @@ The kernel tests pass on the computer and on the board. In the emulator, 12 test
 
 The stress test found no fault in a run of 1,800 seconds. The 24-hour run that the roadmap asks for has not been done yet.
 
+## Done in the radio phase
+
+An iPhone paired with the [`bluetooth` example](/docs/connect/first-connection.md) on the ESP32, and stayed connected for an hour. These parts are new:
+
+- [Async tasks](/docs/kernel/async-tasks.md) in a kernel thread
+- [The Bluetooth host](/docs/connect/host.md), and the package that connects it to a radio
+- [The radio driver](/docs/connect/radio-copy.md) of the ESP32, with closed libraries from Espressif inside
+- [Measured](/docs/connect/measured.md) size, memory and start time
+
 ## Still open in the boards phase
 
 [Board files](/docs/boards/board-files.md), their [checks](/docs/boards/checks.md), the [board module](/docs/sdk/board-module.md) and the [build report](/docs/cli/build-report.md) are done. These are partly done:
@@ -27,14 +36,14 @@ The stress test found no fault in a run of 1,800 seconds. The 24-hour run that t
 | I2C and the ADC | Tests on the computer, and on the ESP32 with nothing wired to it | A real I2C device, and known voltages to compare with |
 | [Drivers](/docs/sdk/devices.md) for buttons, lights, a distance and a voltage | Tests with simulated parts, and on the ESP32 with nothing connected | Any real part |
 | The [test bench](https://github.com/knoxpo/auris-micro-os/blob/main/docs/bench.md) with seven devices | The program starts, and names each part as missing | The bench itself |
-| The [`auris` command](/docs/cli.md) | All commands on these pages | A first release |
+| The [`auris` command](/docs/cli.md) | All commands on these pages | A normal release |
 
 ## What does not exist yet
 
-- **Radio connections in your program.** An iPhone has paired with the `bluetooth` example and stayed connected for an hour. The `auris` package has no Bluetooth yet.
+- **Bluetooth in the `auris` package.** Only [an example](/docs/connect/first-connection.md) can connect to a phone. It stores no keys, and anyone near can pair with it.
 - **Updates from a phone or a network.** Images are written over serial.
 - **The second core.** Auris uses one core of the ESP32.
-- **Releases.** Projects need a local copy of the repository. An install script and an npm package are written and tested, but nothing is published.
+- **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
 
 ## Computers
 

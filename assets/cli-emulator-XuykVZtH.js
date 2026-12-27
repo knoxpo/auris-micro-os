@@ -29,7 +29,7 @@ usage: auris new <name> [options]
   --target <ID>    chip or module, such as esp32-wroom-32
   --board <ID>     known board, such as esp32-devkit-v1. Selects the target as well
   --os-path <DIR>  the copy of the Auris repository that this command was built from.
-                   Needed until the first release
+                   Needed, because this command is not a release
   --json           print the result as JSON, and never ask. \`monitor\` prints one JSON object
                    per line of output, and one at the end
   --no-input       never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal
