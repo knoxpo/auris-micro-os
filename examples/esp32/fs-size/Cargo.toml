@@ -13,12 +13,15 @@ bench = false
 
 # Each group of calls builds on the one before. `scripts/fs_size.sh` builds them one by one.
 [features]
-default = ["copy"]
+default = ["disks"]
 read = []
 write = ["read"]
 folders = ["write"]
 copy = ["folders"]
+disks = ["copy", "dep:auris-chip-esp32", "dep:auris-kernel-esp32"]
 
 [dependencies]
 auris = { workspace = true, features = ["esp32"] }
+auris-chip-esp32 = { workspace = true, optional = true }
 auris-fs.workspace = true
+auris-kernel-esp32 = { workspace = true, optional = true }

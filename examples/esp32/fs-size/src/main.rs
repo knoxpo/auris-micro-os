@@ -25,6 +25,31 @@ macro_rules! keep {
     };
 }
 
+/// Files need no more than this from a disk. Through `dyn`, all of its calls stay.
+#[cfg(feature = "disks")]
+type Use = fn(&mut dyn auris_fs::Disk);
+
+#[cfg(feature = "disks")]
+fn in_ram(memory: &mut [u8], start: u64, size: u64, call: Use) -> Result<(), auris_fs::DiskError> {
+    call(&mut auris_fs::Volume::new(
+        auris_fs::RamDisk::new(memory),
+        start,
+        size,
+    )?);
+    Ok(())
+}
+
+#[cfg(feature = "disks")]
+fn in_flash(cx: &ThreadCx, start: u64, size: u64, call: Use) -> Result<(), auris_fs::DiskError> {
+    use auris_kernel_esp32::flash::{WindowedFlash, volumes};
+    // SAFETY: nothing else uses flash commands. It is never called.
+    let flash = unsafe { auris_chip_esp32::flash::RomFlash::new() };
+    let mut flash = WindowedFlash::new(cx, flash);
+    let disk = volumes(&mut flash, || cx.sleep(auris::Duration::from_millis(1)))?;
+    call(&mut auris_fs::Volume::new(disk, start, size)?);
+    Ok(())
+}
+
 fn size(cx: ThreadCx) -> ! {
     #[allow(unused_mut, reason = "without any group, nothing is added")]
     let mut calls = 0;
@@ -57,6 +82,10 @@ fn size(cx: ThreadCx) -> ! {
     #[cfg(feature = "copy")]
     {
         calls += keep!(auris_fs::Fs::copy, auris_fs::Fs::rename);
+    }
+    #[cfg(feature = "disks")]
+    {
+        calls += keep!(in_ram, in_flash);
     }
     println!("fs-size: {calls} calls");
     loop {
