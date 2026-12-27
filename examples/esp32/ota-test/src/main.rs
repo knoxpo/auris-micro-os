@@ -64,6 +64,8 @@ const MAX_STARTS: usize = 16;
 const BEGAN_WITH: u32 = STARTS + 0x40;
 const FAILED: u32 = STARTS + 0x80;
 const DONE: u32 = STARTS + 0x84;
+/// One word for each start that restarted as planned. A panic restarts the chip in the same way.
+const ENDED: u32 = STARTS + 0xC0;
 const SET: [u8; 4] = [0; 4];
 
 type Problem = RegionError<FlashError>;
@@ -103,7 +105,7 @@ fn run(cx: ThreadCx) -> ! {
                 check(false, "no error");
                 false
             });
-            end_start(&mut place, goes_on);
+            end_start(&mut place, number, goes_on);
         }
         Err(e) => println!("FAIL {e:?}\nota tests done, FAILED"),
     }
@@ -139,17 +141,17 @@ fn is_set(place: &mut impl Flash<Error = Problem>, word: u32) -> Result<bool, Pr
 }
 
 /// Restarts, or ends the test and says how it went.
-fn end_start(place: &mut impl Flash<Error = Problem>, goes_on: bool) {
+fn end_start(place: &mut impl Flash<Error = Problem>, number: usize, goes_on: bool) {
     if let Some(thread) = (0..MAX_THREADS).filter_map(info).find(|t| t.name == "ota") {
         println!("     {} bytes of stack used", thread.stack_used);
     }
     let noted = !ANY_FAILED.load(Relaxed) || place.program(FAILED, &SET).is_ok();
-    if goes_on && noted {
+    if goes_on && noted && place.program(ENDED + 4 * number as u32, &SET).is_ok() {
         println!("     restarting");
         Console::flush();
         watchdog::reset()
     }
-    let good = noted && is_set(place, FAILED) == Ok(false);
+    let good = noted && !goes_on && is_set(place, FAILED) == Ok(false);
     // A test that failed does not repeat itself either.
     let ended = place.program(DONE, &SET).is_ok();
     println!(
@@ -199,6 +201,13 @@ fn step(cx: &ThreadCx, place: &mut impl Flash<Error = Problem>, number: usize) -
         image.version
     );
 
+    if let Some(last) = number.checked_sub(1) {
+        let ended = is_set(place, ENDED + 4 * last as u32).map_err(BootError::Flash)?;
+        check(ended, "the last start ended as planned");
+        if !ended {
+            return Ok(false);
+        }
+    }
     let (began_in, first) = if number == 0 {
         keep_start(place, running, image.version).map_err(BootError::Flash)?;
         (running, image.version)
