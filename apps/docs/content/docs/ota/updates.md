@@ -41,7 +41,7 @@ let verifier = Keys(KEYS);
 
 An unknown ID, a key that is not a point on the curve and a wrong signature are all refused in the same way. With an empty list, every update is refused.
 
-The mathematics comes from the packages `p256` and `ecdsa` of RustCrypto. A program without `auris-ota` holds none of it. The command that makes keys and signs a release does not exist yet.
+The mathematics comes from the packages `p256` and `ecdsa` of RustCrypto. Only a program that uses `auris-ota` or `auris-signature` gets the signature check. `hello` holds none of it. Pairing over Bluetooth also uses `p256`. The command that makes keys and signs a release does not exist yet.
 
 ## Limited flash
 
@@ -64,6 +64,10 @@ update.write(&mut flash, update.written(), part)?;
 ```
 
 The last argument of `limit` runs after each sector, as in [flash windows](../kernel/flash-windows.md#write-from-a-thread).
+
+## Stack
+
+Give the thread that takes the update a stack of 16 KiB, as `ota-test` does. In the emulator, the thread of `ota-test` used up to 8,176 bytes while another thread did the signing, which a product does not need. So 8 KiB is not enough to be safe. It has not been measured on the ESP32.
 
 ## After a break
 
