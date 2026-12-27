@@ -1,0 +1,416 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@import "../../../brand/tokens/auris.css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/noto-sans-mono";
+@import "@fontsource-variable/space-grotesk";
+
+/* Tailwind scans the Fumadocs UI components for the classes they use. */
+@source "../node_modules/fumadocs-ui/dist/**/*.js";
+
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "Noto Sans Mono Variable", ui-monospace, monospace;
+  --font-display: "Space Grotesk Variable", "Inter Variable", system-ui, sans-serif;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}
+
+/* The colours come from brand/tokens. The brand file has its dark values under
+   `[data-theme="dark"]`, and Fumadocs switches the class `dark`, so they are named here. */
+:root:root {
+  --color-fd-background: var(--auris-paper);
+  --color-fd-foreground: var(--auris-ink);
+  --color-fd-primary: var(--auris-action);
+  --color-fd-primary-foreground: var(--auris-white);
+  --color-fd-border: var(--auris-line);
+  --color-fd-ring: var(--auris-action);
+  --color-fd-accent: color-mix(in oklab, var(--auris-brand) 12%, var(--auris-paper));
+  --color-fd-accent-foreground: var(--auris-ink);
+  --color-fd-muted: color-mix(in oklab, var(--auris-line) 45%, var(--auris-paper));
+  --color-fd-muted-foreground: var(--auris-muted);
+  --color-fd-secondary: color-mix(in oklab, var(--auris-line) 60%, var(--auris-paper));
+  --color-fd-secondary-foreground: var(--auris-ink);
+  --color-fd-card: var(--auris-white);
+  --color-fd-card-foreground: var(--auris-ink);
+  --color-fd-popover: var(--auris-white);
+  --color-fd-popover-foreground: var(--auris-ink);
+}
+.dark:root:root {
+  --color-fd-background: var(--auris-dark);
+  --color-fd-foreground: var(--auris-dark-text);
+  --color-fd-primary: var(--auris-dark-link);
+  --color-fd-primary-foreground: var(--auris-dark);
+  --color-fd-border: #3f4252;
+  --color-fd-ring: var(--auris-dark-link);
+  --color-fd-accent: color-mix(in oklab, var(--auris-brand) 22%, var(--auris-dark));
+  --color-fd-accent-foreground: var(--auris-dark-text);
+  --color-fd-muted: var(--auris-dark-surface);
+  --color-fd-muted-foreground: var(--auris-dark-muted);
+  --color-fd-secondary: #2a2d3a;
+  --color-fd-secondary-foreground: var(--auris-dark-text);
+  --color-fd-card: var(--auris-dark-surface);
+  --color-fd-card-foreground: var(--auris-dark-text);
+  --color-fd-popover: var(--auris-dark-surface);
+  --color-fd-popover-foreground: var(--auris-dark-text);
+}
+
+/* The note on pages whose code is not in main yet. */
+.au-note {
+  margin-block: 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--auris-warning) 45%, var(--color-fd-border));
+  border-inline-start-width: 4px;
+  border-radius: var(--auris-radius-control);
+  background: color-mix(in oklab, var(--auris-warning) 8%, var(--color-fd-background));
+  font-size: 0.875rem;
+}
+.dark .au-note {
+  --auris-warning: #f2be7d;
+}
+
+/* Build-highlighted code in authored guides: one block, not per-line inline code.
+   Code rendered by the Fumadocs CodeBlock already sits in a card <figure>, so it is excluded. */
+#nd-page .prose pre.shiki:not(figure pre) {
+  margin-block: 1.25rem;
+  padding-block: 0.875rem;
+  overflow-x: auto;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.75rem;
+  background: var(--color-fd-card);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.prose pre.shiki code,
+.prose pre.shiki .line {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding-block: 0;
+  font-size: inherit;
+}
+.prose pre.shiki code {
+  display: grid;
+  padding: 0;
+}
+
+/*
+ * Docs header: one row that spans the whole window, with its border edge to edge. The content
+ * stays aligned with the page grid: logo on the left, search and icons on
+ * the right. Fumadocs' second row of tabs is hidden: the module menu in the sidebar replaces it.
+ */
+#nd-subnav {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  border-bottom: 1px solid var(--color-fd-border);
+}
+#nd-subnav > [data-header-body] {
+  grid-column: 2 / -2;
+  border-bottom: 0;
+}
+#nd-subnav > [data-header-tabs] {
+  display: none;
+}
+@media (min-width: 64rem) {
+  #nd-notebook-layout:has(> #nd-subnav) {
+    --fd-header-height: 3.5rem;
+  }
+  #nd-subnav > [data-header-body] > div:first-child {
+    flex: none;
+  }
+  #nd-subnav > [data-header-body] > [data-search-full] {
+    margin-inline-start: auto;
+    max-width: 16rem;
+  }
+  #nd-subnav > [data-header-body] > div:last-child {
+    flex: none;
+    padding-inline-start: 0.75rem;
+  }
+}
+
+/* Coloured icon tile for the sidebar's module menu. It fills its slot (20px on
+   desktop, 36px in the mobile drawer) and keeps the glyph small inside it. */
+.au-tile {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.375rem;
+  background: color-mix(in oklab, var(--au-tone) 16%, transparent);
+  color: var(--au-tone);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--au-tone) 28%, transparent);
+}
+.au-tile svg {
+  width: 62%;
+  height: 62%;
+}
+
+/* Anchors land below the sticky header, and below the "On this page" bar that replaces the
+   table of contents on narrower screens, not under them. */
+html {
+  scroll-padding-top: 7rem;
+}
+@media (min-width: 80rem) {
+  html {
+    scroll-padding-top: 4.5rem;
+  }
+}
+
+/* Wide tables scroll sideways inside the page instead of running off a phone screen. */
+.au-table-scroll {
+  overflow-x: auto;
+  margin-block: 1.5em;
+  -webkit-overflow-scrolling: touch;
+}
+.au-table-scroll > table {
+  margin-block: 0;
+}
+@media (max-width: 40rem) {
+  /* Keep columns readable: scroll rather than squeeze a cell to two words a line. */
+  .au-table-scroll :is(th, td) {
+    min-width: 9rem;
+  }
+  .au-table-scroll :is(th, td):first-child {
+    min-width: 7rem;
+  }
+}
+
+/* Illustrations in guides: blocks written in Markdown and the live demos in src/demos. */
+.au-figure {
+  --au-on: #21694f;
+  --au-warn: #895418;
+  --au-off: #a83642;
+  --au-info: #5153ad;
+  margin-block: 1.75rem;
+  padding: 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.875rem;
+  background: var(--color-fd-card);
+  color: var(--color-fd-card-foreground);
+  line-height: 1.45;
+}
+.dark .au-figure {
+  --au-on: #88d1aa;
+  --au-warn: #f2be7d;
+  --au-off: #ffa2af;
+  --au-info: #b0b1ff;
+}
+.au-figure-title {
+  margin-bottom: 0.875rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-fd-muted-foreground);
+}
+.au-figure [data-tone] {
+  --au-tone: var(--color-fd-muted-foreground);
+}
+.au-figure [data-tone="on"] {
+  --au-tone: var(--au-on);
+}
+.au-figure [data-tone="warn"] {
+  --au-tone: var(--au-warn);
+}
+.au-figure [data-tone="off"] {
+  --au-tone: var(--au-off);
+}
+.au-figure [data-tone="info"] {
+  --au-tone: var(--au-info);
+}
+.au-figure [data-tone="accent"] {
+  --au-tone: var(--color-fd-primary);
+}
+.au-panel {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--au-tone) 55%, var(--color-fd-border));
+  border-radius: 0.625rem;
+  background: color-mix(in oklab, var(--au-tone) 7%, var(--color-fd-background));
+  transition:
+    background-color 200ms,
+    border-color 200ms;
+}
+.au-panel[data-tone="idle"] {
+  border-color: var(--color-fd-border);
+  background: color-mix(in oklab, var(--color-fd-secondary) 45%, var(--color-fd-background));
+}
+.au-panel[data-dim] {
+  border-style: dashed;
+}
+.au-badge {
+  flex: none;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--au-tone) 14%, transparent);
+  color: var(--au-tone);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+.au-badge:is([data-tone="idle"], [data-tone="accent"]) {
+  color: color-mix(in oklab, var(--au-tone) 60%, var(--color-fd-foreground));
+}
+.au-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.au-parts > * {
+  flex: 1 1 8.5rem;
+}
+.au-part,
+.au-action,
+.au-choice label {
+  padding: 0.4375rem 0.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.5rem;
+  background: var(--color-fd-background);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.au-action:disabled {
+  opacity: 0.5;
+}
+/* The label is the control; the radio stays reachable by keyboard and screen reader. */
+.au-choice label {
+  position: relative;
+  padding-block: 0.3125rem;
+}
+button.au-part:hover,
+.au-action:hover:not(:disabled),
+.au-choice label:hover {
+  border-color: color-mix(in oklab, var(--color-fd-primary) 60%, var(--color-fd-border));
+}
+.au-part[aria-expanded="true"],
+.au-choice label:has(:checked) {
+  border-color: var(--color-fd-primary);
+  background: color-mix(in oklab, var(--color-fd-primary) 12%, var(--color-fd-background));
+}
+.au-figure :is(button, input):focus-visible,
+.au-choice label:has(:focus-visible) {
+  outline: 2px solid var(--color-fd-primary);
+  outline-offset: 2px;
+}
+.au-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.au-choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.au-switch {
+  position: relative;
+  flex: none;
+  width: 2.25rem;
+  height: 1.25rem;
+  appearance: none;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-fd-muted-foreground) 70%, transparent);
+  transition: background-color 150ms;
+}
+.au-switch::after {
+  content: "";
+  position: absolute;
+  top: 0.1875rem;
+  left: 0.1875rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 999px;
+  background: #fff;
+  transition: translate 150ms;
+}
+.au-switch:checked {
+  background: var(--au-on);
+}
+.au-switch:checked::after {
+  translate: 1rem;
+}
+.au-switch:disabled {
+  opacity: 0.45;
+}
+/* The bright green of dark mode would hide the white knob. */
+.dark .au-switch:checked {
+  background: #16a34a;
+}
+.au-stages {
+  counter-reset: au-stage;
+}
+.au-stage {
+  position: relative;
+  padding: 0 0 1.125rem 2.5rem;
+  counter-increment: au-stage;
+}
+.au-stage:last-child {
+  padding-bottom: 0;
+}
+.au-stage::before {
+  content: counter(au-stage);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 999px;
+  background: var(--color-fd-background);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+  text-align: center;
+}
+.au-stage[data-primary]::before {
+  border-color: var(--color-fd-primary);
+  color: var(--color-fd-primary);
+}
+.au-stage:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  bottom: 0.25rem;
+  left: 0.75rem;
+  width: 1px;
+  background: var(--color-fd-border);
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-panel,
+  .au-switch,
+  .au-switch::after {
+    transition: none;
+  }
+}
+
+/* The rows of the memory map demo. */
+.au-region {
+  display: grid;
+  grid-template-columns: 6.25rem 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-inline-start-width: 6px;
+  border-radius: 0.375rem;
+  background: var(--color-fd-background);
+  font-size: 0.8125rem;
+  text-align: start;
+}
+.au-region code {
+  font-size: 0.6875rem;
+}
+.au-region[aria-pressed="true"] {
+  border-block-color: var(--color-fd-primary);
+  border-inline-end-color: var(--color-fd-primary);
+  background: color-mix(in oklab, var(--color-fd-primary) 10%, var(--color-fd-background));
+}

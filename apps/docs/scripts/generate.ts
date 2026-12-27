@@ -1,0 +1,71 @@
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { Index } from 'flexsearch';
+import { loader, type StaticSource } from 'fumadocs-core/source';
+import { markdownPath, type Page } from '../src/model';
+import { type GuideFile, guideFiles, type PageData } from './guides';
+import { docsDir } from './paths';
+
+/**
+ * Render every page to `.source`, which Vite serves as it is: `reference.json` for the site, a
+ * Markdown version of each page, and `llms.txt`, the list of them for AI agents.
+ */
+const source = loader({
+  source: {
+    files: (await guideFiles()) as StaticSource<{
+      pageData: PageData;
+      metaData: Extract<GuideFile, { type: 'meta' }>['data'];
+    }>['files'],
+  },
+  baseUrl: '/docs',
+});
+const entries = source.getPages().map((page) => ({ ...page.data, url: page.url }));
+if (new Set(entries.map((page) => page.url)).size !== entries.length)
+  throw new Error('Two pages have the same address');
+
+const index = new Index({ tokenize: 'forward' });
+for (const [id, page] of entries.entries())
+  index.add(id, [page.title, page.section, page.description, page.text].join(' '));
+const search: Record<string, string> = {};
+await index.export((key, data) => {
+  search[key] = data;
+});
+
+const output = join(docsDir, '.source');
+/** The Markdown address of a page, below the path that the site is served from. */
+const base = (process.env.DOCS_BASE ?? '/').replace(/\/$/, '');
+const markdownAddress = (url: string) => base + markdownPath(url);
+await rm(output, { recursive: true, force: true });
+await mkdir(output, { recursive: true });
+const pages = entries.map(
+  ({ url, title, description, section, source, branch, code, toc, html }): Page => ({
+    url,
+    title,
+    description,
+    section,
+    source,
+    branch,
+    code,
+    toc,
+    html,
+  }),
+);
+await writeFile(
+  join(output, 'reference.json'),
+  JSON.stringify({ pages, search, tree: source.getPageTree() }),
+);
+for (const page of entries) {
+  const file = join(output, markdownPath(page.url));
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(
+    file,
+    page.markdown.replace(/\]\((\/docs[^)#\s]*)/g, (_, url: string) => `](${markdownAddress(url)}`),
+  );
+}
+await writeFile(
+  join(output, 'llms.txt'),
+  `# Auris Micro OS\n\n${entries
+    .map((page) => `- [${page.title}](${markdownAddress(page.url)}): ${page.description}`)
+    .join('\n')}\n`,
+);
+console.log(`${pages.length} pages.`);
