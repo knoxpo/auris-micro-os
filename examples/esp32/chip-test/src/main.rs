@@ -15,7 +15,9 @@ use core::{
 };
 
 use auris_boot::Flash;
-use auris_chip_esp32::{LAYOUT, cpu, flash::RomFlash, interrupt::Source, reset, timer, watchdog};
+use auris_chip_esp32::{
+    LAYOUT, SETTINGS, cpu, flash::RomFlash, interrupt::Source, reset, timer, watchdog,
+};
 use auris_runtime_esp32::{interrupt, interrupt::Level, println};
 
 mod asm;
@@ -180,8 +182,8 @@ fn cpu_wait() {
     while cpu::cycles().wrapping_sub(from) < 500 {}
 }
 
-/// Free: behind both slots.
-const SCRATCH: u32 = 0x3F_F000;
+/// Nothing keeps settings yet, so this is free, as in `kernel-test`.
+const SCRATCH: u32 = SETTINGS.start;
 
 fn sum(start: u32, bytes: impl Iterator<Item = u8>) -> u32 {
     bytes.fold(start, |sum, byte| {

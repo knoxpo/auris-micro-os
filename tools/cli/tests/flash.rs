@@ -12,7 +12,7 @@ use std::{
     process::{Command, Output},
 };
 
-use auris_pack::WRITTEN;
+use auris_pack::layout::MICRO;
 
 /// Knows one project and compiles nothing.
 const RUSTUP: &str = r#"case "$*" in
@@ -63,8 +63,8 @@ impl Test {
         }
         let test = Self {
             flash: {
-                let record = auris_pack::record("app", program(), "0.1.0").unwrap();
-                auris_pack::flash_image(&[1; 64], &program(), &record).unwrap()
+                let record = auris_pack::record(&MICRO, "app", program(), "0.1.0").unwrap();
+                auris_pack::flash_image(&MICRO, &[1; 64], &program(), &record).unwrap()
             },
             folder,
         };
@@ -161,7 +161,7 @@ fn the_program_comes_first_and_the_reset_last() {
     let output = test.run(&["--no-build"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(test.order(), [PROGRAM, BOOTLOADER]);
-    for (i, region) in WRITTEN.iter().enumerate() {
+    for (i, region) in auris_pack::written(&MICRO).iter().enumerate() {
         let written = fs::read(test.folder.join(format!("written-{}", i + 1))).unwrap();
         let expected = &test.flash[region.start as usize..region.end.unwrap() as usize];
         assert!(written == expected, "{}", region.name);

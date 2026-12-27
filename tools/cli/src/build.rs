@@ -7,7 +7,7 @@ use std::{
 };
 
 use auris_boot::{Slot, crc32};
-use auris_pack::FlashFile;
+use auris_pack::{FlashFile, FlashLayout, layout};
 use serde_json::Value;
 
 use crate::{
@@ -21,10 +21,6 @@ use crate::{
     ui,
 };
 
-/// The largest program for the profile micro. A slot could hold more, but the rest is
-/// reserved for growth.
-const MAX_PROGRAM: usize = 704 * 1024;
-const MAX_BOOTLOADER: usize = 48 * 1024;
 const FLASH_FILE: &str = "flash.bin";
 const REPORT_FILE: &str = "report.json";
 /// Says what `flash.bin` was built for, and holds its checksum.
@@ -39,6 +35,8 @@ pub struct Image {
     pub folder: PathBuf,
     /// The contents of `flash.bin`.
     pub flash: Vec<u8>,
+    /// Where they go.
+    pub layout: &'static FlashLayout,
 }
 
 /// Returns what to print.
@@ -90,7 +88,11 @@ fn compile(
     locked: bool,
     json: bool,
 ) -> Result<(Report, Checked), Failure> {
-    let flash_size = &project.files.target.flash_size;
+    let layout = &layout::MICRO;
+    let header = auris_pack::header_kib(layout, project.files.target.flash_kib) / 1024;
+    let flash_size = &format!("{header}MB");
+    let program_limit = layout.program_limit as usize;
+    let bootloader_limit = layout.bootloader_limit() as usize;
     let toolchain = Toolchain::find()?;
 
     ui::step(1, 3, "the program");
@@ -138,8 +140,8 @@ fn compile(
         name,
         &project.files.board,
         vec![
-            budget("program", app.len(), MAX_PROGRAM),
-            budget("bootloader", boot.len(), MAX_BOOTLOADER),
+            budget("program", app.len(), program_limit),
+            budget("bootloader", boot.len(), bootloader_limit),
         ],
     );
     write(&report_file, report.json().as_bytes())?;
@@ -147,7 +149,7 @@ fn compile(
         return Ok((report, Err(failure)));
     }
 
-    let flash = pack(&app_file, &boot, &app, version, numbers)?;
+    let flash = pack(layout, &app_file, &boot, &app, version, numbers)?;
     // The program last, so that it is never there with an older note.
     let mut note = built_for(project, &system, name, version)
         .map(|(key, value)| (key, string(&value)))
@@ -160,6 +162,7 @@ fn compile(
         version: version.into(),
         folder: out,
         flash,
+        layout,
     };
 
     if json {
@@ -170,7 +173,7 @@ fn compile(
             ("profile", string(project.files.profile.id)),
             ("target", string(project.target())),
             ("program_bytes", app.len().to_string()),
-            ("program_limit", MAX_PROGRAM.to_string()),
+            ("program_limit", program_limit.to_string()),
             ("bootloader_bytes", boot.len().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
             ("warnings", problems_json(&project.files.warnings)),
@@ -184,9 +187,9 @@ fn compile(
         project.files.profile.id,
         project.target(),
         app.len().div_ceil(1024),
-        MAX_PROGRAM / 1024,
+        program_limit / 1024,
         boot.len().div_ceil(1024),
-        MAX_BOOTLOADER / 1024,
+        bootloader_limit / 1024,
         shown.display()
     );
     Ok((report, Ok((image, text))))
@@ -231,6 +234,7 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
         version: version.into(),
         folder,
         flash,
+        layout: &layout::MICRO,
     })
 }
 
@@ -389,6 +393,7 @@ fn check_budgets(budgets: &[Budget]) -> Result<(), Failure> {
 
 /// Puts everything where it belongs in flash, and lets the bootloader's own code choose.
 fn pack(
+    layout: &FlashLayout,
     app_file: &Path,
     boot: &[u8],
     app: &[u8],
@@ -396,10 +401,18 @@ fn pack(
     numbers: [u16; 3],
 ) -> Result<Vec<u8>, Failure> {
     let failed = |e: Box<dyn std::error::Error>| Failure::failed(e.to_string());
-    let record = auris_pack::record(&app_file.display().to_string(), app.to_vec(), version);
-    let flash = auris_pack::flash_image(boot, app, &record.map_err(failed)?).map_err(failed)?;
-    let choice = FlashFile::padded(flash.clone()).reset().map_err(failed)?;
-    let choice = choice.choice;
+    let record = auris_pack::record(
+        layout,
+        &app_file.display().to_string(),
+        app.to_vec(),
+        version,
+    );
+    let flash =
+        auris_pack::flash_image(layout, boot, app, &record.map_err(failed)?).map_err(failed)?;
+    let choice = FlashFile::padded(layout, flash.clone())
+        .reset()
+        .map_err(failed)?
+        .choice;
     if choice.slot != Slot::A || choice.image.version != numbers {
         return Err(Failure::failed(format!(
             "the bootloader would start something else: {choice:?}. This is a fault in Auris"
@@ -438,32 +451,48 @@ mod tests {
     }
 
     #[test]
-    fn the_limits_are_704_and_48_kib() {
-        let check = |program, bootloader| {
+    fn a_program_over_the_limit_is_refused() {
+        let check = |layout: &FlashLayout, program, bootloader| {
             let budget = |name: &str, bytes, limit| Budget {
                 name: name.into(),
                 bytes,
                 limit,
             };
             check_budgets(&[
-                budget("program", program, MAX_PROGRAM),
-                budget("bootloader", bootloader, MAX_BOOTLOADER),
+                budget("program", program, layout.program_limit as usize),
+                budget("bootloader", bootloader, layout.bootloader_limit() as usize),
             ])
         };
-        assert!(check(720_896, 49_152).is_ok());
-        for (program, bootloader, message) in [
+        for (layout, limit) in [
+            (layout::MICRO, 720_896),
+            (layout::LITE_1M, 454_656),
+            (layout::LITE_512K, 192_512),
+        ] {
+            assert!(check(&layout, limit, 49_152).is_ok(), "{}", layout.name);
+            assert!(check(&layout, limit + 1, 49_152).is_err());
+            assert!(check(&layout, limit, 49_153).is_err());
+        }
+        for (layout, program, bootloader, message) in [
             (
+                layout::LITE_512K,
+                192_516,
+                49_152,
+                "the program is 189 KiB, but the limit is 188 KiB. Make it 4 bytes smaller",
+            ),
+            (
+                layout::MICRO,
                 720_900,
                 49_152,
                 "the program is 705 KiB, but the limit is 704 KiB. Make it 4 bytes smaller",
             ),
             (
+                layout::MICRO,
                 720_896,
                 49_153,
                 "the bootloader is 49 KiB, but the limit is 48 KiB. Make it 1 bytes smaller",
             ),
         ] {
-            let error = format!("{:?}", check(program, bootloader).unwrap_err());
+            let error = format!("{:?}", check(&layout, program, bootloader).unwrap_err());
             assert!(error.contains("code: 4"), "{error}");
             assert!(error.contains(message), "{error}");
         }
