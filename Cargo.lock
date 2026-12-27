@@ -643,6 +643,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-update-test"
+version = "0.0.0"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "ff"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

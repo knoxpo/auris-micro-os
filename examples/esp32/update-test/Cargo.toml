@@ -1,0 +1,21 @@
+[package]
+name = "example-esp32-update-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Another program, to update to.
+second = []
+# One that crashes in its trial.
+broken = []
+
+[[bin]]
+name = "example-esp32-update-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "update"] }
