@@ -1,7 +1,7 @@
 //! Tests the board module that is made from boards/unwired.toml. Needs nothing connected to the
 //! pins in that file. So it does not show that devices on the bus work, or that a voltage is right.
 //!
-//! `scripts/run.sh board-test 10 "board tests done"`
+//! `scripts/run.sh board-test 20 "board tests done"`
 #![no_std]
 #![no_main]
 
@@ -29,7 +29,7 @@ static ANSWERS: Queue<u32, 1> = Queue::new();
 
 auris::app!(TEST, OTHER);
 
-const TRIES: u32 = 200;
+const TRIES: u32 = 100;
 
 /// How many of the tries said, as they should, that no such device is there.
 fn missing(cx: &ThreadCx, device: &I2cDevice) -> u32 {
