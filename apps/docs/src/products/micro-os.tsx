@@ -254,7 +254,7 @@ export default function MicroOs() {
 
       <Section
         title="Side by side"
-        text="Only Micro exists. For the others, this is a direction that follows from measured sizes. Open means that a size has to be measured first."
+        text="Only Micro exists. For the others, this is a direction that follows from measured sizes. Open means that it is not decided, or that a size has to be measured first."
       >
         <Compared />
       </Section>

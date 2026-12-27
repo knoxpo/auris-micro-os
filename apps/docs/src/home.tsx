@@ -216,7 +216,7 @@ export function Home() {
                 name="Auris Connect"
                 url="/connect"
                 title="Next: talk to a phone"
-                text="An example has paired with an iPhone over Bluetooth. Your own programs cannot use it yet."
+                text="An iPhone has paired with an example and stayed connected for an hour. Your own program cannot use Bluetooth yet."
                 note="In development"
               >
                 <ConnectPicture />
@@ -283,7 +283,7 @@ export function Home() {
             <p>One line will install the auris command on macOS and Linux.</p>
             <Command />
             <p className="au-closing-note">
-              It works from the first release on. Until then, the quick start begins with the repository.
+              It works from the first normal release on. Until then, the quick start begins with the repository.
             </p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link to="/docs/quick-start" className="au-button" data-primary>

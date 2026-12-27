@@ -47,4 +47,4 @@ These are twelve functions. With the feature [`trace`](trace.md), there is one m
 
 The [ESP32](../boards/espressif/esp32-devkit-v1/start-up.md) is the only port. It keeps the code of the kernel in RAM.
 
-The kernel, the boot logic and the crash records also build for RISC-V without a change, and `scripts/check.sh` tests that they do. No RISC-V chip runs them yet.
+The kernel, async tasks, the Bluetooth package, the boot logic and the crash records also build for RISC-V without a change, and `scripts/check.sh` tests that they do. No RISC-V chip runs them yet.

@@ -153,7 +153,7 @@ export default function Compare() {
             'Bluetooth in an example, with an iPhone connected for an hour',
           ]}
           planned={[
-            'A first release, and use in any product',
+            'A normal release, and use in any product',
             'A second chip. The kernel builds for RISC-V, but has not run on such a chip',
             'Wi-Fi, updates by radio, signed images and the second core',
             'The 24-hour stress test. The longest run so far took 30 minutes',

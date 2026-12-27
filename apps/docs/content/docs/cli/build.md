@@ -35,7 +35,7 @@ After this, it prints the [build report](build-report.md): what takes flash and 
 ```steps What it does
 # Reads the project | auris.toml, the board file and what Cargo knows
 # Compiles the program | With the ESP32 compiler and linker, which it finds by itself
-# Refuses Espressif packages | Only the radio may bring one
+# Refuses Espressif packages | Only the radio driver may bring one
 # Checks the wiring
 - [Board checks](../boards/checks.md): A mistake in the board file stops the build.
 # Compiles the bootloader | From the same copy of Auris

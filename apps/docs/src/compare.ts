@@ -161,7 +161,7 @@ type Row = [what: string, auris: string, ...others: string[]];
 
 export const kernel: Row[] = [
   ['Language', 'Rust', 'Rust', 'Rust', 'C', 'C', 'C. Programs also in C++ or Rust', 'C++'],
-  ['What runs', 'Threads', 'Threads and async tasks', 'Async tasks', 'Tasks, which are threads', 'Tasks of FreeRTOS', 'Threads', 'One loop. On the ESP32, in a FreeRTOS task'],
+  ['What runs', 'Threads. Async tasks only in examples', 'Threads and async tasks', 'Async tasks', 'Tasks, which are threads', 'Tasks of FreeRTOS', 'Threads', 'One loop. On the ESP32, in a FreeRTOS task'],
   ['Urgent work interrupts the rest', 'Yes', 'Yes', 'Between executors, not within one', 'Yes, a setting', 'Yes', 'Yes, unless a thread is cooperative', 'In the plain loop, only interrupt handlers'],
   ['Equal priority', 'Turns of 10 ms', 'Runs until it waits', 'Runs until it awaits', 'Turns, a setting', 'Turns', 'Turns, a setting', 'Does not apply'],
   ['Mutex with priority inheritance', 'Yes', 'Yes', 'Not found in its pages', 'Yes', 'Yes', 'Yes', 'Not in the language'],
@@ -178,7 +178,7 @@ export const ecosystem: Row[] = [
   ['Wi-Fi and network', 'Planned', 'Wi-Fi and Ethernet, by board', 'Network stack, and drivers for some chips', 'TCP/IP library', 'Wi-Fi and Ethernet', 'Wi-Fi, Ethernet, Thread and more', 'On the ESP32, Wi-Fi and Ethernet'],
   ['Updates', 'Two slots, one trial, way back. By cable, not signed', 'Way back, on some chips. By network in development', 'Trial and way back. Signatures optional', 'Not part of the kernel', 'By network, way back, signatures', 'Through MCUboot, signed', 'On the ESP32, by network'],
   ['Tools', 'auris', 'laze, on top of cargo', 'cargo and probe-rs', 'Your own build, or CMake', 'idf.py', 'west', 'Arduino IDE or arduino-cli'],
-  ['Newest version', 'No release yet', '0.6.0, October 2026', 'Executor 0.10.0', '11.3.3, October 2026', '6.1.1, November 2026', '4.5.1, December 2026', 'ESP32 core 4.0.0, November 2026'],
+  ['Newest version', 'No normal release yet', '0.6.0, October 2026', 'Executor 0.10.0', '11.3.3, October 2026', '6.1.1, November 2026', '4.5.1, December 2026', 'ESP32 core 4.0.0, November 2026'],
   ['Long-term support', 'None', 'Not found in its pages', 'Not found in its pages', 'Two years', '30 months for each version', 'Yes, 3.7 until July 2029', 'Not found in its pages'],
   ['Licence', 'MIT or Apache-2.0', 'MIT or Apache-2.0', 'MIT or Apache-2.0', 'MIT', 'Apache-2.0', 'Apache-2.0', 'LGPL-2.1 for the core'],
 ];

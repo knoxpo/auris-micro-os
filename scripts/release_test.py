@@ -4,6 +4,8 @@ import contextlib, hashlib, importlib.util, io, json, os, pty, select, shutil, s
 import subprocess, sys, tarfile, tempfile, time, zipfile
 from pathlib import Path
 
+# A compiled copy of release.py in scripts/ would be a change that is not committed.
+sys.dont_write_bytecode = True
 here = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("release", here / "release.py")
 release = importlib.util.module_from_spec(spec)
@@ -16,7 +18,7 @@ runtimes = [found for found in map(shutil.which, ("node", "bun")) if found]
 root = work / "repository"
 shutil.copytree(here.parent / "npm", root / "npm")
 (root / "scripts").mkdir()
-(root / "docs").mkdir()
+(root / "docs/releases").mkdir(parents=True)
 for name in ("install.sh", "install.ps1"):
     shutil.copy(here / name, root / "scripts")
 for name in ("README.md", "docs/install.md"):
@@ -60,27 +62,51 @@ tools = work / "tools"
 tools.mkdir()
 calls = work / "calls"
 (tools / "npm").write_text(f'''#!/bin/sh
-echo "$@" >>"{calls}"
-[ "$1" != view ] || {{ [ "$2" = "$ON_NPM" ] && echo 0.1.0 || exit 1; }}
+case $1 in
+  --version) echo "${{NPM_VERSION:-11.15.0}}" ;;
+  view) echo "$@" >>"{calls}"; [ "$2" = "$ON_NPM" ] && echo "${{2##*@}}" || exit 1 ;;
+  stage)
+    [ "$2" = list ] || {{ echo "$@" >>"{calls}"; case $3 in *"${{REFUSED:-nothing}}"*) exit 1 ;; esac; exit 0; }}
+    [ "$3" != "$BROKEN" ] || {{ echo "npm error"; exit 1; }}
+    [ "$3" != "$STAGED" ] || {{ echo "[{{\\"packageName\\": \\"$3\\", \\"version\\": \\"$STAGED_VERSION\\"}}]"; exit 0; }}
+    echo "[]" ;;
+esac
 ''')
-(tools / "npm").chmod(0o755)
+# `gh` knows no release, a draft, or a public one, or cannot reach GitHub.
+(tools / "gh").write_text(f'''#!/bin/sh
+echo "$@" >>"{calls}"
+[ "$2" = view ] || exit 0
+case $ON_GITHUB in
+  "") echo "release not found" >&2; exit 1 ;;
+  down) echo "HTTP 502" >&2; exit 1 ;;
+  *) echo "$ON_GITHUB" ;;
+esac
+''')
+for name in ("npm", "gh"):
+    (tools / name).chmod(0o755)
 os.environ["PATH"] = f"{tools}:{os.environ['PATH']}"
-os.environ.pop("GITHUB_ACTIONS", None)
-os.environ["ON_NPM"] = ""
+for name in ("GITHUB_ACTIONS", "GITHUB_REF_NAME", "NPM_VERSION"):
+    os.environ.pop(name, None)
+for name in ("ON_NPM", "STAGED", "STAGED_VERSION", "BROKEN", "REFUSED", "ON_GITHUB"):
+    os.environ[name] = ""
 PROGRAM = b"#!/bin/sh\necho auris 0.1.0\n"
 licensed = CARGO.replace("0.0.0", "0.1.0").replace('edition', 'license = "TEST"\nedition')
 
 
-def prepare(cargo=licensed, licence=True, tag="v0.1.0", dirty=False, missing=False, old=None):
+def prepare(cargo=licensed, licence=True, tag="v0.1.0", dirty=False, missing=False, old=None, notes=True):
     """A checkout that could be published, except for one thing."""
     (root / "Cargo.toml").write_text(cargo)
     for name, text in texts.items():
         (root / name).write_text(text if name == old else release.UNPUBLISHED.sub("", text))
     (root / "LICENSE").write_text("test") if licence else (root / "LICENSE").unlink(missing_ok=True)
     shutil.rmtree(root / "target", ignore_errors=True)
+    shutil.rmtree(root / "docs/releases")
+    (root / "docs/releases").mkdir()
+    if notes:
+        release.notes(release.current_version()).write_text("what is new")
     git("add", ".")
     git("commit", "--allow-empty", "-qm", "next")
-    subprocess.run(["git", "tag", "-d", "v0.1.0", "v0.0.0", "v9"], cwd=root, capture_output=True)
+    subprocess.run(["git", "tag", "-d", "v0.1.0", "v0.0.0", "v9", "v0.1.0-preview.1"], cwd=root, capture_output=True)
     git("tag", tag)
     for target in release.TARGETS:
         if not (missing and "linux" in target):
@@ -96,29 +122,39 @@ for changes, reason in [
     (dict(licence=False), "there is no LICENSE file"),
     (dict(cargo=licensed.replace("license", "licence")), "Cargo.toml has no license"),
     (dict(dirty=True), "changes that are not committed"),
+    (dict(notes=False), "there are no release notes in docs/releases/0.1.0.md"),
     (dict(tag="v9"), "the tag v0.1.0 is not on this commit"),
     (dict(missing=True), "is missing"),
     *((dict(old=name), f"there is no release: {name}") for name in release.TEXTS if release.UNPUBLISHED.search(texts[name])),
 ]:
     prepare(**changes)
-    out, code = run(release.publish, True)
-    reasons = [line for line in out.splitlines() if line.startswith("in the way: ")]
-    assert reasons and all(reason in line for line in reasons), out
-    assert code == "release: nothing was published" and calls.read_text() == "", (code, calls.read_text())
+    for function, end in ((release.publish, "nothing was handed to npm"), (release.draft, "no draft was made")):
+        out, code = run(function, True)
+        reasons = [line for line in out.splitlines() if line.startswith("in the way: ")]
+        assert reasons and all(reason in line for line in reasons), out
+        assert code == f"release: {end}" and calls.read_text() == "", (code, calls.read_text())
     (root / "new").unlink(missing_ok=True)
 
 # A dry run never publishes. A real one starts with the systems, and skips what is there already.
 prepare()
 assert run(release.check) == ("version 0.1.0\n  ready to publish\n", 0)
 out, code = run(release.publish, False)
-assert code == 0 and "Nothing was published" in out, out
-assert len(calls.read_text().splitlines()) == 5
-assert all(line.startswith("publish ") and line.endswith("--dry-run") for line in calls.read_text().splitlines())
+assert code == 0 and "Nothing was handed to npm" in out, out
+
+
+def staged():
+    """How npm was asked to stage a package, without asking what is there."""
+    return [line for line in calls.read_text().splitlines() if line.startswith("stage publish ")]
+
+
+assert len(staged()) == 5 and not [line for line in calls.read_text().splitlines() if line.startswith("publish")]
+assert all(line.endswith(" --access public --tag latest --dry-run") for line in staged()), staged()
 calls.write_text("")
-os.environ["ON_NPM"] = "@knoxpo/auris-linux-x64@0.1.0".replace("@knoxpo/auris", manifest["name"])
+os.environ["ON_NPM"] = f"{manifest['name']}-linux-x64@0.1.0"
 out, code = run(release.publish, True)
 assert code == 0, out
-published = [Path(line.split()[1]).name for line in calls.read_text().splitlines() if line.startswith("publish")]
+assert all(line.endswith(" --access public --tag latest") for line in staged()), staged()
+published = [Path(line.split()[2]).name for line in staged()]
 names = {target: release.tgz_name(name, "0.1.0") for target, name in release.platform_packages().items()}
 main = release.tgz_name(manifest["name"], "0.1.0")
 assert published == [name for target, name in names.items() if target != "x86_64-unknown-linux-musl"] + [main]
@@ -168,13 +204,91 @@ for target in release.TARGETS:
 run(release.pack)
 assert everything() == first, "the same input gave other files"
 
+# A second start goes on where the first one stopped, and stages nothing twice.
+calls.write_text("")
+os.environ.update(ON_NPM="", STAGED=manifest["name"], STAGED_VERSION="0.1.0")
+out, code = run(release.publish, True)
+assert code == 0 and len(staged()) == 4 and f"{manifest['name']} 0.1.0 waits for approval already" in out, out
+assert "Approve all 5 packages" in out, out
+# Another version that waits does not count, and neither does an answer that is an error.
+for changes in (dict(STAGED_VERSION="0.0.9"), dict(BROKEN=manifest["name"])):
+    calls.write_text("")
+    os.environ.update(changes)
+    assert run(release.publish, True)[1] == 0 and len(staged()) == 5
+# A package that npm refuses does not stop the others, and is named at the end.
+first_package = next(iter(release.platform_packages().values()))
+for broken, hint in (("", False), (first_package, True)):
+    calls.write_text("")
+    os.environ.update(STAGED="", BROKEN=broken, REFUSED=release.tgz_name(first_package, "0.1.0"))
+    out, code = run(release.publish, True)
+    assert len(staged()) == 5 and code.startswith(f"release: npm did not take {first_package}"), (out, code)
+    assert "Approve all" not in out and ("Staged Packages" in code) == ("npm error" in out) == hint, (out, code)
+os.environ.update(STAGED="", BROKEN="", REFUSED="", NPM_VERSION="11.14.9")
+calls.write_text("")
+assert "npm has to be 11.15.0 or newer" in run(release.publish, True)[1] and not staged()
+del os.environ["NPM_VERSION"]
+os.environ["GITHUB_ACTIONS"] = "true"
+assert run(release.publish, True)[1] == 0 and all(line.endswith(" --provenance") for line in staged())
+del os.environ["GITHUB_ACTIONS"]
+
+
+# The draft: a new one, one from an earlier start, one that is public, and no answer from GitHub.
+def drafted(on_github, live=True):
+    calls.write_text("")
+    os.environ["ON_GITHUB"] = on_github
+    out, code = run(release.draft, live)
+    return out, code, [line for line in calls.read_text().splitlines() if not line.startswith("release view")]
+
+
+out, code, asked = drafted("")
+assert code == 0 and len(asked) == 1 and asked[0].startswith("release create v0.1.0 "), (out, asked)
+assert "--draft --verify-tag" in asked[0] and "--prerelease" not in asked[0], asked
+assert all(str(path) in asked[0] for path in github.iterdir()) and "docs/releases/0.1.0.md" in asked[0], asked
+out, code, asked = drafted("true")
+assert code == 0 and len(asked) == 2 and asked[0] == "release edit v0.1.0 --prerelease=false", asked
+assert asked[1].startswith("release upload v0.1.0 ") and asked[1].endswith(" --clobber"), asked
+assert all(str(path) in asked[1] for path in github.iterdir()), asked
+out, code, asked = drafted("false")
+assert code == 0 and not asked and "is public already" in out, (out, asked)
+out, code, asked = drafted("down")
+assert "HTTP 502" in code and not asked, (code, asked)
+assert drafted("", live=False)[1:] == (0, [])
+os.environ["GITHUB_REF_NAME"] = "v9"
+out, code, asked = drafted("")
+assert code == "release: no draft was made" and "started on v9" in out and not asked, out
+del os.environ["GITHUB_REF_NAME"]
+
+# A preview: another tag on npm, marked on GitHub, and install scripts that know their version.
+preview = "0.1.0-preview.1"
+prepare(cargo=licensed.replace("0.1.0", preview), tag=f"v{preview}")
+assert run(release.check) == (f"version {preview}\n  ready to publish\n", 0)
+assert run(release.publish, True)[1] == 0 and len(staged()) == 5
+assert all(line.endswith(" --access public --tag preview") for line in staged()), staged()
+out, code, asked = drafted("")
+assert code == 0 and asked[0].startswith(f"release create v{preview} ") and asked[0].endswith(" --prerelease"), asked
+# A draft that lost its mark gets it back.
+assert drafted("true")[2][0] == f"release edit v{preview} --prerelease=true"
+for name, line in (("install.sh", f"\npreview={preview}\n"), ("install.ps1", f"\n    $preview = '{preview}'\n")):
+    ours, packed = (root / "scripts" / name).read_text(), (github / name).read_text()
+    assert packed.count(line) == 1, name
+    assert packed.replace(line, line.replace(preview, "")) == ours, name
+package = json.loads(content(npm / release.tgz_name(manifest["name"], preview))["package/package.json"][0])
+assert package["version"] == preview and set(package["optionalDependencies"].values()) == {preview}
+# A normal release has the scripts as they are, so they bring the latest one.
+prepare()
+for name in ("install.sh", "install.ps1"):
+    assert (github / name).read_bytes() == (root / "scripts" / name).read_bytes()
+
 # Only the version of the workspace changes.
 os.environ["PATH"] = f"{tools}:/usr/bin:/bin"
 (tools / "cargo").write_text("#!/bin/sh\n")
 (tools / "cargo").chmod(0o755)
-assert run(release.set_version, "1.2")[1] == "release: 1.2 is not three numbers, such as 0.1.0"
-assert run(release.set_version, "1.2.3")[1] == 0
-assert (root / "Cargo.toml").read_text() == licensed.replace("0.1.0", "1.2.3")
+for wrong in ("1.2", "1.2.3-preview", "1.2.3-preview.0", "1.2.3-preview.01", "1.2.3-preview.1.2", "1.2.3-Preview.1",
+              "1.2.3-rc.1", "1.2.3+preview.1", "v1.2.3", "1.2.3 ", "1.2.3\n", "\u0661.2.3"):
+    assert "is not a version such as" in run(release.set_version, wrong)[1], wrong
+for new in ("1.2.3", "1.2.3-preview.1", "1.2.3-preview.12", "1.2.3"):
+    assert run(release.set_version, new)[1] == 0
+    assert (root / "Cargo.toml").read_text() == licensed.replace("0.1.0", new)
 
 
 # The checks of a built program: a Linux one with and without a loader, and folders in it.

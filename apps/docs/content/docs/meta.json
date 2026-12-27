@@ -85,7 +85,8 @@
           "title": "Working together",
           "pages": [
             "kernel/primitives",
-            "kernel/interrupts"
+            "kernel/interrupts",
+            "kernel/async-tasks"
           ]
         },
         {
@@ -138,20 +139,23 @@
     },
     {
       "title": "Auris Connect",
-      "description": "The groundwork for Bluetooth, which works in an example",
+      "description": "An example pairs with a phone. Not in the auris package yet",
       "sections": [
         {
           "title": "Getting started",
           "pages": [
-            "connect/index"
+            "connect/index",
+            "connect/first-connection"
           ]
         },
         {
           "title": "Radio",
           "pages": [
+            "connect/host",
+            "connect/radio-copy",
             "connect/factory-data",
             "connect/random-numbers",
-            "connect/radio-copy",
+            "connect/measured",
             "connect/size-test"
           ]
         }

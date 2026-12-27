@@ -31,7 +31,7 @@ const radios: Radio[] = [
     name: 'Bluetooth LE',
     id: 'bluetooth',
     ring: 0,
-    state: 'In work, for version 0.1',
+    state: 'An example works, the rest is for version 0.1',
     text: 'Set up, watch, control and update a device from a phone, with little power.',
     hardware: 'Built into many chips',
   },
@@ -176,8 +176,8 @@ function Tracking() {
   );
 }
 
-type State = 'Works' | 'Example' | 'Planned';
-/* Items 2.1 to 2.5 and M6 of docs/roadmap.md, with their states. */
+type State = 'Works' | 'Builds' | 'Partly' | 'Planned';
+/* Items 2.1 to 2.5 and M6 of docs/roadmap.md, with their states there. */
 const route: Array<{ name: string; state: State; text: string; url?: string }> = [
   {
     name: 'Address',
@@ -194,28 +194,32 @@ const route: Array<{ name: string; state: State; text: string; url?: string }> =
   {
     name: 'Radio driver',
     state: 'Works',
-    text: 'It stands on the hardware layer and the kernel of Auris, without esp-hal.',
+    text: 'It runs on the hardware layer and the kernel of Auris, without esp-hal.',
     url: '/docs/connect/radio-copy',
   },
   {
     name: 'Radio start',
     state: 'Works',
-    text: 'The controller starts on the first board in about a quarter of a second, and uses its stored calibration again.',
+    text: 'The controller starts on the first board in about a quarter of a second.',
+    url: '/docs/connect/measured',
   },
   {
     name: 'Packets',
     state: 'Works',
-    text: 'The Bluetooth host talks to the controller, which never sends more than the host can take.',
+    text: 'The Bluetooth host talks to the controller.',
+    url: '/docs/connect/host',
   },
   {
     name: 'First connection',
-    state: 'Example',
-    text: 'An iPhone saw the device, paired with it, and stayed connected for an hour without a loss.',
+    state: 'Works',
+    text: 'An iPhone found the example, and one connection held for an hour.',
+    url: '/docs/connect/first-connection',
   },
   {
-    name: 'In your program',
-    state: 'Planned',
-    text: 'Then come stored keys, permissions and reconnecting, and a way to use it from the auris package.',
+    name: 'Pairing',
+    state: 'Partly',
+    text: 'An iPhone has paired with the example. Stored keys, permissions and reconnecting come next.',
+    url: '/docs/connect/first-connection',
   },
 ];
 
@@ -320,7 +324,7 @@ export default function Connect() {
     <ProductPage
       name="Auris Connect"
       headline="Six ways to reach a device."
-      lead="Find it, know it, pair it, and keep track of it. Auris Connect is meant to do that the same careful way over each radio, beginning with Bluetooth LE. An example has paired with an iPhone and stayed connected for an hour. Your own programs cannot use it yet, so this page shows the plan and how far it is."
+      lead="Find it, know it, pair it, and keep track of it. Auris Connect is meant to do that the same careful way over each radio, beginning with Bluetooth LE. An iPhone has paired with an example. The rest of this page is the plan, and how far it is."
       chip="In development"
       start={['See what exists', '/docs/connect']}
       hero={<Reach />}
@@ -449,7 +453,7 @@ export default function Connect() {
           </div>
           <p className="faint">
             Pairing alone takes 112.4 KiB of that. This is the example of the chip's maker with pairing added, built
-            only to measure it on the first board. The Bluetooth example of Auris itself takes 390.9 KiB. The two do not do quite the same.
+            only to measure it on the first board. The Bluetooth example of Auris, also with pairing, takes 390.9 KiB.
           </p>
         </div>
       </Section>
@@ -483,11 +487,12 @@ export default function Connect() {
         works={[
           'The factory address and the calibration of the chip',
           'Random numbers that are refused without a noise source',
-          'The radio driver and the Bluetooth host, on the first board',
-          'In an example: an iPhone paired and stayed connected for an hour',
+          'The radio driver starts Bluetooth on the first board',
+          'An example that an iPhone finds, connects to and pairs with. One connection held for an hour',
         ]}
         planned={[
-          'Bluetooth in your own programs, with keys that are stored',
+          'Bluetooth in the auris package, for your own program',
+          'Stored keys, permissions and reconnecting',
           'A protocol for devices, with Rust and Dart code from one schema',
           'State that stays the same on the device and the phone',
           'After version 0.1: Classic Bluetooth, Wi-Fi, Zigbee and Thread, LoRa and cellular',
