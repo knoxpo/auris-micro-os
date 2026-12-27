@@ -4,6 +4,7 @@ description = "Starts a program after the Auris bootloader: stack, vectors, memo
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lib]
