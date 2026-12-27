@@ -77,3 +77,16 @@ If there is more than one USB serial adapter, choose the board's port with `--po
 `AURIS_PORT` for the `auris` command, and with `PORT` for the scripts. Where several people or
 agents share the board, put `<this folder>/scripts/board.sh` in front of `auris flash` and
 `auris monitor`, so that they [take turns](docs/branches.md#sharing-the-test-board).
+
+## Licence
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option. Parts from other projects keep their own licences, which are named next to them.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the
+work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
+additional terms or conditions.
