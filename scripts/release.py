@@ -65,6 +65,12 @@ def licence_files():
     return sorted(p for p in ROOT.glob("LICENSE*") if p.is_file())
 
 
+# These say that nothing is published. The first three get into the release itself, where that would
+# be wrong for ever.
+UNPUBLISHED = re.compile(r"(Nothing is|Not)\s+published\s+yet|There\s+is\s+no\s+release\s+yet")
+TEXTS = ["npm/auris/README.md", "scripts/install.sh", "scripts/install.ps1", "docs/install.md", "README.md"]
+
+
 def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
@@ -78,6 +84,9 @@ def obstacles(version):
         found.append("there is no LICENSE file")
     if not workspace_setting(cargo_toml(), "license"):
         found.append("Cargo.toml has no license in [workspace.package]")
+    old = [name for name in TEXTS if UNPUBLISHED.search((ROOT / name).read_text(encoding="utf-8"))]
+    if old:
+        found.append(f"these still say that there is no release: {', '.join(old)}")
     if git("status", "--porcelain"):
         found.append("the checkout has changes that are not committed")
     if f"v{version}" not in git("tag", "--points-at", "HEAD").split():
@@ -202,6 +211,11 @@ def private_paths(program, folders):
             if any(text.encode() in program for text in {f, f.replace("\\", "/"), f.replace("\\", "\\\\")})]
 
 
+def needs_runtime(program):
+    """Whether a Windows program needs Microsoft's C runtime, which a new Windows does not have."""
+    return b"vcruntime140" in program.lower()
+
+
 def build(target):
     if target not in TARGETS:
         fail(f"there is no target {target}, only {', '.join(TARGETS)}")
@@ -211,11 +225,14 @@ def build(target):
     sysroot = subprocess.run(["rustc", "--print", "sysroot"], cwd=ROOT, check=True, capture_output=True,
                              text=True).stdout.strip()
     folders = [str(ROOT), cargo_home, str(Path.home())]
+    flags = [f"--remap-path-prefix={folder}={name}" for folder, name in [
+        (ROOT, "auris"), (cargo_home, "cargo"), (sysroot, "rust")]]
+    if target == WINDOWS:
+        flags.append("-Ctarget-feature=+crt-static")
     env = {**os.environ, "AURIS_RELEASE": version,
            "CARGO_PROFILE_RELEASE_DEBUG": "0", "CARGO_PROFILE_RELEASE_STRIP": "symbols",
            # The same as RUSTFLAGS, but a folder may have a space in its name.
-           "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(f"--remap-path-prefix={folder}={name}" for folder, name in [
-               (ROOT, "auris"), (cargo_home, "cargo"), (sysroot, "rust")])}
+           "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}
     out = ROOT / "target/release-cli"
     subprocess.run([cargo(), "build", "--release", "--locked", "-p", "auris-cli", "--target", target,
                     "--target-dir", str(out)], cwd=ROOT, env=env, check=True)
@@ -229,6 +246,8 @@ def build(target):
              f"and: {(said.stdout + said.stderr).strip()}")
     if "linux" in target and interpreter(program):
         fail(f"the program is not static: it needs {interpreter(program)}")
+    if target == WINDOWS and needs_runtime(program):
+        fail("the program needs VCRUNTIME140.dll, which a new Windows does not have")
     if private_paths(program, folders):
         fail(f"the program names folders of this computer: {', '.join(private_paths(program, folders))}")
 

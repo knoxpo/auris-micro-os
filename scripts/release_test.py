@@ -16,8 +16,12 @@ runtimes = [found for found in map(shutil.which, ("node", "bun")) if found]
 root = work / "repository"
 shutil.copytree(here.parent / "npm", root / "npm")
 (root / "scripts").mkdir()
+(root / "docs").mkdir()
 for name in ("install.sh", "install.ps1"):
     shutil.copy(here / name, root / "scripts")
+for name in ("README.md", "docs/install.md"):
+    shutil.copy(here.parent / name, root / name)
+texts = {name: (root / name).read_text() for name in release.TEXTS}
 (root / ".gitignore").write_text("/target/\n")
 CARGO = '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.0.0"\nedition = "2024"\n\n' \
         '[workspace.dependencies]\nversion = "=9.9.9"\n'
@@ -67,9 +71,11 @@ PROGRAM = b"#!/bin/sh\necho auris 0.1.0\n"
 licensed = CARGO.replace("0.0.0", "0.1.0").replace('edition', 'license = "TEST"\nedition')
 
 
-def prepare(cargo=licensed, licence=True, tag="v0.1.0", dirty=False, missing=False):
+def prepare(cargo=licensed, licence=True, tag="v0.1.0", dirty=False, missing=False, old=None):
     """A checkout that could be published, except for one thing."""
     (root / "Cargo.toml").write_text(cargo)
+    for name, text in texts.items():
+        (root / name).write_text(text if name == old else release.UNPUBLISHED.sub("", text))
     (root / "LICENSE").write_text("test") if licence else (root / "LICENSE").unlink(missing_ok=True)
     shutil.rmtree(root / "target", ignore_errors=True)
     git("add", ".")
@@ -92,6 +98,7 @@ for changes, reason in [
     (dict(dirty=True), "changes that are not committed"),
     (dict(tag="v9"), "the tag v0.1.0 is not on this commit"),
     (dict(missing=True), "is missing"),
+    *((dict(old=name), f"there is no release: {name}") for name in release.TEXTS if release.UNPUBLISHED.search(texts[name])),
 ]:
     prepare(**changes)
     out, code = run(release.publish, True)
@@ -183,6 +190,7 @@ def linux_program(kinds):
 assert release.interpreter(linux_program([1, 2])) is None
 assert release.interpreter(linux_program([1, 3])) == "/lib/x"
 assert release.private_paths(b"..C:/Users/me/x..", ["C:\\Users\\me", "/home/me"]) == ["C:\\Users\\me"]
+assert release.needs_runtime(b"..VCRUNTIME140.dll..") and not release.needs_runtime(b"..KERNEL32.dll..")
 assert release.private_paths(b"..auris/src..", ["/home/me"]) == []
 
 
@@ -242,15 +250,17 @@ time.sleep(15)
     out, code = terminal([runtime, script, "wait"], b"\x03")
     assert code in (1, 130), (out, code)
     # Whoever stops the launcher stops the command too.
-    child = subprocess.Popen([runtime, script, "wait"], stdout=subprocess.PIPE, text=True)
-    pid = int(child.stdout.readline().split()[1])
-    child.terminate()
-    assert child.wait(10) == 128 + signal.SIGTERM
-    try:
-        os.kill(pid, 0)
-        raise AssertionError("the command still runs")
-    except ProcessLookupError:
-        pass
+    for number in (signal.SIGTERM, signal.SIGINT):
+        child = subprocess.Popen([runtime, script, "wait"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True)
+        pid = int(child.stdout.readline().split()[1])
+        child.send_signal(number)
+        assert child.wait(10) in (1, 128 + number)
+        try:
+            os.kill(pid, 0)
+            raise AssertionError("the command still runs")
+        except ProcessLookupError:
+            pass
     print(f"ok    npm launcher with {Path(runtime).stem}")
 
 

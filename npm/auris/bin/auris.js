@@ -6,9 +6,13 @@ const { spawn } = require('node:child_process');
 const { constants } = require('node:os');
 const { dirname, join } = require('node:path');
 
-// The terminal sends Ctrl-C to both. Only the command may act on it, so that `auris monitor` ends
-// with its own exit code.
-process.on('SIGINT', () => {});
+// A terminal sends Ctrl-C to both. Only the command may act on it, so that `auris monitor` ends with
+// its own exit code. Without a terminal, another program may have sent it to this process alone.
+const terminal = [process.stdin, process.stdout, process.stderr].some((stream) => stream.isTTY);
+let child;
+process.on('SIGINT', () => {
+  if (!terminal) child?.kill('SIGINT');
+});
 
 const system = `${process.platform}-${process.arch}`;
 const name = `${require('../package.json').name}-${system}`;
@@ -27,7 +31,7 @@ try {
 }
 
 const program = join(folder, process.platform === 'win32' ? 'auris.exe' : 'auris');
-const child = spawn(program, process.argv.slice(2), { stdio: 'inherit' });
+child = spawn(program, process.argv.slice(2), { stdio: 'inherit' });
 // These reach only this process if another program sends them.
 for (const signal of ['SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill(signal));
 child.on('error', (error) => {
