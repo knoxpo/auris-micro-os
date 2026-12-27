@@ -14,3 +14,4 @@ bench = false
 [dependencies]
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
+auris-ota-link.workspace = true
