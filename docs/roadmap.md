@@ -160,8 +160,11 @@ the same work as an item from the PRD, the two are joined then.
 - [x] Generated board module
   Done when: a program names devices and not pins, and `board-test` passes on the ESP32.
   Proof on the ESP32: `board-test` passed on 27 December 2026, at commit `423bdd6`, with nothing wired to the pins. `auris::board!` makes the module, and a program outside this repository compiles with it.
-  Not covered: the bus and the analog input work through the module only since a later commit, and `board-test` has not run on the ESP32 with it. Of the devices themselves, the module still gives out only pins and settings.
-- [ ] Test bench drivers
+  Not covered: the bus and the analog input work through the module only since a later commit, and `board-test` has not run on the ESP32 with it.
+- [ ] Test bench drivers. *Partly done.*
+  Works on the host, with simulated parts: buttons with bouncing, long presses and a button that is stuck at the start, lights that start off, the distance sensor VL53L0X, and a voltage behind two resistors with a calibration. A missing sensor, a stuck bus, a failure of any single transfer, a sensor that never finishes and an old result that stays are each an error within half a second, and the next call works. 47 breakages on purpose were each noticed, two of them only after better tests.
+  In programs: `auris.toml` and the board file choose them by name, and the program gets a device to use, not a pin. `board-test` tests them with nothing connected, and `bench` uses all of them. They build, but neither has run on the ESP32 yet. The emulator has no pins, bus or ADC, so it shows nothing about them.
+  Missing: `board-test` on the ESP32, `bench` with the real parts, a ruler beside the distance and a multimeter beside the voltage. What ST's own code sets up in the VL53L0X is left out, so its range and accuracy are not known. Buttons look every 5 ms, and use neither the edge interrupt nor the wake-up yet.
 - [x] Build report
   Done when: `auris build` shows image size, each memory region with stacks and heap, the largest parts, what is in the image and why, and what is left out, as text and as stable JSON, and ends with exit code 4 when a budget is exceeded.
   Proof: `scripts/project_test.sh` fills the program to exactly 704 KiB, and the upper data RAM, the instruction RAM and the RTC memory to the last byte. That builds, and a little more is refused each time. The main data RAM goes to within 63 bytes, and the next step of 64 is refused. The [page](build-report.md) describes the JSON, and a test keeps its fields.

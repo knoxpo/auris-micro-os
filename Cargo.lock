@@ -227,6 +227,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-bench"
+version = "0.0.0"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "example-esp32-benchmark"
 version = "0.0.0"
 dependencies = [
