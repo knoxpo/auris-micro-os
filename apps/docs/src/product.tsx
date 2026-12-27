@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ModuleMark } from './marks';
 import { type ProductName, products } from './products';
-import { Footer, Logo, repository } from './site';
+import { Footer, Logo, menu, repository } from './site';
 
 /** The frame of the home page and of the product pages. */
 export function SiteLayout({ title, children }: { title: string; children: ReactNode }) {
@@ -14,10 +14,7 @@ export function SiteLayout({ title, children }: { title: string; children: React
   return (
     <HomeLayout
       nav={{ title: <Logo />, url: '/' }}
-      links={[
-        ...products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url })),
-        { text: 'Docs', url: '/docs' },
-      ]}
+      links={menu}
       githubUrl={repository}
     >
       {children}

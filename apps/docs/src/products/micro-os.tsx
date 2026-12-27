@@ -1,7 +1,7 @@
 import { Minus, Pause, Play, Plus } from 'lucide-react';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { program } from '../emulator';
+import { Snippet } from '../code';
 import { Points, ProductPage, Section, Today } from '../product';
 import { profiles } from '../profiles';
 import { compared, variants } from '../variants';
@@ -308,9 +308,7 @@ export default function MicroOs() {
         }
       >
         <div className="au-code">
-          <pre className="au-dark">
-            <code>{program}</code>
-          </pre>
+          <Snippet name="program" title="src/main.rs" />
           <ol>
             <li>
               <strong>A stack of its own.</strong> 4,096 bytes, set aside when the program is built. The

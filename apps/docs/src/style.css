@@ -575,6 +575,73 @@ button.au-part:hover,
   max-width: none;
 }
 
+/* The docs header: a badge after the logo, then the menu of the other pages. */
+.au-docs-badge {
+  margin-inline-start: 0.625rem;
+  padding: 0.25rem 0.5625rem;
+  border-radius: 0.375rem;
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+  font: 600 0.8125rem / 1.25 var(--font-display);
+}
+.au-docs-badge:hover {
+  background: color-mix(in oklab, var(--color-fd-primary) 88%, var(--color-fd-foreground));
+}
+.au-docs-nav {
+  display: none;
+  gap: 1.5rem;
+  margin-inline-start: 1.75rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+@media (min-width: 48rem) {
+  .au-docs-nav {
+    display: flex;
+  }
+  /* The header has the menu, so the sidebar does not repeat it. */
+  #nd-sidebar a.lg\:hidden:not([href^="https:"]) {
+    display: none;
+  }
+}
+/* On a tablet the search is only its icon, to leave room for the menu. */
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  .au-docs-nav {
+    gap: 1rem;
+    margin-inline-start: 1.25rem;
+  }
+  #nd-subnav > [data-header-body] > div {
+    flex: none;
+  }
+  #nd-subnav > [data-header-body] > [data-search-full] {
+    width: 2.25rem;
+    margin-inline-start: auto;
+    overflow: hidden;
+    color: transparent;
+  }
+  #nd-subnav [data-search-full] > svg {
+    flex: none;
+    color: var(--color-fd-muted-foreground);
+  }
+  #nd-subnav [data-search-full] > div {
+    display: none;
+  }
+}
+.au-docs-nav a {
+  color: var(--color-fd-muted-foreground);
+  transition: color 150ms;
+}
+.au-docs-nav a:hover {
+  color: var(--color-fd-foreground);
+}
+.au-docs-nav a[aria-current] {
+  color: var(--color-fd-primary);
+}
+:is(.au-docs-nav a, .au-docs-badge):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 3px;
+  border-radius: 0.375rem;
+}
+
 /* Fumadocs draws its controls as pills. Here they have the corners of everything else. */
 :is(#nd-nav, #nd-subnav) :is([data-search-full], [data-theme-toggle], [data-theme-toggle] *) {
   border-radius: var(--auris-radius-control);
@@ -1599,6 +1666,20 @@ button.au-part:hover,
   overflow-x: auto;
   font: 0.8125rem / 1.65 var(--font-mono);
 }
+/* Code on the product pages is dark in both themes, as every piece there is. */
+.au-code-dark {
+  --color-fd-card: #12141d;
+  --color-fd-border: #343849;
+  --color-fd-muted-foreground: #b8bbcb;
+  --color-fd-accent-foreground: #f8f7f3;
+  margin-block: 0;
+  border-color: #343849;
+  color: #f8f7f3;
+}
+.au-code .au-code-dark.shiki code span {
+  color: var(--shiki-dark);
+}
+
 .au-code ol {
   display: grid;
   gap: 1.25rem;

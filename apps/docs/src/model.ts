@@ -28,6 +28,8 @@ export interface SiteData<Tree> {
   pages: Page[];
   search: Record<string, string>;
   tree: Tree;
+  /** The coloured code of `snippets.ts`. */
+  snippets: Record<string, string>;
 }
 
 /** One box of a `layers`, `states` or `map` block, or one step of a `steps` block. */

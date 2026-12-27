@@ -1,10 +1,34 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, NavLink } from 'react-router';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
 import { products } from './products';
 
 export const repository = 'https://github.com/knoxpo/auris-micro-os';
+
+/** The menu at the top of every page. */
+export const menu = [
+  ...products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url })),
+  { text: 'Docs', url: '/docs' },
+];
+
+/** What follows the logo in the docs: a badge that says where the reader is, and the menu. */
+export function DocsNav() {
+  return (
+    <>
+      <Link to="/docs" className="au-docs-badge" aria-label="Start of the docs">
+        Docs
+      </Link>
+      <nav className="au-docs-nav" aria-label="Main">
+        {menu.map(({ text, url }) => (
+          <NavLink key={url} to={url}>
+            {text}
+          </NavLink>
+        ))}
+      </nav>
+    </>
+  );
+}
 
 /** The full lockup, never below the 160 px in width that the brand guide asks for. */
 export function Logo({ className = 'w-40' }: { className?: string }) {

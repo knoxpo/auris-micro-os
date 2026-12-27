@@ -1,13 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import data from '../cli-data.json';
+import { Snippet } from '../code';
 import CliEmulator from '../demos/cli-emulator';
 import { Points, ProductPage, Section, Today } from '../product';
+import { budgets } from '../snippets';
 
-/** The budgets of a new project, as the real command reported them. */
-const budgets = [...data.report.split('\n\n')[0].matchAll(/^ {2}(\S.*?) +(\d+) +(\d+) +\d+$/gm)].map(
-  ([, name, bytes, limit]) => ({ name, bytes: Number(bytes), limit: Number(limit) }),
-);
 const kib = (bytes: number) => Math.ceil(bytes / 1024);
 
 /** A program that grows until the build refuses it. */
@@ -146,18 +143,7 @@ export default function Cli() {
         }
       >
         <div className="au-code">
-          <pre className="au-dark">
-            <code>{`$ auris build --json
-
-"budgets": [
-  {
-    "name": "program",
-    "bytes": ${budgets[0].bytes},
-    "limit_bytes": ${budgets[0].limit},
-    "ok": true
-  },
-  …`}</code>
-          </pre>
+          <Snippet name="report" title="auris build --json, in part" />
           <dl className="au-codes">
             {codes.map(([code, text]) => (
               <div key={code}>

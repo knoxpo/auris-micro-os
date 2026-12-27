@@ -1,6 +1,5 @@
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { experimental_useSearch as useSearch } from 'fumadocs-core/search/client';
-import { CodeBlock, Pre } from 'fumadocs-ui/components/codeblock';
 import {
   SearchDialog,
   SearchDialogClose,
@@ -34,6 +33,7 @@ import {
   useNavigate,
 } from 'react-router';
 import { Illustration } from './blocks';
+import { Code, Snippets } from './code';
 import { Home } from './home';
 import Cli from './products/cli';
 import Connect from './products/connect';
@@ -42,7 +42,7 @@ import Ota from './products/ota';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
 import { withIcons } from './marks';
-import { Copyright, Logo, repository } from './site';
+import { Copyright, DocsNav, Logo, menu, repository } from './site';
 import './style.css';
 
 type Data = SiteData<PageTree.Root>;
@@ -56,7 +56,7 @@ const withBase = (html: string) =>
 
 type Segment =
   | { kind: 'html'; html: string }
-  | { kind: 'code'; code: string; lines: number }
+  | { kind: 'code'; code: string }
   | { kind: 'block'; block: Block };
 
 /** Split rendered Markdown into prose, code and figures, so that code gets a Fumadocs code block. */
@@ -70,11 +70,7 @@ function segmentsOf(html: string): Segment[] {
     if (match[2] !== undefined)
       segments.push({ kind: 'block', block: JSON.parse(decodeURIComponent(match[2])) });
     else
-      segments.push({
-        kind: 'code',
-        code: match[1],
-        lines: match[1].split('class="line"').length - 1,
-      });
+      segments.push({ kind: 'code', code: match[1] });
     last = match.index + match[0].length;
   }
   segments.push({ kind: 'html', html: html.slice(last) });
@@ -86,12 +82,7 @@ function Body({ html }: { html: string }) {
   // The segments of a page never change their order, so their index is a stable key.
   return segments.map((segment, index) => {
     if (segment.kind === 'block') return <Illustration key={index} block={segment.block} />;
-    if (segment.kind === 'code')
-      return (
-        <CodeBlock key={index} data-line-numbers={segment.lines > 1 || undefined}>
-          <Pre className="shiki" dangerouslySetInnerHTML={{ __html: segment.code }} />
-        </CodeBlock>
-      );
+    if (segment.kind === 'code') return <Code key={index} html={segment.code} />;
     return <div key={index} dangerouslySetInnerHTML={{ __html: withBase(segment.html) }} />;
   });
 }
@@ -225,7 +216,9 @@ function Documentation({ data }: { data: Data }) {
   return (
     <DocsLayout
       tree={tree}
-      nav={{ title: <Logo />, url: '/', mode: 'top' }}
+      nav={{ title: <Logo />, url: '/', mode: 'top', children: <DocsNav /> }}
+      // On a narrow screen the same links are at the top of the sidebar.
+      links={menu.map((link) => ({ ...link, on: 'menu' }))}
       githubUrl={repository}
     >
       {page ? <Article key={page.url} page={page} /> : <NotFound />}
@@ -270,7 +263,9 @@ try {
   });
   root.render(
     <StrictMode>
-      <RouterProvider router={router} />
+      <Snippets value={data.snippets}>
+        <RouterProvider router={router} />
+      </Snippets>
     </StrictMode>,
   );
 } catch (error) {
