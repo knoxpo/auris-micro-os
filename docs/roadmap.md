@@ -226,7 +226,8 @@ the same work as an item from the PRD, the two are joined then.
   On the ESP32: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes on the ESP32, also after 14 hard resets at random moments, with [these times](../benchmarks/ota-test-esp32.txt).
   In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes on the ESP32 in both sizes, also after 12 resets in the middle of the test in each, with [these results](../benchmarks/lite-updates-esp32.txt). Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
   Over the cable: `auris ota install` sends a release to a program that runs, and `auris::update` takes it, beside the text that the program prints. [The messages and frames](../apps/docs/content/docs/ota/cable.md). Tests on the computer run the real command against the real service with simulated flash, with lost, damaged, doubled and cut frames, a break at every part, restarts, and a cable that goes away. `scripts/update_test.sh` runs the whole way with a real program, and passes in the emulator in Micro and in both sizes of Lite. **It has not run on the ESP32 yet.** A program that does not use it stays the same to the byte.
-  Missing: a real power cut, the transfer over serial on the ESP32, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
+  The bootloader has a number, which a running program reads from flash. A manifest that needs a higher one is refused. `ota-test` checks this in the emulator, not yet on the ESP32.
+  Missing: a real power cut, the transfer over serial on the ESP32, a store for the security epoch, and the self-test within 60 seconds.
 - [ ] Storage. *Partly done.*
   Works on the host: `crates/storage`, a store for settings and pairing keys, in Micro in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
   `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
@@ -234,9 +235,14 @@ the same work as an item from the PRD, the two are joined then.
   Missing: cuts of the real power. No service or program uses the store yet.
 - [ ] Diagnostics
 - [ ] Supervisor
-- [ ] Serial recovery in the bootloader
+- [ ] Serial recovery in the bootloader. *Partly done.*
+  Written: if no slot holds a whole program, and only then, the bootloader waits for `auris ota recover`, writes slot A, checks it and starts it. This is in all profiles, also in Nano with its one slot. The rules are in `crates/boot/src/recovery.rs`. Tests on the computer cut the power at every write and erase, take the cable away after every request, and damage requests and replies.
+  It checks the SHA-256 but no signature, because without secure boot the ROM takes any program over the same cable.
+  Missing: all of it on the ESP32, with the restart by the watchdog, which the emulator does not have.
 - [ ] Secure boot, on the spare board only
-- [ ] **U-04** Serial recovery works with both slots damaged
+- [ ] **U-04** Serial recovery works with both slots damaged. *Partly done.*
+  `scripts/recovery_test.sh emulator` passes in Micro, both sizes of Lite and Nano: every slot is damaged, the cable goes away, the power is cut, and then the new program runs. Nothing outside slot A has changed.
+  Missing: `scripts/recovery_test.sh board` on the ESP32.
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
 - [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*
   Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11. `crates/storage/tests/update.rs` has point 10, the settings. Both run in the layouts of Micro and of both sizes of Lite.

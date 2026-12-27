@@ -147,7 +147,8 @@
             "ota/trial",
             "ota/image-format",
             "ota/updates",
-            "ota/cable"
+            "ota/cable",
+            "ota/recovery"
           ]
         }
       ]

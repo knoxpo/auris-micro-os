@@ -31,6 +31,7 @@ These were shown on the ESP32, with test images written to both slots over seria
 - [Image format](image-format.md): the bytes in flash
 - [Take an update](updates.md): how a signed update gets into the other slot
 - [Updates over the cable](cable.md): how a program takes one, and the messages on the line
+- [Recovery over the cable](recovery.md): what to do when no program can start
 
 ## One part for every chip
 

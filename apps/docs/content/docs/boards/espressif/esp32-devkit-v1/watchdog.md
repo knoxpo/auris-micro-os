@@ -21,7 +21,7 @@ A watchdog resets the chip unless the program shows in time that it still works.
 ```states The watchdog during the life of a program
 # * Bootloader @ 0,0 | 9 seconds
 - Trial: The start package takes over
-- Reset: The image cannot start, or the bootloader hangs
+- Reset: The bootloader hangs, or no program can start and no computer [sends one](../../../ota/recovery.md)
 # Trial @ 1,0 | 10 seconds
 - Off: The program has run for 5 seconds
 - After a panic: The program panics

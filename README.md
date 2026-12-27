@@ -43,6 +43,7 @@ scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairi
 scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
 scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
 scripts/update_test.sh board                          # sign updates and send them over the cable with `auris ota`
+scripts/recovery_test.sh board                        # damage every slot, and bring a new program over the cable
 scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
 scripts/run.sh async-test 60 "async-test: ok"         # test async tasks, and the Bluetooth host without the radio
 scripts/run.sh radio-start 60 "radio-start: ok"       # start the Bluetooth controller

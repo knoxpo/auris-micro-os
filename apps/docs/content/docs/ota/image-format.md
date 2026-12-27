@@ -60,4 +60,4 @@ cargo run -p auris-pack -- check micro first.img
 
 `micro` is the flash layout. The others are `lite-1m`, `lite-512k` and `nano`.
 
-`check` runs the bootloader's own code on a file. It shows what the next three resets would start if nothing confirms itself. The file must reach at least to the end of slot B, so the `flash.bin` of `auris build` is too short for it. `scripts/image.sh` makes a longer one. `nano` has no slot B, so its `flash.bin` is long enough.
+`check` runs the bootloader's own code on a file. It shows the number of the bootloader in it, and what the next three resets would start if nothing confirms itself. The file must reach at least to the end of slot B, so the `flash.bin` of `auris build` is too short for it. `scripts/image.sh` makes a longer one. `nano` has no slot B, so its `flash.bin` is long enough.

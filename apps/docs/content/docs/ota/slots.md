@@ -39,11 +39,11 @@ The build allows a program 704 KiB. [Lite](../boards/profiles.md#lite) has small
 It prints what it does. For version 0.1.0 after `auris flash`:
 
 ```text
-Auris bootloader 0.0.0
+Auris bootloader 0.0.0, number 1
 slot A, version 0.1.0, Fallback
 ```
 
-The last word is the [reason](trial.md#why-a-slot-starts).
+The [number](recovery.md#the-number-of-the-bootloader) tells an update how old the bootloader is. The last word is the [reason](trial.md#why-a-slot-starts).
 
 ## One slot
 
@@ -51,4 +51,6 @@ The last word is the [reason](trial.md#why-a-slot-starts).
 
 ## If no slot can start
 
-The bootloader prints `cannot start: NothingToStart`, and the watchdog restarts the chip again and again. A new image over serial always works, because that part is in the ROM of the chip. Use [`auris flash`](../cli/flash.md).
+The bootloader waits for a new program on the serial line. [`auris ota recover`](recovery.md) sends one. It is on the branch of phase 4 and has not run on the ESP32 yet.
+
+[`auris flash`](../cli/flash.md) always works too, because that part is in the ROM of the chip.
