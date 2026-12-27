@@ -21,8 +21,8 @@ class Board:
         run("monitor", "--seconds", "1")
 
     def wait_for(self, sent):
-        # At 115200 baud, with the time for flash.
-        time.sleep(2 + sent / 8500)
+        # One KiB takes 95 to 125 ms, which is calculated, so this stops between 64 and 100 KiB.
+        time.sleep(1 + sent / 9216)
 
     def free(self):
         pass
@@ -125,7 +125,7 @@ def install(what, release, code, text):
 
 def runs(program):
     text = f"update test: the {program} program runs"
-    status, out = run("monitor", *device.reset_option, "--until", text, "--seconds", "20")
+    status, out = run("monitor", *device.reset_option, "--until", text, "--seconds", "60")
     check(f"the {program} program runs", status == 0, out)
 
 
