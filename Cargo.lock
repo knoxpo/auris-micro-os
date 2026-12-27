@@ -153,6 +153,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-storage"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "sha2",
+]
+
+[[package]]
 name = "auris-vl53l0x"
 version = "0.0.0"
 dependencies = [
