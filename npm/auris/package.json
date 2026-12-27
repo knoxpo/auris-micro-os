@@ -1,5 +1,5 @@
 {
-  "name": "@knoxpo/auris",
+  "name": "@auris-os/auris",
   "version": "0.0.0",
   "description": "The auris command, which creates, builds and flashes projects for Auris Micro OS.",
   "repository": {
@@ -18,10 +18,10 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@knoxpo/auris-darwin-arm64": "0.0.0",
-    "@knoxpo/auris-linux-arm64": "0.0.0",
-    "@knoxpo/auris-linux-x64": "0.0.0",
-    "@knoxpo/auris-win32-x64": "0.0.0"
+    "@auris-os/auris-darwin-arm64": "0.0.0",
+    "@auris-os/auris-linux-arm64": "0.0.0",
+    "@auris-os/auris-linux-x64": "0.0.0",
+    "@auris-os/auris-win32-x64": "0.0.0"
   },
   "publishConfig": {
     "access": "public"

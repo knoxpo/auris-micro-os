@@ -1,8 +1,24 @@
 # Installing the `auris` command
 
-**Nothing is published yet, so none of the install commands on this page work today.** Until the
-first release, use a copy of the repository, as the [README](../README.md) shows. This page
-describes how it will work, and what is already built and tested.
+The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows what is out. If it is empty,
+nothing on this page can be installed yet: use a copy of the repository, as the
+[README](../README.md) shows.
+
+## Preview or normal release
+
+A version such as `0.1.0-preview.1` is a preview. It is for trying out: names, commands and formats
+may change in the next one. A preview comes only to those who ask for it, and the commands for a
+normal release never bring one.
+
+| | Preview | Normal release |
+|---|---|---|
+| macOS, Linux | `curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh \| sh` | [Below](#with-the-install-script) |
+| Windows, in PowerShell | `irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 \| iex` | [Below](#with-the-install-script) |
+| npm | `npm install -g @auris-os/auris@preview` | `npm install -g @auris-os/auris` |
+
+The script on the page of a preview installs exactly that preview. For another one, put its version
+into the address. As long as there is no normal release, its address does not exist, and npm without
+`@preview` should get an empty package.
 
 ## Systems
 
@@ -22,7 +38,7 @@ compiler, which `auris setup` gets, still needs a system with glibc.
 
 ## With the install script
 
-macOS and Linux:
+The newest normal release, for macOS and Linux:
 
 ```bash
 curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/latest/download/install.sh | sh
@@ -40,7 +56,7 @@ it is. It does not run `auris setup`.
 
 | `install.sh` | `install.ps1` | |
 |---|---|---|
-| `--version 0.1.0` or `AURIS_VERSION` | `$env:AURIS_VERSION` | This release instead of the latest one |
+| `--version 0.1.0` or `AURIS_VERSION` | `$env:AURIS_VERSION` | This release instead of the latest one. Also a preview, such as `0.1.0-preview.1` |
 | `--modify-path` | `$env:AURIS_MODIFY_PATH = '1'` | Set up PATH without asking |
 | `--no-modify-path` | `$env:AURIS_MODIFY_PATH = '0'` | Leave PATH alone |
 | `--uninstall` | `$env:AURIS_UNINSTALL = '1'` | Remove Auris |
@@ -55,10 +71,10 @@ curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/latest/download/ins
 ## With npm
 
 ```bash
-npm install -g @knoxpo/auris
+npm install -g @auris-os/auris
 ```
 
-The name is a working name and is not reserved. The package is a small launcher for Node 18 or
+For a preview, add `@preview`. The package is a small launcher for Node 18 or
 newer. npm installs the program from a second package for your system, and runs no script. With
 `--omit=optional` npm leaves that second package out, and `auris` then says so.
 
@@ -103,11 +119,12 @@ auris new       # creates a project
 
 ## Update and uninstall
 
-To update, run the install script again, or `npm install -g @knoxpo/auris@latest`.
+To update, run the install script again, or `npm install -g @auris-os/auris@latest`. To go from one
+preview to the next, use the address of the new one, or `npm install -g @auris-os/auris@preview`.
 
 To uninstall, run the script with `--uninstall`, or on Windows with `$env:AURIS_UNINSTALL = '1'`. It
 removes the paths in the table above and its own line. Everything else stays, also in `tools`. With
-npm, it is `npm uninstall -g @knoxpo/auris`, which leaves what `auris setup` put into `~/.auris`.
+npm, it is `npm uninstall -g @auris-os/auris`, which leaves what `auris setup` put into `~/.auris`.
 
 Rust and the ESP32 compiler stay, because other projects may use them. To remove the compiler:
 `rustup toolchain uninstall esp`.
@@ -122,7 +139,10 @@ Rust and the ESP32 compiler stay, because other projects may use them. To remove
   with a server on the same computer.
 - `install.sh` on Linux, for x64 and arm64, and `install.ps1` on Windows x64 pass their tests on
   [GitHub's computers](https://github.com/knoxpo/auris-micro-os/actions/runs/52092342563), also with a server on
-  the same computer. The release workflow itself has not run.
+  the same computer.
+- The release workflow [ran on `main`](https://github.com/knoxpo/auris-micro-os/actions/runs/52103146967) on
+  27 December 2026 without publishing, and all its jobs passed. That was before it could make a preview.
+  Its last job, which publishes, has never run.
 - The npm launcher is tested with Bun on a Mac, and with Node on Linux and Windows. An installation
   with npm itself has not been tried.
 - The command has never been used on Windows or Linux with a board. On Windows, `flash`, `monitor` and
@@ -130,23 +150,138 @@ Rust and the ESP32 compiler stay, because other projects may use them. To remove
 
 ## How a release is made
 
-There has been none yet.
+The workflow [Release](../.github/workflows/release.yml) builds and tests everything. It only starts
+by hand, and publishes nothing by itself: it makes a draft on GitHub, and *stages* the packages on npm.
+A person then publishes the draft, and approves the packages on npm with a second factor.
 
-1. `. scripts/env.sh`, then `python3 -I scripts/release.py version 0.1.0`. It changes `Cargo.toml` and
-   `Cargo.lock`. For the first release, also change the texts that say there is none: this page, both
-   READMEs and the first lines of both install scripts. Publishing refuses to run before that. Commit,
-   and merge into `main`.
-2. Start the workflow [Release](../.github/workflows/release.yml) on `main` by hand, without `publish`.
-   It builds the command on each system, installs it there, and shows what is still in the way.
-3. Put the tag `v0.1.0` on that commit, and start the workflow on the tag, with `publish`.
-4. Allow it in the environment `release`. It makes a draft release on GitHub and publishes on npm.
-5. Read the draft and publish it. From then on, the install scripts find it.
+npm needs this way. From January 2027, a token [can no longer publish directly](https://docs.npmjs.com/about-access-tokens),
+and a package that does not exist yet [can be staged](https://docs.npmjs.com/staged-publishing).
 
-Before the first time, the owner creates the environment `release` with a reviewer, and gives it the
-secret `NPM_TOKEN`. `python3 -I scripts/release.py check` names everything that is in the way, and
-without a command the script explains itself.
+### Once, before the first release
 
-`scripts/install_test.sh` and `scripts/release_test.py` test all this without a network.
+1. **npm account and organisation.** On npmjs.com, turn on two-factor authentication in your account.
+   The packages belong to the organisation `auris-os`, which exists. Open it there, and check that your
+   account is an owner of it.
+2. **GitHub environment.** `release` exists, with a reviewer. In the repository's *Settings*,
+   *Environments*, `release`: check that the reviewer is you, and that *Prevent self-review* is off,
+   or you cannot approve a run that you started. Under *Deployment branches and tags*, choose *Selected
+   branches and tags*, and add a rule with the type *Tag* and the pattern `v*`.
+
+### Each release
+
+For a normal release, leave out `-preview.1` everywhere, and write `--prerelease=false` in step 7.
+
+1. **Prepare**, on a branch: `. scripts/env.sh`, then
+   `python3 -I scripts/release.py version 0.1.0-preview.1`. It changes `Cargo.toml` and `Cargo.lock`.
+   Write `docs/releases/0.1.0-preview.1.md`, the text of the release page, and change the version in
+   the commands above. Commit, and merge into `main`.
+2. **Rehearse** on `main`. This publishes nothing, and its job `assemble` lists what is in the way.
+   Only the missing tag may be left:
+
+   ```bash
+   gh workflow run release.yml --repo knoxpo/auris-micro-os --ref main
+   gh run list --repo knoxpo/auris-micro-os --workflow release.yml --limit 1
+   gh run watch --repo knoxpo/auris-micro-os <number of the run>
+   ```
+
+3. **Tag** the same commit. `check` has to say `ready to publish` before the tag goes to GitHub:
+
+   ```bash
+   git fetch origin && git switch --detach origin/main
+   git tag v0.1.0-preview.1
+   python3 -I scripts/release.py check
+   git push origin v0.1.0-preview.1
+   ```
+
+4. **npm token.** Each release gets a new one, because step 9 deletes it.
+   [On npmjs.com](https://docs.npmjs.com/creating-and-viewing-access-tokens), your picture,
+   *Access Tokens*, *Generate New Token*:
+
+   | Field | Value |
+   |---|---|
+   | Bypass two-factor authentication | Not ticked. Staging does not need it |
+   | Packages and scopes, permissions | *Read and write (stage only)* |
+   | Select packages | *Only select packages and scopes*, then the scope `@auris-os` |
+   | Organizations | *No access*. It is not needed for packages |
+   | Expiration | 7 days |
+
+   With this token, nobody can publish a package without your second factor. It can still move tags
+   and deprecate versions. Store it on GitHub. This asks for it, does not show it, and replaces an
+   older one:
+
+   ```bash
+   gh secret set NPM_TOKEN --env release --repo knoxpo/auris-micro-os
+   gh secret list --env release --repo knoxpo/auris-micro-os    # only names and dates
+   ```
+
+5. **Start it on the tag.** On a branch, the last job would be skipped:
+
+   ```bash
+   gh workflow run release.yml --repo knoxpo/auris-micro-os --ref v0.1.0-preview.1 -f publish=true
+   ```
+
+6. **Allow the last job.** Open the run on GitHub, [*Review deployments*](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments),
+   `release`, *Approve and deploy*. From then on, the names of the packages are public on npm, with an
+   empty version `0.0.0-stage`. The programs are not.
+7. **Read the draft**, and publish it. `--prerelease` keeps a preview from becoming the latest release:
+
+   ```bash
+   gh release view v0.1.0-preview.1 --repo knoxpo/auris-micro-os --web
+   gh release edit v0.1.0-preview.1 --repo knoxpo/auris-micro-os --prerelease --draft=false
+   ```
+
+8. **Approve on npm.** On npmjs.com, *Staged Packages* in your account: five packages, each with the
+   tag `preview`, or `latest` for a normal release. For the first preview, approve only
+   `@auris-os/auris-linux-x64`, and look at its tags:
+
+   ```bash
+   curl -s https://registry.npmjs.org/-/package/@auris-os%2fauris-linux-x64/dist-tags
+   ```
+
+   `preview` should name the preview, and `latest` the empty version `0.0.0-stage`. npm's documentation
+   does not say so, but it was so for another package that began with a preview. Then approve the other
+   three for the systems, and `@auris-os/auris` last, because it needs them. Look at its tags too:
+
+   ```bash
+   curl -s https://registry.npmjs.org/-/package/@auris-os%2fauris/dist-tags
+   ```
+
+   If `latest` names the preview there, an ordinary `npm install` would bring it. Move it back at once.
+   This needs npm on your computer and asks for your second factor. It has not been tried:
+
+   ```bash
+   npm login
+   npm dist-tag add @auris-os/auris@0.0.0-stage latest
+   ```
+
+9. **Clean up.** Delete the token on npmjs.com, and the secret on GitHub:
+
+   ```bash
+   gh secret delete NPM_TOKEN --env release --repo knoxpo/auris-micro-os
+   ```
+
+If the last job fails halfway, start only that one again, with the same files. This works for 30 days:
+
+```bash
+gh run rerun --repo knoxpo/auris-micro-os <number of the run> --failed
+```
+
+If the token has expired or is deleted by then, store a new one first, as in step 4.
+
+The job fills a draft that is there already, leaves a public release as it is, and skips packages that
+npm has or that wait there. If npm refuses one, the job goes on with the others and names it at the end.
+
+A version that was ever on npm cannot be used again. If something is wrong with it, make the next
+one, such as `0.1.0-preview.2`.
+
+Once the packages exist, npm can trust the workflow itself, [without a token](https://docs.npmjs.com/trusted-publishers).
+Set that up for each of the five packages, with the workflow `release.yml` and the environment
+`release`, not more than 2 days before the next release, because it expires otherwise. This has not
+been tried.
+
+`python3 -I scripts/release.py check` names everything that is in the way, and without a command the
+script explains itself. `scripts/install_test.sh` and `scripts/release_test.py` test all this without a
+network.
 
 ## Later, perhaps
 

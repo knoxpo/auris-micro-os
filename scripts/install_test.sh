@@ -54,8 +54,14 @@ release 0.1.0
 release 0.2.0
 release 0.3.0 0.2.9
 release 0.4.0
+release 0.8.0-preview.1
+release 0.8.0-preview.12
 mkdir -p "$site/latest"
 ln -s ../download/v0.2.0 "$site/latest/download"
+# The same, but with a preview as the latest release.
+mkdir -p "$site/unmarked/latest"
+ln -s ../../download/v0.8.0-preview.12 "$site/unmarked/latest/download"
+ln -s ../download "$site/unmarked/download"
 echo "0000000000000000000000000000000000000000000000000000000000000000  auris-0.4.0-$triple.tar.gz" \
   >"$site/download/v0.4.0/SHA256SUMS"
 # Archives that hold something else: a link, a hard link, a folder, and a path outside.
@@ -238,7 +244,8 @@ test_plain() {
     damaged 0.7.0 "has a file for version 0.7.1"
     damaged 0.8.0 "has no file for $triple"
     damaged 0.9.0 "there is no release 0.9.0 of Auris"
-    damaged ../0.1.0 "is not a version"
+    for bad in ../0.1.0 0.1 0.1.0-preview 0.1.0-preview.0 0.1.0-preview.01 0.1.0-preview.1.2 0.1.0-Preview.1 \
+      0.1.0-rc.1 0.1.0preview.1 0.1.0-preview.1/..; do damaged "$bad" "is not a version"; done
     [ "$(ls -A "$folder/bin" 2>/dev/null)" = "$([ $start = nothing ] || echo auris)" ] || fail "leftovers"
     [ $start = nothing ] || fresh broken
   done
@@ -259,16 +266,47 @@ test_latest() {
   grep -q '"GET /download/v0.2.0/auris-' "$root/server.log" || fail "the archive came from 'latest'"
 }
 
+# A preview comes only from its own script, or by its version. The script here is as release.py makes it.
+test_preview() {
+  fresh preview
+  version='' tools=$root/github
+  sed 's/^preview=$/preview=0.8.0-preview.1/' "$script" >"$work/preview.sh"
+  local normal=$script
+  script=$work/preview.sh
+  install 0
+  holds 0.8.0-preview.1
+  # A named version still wins.
+  install 0 --version v0.8.0-preview.12
+  holds 0.8.0-preview.12
+  says "Updated auris 0.8.0-preview.1 to 0.8.0-preview.12"
+  # The normal script brings the latest release, also over a preview, and names one that is asked for.
+  script=$normal
+  install 0
+  holds 0.2.0
+  install 0 --version 0.8.0-preview.1
+  holds 0.8.0-preview.1
+  more=(TEST_SITE=/none)
+  install 1
+  holds 0.8.0-preview.1
+  # A preview that GitHub calls the latest release by mistake.
+  more=(TEST_SITE=/unmarked)
+  install 1
+  says "the latest release is a preview"
+  holds 0.8.0-preview.1
+  install 0 --version 0.8.0-preview.12
+  holds 0.8.0-preview.12
+}
+
 # No release, no server, no curl, and wget in its place.
 test_nothing() {
   fresh nothing
   version='' tools=$root/github more=(TEST_SITE=/none)
   install 1
-  says "Auris has no release yet"
+  says "Auris has no normal release yet"
   more=(TEST_PORT=9)
   install 1
   says "could not load https://github.com"
-  silent "no release"
+  silent "no normal release"
   version=0.1.0 more=(PATH="$root/tools")
   install 1
   says "curl or wget is needed"
@@ -527,7 +565,7 @@ test_pipe() {
 }
 
 # Each test has its own folder, so they all run side by side.
-tests=(plain latest nothing systems zsh folders bash fish other terminal path pipe)
+tests=(plain latest preview nothing systems zsh folders bash fish other terminal path pipe)
 pids=()
 # Usage: suite <name> <shell>...
 suite() {

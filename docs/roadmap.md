@@ -192,8 +192,9 @@ the same work as an item from the PRD, the two are joined then.
   Works too: `auris monitor --screen`, a full screen that scrolls, searches, pauses, saves, and connects again by itself. Tests in pseudo terminals with a stand-in for the board cover it. On the ESP32, `flash --monitor --screen` wrote a program, showed it, restarted the board with a key, searched, paused, and saved with `--save`. Not tried there: the key that saves, and pulling out a real adapter.
   Works too, on this Mac only: `scripts/install.sh` and the npm launcher, with files that `scripts/release.py` built and a server on the same computer. See [installing](install.md).
   Works on Linux x64 and arm64 and on Windows x64, on [GitHub's computers](https://github.com/knoxpo/auris-micro-os/actions/runs/52092342563): `auris setup` with the real compiler, `new`, `build`, `doctor`, and the install scripts. On Linux, all tests of the command pass too.
-  Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and the release workflow.
-  Missing: a first release. Nothing is published. Until then, projects work only with a local copy of this repository. The other commands in PRD section 11 are missing too.
+  The [release workflow](https://github.com/knoxpo/auris-micro-os/actions/runs/52103146967) ran on `main` on 27 December 2026 without publishing, and all its jobs passed.
+  Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and publishing.
+  Missing: a normal release. The first preview, 0.1.0-preview.1, is prepared, and the [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows whether it is out. The other commands in PRD section 11 are missing too.
 - [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
   Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
   Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.

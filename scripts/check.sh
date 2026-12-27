@@ -21,15 +21,16 @@ host() {
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
-  local work=target/release-mode auris=$PWD/target/release-mode/debug/auris
-  AURIS_RELEASE=0.0.0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=symbols \
+  local work=target/release-mode auris=$PWD/target/release-mode/debug/auris version
+  version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+  AURIS_RELEASE=$version CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=symbols \
     RUSTFLAGS="--remap-path-prefix=$PWD=auris --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$(rustc --print sysroot)=rust" \
     cargo build --locked -p auris-cli --target-dir "$work" || return
-  [ "$("$auris" --version)" = "auris 0.0.0" ] || { echo "wrong version"; return 1; }
+  [ "$("$auris" --version)" = "auris $version" ] || { echo "wrong version"; return 1; }
   if LC_ALL=C grep -aoF -m1 -e "$PWD" -e "$HOME" "$auris"; then echo "it has a path of this computer"; return 1; fi
   rm -rf "$work/device"
   (cd "$work" && "$auris" new device --profile micro --target esp32-wroom-32) || return
-  grep -F 'auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.0.0", ' "$work/device/Cargo.toml" ||
+  grep -F 'auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v'"$version"'", ' "$work/device/Cargo.toml" ||
     { echo "wrong dependency"; return 1; }
   if (cd "$work" && "$auris" new other --profile micro --target esp32-wroom-32 --os-path /); then
     echo "a release took --os-path"

@@ -13,10 +13,12 @@ $env:AURIS_BASE_URL = 'http://127.0.0.1:8123'
 foreach ($try in 1..50) {
   try { Invoke-WebRequest -UseBasicParsing "$env:AURIS_BASE_URL/SHA256SUMS" | Out-Null; break } catch { Start-Sleep -Milliseconds 200 }
 }
-$env:AURIS_VERSION = (Get-Item "$files\auris-*.zip").Name.Split('-')[1]
+$version = (Get-Item "$files\auris-*.zip").Name -replace '^auris-(.+)-x86_64-pc-windows-msvc\.zip$', '$1'
+# The script of a preview knows its version.
+if ($version -notlike '*-preview.*') { $env:AURIS_VERSION = $version }
 $env:AURIS_HOME = "$env:RUNNER_TEMP\my auris"
 $bin = "$env:AURIS_HOME\bin"
-$installer = Get-Content -Raw scripts\install.ps1
+$installer = Get-Content -Raw "$files\install.ps1"
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 function Get-RawPath { $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
 $mine = '%USERPROFILE%\mine;C:\other'
@@ -24,7 +26,7 @@ $key.SetValue('Path', $mine, 'ExpandString')
 
 $env:AURIS_MODIFY_PATH = '0'
 $installer | Invoke-Expression
-Assert 'the version' ((& "$bin\auris.exe" --version) -eq "auris $env:AURIS_VERSION")
+Assert 'the version' ((& "$bin\auris.exe" --version) -eq "auris $version")
 Assert 'PATH is untouched with 0' ((Get-RawPath) -ceq $mine)
 $env:AURIS_MODIFY_PATH = '1'
 $installer | Invoke-Expression
@@ -38,16 +40,38 @@ $running = Start-Process "$bin\auris.exe" -PassThru -WindowStyle Hidden -Argumen
 Start-Sleep 1
 Assert 'the old command runs' (-not $running.HasExited)
 $installer | Invoke-Expression
-Assert 'updated while it runs' ((& "$bin\auris.exe" --version) -eq "auris $env:AURIS_VERSION")
+Assert 'updated while it runs' ((& "$bin\auris.exe" --version) -eq "auris $version")
 Stop-Process -Id $running.Id
 $running.WaitForExit()
+
+# Nothing looser than a release or a preview. None of these gets as far as a download.
+$before = $env:AURIS_VERSION
+foreach ($wrong in '0.1', '0.1.0-preview', '0.1.0-preview.0', '0.1.0-preview.1.2', '0.1.0-Preview.1', '0.1.0-rc.1', '../0.1.0') {
+  $env:AURIS_VERSION = $wrong
+  $message = ''
+  try { $installer | Invoke-Expression } catch { $message = "$_" }
+  Assert "$wrong is refused" ($message -like '*is not a version*')
+}
+# A preview that GitHub calls the latest release by mistake. The function stands in for the download.
+function Invoke-WebRequest([switch]$UseBasicParsing, $Uri, $OutFile) {
+  Set-Content $OutFile "$('0' * 64)  auris-0.1.0-preview.1-x86_64-pc-windows-msvc.zip"
+}
+$address = $env:AURIS_BASE_URL
+$env:AURIS_BASE_URL = $null
+$env:AURIS_VERSION = $null
+$message = ''
+try { Get-Content -Raw 'scripts\install.ps1' | Invoke-Expression } catch { $message = "$_" }
+Remove-Item Function:Invoke-WebRequest
+Assert 'an unmarked preview is refused' ($message -like '*the latest release is a preview*')
+$env:AURIS_BASE_URL = $address
+$env:AURIS_VERSION = $before
 
 $sums = Get-Content -Raw "$files\SHA256SUMS"
 ($sums -replace '(?m)^[0-9a-f]{64}', ('0' * 64)) | Set-Content -NoNewline "$files\SHA256SUMS"
 $message = ''
 try { $installer | Invoke-Expression } catch { $message = "$_" }
 Assert 'a wrong checksum is refused' ($message -like '*checksum is wrong*')
-Assert 'and changes nothing' ((& "$bin\auris.exe" --version) -eq "auris $env:AURIS_VERSION")
+Assert 'and changes nothing' ((& "$bin\auris.exe" --version) -eq "auris $version")
 
 New-Item -ItemType Directory "$env:AURIS_HOME\tools\espup-1", "$env:AURIS_HOME\tools\.download-1", "$env:AURIS_HOME\tools\mine" | Out-Null
 Set-Content "$env:AURIS_HOME\tools\mine\file" 'mine'

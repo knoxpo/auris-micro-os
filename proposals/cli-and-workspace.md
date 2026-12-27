@@ -1,7 +1,7 @@
 # Proposal: command line and workspace
 
 Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor` and `setup` work,
-for projects that use a local copy of this repository. The first release is still to come.
+for projects that use a local copy of this repository. [Installing](../docs/install.md) says how releases are made.
 
 ## Decided
 
@@ -233,7 +233,7 @@ which of the two it is.
   prints the command that installs the right one, or the tag to set.
 - Images contain no paths from the developer's computer.
 - `new --os-path <folder>` uses a local copy of this repository. It is for people who work on
-  Auris, and the only way until the first release.
+  Auris.
 
 ## Order of work
 
