@@ -377,7 +377,7 @@ impl Volume<'_> {
         }
         let units = record.size() / content;
         if length > MAX_EXTENTS * 4
-            || length % 4 != 0
+            || !length.is_multiple_of(4)
             || extents.rows().iter().any(|row| row >> 16 == 0)
             || blocks != units.div_ceil(self.fs.units.per_block())
             || blocks > self.fs.units.blocks

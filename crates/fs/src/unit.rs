@@ -265,7 +265,7 @@ fn crc32(mut crc: u32, bytes: &[u8]) -> u32 {
             let mut crc = i as u32;
             let mut bit = 0;
             while bit < 4 {
-                crc = crc >> 1 ^ (crc & 1) * 0xEDB8_8320;
+                crc = (crc >> 1) ^ ((crc & 1) * 0xEDB8_8320);
                 bit += 1;
             }
             table[i] = crc;

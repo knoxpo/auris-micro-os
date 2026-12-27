@@ -147,7 +147,7 @@ fn a_disk_can_disappear() {
         let closed = fs.close(&mut disk, file);
         if disk.is_off {
             assert!(result == Err(Error::DiskGone) || closed.is_err());
-            assert_eq!(fs.size(&mut disk, "none").is_err(), true);
+            assert!(fs.size(&mut disk, "none").is_err());
             assert!(fs.put(&mut disk, "b", b"1").is_err());
         }
         // It is back, without a new start. Then the state still fits, or says that it does not.
