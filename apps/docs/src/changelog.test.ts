@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readChangelog, versionsOf } from '../scripts/guides';
+import { join } from 'node:path';
+import { publishLinks, readChangelog, versionsOf } from '../scripts/guides';
+import { root } from '../scripts/paths';
 import { shownVersion, type TocEntry } from './model';
 
 /** The page of a change log, as far as the versions need it. */
@@ -40,4 +42,19 @@ test('an empty list of changes says so', () => {
   expect(readChangelog(`# Changelog\n\n## Unreleased\n\n${first}`).body).toContain('## Unreleased\n\nNothing yet.\n\n## 0.0.9');
   expect(readChangelog('# Changelog\n\n## Unreleased\n').body).toContain('Nothing yet.');
   expect(readChangelog('# Changelog\n\n## Unreleased\n\n### Kernel\n').body).not.toContain('Nothing yet.');
+});
+
+test('links get their address, and code that looks like one stays', async () => {
+  const path = join(root, 'CHANGELOG.md');
+  const code = '`a](b)` and ``a`](b)``\n\n```\n[a](b)\n```\n';
+  const text = `[t](docs/install.md "Title") and [t](docs/install.md)\n${code}`;
+  const address = 'https://github.com/knoxpo/auris-micro-os/blob/main/docs/install.md';
+  expect(await publishLinks(text, path, new Map())).toBe(
+    `[t](${address} "Title") and [t](${address})\n${code}`,
+  );
+  const steps = '\n```steps A title\n1. A [t](docs/install.md)\n```\n';
+  expect(await publishLinks(steps + code + steps, path, new Map())).toBe(
+    (steps + code + steps).replaceAll('docs/install.md', address),
+  );
+  expect(publishLinks('[t](docs/gone.md)', path, new Map())).rejects.toThrow('Broken link');
 });

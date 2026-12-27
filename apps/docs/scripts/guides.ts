@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { branchNote, type Page, type TocEntry, type Version } from '../src/model';
-import { describeBlocks, embedBlocks, extractBlocks } from './blocks';
+import { describeBlocks, embedBlocks, extractBlocks, isFigure } from './blocks';
 import { highlightHtml } from './highlight';
 import { docsDir, repository, root } from './paths';
 
@@ -173,19 +173,35 @@ const headingIds = (markdown: string) =>
     ].map((match) => match[1]),
   );
 
+/** A link, perhaps with a title. Code stands first, so that it is passed over. */
+const linkOrCode =
+  /^```[\s\S]*?^```|(?<!`)(`+)(?!`)[^\n]+?(?<!`)\1(?!`)|\]\(([^\s)]+)( +"[^"\n]*")?\)/gm;
+
 /**
  * Check each link to a page, a heading or a file of the repository, and point it at its address.
  * Links are relative, as on GitHub.
  */
-async function publishLinks(body: string, path: string, links: ReadonlyMap<string, string>) {
-  for (const [whole, destination] of body.matchAll(/\]\(([^\s)]+)\)/g)) {
-    if (/^https?:\/\//.test(destination)) continue;
+export async function publishLinks(
+  body: string,
+  path: string,
+  links: ReadonlyMap<string, string>,
+): Promise<string> {
+  let published = '';
+  let end = 0;
+  for (const match of body.matchAll(linkOrCode)) {
+    const [whole, , destination, caption = ''] = match;
+    if (isFigure(whole)) {
+      // The links in a figure are links. Without its first mark it is not a fence, so they are found.
+      published += `${body.slice(end, match.index)}\`${await publishLinks(whole.slice(1), path, links)}`;
+      end = match.index + whole.length;
+    }
+    if (!destination || /^https?:\/\//.test(destination)) continue;
     const [name, fragment] = destination.split('#');
     const target = name ? resolve(dirname(path), name) : path;
     if (!target.startsWith(`${root}/`) || !(await stat(target).catch(() => null)))
       throw new Error(`Broken link in ${path}: ${destination}`);
     if (fragment && target.endsWith('.md')) {
-      const markdown = target === path ? body : await readFile(target, 'utf8');
+      const markdown = await readFile(target, 'utf8');
       if (!headingIds(markdown).has(fragment))
         throw new Error(`Broken link in ${path}: ${destination}`);
     }
@@ -193,9 +209,10 @@ async function publishLinks(body: string, path: string, links: ReadonlyMap<strin
     if (target.startsWith(`${content}/`) && !links.has(target))
       throw new Error(`Link to an unlisted page in ${path}: ${destination}`);
     const address = links.get(target) ?? `${repository}/blob/main/${relative(root, target)}`;
-    body = body.replaceAll(whole, `](${address}${fragment ? `#${fragment}` : ''})`);
+    published += `${body.slice(end, match.index)}](${address}${fragment ? `#${fragment}` : ''}${caption})`;
+    end = match.index + whole.length;
   }
-  return body;
+  return published + body.slice(end);
 }
 
 /** Wide tables scroll inside the page on a phone, as Fumadocs does for MDX tables. */
