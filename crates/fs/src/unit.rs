@@ -236,16 +236,16 @@ impl Volume<'_> {
         Ok(self.disk.write(units.position(at), &units.buf[..length])?)
     }
 
-    /// Makes a unit useless. Flash can do that without an erase. The mark stays as it is.
+    /// Makes a unit useless. Flash can do that without an erase. The mark stays as it is. This
+    /// needs no `sync` of its own: whatever builds on it erases a block or writes a mark first.
     pub(crate) fn retire(&mut self, at: u32) -> Result<()> {
         self.fs.units.at = NONE;
         self.fs.units.buf.fill(0);
         match self.rewrite(at) {
             // A few bits that stay as they are do not make it good again.
-            Err(Error::DiskNotKept) => {}
-            result => result?,
+            Err(Error::DiskNotKept) => Ok(()),
+            result => result,
         }
-        self.sync_disk()
     }
 
     /// Erases the block that starts with this unit. Then looks whether it is empty: something old

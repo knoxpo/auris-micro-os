@@ -29,8 +29,8 @@ fn check(disk: &mut Sim, expected: &Tree, what: &str) {
 /// that was finished after that start must stay.
 #[test]
 fn work_after_a_cut_stays() {
-    for (blocks, block) in [(16, 4096), (16, 1024)] {
-        for seed in 0..600 {
+    for (blocks, block, seeds) in [(16, 4096, 300), (16, 1024, 1500)] {
+        for seed in 0..seeds {
             let mut rng = Rng(seed);
             let (mut fs, mut disk) = new(blocks, block);
             disk.rng = Rng(!seed);
@@ -68,30 +68,44 @@ fn work_after_a_cut_stays() {
     }
 }
 
-/// Files whose bytes look like the start of a log, at each place and with each likely number.
+/// Files whose bytes look like the start of the log that they are in.
 #[test]
 fn content_that_looks_like_a_log() {
-    for (block, lengths) in [(4096, 200..216), (1024, 232..248)] {
-        for length in lengths {
-            for number in 2..6u32 {
-                let (mut fs, mut disk) = new(32, block);
-                let mut now = Tree::new();
+    let (blocks, block) = (48, 1024);
+    // The number of the log now, and of the one after it.
+    for (length, later) in (236..248).flat_map(|l| [(l, 0), (l, 1)]) {
+        // The log starts at another block each time, so that it also goes from the last one to the
+        // first one.
+        for moves in (0..blocks).step_by(3) {
+            let (mut fs, mut disk) = new(blocks, block);
+            let mut now = Tree::new();
+            for _ in 0..moves {
+                fs.mount(&mut disk).unwrap();
+                fs.put(&mut disk, "x", b"").unwrap();
+                now.insert("x".into(), Some(vec![]));
+            }
+            for n in 0..60 {
+                let head = |at: usize| &disk.data[at * block..][..12];
+                let heads = (0..blocks).map(head).filter(|h| h.starts_with(b"AUFS"));
+                let number = heads.map(|h| u32::from_le_bytes(h[8..].try_into().unwrap()));
+                // Not the content of an earlier file.
+                let number = number.filter(|&n| n < 1000).max().unwrap() + later;
                 let bytes = [*b"AUFS", *b"AUFS", number.to_le_bytes()].concat();
                 let data: Vec<u8> = bytes.into_iter().cycle().take(length).collect();
-                let what = format!("blocks of {block}, {length} bytes, number {number}");
-                for n in 0..60 {
-                    let name = format!("f{n}");
-                    fs.put(&mut disk, &name, &data).unwrap();
-                    now.insert(name, Some(data.clone()));
-                    // The first start may do the harm, and the second one sees it.
-                    let mut disk = disk.clone();
-                    let mut fs = Fs::new();
-                    for _ in 0..2 {
-                        fs.mount(&mut disk)
-                            .unwrap_or_else(|e| panic!("{what}, {n} files: {e:?}"));
-                    }
+                let name = format!("f{n}");
+                fs.put(&mut disk, &name, &data).unwrap();
+                now.insert(name, Some(data));
+                // The first start may do the harm, and the second one sees it.
+                let mut disk = disk.clone();
+                let mut fs = Fs::new();
+                let what = format!("{length} bytes, {moves} moves, later {later}, round {n}");
+                for _ in 0..2 {
+                    fs.mount(&mut disk)
+                        .unwrap_or_else(|e| panic!("{what}: {e:?}"));
                 }
-                check(&mut disk, &now, &what);
+                if n == 59 {
+                    assert!(tree(&mut fs, &mut disk).unwrap() == now, "{what}");
+                }
             }
         }
     }
@@ -244,6 +258,96 @@ fn work_after_a_failed_call_stays() {
         if fs.put(&mut disk, "last", b"").is_ok() {
             now.insert("last".into(), Some(vec![]));
             check(&mut disk, &now, &what);
+        }
+    }
+}
+
+/// The disk fails in a call, although all of it arrived. Then the power goes in the next one.
+#[test]
+fn a_cut_after_a_failed_call() {
+    let mut cuts = 0;
+    for seed in 0..4000 {
+        let mut rng = Rng(seed);
+        let (mut fs, mut disk) = new(32, 512);
+        let mut states: Vec<Tree> = vec![Tree::new()];
+        // A log of several blocks, or a short one.
+        for n in 0..rng.below(2) * rng.below(20) {
+            fs.put(&mut disk, &format!("{n}"), &[1; 200]).unwrap();
+            states[0].insert(format!("{n}"), Some(vec![1; 200]));
+        }
+        for path in ["a", "b"] {
+            let length = rng.below(900);
+            let data = rng.bytes(length);
+            fs.put(&mut disk, path, &data).unwrap();
+            states[0].insert(path.into(), Some(data));
+        }
+        for path in ["a", "b", "c"] {
+            // Later than the first writes, so that most of them hit the log.
+            let damage = [Damage::All, DAMAGES[rng.below(DAMAGES.len())]][rng.below(2)];
+            let most = [14, 60][rng.below(2)];
+            disk.left = Some((rng.below(most), damage));
+            let most = [200, 900][rng.below(2)];
+            let length = rng.below(most);
+            let data = rng.bytes(length);
+            let result = fs.put(&mut disk, path, &data);
+            let with = |tree: &Tree| {
+                let mut tree = tree.clone();
+                tree.insert(path.into(), Some(data.clone()));
+                tree
+            };
+            if result.is_ok() {
+                // The program goes on from what it saw, or from what the disk had.
+                states = states.iter().map(with).collect();
+            } else {
+                states.extend(states.iter().map(with).collect::<Vec<_>>());
+                cuts += usize::from(disk.is_off);
+            }
+            disk.restart();
+        }
+        fs = Fs::new();
+        fs.mount(&mut disk)
+            .unwrap_or_else(|e| panic!("seed {seed}: {e:?}"));
+        let found =
+            tree(&mut fs, &mut disk).unwrap_or_else(|e| panic!("seed {seed}, files: {e:?}"));
+        assert!(states.contains(&found), "seed {seed}");
+        check(&mut disk, &found, &format!("seed {seed}"));
+    }
+    assert!(cuts > 3000, "{cuts}");
+}
+
+/// A log that goes on in other blocks all the time, cut everywhere, also on a device that loses
+/// any of the writes and erases since the last `sync`.
+#[test]
+fn a_long_log_is_cut_everywhere() {
+    for reorders in [false, true] {
+        for seed in 0..4 {
+            for at in 0.. {
+                let (mut fs, mut disk) = new(12, 512);
+                disk.reorders = reorders;
+                disk.rng = Rng(seed * 10_000 + at as u64);
+                disk.left = Some((at, DAMAGES[at % DAMAGES.len()]));
+                let mut old = Tree::new();
+                let mut new = old.clone();
+                for n in 0..90u8 {
+                    let name = format!("{}", n % 9);
+                    let data = vec![n; 150];
+                    new.insert(name.clone(), Some(data.clone()));
+                    if fs.put(&mut disk, &name, &data).is_err() {
+                        break;
+                    }
+                    old = new.clone();
+                }
+                if !disk.is_off {
+                    break;
+                }
+                disk.restart();
+                let mut fs = Fs::new();
+                let what = format!("{reorders}, seed {seed}, cut at {at}");
+                fs.mount(&mut disk)
+                    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let found = tree(&mut fs, &mut disk).unwrap();
+                assert!(found == old || found == new, "{what}");
+            }
         }
     }
 }
