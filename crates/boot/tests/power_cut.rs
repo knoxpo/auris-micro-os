@@ -113,6 +113,34 @@ fn a_bad_update_goes_back_and_stays_back() {
 }
 
 #[test]
+fn the_state_of_the_trial_is_known() {
+    let state = |f: &mut Sim, slot| {
+        let trial = on_trial(f, &LAYOUT, slot).unwrap();
+        (trial, is_confirmed(f, &LAYOUT, slot).unwrap())
+    };
+    let mut f = Sim::new(FLASH);
+    f.write_image(Slot::A, 1).unwrap();
+    assert_eq!(state(&mut f, Slot::A), (false, true), "from the cable");
+    let mut f = device();
+    f.write_image(Slot::B, 2).unwrap();
+    select(&mut f, &LAYOUT, Slot::B).unwrap();
+    boot(&mut f);
+    assert_eq!(state(&mut f, Slot::B), (true, false), "on trial");
+    let mut good = f.clone();
+    confirm(&mut good, &LAYOUT, Slot::B).unwrap();
+    assert_eq!(state(&mut good, Slot::B), (false, true), "confirmed");
+    assert_eq!(boot(&mut f).0, 1);
+    assert_eq!(state(&mut f, Slot::A), (false, true), "back again");
+    assert_eq!(state(&mut f, Slot::B), (false, false), "refused");
+    let one = Layout {
+        slot_b: None,
+        ..LAYOUT
+    };
+    assert_eq!(on_trial(&mut f, &one, Slot::A), Ok(false));
+    assert_eq!(is_confirmed(&mut f, &one, Slot::A), Ok(true));
+}
+
+#[test]
 fn many_updates_in_a_row_with_every_third_one_bad() {
     let mut f = device();
     let mut running = (Slot::A, 1);
