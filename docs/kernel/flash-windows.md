@@ -1,0 +1,41 @@
+# Flash windows
+
+Most code runs straight from flash. While flash is written or erased, the processor cannot read it. So all threads, and every handler whose code is in flash, have to stand still for that time.
+
+A **flash window** is one such operation, for one page or one sector. Reading through flash commands needs one too. The kernel closes everything that needs flash, runs the operation, and measures how long it took.
+
+One flash window:
+
+1. **The listener hears Opens**: For example, to switch a motor to a safe state
+2. **Switches and handlers in flash are held back**: The clock goes on
+3. **One page or one sector is written**: Handlers in RAM still run
+4. **Everything goes on**: Whatever waited comes at once
+5. **The listener hears Closed**: With the time that it took
+
+## What still runs
+
+On the ESP32, the kernel's code is in RAM. A handler that is in RAM too, with everything that it calls, runs during a window. The handler for [serial input](/auris-micro-os/docs/esp32/serial-and-pins.md#input) is one, so input is not lost while flash is written.
+
+## Listen to windows
+
+`on_flash_window` sets one function that hears about every window, in the thread that opens it:
+
+```rust
+use auris_kernel::{FlashWindow, longest_flash_window, on_flash_window};
+
+fn listener(window: FlashWindow) {
+    match window {
+        FlashWindow::Opens => { /* threads are about to stop */ }
+        FlashWindow::Closed(time) => { /* they stood still for this long */ }
+    }
+}
+
+on_flash_window(&cx, Some(listener));
+let longest = longest_flash_window(&cx);
+```
+
+These calls are in `auris-kernel`. The `auris` package does not pass them on, and does not give programs access to flash yet.
+
+## Write from a thread
+
+In the ESP32 port, `WindowedFlash` splits work into one window for each page of 256 bytes or sector of 4 KiB. Other threads and interrupts run in between. The start package uses it to [confirm a new version](/auris-micro-os/docs/ota/trial.md).

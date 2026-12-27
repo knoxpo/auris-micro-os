@@ -1,0 +1,76 @@
+# Threads and the ready queue
+
+A thread has a name, a priority, a stack and an entry function that never returns:
+
+```rust
+use auris::{Priority, Stack, Thread, ThreadCx};
+
+static STACK: Stack<4096> = Stack::new();
+static PUMP: Thread = Thread::new("pump", Priority::new(20), &STACK, pump);
+
+auris::app!(PUMP);
+
+fn pump(cx: ThreadCx) -> ! {
+    loop {
+        // ...
+    }
+}
+```
+
+- **Priority** is 1 to 31, and a higher number wins. 0 belongs to the idle thread. In a constant, a wrong number does not compile.
+- **The stack** is a multiple of 16 bytes, and at least 1024. Each thread needs its own: two threads with the same stack stop the start with a panic.
+- **There is room for 32 threads.** The system keeps two of them, so `app!` takes up to 30. More do not compile.
+
+## Which thread runs
+
+Every thread that can run is in the list for its priority, the running one included. The kernel runs the first thread of the highest list that is not empty.
+
+- A more urgent thread that wakes up takes over at once.
+- Threads of equal priority take turns of 10 ms.
+- A thread that was interrupted by a more urgent one keeps its place and the rest of its turn.
+
+Interactive on the website: Wake threads and let them wait to see which one runs. A more urgent thread takes over at once, and threads of the same priority take turns.
+
+The states of a thread. Choose one to see what can happen next:
+
+- **Ready**: It can run, and is in the list of its priority
+   - to Running: It is the first thread of the highest list
+- **Running**: It has the processor
+   - to Ready: A more urgent thread wakes up, its turn of 10 ms ends, or it gives way
+   - to Blocked: It waits for time, a permit, a mutex, a queue, flags or a notification
+   - to Ended: It calls exit
+- **Blocked**: It is in no list until something wakes it
+   - to Ready: What it waits for has come, or its deadline has passed
+- **Ended**: Its place is free for another thread
+
+If a thread never waits, no thread with a lower priority runs. So urgent threads should do little and then wait for the next event.
+
+## What a thread can ask for
+
+The entry function gets a `ThreadCx`. Every call that may block needs a reference to it.
+
+| Call | What it does |
+|---|---|
+| `cx.now()` | The time since the start |
+| `cx.sleep(time)`, `cx.sleep_until(instant)` | Waits. See [time and deadlines](/auris-micro-os/docs/kernel/time.md) |
+| `cx.give_way()` | Lets others of the same priority go first |
+| `cx.id()` | Its own `ThreadId` |
+| `cx.wait_notification(deadline)` | Waits for a [notification](/auris-micro-os/docs/kernel/primitives.md#notifications) |
+| `cx.exit()` | Ends the thread and frees its place |
+
+A thread that holds a mutex cannot end. `exit` panics then, because nobody could ever unlock it.
+
+With a `ThreadId`, others can `notify` the thread, read its `priority()`, change it with `set_priority`, or ask whether it `is_blocked()`. If the thread has ended, its ID reaches nobody, also when another thread has taken its place.
+
+## Stacks
+
+The kernel fills each stack with a pattern before the thread starts. That has two uses:
+
+- **At every switch**, it checks the last 32 bytes. If the thread has written there, the system stops with the panic `thread pump has overrun its stack`.
+- **`auris::info(index)`** tells how much of its stack a thread has ever used, with its name, its priority and whether it waits.
+
+The check happens at a switch, not at the moment of the overflow. A function that skips the last 32 bytes, for example with a large array, is not noticed.
+
+## Threads from raw parts
+
+`auris::spawn_raw` adds a thread while the system runs, from a pointer to its stack. It is `unsafe`, because the caller has to promise that the memory belongs to that thread until it ends.

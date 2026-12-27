@@ -1,0 +1,1 @@
+export{t as default}from"./profiles-B8m96A7h.js";

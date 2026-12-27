@@ -1,0 +1,46 @@
+# Scripts and tests
+
+## Without a board
+
+| Command | What it does |
+|---|---|
+| `scripts/setup.sh` | [Installs the tools](/auris-micro-os/docs/installation.md) |
+| `scripts/check.sh` | Tests on this computer, builds for every target, and builds a new project |
+| `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package. Part of `check.sh` |
+| `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
+
+## On the board
+
+These overwrite the first 1 MiB of the flash.
+
+| Command | What it does |
+|---|---|
+| `scripts/run.sh hello 10` | Runs an example and shows its output for 10 seconds |
+| `scripts/run.sh kernel-test 60 "kernel tests done"` | Tests the kernel |
+| `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
+| `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
+| `scripts/benchmark.sh` | [Measures the kernel](/auris-micro-os/docs/kernel/performance.md) and stores the result |
+| `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
+
+The test commands fail if the board reports a failure. Some tests also erase flash above the first 1 MiB:
+
+| Test | Erases |
+|---|---|
+| `kernel-test` | 4 KiB at `0x1E0000` |
+| `crash-test` | The crash records from `0x1F0000` |
+| `chip-test` | The last 4 KiB, at `0x3FF000` |
+
+A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did not reach the computer, the result is inconclusive, and the run has to be repeated.
+
+## In the emulator
+
+```bash
+scripts/setup.sh emulator
+scripts/emulator.sh kernel-test 60 "kernel tests done"
+```
+
+A test that cannot work there prints `skip` with the reason, and never counts as passed. A result from the emulator says nothing about the hardware.
+
+## These pages
+
+The documentation is in `apps/docs`. Its [README](https://github.com/knoxpo/auris-micro-os/blob/main/apps/docs/README.md) says how to run it and how to write a page.

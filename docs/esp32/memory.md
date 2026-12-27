@@ -1,0 +1,32 @@
+# Memory map
+
+Interactive on the website: Choose a region to see its addresses, its size and its use. The rows are not to scale.
+
+## Flash
+
+| From | To | Use |
+|---|---|---|
+| `0x000000` | `0x001000` | Reserved |
+| `0x001000` | `0x010000` | Bootloader, at most 48 KiB |
+| `0x010000` | `0x012000` | Slot choice, two sectors |
+| `0x012000` | `0x020000` | Radio calibration and factory data |
+| `0x020000` | `0x100000` | Slot A |
+| `0x100000` | `0x1E0000` | Slot B |
+| `0x1E0000` | `0x1F0000` | Set aside for settings |
+| `0x1F0000` | `0x200000` | Crash records |
+| `0x200000` | `0x400000` | Not used |
+
+A slot has 896 KiB. The build allows a program 704 KiB. The last sector of a slot holds the [image record](/auris-micro-os/docs/ota/image-format.md).
+
+## Memory for programs
+
+| Region | Addresses | Size | Use |
+|---|---|---|---|
+| Main data RAM | `3FFC0000` to `3FFE0000` | 128 KiB | Variables and stacks |
+| Upper data RAM | `3FFE7E30` to `40000000` | 98,768 bytes | Large buffers |
+| Instruction RAM | `40080400` to `400A0000` | 127 KiB | Code that must run while flash is written |
+| RTC memory | `50000000` to `50002000` | 8 KiB | Survives a reset. Crash records use the first 716 bytes |
+
+The 64 KiB from `3FFB0000` are kept free for the Bluetooth controller. A program without Bluetooth could have them, but the map does not give them out for now.
+
+The three large regions and the Bluetooth region were tested on the ESP32: every free word was written, read back, and tested again with every bit reversed. [The notes](https://github.com/knoxpo/auris-micro-os/blob/main/docs/esp32-memory.md) have the details, and list what was not tested.
