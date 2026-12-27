@@ -41,6 +41,7 @@ A branch is created when its work starts. How branches work is described in
 - [ ] **0.2 Workspace and versions.** *Partly done.*
   Done when: one command installs the pinned toolchain, and builds run for host, ESP32 and RISC-V.
   Works: `scripts/check.sh` builds all three.
+  Works too: `auris setup` shows and installs what is missing, and `scripts/setup.sh` uses it. That was tried only with stand-ins.
   Missing: `scripts/setup.sh` has never run on a computer without the toolchain.
 - [x] **0.3 Bare start.**
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
@@ -158,7 +159,7 @@ the same work as an item from the PRD, the two are joined then.
   Proof: `scripts/project_test.sh` fills the program to exactly 704 KiB, and the upper data RAM, the instruction RAM and the RTC memory to the last byte. That builds, and a little more is refused each time. The main data RAM goes to within 63 bytes, and the next step of 64 is refused. The [page](build-report.md) describes the JSON, and a test keeps its fields.
   Not covered: the bootloader's 48 KiB only have a test with numbers. If a memory region overflows, there is no report, only the message. Auris has no heap yet, so that number was seen only in a test with made-up data.
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
-  Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
+  Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `auris` alone shows a list, `new` asks for what is missing, and the Tab key completes. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
   Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
 - [x] **H-02** Every board check has one passing and one failing example.

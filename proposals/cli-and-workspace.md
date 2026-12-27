@@ -1,7 +1,7 @@
 # Proposal: command line and workspace
 
-Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor` and `doctor` work, for
-projects made with `--os-path`. The first release is still to come.
+Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor` and `setup` work,
+for projects that use a local copy of this repository. The first release is still to come.
 
 ## Decided
 
@@ -27,8 +27,8 @@ auris build
 auris flash --monitor
 ```
 
-Without `--profile` it lists the five profiles to pick from. In a script, where
-nobody can pick, it prints the list and ends with exit code 2 (wrong usage).
+In a terminal, `auris` alone shows a list of what makes sense in this folder, and `auris new` asks
+for what is missing. [Below](#with-and-without-questions) is how that works.
 
 ## Profiles
 
@@ -92,6 +92,62 @@ Each fact is stored once, so name and version leave the `[app]` table in PRD 8.1
 four programs there now are chip tests, and never become templates. `scripts/check.sh` creates
 a project and builds it, so the template cannot break unnoticed.
 
+## With and without questions
+
+- Everything that is asked can also be given as an option. After the questions of `new`, and after
+  a choice in the list, the command that does the same without questions is shown.
+- `new` asks for the name, the profile and the board. What is already there is checked before the
+  first question. All five profiles are in the list, and choosing a planned one explains that it
+  does not work yet and asks again.
+- `flash` and `monitor` ask only if there are several adapters, or none. Then you can connect the
+  board and let it look again. They ask before the build, and only look at names until then.
+  `flash --dry-run` never asks.
+- `setup` asks once, after it has shown everything.
+- Nobody is asked with `--json`, `--no-input`, `AURIS_NO_INPUT` or `CI` (unless they are empty, `0`
+  or `false`), with `TERM=dumb`, or if the input or the error output is not a terminal. A missing
+  answer then ends with exit code 2 and names the option.
+- Ctrl-C or Esc in a question ends with exit code 130, and nothing has changed. Ctrl-C in
+  `monitor` still ends with 0.
+- Colours, boxes, steps and the spinner are only for a terminal. `NO_COLOR` turns the colours off.
+  A pipe gets the plain text.
+- A mistyped command, option, profile, target, board or shell gets a hint, such as "Did you mean
+  build?". Nothing is guessed and run.
+- `auris completion bash`, `zsh`, `fish` or `powershell` prints a script for the Tab key. It asks
+  the command itself what fits, so it knows every option and the connected ports.
+- Commands, options, help, hints and completion come from one table, `tools/cli/src/commands.rs`.
+
+## What `setup` installs
+
+| Part | Where | Checked with |
+|---|---|---|
+| rustup, only if there is none | Cargo's folder | SHA-256 |
+| Rust for this computer, only for a command built from source | rustup's folder | rustup |
+| espup, only to install the compiler | `~/.auris/tools` | SHA-256 |
+| Espressif's Rust compiler, linker and libclang, as the toolchain `esp` | rustup's folder | only HTTPS, by espup |
+| espflash | `~/.auris/tools` | SHA-256 |
+
+- `AURIS_HOME` names another folder than `~/.auris`. What is already in PATH in the right version
+  is used, and not installed again.
+- It first shows each part with version, size, address and folder. Without `--yes` and without a
+  terminal it stops there, with exit code 2. `--dry-run` always stops there.
+- It needs no password and changes no settings of a shell. On Windows, espup changes PATH.
+- Another version of the toolchain `esp` gets replaced. It says so before.
+- Apple's command line tools, a C compiler on Linux, or the build tools of Visual Studio have to be
+  there already. If not, it names the command that installs them.
+- A tool appears in its folder only when it is complete and its checksum was right, so it is safe to
+  run it again after a problem. In the end it runs the checks of `doctor`.
+- Espressif has no compiler for Intel Macs, and no tools are chosen yet for Windows on ARM.
+- All versions and checksums are in `scripts/versions.env`. `scripts/setup.sh` gets rustup and Rust
+  with everything for work on Auris itself, and then runs `auris setup --yes`.
+
+## A release
+
+`AURIS_RELEASE` in the environment of the build makes the command a release. Then `new` writes
+`git = "https://github.com/knoxpo/auris-micro-os", tag = "v<version>"`, there is no question about a
+copy, and `--os-path` and projects with a local copy are refused with the way to build them. A
+command from any other build works only with the copy that it was built from. `auris --version` says
+which of the two it is.
+
 ## How the commands behave
 
 - **`build`** first checks the settings, the board file and the target, and shows warnings. With
@@ -114,11 +170,12 @@ a project and builds it, so the template cannot break unnoticed.
   it stops after a time, and with `--until` at a text. It ends with exit code 1 if that text
   never came, also after Ctrl-C.
 - The port comes from `--port`, then `AURIS_PORT`, and otherwise it is the only USB serial
-  adapter. Several adapters end with exit code 2, because the command needs a choice. None, or
+  adapter. In a script, several adapters end with exit code 2, because the command needs a choice.
+  None, or
   a board that does not answer, ends with exit code 3. A port that another program uses is
   refused with exit code 1, and the message names the program.
 - **`doctor`** checks rustup, both compilers, the linker and espflash, with their exact
-  versions. Inside a project it also checks the settings, whether Cargo can get the project's
+  versions, and the C linker of this computer. Inside a project it also checks the settings, whether Cargo can get the project's
   Auris, and whether this command belongs to it. Every problem comes with its fix, and what
   depends on it is skipped. It installs nothing and changes no file of the project, but Cargo
   may load missing packages into its own cache. What is in that cache already counts as
@@ -128,7 +185,7 @@ a project and builds it, so the template cannot break unnoticed.
   against the project's target, or `esp32-wroom-32` outside a project. `AURIS_PORT` is not
   enough. It ends with exit code 1 if a check failed, and 3 if the board does not answer.
 - All of them have `--json` and the exit codes of PRD section 11. For `monitor`, that is one
-  JSON object per line of output. Only `new` asks questions, and only in a terminal.
+  JSON object per line of output.
 - The command line and the project must use the same release, by its tag. If not, it stops and
   prints the command that installs the right one, or the tag to set.
 - Images contain no paths from the developer's computer.
@@ -173,9 +230,16 @@ next `flash` repaired it each time. `monitor` and `scripts/serial_log.py` showed
 `doctor` passed with the real programs and the real board. With a rustup without toolchains, an
 Auris folder that is gone, and a GitHub address that does not exist, it named the problem.
 
-Not tried: fetching Auris from GitHub, `doctor` with a board of an older revision or with less
-flash, pulling the cable during a write, several boards at once, Linux and Windows.
-`scripts/setup.sh` has not yet installed espflash on a computer without it.
+The questions, the list, `setup` and completion were tried in pseudo terminals of several sizes,
+with stand-ins for the board and for the programs that `setup` runs, on a Mac. Completion was tried
+in Bash 3.2 and zsh. The files that `setup` downloads itself were downloaded, compared and started
+once. A command built as a pretend release made a project and built it, with a tag in a local copy
+in place of GitHub.
+
+Not tried: a whole `setup` on a computer without the tools, completion in fish and PowerShell,
+fetching Auris from GitHub, `doctor` with a board of an older revision or with less flash, pulling
+the cable during a write, and several boards at once. For Windows and Linux,
+`scripts/check.sh` only compiles the command. Nobody has run it there.
 
 ## Later
 
