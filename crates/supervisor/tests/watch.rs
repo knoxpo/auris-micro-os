@@ -9,6 +9,9 @@ fn at(ms: u64) -> Instant {
 fn wait(ms: u64) -> Step {
     Step::Wait(Duration::from_millis(ms))
 }
+fn confirm(ms: u64) -> Step {
+    Step::Confirm(Duration::from_millis(ms))
+}
 const fn limit(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
@@ -24,7 +27,12 @@ fn run(watch: &mut Watch, from: u64, until: u64, mut threads: impl FnMut(u64)) -
                 assert!(time >= limit(1) && time <= limit(1000));
                 now += time.as_micros() / 1000;
             }
-            step => return (now, step),
+            step => {
+                if matches!(step, Step::Confirm(_)) {
+                    watch.confirmed();
+                }
+                return (now, step);
+            }
         }
     }
 }
@@ -97,7 +105,7 @@ fn a_new_version_is_confirmed_once_after_its_self_test() {
         T.check_in_at(at(now));
         WORKS.store(now >= 42_000, Relaxed);
     });
-    assert_eq!((when, step), (42_000, Step::Confirm));
+    assert_eq!((when, step), (42_000, confirm(100)));
     WORKS.store(false, Relaxed);
     let after = run(&mut watch, when, 200_000, |now| T.check_in_at(at(now)));
     assert!(matches!(after, (200_000.., Step::Wait(_))));
@@ -107,10 +115,7 @@ fn a_new_version_is_confirmed_once_after_its_self_test() {
 fn a_good_version_still_runs_for_five_seconds_first() {
     static NONE: Supervisor = Supervisor::new(&[]);
     let mut watch = Watch::new(&NONE, true, at(500));
-    assert_eq!(
-        run(&mut watch, 500, u64::MAX, |_| ()),
-        (5500, Step::Confirm)
-    );
+    assert_eq!(run(&mut watch, 500, u64::MAX, |_| ()), (5500, confirm(100)));
 }
 
 #[test]
@@ -135,7 +140,7 @@ fn a_silent_thread_holds_the_confirmation_back() {
             LONG.check_in_at(at(now));
         }
     };
-    assert_eq!(run(&mut watch, 0, u64::MAX, once), (30_000, Step::Confirm));
+    assert_eq!(run(&mut watch, 0, u64::MAX, once), (30_000, confirm(100)));
     let mut watch = Watch::new(&ONE, true, at(0));
     assert_eq!(
         run(&mut watch, 0, u64::MAX, |_| ()),
@@ -153,4 +158,43 @@ fn without_a_trial_no_check_is_asked() {
     let mut watch = Watch::new(&ONE, false, at(0));
     let (_, step) = run(&mut watch, 0, 200_000, |_| ());
     assert_eq!((step, ASKED.load(Relaxed)), (wait(1000), 0));
+}
+
+#[test]
+fn a_self_test_is_asked_every_100_ms() {
+    static ASKED: AtomicU32 = AtomicU32::new(0);
+    static ONE: Supervisor = Supervisor::new(&[]).self_test(&[("counter", || {
+        ASKED.fetch_add(1, Relaxed);
+        false
+    })]);
+    let mut watch = Watch::new(&ONE, true, at(0));
+    assert_eq!(watch.step(at(0)), wait(100));
+    for now in (5000..6000).step_by(100) {
+        assert_eq!(watch.step(at(now)), wait(100));
+    }
+    assert_eq!(ASKED.load(Relaxed), 10);
+}
+
+#[test]
+fn a_confirmation_that_fails_is_tried_again_until_the_minute_is_over() {
+    static NONE: Supervisor = Supervisor::new(&[]);
+    let mut watch = Watch::new(&NONE, true, at(0));
+    for now in (5000..60_000).step_by(100) {
+        assert_eq!(watch.step(at(now)), confirm(100));
+    }
+    let mut late = Watch::new(&NONE, true, at(0));
+    assert_eq!(watch.step(at(60_000)), Step::Failed("confirmation"));
+    // Whoever is ready only at the end still gets one try.
+    assert_eq!(late.step(at(60_000)), confirm(100));
+    assert_eq!(late.step(at(60_100)), Step::Failed("confirmation"));
+}
+
+#[test]
+fn a_late_thread_counts_while_the_confirmation_fails() {
+    static T: CheckIn = CheckIn::new("t", limit(5050));
+    static ONE: Supervisor = Supervisor::new(&[&T]);
+    let mut watch = Watch::new(&ONE, true, at(0));
+    T.check_in_at(at(0));
+    assert_eq!(watch.step(at(5000)), confirm(50));
+    assert!(matches!(watch.step(at(5050)), Step::Late { .. }));
 }

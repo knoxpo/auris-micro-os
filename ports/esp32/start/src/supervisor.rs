@@ -35,7 +35,14 @@ pub fn run(cx: ThreadCx, supervisor: &'static Supervisor) -> ! {
                 crash::note_alive();
                 cx.sleep(time);
             }
-            Step::Confirm => confirm(&cx),
+            Step::Confirm(time) => {
+                watchdog::feed();
+                crash::note_alive();
+                match confirm(&cx) {
+                    Ok(()) => watch.confirmed(),
+                    Err(_) => cx.sleep(time),
+                }
+            }
             Step::Late { thread, limit } => crash::give_up(
                 Kind::Deadline,
                 thread,

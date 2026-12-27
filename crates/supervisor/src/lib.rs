@@ -115,6 +115,8 @@ pub const TRIAL_LIMIT: Duration = Duration::from_millis(60_000);
 pub const STEP: Duration = Duration::from_millis(1000);
 /// How often a self-test is asked again.
 const ASK_AGAIN_MS: u32 = 100;
+/// Named in the record if the bootloader's flash did not take the confirmation.
+const CONFIRMATION: &str = "confirmation";
 
 /// What the port has to do now.
 #[derive(Debug, PartialEq, Eq)]
@@ -126,8 +128,9 @@ pub enum Step {
         thread: &'static str,
         limit: Duration,
     },
-    /// The new version works. Confirm it, and come back at once. This comes once.
-    Confirm,
+    /// The new version works. Feed the watchdog, confirm it, and call [`Watch::confirmed`] if that
+    /// worked. Come back after this time. Until it has worked, this comes again.
+    Confirm(Duration),
     /// This part of the new version did not work in time. Leave a record and reset.
     Failed(&'static str),
 }
@@ -137,6 +140,8 @@ pub struct Watch {
     supervisor: &'static Supervisor,
     /// When the trial began, if this version is on trial.
     trial: Option<u32>,
+    /// It was to be confirmed, and that did not work yet.
+    tried: bool,
 }
 
 impl Watch {
@@ -150,7 +155,13 @@ impl Watch {
         Self {
             supervisor,
             trial: on_trial.then_some(now),
+            tried: false,
         }
+    }
+
+    /// The bootloader knows now that this version works, so the trial is over.
+    pub fn confirmed(&mut self) {
+        self.trial = None;
     }
 
     pub fn step(&mut self, now: Instant) -> Step {
@@ -168,18 +179,18 @@ impl Watch {
             }
         }
         if let Some(began) = self.trial {
+            wait = wait.min(ASK_AGAIN_MS);
             let passed = Duration::from_millis(now.wrapping_sub(began).into());
             if passed >= TRIAL {
-                match self.not_ready() {
-                    None => {
-                        self.trial = None;
-                        return Step::Confirm;
-                    }
-                    Some(name) if passed >= TRIAL_LIMIT => return Step::Failed(name),
-                    Some(_) => {}
+                let problem = self.not_ready();
+                if problem.is_none() && !(self.tried && passed >= TRIAL_LIMIT) {
+                    self.tried = true;
+                    return Step::Confirm(Duration::from_millis(wait.into()));
+                }
+                if passed >= TRIAL_LIMIT {
+                    return Step::Failed(problem.unwrap_or(CONFIRMATION));
                 }
             }
-            wait = wait.min(ASK_AGAIN_MS);
         }
         Step::Wait(Duration::from_millis(wait.into()))
     }

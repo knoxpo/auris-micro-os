@@ -8,7 +8,7 @@
 use auris_boot::Error;
 use auris_chip_esp32::{
     LAYOUT,
-    flash::{self, RomFlash},
+    flash::{self, FlashError, RomFlash},
     watchdog,
 };
 use auris_crash::Record;
@@ -139,19 +139,22 @@ extern "C" fn end_trial(_: usize) -> ! {
     // SAFETY: the entry function of a thread.
     let cx = unsafe { ThreadCx::new() };
     cx.sleep(TRIAL);
-    confirm(&cx);
+    if let Err(e) = confirm(&cx) {
+        println!("could not confirm this version: {e:?}");
+    }
     watchdog::stop();
     cx.exit()
 }
 
-fn confirm(cx: &ThreadCx) {
-    if let Some(slot) = flash::running_slot() {
-        // SAFETY: every other user of flash goes through a `WindowedFlash` too.
-        let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
-        match auris_boot::confirm(&mut flash, &LAYOUT, slot) {
-            Ok(()) | Err(Error::NotOnTrial) => {}
-            Err(e) => println!("could not confirm this version: {e:?}"),
-        }
+fn confirm(cx: &ThreadCx) -> Result<(), Error<FlashError>> {
+    let Some(slot) = flash::running_slot() else {
+        return Ok(());
+    };
+    // SAFETY: every other user of flash goes through a `WindowedFlash` too.
+    let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
+    match auris_boot::confirm(&mut flash, &LAYOUT, slot) {
+        Err(Error::NotOnTrial) => Ok(()),
+        result => result,
     }
 }
 
