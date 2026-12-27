@@ -40,21 +40,36 @@ export CARGO_TARGET_DIR=$out/target
 built=$CARGO_TARGET_DIR/auris
 unset CARGO_TARGET_DIR
 
-# The same program in every slot, with one wrong bit in each sector, so all of it has to be sent.
+# The same program in every slot, with one wrong bit in each sector, so all of it has to be sent. Its
+# record says that it is as long as a program may be, and both slots were selected and confirmed. So
+# the bootloader has to read as much as it ever does before it waits, and its watchdog runs already.
 slots=(a)
 [ "$layout" = nano ] || slots+=(b)
 command cp -f "$built/flash.bin" "$out/damaged.img"
 for slot in "${slots[@]}"; do
-  start=$(($(of_layout "slot_$slot")))
   pack slot "$layout" "$slot" "$built/app.bin" 0.1.0 "$out/slot.img"
-  /usr/bin/python3 -I - "$out" "$start" "$(stat -f %z "$built/app.bin" 2>/dev/null || stat -c %s "$built/app.bin")" <<'END'
-import sys
-folder, start, length = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+  choice=
+  if [ "$layout" != nano ]; then
+    [ "$slot" = a ] && number=0 || number=1
+    pack select "$slot" "$number" "$out/select.bin"
+    choice=$(($(of_layout slot_choice) + number * 4096))
+  fi
+  /usr/bin/python3 -I - "$out" "$(($(of_layout "slot_$slot")))" "$built/app.bin" "$(of_layout program_limit)" $choice <<'END'
+import os, sys, zlib
+folder, start, longest = sys.argv[1], int(sys.argv[2]), int(sys.argv[4])
 slot = bytearray(open(f"{folder}/slot.img", "rb").read())
-for at in range(100, length, 4096):
+for at in range(100, os.path.getsize(sys.argv[3]), 4096):
     slot[at] ^= 0x10
+record = len(slot) - 4096
+slot[record + 12:record + 16] = longest.to_bytes(4, "little")
+slot[record + 56:record + 60] = zlib.crc32(slot[record:record + 56]).to_bytes(4, "little")
 flash = bytearray(open(f"{folder}/damaged.img", "rb").read().ljust(start, b"\xff"))
 flash[start:start + len(slot)] = slot
+if len(sys.argv) == 6:
+    choice = int(sys.argv[5])
+    selected = bytearray(open(f"{folder}/select.bin", "rb").read()[:32])
+    selected[20:28] = bytes(8)  # Tried and confirmed.
+    flash[choice:choice + 32] = selected
 open(f"{folder}/damaged.img", "wb").write(flash)
 END
 done

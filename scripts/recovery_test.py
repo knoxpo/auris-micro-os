@@ -3,7 +3,7 @@ recovery_test.sh. This program is the cable between the device and `auris`, so i
 Arguments: "emulator" and the emulator, or "board" and its port. Then `auris`, the project, its
 flash.bin, damaged flash, size of the profile, start and size of slot A, and a text that the
 program prints."""
-import os, pty, re, select, subprocess, sys, tempfile, time, tty
+import os, pty, re, select, signal, subprocess, sys, tempfile, time, tty
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qemu, serial_port
@@ -87,7 +87,7 @@ class Device:
         """Runs `auris ota recover`. After so many bytes, `then` happens to the device."""
         self.sent, end = 0, time.monotonic() + seconds
         with tempfile.TemporaryFile() as out:
-            command = start_auris(self.port, NO_LSOF, out)
+            command = self.command = start_auris(self.port, NO_LSOF, out)
             while command.poll() is None:
                 self.move()
                 if time.monotonic() > end:
@@ -123,8 +123,13 @@ class Emulated(Device):
         self.chip.wait()
 
     def cut_power(self):
+        """`auris` stands still until the bootloader waits again. A busy computer starts the emulator
+        so slowly that `auris` would give up, which says nothing about a device."""
+        self.command.send_signal(signal.SIGSTOP)
         self.turn_off()
         self.turn_on()
+        check(self.wait(WAITS), "after a power cut, the bootloader waits again")
+        self.command.send_signal(signal.SIGCONT)
 
 
 class Board(Device):
@@ -184,7 +189,7 @@ def in_emulator(folder):
     cable_goes_away(device)
     code, text = device.recover(app_size // 3, device.cut_power)
     check(code == 0 and 0 < sent_bytes(text) < app_size,
-          "after a power cut it goes on, and sends only the rest")
+          "auris goes on, and sends only the rest")
     check(device.wait(runs), "the new program runs")
     device.turn_off()
     after, end = device.contents(), slot_start + slot_size
@@ -201,12 +206,16 @@ def in_emulator(folder):
 def on_board():
     device = Board()
     device.open(reset=True)
-    check(device.wait(WAITS, seconds=15), "with every slot damaged, the bootloader waits")
-    check(device.wait(WAITS, 2, seconds=20, noise=NOISE),
+    begin = time.monotonic() - 0.25  # `open` has read for at least so long after the reset.
+    waits = device.wait(WAITS, seconds=15)
+    print(f"     about {time.monotonic() - begin:.1f} s after the reset. The watchdog allows about 9 s")
+    check(waits and device.seen.count(b"Auris bootloader") == 1,
+          "with every slot damaged, the bootloader waits, and at its first start")
+    check(device.wait(WAITS, 2, seconds=25, noise=NOISE),
           "with nothing but noise, it restarts and checks the slots again")
     cable_goes_away(device)
     count = device.seen.count(WAITS)
-    check(device.wait(WAITS, count + 1, seconds=20), "without a cable, it restarts and waits again")
+    check(device.wait(WAITS, count + 1, seconds=25), "without a cable, it restarts and waits again")
     # Now `auris` gets the port itself.
     device.close()
     with tempfile.TemporaryFile() as out:
