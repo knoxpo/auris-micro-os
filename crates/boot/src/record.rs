@@ -154,9 +154,7 @@ pub fn crc32(data: &[u8]) -> u32 {
     !crc32_add(u32::MAX, data)
 }
 
-/// Goes on with a CRC-32 that began with all ones. At its end, all bits are turned around. Not
-/// inlined, because the bootloader has little room.
-#[inline(never)]
+/// Goes on with a CRC-32 that began with all ones. At its end, all bits are turned around.
 pub(crate) fn crc32_add(mut crc: u32, data: &[u8]) -> u32 {
     for &byte in data {
         crc ^= u32::from(byte);
