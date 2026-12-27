@@ -237,10 +237,17 @@ fn check_rights(file: &Path, open: &File) -> Result<(), Failure> {
 
 #[cfg(unix)]
 fn random(bytes: &mut [u8; 32]) -> io::Result<()> {
-    // SAFETY: the buffer has this length, and the call gives at most 256 bytes at once.
-    match unsafe { libc::getentropy(bytes.as_mut_ptr().cast(), bytes.len()) } {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
+    let to = bytes.as_mut_ptr().cast();
+    #[cfg(target_os = "linux")]
+    // SAFETY: the buffer has this length. Up to 256 bytes come at once, or the call fails.
+    let done = unsafe { libc::getrandom(to, bytes.len(), 0) } == bytes.len() as isize;
+    #[cfg(not(target_os = "linux"))]
+    // SAFETY: the same.
+    let done = unsafe { libc::getentropy(to, bytes.len()) } == 0;
+    if done {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
 }
 
