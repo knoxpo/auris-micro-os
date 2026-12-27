@@ -44,6 +44,7 @@ import { type Block, branchNote, markdownPath, type Page, type SiteData } from '
 import { restoreSearch } from './search';
 import { type Aside, withIcons } from './marks';
 import { Copyright, DocsNav, Logo, menu, repository } from './site';
+import { VersionMenu, Versions } from './versions';
 import './style.css';
 
 type Data = SiteData<PageTree.Root> & { asides: Aside[] };
@@ -150,21 +151,23 @@ function Article({ page }: { page: Page }) {
         {page.branch !== 'main' && <p className="au-note">{branchNote(page.branch)}</p>}
         <Body html={page.html} />
       </DocsBody>
-      <details className="text-sm text-fd-muted-foreground">
-        <summary className="cursor-pointer">Code that this page describes</summary>
-        <ul className="mt-2 grid gap-1 font-mono text-xs">
-          {page.code.map((path) => (
-            <li key={path}>
-              <a
-                href={`${repository}/blob/${page.branch}/${path}`}
-                className="underline underline-offset-2 hover:text-fd-foreground"
-              >
-                {path}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </details>
+      {page.code.length > 0 && (
+        <details className="text-sm text-fd-muted-foreground">
+          <summary className="cursor-pointer">Code that this page describes</summary>
+          <ul className="mt-2 grid gap-1 font-mono text-xs">
+            {page.code.map((path) => (
+              <li key={path}>
+                <a
+                  href={`${repository}/blob/${page.branch}/${path}`}
+                  className="underline underline-offset-2 hover:text-fd-foreground"
+                >
+                  {path}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <EditOnGitHub href={`${repository}/blob/main/${page.source}`} />
     </DocsPage>
   );
@@ -221,6 +224,16 @@ function Documentation({ data }: { data: Data }) {
       nav={{ title: <Logo />, url: '/', mode: 'top', children: <DocsNav /> }}
       // On a narrow screen the same links are at the top of the sidebar.
       links={menu.map((link) => ({ ...link, on: 'menu' }))}
+      // The change log is in the header, and is not a part of the system to choose.
+      tabs={{ transform: (option, node) => (node.name === 'Changelog' ? null : option) }}
+      sidebar={{
+        banner: ({ children, ...props }) => (
+          <div {...props} className="flex flex-col gap-2 p-4 pb-2">
+            {children}
+            <VersionMenu />
+          </div>
+        ),
+      }}
       githubUrl={repository}
     >
       {page ? <Article key={page.url} page={page} /> : <NotFound />}
@@ -267,7 +280,9 @@ try {
   root.render(
     <StrictMode>
       <Snippets value={data.snippets}>
-        <RouterProvider router={router} />
+        <Versions value={data.versions}>
+          <RouterProvider router={router} />
+        </Versions>
       </Snippets>
     </StrictMode>,
   );

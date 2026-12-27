@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { ModuleMark } from './marks';
 import { type ProductName, products } from './products';
 import { Footer, Logo, menu, repository } from './site';
+import { VersionBadge } from './versions';
 
 /** The frame of the home page and of the product pages. */
 export function SiteLayout({ title, children }: { title: string; children: ReactNode }) {
@@ -13,7 +14,7 @@ export function SiteLayout({ title, children }: { title: string; children: React
   }, [title]);
   return (
     <HomeLayout
-      nav={{ title: <Logo />, url: '/' }}
+      nav={{ title: <Logo />, url: '/', children: <VersionBadge /> }}
       links={menu}
       githubUrl={repository}
     >

@@ -48,6 +48,14 @@ Links are relative, also to files outside this folder. The build checks each one
 its heading too. It does not check web addresses. A file that is only on a phase branch needs its full
 address on GitHub, because links to files always lead to `main`.
 
+## The change log
+
+The page `/docs/changelog` is [CHANGELOG.md](../../CHANGELOG.md) of the repository, so write there. The
+versions in the header and in the sidebar come from it too, each with the first line of its section. As
+long as no version is released, the header says `Next:` and names the one that is prepared. The site
+never asks GitHub, so publish it again after a release. [Releasing](../../docs/releasing.md) has the
+steps.
+
 ## Figures and demos
 
 A fence named `layers` or `steps` makes a figure. `# * Name` highlights a group:

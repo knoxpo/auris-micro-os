@@ -3,19 +3,24 @@ import { Link, NavLink } from 'react-router';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
 import { products } from './products';
+import { VersionBadge } from './versions';
 
 export const repository = 'https://github.com/knoxpo/auris-micro-os';
 
-/** The menu at the top of every page. Each of these pages leads to its part of the docs. */
-export const menu = products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url }));
+/** The menu at the top of every page: the products, each with its part of the docs, and what is new. */
+export const menu = [
+  ...products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url: url as string })),
+  { text: 'Changelog', url: '/docs/changelog' },
+];
 
-/** What follows the logo in the docs: a badge that says where the reader is, and the menu. */
+/** What follows the logo in the docs: a badge that says where the reader is, the version, and the menu. */
 export function DocsNav() {
   return (
     <>
       <Link to="/docs" className="au-docs-badge" aria-label="Start of the docs">
         Docs
       </Link>
+      <VersionBadge />
       <nav className="au-docs-nav" aria-label="Main">
         {menu.map(({ text, url }) => (
           <NavLink key={url} to={url}>
@@ -66,6 +71,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     'Project',
     [
       ['GitHub', repository],
+      ['Changelog', '/docs/changelog'],
       ['Roadmap', `${repository}/blob/main/docs/roadmap.md`],
       ['Contributing', '/docs/contributing/branches'],
       ['llms.txt', `${import.meta.env.BASE_URL}llms.txt`],

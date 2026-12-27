@@ -3,15 +3,16 @@ import react from '@vitejs/plugin-react';
 import { join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
-/** Render the pages again and reload the browser when a Markdown page or `meta.json` changes. */
+/** Render the pages again and reload the browser when a page, `meta.json` or the change log changes. */
 function liveContent(): Plugin {
   return {
     name: 'auris-live-content',
     configureServer(server) {
       const content = join(import.meta.dirname, 'content');
-      server.watcher.add(content);
+      const changelog = join(import.meta.dirname, '../../CHANGELOG.md');
+      server.watcher.add([content, changelog]);
       server.watcher.on('all', (_, path) => {
-        if (!path.startsWith(content)) return;
+        if (!path.startsWith(content) && path !== changelog) return;
         const result = Bun.spawnSync([process.execPath, 'scripts/generate.ts'], {
           cwd: import.meta.dirname,
           stderr: 'inherit',
