@@ -131,7 +131,8 @@ fn refusals(flash: &mut WindowedFlash, spare: Region, running: u32) {
     let size = unsafe { RomFlash::new() }.size();
     println!("the flash chip has {} KiB", size / 1024);
     let outside = Err(FlashError::Refused(Outside));
-    let mut refused = size >= FLASH.size && size.is_multiple_of(SECTOR);
+    // The bootloader has set it, so that nothing behind the profile can be reached.
+    let mut refused = size == FLASH.visible;
     for offset in [size - 4, size, u32::MAX - 3] {
         refused &= flash.program(offset, &ones) == outside;
         refused &= flash.read(offset, &mut bytes) == outside;
