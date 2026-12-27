@@ -1,7 +1,7 @@
 //! Every command with its options. Reading arguments, help, completion and suggestions all come
 //! from this one table.
 
-use crate::{build, doctor, flash, monitor, new, output::Failure};
+use crate::{build, completion, doctor, flash, monitor, new, output::Failure};
 
 pub struct Command {
     pub name: &'static str,
@@ -140,6 +140,23 @@ its Auris. Every problem comes with its fix. Changes nothing.",
         )],
         example: "auris doctor",
         run: doctor::run,
+    },
+    Command {
+        name: "completion",
+        about: "Print the script that completes with the Tab key",
+        word: "<shell>",
+        details: "\
+Prints the script that completes commands, options and ports with the Tab key, for bash, zsh,
+fish or powershell. It works when `auris` is in PATH. Add this line to the file:
+
+  ~/.bashrc    eval \"$(auris completion bash)\"
+  ~/.zshrc     eval \"$(auris completion zsh)\"
+  $PROFILE     auris completion powershell | Out-String | Invoke-Expression
+
+For fish: auris completion fish > ~/.config/fish/completions/auris.fish",
+        options: &[],
+        example: "auris completion zsh",
+        run: completion::run,
     },
     Command {
         name: "help",

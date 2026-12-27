@@ -218,6 +218,23 @@ fn profiles_json() -> String {
     }))
 }
 
+/// Every board, with its name and target.
+pub fn boards() -> Vec<(String, String)> {
+    let about = |file| format!("{}, with {}", value(file, "name"), value(file, "target"));
+    let boards = BOARDS.iter();
+    boards
+        .map(|(id, file)| ((*id).into(), about(file)))
+        .collect()
+}
+
+pub fn targets() -> Vec<(String, String)> {
+    let about = "another board with this module, no wiring yet";
+    let targets = TARGETS.iter();
+    targets
+        .map(|(id, _)| ((*id).into(), about.into()))
+        .collect()
+}
+
 fn ask_name() -> Result<String, Failure> {
     prompt::text("What is the project called?", "device", |name| {
         check_name(name)?;
@@ -249,18 +266,10 @@ fn ask_profile() -> Result<String, Failure> {
 
 /// Returns a target or a board, as if it came from an option.
 fn ask_module() -> Result<(Option<String>, Option<String>), Failure> {
-    let boards = BOARDS.iter().map(|(id, file)| {
-        let about = format!("{}, with {}", value(file, "name"), value(file, "target"));
-        ((None, Some((*id).to_owned())), (*id).to_owned(), about)
-    });
-    let targets = TARGETS.iter().map(|(id, _)| {
-        let about = "another board with this module, no wiring yet";
-        (
-            (Some((*id).to_owned()), None),
-            (*id).to_owned(),
-            about.into(),
-        )
-    });
+    let boards = boards().into_iter();
+    let boards = boards.map(|(id, about)| ((None, Some(id.clone())), id, about));
+    let targets = targets().into_iter();
+    let targets = targets.map(|(id, about)| ((Some(id.clone()), None), id, about));
     let items: Vec<_> = boards.chain(targets).collect();
     prompt::select("Which board do you have?", &items, None)
 }

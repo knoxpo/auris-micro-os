@@ -3,6 +3,7 @@
 mod board;
 mod build;
 mod commands;
+mod completion;
 mod doctor;
 mod extras;
 mod flash;
@@ -28,6 +29,16 @@ use output::{Failure, object, string};
 pub const RELEASE: bool = option_env!("AURIS_RELEASE").is_some();
 
 fn main() -> ExitCode {
+    let words: Vec<_> = env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    if let [first, words @ ..] = words.as_slice()
+        && first == "__complete"
+    {
+        completion::complete(words);
+        return ExitCode::SUCCESS;
+    }
     // Read first, so that it works in any place and wrong usage is reported as JSON too.
     let json = env::args_os().any(|arg| arg == "--json");
     if json {
