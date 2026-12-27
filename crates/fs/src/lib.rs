@@ -46,6 +46,10 @@ pub const MAX_NAME: usize = 64;
 pub const MAX_OPEN: usize = 4;
 /// In how many pieces a file can lie on the disk.
 const MAX_EXTENTS: usize = 32;
+/// How many pieces a file has at most before something is added. The rest is for the new ones.
+const FEW_EXTENTS: usize = MAX_EXTENTS * 3 / 4;
+/// How often one call brings pieces together. So no call takes very long.
+const MAX_JOINS: usize = 4;
 /// How many records a log gets before it moves.
 const MAX_CHANGES: usize = 64;
 
@@ -683,6 +687,20 @@ impl Volume<'_> {
 
     fn write(&mut self, file: &mut File, mut data: &[u8]) -> Result<()> {
         self.fs.check_open(file, true)?;
+        for _ in 0..MAX_JOINS {
+            // Only while the disk knows all of the file.
+            if file.changed || data.is_empty() || file.extents.count <= FEW_EXTENTS {
+                break;
+            }
+            match self.join(file) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(e) => {
+                    self.forget(file)?;
+                    return Err(e);
+                }
+            }
+        }
         file.changed |= !data.is_empty();
         let content = self.fs.units.content();
         while !data.is_empty() {
@@ -727,29 +745,107 @@ impl Volume<'_> {
                 }
             }
             self.allocate(old.saturating_add(1), self.fs.kept_back())?;
-            let new = self.fs.new;
-            file.fresh = true;
-            for n in 0..unit {
-                self.load(self.fs.units.first_of(old) + n, tag)?;
-                self.fs.writer.unit = self.fs.units.buf;
-                match self.store(new + n, tag) {
-                    Err(Error::DiskNotKept) => file.fresh = false,
-                    result => result?,
-                }
-            }
-            if !file.fresh {
+            let block = self.fs.units.block_of(self.fs.new);
+            let mut result = self.copy_units(old, unit, tag);
+            file.fresh = result.is_ok();
+            if result == Err(Error::DiskNotKept) {
                 continue;
             }
-            if replaces {
-                file.extents.pop();
+            if result.is_ok() {
+                if replaces {
+                    file.extents.pop();
+                }
+                replaces = true;
+                if !file.extents.push(block) {
+                    result = Err(Error::Full);
+                }
             }
-            replaces = true;
-            let block = self.fs.units.block_of(new);
-            if !file.extents.push(block) {
+            if result.is_err() {
                 self.fs.used.set(block, false);
-                return Err(Error::Full);
+                return result;
             }
         }
+    }
+
+    /// Copies the first units of a block to the new one.
+    fn copy_units(&mut self, from: u32, count: u32, tag: u32) -> Result<()> {
+        for n in 0..count {
+            self.load(self.fs.units.first_of(from) + n, tag)?;
+            self.fs.writer.unit = self.fs.units.buf;
+            self.store(self.fs.new + n, tag)?;
+        }
+        Ok(())
+    }
+
+    /// Brings two neighbouring pieces of a file together, or closer to it, where that copies the
+    /// fewest blocks. The disk knows of it at the end. Returns whether there was room for it.
+    fn join(&mut self, file: &mut File) -> Result<bool> {
+        if !self.fs.settled {
+            self.commit(None, 0)?;
+        }
+        let before = self.fs.used;
+        let mut least = self.fs.free().saturating_sub(self.fs.kept_back()) + 1;
+        let (mut first, mut to) = (0, 0);
+        for n in 0..MAX_BLOCKS as u32 {
+            // From the next one in turn, so that all get their turn.
+            let place = (self.fs.turn + n) % MAX_BLOCKS as u32;
+            let rows = file.extents.rows();
+            for (n, (a, b)) in rows.iter().zip(rows.iter().skip(1)).enumerate() {
+                let behind = place + (a >> 16);
+                let (mut cost, mut room) = (b >> 16, behind..behind + 1);
+                if a & 0xFFFF != place {
+                    cost += a >> 16;
+                    room = place..place + cost;
+                }
+                // Behind the first one, the second one can also follow in parts.
+                if cost < least && room.all(|block| !before.has(block)) {
+                    (least, first, to) = (cost, n + 1, place);
+                }
+            }
+        }
+        if first == 0 {
+            return Ok(false);
+        }
+        let mut joined = Extents::EMPTY;
+        let mut left = file.units;
+        let mut last_moved = false;
+        for (n, &row) in file.extents.rows().iter().enumerate() {
+            for block in row & 0xFFFF..(row & 0xFFFF) + (row >> 16) {
+                let units = left.min(self.fs.units.per_block());
+                left -= units;
+                let mut new = block;
+                if (n + 1 == first || n == first) && (to == block || !self.fs.used.has(to)) {
+                    new = to;
+                    to += 1;
+                }
+                if new != block {
+                    let tag = DATA | file.id;
+                    let copied = self
+                        .take(new)
+                        .and_then(|()| self.copy_units(block, units, tag));
+                    if let Err(e) = copied {
+                        self.fs.used = before;
+                        return match e {
+                            // Worn out. It stays in the map until the next start.
+                            Error::DiskNotKept => {
+                                self.fs.used.set(new, true);
+                                Ok(true)
+                            }
+                            // Something can still be added to a file with a damaged unit.
+                            Error::Damaged => Ok(false),
+                            e => Err(e),
+                        };
+                    }
+                }
+                last_moved = new != block;
+                joined.push(new);
+            }
+        }
+        file.extents = joined;
+        file.fresh |= last_moved;
+        file.changed = true;
+        self.sync(file)?;
+        Ok(true)
     }
 
     fn sync(&mut self, file: &mut File) -> Result<()> {

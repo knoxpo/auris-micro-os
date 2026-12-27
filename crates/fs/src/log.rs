@@ -669,15 +669,20 @@ impl Volume<'_> {
                 block = self.fs.turn % MAX_BLOCKS as u32;
                 self.fs.turn = block + 1;
             }
-            self.fs.used.set(block, true);
-            self.fs.turn = block + 1;
-            self.fs.new = self.fs.units.first_of(block);
-            match self.erase(self.fs.new) {
+            match self.take(block) {
                 // Worn out. It stays in the map until the next start.
                 Err(Error::DiskNotKept) => {}
                 result => return result,
             }
         }
+    }
+
+    /// Takes this block and erases it.
+    pub(crate) fn take(&mut self, block: u32) -> Result<()> {
+        self.fs.used.set(block, true);
+        self.fs.turn = block + 1;
+        self.fs.new = self.fs.units.first_of(block);
+        self.erase(self.fs.new)
     }
 
     /// Writes the current unit.
