@@ -126,12 +126,23 @@ fn the_state_of_the_trial_is_known() {
     select(&mut f, &LAYOUT, Slot::B).unwrap();
     boot(&mut f);
     assert_eq!(state(&mut f, Slot::B), (true, false), "on trial");
+    assert_eq!(state(&mut f, Slot::A), (false, false), "the other one");
     let mut good = f.clone();
     confirm(&mut good, &LAYOUT, Slot::B).unwrap();
     assert_eq!(state(&mut good, Slot::B), (false, true), "confirmed");
     assert_eq!(boot(&mut f).0, 1);
     assert_eq!(state(&mut f, Slot::A), (false, true), "back again");
     assert_eq!(state(&mut f, Slot::B), (false, false), "refused");
+    // One after the other did not confirm, so A starts only because nothing is better.
+    let mut f = Sim::new(FLASH);
+    for (slot, version) in [(Slot::A, 1), (Slot::B, 2)] {
+        f.write_image(Slot::A, 1).unwrap();
+        f.write_image(Slot::B, 2).unwrap();
+        select(&mut f, &LAYOUT, slot).unwrap();
+        assert_eq!(boot(&mut f), (version, Reason::Trial));
+        assert_eq!(boot(&mut f), (3 - version, Reason::Fallback));
+    }
+    assert_eq!(state(&mut f, Slot::A), (false, false), "all refused");
     let one = Layout {
         slot_b: None,
         ..LAYOUT
