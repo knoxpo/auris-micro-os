@@ -11,7 +11,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 | Phase | Items done | State |
 |---|---|---|
-| M0 Facts | 5 of 6 | 0.2 is partly done |
+| M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | none | Not started |
 | M3 Boards and SDK | 1 of 10 | The `auris` package and `hello`. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
@@ -30,7 +30,6 @@ A branch is created when its work starts. How branches work is described in
 
 | Item | Branch | Merges into |
 |---|---|---|
-| 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
 
 ## M0 Facts
@@ -38,10 +37,10 @@ A branch is created when its work starts. How branches work is described in
 - [x] **0.1 Read the board.**
   Done when: chip revision, flash size and module marking are recorded, and revision 3.0 or newer is confirmed.
   Proof: ESP32-WROOM-32, revision 3.1, 4 MB, in the [target file](../targets/esp32-wroom-32.toml) and the [board file](../boards/esp32-devkit-v1/board.toml).
-- [ ] **0.2 Workspace and versions.** *Partly done.*
+- [x] **0.2 Workspace and versions.**
   Done when: one command installs the pinned toolchain, and builds run for host, ESP32 and RISC-V.
-  Works: `scripts/check.sh` builds all three.
-  Missing: `scripts/setup.sh` has never run on a computer without the toolchain.
+  Proof: [the setup test](https://github.com/knoxpo/auris-micro-os/actions/runs/52058916533) of commit 9e42a16 on a temporary Apple silicon Mac from GitHub, with macOS 26.7.3 and its own Rust and Homebrew hidden. `scripts/setup.sh` installed everything in 2 minutes, `scripts/check.sh` built and tested all three in 2 more, and a second `scripts/setup.sh` ended without an error.
+  Only Apple silicon Macs. Espressif makes this compiler for Linux and Windows too, but not for Intel Macs, and `scripts/setup.sh` does not support the others yet.
 - [x] **0.3 Bare start.**
   Done when: our own start-up code, with no Espressif package linked, prints the revision and reset reason, and the memory map is compared with the PRD.
   Proof on the ESP32: `bare-start` prints revision 3.1 and the reset reason, tests its memory and confirms itself, and its `fail-trial` build is rolled back. `start-test` passes. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no Espressif package.
