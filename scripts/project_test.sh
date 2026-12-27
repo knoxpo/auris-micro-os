@@ -41,7 +41,7 @@ no_paths() {
   done
 }
 
-cargo build --locked -p auris-cli --target-dir target/host
+cargo build --locked -p auris-cli -p auris-pack --target-dir target/host
 rm -rf "$work" "$result/flash.bin"
 mkdir "$work"
 cd "$work"
@@ -228,6 +228,19 @@ cp "$work/Cargo.toml" Cargo.toml
 echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 refuses 1 "error[E0308]: mismatched types"
 cp "$work/main.rs" src/main.rs
+
+# Fills the program up to the limit of the profile, builds it, and prints the numbers for `fill`.
+full_program() {
+  fill 16 16 16 16 16 16
+  auris build >&2
+  /usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+budget = json.load(open(sys.argv[1]))["budgets"][0]
+left = budget["limit_bytes"] - budget["bytes"]
+# A page of constants moves everything behind it by a page.
+print(16 + left // 65536 * 65536, 16 + left % 65536, 16, 16, 16, 16)
+END
+}
 
 # Every budget, full and then a little over. In bytes: constants, data between the code,
 # main data RAM, upper data RAM, instruction RAM, RTC memory.
@@ -424,6 +437,97 @@ echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 if fake=$work/bin: auris flash --port "$work/port"; then fail "a broken program was written"; fi
 [ "$(wc -l <"$work/writes")" -eq 2 ] || fail "it wrote after a failed build"
 cp "$work/main.rs" src/main.rs
+
+# Lite, in both sizes. The stand-in has Micro at first, then 1 MB, then 512 KB, and then Micro again.
+micro_flash=$work/micro-flash.bin
+auris build >/dev/null
+command cp -f "$result/flash.bin" "$micro_flash"
+cp auris.toml "$work/auris.toml"
+lite() { sed "s/^profile = .*/profile = \"lite\"\nflash_size = \"$1\"/" "$work/auris.toml" >auris.toml; }
+# What is behind the profile must stay, whatever it is.
+/usr/bin/python3 -I - "$work/board" <<'END'
+import sys
+board = open(sys.argv[1], "r+b")
+board.seek(0x100000)
+board.write(b"\x33" * 0x300000)
+END
+for size in 1MB:lite-1m:0x80000:444 512KB:lite-512k:0x40000:188; do
+  IFS=: read -r size layout slot_b limit <<<"$size"
+  lite "$size"
+  if fake=$work/bin: auris flash --no-build --port "$work/port" 2>"$work/other"; then
+    fail "it wrote a build for another layout"
+  fi
+  grep -qF "profile was " "$work/other" || { cat "$work/other"; fail "no reason"; }
+  auris build --json >"$work/build.json"
+  AURIS_PROFILE=$layout "$repo/scripts/flash_file.sh" "$result/bootloader/$built/auris-bootloader-esp32" \
+    "$CARGO_TARGET_DIR/$built/device" 0.1.0 "$result/compare"
+  cmp "$result/flash.bin" "$result/compare/all.img"
+  no_paths "$result/flash.bin"
+  "$repo/target/host/debug/auris-pack" check "$layout" <(cat "$result/flash.bin" "$result/flash.bin") >"$work/start"
+  grep -qF "slot A" "$work/start" || { cat "$work/start"; fail "the bootloader does not start it"; }
+  cp "$work/board" "$work/before"
+  : >"$work/writes"
+  fake=$work/bin: auris flash --no-build --port "$work/port"
+  [ "$(paste -sd ' ' "$work/writes")" = "0x10000 0x1000" ] || fail "wrong writes: $(cat "$work/writes")"
+  /usr/bin/python3 -I - "$work" "$result/flash.bin" "$slot_b" "$limit" "$size" <<'END'
+import json, sys
+work, flash, slot_b, limit, size = sys.argv[1:]
+before, board, flash = (open(f, "rb").read() for f in (f"{work}/before", f"{work}/board", flash))
+slot_b = int(slot_b, 0)
+assert len(board) == 4 << 20 and len(flash) == slot_b
+assert board[0x1000:slot_b] == flash[0x1000:]
+assert board[:0x1000] == before[:0x1000] and board[slot_b:] == before[slot_b:]
+# Both images say 1 MB, the smallest that there is.
+assert [flash[at + 3] >> 4 for at in (0x1000, 0x10000)] == [0, 0]
+build = json.load(open(f"{work}/build.json"))
+assert (build["profile"], build["flash_size"]) == ("lite", size), build
+assert build["program_limit"] == int(limit) * 1024, build
+END
+  # The largest program, to the last byte, and then one word more.
+  full=$(full_program)
+  fill $full
+  auris build
+  /usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+program = json.load(open(sys.argv[1]))["budgets"][0]
+assert program["bytes"] == program["limit_bytes"], program
+END
+  read -r constants code _ <<<"$full"
+  fill "$constants" $((code + 16)) 16 16 16 16
+  refuses 4 "the program is $((limit + 1)) KiB, but the limit is $limit KiB. Make it 16 bytes smaller"
+  cp "$work/main.rs" src/main.rs
+  # For the next one to refuse.
+  auris build >/dev/null
+done
+for wrong in 'lite"' 'lite"\nflash_size = "2MB"' 'micro"\nflash_size = "1MB"' 'nano"'; do
+  sed "s/^profile = .*/profile = \"$wrong/" "$work/auris.toml" >auris.toml
+  # These settings stop everything before the build, so an old program stays, but cannot be written.
+  : >"$work/writes"
+  if fake=$work/bin: auris flash --no-build --port "$work/port" 2>/dev/null; then fail "wrong settings"; fi
+  [ ! -s "$work/writes" ] || fail "it wrote with wrong settings"
+  rm -f "$result/flash.bin"
+  case $wrong in
+    nano*) refuses 1 "the profile nano is planned and does not work yet. Use lite or micro" ;;
+    micro*) refuses 1 "the profile micro takes 2MB of flash, not 1MB" ;;
+    *MB*) refuses 1 "the profile lite takes 1MB or 512KB of flash, not 2MB" ;;
+    *) refuses 1 "the profile lite needs a flash_size, which is 1MB or 512KB" ;;
+  esac
+done
+# A layout that only Cargo.toml asks for.
+cp "$work/auris.toml" auris.toml
+sed 's/^\(auris = .*features = \[\)/\1"lite-1m", /' "$work/Cargo.toml" >Cargo.toml
+refuses 1 "a Cargo.toml asks for the flash layout lite-1m, but auris.toml says micro"
+cp "$work/Cargo.toml" Cargo.toml
+# Micro again, after both others were built in the same folder.
+fake=$work/bin: auris flash --port "$work/port"
+cmp "$result/flash.bin" "$micro_flash" || fail "Micro is not the same after Lite"
+/usr/bin/python3 -I - "$work/board" "$micro_flash" <<'END'
+import sys
+board, flash = (open(name, "rb").read() for name in sys.argv[1:])
+assert board[0x1000:0x12000] == flash[0x1000:0x12000]
+assert board[0x20000:0x100000] == flash[0x20000:]
+assert board[0x100000:] == b"\x33" * 0x300000
+END
 
 # Leaves a good build behind.
 auris build
