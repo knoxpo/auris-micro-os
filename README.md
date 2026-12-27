@@ -54,6 +54,7 @@ scripts/stress.sh 86400                               # the same for 24 hours; t
 scripts/setup.sh emulator                             # optional: get Espressif's emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 scripts/update_test.sh emulator                       # the updates over the cable, there
+scripts/recovery_test.sh emulator                     # the recovery over the cable, there, with a power cut
 ```
 
 The test commands fail if the board reports a failure, or if the program crashes or restarts without
@@ -61,8 +62,9 @@ a plan. Some tests also erase flash above the first 1 MiB: `flash-test` and `ota
 B, `storage-test` the settings and pairing keys, 64 KiB from `0x1E0000`, and `crash-test` the crash
 records from `0x1F0000`. `kernel-test`, `bus-test`, `chip-test` and `ota-test` use 4 KiB at
 `0x019000`, which is reserved. `update_test.sh` erases both slots, the slot choice and the progress
-of updates, and ends in slot B. `ota-test` ends in slot B. The next `run.sh` or `auris flash` starts
-from slot A again.
+of updates, and ends in slot B. `recovery_test.sh board` erases everything from the start of flash
+to the end of the last slot, in Micro up to `0x1E0000`, and ends in slot A. `ota-test` ends in slot
+B. The next `run.sh` or `auris flash` starts from slot A again.
 
 `AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before `scripts/run.sh` or `scripts/emulator.sh` runs
 an example in the flash layout of Lite or Nano. Then nothing beyond the first 1 MiB, 512 KiB or 256

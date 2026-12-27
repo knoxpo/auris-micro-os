@@ -15,7 +15,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | An iPhone paired with the ESP32, and stayed connected for an hour |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store and the tests of power cuts are partly done, on `phase/4-ota-core`. Signed updates over the cable work in the emulator, and have not run on the ESP32 |
+| M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store and the tests of power cuts are partly done, on `phase/4-ota-core`. Signed updates over the cable, and recovery over the cable when no program can start, work in the emulator, and have not run on the ESP32 |
 | M5 to M10 | none | Not started |
 | Nano and Lite | 4 of 6 | Both run on the ESP32, with settings in both and signed updates in Lite. Sending an update over the cable is missing |
 
@@ -237,11 +237,13 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Supervisor
 - [ ] Serial recovery in the bootloader. *Partly done.*
   Written: if no slot holds a whole program, and only then, the bootloader waits for `auris ota recover`, writes slot A, checks it and starts it. This is in all profiles, also in Nano with its one slot. The rules are in `crates/boot/src/recovery.rs`. Tests on the computer cut the power at every write and erase, take the cable away after every request, and damage requests and replies.
+  Each start reads a slot at most once. With the largest programs, this has to end before the watchdog restarts the device after 9 seconds. By calculation it takes about half of that.
+  It always writes slot A. If a sector there is worn out, recovery does not help.
   It checks the SHA-256 but no signature, because without secure boot the ROM takes any program over the same cable.
-  Missing: all of it on the ESP32, with the restart by the watchdog, which the emulator does not have.
+  Missing: all of it on the ESP32, with the restart by the watchdog, which the emulator does not have, and the time until it waits.
 - [ ] Secure boot, on the spare board only
 - [ ] **U-04** Serial recovery works with both slots damaged. *Partly done.*
-  `scripts/recovery_test.sh emulator` passes in Micro, both sizes of Lite and Nano: every slot is damaged, the cable goes away, the power is cut, and then the new program runs. Nothing outside slot A has changed.
+  `scripts/recovery_test.sh emulator` passes in Micro, both sizes of Lite and Nano: every slot holds a damaged program of the largest size, the cable goes away, the power is cut, and then the new program runs. Nothing outside slot A has changed.
   Missing: `scripts/recovery_test.sh board` on the ESP32.
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
 - [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*

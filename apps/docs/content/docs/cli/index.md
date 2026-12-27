@@ -88,6 +88,6 @@ If exactly one USB serial adapter is connected, `auris` uses it. If there are se
 auris flash --port /dev/cu.usbserial-0001
 ```
 
-The variable `AURIS_PORT` does the same for `flash`, `monitor` and `ota install`. `--port` wins over it. `doctor` contacts a board only with `--port`.
+The variable `AURIS_PORT` does the same for `flash`, `monitor`, `ota install` and `ota recover`. `--port` wins over it. `doctor` contacts a board only with `--port`.
 
 If another program has the port open, the command stops and names that program.

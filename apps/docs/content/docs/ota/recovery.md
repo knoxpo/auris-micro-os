@@ -16,7 +16,17 @@ If no slot holds a program that can start, the bootloader waits for a new one on
 auris ota recover
 ```
 
-This builds the project and sends the program. The bootloader writes it to slot A, checks it and starts it. `--no-build` sends the last build. `--port`, `--locked` and `--json` work as for [`auris flash`](../cli/flash.md).
+This builds the project and sends the program. The bootloader writes it to slot A, checks it and starts it. `--no-build` sends the last build. `--port` and `--locked` work as for [`auris flash`](../cli/flash.md).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The bootloader has checked the program and starts it |
+| 1 | The build failed, the project is for another profile, the bootloader refused the program, or you pressed Ctrl-C |
+| 2 | Wrong usage, or an answer is missing |
+| 3 | No bootloader waits, or it stopped answering |
+| 4 | The program is over a [budget](../cli/build-report.md#budgets) |
+
+With `--json`, the result has `name`, `version`, `port`, `bootloader`, `image_bytes` and `sent_bytes`. `bootloader` is [its number](#the-number-of-the-bootloader). `sent_bytes` is less than `image_bytes` if a part was there already. It can be more if the device restarted on the way, because some bytes are then sent twice.
 
 **This has run in the emulator only, not yet on the ESP32.**
 
@@ -28,14 +38,14 @@ Only if the bootloader has read every slot, and none holds a whole program for t
 - A program that was rolled back or that crashes is still whole. The bootloader starts it if there is nothing better, and does not recover. Use `auris flash`.
 - If flash cannot be read, nobody knows what the slots hold. The bootloader then writes nothing, restarts and looks again.
 
-It prints this, and restarts every 9 seconds until a computer answers:
+It prints this, and restarts after 9 seconds without a request:
 
 ```text
 Auris bootloader 0.0.0, number 1
 no program can start, waiting for `auris ota recover`
 ```
 
-Each restart checks the slots again. Only an undamaged request from the computer keeps the bootloader waiting longer. Noise does not.
+Each restart checks the slots again. With two large programs that takes some seconds, in which it does not listen. It reads each slot only once, because the same 9 seconds hold for the check. By calculation it needs about half of them. This has not been measured on the ESP32. Only an undamaged request from the computer keeps the bootloader waiting longer. Noise does not.
 
 ## What it writes
 
@@ -63,6 +73,8 @@ The reason is that a check here would protect nothing yet. The ROM of the chip a
 
 If the bootloader itself is missing or damaged, nothing waits for `auris ota recover`. [`auris flash`](../cli/flash.md) works even then, because it uses the ROM of the chip. It needs the BOOT and reset lines of the board. Recovery needs only the serial line.
 
+Recovery cannot help if a sector of slot A is worn out. The bootloader reads back what it writes, and the command says that the flash does not keep it. It never tries slot B, even if that is sound, to keep the bootloader small. `auris flash` writes slot A too, so the module has to be replaced.
+
 ## The number of the bootloader
 
 Each bootloader has a number, now 1. It goes up when a program could need the change. A running program reads it from flash with `auris_chip_esp32::image::bootloader_number`. A bootloader from before that counts as 0.
@@ -71,4 +83,4 @@ A signed update says which number it needs at least. A device with an older boot
 
 ## What is tested
 
-Tests on the computer cut the power at every write and erase, take the cable away after every request, and damage requests and replies. The test for a whole device is `scripts/recovery_test.sh emulator`: it damages every slot, runs the real command, and checks that nothing outside slot A has changed. The emulator has no watchdog of this kind, so the restart after 9 seconds has not been seen anywhere yet.
+Tests on the computer cut the power at every write and erase, take the cable away after every request, and damage requests and replies. The test for a whole device is `scripts/recovery_test.sh emulator`: it damages every slot, runs the real command, and checks that nothing outside slot A has changed. The damaged programs are as large as a program may be, and both slots were selected before, so the bootloader has the most to read. The emulator has no watchdog of this kind, so the restart after 9 seconds has not been seen anywhere yet.

@@ -20,7 +20,7 @@ code:
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, compiles the `auris` command for other systems, and tests the installers |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package. Part of `check.sh` |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
-| `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after a broken cable and a power cut |
+| `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after a broken cable and a power cut. After the cut, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 
 ## On the board
 
@@ -45,7 +45,7 @@ code:
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
-| `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. Has not run on the ESP32 yet |
+| `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits. Has not run on the ESP32 yet |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
@@ -64,7 +64,7 @@ Some tests also erase flash behind slot A. In `micro`:
 | `flash-test` | All of slot B |
 | `ota-test` | All of slot B. Below 1 MiB, it also writes slot A, the slot choice, the progress of updates and the reserved 4 KiB at `0x019000` |
 
-`recovery_test.sh board` writes from the start of flash to the end of the last slot: to `0x1E0000` in `micro`, `0x0F0000` and `0x070000` in the two sizes of `lite`, and `0x040000` in `nano`.
+`recovery_test.sh board` erases and writes from the start of flash to the end of the last slot: to `0x1E0000` in `micro`, `0x0F0000` and `0x070000` in the two sizes of `lite`, and `0x040000` in `nano`.
 
 `ota-test` leaves the board with slot B selected and confirmed. The next `run.sh` or `auris flash` starts from slot A again. After its end, it runs again only when it is written again.
 
