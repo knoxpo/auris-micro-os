@@ -38,8 +38,7 @@ struct Bus {
     /// Reported on top of what happens.
     extra_events: u32,
     events: u32,
-    /// The level of the data line at the last ninth clock.
-    unanswered: bool,
+    unsent: usize,
     /// The last byte before a pause was refused, and this is not reported yet.
     late_refusal: bool,
     received: Vec<u8>,
@@ -63,7 +62,7 @@ impl Bus {
             dead: false,
             extra_events: 0,
             events: 0,
-            unanswered: false,
+            unsent: 0,
             late_refusal: false,
             received: vec![],
             lists: vec![],
@@ -120,7 +119,11 @@ impl Bus {
     /// Returns false if the controller stops at this command.
     fn run(&mut self, command: u32, bytes: &mut impl Iterator<Item = u8>) -> bool {
         if command != command::PAUSE && core::mem::take(&mut self.late_refusal) {
-            self.events |= event::NO_ANSWER;
+            self.events |= event::NO_ANSWER | event::STOPPED;
+            if command == command::START {
+                // The controller goes on after its stop. The program may look only after that.
+                bytes.for_each(drop);
+            }
             return false;
         }
         let count = command & 0xFF;
@@ -146,7 +149,6 @@ impl Bus {
                         }
                     }
                     let answer = self.bit(true);
-                    self.unanswered = answer == Some(true);
                     match answer {
                         Some(false) => {}
                         Some(true) if nth == count => self.late_refusal = true,
@@ -169,10 +171,9 @@ impl Bus {
                         byte = byte << 1 | u8::from(bit);
                     }
                     self.received.push(byte);
-                    let Some(answer) = self.bit(command & 1 << 10 != 0) else {
+                    if self.bit(command & 1 << 10 != 0).is_none() {
                         return false;
-                    };
-                    self.unanswered = answer;
+                    }
                 }
             }
             3 => {
@@ -214,8 +215,9 @@ impl Hardware for Bus {
             }
         }
         if self.events & (event::PAUSED | event::STOPPED) != 0 {
-            assert_eq!(bytes.next(), None);
+            assert!(self.events & event::NO_ANSWER != 0 || bytes.len() == 0);
         }
+        self.unsent = bytes.len();
         self.events |= self.extra_events;
     }
 
@@ -225,8 +227,8 @@ impl Hardware for Bus {
 
     fn listen(&mut self) {}
 
-    fn unanswered(&self) -> bool {
-        self.unanswered
+    fn unsent(&self) -> usize {
+        self.unsent
     }
 
     fn take(&mut self, bytes: &mut [u8]) -> bool {
@@ -247,7 +249,6 @@ impl Hardware for Bus {
 
     fn give_lines(&mut self) {
         assert!(self.clock_free && self.data_free);
-        self.unanswered = false;
         self.late_refusal = false;
     }
 
@@ -394,7 +395,7 @@ fn device_that_accepts_no_more() {
 }
 
 /// The simulated controller reports a refused last byte only with the next step, whatever that is,
-/// as the ESP32 most likely does.
+/// as the ESP32 does.
 #[test]
 fn late_refusals_belong_to_the_step_before() {
     let mut byte = [0];
