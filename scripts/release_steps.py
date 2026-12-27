@@ -21,6 +21,7 @@ from release import fail, git
 
 REPOSITORY = changelog.REPOSITORY
 SLUG = "/".join(REPOSITORY.split("/")[-2:])
+WORKFLOW = f"{REPOSITORY}/actions/workflows/release.yml"
 AGAIN = "Start the same command again, and it goes on from here."
 
 
@@ -45,7 +46,7 @@ def gh(*args):
 
 def on_github(version):
     """The release or its draft, or None."""
-    return gh("release", "view", f"v{version}", "--json", "isDraft,publishedAt,url")
+    return gh("release", "view", f"v{version}", "--json", "isDraft,isPrerelease,publishedAt,url")
 
 
 def on_origin(ref):
@@ -72,13 +73,22 @@ def days_since(time):
     return (datetime.date.today() - datetime.date(*map(int, time[:10].split("-")))).days
 
 
+def check_origin():
+    """Fetches and pushes have to go to the repository that this names everywhere."""
+    ours = rf"(https://([^/@]+@)?|ssh://git@|git@)(ssh\.)?github\.com(:[0-9]+)?[:/]{re.escape(SLUG)}(\.git)?/?"
+    for push in ([], ["--push"]):
+        for address in git("remote", "get-url", "--all", *push, "origin").splitlines():
+            if not re.fullmatch(ours, address, re.I):
+                # An address can have a password in it.
+                shown = re.sub("//.*@", "//", address)
+                fail(f"origin {'pushes to' if push else 'is'} {shown}, and not {SLUG} on GitHub")
+
+
 def look_around():
     """Both steps start from a clean copy of the newest main."""
     if not shutil.which("gh"):
         fail("gh is not in PATH. Install GitHub's command, and run `gh auth login`")
-    origin = git("config", "--get", "remote.origin.url").strip()
-    if not re.search(rf"[:/]{re.escape(SLUG)}(\.git)?/?$", origin):
-        fail(f"origin is {origin}, and not {SLUG}")
+    check_origin()
     if git("status", "--porcelain"):
         fail("there are changes that are not committed. Commit them, or put them aside with `git stash -u`")
     if subprocess.run(["git", "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"],
@@ -89,8 +99,8 @@ def look_around():
              "`git switch --detach origin/main` if another folder has main")
 
 
-def ask(title, steps):
-    """Shows what will happen, and goes on only after a yes."""
+def ask(title, steps, stop=True):
+    """Shows what will happen, and goes on only after a yes. Without `stop`, it returns the answer."""
     print(f"\n{title}\n")
     for number, step in enumerate(steps, 1):
         print(f"  {number}. {step}")
@@ -98,14 +108,29 @@ def ask(title, steps):
         answer = input("\nGo on? Type yes or no: ")
     except EOFError:
         answer = ""
-    if answer.strip().lower() not in ("yes", "y"):
+    yes = answer.strip().lower() in ("yes", "y")
+    if stop and not yes:
         sys.exit("Nothing was changed.")
     print()
+    return yes
 
 
 # A pull request with one commit, made in a folder of its own, so that this one stays as it is.
 
-def find_branch(name):
+def text_at(commit):
+    return git("show", f"{commit}:CHANGELOG.md")
+
+
+def came_later(commit):
+    """What main has got under Unreleased since a branch was made from it."""
+    if not commit_of(commit):
+        git("fetch", "--quiet", "origin", commit)
+    base = git("merge-base", "origin/main", commit).strip()
+    then, now = (changelog.unreleased(text_at(one)).splitlines() for one in (base, "origin/main"))
+    return [line for line in now if line and line not in then and not line.startswith("### ")]
+
+
+def find_branch(name, late=lambda commit: []):
     """The branch to go on with, its commit here and on GitHub, and its open pull request."""
     for number in itertools.count(1):
         branch = name if number == 1 else f"{name}-{number}"
@@ -114,23 +139,33 @@ def find_branch(name):
         ours, theirs = commit_of(f"refs/heads/{branch}"), on_origin(f"refs/heads/{branch}")
         opened = [request["url"] for request in requests if request["state"] == "OPEN"]
         # Old branches stay, so a second round needs another name.
-        used = not opened and (requests or any(commit and contains("origin/main", commit) for commit in (ours, theirs)))
+        used = not opened and (requests or any(commit and (contains("origin/main", commit) or late(commit))
+                                               for commit in (ours, theirs)))
         if not used:
             return branch, ours, theirs, opened[0] if opened else None
 
 
-def propose(name, title, body, change, steps, files, preview=""):
+def propose(name, title, body, change, steps, files, late=lambda commit: [], show=lambda commit: None):
     """Commits what `change` does to a copy of main, pushes it, and opens a pull request. Whatever an
-    earlier start has done already is left out."""
-    branch, ours, theirs, url = find_branch(name)
+    earlier start has done already is left out. `late` says what main has got since then that the
+    branch has to have too. `show` prints what is in the branch, or will be."""
+    branch, ours, theirs, url = find_branch(name, late)
     new = not ours and not theirs
     # The branch on GitHub may be further, because somebody has corrected the text there.
     push = new or not theirs or bool(ours and not contains(theirs, ours))
+    commit = None if new else ours if push else theirs
+    missing = late(commit) if url else []
+    if missing:
+        fail(f"{url} is open already, but main has got more since then, which is not in it:\n\n" + "\n".join(missing) +
+             f"\n\nClose it, and start this again: that makes a new branch from the newest main. Or, to keep what you "
+             f"changed there, merge main into {branch}, with these lines in the section of the version")
     if url and not push:
         return url
+    show(commit)
     todo = []
     if new:
-        print(preview)
+        if branch != name:
+            print(f"The branch {name} is of an earlier start. It stays as it is, and is not used.")
         todo += [*steps, f'Commit that as "{title}" on the new branch {branch}. This folder stays as it is']
     if push:
         todo.append(f"Push {branch} to GitHub")
@@ -157,7 +192,7 @@ def propose(name, title, body, change, steps, files, preview=""):
         run("git", "push", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
     if not url:
         run("gh", "pr", "create", "--repo", SLUG, "--base", "main", "--head", branch, "--title", title, "--body", body)
-        url = find_branch(name)[3]
+        url = find_branch(name, late)[3]
     return url
 
 
@@ -187,8 +222,8 @@ def choose(version, text):
 def prepare(version):
     look_around()
     text, now = release.log(), release.current_version()
-    if changelog.problems(text):
-        fail(f"in CHANGELOG.md, {'. Also, '.join(changelog.problems(text))}")
+    if release.log_problems():
+        fail(f"in CHANGELOG.md, {'. Also, '.join(release.log_problems())}")
     version = version or choose(now, text)
     if not re.fullmatch(changelog.VERSION, version):
         fail(f"{version} is not a version such as 0.1.0 or 0.1.0-preview.1")
@@ -214,7 +249,8 @@ def prepare(version):
                 fail(f"the release of {old} is still running. `scripts/release.sh publish` shows it")
             lines[old] = changelog.released(there["publishedAt"]) if out else changelog.NEVER
             steps.append(f"Write \"{lines[old]}\" at {old} in CHANGELOG.md" +
-                         ("" if out else ", because GitHub has no public release of it. Its changes stay there"))
+                         ("" if out else ", because GitHub has no public release of it. Its changes stay there, and "
+                          "its commands for installing go"))
     with_dates = text
     for old, line in lines.items():
         with_dates = changelog.with_status(with_dates, old, line)
@@ -232,10 +268,13 @@ def prepare(version):
         (copy / "CHANGELOG.md").write_bytes(with_dates.encode())
         run(sys.executable, "-I", str(copy / "scripts/release.py"), "version", version, cwd=copy)
 
+    def show(commit):
+        print(f"\nThe text of the release will be:\n\n{changelog.notes(text_at(commit) if commit else new, version)}")
+
     url = propose(f"release/{version}", f"Prepare {version}",
                   "The version, and its text in the change log. After the merge, `scripts/release.sh publish` makes the release.",
                   change, steps, ["CHANGELOG.md", "Cargo.toml", "Cargo.lock", "docs/install.md"],
-                  f"\nThe text of the release will be:\n\n{changelog.notes(new, version)}")
+                  came_later, show)
     print(f"""
 The pull request: {url}
 
@@ -271,7 +310,7 @@ def what_next(version, url, waiting=True):
         steps.append(f"Wait for the builds, then approve the last job: {url}\n     "
                      "*Review deployments*, `release`, *Approve and deploy*")
     steps += [
-        f"Read the draft, and publish it: {REPOSITORY}/releases",
+        f"Read the draft, and publish it if it is not public yet: {REPOSITORY}/releases",
         "On npmjs.com, under *Staged Packages*, approve the packages of the systems, and `@auris-os/auris` last",
         "Delete the npm token, on npmjs.com and on GitHub",
         "Run `scripts/release.sh publish` again. It puts the date into the change log",
@@ -286,7 +325,7 @@ def start_workflow(version):
     tag = f"v{version}"
     before = {one["databaseId"] for one in runs_of(tag)}
     run("gh", "workflow", "run", "release.yml", "--repo", SLUG, "--ref", tag, "-f", "publish=true")
-    url = f"{REPOSITORY}/actions/workflows/release.yml"
+    url = None
     print("Waiting for GitHub to show the run", flush=True)
     for _ in range(15):
         new = [one for one in runs_of(tag) if one["databaseId"] not in before]
@@ -294,14 +333,49 @@ def start_workflow(version):
             url = new[0]["url"]
             break
         subprocess.run(["sleep", "2"])
-    print(f"\nThe run: {url}")
-    what_next(version, url)
+    print(f"\nThe run: {url}" if url else
+          f"\nGitHub does not show the run yet. Look for it at {WORKFLOW}\nbefore you run `scripts/release.sh publish` "
+          "again, or you could start a second one.")
+    what_next(version, url or WORKFLOW)
+
+
+def wrong_mark(version, there):
+    """What to correct if a preview is not marked as one, or a normal release is. Or None."""
+    preview = changelog.is_preview(version)
+    if there["isPrerelease"] != preview:
+        return (f"{version} {'does not have' if preview else 'has'} the mark *Set as a pre-release*, so GitHub "
+                f"{'can offer it as the latest release' if preview else 'does not offer it as the latest release'}. "
+                f"Open {there['url']}, *Edit*, {'tick' if preview else 'untick'} that box, and save")
+
+
+def start_again(version, last, title, stop=True):
+    """Offers another try of the release after a run that did not succeed, or without a run."""
+    missing, remark = token()
+    # GitHub keeps a run for 30 days. After that, only a new one helps.
+    again = last and last["conclusion"] == "failure" and days_since(last["createdAt"]) < 30
+    if missing:
+        reason = f"{title}\n{missing}. Then start this again"
+        return print(reason) if not stop else fail(reason)
+    nothing = "It publishes nothing before you approve it"
+    if not ask(f"{title}\n{remark}. This will:", [
+            f"Start the jobs that failed again, with the same files. {nothing}" if again else
+            f"Start the release workflow on v{version}. {nothing}"], stop):
+        return False
+    if again:
+        run("gh", "run", "rerun", str(last["databaseId"]), "--repo", SLUG, "--failed")
+        print(f"\nThe run: {last['url']}")
+        what_next(version, last["url"])
+    else:
+        start_workflow(version)
+    return True
 
 
 def publish():
     look_around()
     version = release.current_version()
     tag, there = f"v{version}", on_github(version)
+    if there and wrong_mark(version, there):
+        print(f"Correct this now: {wrong_mark(version, there)}.\n")
     if there and not there["isDraft"]:
         return finish(version, there)
     commit = on_origin(f"refs/tags/{tag}")
@@ -315,16 +389,12 @@ def publish():
     if last and last["conclusion"] == "success" and there:
         print(f"The release workflow is done, and {tag} waits as a draft: {there['url']}")
         return what_next(version, last["url"], waiting=False)
-    # GitHub keeps a run for 30 days. After that, only a new one helps.
-    if last and last["conclusion"] == "failure" and days_since(last["createdAt"]) < 30:
-        ask(f"{tag} is on GitHub, but its last run failed: {last['url']}\nRead there why. This will:",
-            ["Start the jobs that failed again, with the same files. It publishes nothing before you approve it"])
-        run("gh", "run", "rerun", str(last["databaseId"]), "--repo", SLUG, "--failed")
-        print(f"\nThe run: {last['url']}")
-        return what_next(version, last["url"])
-    ask(f"{tag} is on GitHub, at commit {commit[:7]}, but no run has made its release yet. This will:",
-        [f"Start the release workflow on {tag}. It publishes nothing before you approve it"])
-    start_workflow(version)
+    if last:
+        title = f"{tag} is on GitHub, but its last run did not finish the release: {last['url']}\nRead there why."
+    else:
+        title = (f"{tag} is on GitHub, at commit {commit[:7]}, but there is no run for it yet. If you started one a "
+                 f"moment ago, look first whether it is at {WORKFLOW}")
+    start_again(version, last, title)
 
 
 def first_start(version):
@@ -357,6 +427,16 @@ def finish(version, there):
     """The release is out. What is left is its date in the change log."""
     text, line = release.log(), changelog.released(there["publishedAt"])
     print(f"{version} is out: {there['url']}")
+    # The draft is made before the packages go to npm, so it can be out although npm refused them.
+    runs = runs_of(f"v{version}")
+    if runs and runs[0]["status"] != "completed":
+        print(f"But its release workflow is still running, and may still have packages for npm: {runs[0]['url']}")
+        return what_next(version, runs[0]["url"])
+    if runs and runs[0]["conclusion"] != "success":
+        if start_again(version, runs[0], f"But its last run did not succeed, so npm may not have all packages: "
+                       f"{runs[0]['url']}\nRead there why.", stop=False):
+            return
+        print("The packages stay as they are.")
     if version not in changelog.pending(text):
         print(f"The change log says so. Next time: scripts/release.sh prepare {suggestions(version)[0]}")
         return
@@ -389,5 +469,7 @@ if __name__ == "__main__":
         main(sys.argv[1:])
     except KeyboardInterrupt:
         sys.exit(f"\nStopped. {AGAIN}")
+    except changelog.Problem as problem:
+        fail(f"CHANGELOG.md cannot be used: {problem}")
     except subprocess.CalledProcessError as error:
         fail(f"`{' '.join(error.cmd[:3])}` did not work: {(error.stderr or '').strip()}")

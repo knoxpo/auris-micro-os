@@ -36,7 +36,7 @@ elif what == "pr create":
     state["requests"].append(dict(head=value("--head"), title=value("--title"), state="OPEN", isCrossRepository=False,
                                   url=f"https://example.com/pull/{{len(state['requests']) + 1}}"))
 elif what == "run list":
-    print(json.dumps([one for one in state["runs"] if "--commit" not in args]))
+    print(json.dumps([one for one in state["runs"] if "--commit" not in args and not state.get("hidden")]))
 elif what == "workflow run":
     assert value("-f") == "publish=true"
     number = len(state["runs"]) + 1
@@ -52,7 +52,15 @@ else:
 json.dump(state, open(path, "w"))
 """)
 (tools / "cargo").write_text("#!/bin/sh\n[ ! -e \"$CARGO_FAILS\" ]\n")
-for tool in ("gh", "cargo"):
+(tools / "sleep").write_text("#!/bin/sh\n")
+# Git reaches GitHub by SSH, which is a folder here. It says where it was sent.
+(tools / "ssh").write_text(f"""#!/bin/sh
+case "$1 $2" in
+  *@github.com\\ git-*\\ \\'knoxpo/auris-micro-os.git\\') exec "${{2%% *}}" '{bare}' ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+""")
+for tool in ("gh", "cargo", "sleep", "ssh"):
     (tools / tool).chmod(0o755)
 
 (work / "gitconfig").write_text(f"""[user]
@@ -60,11 +68,9 @@ for tool in ("gh", "cargo"):
   email = test@example.com
 [init]
   defaultBranch = main
-[url "{bare}"]
-  insteadOf = git@github.com:knoxpo/auris-micro-os.git
 """)
 env = {"PATH": f"{tools}:{os.environ['PATH']}", "HOME": str(work), "GIT_CONFIG_GLOBAL": str(work / "gitconfig"),
-       "GIT_CONFIG_NOSYSTEM": "1", "CARGO_FAILS": str(work / "cargo-fails")}
+       "GIT_CONFIG_NOSYSTEM": "1", "GIT_SSH": str(tools / "ssh"), "GIT_SSH_VARIANT": "simple", "CARGO_FAILS": str(work / "cargo-fails")}
 
 
 def git(*args, cwd=root):
@@ -145,9 +151,17 @@ for command in ("prepare", "publish"):
 git("commit", "-q", "--allow-empty", "-m", "Only here")
 assert "not the newest main" in step("publish", ends=1)
 git("reset", "-q", "--hard", "origin/main")
-git("config", "remote.origin.url", "git@github.com:other/auris-micro-os.git")
-assert "origin is git@github.com:other" in step("publish", ends=1)
+for wrong in ("git@github.com:other/auris-micro-os.git", "https://me:s3c/ret@github.com/other/auris-micro-os.git",
+              "https://me:s3cret@example.com/knoxpo/auris-micro-os.git", "https://example.com/github.com/knoxpo/auris-micro-os",
+              str(bare)):
+    git("config", "remote.origin.url", wrong)
+    text = step("publish", ends=1)
+    assert "origin is " in text and "knoxpo/auris-micro-os on GitHub" in text and "s3c" not in text, text
 git("config", "remote.origin.url", "git@github.com:knoxpo/auris-micro-os.git")
+git("config", "remote.origin.pushurl", "https://me:s3cret@github.com/other/auris-micro-os.git")
+text = step("publish", ends=1)
+assert "origin pushes to https://github.com/other/auris-micro-os.git, and not" in text, text
+git("config", "--unset", "remote.origin.pushurl")
 assert "no NPM_TOKEN" in step("publish", ends=1)
 state(secrets=[dict(name="NPM_TOKEN", updatedAt="2020-01-01T00:00:00Z")])
 assert "Next: scripts/release.sh publish" in step("prepare", FIRST)
@@ -159,7 +173,23 @@ assert "changes under Unreleased" in step("publish", ends=1)
 assert "Nothing was changed" in step("prepare", FIRST, answer="no\n", ends=1)
 step("prepare", FIRST)
 assert "- One.\n- Late." in file_of(f"release/{FIRST}", "CHANGELOG.md")
-merge(f"release/{FIRST}")
+# If main gets more while the pull request is open, it says so, until that is in it or it is closed.
+add_change("Later.", "Bluetooth")
+text = step("prepare", FIRST, answer="", ends=1)
+assert "main has got more" in text and "\n- Later.\n" in text and "- Late." not in text and "pull/1" in text, text
+now = state()
+now["requests"][0]["state"] = "CLOSED"
+state(**now)
+text = step("prepare", FIRST)
+assert f"new branch release/{FIRST}-2" in text and "- Later." in text, text
+assert "- One.\n- Late.\n\n### Bluetooth\n\n- Later." in file_of(f"release/{FIRST}-2", "CHANGELOG.md")
+merge(f"release/{FIRST}-2")
+# A link to nothing is found while it can still be corrected.
+add_change("[Gone](docs/gone.md)")
+for command in ("prepare", "publish"):
+    assert "a link names docs/gone.md, which is not" in step(command, ends=1)
+git("revert", "--no-edit", "HEAD")
+git("push", "-q", "origin", "main")
 
 # The first release. Without a yes nothing happens, also without a terminal.
 for answer in ("no\n", "\n", ""):
@@ -174,8 +204,15 @@ assert not state()["runs"]
 # Meanwhile main goes on. The tag stays where it is.
 tagged = git("rev-parse", "HEAD")
 add_change("Two.")
+text = step("publish", answer="no\n", ends=1)
+assert "there is no run for it yet" in text and "actions/workflows/release.yml" in text, text
+# GitHub can take a while to list a run.
+state(hidden=True)
 text = step("publish")
-assert "no run has made its release yet" in text and "The run: https://example.com/runs/1" in text, text
+assert "does not show the run yet" in text and "a second one" in text, text
+state(hidden=False, runs=[])
+text = step("publish")
+assert "The run: https://example.com/runs/1" in text, text
 assert "approve the last job: https://example.com/runs/1" in text, text
 assert git("rev-parse", f"v{FIRST}", cwd=bare) == tagged
 # While it runs, and when it is done, there is nothing to ask.
@@ -186,21 +223,44 @@ runs[0].update(status="completed", conclusion="failure")
 state(runs=runs)
 assert "Nothing was changed" in step("publish", answer="no\n", ends=1)
 assert "What you do next" in step("publish") and state()["asked"] == [*asked, "run rerun"]
-draft = dict(isDraft=True, publishedAt=None, url="https://example.com/draft")
+draft = dict(isDraft=True, isPrerelease=True, publishedAt=None, url="https://example.com/draft")
 runs[0].update(conclusion="success")
 state(runs=runs, releases={f"v{FIRST}": draft})
-assert "waits as a draft" in step("publish", answer="")
+text = step("publish", answer="")
+assert "waits as a draft" in text and "Correct this now" not in text, text
+state(releases={f"v{FIRST}": {**draft, "isPrerelease": False}})
+text = step("publish", answer="")
+assert "does not have the mark *Set as a pre-release*" in text and "https://example.com/draft, *Edit*, tick" in text, text
+state(releases={f"v{FIRST}": draft})
 assert "waits as a draft" in step("prepare", SECOND, ends=1)
 
 # The release is out, so its date gets into the change log, by a pull request.
-state(releases={f"v{FIRST}": dict(isDraft=False, publishedAt="2027-01-05T12:00:00Z", url="https://example.com/out")})
+out = dict(isDraft=False, isPrerelease=True, publishedAt="2027-01-05T12:00:00Z", url="https://example.com/out")
+# If npm refused the packages, that comes first. A no leads on to the date.
+runs[0].update(conclusion="failure")
+state(runs=runs, releases={f"v{FIRST}": {**out, "isPrerelease": False}})
+text = step("publish", answer="no\nno\n", ends=1)
+assert "Correct this now" in text and "did not succeed" in text and "https://example.com/runs/1" in text, text
+assert text.index("Start the jobs that failed again") < text.index("Write \"Released 5 January 2027.\""), text
+state(releases={f"v{FIRST}": out})
+asked = state()["asked"]
+text = step("publish")
+assert state()["asked"] == [*asked, "run rerun"] and "Released 5 January" not in text, text
+text = step("publish", answer="")
+assert "is still running" in text and "https://example.com/runs/1" in text, text
+secrets = state()["secrets"]
+state(runs=runs, secrets=[])
+text = step("publish", answer="no\n", ends=1)
+assert "no NPM_TOKEN" in text and "Start the jobs" not in text and "Released 5 January 2027." in text, text
+runs[0].update(conclusion="success")
+state(runs=runs, secrets=secrets)
 state(fails="pr create")
 assert "Start the same command again" in step("publish", ends=1)
 text = step("publish")
 assert "Open a pull request" in text and "Push" not in text and "Commit" not in text, text
 dated = file_of(f"release/{FIRST}-date", "CHANGELOG.md")
 assert f"## {FIRST}\n\nReleased 5 January 2027.\n" in dated and changelog.PENDING not in dated
-assert "https://example.com/pull/2" in step("publish", answer="") and len(state()["requests"]) == 2
+assert "https://example.com/pull/3" in step("publish", answer="") and len(state()["requests"]) == 3
 
 # Or the next version brings the date, if that pull request was not merged.
 offers = step("prepare", answer="\nno\n", ends=1)
@@ -220,10 +280,10 @@ assert "`git push origin" in step("prepare", SECOND, ends=1)
 hook.unlink()
 state(fails="pr create")
 text = step("prepare", SECOND, ends=1)
-assert "Push" in text and "Change the version" not in text, text
+assert "Push" in text and "Change the version" not in text and "- Two." in text, text
 text = step("prepare", SECOND)
-assert "Push" not in text and "https://example.com/pull/3" in text, text
-assert "https://example.com/pull/3" in step("prepare", SECOND, answer="") and len(state()["requests"]) == 3
+assert "Push" not in text and "https://example.com/pull/4" in text and "- Two." in text, text
+assert "https://example.com/pull/4" in step("prepare", SECOND, answer="") and len(state()["requests"]) == 4
 prepared = file_of(f"release/{SECOND}", "CHANGELOG.md")
 assert changelog.problems(prepared) == [] and changelog.pending(prepared) == [SECOND]
 assert "Released 5 January 2027." in prepared and "- Two." in changelog.section(prepared, SECOND)
@@ -232,17 +292,31 @@ assert f"/download/v{SECOND}/" in file_of(f"release/{SECOND}", "docs/install.md"
 assert git("log", "-1", "--format=%B", f"release/{SECOND}", cwd=bare) == f"Prepare {SECOND}"
 merge(f"release/{SECOND}")
 
+# A branch from before the newest changes is not pushed. A new one is made from the newest main.
+add_change("Three.")
+hook.write_text("#!/bin/sh\nexit 1\n")
+hook.chmod(0o755)
+step("prepare", SECOND, ends=1)
+hook.unlink()
+stopped = git("rev-parse", f"release/{SECOND}-2")
+add_change("Four.")
+text = step("prepare", SECOND)
+assert f"new branch release/{SECOND}-3" in text and "- Four." in text and "- Three." in text, text
+assert git("rev-parse", f"release/{SECOND}-2") == stopped and f"release/{SECOND}-2" not in refs()
+merge(f"release/{SECOND}-3")
+
 # A version that was given up says so. Its name on GitHub is not used again.
 step("publish")
 assert len(state()["runs"]) == 2
-add_change("Three.")
+add_change("Five.")
 assert "is still running" in step("prepare", "0.1.0", ends=1)
 runs = state()["runs"]
 runs[1].update(status="completed", conclusion="cancelled")
 state(runs=runs)
 assert "no public release of it" in step("prepare", "0.1.0")
 given_up = file_of("release/0.1.0", "CHANGELOG.md")
-assert f"## {SECOND}\n\nNever released.\n" in given_up and "latest/download/install.sh" in given_up
+assert f"## {SECOND}\n\nNever released.\n\n### Kernel\n" in given_up and "latest/download/install.sh" in given_up
+assert f"download/v{SECOND}" not in given_up
 assert f"/download/v{SECOND}/" in file_of("release/0.1.0", "docs/install.md")
 assert "gh pr merge" not in " ".join(state()["asked"])
 print("ok    release_steps.py")
