@@ -78,18 +78,19 @@ page holds only that.
 | Demo | Follows |
 |---|---|
 | `kernel-ready-queue` | `crates/kernel/src/sched.rs` |
+| `priority-inheritance` | `crates/kernel/src/sched.rs`, with its rules in `src/inheritance.ts` |
 | `boot-slots` | `crates/boot/src/lib.rs` |
 | `cli-emulator` | `tools/cli/src`. `scripts/cli-data.ts` takes help and completions from the real command, and `src/emulator.test.ts` checks the rest |
 | `system-layers` | `docs/roadmap.md` for what works, and the code for the bridges |
 | `profiles` | `brand/tokens/auris.tokens.json` |
 | `esp32-memory` | `tools/pack/src/lib.rs`, `ports/esp32/runtime/auris-memory.x` |
 
-Ideas for later: priority inheritance, the build report, a checker for board files, and a decoder for
+Ideas for later: the build report, a checker for board files, and a decoder for
 crash records. Joinbud itself can be used once its packages are published.
 
 ## Product pages
 
-`/micro-os`, `/cli`, `/connect` and `/ota` present one product each and lead to its documentation.
+`/micro-os`, `/kernel`, `/cli`, `/connect` and `/ota` present one product each and lead to its documentation.
 They are in `src/products/`, their names and addresses in `src/products.ts`, and the parts that they
 share in `src/product.tsx`. Each ends with what works today and what does not, so update that list
 when an item is finished. `src/site.test.ts` checks their links.
@@ -111,7 +112,7 @@ Logos, icons, colours and profile names come straight from [brand/](../../brand/
 there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a
 gradient, so nothing here animates it.
 
-The marks of the four modules and the icons of the groups in the sidebar are in `src/marks.tsx`. A new
+The marks of the modules and the icons of the groups in the sidebar are in `src/marks.tsx`. A new
 group needs an icon there.
 
 The processor on the home page is `src/processor.ts`, made with three.js. `src/circuit.ts` draws its

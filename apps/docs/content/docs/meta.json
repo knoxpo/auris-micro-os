@@ -2,7 +2,7 @@
   "modules": [
     {
       "title": "Auris Micro OS",
-      "description": "The kernel, the package for programs, boards and the ESP32",
+      "description": "The system: the package for programs, boards and the ESP32",
       "sections": [
         {
           "title": "Getting started",
@@ -12,19 +12,6 @@
             "quick-start",
             "how-it-works",
             "status"
-          ]
-        },
-        {
-          "title": "Kernel",
-          "pages": [
-            "kernel/threads",
-            "kernel/time",
-            "kernel/primitives",
-            "kernel/interrupts",
-            "kernel/flash-windows",
-            "kernel/crash-records",
-            "kernel/trace",
-            "kernel/performance"
           ]
         },
         {
@@ -73,6 +60,47 @@
             "contributing/branches",
             "contributing/test-board",
             "contributing/scripts"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Auris Kernel",
+      "description": "Threads, time, and ways to work together",
+      "sections": [
+        {
+          "title": "Getting started",
+          "pages": [
+            "kernel/index"
+          ]
+        },
+        {
+          "title": "Threads and time",
+          "pages": [
+            "kernel/threads",
+            "kernel/time"
+          ]
+        },
+        {
+          "title": "Working together",
+          "pages": [
+            "kernel/primitives",
+            "kernel/interrupts"
+          ]
+        },
+        {
+          "title": "Looking inside",
+          "pages": [
+            "kernel/crash-records",
+            "kernel/trace",
+            "kernel/performance"
+          ]
+        },
+        {
+          "title": "The chip below",
+          "pages": [
+            "kernel/ports",
+            "kernel/flash-windows"
           ]
         }
       ]

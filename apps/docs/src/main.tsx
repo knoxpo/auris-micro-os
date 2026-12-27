@@ -37,6 +37,7 @@ import { Code, Snippets } from './code';
 import { Home } from './home';
 import Cli from './products/cli';
 import Connect from './products/connect';
+import Kernel from './products/kernel';
 import MicroOs from './products/micro-os';
 import Ota from './products/ota';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
@@ -242,6 +243,7 @@ function App({ data }: { data: Data }) {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/micro-os" element={<MicroOs />} />
+        <Route path="/kernel" element={<Kernel />} />
         <Route path="/cli" element={<Cli />} />
         <Route path="/connect" element={<Connect />} />
         <Route path="/ota" element={<Ota />} />
