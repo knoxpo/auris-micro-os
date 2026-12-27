@@ -16,6 +16,20 @@ driver=auris-radio-esp32
 radio_package=esp-wifi-sys-esp32
 radio_files='lib(btdm-app|phy|rtc|coexist|printf)\.a'
 radio_names=' __esp_radio_printf$'
+# What only a program with Bluetooth may hold: the host, the async layer below it, and for pairing the
+# cryptography. In this order: Bluetooth, Embassy, small parts, cryptography, and what only runs on
+# this computer to make code.
+bluetooth=auris-bluetooth
+bluetooth_packages='trouble-host|bt-hci|btuuid|uuid'
+bluetooth_packages+='|embassy-(executor|executor-timer-queue|futures|sync|time|time-driver|time-queue-utils)'
+bluetooth_packages+='|byteorder|cordyceps|critical-section|embedded-hal|embedded-hal-async|embedded-io'
+bluetooth_packages+='|embedded-io-async|futures|futures-(channel|core|intrusive|io|sink|task|util)|hash32|heapless'
+bluetooth_packages+='|lock_api|nb|pin-project-lite|portable-atomic|scopeguard|stable_deref_trait|static_cell|void|zerocopy'
+bluetooth_packages+='|aes|base16ct|cipher|cmac|const-oid|crypto-bigint|dbl|der|elliptic-curve|ff|generic-array|group|hkdf'
+bluetooth_packages+='|hmac|inout|p256|ppv-lite86|primeorder|rand|rand_chacha|rand_core|sec1|subtle|zeroize'
+bluetooth_packages+='|convert_case|darling|darling_core|darling_macro|document-features|embassy-executor-macros|fnv'
+bluetooth_packages+='|ident_case|litrs|proc-macro2|quote|strsim|syn|trouble-host-macros|unicode-ident'
+bluetooth_packages+='|unicode-segmentation|version_check'
 fail() { echo "$1" >&2; exit 1; }
 tree() { cargo tree --locked --target $target -e normal,build --prefix none "$@" | awk '{ print $1 }' | sort -u; }
 
@@ -35,8 +49,11 @@ cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $prog
 for package in $programs; do
   packages=$(tree -p "$package")
   allowed=$packages_ok files_ok='' names_ok='' result="none from Espressif"
+  if grep -qxF "$bluetooth" <<<"$packages"; then
+    allowed+="|$bluetooth_packages"
+  fi
   if grep -qxF "$driver" <<<"$packages"; then
-    allowed="$packages_ok|$radio_package" files_ok="|$radio_files" names_ok=$radio_names
+    allowed+="|$radio_package" files_ok="|$radio_files" names_ok=$radio_names
     result="from Espressif only the radio libraries"
   fi
   others=$(grep -vxE "$allowed" <<<"$packages" || true)
@@ -53,8 +70,9 @@ for package in $programs; do
   files=$(awk '$1 == "LOAD" { print $2 }' "$map")
   grep -q '/libauris_chip_esp32-' <<<"$files" || fail "the link map of $package does not name its packages"
   # From .../libauris_boot-0123abcd.rlib to auris-boot. Rust's own object files have other names.
+  # Some packages have _ in their name, and here every name has -.
   others=$(sed -E 's#^.*/lib([^/]*)-[0-9a-f]+\.rlib$#\1#; s#^.*/##' <<<"$files" | tr _ - |
-    grep -vxE "$allowed$files_ok|core|alloc|compiler-builtins|$package[-.].*\.o|symbols\.o" || true)
+    grep -vxE "$(tr _ - <<<"$allowed")$files_ok|core|alloc|compiler-builtins|$package[-.].*\.o|symbols\.o" || true)
   [ -z "$others" ] || fail "$package is linked with: $others"
   echo "$package: $(wc -l <<<"$packages" | tr -d ' ') packages and $(wc -l <<<"$files" | tr -d ' ') linked files, $result"
 done

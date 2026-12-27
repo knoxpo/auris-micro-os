@@ -28,15 +28,20 @@ use crate::{
 // Critical sections.
 
 /// Something that code touches only with interrupts masked.
-struct Masked<T>(UnsafeCell<T>);
+pub struct Masked<T>(UnsafeCell<T>);
 // SAFETY: `with` lets only one in at a time.
 unsafe impl<T: Send> Sync for Masked<T> {}
 
 impl<T> Masked<T> {
-    fn with<R>(&self, work: impl FnOnce(&mut T) -> R) -> R {
+    pub const fn new(value: T) -> Self {
+        Self(UnsafeCell::new(value))
+    }
+
+    /// `work` must not call `with` for the same content.
+    pub fn with<R>(&self, work: impl FnOnce(&mut T) -> R) -> R {
         let state = cpu::mask();
         // SAFETY: nothing else can run on the only core until `restore`, and no `work` in this
-        // file calls `with` for the same content.
+        // package calls `with` for the same content.
         let result = work(unsafe { &mut *self.0.get() });
         // SAFETY: from `mask` above.
         unsafe { cpu::restore(state) };
@@ -222,7 +227,7 @@ pub fn queue_create(length: u32, item_size: u32) -> *mut c_void {
         return core::ptr::null_mut();
     };
     let queue = boxed(Queue {
-        ring: Masked(UnsafeCell::new(Ring::new(places, item_size))),
+        ring: Masked::new(Ring::new(places, item_size)),
         items,
         item_size,
         free: Semaphore::new(length),
@@ -292,7 +297,7 @@ unsafe impl Sync for Memory {}
 /// In the upper data RAM, which is never cleared. The heap accepts any content.
 #[unsafe(link_section = ".upper.auris_radio_heap")]
 static MEMORY: Memory = Memory(UnsafeCell::new(MaybeUninit::uninit()));
-static HEAP: Masked<Heap> = Masked(UnsafeCell::new(Heap::new()));
+static HEAP: Masked<Heap> = Masked::new(Heap::new());
 
 /// # Panics
 /// If called a second time.

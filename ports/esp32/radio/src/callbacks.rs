@@ -26,7 +26,7 @@ macro_rules! callbacks {
         #[repr(C)]
         pub struct Table {
             version: u32,
-            $($name: unsafe extern "C" fn($($type),*) $(-> $result)?,)*
+            $(pub $name: unsafe extern "C" fn($($type),*) $(-> $result)?,)*
             magic: u32,
         }
         pub static TABLE: Table = Table {

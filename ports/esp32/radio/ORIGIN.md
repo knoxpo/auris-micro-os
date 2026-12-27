@@ -22,11 +22,11 @@ then everything that stays in one package, then our own hardware layer and kerne
 | `controller.rs` | esp-radio `ble/btdm/mod.rs` | Same steps and settings. The sleep clock is fixed, and nothing switches off again |
 | `callbacks.rs` | esp-radio `ble/btdm/os_adapter_esp32.rs` | Same table. It counts calls, and answers for Wi-Fi are fixed |
 | `services.rs`, `queue.rs` | esp-radio `common_adapter.rs`, `compat/` | Written again on the Auris kernel |
-| `packet.rs` | esp-radio `ble/mod.rs` | Written again. The host comes later. Drops advertising reports when too many wait |
+| `packet.rs` | esp-radio `ble/mod.rs` | Written again. Drops advertising reports when too many wait |
 | `phy.rs` | esp-phy `lib.rs`, `common_adapter.rs` | One start, no stop |
 | `phy/init_data.rs` | esp-phy | Only the names of the package |
 | `auris-radio.x` | `esp-rom-sys` 0.1.6, linker files for the ESP32 | Only the names and addresses in the ROM that the closed libraries need, 279 of them |
-| `calibration.rs`, `heap.rs`, `report.rs` | none | New |
+| `calibration.rs`, `heap.rs`, `link.rs`, `report.rs` | none | New. `link.rs` is for the host |
 | `radio.rs` in `ports/esp32/chip` | esp-radio `radio_clocks`, `common_adapter.rs` | Power and clocks |
 
 ## What is left from Espressif

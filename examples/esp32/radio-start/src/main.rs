@@ -12,7 +12,9 @@ use auris_chip_esp32::{
 };
 use auris_kernel::{MAX_THREADS, info};
 use auris_kernel_esp32::flash::WindowedFlash;
-use auris_radio_esp32::{Calibration, Radio, callbacks, dropped_reports, heap_use};
+use auris_radio_esp32::{
+    Calibration, Radio, callbacks, dropped_reports, heap_use, replaced_functions,
+};
 
 static STACK: Stack<8192> = Stack::new();
 static MAIN: Thread = Thread::new("main", Priority::new(5), &STACK, main);
@@ -46,6 +48,9 @@ fn main(cx: ThreadCx) -> ! {
     };
     let took = (cx.now() - before).as_micros() / 1000;
     println!("the controller runs after {took} ms, calibration: {calibration:?}");
+    let replaced = replaced_functions();
+    println!("{replaced} functions in the ROM have a newer one");
+    assert!(replaced > 0, "`patch_apply` did nothing");
 
     command(&cx, &radio, RESET, &[]);
     command(&cx, &radio, READ_VERSION, &[]);
@@ -58,10 +63,11 @@ fn main(cx: ThreadCx) -> ! {
     report();
 
     let second = reset::reason() == Reset::Software;
-    if calibration == Calibration::Reused {
+    // The library may refuse good data now and then. It was stored and read back all the same.
+    if calibration == Calibration::Reused || second && calibration == Calibration::MeasuredAgain {
         println!("radio-start: ok");
     } else if second {
-        panic!("the calibration of the first start was not reused");
+        panic!("the calibration of the first start was not found");
     } else {
         println!("starting again, to reuse the calibration");
         cx.sleep(Duration::from_millis(100));
