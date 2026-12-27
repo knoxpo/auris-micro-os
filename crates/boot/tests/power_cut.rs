@@ -308,3 +308,29 @@ fn a_slot_on_trial_cannot_be_kept() {
     assert_eq!(keep(&mut f, &LAYOUT, Slot::B), Err(Error::NotConfirmed));
     assert!(f.log.is_empty());
 }
+
+/// Flash that loses the first word of each write, without an error.
+struct Worn(Sim);
+
+impl Flash for Worn {
+    type Error = PowerCut;
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), PowerCut> {
+        self.0.read(offset, buf)
+    }
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
+        self.0.program(offset + 4, &data[4..])
+    }
+    fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
+        self.0.erase_sector(offset)
+    }
+}
+
+#[test]
+fn a_lost_write_of_the_selection_is_noticed() {
+    let mut f = Sim::new(FLASH);
+    f.write_image(Slot::A, 1).unwrap();
+    let mut f = Worn(f);
+    assert_eq!(keep(&mut f, &LAYOUT, Slot::A), Err(Error::WriteFailed));
+    assert_eq!(select(&mut f, &LAYOUT, Slot::A), Err(Error::WriteFailed));
+    assert_eq!(boot(&mut f.0), (1, Reason::Fallback));
+}
