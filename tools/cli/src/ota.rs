@@ -288,7 +288,7 @@ fn number(options: &Options, name: &str) -> Result<Option<u32>, Failure> {
 }
 
 fn boards(list: &str) -> Result<Boards, Failure> {
-    let numbers: Result<Vec<u16>, _> = list.split(',').map(str::parse).collect();
+    let numbers: Result<Vec<u16>, _> = list.split(',').map(str::parse::<u16>).collect();
     let boards = numbers.ok().and_then(|numbers| Boards::new(&numbers));
     boards.ok_or_else(|| {
         Failure::usage(format!(
