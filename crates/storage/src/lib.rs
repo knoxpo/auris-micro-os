@@ -36,6 +36,13 @@ use log::{Log, VERSION};
 pub const MAX_VALUE: usize = 256;
 /// The most keys of each [`Kind`]. Each owner uses one of them for its version.
 pub const MAX_KEYS: usize = 64;
+/// The numbers of owners from here on belong to the system. Their values have room of their own, so
+/// a program that fills the store does not lock them out: [`SYSTEM_KEYS`] and [`SYSTEM_ROOM`].
+pub const SYSTEM_OWNERS: u16 = 0xFF00;
+/// The most keys of all system owners together, with one for the version of each.
+pub const SYSTEM_KEYS: usize = 2;
+/// The most bytes in flash that these take.
+pub const SYSTEM_ROOM: usize = 64;
 
 /// What a value belongs to. The two are in separate sectors, so clearing one never touches
 /// the other.
@@ -176,7 +183,7 @@ pub enum Error<E> {
     Full,
     /// This device has no place for pairing keys, see [`Layout::pairing`].
     NoPairing,
-    /// There are already [`MAX_KEYS`].
+    /// There are already [`MAX_KEYS`], or [`SYSTEM_KEYS`] of the system.
     TooManyKeys,
     /// The value was stored, but it changed in flash since. `set` and `remove` still work. If
     /// it is the version of the owner, only `clear` and `clear_owner` do.

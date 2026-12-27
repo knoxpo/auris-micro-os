@@ -33,7 +33,8 @@ const BOND: Key = Key::pairing(APP, 1, 64);
 
 Each value takes 16 bytes more than its length, which is rounded up to a multiple of 16.
 
-- Owner numbers from `0xFF00` belong to the system. `0xFF01` is the lowest security epoch that
+- Owner numbers from `0xFF00` belong to the system. Their values have 64 bytes and two keys of their
+  own, so a program that fills the store does not lock them out. `0xFF01` is the lowest security epoch that
   updates may have. `clear` removes that too, and the next start of a program that uses it stores
   its own again.
 - `clear` empties one kind and does not touch the sectors of the other. `clear_owner` removes

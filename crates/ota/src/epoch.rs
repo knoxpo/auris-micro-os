@@ -7,10 +7,9 @@
 //! flash. With a cable, everybody can erase it, or write any old program.
 
 use auris_boot::{Flash, Slot};
-use auris_storage::{Error, Key, Kind, Owner, Storage};
+use auris_storage::{Error, Key, Kind, Owner, SYSTEM_OWNERS, Storage};
 
-/// Numbers from 0xFF00 belong to the system.
-const OWNER: Owner = Owner::new(0xFF01, 1);
+const OWNER: Owner = Owner::new(SYSTEM_OWNERS + 1, 1);
 const KEY: Key = Key::setting(OWNER, 1, 4);
 
 /// Returns the lowest epoch that the device accepts, for [`Device::epoch`](crate::Device::epoch).
@@ -20,6 +19,9 @@ const KEY: Key = Key::setting(OWNER, 1, 4);
 /// Call it at each start, and again after `auris_boot::confirm`. If the power goes between the
 /// confirmation and this, the next start makes up for it. While the program is on trial, nothing
 /// is raised, so the version before stays welcome.
+///
+/// The store has room of its own for this number, also if the program has filled it. So an error
+/// means that flash does not work, or that another Auris wrote the settings.
 pub fn raise<F: Flash>(
     storage: &mut Storage,
     flash: &mut F,

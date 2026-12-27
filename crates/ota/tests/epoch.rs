@@ -3,7 +3,7 @@
 
 mod common;
 
-use auris_boot::{Reason, Slot};
+use auris_boot::{Flash, Reason, Slot};
 use auris_chip_esp32::SETTINGS;
 use auris_ota::{Device, Error, NotReady, Refusal, epoch};
 use auris_storage::{Error as StorageError, Key, Owner, Storage};
@@ -111,6 +111,69 @@ fn an_older_epoch_is_refused_and_nothing_changes() {
         assert_eq!(result.err(), Some(Error::Refused(expected)));
     }
     assert!(f.data == before);
+}
+
+/// A program from the cable counts as confirmed, and may be older.
+#[test]
+fn an_older_program_does_not_lower_it() {
+    let mut f = updated(0);
+    assert_eq!(start(&mut f), Ok((2, epoch_of(2))));
+    let choice = LAYOUT.slot_b.as_ref().unwrap().selection;
+    for sector in choice {
+        f.erase_sector(sector).unwrap();
+    }
+    assert_eq!(start(&mut f), Ok((1, epoch_of(2))));
+    assert!(auris_boot::is_confirmed(&mut f, &LAYOUT, Slot::A).unwrap());
+    let device = Device {
+        epoch: raise(&mut f, Slot::A, 1).unwrap(),
+        ..device(Slot::A)
+    };
+    let manifest = encode(&auris_ota::Manifest {
+        epoch: epoch_of(1),
+        ..manifest(3)
+    });
+    let result = device.begin(
+        &mut device.limit(&mut f, || ()),
+        &manifest,
+        &fake_signature(&manifest),
+        |_| Ok(()),
+    );
+    assert_eq!(result.err(), Some(Error::Refused(Refusal::OlderEpoch)));
+}
+
+/// A device that cannot store the number could take no update, also none that repairs it.
+#[test]
+fn a_store_that_the_program_has_filled_still_has_room() {
+    for length in [1, 256] {
+        let mut f = from_cable();
+        f.data[SETTINGS.start as usize..SETTINGS.end as usize].fill(0xFF);
+        let mut storage = open(&mut f).unwrap();
+        let key = |n| Key::setting(Owner::new(1, 1), n, 256);
+        let value = [7; 256];
+        let count = (0..)
+            .take_while(|&n| storage.set(&mut f, &key(n), &value[..length]).is_ok())
+            .count() as u16;
+        assert!(count > 5);
+        assert_eq!(start(&mut f), Ok((1, epoch_of(1))));
+        install(&mut f, Slot::A, &release(2)).unwrap();
+        assert_eq!(start(&mut f), Ok((2, epoch_of(2))));
+
+        // And the program still has as much room as before.
+        let mut storage = open(&mut f).unwrap();
+        for _ in 0..200 {
+            for fill in [8, 9] {
+                let new = [fill; 256];
+                storage.set(&mut f, &key(0), &new[..length]).unwrap();
+            }
+        }
+        assert!(storage.set(&mut f, &key(count), &value[..length]).is_err());
+        let mut buf = [0; 256];
+        for n in 1..count {
+            let stored = storage.get(&mut f, &key(n), &mut buf).unwrap().unwrap();
+            assert_eq!(stored, &value[..length]);
+        }
+        assert_eq!(start(&mut f), Ok((2, epoch_of(2))));
+    }
 }
 
 #[test]
