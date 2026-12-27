@@ -58,6 +58,8 @@ pub struct Sim {
     pub left: Option<(usize, Damage)>,
     /// After so many writes and erases, one works and still reports an error.
     pub fail_once: Option<usize>,
+    /// How many more after that one do the same.
+    pub fail_more: usize,
     pub operations: usize,
     pub erases: Vec<u32>,
     /// This bit does not take part in writes and erases.
@@ -73,6 +75,7 @@ impl Sim {
             sector,
             left: None,
             fail_once: None,
+            fail_more: 0,
             operations: 0,
             erases: vec![0; size / sector],
             stuck: None,
@@ -125,6 +128,10 @@ impl Sim {
         }
         let fails = self.fail_once == Some(0);
         self.fail_once = self.fail_once.and_then(|n| n.checked_sub(1));
+        if fails && self.fail_more > 0 {
+            self.fail_more -= 1;
+            self.fail_once = Some(0);
+        }
         if cut.is_some() || fails {
             Err(PowerCut)
         } else {

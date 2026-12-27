@@ -370,6 +370,101 @@ fn what_follows_a_failed_rewrite_is_kept() {
     }
 }
 
+/// A call fails although flash did what it should. When the next call then says that it worked,
+/// a restart must find what that one left, and no pairing key that it replaced or removed.
+#[test]
+fn success_after_an_error_holds_after_a_restart() {
+    type Call<'a> = &'a dyn Fn(&mut Storage, &mut Sim) -> Result<(), Error<PowerCut>>;
+    let (first, second) = ([0x11; 100], [0x22; 100]);
+    for kind in [Kind::Setting, Kind::Pairing] {
+        let key = |owner, id| match kind {
+            Kind::Setting => Key::setting(owner, id, 200),
+            Kind::Pairing => Key::pairing(owner, id, 200),
+        };
+        let [value, other, new_value] = [key(APP, 1), key(APP, 2), key(APP_2, 1)];
+        let store_first: Call = &|s, f| s.set(f, &value, &first);
+        let store_second: Call = &|s, f| s.set(f, &value, &second);
+        let remove: Call = &|s, f| s.remove(f, &value);
+        let migrate: Call = &|s, f| {
+            s.migrate(f, kind, APP, APP_2, |m| {
+                m.set(&new_value, &second)?;
+                m.set(&key(APP_2, 2), b"other")
+            })
+        };
+        // The last part says what is there after the second call.
+        let cases = [
+            (true, store_second, store_first, Some(first)),
+            (true, store_second, remove, None),
+            (true, remove, store_first, Some(first)),
+            (true, remove, remove, None),
+            (false, store_second, remove, None),
+            (true, migrate, migrate, Some(second)),
+        ];
+        for (n, (stored, fails, then, left)) in cases.into_iter().enumerate() {
+            for fail_more in 0..3 {
+                for at in 0..100 {
+                    let mut f = Sim::small();
+                    let mut s = Storage::open(&mut f, &SMALL).unwrap();
+                    s.set(&mut f, &other, b"other").unwrap();
+                    if stored {
+                        store_first(&mut s, &mut f).unwrap();
+                    }
+                    (f.fail_once, f.fail_more) = (Some(at), fail_more);
+                    if fails(&mut s, &mut f).is_ok() {
+                        assert!(at > 1);
+                        break;
+                    }
+                    if then(&mut s, &mut f).is_err() {
+                        continue;
+                    }
+                    let what = format!("{kind:?}, case {n}, error {at} and {fail_more} more");
+                    if kind == Kind::Pairing {
+                        for old in [first, second] {
+                            let found = f.data.windows(100).any(|w| w == old);
+                            assert_eq!(found, left == Some(old), "{what}");
+                        }
+                    }
+                    let s = Storage::open(&mut f, &SMALL).unwrap();
+                    let owner = if n == 5 { APP_2 } else { APP };
+                    let left = left.map(|v| v.to_vec());
+                    assert_eq!(get(&s, &mut f, &key(owner, 1)), Ok(left), "{what}");
+                    let other = get(&s, &mut f, &key(owner, 2));
+                    assert_eq!(other, Ok(Some(b"other".to_vec())), "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// One wrong bit brings a removed value back when the list of keys is full.
+#[test]
+fn a_full_list_and_a_wrong_bit_do_not_lock_the_store() {
+    let mut f = esp32();
+    let mut s = Storage::open(&mut f, &ESP32).unwrap();
+    let key = |id| Key::setting(APP, id, 4);
+    let count = MAX_KEYS as u16 - 1;
+    for id in 0..count {
+        s.set(&mut f, &key(id), &[id as u8]).unwrap();
+    }
+    s.remove(&mut f, &key(7)).unwrap();
+    // Behind the header, and 32 bytes for each value and the version.
+    let removed = 0x1E_0000 + 48 + 32 * MAX_KEYS;
+    s.set(&mut f, &key(count), &[99]).unwrap();
+    f.data[removed + 12] ^= 1;
+
+    let mut s = Storage::open(&mut f, &ESP32).unwrap();
+    assert!(s.was_damaged(Kind::Setting));
+    for id in 0..count {
+        assert_eq!(get(&s, &mut f, &key(id)), Ok(Some(vec![id as u8])));
+    }
+    assert_eq!(get(&s, &mut f, &key(count)), Ok(Some(vec![99])));
+    s.set(&mut f, &key(0), &[100]).unwrap();
+    assert_eq!(s.set(&mut f, &key(200), &[0]), Err(Error::TooManyKeys));
+    s.remove(&mut f, &key(7)).unwrap();
+    s.remove(&mut f, &key(8)).unwrap();
+    s.set(&mut f, &key(200), &[0]).unwrap();
+}
+
 /// Changes both copies of what makes a bank valid, with the right CRC.
 fn change_header(f: &mut Sim, bank: usize, change: impl Fn(&mut [u8])) {
     for header in f.data[bank + 16..bank + 48].chunks_mut(16) {

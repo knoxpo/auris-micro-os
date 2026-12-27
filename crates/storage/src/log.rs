@@ -14,6 +14,9 @@ use crate::{
 /// The version of an owner's settings is kept like a value, under this number.
 pub const VERSION: u16 = u16::MAX;
 const VERSION_LEN: usize = 2;
+/// Places for keys that were removed and that damage brings back. Without them, one wrong bit
+/// in a full list would lose another key.
+const SPARE_KEYS: usize = 8;
 
 /// Where the newest value of a key is.
 #[derive(Clone, Copy)]
@@ -47,8 +50,11 @@ pub struct Log {
     sequence: u32,
     /// Everything from here to the end of the bank is erased.
     end: usize,
-    entries: [Entry; MAX_KEYS],
+    entries: [Entry; MAX_KEYS + SPARE_KEYS],
     count: usize,
+    /// A call failed, so flash may hold more than this list says: a record or a whole bank that
+    /// would count at the next start, or a value that should be erased.
+    unsure: bool,
     pub damaged: bool,
     pub empty: bool,
 }
@@ -95,8 +101,9 @@ impl Log {
             bank,
             sequence,
             end: BANK_HEADER,
-            entries: [Entry::EMPTY; MAX_KEYS],
+            entries: [Entry::EMPTY; MAX_KEYS + SPARE_KEYS],
             count: 0,
+            unsure: false,
             damaged: false,
             empty: false,
         }
@@ -124,7 +131,7 @@ impl Log {
             };
             self.end = at + header.size();
             if is_done(&b) {
-                leftovers |= self.note(&header, at)?;
+                leftovers |= self.note(&header, at);
             } else {
                 leftovers = true;
             }
@@ -133,24 +140,29 @@ impl Log {
     }
 
     /// Takes a finished record into the list. Returns whether it left something useless.
-    fn note<E>(&mut self, header: &Header, at: usize) -> Result<bool, Error<E>> {
+    fn note(&mut self, header: &Header, at: usize) -> bool {
         let old = self.find(header.owner, header.id);
         let Some(length) = header.length else {
             if let Some(index) = old {
                 self.count -= 1;
                 self.entries[index] = self.entries[self.count];
             }
-            return Ok(true);
+            return true;
         };
         let index = old.unwrap_or(self.count);
-        *self.entries.get_mut(index).ok_or(Error::TooManyKeys)? = Entry {
+        let Some(entry) = self.entries.get_mut(index) else {
+            // Only much damage gets here. The other keys can still be used.
+            self.damaged = true;
+            return true;
+        };
+        *entry = Entry {
             owner: header.owner,
             id: header.id,
             at: at as u16,
             length,
         };
         self.count = self.count.max(index + 1);
-        Ok(old.is_some())
+        old.is_some()
     }
 
     fn entries(&self) -> &[Entry] {
@@ -240,7 +252,7 @@ impl Log {
             count += 1;
             add += size(VERSION_LEN);
         }
-        if count > MAX_KEYS {
+        if count > MAX_KEYS && !self.has(owner, id) {
             return Err(Error::TooManyKeys);
         }
         // A quarter stays free for changes. A bank that is nearly full would be rewritten for
@@ -293,6 +305,7 @@ impl Log {
         }
         // Whatever happens now, this place is used.
         self.end += size;
+        self.unsure = true;
         let to = self.offset() + at as u32;
         let (first, value) = record[..size].split_at(GRAIN);
         program(flash, to, first)?;
@@ -301,7 +314,8 @@ impl Log {
         let header = record
             .first_chunk()
             .and_then(|b| Header::decode(b, self.sequence, at as u32));
-        self.note(&header.ok_or(Error::NotKept)?, at)?;
+        self.note(&header.ok_or(Error::NotKept)?, at);
+        self.unsure = false;
         Ok(())
     }
 
@@ -318,6 +332,15 @@ impl Log {
         }
     }
 
+    /// After an error, brings flash back to what the list says. Each change begins with this, so
+    /// that its success is not undone by what the error left behind.
+    pub fn settle<F: Flash>(&mut self, flash: &mut F) -> Result<(), Error<F::Error>> {
+        if self.unsure {
+            self.rewrite(flash, |_| true, |_, _, _| Ok(()))?;
+        }
+        Ok(())
+    }
+
     /// Moves to the other bank with the values that `keep` names and those that `add` puts
     /// there, and erases this one. All of it counts at once, with the last write. Before
     /// that, everything is as it was.
@@ -327,6 +350,7 @@ impl Log {
         keep: impl Fn(&Entry) -> bool,
         add: impl FnOnce(&Log, &mut Log, &mut F) -> Result<(), Error<F::Error>>,
     ) -> Result<(), Error<F::Error>> {
+        self.unsure = true;
         let mut new = Self::new(self.area, self.bank ^ 1, self.sequence.wrapping_add(1));
         new.damaged = self.damaged;
         new.empty = self.empty;
@@ -346,8 +370,11 @@ impl Log {
             wipe(flash, self.area, new.bank)?;
             return Err(e);
         }
+        new.unsure = true;
         let old = core::mem::replace(self, new).bank;
-        wipe(flash, self.area, old)
+        wipe(flash, self.area, old)?;
+        self.unsure = false;
+        Ok(())
     }
 
     /// Prepares an empty bank for records.

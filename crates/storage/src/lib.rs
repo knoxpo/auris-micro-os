@@ -18,7 +18,8 @@
 //!
 //! Each call leaves either the old or the new state behind if the power goes, never a mix.
 //! [`Storage::open`] finishes what was interrupted. If a call returns an error of the flash,
-//! the next start finds one of the two as well, but the call cannot say which.
+//! the next start finds one of the two as well, but the call cannot say which. The next change
+//! first repairs that, with a rewrite.
 //!
 //! Use one `Storage` for a region, and let only one thread at a time have it.
 #![cfg_attr(not(test), no_std)]
@@ -237,6 +238,7 @@ impl Storage {
         if value.len() > key.limit {
             return Err(Error::TooLong);
         }
+        self.log_mut(key.kind).settle(flash)?;
         match self.get(flash, key, &mut [0; MAX_VALUE]) {
             Ok(Some(old)) if old == value => return Ok(()),
             // A damaged version is not a damaged value: the others would be misread.
@@ -261,6 +263,7 @@ impl Storage {
     pub fn remove<F: Flash>(&mut self, flash: &mut F, key: &Key) -> Result<(), Error<F::Error>> {
         let (owner, id) = (key.owner.id, key.id);
         let log = self.log_mut(key.kind);
+        log.settle(flash)?;
         log.check_version(flash, key.owner)?;
         if !log.has(owner, id) {
             Ok(())
@@ -318,6 +321,7 @@ impl Storage {
     ) -> Result<(), Error<F::Error>> {
         assert_eq!(from.id, to.id, "a migration has one owner");
         let log = self.log_mut(kind);
+        log.settle(flash)?;
         match log.version(flash, from.id)? {
             None => return Ok(()),
             Some(version) if version == to.version => return Ok(()),

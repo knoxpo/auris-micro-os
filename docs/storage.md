@@ -42,6 +42,9 @@ erased. So both wear the same.
 - Clearing, a migration and replacing a pairing key are such copies too. They count as a whole,
   with one write.
 - An erase ends with a mark too. Without it, the bank is erased again.
+- If flash reports an error, the call cannot say whether its change counts after a restart. The
+  next change first rewrites the bank with what the store had before the error. So once a call
+  succeeds, its result stays.
 
 A program can fill three quarters of a bank. The rest keeps room for changes, so that a nearly
 full store does not erase flash for each of them. Beyond that, `set` returns `Full` and changes
@@ -58,7 +61,9 @@ wrong value. If the header of a record is damaged, its key is not known any more
 `was_damaged` is true, and that key has its older value or none. `was_empty` says that `open`
 found nothing at all.
 
-Not covered: a sector that is worn out is an error, and not replaced by another one. A write that
+Not covered: a sector that is worn out is an error, and not replaced by another one. One cell that
+does not erase is enough: changes fail, and after a restart `open` fails too, also if the values
+themselves could still be read. A write that
 was cut can leave cells that read differently each time, and the tests do not simulate that.
 
 ## Settings and updates
