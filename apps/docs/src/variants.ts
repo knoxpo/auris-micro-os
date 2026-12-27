@@ -1,12 +1,12 @@
 /*
  * What each variant is meant to hold. The sizes of the parts are measured or laid down for the ESP32:
  * the flash layout in content/docs/ota/slots.md, the program from the build report of a new project,
- * and Bluetooth from benchmarks/radio-size-a2a81739bc1e.txt. Only Micro exists. The rest is a
+ * and Bluetooth from benchmarks/bluetooth-fa7c9ffdc383.txt. Only Micro exists. The rest is a
  * direction that follows from these sizes, not a decision.
  */
 /** A new project, in KiB. */
 export const programSize = 80;
-export const bluetoothSize = 455.6;
+export const bluetoothSize = 390.9;
 export type Mark = 'Works' | 'Planned' | 'Open' | 'No';
 type Id = 'nano' | 'lite' | 'micro' | 'micro-plus' | 'edge';
 
@@ -48,7 +48,7 @@ export const variants: Record<Id, Variant> = {
     lead: 'A bigger program, and an update that can go wrong without harm.',
     comes: ['All of Nano', 'Two slots, one trial and the way back', 'Room for settings that last'],
     leaves: [
-      `Bluetooth with pairing. At ${bluetoothSize} KiB it does not fit twice beside the rest`,
+      `Bluetooth with pairing is open. The example takes ${bluetoothSize} KiB of a slot, which leaves little for your program`,
       'Wi-Fi is open, until its size is measured',
     ],
     parts: [
@@ -114,8 +114,8 @@ export const compared: Array<[what: string, ...marks: Mark[]]> = [
   ['Threads, time and priorities', 'Planned', 'Planned', 'Works', 'Planned', 'Planned'],
   ['Crash records', 'Planned', 'Planned', 'Works', 'Planned', 'Planned'],
   ['Two slots and a way back', 'Open', 'Planned', 'Works', 'Planned', 'Planned'],
-  ['Bluetooth with pairing', 'No', 'No', 'Planned', 'Planned', 'Planned'],
-  ['Updates from a phone', 'No', 'No', 'Planned', 'Planned', 'Planned'],
+  ['Bluetooth with pairing', 'No', 'Open', 'Planned', 'Planned', 'Planned'],
+  ['Updates from a phone', 'No', 'Open', 'Planned', 'Planned', 'Planned'],
   ['Wi-Fi', 'No', 'Open', 'Open', 'Planned', 'Planned'],
   ['Room for logs and files', 'No', 'Open', 'Open', 'Planned', 'Planned'],
   ['Several radios at once', 'No', 'No', 'Open', 'Open', 'Planned'],
