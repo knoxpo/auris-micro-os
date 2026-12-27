@@ -1,0 +1,50 @@
+---
+description: Write a program to the board, see what is replaced, and what stays.
+branch: main
+code: [tools/cli/src/flash.rs, tools/cli/src/board.rs, tools/pack/src/lib.rs]
+---
+
+# auris flash
+
+```bash
+auris flash --monitor
+```
+
+Builds the project, writes the program and the bootloader to the board, and restarts it.
+
+| Option | Meaning |
+|---|---|
+| `--port <PORT>` | The [serial port](index.md#which-port) of the board |
+| `--monitor` | Shows the output afterwards, as [`auris monitor`](monitor.md) does. Takes `--seconds`, `--until`, `--screen` and `--save` too |
+| `--no-build` | Writes the result of the last build |
+| `--dry-run` | Builds, then shows what would be written and what stays. Does not open the port, and does not go with `--monitor` |
+| `--locked` | As for [`auris build`](build.md) |
+| `--json` | Prints the result as JSON |
+
+## What it writes
+
+```bash
+auris flash --dry-run --no-build
+```
+
+```text
+Dry run. This would write device 0.1.0 to /dev/cu.usbserial-0001, in this order
+  0x020000 to 0x100000  program and its record, slot A
+  0x001000 to 0x012000  bootloader and empty slot choice
+Kept
+  0x000000 to 0x001000  reserved
+  0x012000 to 0x020000  radio calibration and factory data
+  0x100000 to end       slot B, settings, crash records and the rest
+```
+
+The program goes to slot A, and the slot choice is empty afterwards. So the bootloader starts slot A. An update in slot B stays in flash but no longer starts.
+
+The bootloader comes last, when a complete program is in place. The board restarts only after both.
+
+## If writing fails
+
+`auris flash` tries three times, because the USB link sometimes breaks. If it still fails, the program on the board may be incomplete. Check the cable, hold the BOOT button of the board if it has one, and run the command again. The next complete write repairs everything.
+
+## Without a new build
+
+`--no-build` writes the last build only if it still fits the project: the same name, version, profile, target and copy of Auris, and no change to `flash.bin`. It does not notice that you have changed the program since.

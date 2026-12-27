@@ -1,0 +1,45 @@
+---
+description: Interrupt levels, sources and lines of the ESP32, and what a handler may do.
+branch: main
+code: [ports/esp32/runtime/src/interrupt.rs, ports/esp32/chip/src/interrupt.rs]
+---
+
+# Interrupts of the ESP32
+
+[Interrupts](../../../kernel/interrupts.md) explains how handlers and threads work together. This page is about the chip.
+
+## Levels
+
+A handler has level 1, 2 or 3. A higher level can interrupt a lower one. Levels 4 and 5 belong to the port, and no Rust code may handle them.
+
+| Level | Handlers that fit |
+|---|---|
+| 1 | 9, of which the kernel uses one |
+| 2 | 3 |
+| 3 | 2 |
+
+If all places of a level are taken, `connect` panics. Handlers of the same level run in the order in which they were connected.
+
+## Sources
+
+| Source | Raised by |
+|---|---|
+| `Source::TIMER` | The alarm of the system clock. The kernel uses it |
+| `Source::SECOND_TIMER` | The alarm of the second timer |
+| `Source::PINS` | The edges that pins watch, for all pins together |
+| `Source::SERIAL` | Serial input |
+| `Source::SOFTWARE`, four of them | `raise()` in a program. The runtime uses the first one |
+
+## What a handler has to know
+
+- It runs on a stack that all handlers share. So a thread needs room for only one saved set of registers.
+- It has to clear the interrupt at its source, or it runs again and again.
+- Floating point is off. Using it raises an exception.
+- If its code is in flash, it waits while flash is written. See [flash windows](../../../kernel/flash-windows.md).
+
+## Two ways to switch threads
+
+- **A thread that calls the kernel** and has to wait switches inside that call. The compiler has already saved most registers, so this takes far less time.
+- **After an interrupt**, the thread can be anywhere, so all its registers are saved.
+
+A thread that stopped in one way can go on in the other. The kernel test mixed both in every order, with interrupts of level 1 to 3 at any moment. No register changed in 1.5 million switches.

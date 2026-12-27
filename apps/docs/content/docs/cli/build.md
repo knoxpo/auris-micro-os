@@ -1,0 +1,56 @@
+---
+description: Compile the program and its bootloader, check both, and make one file for the flash.
+branch: main
+code:
+  - tools/cli/src/build.rs
+  - tools/cli/src/packages.rs
+  - tools/cli/src/toolchain.rs
+  - tools/pack/src/lib.rs
+---
+
+# auris build
+
+```bash
+auris build
+```
+
+Compiles the project in the current folder, or in the folder above it that holds `auris.toml`:
+
+```text
+Built device 0.1.0
+  profile     micro
+  target      esp32-wroom-32
+  program     81 of 704 KiB
+  bootloader  23 of 48 KiB
+  for flash   target/auris/flash.bin
+```
+
+After this, it prints the [build report](build-report.md): what takes flash and memory, and why it is there.
+
+| Option | Meaning |
+|---|---|
+| `--locked` | Fails if `Cargo.lock` would change. For automatic builds |
+| `--json` | Prints the result as JSON |
+
+```steps What it does
+# Reads the project | auris.toml, the board file and what Cargo knows
+# Compiles the program | With the ESP32 compiler and linker, which it finds by itself
+# Refuses Espressif packages | An Auris program holds none
+# Checks the wiring
+- [Board checks](../boards/checks.md): A mistake in the board file stops the build.
+# Compiles the bootloader | From the same copy of Auris
+# Checks the sizes and the content
+- [Budgets](build-report.md#budgets): The limits for flash and memory.
+- [Optional code](optional-code.md): Code for the radio, the ADC, updates or the battery that nobody asked for.
+# * Writes flash.bin | The first 1 MiB of flash, checked with the bootloader's own code
+```
+
+## If the program is too big
+
+The build ends with exit code 4 and says by how much. It leaves no `flash.bin`, so an older program cannot be taken for the new one.
+
+The same happens if it needs too much memory. The [budgets](build-report.md#budgets) list all limits.
+
+## The first build
+
+Do the first build without `--locked`. It adds the project itself to `Cargo.lock` and drops the packages that it does not use. The versions stay the same. Later builds can use `--locked`.

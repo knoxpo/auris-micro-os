@@ -1,0 +1,47 @@
+---
+description: Which parts are finished, on which branch they are, and what is still open.
+branch: main
+code: [docs/roadmap.md, docs/branches.md]
+---
+
+# Where the project stands
+
+The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 27 December 2026.
+
+| Phase | State | Where |
+|---|---|---|
+| M0 Facts | Done, 6 of 6 items | `main` |
+| M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
+| M2 Radio contract | 3 of 6 items done | `phase/2-radio-contract`. One of them is in `main` too |
+| M3 Boards and SDK | 6 of 10 items done, the other 4 partly | `main` |
+| M4 to M10 | Not started | |
+
+A page about something that is finished on a phase branch, but not in `main` yet, says so at its top.
+
+## Still open in the kernel phase
+
+The kernel tests pass on the computer and on the board. In the emulator, 12 tests are skipped that cannot work there, 6 of them in the kernel test itself. All 12 pass on the board.
+
+The stress test found no fault in a run of 1,800 seconds. The 24-hour run that the roadmap asks for has not been done yet.
+
+## Still open in the boards phase
+
+[Board files](boards/board-files.md), their [checks](boards/checks.md), the [board module](sdk/board-module.md) and the [build report](cli/build-report.md) are done. These are partly done:
+
+| What | Works | Missing |
+|---|---|---|
+| I2C and the ADC | Tests on the computer, and on the ESP32 with nothing wired to it | A real I2C device, and known voltages to compare with |
+| [Drivers](sdk/devices.md) for buttons, lights, a distance and a voltage | Tests with simulated parts, and on the ESP32 with nothing connected | Any real part |
+| The [test bench](../../../../docs/bench.md) with seven devices | The program starts, and names each part as missing | The bench itself |
+| The [`auris` command](cli/index.md) | All commands on these pages | A first release |
+
+## What does not exist yet
+
+- **Radio connections.** No phone can connect to a device with Auris.
+- **Updates from a phone or a network.** Images are written over serial.
+- **The second core.** Auris uses one core of the ESP32.
+- **Releases.** Projects need a local copy of the repository. An install script and an npm package are written and tested, but nothing is published.
+
+## Computers
+
+macOS on Apple silicon is the only system where everything was tried. On Linux and on Windows x64, `auris setup`, `new`, `build` and `doctor` work on GitHub's computers. Nobody has used a board there yet. On Windows, `flash`, `monitor` and the questions have not been tried at all.
