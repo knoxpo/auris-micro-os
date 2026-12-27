@@ -1,8 +1,8 @@
 # Proposal: Nano and Lite beside Micro
 
 Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1, L2,
-N1 and N2 are built. L1, L2 and N1 are done, with [these results](../benchmarks/lite-and-nano-esp32.txt)
-on the ESP32. N2 still needs a write that is cut by pulling the cable.
+N1 and N2 are done, with [these results](../benchmarks/lite-and-nano-esp32.txt)
+on the ESP32. The cut write of N2 was a killed `auris flash`. Nobody has pulled the cable yet.
 
 Micro waits for its Bluetooth tests. Nano and Lite have no radio, and the parts that they need
 from phases 0, 1 and 3 work on the ESP32 already. So they can go ahead beside Micro. The PRD has

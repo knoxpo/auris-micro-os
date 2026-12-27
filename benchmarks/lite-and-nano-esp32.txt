@@ -18,6 +18,10 @@ flash behind the profile unchanged     pass   pass (*)   pass (*)  -
 
 nano, hello for 60 s                   one start, so the watchdog of the bootloader was stopped
 nano, 4 KiB in the slot overwritten    "cannot start: NothingToStart", and repaired by the next write
+nano, `auris flash` killed 8.6 s in      "cannot start: NothingToStart", and repaired by the next `auris flash`
+nano, killed up to 7.4 s in            nothing was written yet, so the old program started
+projects of `auris new`                nano and both sizes of lite start after `auris flash --monitor`
 micro, hello started 100 times         0 bad. Each start had its own banner and counted from 0
 
+In the killed writes, the board kept its power. Nobody has pulled the cable during a write yet.
 A chip that really has 1 MiB, 512 KiB or 256 KiB was not tried.
