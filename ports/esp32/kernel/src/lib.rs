@@ -7,7 +7,7 @@
 //! Levels 1 to 3 may call the kernel, and critical sections mask them.
 #![no_std]
 #![cfg(target_arch = "xtensa")]
-#![feature(asm_experimental_arch)]
+#![feature(asm_experimental_arch, optimize_attribute)]
 
 pub mod adc;
 pub mod crash;

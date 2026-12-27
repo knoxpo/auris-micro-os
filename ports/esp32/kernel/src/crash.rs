@@ -1,9 +1,12 @@
 //! Keeps crash records in RTC memory, which survives a reset but not a power cut.
+//!
+//! What only runs once is small and in flash, unlike the rest of this package.
 
 use core::{
     fmt::{self, Write},
     panic::PanicInfo,
     ptr,
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
 };
 
 use auris_boot::{Flash, ImageRecord};
@@ -54,8 +57,28 @@ static mut KEPT: Kept = Kept {
 
 #[unsafe(no_mangle)]
 fn auris_port_name(thread: usize, name: Name) {
+    // For a program that never calls `collect`.
+    forget_last();
     // SAFETY: the kernel calls this in a critical section, so nothing else is in here.
     unsafe { (&raw mut KEPT.names[thread]).write_volatile(name) };
+}
+
+/// Removes what the last program noted, so that a record of this one never has it.
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.forget_last")]
+fn forget_last() {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.load(Relaxed) {
+        return;
+    }
+    DONE.store(true, Relaxed);
+    // SAFETY: no thread runs yet, or never again.
+    unsafe {
+        (&raw mut KEPT.running).write_volatile(NONE);
+        (&raw mut KEPT.build).write_volatile([0; 8]);
+        (&raw mut KEPT.alive).write_volatile([0; 2]);
+    }
 }
 
 pub(crate) fn note_thread() {
@@ -64,16 +87,17 @@ pub(crate) fn note_thread() {
     unsafe { (&raw mut KEPT.running).write_volatile(running) };
 }
 
-fn running() -> Name {
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.running")]
+fn running() -> Text<{ port::NAME_LEN }> {
     // SAFETY: any content is valid, also the noise after power came on.
-    unsafe {
-        let running = (&raw const KEPT.running).read_volatile() as usize;
-        if running < MAX_THREADS {
-            (&raw const KEPT.names[running]).read_volatile()
-        } else {
-            [0; port::NAME_LEN]
-        }
+    let running = unsafe { (&raw const KEPT.running).read_volatile() } as usize;
+    if running >= MAX_THREADS {
+        return Text::EMPTY;
     }
+    // SAFETY: as above.
+    Text::from_bytes(&unsafe { (&raw const KEPT.names[running]).read_volatile() })
 }
 
 /// Notes that the system is alive now, for the record of a hang. Only for one thread.
@@ -83,41 +107,59 @@ pub fn note_alive() {
     unsafe { (&raw mut KEPT.alive).write_volatile([now as u32, (now >> 32) as u32]) };
 }
 
+/// Not a bool, because the crash may have come from overwritten memory.
+const YES: u32 = 0x1EF7_0C0D;
+/// Whether the record of this crash is kept.
+static LEFT: AtomicU32 = AtomicU32::new(0);
+
 /// Masks all interrupts for good and switches the outputs off. If something in here fails too, the
 /// watchdog resets.
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.stop_all")]
 fn stop_all() {
     // SAFETY: masks everything, for good.
     unsafe { core::arch::asm!("rsil {0}, 5", out(reg) _) };
+    if LEFT.load(Relaxed) == YES {
+        // Only the first crash says what went wrong. This one came while its record was completed.
+        let _ = Console.write_str("\nanother crash, and the first record stays\n");
+        Console::flush();
+        watchdog::reset();
+    }
     pin::outputs_off();
     watchdog::start(2);
+    forget_last();
 }
 
 /// What a panic handler must do: switches the outputs off, prints the reason, leaves a record and resets.
+#[optimize(size)]
+#[unsafe(link_section = ".text.crash.on_panic")]
 pub fn on_panic(info: &PanicInfo) -> ! {
     stop_all();
-    let mut message = Text::EMPTY;
+    let mut record = record(Kind::Panic, running());
+    record.address = fault_address();
     if let Some(at) = info.location() {
         let file = at.file().rsplit('/').next().unwrap_or("");
-        let _ = write!(message, "{file}:{} ", at.line());
+        record.add(format_args!("{file}:{} ", at.line()));
     }
-    let _ = write!(message, "{}", info.message());
-    let record = Record {
-        message,
-        address: fault_address(),
-        ..record(Kind::Panic, Text::from_bytes(&running()))
-    };
-    leave(record, "panic in thread")
+    record.add(format_args!("{}", info.message()));
+    leave(&mut record, "panic in thread")
 }
 
 /// Ends the program because of this thread: switches the outputs off, prints the reason, leaves a
 /// record and resets.
+#[optimize(size)]
+#[unsafe(link_section = ".text.crash.give_up")]
 pub fn give_up(kind: Kind, thread: &str, message: fmt::Arguments) -> ! {
     stop_all();
     let mut record = record(kind, Text::new(thread));
-    let _ = record.message.write_fmt(message);
-    leave(record, "stopped because of")
+    record.add(message);
+    leave(&mut record, "stopped because of")
 }
 
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.record")]
 fn record(kind: Kind, thread: Text<{ port::NAME_LEN }>) -> Record {
     Record {
         // SAFETY: any content is valid, and only `collect` writes it, before the threads start.
@@ -126,25 +168,33 @@ fn record(kind: Kind, thread: Text<{ port::NAME_LEN }>) -> Record {
     }
 }
 
-fn leave(mut record: Record, what: &str) -> ! {
-    let keep = |record: &Record| {
-        // SAFETY: nothing else runs any more.
-        unsafe {
-            ptr::copy_nonoverlapping(
-                record.to_bytes().as_ptr(),
-                (&raw mut KEPT.pending).cast(),
-                RECORD_LEN,
-            )
-        }
-    };
-    keep(&record);
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.keep")]
+fn keep(record: &Record) {
+    // SAFETY: only one thing runs, at the start or after a crash.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            record.to_bytes().as_ptr(),
+            (&raw mut KEPT.pending).cast(),
+            RECORD_LEN,
+        )
+    }
+}
+
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.leave")]
+fn leave(record: &mut Record, what: &str) -> ! {
+    keep(record);
+    LEFT.store(YES, Relaxed);
     let _ = writeln!(
         Console,
         "\n{what} {:?}: {}",
         record.thread,
         record.message.as_str()
     );
-    // Last, because the kernel's own data may be what is damaged. The record is there by now.
+    // Last, because the kernel's own data may be what is damaged. Then this ends in `stop_all`.
     let mut least_room = usize::MAX;
     for thread in (0..MAX_THREADS).filter_map(auris_kernel::info) {
         let name = Text::new(thread.name);
@@ -158,7 +208,7 @@ fn leave(mut record: Record, what: &str) -> ! {
             record.fullest = (name, stack);
         }
     }
-    keep(&record);
+    keep(record);
     Console::flush();
     watchdog::reset()
 }
@@ -169,6 +219,8 @@ fn leave(mut record: Record, what: &str) -> ! {
 ///
 /// # Safety
 /// The kernel has not started and no other code uses the flash or interrupts.
+#[optimize(size)]
+#[unsafe(link_section = ".text.crash.collect")]
 pub unsafe fn collect(flash: &mut RomFlash) -> Result<Option<Record>, StoreError<FlashError>> {
     let mut bytes = [0; RECORD_LEN];
     // SAFETY: promised by the caller. The array is exactly this long.
@@ -186,19 +238,21 @@ pub unsafe fn collect(flash: &mut RomFlash) -> Result<Option<Record>, StoreError
         Record {
             uptime_us: u64::from(low) | u64::from(high) << 32,
             message: Text::new("no sign of life"),
-            ..record(Kind::Watchdog, Text::from_bytes(&running()))
+            ..record(Kind::Watchdog, running())
         }
     }));
-    let stored = record.map(|r| AREA.store(flash, r)).transpose();
+    // A hang is only a record from here on, and the notes about the last program can go.
+    if let Some(record) = &record {
+        keep(record);
+    }
+    forget_last();
     let build = own_build(flash);
-    // SAFETY: as above. Only now, so that a power cut before does not lose the record.
-    unsafe {
-        if stored.is_ok() {
-            (&raw mut KEPT.pending).write_volatile([0; RECORD_LEN / 4]);
-        }
-        (&raw mut KEPT.running).write_volatile(NONE);
-        (&raw mut KEPT.build).write_volatile(build);
-        (&raw mut KEPT.alive).write_volatile([0; 2]);
+    // SAFETY: as above.
+    unsafe { (&raw mut KEPT.build).write_volatile(build) };
+    let stored = record.map(|r| AREA.store(flash, r)).transpose();
+    if stored.is_ok() {
+        // SAFETY: as above. Only now, so that a reset before does not lose the record.
+        unsafe { (&raw mut KEPT.pending).write_volatile([0; RECORD_LEN / 4]) };
     }
     stored
 }

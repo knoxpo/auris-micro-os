@@ -50,18 +50,13 @@ impl<const N: usize> Text<N> {
     pub fn new(text: &str) -> Self {
         let mut new = Self::EMPTY;
         // Cutting text is not an error here.
-        let _ = fmt::Write::write_str(&mut new, text);
+        append(&mut new.bytes, &mut new.len, text);
         new
     }
 
     /// Text that ends at the first zero. Anything that is not UTF-8 is left out.
     pub fn from_bytes(bytes: &[u8]) -> Self {
-        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-        let valid = match str::from_utf8(&bytes[..end]) {
-            Ok(text) => text,
-            Err(e) => str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or(""),
-        };
-        Self::new(valid)
+        Self::new(valid(bytes))
     }
 
     pub fn as_str(&self) -> &str {
@@ -73,15 +68,31 @@ impl<const N: usize> Text<N> {
     }
 }
 
+// These two have no `N`, so that they are in a program once and not for each length.
+#[inline(never)]
+fn valid(bytes: &[u8]) -> &str {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    match str::from_utf8(&bytes[..end]) {
+        Ok(text) => text,
+        Err(e) => str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or(""),
+    }
+}
+
+/// Returns whether all of the text had room.
+#[inline(never)]
+fn append(bytes: &mut [u8], len: &mut usize, text: &str) -> bool {
+    let mut end = text.len().min(bytes.len() - *len);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    bytes[*len..][..end].copy_from_slice(&text.as_bytes()[..end]);
+    *len += end;
+    end == text.len()
+}
+
 impl<const N: usize> fmt::Write for Text<N> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        let mut end = text.len().min(N - self.len);
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        self.bytes[self.len..][..end].copy_from_slice(&text.as_bytes()[..end]);
-        self.len += end;
-        if end == text.len() {
+        if append(&mut self.bytes, &mut self.len, text) {
             Ok(())
         } else {
             Err(fmt::Error)
@@ -156,6 +167,12 @@ impl Record {
             stack: StackUse::default(),
             fullest: (Text::EMPTY, StackUse::default()),
         }
+    }
+
+    /// Adds to the message. What has no room is cut.
+    #[inline(never)]
+    pub fn add(&mut self, text: fmt::Arguments) {
+        let _ = fmt::Write::write_fmt(&mut self.message, text);
     }
 
     pub fn to_bytes(&self) -> [u8; RECORD_LEN] {
