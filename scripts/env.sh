@@ -12,16 +12,16 @@ for file in "$HOME/export-esp.sh" "$AURIS_TOOLS/export-esp.sh"; do
   if [ -f "$file" ]; then . "$file"; fi
 done
 
-# Sets `layout` to $AURIS_PROFILE: micro, lite-1m or lite-512k. Without it, it is micro. Also sets
+# Sets `layout` to $AURIS_PROFILE: nano, lite-1m, lite-512k or micro. Without it, it is micro. Also sets
 # `layout_args`, which goes to Cargo without quotes and is empty for micro. The feature of the chip package
 # reaches every program that is built together with the bootloader.
 choose_layout() {
   layout=${AURIS_PROFILE:-micro}
   case $layout in
     micro) layout_args= ;;
-    lite-1m | lite-512k) layout_args="--features auris-chip-esp32/$layout" ;;
+    nano | lite-1m | lite-512k) layout_args="--features auris-chip-esp32/$layout" ;;
     *)
-      echo "AURIS_PROFILE is $layout, but has to be micro, lite-1m or lite-512k" >&2
+      echo "AURIS_PROFILE is $layout, but has to be nano, lite-1m, lite-512k or micro" >&2
       return 2
       ;;
   esac

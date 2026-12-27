@@ -16,6 +16,7 @@ esp32 = ["dep:auris-start-esp32"]
 panic-handler = ["auris-start-esp32?/panic-handler"]
 # The flash layout, if it is not that of Micro. `auris build` chooses it from `auris.toml`, so a
 # project does not name it.
+nano = ["auris-start-esp32?/nano"]
 lite-512k = ["auris-start-esp32?/lite-512k"]
 lite-1m = ["auris-start-esp32?/lite-1m"]
 

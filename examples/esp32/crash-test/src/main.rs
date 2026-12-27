@@ -1,4 +1,5 @@
-//! Crashes in four ways, one per reset, then reads the records back.
+//! Crashes in four ways, one per reset, and reads each record back after its reset. In the end it
+//! reads again all that the layout has room for.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -11,7 +12,7 @@ use auris_chip_esp32::{
     reset::{self, Reset},
     watchdog,
 };
-use auris_crash::Kind;
+use auris_crash::{Kind, Record};
 use auris_kernel::*;
 use auris_kernel_esp32::crash::{self, AREA};
 use auris_runtime_esp32::println;
@@ -100,10 +101,26 @@ fn main() -> ! {
     }
 
     static CRASHES: [&[&Thread]; 4] = [&[&OVERFLOW], &[&CALLER, &PEER], &[&PANIC], &[&HANG]];
-    let count = AREA
-        .latest(&mut flash)
-        .unwrap()
-        .map_or(0, |r| r.sequence as usize);
+    let wanted = [
+        (Kind::Panic, "overflow", "overrun its stack"),
+        (Kind::Panic, "caller", "after giving way"),
+        (Kind::Panic, "panic", "on purpose, 2"),
+        (Kind::Watchdog, "hang", "no sign of life"),
+    ];
+    let is_wanted = |record: Option<Record>, crash: usize| {
+        let (kind, thread, message) = wanted[crash];
+        record.is_some_and(|r| {
+            r.kind == kind && r.thread.as_str() == thread && r.message.as_str().contains(message)
+        })
+    };
+    let latest = AREA.latest(&mut flash).unwrap();
+    let count = latest.as_ref().map_or(0, |r| r.sequence as usize);
+    if (1..=CRASHES.len()).contains(&count) && !is_wanted(latest, count - 1) {
+        watchdog::stop();
+        println!("FAIL {}", wanted[count - 1].1);
+        println!("crash tests done, FAILED");
+        idle();
+    }
     let emulated = reset::emulated();
     if let Some(threads) = CRASHES.get(count)
         // The last one needs the watchdog.
@@ -114,20 +131,19 @@ fn main() -> ! {
     }
     watchdog::stop();
     let mut passed = true;
-    let wanted = [
-        (Kind::Panic, "overflow", "overrun its stack"),
-        (Kind::Panic, "caller", "after giving way"),
-        (Kind::Panic, "panic", "on purpose, 2"),
-        (Kind::Watchdog, "hang", "no sign of life"),
-    ];
-    for (sector, (kind, thread, message)) in (0..).zip(wanted) {
+    let sectors = AREA.sectors as usize;
+    for (crash, (kind, thread, _)) in wanted.into_iter().enumerate() {
         if emulated && kind == Kind::Watchdog {
             println!("skip {thread}: the emulator has no RTC watchdog");
             continue;
         }
-        let ok = AREA.read(&mut flash, sector).unwrap().is_some_and(|r| {
-            r.kind == kind && r.thread.as_str() == thread && r.message.as_str().contains(message)
-        });
+        if crash + sectors < count {
+            // Checked above, after its reset.
+            println!("pass {thread}, and a newer record is in its place now");
+            continue;
+        }
+        let record = AREA.read(&mut flash, (crash % sectors) as u32).unwrap();
+        let ok = is_wanted(record, crash);
         println!("{} {thread}", if ok { "pass" } else { "FAIL" });
         passed &= ok;
     }
@@ -153,6 +169,10 @@ fn main() -> ! {
             (true, false) => "all passed",
         }
     );
+    idle()
+}
+
+fn idle() -> ! {
     loop {
         core::hint::spin_loop();
     }

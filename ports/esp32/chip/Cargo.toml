@@ -9,6 +9,7 @@ publish.workspace = true
 
 [features]
 # The flash layout of a bootloader or program, from src/layout.rs. Without one, it is that of Micro.
+nano = []
 lite-512k = []
 lite-1m = []
 

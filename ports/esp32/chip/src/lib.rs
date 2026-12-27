@@ -41,11 +41,19 @@ pub mod watchdog;
 #[cfg(target_arch = "xtensa")]
 pub mod wiring;
 
-#[cfg(all(feature = "lite-512k", feature = "lite-1m"))]
-compile_error!("`auris build` chooses lite-512k or lite-1m, so leave both out of Cargo.toml");
+#[cfg(any(
+    all(feature = "nano", feature = "lite-512k"),
+    all(feature = "nano", feature = "lite-1m"),
+    all(feature = "lite-512k", feature = "lite-1m"),
+))]
+compile_error!(
+    "`auris build` chooses nano, lite-512k or lite-1m, so leave all of them out of Cargo.toml"
+);
 
 /// The layout that this bootloader or program is built for.
-pub const FLASH: FlashLayout = if cfg!(feature = "lite-512k") {
+pub const FLASH: FlashLayout = if cfg!(feature = "nano") {
+    layout::NANO
+} else if cfg!(feature = "lite-512k") {
     layout::LITE_512K
 } else if cfg!(feature = "lite-1m") {
     layout::LITE_1M

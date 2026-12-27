@@ -213,7 +213,7 @@ fn flash() {
     let mut direct = 0;
     let held = interrupt::hold_flash_handlers();
     for block in (0..PAGE).step_by(buffer.len()) {
-        let _ = flash.read(LAYOUT.slots[0] + block as u32, &mut buffer);
+        let _ = flash.read(LAYOUT.slot_a + block as u32, &mut buffer);
         direct = sum(direct, buffer.iter().copied());
     }
     interrupt::release_flash_handlers(held);

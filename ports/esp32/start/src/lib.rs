@@ -1,6 +1,7 @@
 //! Starts a program that is written with the `auris` package: stores the record of the last
 //! crash, and starts the threads that `app!` names. Once the program has run for a while, it
-//! confirms a new version to the bootloader. `auris-runtime-esp32` has set up the chip before.
+//! confirms a new version to the bootloader, if there are two slots. `auris-runtime-esp32` has set
+//! up the chip before.
 #![no_std]
 #![cfg(target_arch = "xtensa")]
 
@@ -68,7 +69,11 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 }
 
 fn main() -> ! {
-    watchdog::start(TRIAL_LIMIT_SECONDS);
+    // Without slot B there is no other version to go back to, so there is no trial.
+    const TRIALS: bool = LAYOUT.slot_b.is_some();
+    if TRIALS {
+        watchdog::start(TRIAL_LIMIT_SECONDS);
+    }
 
     // SAFETY: nothing else uses flash commands, and the kernel has not started.
     match unsafe { crash::collect(&mut RomFlash::new()) } {
@@ -82,19 +87,23 @@ fn main() -> ! {
         Err(e) => println!("could not store the crash record: {e:?}"),
     }
 
-    static STACK: Stack<2048> = Stack::new();
-    // SAFETY: only this thread gets the stack, because `main` runs once.
-    unsafe {
-        spawn_raw(
-            "auris trial",
-            Priority::MAX,
-            (&raw const STACK).cast_mut().cast(),
-            size_of_val(&STACK),
-            end_trial,
-            0,
-        )
+    if TRIALS {
+        static STACK: Stack<2048> = Stack::new();
+        // SAFETY: only this thread gets the stack, because `main` runs once.
+        unsafe {
+            spawn_raw(
+                "auris trial",
+                Priority::MAX,
+                (&raw const STACK).cast_mut().cast(),
+                size_of_val(&STACK),
+                end_trial,
+                0,
+            )
+        }
+        .expect("the first thread has room");
+    } else {
+        watchdog::stop();
     }
-    .expect("the first thread has room");
     // SAFETY: `app!` defines it with this type.
     start(unsafe { AURIS_APP_THREADS })
 }

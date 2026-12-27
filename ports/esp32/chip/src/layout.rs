@@ -5,7 +5,7 @@
 //! name of the layout chooses it, and without one it is `micro`. Cargo keeps builds with different
 //! features apart, so two layouts can share one target folder.
 
-use auris_boot::{Layout, Region};
+use auris_boot::{Layout, Region, SlotB};
 
 const SECTOR: u32 = 0x1000;
 const KIB: u32 = 1024;
@@ -31,14 +31,15 @@ pub struct FlashLayout {
     /// Serial number, label code secret, board revision and calibration.
     pub factory_data: Region,
     /// How far an update has come. Two sectors, so that one can be erased while the other is valid.
-    pub update_progress: Region,
+    /// Only for profiles with two slots.
+    pub update_progress: Option<Region>,
     /// Settings and pairing keys.
     pub settings: Region,
     /// Crash records use all of it today.
     pub crash_and_logs: Region,
 }
 
-pub const ALL: [FlashLayout; 3] = [LITE_512K, LITE_1M, MICRO];
+pub const ALL: [FlashLayout; 4] = [NANO, LITE_512K, LITE_1M, MICRO];
 
 /// The first sector stays free. 0xE000 to 0x10000 and 0x19000 to 0x20000 are reserved.
 pub const MICRO: FlashLayout = FlashLayout {
@@ -48,8 +49,11 @@ pub const MICRO: FlashLayout = FlashLayout {
     visible: 4096 * KIB,
     bootloader: Region::new(0x1000, 0xE000),
     boot: Layout {
-        selection: [0x1_0000, 0x1_1000],
-        slots: [0x2_0000, 0x10_0000],
+        slot_a: 0x2_0000,
+        slot_b: Some(SlotB {
+            start: 0x10_0000,
+            selection: [0x1_0000, 0x1_1000],
+        }),
         slot_size: 0xE_0000,
         sector_size: SECTOR,
         target: u32::from_le_bytes(*b"ES32"),
@@ -58,7 +62,7 @@ pub const MICRO: FlashLayout = FlashLayout {
     program_limit: 704 * KIB,
     radio_calibration: Some(Region::new(0x1_2000, 0x1_3000)),
     factory_data: Region::new(0x1_3000, 0x1_7000),
-    update_progress: Region::new(0x1_7000, 0x1_9000),
+    update_progress: Some(Region::new(0x1_7000, 0x1_9000)),
     settings: Region::new(0x1E_0000, 0x1F_0000),
     crash_and_logs: Region::new(0x1F_0000, 0x20_0000),
 };
@@ -78,8 +82,11 @@ const fn lite(name: &'static str, size: u32, target: [u8; 4]) -> FlashLayout {
         visible: size,
         bootloader: Region::new(0x1000, 0xE000),
         boot: Layout {
-            selection: [0xE000, 0xF000],
-            slots: [first, first + slot_size],
+            slot_a: first,
+            slot_b: Some(SlotB {
+                start: first + slot_size,
+                selection: [0xE000, 0xF000],
+            }),
             slot_size,
             sector_size: SECTOR,
             target: u32::from_le_bytes(target),
@@ -88,10 +95,32 @@ const fn lite(name: &'static str, size: u32, target: [u8; 4]) -> FlashLayout {
         radio_calibration: None,
         settings: Region::new(data, data + 0x8000),
         crash_and_logs: Region::new(data + 0x8000, data + 0xC000),
-        update_progress: Region::new(data + 0xC000, data + 0xE000),
+        update_progress: Some(Region::new(data + 0xC000, data + 0xE000)),
         factory_data: Region::new(data + 0xE000, size),
     }
 }
+
+/// One slot, so there is no trial and no way back. It takes everything behind the first 64 KiB,
+/// and the bootloader shares those with two sectors each for what lasts.
+pub const NANO: FlashLayout = FlashLayout {
+    name: "nano",
+    size: 256 * KIB,
+    visible: 256 * KIB,
+    bootloader: Region::new(0x1000, 0xA000),
+    boot: Layout {
+        slot_a: 0x1_0000,
+        slot_b: None,
+        slot_size: 0x3_0000,
+        sector_size: SECTOR,
+        target: u32::from_le_bytes(*b"EN25"),
+    },
+    program_limit: 0x3_0000 - SECTOR,
+    radio_calibration: None,
+    settings: Region::new(0xA000, 0xC000),
+    crash_and_logs: Region::new(0xC000, 0xE000),
+    update_progress: None,
+    factory_data: Region::new(0xE000, 0x1_0000),
+};
 
 impl FlashLayout {
     pub fn named(name: &str) -> Option<&'static Self> {
@@ -104,11 +133,9 @@ impl FlashLayout {
     }
 
     /// Both sectors that say which slot to start.
-    pub const fn slot_choice(&self) -> Region {
-        Region::new(
-            self.boot.selection[0],
-            self.boot.selection[1] + self.boot.sector_size,
-        )
+    pub fn slot_choice(&self) -> Option<Region> {
+        let [first, second] = self.boot.slot_b?.selection;
+        Some(Region::new(first, second + self.boot.sector_size))
     }
 }
 
@@ -123,14 +150,19 @@ mod tests {
     fn parts(layout: &FlashLayout) -> Vec<Region> {
         let mut parts = Vec::from([
             layout.bootloader,
-            layout.slot_choice(),
-            layout.boot.slot_region(Slot::A),
-            layout.boot.slot_region(Slot::B),
             layout.factory_data,
-            layout.update_progress,
             layout.settings,
             layout.crash_and_logs,
         ]);
+        parts.extend(
+            layout
+                .boot
+                .slots()
+                .iter()
+                .map(|s| layout.boot.slot_region(*s)),
+        );
+        parts.extend(layout.slot_choice());
+        parts.extend(layout.update_progress);
         parts.extend(layout.radio_calibration);
         parts.sort_by_key(|part| part.start);
         parts
@@ -157,16 +189,21 @@ mod tests {
     #[test]
     fn slots_start_with_a_page_and_hold_the_largest_program() {
         for layout in &ALL {
-            for slot in layout.boot.slots {
-                assert_eq!(slot % crate::image::PAGE, 0, "{}", layout.name);
+            for &slot in layout.boot.slots() {
+                assert_eq!(
+                    layout.boot.slot(slot) % crate::image::PAGE,
+                    0,
+                    "{}",
+                    layout.name
+                );
             }
             assert!(layout.program_limit <= layout.boot.max_image());
             assert_eq!(layout.program_limit % 4, 0);
-            assert_eq!(layout.bootloader_limit(), 48 * KIB);
-            assert_eq!(
-                layout.boot.selection[1],
-                layout.boot.selection[0] + layout.boot.sector_size
-            );
+            let limit = if layout.name == "nano" { 32 } else { 48 };
+            assert_eq!(layout.bootloader_limit(), limit * KIB);
+            if let Some(SlotB { selection, .. }) = layout.boot.slot_b {
+                assert_eq!(selection[1], selection[0] + layout.boot.sector_size);
+            }
         }
     }
 
@@ -177,7 +214,7 @@ mod tests {
         for layout in [LITE_512K, LITE_1M] {
             assert_eq!(layout.settings.size(), 8 * SECTOR);
             assert_eq!(layout.crash_and_logs.size(), 4 * SECTOR);
-            assert_eq!(layout.update_progress.size(), 2 * SECTOR);
+            assert_eq!(layout.update_progress.unwrap().size(), 2 * SECTOR);
             assert_eq!(layout.factory_data.size(), 2 * SECTOR);
             // No gap from the slot choice on.
             for pair in parts(&layout)[1..].windows(2) {
@@ -186,12 +223,27 @@ mod tests {
         }
     }
 
+    /// Two sectors are the least for each: while one is erased, the other still counts.
+    #[test]
+    fn nano_has_one_slot_and_two_sectors_for_each_part() {
+        assert_eq!(NANO.boot.slots(), [Slot::A]);
+        assert_eq!((NANO.slot_choice(), NANO.update_progress), (None, None));
+        for part in [NANO.settings, NANO.crash_and_logs, NANO.factory_data] {
+            assert_eq!(part.size(), 2 * SECTOR);
+        }
+        for pair in parts(&NANO).windows(2) {
+            assert_eq!(pair[0].end, pair[1].start, "{pair:x?}");
+        }
+    }
+
     /// The numbers of proposals/nano-and-lite.md, and for Micro those that it always had. A part
     /// that moves is lost on every device that has it already.
     #[test]
     fn the_layouts_are_the_agreed_ones() {
-        // Slot choice, both slots, settings, crash records, update progress, factory data.
+        // Slot choice, both slots, settings, crash records, update progress, factory data. 0 is
+        // for what Nano does not have.
         for (layout, largest_kib, starts) in [
+            (NANO, 188, [0, 0x1_0000, 0, 0xA000, 0xC000, 0, 0xE000]),
             (
                 LITE_512K,
                 188,
@@ -215,12 +267,12 @@ mod tests {
             ),
         ] {
             let found = [
-                layout.slot_choice().start,
-                layout.boot.slots[0],
-                layout.boot.slots[1],
+                layout.slot_choice().map_or(0, |part| part.start),
+                layout.boot.slot_a,
+                layout.boot.slot_b.map_or(0, |b| b.start),
                 layout.settings.start,
                 layout.crash_and_logs.start,
-                layout.update_progress.start,
+                layout.update_progress.map_or(0, |part| part.start),
                 layout.factory_data.start,
             ];
             assert_eq!(found, starts, "{}", layout.name);
@@ -238,6 +290,6 @@ mod tests {
             }
             assert_eq!(FlashLayout::named(layout.name).unwrap().size, layout.size);
         }
-        assert!(FlashLayout::named("nano").is_none());
+        assert!(FlashLayout::named("edge").is_none());
     }
 }

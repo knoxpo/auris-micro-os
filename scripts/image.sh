@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
 choose_layout
+[ "$layout" != nano ] || { echo "Nano has one slot, so it cannot show an update that goes back" >&2; exit 2; }
 out=target/flash
 mkdir -p "$out"
 build() {
