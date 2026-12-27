@@ -158,7 +158,7 @@ def set_version(version):
     if workspace_setting(text, "version") != version:
         fail("could not change the version in Cargo.toml")
     (ROOT / "Cargo.toml").write_bytes(text.encode())
-    if subprocess.run([cargo(), "update", "--workspace", "--offline"], cwd=ROOT).returncode:
+    if subprocess.run([cargo(), "update", "--quiet", "--workspace", "--offline"], cwd=ROOT).returncode:
         fail("cargo could not write the version into Cargo.lock")
     (ROOT / "CHANGELOG.md").write_bytes(new_log.encode())
     if is_preview(version):
@@ -166,7 +166,7 @@ def set_version(version):
         page = ROOT / "docs/install.md"
         text = re.sub(rf"/download/v{VERSION}/", f"/download/v{version}/", page.read_text(encoding="utf-8"))
         page.write_bytes(text.encode())
-    print(f"The version is {version} now, and was {old}. Read the changes, commit them, and merge them.")
+    print(f"The version is {version} now, and was {old}.")
 
 
 # Archives. The same input always gives the same bytes.
