@@ -311,3 +311,27 @@ fn an_update_ends_in_spite_of_many_cuts() {
         assert_eq!(boot(&mut f).0, 2);
     }
 }
+
+/// A save that was cut leaves a place in the log that cannot be written again.
+#[test]
+fn progress_is_saved_again_after_a_cut_save() {
+    let r = release(2);
+    let start = from_cable();
+    let points = points(&start, Slot::A);
+    let save = points
+        .iter()
+        .rposition(|(op, p)| matches!(op, Op::Program(_)) && *p == Point::SaveProgress)
+        .unwrap();
+    for damage in DAMAGE {
+        let mut f = start.clone();
+        f.left = Some((save, damage));
+        install(&mut f, Slot::A, &r).unwrap_err();
+        f.left = None;
+        // Another update, because the same one would write the same bytes there again.
+        let r = release(3);
+        let mut update = begin(&mut f, Slot::A, &r).unwrap();
+        send(&mut f, &mut update, &r).unwrap();
+        let update = begin(&mut f, Slot::A, &r).unwrap();
+        assert_eq!(update.written(), SIZE, "{damage:?}");
+    }
+}
