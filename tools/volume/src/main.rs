@@ -161,6 +161,7 @@ impl<'a> Volume<'a> {
     fn entries(&mut self) -> Result<Vec<Entry>> {
         let mut entries = Vec::new();
         let mut folders = vec![String::new()];
+        let mut numbers = BTreeSet::new();
         while let Some(folder) = folders.pop() {
             let error = |e| format!("the folder {folder:?} cannot be read: {e:?}");
             let mut names = BTreeSet::new();
@@ -176,6 +177,10 @@ impl<'a> Volume<'a> {
                         e.name_bytes().escape_ascii().to_string()
                     )
                 })?;
+                // Otherwise a folder could be inside itself, and this would not end.
+                if !numbers.insert(e.number) {
+                    return Err(format!("{name:?} is there twice"));
+                }
                 if !names.insert(name.to_owned()) {
                     return Err(format!("two entries have the name {name:?}"));
                 }
@@ -326,6 +331,31 @@ mod tests {
         for name in ["", ".", "..", "a/b"] {
             assert!(!is_plain(name));
         }
+    }
+
+    /// A folder in the top, and the same one again inside itself, with the right checks.
+    #[test]
+    fn a_folder_inside_itself() {
+        const CONTENT: usize = 248;
+        let mut data = vec![0xFF; 16 * BLOCK];
+        let (mut fs, mut disk) = (Fs::new(), RamDisk::new(&mut data));
+        fs.format(&mut disk).unwrap();
+        let unit = &mut data[..256];
+        for (n, parent) in [0, 5].into_iter().enumerate() {
+            let record = [2, 1, 5, 0, parent, 0, 1, 0, 0, 0, 0, 0, b'a'];
+            unit[32 + n * record.len()..][..record.len()].copy_from_slice(&record);
+        }
+        let mut crc = !0u32;
+        let place = [1u32.to_le_bytes(), 0u32.to_le_bytes()].concat();
+        for byte in place.iter().chain(&unit[..CONTENT]) {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ ((crc & 1) * 0xEDB8_8320);
+            }
+        }
+        unit[CONTENT..CONTENT + 4].copy_from_slice(&(!crc).to_le_bytes());
+        let error = Volume::find(&data).unwrap().entries().err().unwrap();
+        assert_eq!(error, "\"a\" is there twice");
     }
 
     #[test]
