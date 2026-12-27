@@ -207,12 +207,15 @@ def build(target):
         fail(f"there is no target {target}, only {', '.join(TARGETS)}")
     version = current_version()
     cargo_home = os.environ.get("CARGO_HOME") or str(Path.home() / ".cargo")
+    # With the source of Rust's library installed, the compiler names its files there.
+    sysroot = subprocess.run(["rustc", "--print", "sysroot"], cwd=ROOT, check=True, capture_output=True,
+                             text=True).stdout.strip()
     folders = [str(ROOT), cargo_home, str(Path.home())]
     env = {**os.environ, "AURIS_RELEASE": version,
            "CARGO_PROFILE_RELEASE_DEBUG": "0", "CARGO_PROFILE_RELEASE_STRIP": "symbols",
            # The same as RUSTFLAGS, but a folder may have a space in its name.
-           "CARGO_ENCODED_RUSTFLAGS": "\x1f".join([f"--remap-path-prefix={ROOT}=auris",
-                                                   f"--remap-path-prefix={cargo_home}=cargo"])}
+           "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(f"--remap-path-prefix={folder}={name}" for folder, name in [
+               (ROOT, "auris"), (cargo_home, "cargo"), (sysroot, "rust")])}
     out = ROOT / "target/release-cli"
     subprocess.run([cargo(), "build", "--release", "--locked", "-p", "auris-cli", "--target", target,
                     "--target-dir", str(out)], cwd=ROOT, env=env, check=True)
