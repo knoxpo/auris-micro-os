@@ -129,7 +129,9 @@ name = "auris-ota"
 version = "0.0.0"
 dependencies = [
  "auris-boot",
- "sha2",
+ "auris-signature",
+ "p256",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -173,7 +175,7 @@ name = "auris-storage"
 version = "0.0.0"
 dependencies = [
  "auris-boot",
- "sha2",
+ "sha2 0.11.3",
 ]
 
 [[package]]

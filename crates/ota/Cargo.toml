@@ -9,4 +9,9 @@ publish.workspace = true
 
 [dependencies]
 auris-boot.workspace = true
+auris-signature.workspace = true
 sha2.workspace = true
+
+[dev-dependencies]
+# Signs in the tests. The device itself only checks.
+p256.workspace = true
