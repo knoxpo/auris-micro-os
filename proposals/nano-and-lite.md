@@ -1,10 +1,10 @@
 # Proposal: Nano and Lite beside Micro
 
-Status: proposed on 27 December 2026. Nothing here is built yet.
+Status: agreed on 27 December 2026: Lite first, then Nano with one slot. Nothing here is built yet.
 
 Micro waits for its Bluetooth tests. Nano and Lite have no radio, and the parts that they need
 from phases 0, 1 and 3 work on the ESP32 already. So they can go ahead beside Micro. The PRD has
-Micro as the only profile of version 0.1. If this is agreed, that changes.
+Micro as the only profile of version 0.1. This changes that.
 
 ## What they are
 
@@ -13,7 +13,7 @@ Micro as the only profile of version 0.1. If this is agreed, that changes.
 | Flash | 256 KiB | 512 KiB or 1 MiB | 2 MiB |
 | For | One job, such as a switch or a sensor | A controller or a meter | A device with an app |
 | Kernel, crash records, board files, drivers | Yes | Yes | Yes |
-| Program slots | One or two, see question 1 | Two, with a trial and the way back | Two |
+| Program slots | One | Two, with a trial and the way back | Two |
 | Settings that last | Few | Yes | Yes |
 | Updates by cable | Yes | Yes, signed | Yes, signed |
 | Bluetooth | No | No | Yes |
@@ -41,7 +41,7 @@ that runs programs straight from flash, so it waits for a second port.
 
 Slots start at a multiple of 64 KiB, because of the pages. These fit exactly:
 
-| | Lite, 1 MiB | Lite, 512 KiB | Nano, two slots | Nano, one slot |
+| | Lite, 1 MiB | Lite, 512 KiB | Nano, two slots, not chosen | Nano, one slot |
 |---|---|---|---|---|
 | Bootloader, 52 KiB | `0x01000` | `0x01000` | `0x01000` | `0x01000` |
 | Slot choice, 8 KiB | `0x0E000` | `0x0E000` | `0x0E000` | not used |
@@ -70,7 +70,7 @@ of phase 4 as they are. Done when: the power-cut tests of phase 4 pass in the Li
 **N1. Smaller programs.** Remove the filler. Done when: `hello` takes less than 50 KiB, and starts
 100 times in a row on the ESP32. This helps Micro and Lite too.
 
-**N2. Nano runs.** As L2, in the layout chosen in question 1.
+**N2. Nano runs.** As L2, in the layout with one slot.
 
 **N3. Preview.** The install page and the site say that Nano and Lite work, and what they lack.
 
@@ -83,11 +83,11 @@ There is one board, and it has 4 MiB of flash. The tests keep to the first 256 K
 1 MiB of it and check that nothing else is written. That proves the layout, not a chip with less
 flash. The wired parts and the 24-hour run are open for Nano and Lite as they are for Micro.
 
-## Questions
+## Decided on 27 December 2026
 
-1. **Nano: one slot or two?** With two, a bad update goes back by itself, but a program has at most
-   60 KiB. `hello` without filler takes 42 KiB of that, and the check of a signature about 40 KiB
-   more, so signed updates do not fit. With one, there is room for both, but a failed update has to
-   be repaired with a cable. Proposed: one slot, because Nano is updated by cable anyway.
-2. **Order.** Proposed: Lite first, because everything in it exists or is being built. Then Nano.
-3. **Release.** Proposed: a preview of both once L2 and N2 pass, before version 0.1 of Micro.
+1. **Nano has one slot.** With two, a program has at most 60 KiB. `hello` without filler takes 42 KiB
+   of that, and the check of a signature about 40 KiB more, so signed updates do not fit. With one,
+   there is room for both, but a failed update has to be repaired with a cable.
+2. **Lite comes first**, then Nano.
+
+Still open: a preview release of both, once L2 and N2 pass. Publishing needs its own yes.
