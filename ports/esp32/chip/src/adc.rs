@@ -25,7 +25,8 @@ pub(crate) struct Claim(());
 impl Claim {
     /// `None` if something else has it.
     pub(crate) fn take() -> Option<Self> {
-        (!TAKEN.swap(true, Relaxed)).then_some(Self(()))
+        // Not `then_some`: that makes a claim in any case, and dropping it would free the first one.
+        (!TAKEN.swap(true, Relaxed)).then(|| Self(()))
     }
 }
 
@@ -71,7 +72,11 @@ mod tests {
     #[test]
     fn one_claim_at_a_time() {
         let first = Claim::take();
-        assert!(first.is_some() && Claim::take().is_none());
+        assert!(first.is_some());
+        // Being refused must not free the claim of the first.
+        for _ in 0..3 {
+            assert!(Claim::take().is_none());
+        }
         drop(first);
         assert!(Claim::take().is_some());
     }
