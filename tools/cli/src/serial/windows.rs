@@ -2,7 +2,7 @@
 
 use std::{
     fs::{File, OpenOptions},
-    io::{self, Read},
+    io::{self, Read, Write},
     os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::Path,
     ptr::null_mut,
@@ -89,6 +89,8 @@ impl Port {
         // Return at once with what is there.
         let timeouts = COMMTIMEOUTS {
             ReadIntervalTimeout: u32::MAX,
+            // A write waits until there is room, but not forever.
+            WriteTotalTimeoutConstant: 1000,
             ..Default::default()
         };
         // SAFETY: the port is open, and the settings live as long as the calls run.
@@ -139,6 +141,11 @@ impl Port {
             check(unsafe { ClearCommError(self.handle(), null_mut(), null_mut()) })?;
         }
         Ok(count)
+    }
+
+    /// Returns 0 if there is no room yet.
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
     }
 
     fn line(&self, change: ESCAPE_COMM_FUNCTION) -> io::Result<()> {

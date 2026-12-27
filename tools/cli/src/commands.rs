@@ -2,8 +2,8 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, build, completion, doctor, explain, flash, inspect, monitor, new, output::Failure,
-    setup, wiring,
+    IS_RELEASE, build, completion, doctor, explain, flash, inspect, monitor, new, ota,
+    output::Failure, setup, wiring,
 };
 
 pub struct Command {
@@ -60,9 +60,10 @@ const SAVE: Flag = flag(
 );
 
 /// The first word of the commands that have two, and what they are about.
-pub const GROUPS: [(&str, &str); 2] = [
+pub const GROUPS: [(&str, &str); 3] = [
     ("board", "Check a board file, or start a new one"),
     ("inspect", "Show the pins or the memory of a project"),
+    ("ota", "Sign an update, and send it to a device that runs"),
 ];
 
 pub const COMMANDS: &[Command] = &[
@@ -217,6 +218,88 @@ measured in the finished program, and not on a running board.",
         options: &[LOCKED],
         example: "auris inspect memory --json",
         run: inspect::memory,
+    },
+    Command {
+        name: "ota key",
+        about: "Make the key that signs updates",
+        word: "<name>",
+        details: "\
+Makes a pair of keys. The private one signs, and stays in your home folder, where only you can
+read it. It is not encrypted. The public one goes to <name>.pub in the project, and from there
+into the program. Without <name>, it is the name of the project. No key is ever overwritten.",
+        options: &[
+            flag(
+                "--file",
+                "<FILE>",
+                "where the private key goes. Without it, ~/.auris/keys/<name>.key",
+            ),
+            flag("--id", "<N>", "number of the key, which releases name. Without it, 1"),
+            flag(
+                "--public",
+                "",
+                "make no new key, but write the public one again",
+            ),
+        ],
+        example: "auris ota key",
+        run: ota::key,
+    },
+    Command {
+        name: "ota sign",
+        about: "Build and sign an update",
+        word: "",
+        details: "\
+Builds the project, signs the program, and writes both to one file, a release:
+target/auris/<product>-<version>.ota. A device takes only a version that is higher than its own,
+so raise the version in Cargo.toml before.",
+        options: &[
+            flag(
+                "--key",
+                "<FILE>",
+                "the private key. Without it, ~/.auris/keys/<product>.key",
+            ),
+            flag("--no-build", "", "sign the result of the last build"),
+            flag(
+                "--file",
+                "<FILE>",
+                "sign the program in this flash.bin, also outside a project",
+            ),
+            flag(
+                "--product",
+                "<NAME>",
+                "as in the program. Without it, the name of the project",
+            ),
+            flag(
+                "--boards",
+                "<LIST>",
+                "the board revisions that it runs on, such as 1,2. Without it, 1",
+            ),
+            flag(
+                "--epoch",
+                "<N>",
+                "security epoch. Devices with a higher one refuse it. Without it, 0",
+            ),
+            flag(
+                "--sequence",
+                "<N>",
+                "number of the release. No device checks it yet. Without it, 0",
+            ),
+            flag("--out", "<FILE>", "where the release goes"),
+            LOCKED,
+        ],
+        example: "auris ota sign",
+        run: ota::sign,
+    },
+    Command {
+        name: "ota install",
+        about: "Send a signed update to a device that runs",
+        word: "<file>",
+        details: "\
+Sends a release over the USB cable to a device whose program takes updates. The device checks the
+signature first, runs on meanwhile, and restarts at the end. It goes back to its old version if
+the new one does not run for five seconds. After a break, the same command goes on where it stopped.",
+        options: &[PORT],
+        example: "auris ota install target/auris/device-0.2.0.ota",
+        run: ota::install,
     },
     Command {
         name: "explain",

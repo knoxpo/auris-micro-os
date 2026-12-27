@@ -14,15 +14,22 @@ path = "src/main.rs"
 [dependencies]
 auris-board.workspace = true
 auris-boot.workspace = true
+auris-ota.workspace = true
+auris-ota-link.workspace = true
 auris-pack.workspace = true
 cliclack.workspace = true
 console.workspace = true
 crossterm.workspace = true
+p256.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 strsim.workspace = true
 toml_edit.workspace = true
 unicode-width.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+auris-chip-esp32.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

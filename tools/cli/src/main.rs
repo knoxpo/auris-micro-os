@@ -13,6 +13,7 @@ mod inspect;
 mod menu;
 mod monitor;
 mod new;
+mod ota;
 mod output;
 mod packages;
 mod port;
