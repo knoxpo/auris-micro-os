@@ -107,6 +107,8 @@ pub enum Error<E> {
     InvalidImage,
     /// There is no trial of this slot to confirm.
     NotOnTrial,
+    /// The running firmware is itself on trial. The other slot is still needed to go back.
+    NotConfirmed,
     /// Flash did not keep what was written.
     WriteFailed,
 }
@@ -205,7 +207,6 @@ pub fn select<F: Flash>(flash: &mut F, layout: &Layout, slot: Slot) -> Result<()
         return Err(Error::InvalidImage);
     }
     let current = selections(flash, layout)?;
-    let sequence = current[0].map_or(0, |(_, newest)| newest.sequence.wrapping_add(1));
 
     // Keep the record we would go back to: the newest one for the other slot that was
     // not refused. With none, overwrite the oldest.
@@ -222,15 +223,53 @@ pub fn select<F: Flash>(flash: &mut F, layout: &Layout, slot: Slot) -> Result<()
     };
 
     flash.erase_sector(offset)?;
-    let bytes = Selection::new(sequence, slot).to_bytes();
+    let bytes = Selection::new(next_sequence(&current), slot).to_bytes();
     flash.program(offset, &bytes)?;
-    let mut back = [0; SELECTION_RECORD_LEN];
-    flash.read(offset, &mut back)?;
-    if back == bytes {
-        Ok(())
-    } else {
-        Err(Error::WriteFailed)
+    written(flash, offset, &bytes)
+}
+
+/// Makes sure that every reset starts `running` again until [`select`]. Call it before the
+/// other slot is changed.
+///
+/// Without this, an old selection of the other slot could start a new image there with no
+/// trial. It writes only if `running` is not already the confirmed choice, for example after
+/// the first start from a cable, and refuses while `running` is on trial.
+pub fn keep<F: Flash>(
+    flash: &mut F,
+    layout: &Layout,
+    running: Slot,
+) -> Result<(), Error<F::Error>> {
+    let current = selections(flash, layout)?;
+    let mut usable = current.iter().flatten().filter(|(_, s)| !s.rejected);
+    match usable.next() {
+        Some((_, s)) if s.slot == running && s.confirmed => return Ok(()),
+        Some((_, s)) if s.slot == running => return Err(Error::NotConfirmed),
+        _ => {}
     }
+    // Overwrite the newest record if the one before it already starts `running`, else the
+    // oldest or an empty one.
+    let newest = current[0].map(|(offset, _)| offset);
+    let good_before = usable
+        .next()
+        .is_some_and(|(_, s)| s.slot == running && s.confirmed);
+    let offset = match newest {
+        Some(newest) if good_before => newest,
+        Some(newest) if newest == layout.selection[0] => layout.selection[1],
+        _ => layout.selection[0],
+    };
+    let selection = Selection {
+        tried: true,
+        confirmed: true,
+        ..Selection::new(next_sequence(&current), running)
+    };
+    let bytes = selection.to_bytes();
+    flash.erase_sector(offset)?;
+    // The state goes first. The record counts only once its start is there too, so a cut in
+    // between cannot leave `running` on trial.
+    let (start, state) = bytes.split_at(record::TRIED_AT as usize);
+    flash.program(offset + record::TRIED_AT, state)?;
+    flash.program(offset, start)?;
+    written(flash, offset, &bytes)
 }
 
 /// Called by firmware on trial once its self-test passes. Safe to call again.
@@ -277,18 +316,29 @@ pub fn check_image<F: Flash>(
     }
 
     let mut hash = Sha256::new();
-    let mut chunk = [0; 1024];
-    let mut done = 0;
-    while done < image.length {
-        let n = (image.length - done).min(chunk.len() as u32);
-        let part = &mut chunk[..n as usize];
-        flash.read(layout.slot(slot) + done, part)?;
-        hash.update(&*part);
-        done += n;
-    }
+    hash_flash(flash, layout.slot(slot), image.length, &mut hash)?;
     let digest: [u8; 32] = hash.finalize().into();
     let good = digest == image.sha256 && flash.loadable(layout.slot(slot), image.length)?;
     Ok(good.then_some(image))
+}
+
+/// Adds `length` bytes of flash to a hash. The length is a multiple of 4.
+pub fn hash_flash<F: Flash>(
+    flash: &mut F,
+    offset: u32,
+    length: u32,
+    hash: &mut Sha256,
+) -> Result<(), F::Error> {
+    let mut chunk = [0; 1024];
+    let mut done = 0;
+    while done < length {
+        let n = (length - done).min(chunk.len() as u32);
+        let part = &mut chunk[..n as usize];
+        flash.read(offset + done, part)?;
+        hash.update(&*part);
+        done += n;
+    }
+    Ok(())
 }
 
 type Found = Option<(u32, Selection)>;
@@ -310,6 +360,25 @@ fn selections<F: Flash>(flash: &mut F, layout: &Layout) -> Result<[Found; 2], F:
         found.swap(0, 1);
     }
     Ok(found)
+}
+
+fn next_sequence(current: &[Found; 2]) -> u32 {
+    current[0].map_or(0, |(_, newest)| newest.sequence.wrapping_add(1))
+}
+
+/// Reads a selection record back.
+fn written<F: Flash>(
+    flash: &mut F,
+    offset: u32,
+    bytes: &[u8; SELECTION_RECORD_LEN],
+) -> Result<(), Error<F::Error>> {
+    let mut back = [0; SELECTION_RECORD_LEN];
+    flash.read(offset, &mut back)?;
+    if back == *bytes {
+        Ok(())
+    } else {
+        Err(Error::WriteFailed)
+    }
 }
 
 /// Clears one state word and reports whether flash kept it.
