@@ -113,7 +113,7 @@ fn to_text(record: &Record) -> String {
     )];
     lines.push(clean(record.message.as_str()));
     if let Some(address) = record.address {
-        lines.push(format!("address  {address:#010x}"));
+        lines.push(format!("at       {address:#010x}"));
     }
     if let Some(id) = build_id(record) {
         lines.push(format!("build    {id}"));

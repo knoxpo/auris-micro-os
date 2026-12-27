@@ -10,7 +10,9 @@ code: [tools/cli/src/crashes.rs, crates/crash/src/lib.rs]
 auris inspect crashes
 ```
 
-Reads the [crash records](../kernel/crash-records.md) from the flash of the board, the latest first. It changes nothing there, but it restarts the board. The program does not have to run, so this works too when it crashes at every start.
+Reads the [crash records](../kernel/crash-records.md) from the flash of the board, the latest first. It writes nothing there, but it restarts the board. The program does not have to run, so this works too when it crashes at every start.
+
+If a new version is still [on trial](../ota/trial.md), the restart ends the trial, and the old version comes back.
 
 ```text
 Crashes on the board on /dev/cu.usbserial-0001, the latest first
@@ -28,7 +30,7 @@ Run it in the folder of the project. The place of the records depends on its [pr
 |---|---|
 | `7.` | The number of this record on the device |
 | `build` | The program that crashed. [`auris build`](build.md) shows the same number |
-| `address` | Where the program read, wrote or jumped, after a processor exception that has one |
+| `at` | The instruction that failed, after a processor exception. The memory address that it used is in the message. `--json` calls it `address` |
 | `stack` | The most that the thread ever used of its stack |
 
 `--json` prints all fields for a script. `--port` chooses the board.

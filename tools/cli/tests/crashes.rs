@@ -95,7 +95,7 @@ fn the_latest_comes_first() {
 
 6. panic in \"main\", 1.235 s after the start
    a [2Jb
-   address  0x400d1234
+   at       0x400d1234
    build    15b24a11e030fa0b
    stack    900 of 4096 bytes used
    least room left on the stack of \"sensor\", 1000 of 1024 bytes used";

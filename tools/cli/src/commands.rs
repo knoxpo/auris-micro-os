@@ -226,9 +226,10 @@ measured in the finished program, and not on a running board.",
         about: "Show the crash records of the board",
         word: "",
         details: "\
-Reads the records of the last crashes from the board, the latest first, and restarts the board.
-Each one says which thread it was, why, and when. The build ID is the one that `auris build`
-shows. It changes nothing on the board, and the program on it does not have to run.",
+Reads the records of the last crashes from the board, the latest first. Each one says which thread
+it was, why, and when. The build ID is the one that `auris build` shows. The program on the board
+does not have to run. It writes nothing there, but it restarts the board. If a new version is still
+on trial, that ends the trial, and the old version comes back.",
         options: &[PORT],
         example: "auris inspect crashes",
         run: crashes::run,
