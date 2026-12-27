@@ -145,8 +145,8 @@ impl<V: Verifier> Device<'_, V> {
     /// Checks an update, then asks `ready` whether the device may update now: it is idle, has
     /// enough power and no output is active. Only then flash is written for the first time.
     ///
-    /// The signature check needs much stack. A thread that called this used about 8 KiB in the
-    /// emulator, so give it 16 KiB.
+    /// The signature check needs much stack. A thread that called this used up to
+    /// 8,668 bytes on the ESP32, so give it 16 KiB.
     pub fn begin<F: Flash>(
         &self,
         flash: &mut F,

@@ -14,7 +14,7 @@ code:
 
 The package `auris-ota` takes an update in parts and writes it to the slot that does not run. It does not care how the parts arrive. **No transfer exists yet**, and the `auris` package does not offer updates to a program yet.
 
-A test, `ota-test`, updates itself with a copy of its own image. It passes in the emulator. It has not run on the ESP32 yet.
+A test, `ota-test`, updates itself with a copy of its own image. It passes on the ESP32.
 
 ```steps From a signed manifest to a new version
 # The program calls begin | With the manifest and its signature. Nothing is written before every check has passed
@@ -67,7 +67,7 @@ The last argument of `limit` runs after each sector, as in [flash windows](../ke
 
 ## Stack
 
-Give the thread that takes the update a stack of 16 KiB, as `ota-test` does. In the emulator, the thread of `ota-test` used up to 8,176 bytes while another thread did the signing, which a product does not need. So 8 KiB is not enough to be safe. It has not been measured on the ESP32.
+Give the thread that takes the update a stack of 16 KiB, as `ota-test` does. In the emulator, the thread of `ota-test` used up to 8,176 bytes while another thread did the signing, which a product does not need. On the ESP32 it used up to 8,668 bytes with the signing in it. So 8 KiB is not enough to be safe.
 
 ## After a break
 
@@ -77,4 +77,4 @@ Call `begin` again with the same manifest, and go on at `written()`. What is alr
 
 Tests on the computer cut the power at every write and erase of an update, on simulated flash. They use the limited view. One of them does it with the real signature check.
 
-`ota-test` restarts the chip in the middle of an update, lets one version confirm itself and another one not. It also shows that these are refused: a changed manifest, a wrong key, an unknown key ID, an older version, a changed byte in the image, and a write to the running slot. The emulator writes flash at once, so it says nothing about the times. Nobody has cut the real power yet.
+`ota-test` restarts the chip in the middle of an update, lets one version confirm itself and another one not. It also shows that these are refused: a changed manifest, a wrong key, an unknown key ID, an older version, a changed byte in the image, and a write to the running slot. On the ESP32, writing an image of 142,720 bytes took up to 1.5 seconds, and one part of 1024 bytes up to 33.5 ms. The board was also reset at 14 random moments and always started the confirmed version. Nobody has cut the real power yet.
