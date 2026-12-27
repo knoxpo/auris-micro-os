@@ -1,9 +1,8 @@
 //! The kernel's port to the ESP32, for one core.
 //!
-//! A thread that does not run always looks the same: the interrupt entry code has saved
-//! all its registers, including floating point, on its own stack. So there is one way to
-//! switch. The HAL's `FROM_CPU_INTR0`, at level 1, asks for it, and on the way out the exit code
-//! restores the registers of the thread that [`port::on_switch`] returns.
+//! A thread that gives up the processor itself switches at once, inside the call. After an interrupt
+//! handler, or if the thread has masked interrupts, a software interrupt asks for the switch. Both
+//! end in [`port::on_switch`], and the runtime saves what each of them needs.
 //!
 //! Levels 1 to 3 may call the kernel, and critical sections mask them.
 #![no_std]
@@ -13,53 +12,15 @@
 pub mod crash;
 pub mod flash;
 
-use core::{arch::asm, cell::UnsafeCell, mem::size_of, ptr};
+use core::arch::asm;
 
-use auris_chip_esp32::reg;
+use auris_chip_esp32::{cpu, interrupt::Source, timer};
 use auris_kernel::{IsrCx, port};
-// Links what `auris-kernel.x` needs. Goes away with roadmap items 0.3 and 1.0.
-use esp_bootloader_esp_idf as _;
-use esp_hal::{
-    interrupt::{self, __rtos_implementation as vectors, InterruptHandler, Priority},
-    peripherals::Interrupt,
-    system::Cpu,
-    trapframe::TrapFrame,
-};
-
-/// Timer 0 of timer group 0. The HAL uses other timers of this group.
-const TIMER: usize = 0x3FF5_F000;
-const CONFIG: usize = TIMER;
-const LOW: usize = TIMER + 0x04;
-const HIGH: usize = TIMER + 0x08;
-const UPDATE: usize = TIMER + 0x0C;
-const ALARM_LOW: usize = TIMER + 0x10;
-const ALARM_HIGH: usize = TIMER + 0x14;
-const LOAD_LOW: usize = TIMER + 0x18;
-const LOAD_HIGH: usize = TIMER + 0x1C;
-const LOAD: usize = TIMER + 0x20;
-const INT_ENABLE: usize = TIMER + 0x98;
-const INT_CLEAR: usize = TIMER + 0xA4;
-
-const ENABLED: u32 = 1 << 31;
-const COUNT_UP: u32 = 1 << 30;
-/// The peripheral clock is 80 MHz, and the timer counts microseconds.
-const DIVIDE_BY_80: u32 = 80 << 13;
-const LEVEL_INTERRUPT: u32 = 1 << 11;
-const ALARM: u32 = 1 << 10;
-const RUNNING: u32 = ENABLED | COUNT_UP | DIVIDE_BY_80 | LEVEL_INTERRUPT;
-
-/// `FROM_CPU_INTR0`, through which the HAL asks for a switch. Its handler clears it.
-const SWITCH_REQUEST: usize = 0x3FF0_00DC;
-const SWITCH_STACK: usize = 3072;
-
-#[repr(C, align(16))]
-struct SwitchStack(UnsafeCell<[u8; SWITCH_STACK]>);
-// SAFETY: only the switch code uses it, and that cannot interrupt itself.
-unsafe impl Sync for SwitchStack {}
-static STACK: SwitchStack = SwitchStack(UnsafeCell::new([0; SWITCH_STACK]));
+use auris_runtime_esp32::interrupt::{self, Frame, Level};
 
 /// Runs an interrupt handler that uses the kernel, then switches if it made that
-/// necessary. Every such handler must go through here.
+/// necessary. Every such handler must go through here. `auris_runtime_esp32::interrupt`
+/// connects it to its source.
 ///
 /// # Safety
 /// Only in an interrupt handler of level 1 to 3.
@@ -67,33 +28,42 @@ pub unsafe fn in_interrupt<R>(handler: impl FnOnce(&IsrCx) -> R) -> R {
     // SAFETY: promised by the caller, and the check follows below.
     let result = handler(&unsafe { IsrCx::new() });
     if port::switch_due() {
-        vectors::request_context_switch(Cpu::ProCpu);
+        interrupt::request_switch();
     }
     result
 }
 
-/// `next` is unused: the state of every thread stays on its own stack.
-extern "C" fn switch(saved: *mut TrapFrame, _next: *mut TrapFrame) -> *mut TrapFrame {
-    #[cfg(feature = "measure")]
-    let start = auris_port_cycles();
-    static mut STARTED: bool = false;
-    // SAFETY: this code cannot interrupt itself, and nothing else uses the variable.
-    let started = unsafe { ptr::replace(&raw mut STARTED, true) };
-    if let Some(name) = started.then(auris_kernel::stack_check).flatten() {
-        panic!("thread {name} has overrun its stack");
-    }
-    let next = port::on_switch(if started { saved as usize } else { 0 });
-    crash::note_thread();
-    #[cfg(feature = "measure")]
-    measure::switched(start);
-    next as *mut TrapFrame
+/// Whether a waiting thread stopped by calling the kernel, and not in an interrupt.
+fn by_call(left: usize) -> bool {
+    left & 1 != 0
 }
 
-extern "C" fn alarm() {
-    // SAFETY: this handler owns the timer's interrupt.
-    unsafe { reg::write(INT_CLEAR, 1) };
+unsafe extern "C" fn switch(saved: *mut Frame) -> *mut Frame {
+    #[cfg(feature = "measure")]
+    let start = auris_port_cycles();
+    if let Some(name) = auris_kernel::stack_check() {
+        if by_call(saved as usize) {
+            // This still runs on the full stack, and a panic needs far more of it. So the thread
+            // goes on until interrupts are allowed again, and the one asked for here comes at once
+            // then. It ends in the panic below, on its own stack.
+            interrupt::request_switch();
+            while !interrupt::switch_arrived() {}
+            return saved;
+        }
+        panic!("thread {name} has overrun its stack");
+    }
+    let next = port::on_switch(saved as usize);
+    crash::note_thread();
+    #[cfg(feature = "measure")]
+    measure::switched(start, saved as usize, next);
+    next as *mut Frame
+}
+
+/// The linker script puts all kernel code in RAM, so this also runs during a flash window.
+fn alarm() {
+    timer::clear_alarm();
     if port::on_alarm() {
-        vectors::request_context_switch(Cpu::ProCpu);
+        interrupt::request_switch();
     }
 }
 
@@ -102,7 +72,7 @@ extern "C" fn alarm() {
 pub mod measure {
     use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-    use crate::auris_port_cycles;
+    use crate::{auris_port_cycles, by_call};
 
     /// By the level that was interrupted, because a section at one level can begin while a
     /// handler of a lower level runs.
@@ -128,9 +98,24 @@ pub mod measure {
             longer(longest, start.load(Relaxed));
         }
     }
-    pub(crate) fn switched(start: u32) {
+    pub(crate) fn switched(start: u32, from: usize, to: usize) {
         longer(&SWITCH, start);
+        let kind = if from != to {
+            &SWITCHES[usize::from(by_call(from))][usize::from(by_call(to))]
+        } else if by_call(from) {
+            &IN_VAIN
+        } else {
+            return;
+        };
+        kind.fetch_add(1, Relaxed);
     }
+
+    /// Counts switches by whether the old thread called the kernel or was interrupted (1 or 0), and
+    /// then the same for the new thread. One that has not run yet counts as interrupted.
+    pub static SWITCHES: [[AtomicU32; 2]; 2] = [const { [const { AtomicU32::new(0) }; 2] }; 2];
+    /// Calls that had to switch, but then found that the thread may go on. That happens when an
+    /// interrupt has switched just before.
+    pub static IN_VAIN: AtomicU32 = AtomicU32::new(0);
 
     /// The longest of each kind.
     #[derive(Clone, Copy, Debug, Default)]
@@ -166,72 +151,38 @@ pub mod measure {
 
 #[unsafe(no_mangle)]
 fn auris_port_start() -> ! {
-    // SAFETY: this runs once, on the first core, before any thread. The timer is not used
-    // by anything else, and the stack is only used for switching.
-    unsafe {
-        reg::write(CONFIG, 0);
-        reg::write(LOAD_LOW, 0);
-        reg::write(LOAD_HIGH, 0);
-        reg::write(LOAD, 1);
-        reg::write(INT_CLEAR, 1);
-        reg::write(CONFIG, RUNNING);
-        reg::write(INT_ENABLE, reg::read(INT_ENABLE) | 1);
-        vectors::set_context_switch_stack(Cpu::ProCpu, STACK.0.get());
-        vectors::set_context_switch_handler(Cpu::ProCpu, switch);
-    }
-    interrupt::bind_handler(
-        Interrupt::TG0_T0_LEVEL,
-        InterruptHandler::new(alarm, Priority::Priority1),
-    );
-    vectors::request_context_switch(Cpu::ProCpu);
-    // SAFETY: allows interrupts. The switch happens at once and never comes back here.
-    unsafe { asm!("rsil {0}, 0", out(reg) _) };
-    loop {
-        core::hint::spin_loop();
-    }
+    // SAFETY: nothing may interrupt until the first switch is asked for.
+    unsafe { asm!("rsil {0}, 3", out(reg) _) };
+    interrupt::connect(Source::TIMER, Level::One, alarm);
+    // SAFETY: the kernel returns the frame that it got for a thread last, from here or from
+    // `auris_port_first_frame`.
+    unsafe { interrupt::set_switch(switch) };
+    // SAFETY: level 1 to 3 are masked, and the switch function is set.
+    unsafe { interrupt::switch_now() };
+    unreachable!("the kernel does not know this code as a thread");
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_first_frame(top: *mut u8, entry: extern "C" fn(usize) -> !, arg: usize) -> usize {
-    /// Room for the registers that a first call may save above the stack pointer.
-    const SPILL: usize = 32;
-    const FRAME: usize = 256;
-    const { assert!(size_of::<TrapFrame>() <= FRAME) };
-    const WINDOWED: u32 = 1 << 18;
-    const CALLED_BY_CALL4: u32 = 1 << 16;
-    const USER_VECTORS: u32 = 1 << 5;
-    /// Keeps interrupts out until the very last instruction of the switch clears it, as in
-    /// a frame that a real interrupt saved. One in between would lose the return address.
-    const IN_EXCEPTION: u32 = 1 << 4;
-
-    let stack = top as usize - SPILL;
-    let frame = (stack - FRAME) as *mut TrapFrame;
-    // SAFETY: the caller owns the stack, which has at least 1024 bytes. All zeros is a
-    // valid frame, because it only has integers.
-    unsafe {
-        frame.write_bytes(0, 1);
-        (*frame).PC = entry as usize as u32;
-        (*frame).PS = WINDOWED | CALLED_BY_CALL4 | USER_VECTORS | IN_EXCEPTION;
-        (*frame).A1 = stack as u32;
-        // The first argument of a function that is called with `call4`.
-        (*frame).A6 = arg as u32;
-    }
-    frame as usize
+    // SAFETY: the kernel hands over a stack of at least 1024 bytes that ends on a multiple of 16.
+    unsafe { interrupt::first_frame(top, entry, arg) as usize }
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_reschedule() -> bool {
     let state: u32;
-    // SAFETY: reads the processor state.
-    unsafe { asm!("rsr.ps {0}", out(reg) state) };
-    vectors::request_context_switch(Cpu::ProCpu);
-    if state & 0xF != 0 {
-        return false;
+    // SAFETY: masks levels 1 to 3.
+    unsafe { asm!("rsil {0}, 3", out(reg) state) };
+    let now = state & 0xF == 0;
+    if now {
+        // SAFETY: this is a thread, because interrupt handlers call `request_switch` instead.
+        unsafe { interrupt::switch_now() };
+    } else {
+        interrupt::request_switch();
     }
-    // The interrupt arrives a few cycles later. A blocked thread must not go on until then.
-    // SAFETY: reads the request, which the interrupt clears just before it switches.
-    while unsafe { reg::read(SWITCH_REQUEST) } & 1 != 0 {}
-    true
+    // SAFETY: puts the state back.
+    unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
+    now
 }
 
 #[unsafe(no_mangle)]
@@ -255,25 +206,18 @@ fn auris_port_exit(state: usize) {
 
 #[unsafe(no_mangle)]
 fn auris_port_enter_window() -> usize {
-    let state: usize;
-    // SAFETY: masks levels 1 to 3. Handlers above that belong to this port, and must not
-    // use flash.
-    unsafe { asm!("rsil {0}, 3", out(reg) state) };
-    state
+    // Handlers in RAM go on, also `alarm`. A switch waits until the window ends.
+    interrupt::hold_flash_handlers() as usize
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_exit_window(state: usize) {
-    // SAFETY: puts back what `auris_port_enter_window` returned.
-    unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
+    interrupt::release_flash_handlers(state as u32);
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_cycles() -> u32 {
-    let n: u32;
-    // SAFETY: reads the cycle counter.
-    unsafe { asm!("rsr.ccount {0}", out(reg) n) };
-    n
+    cpu::cycles()
 }
 
 /// Moves the clock forward, to test what happens much later after a reset.
@@ -282,41 +226,27 @@ fn auris_port_cycles() -> u32 {
 /// Only for tests, and never backwards. Every deadline in between passes at once.
 #[cfg(feature = "measure")]
 pub unsafe fn set_clock(us: u64) {
-    let masked = auris_port_enter_window();
-    // SAFETY: loads the timer that this port owns.
-    unsafe {
-        reg::write(LOAD_LOW, us as u32);
-        reg::write(LOAD_HIGH, (us >> 32) as u32);
-        reg::write(LOAD, 1);
-    }
-    auris_port_exit_window(masked);
+    // SAFETY: promised by the caller.
+    unsafe { timer::set(us) };
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_now() -> u64 {
-    let masked = auris_port_enter();
-    // SAFETY: with interrupts masked, nobody else latches the counter in between.
-    let now = unsafe {
-        reg::write(UPDATE, 1 << 31);
-        while reg::read(UPDATE) & 1 << 31 != 0 {}
-        u64::from(reg::read(HIGH)) << 32 | u64::from(reg::read(LOW))
-    };
-    auris_port_exit(masked);
-    now
+    timer::now()
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_alarm(at: u64) {
-    // SAFETY: the kernel calls this in a critical section. The alarm is off while its two
-    // halves do not match. The timer also fires if `at` has already passed.
-    unsafe {
-        reg::write(CONFIG, RUNNING);
-        if at != u64::MAX {
-            reg::write(ALARM_LOW, at as u32);
-            reg::write(ALARM_HIGH, (at >> 32) as u32);
-            reg::write(CONFIG, RUNNING | ALARM);
-        }
-    }
+    timer::set_alarm(at);
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_highest_bit(bits: u32) -> u32 {
+    let zeros: u32;
+    // SAFETY: counts the zeros above the bit. The compiler does not know this instruction and would
+    // take about 35 others.
+    unsafe { asm!("nsau {0}, {1}", out(reg) zeros, in(reg) bits, options(pure, nomem, nostack)) };
+    31 - zeros
 }
 
 #[unsafe(no_mangle)]

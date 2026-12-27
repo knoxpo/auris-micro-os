@@ -18,7 +18,4 @@ auris-boot.workspace = true
 auris-crash.workspace = true
 auris-kernel.workspace = true
 auris-chip-esp32.workspace = true
-# Only for its interrupt vectors, which the radio driver needs as well.
-esp-hal.workspace = true
-# Only for the files that `auris-kernel.x` includes. Goes away with roadmap items 0.3 and 1.0.
-esp-bootloader-esp-idf.workspace = true
+auris-runtime-esp32.workspace = true

@@ -8,7 +8,7 @@ use std::sync::{
     mpsc,
 };
 
-use auris_kernel::{IsrCx, Priority, ThreadCx, ThreadId, port, spawn_raw};
+use auris_kernel::{IsrCx, MAX_THREADS, Priority, ThreadCx, ThreadId, port, spawn_raw};
 
 struct Baton {
     mine: Mutex<bool>,
@@ -56,6 +56,15 @@ fn auris_port_first_frame(_top: *mut u8, entry: extern "C" fn(usize) -> !, arg: 
         entry(arg)
     });
     handle
+}
+
+/// The names that the kernel handed over, by number.
+pub static NAMES: Mutex<[[u8; port::NAME_LEN]; MAX_THREADS]> =
+    Mutex::new([[0; port::NAME_LEN]; MAX_THREADS]);
+
+#[unsafe(no_mangle)]
+fn auris_port_name(thread: usize, name: [u8; port::NAME_LEN]) {
+    NAMES.lock().unwrap()[thread] = name;
 }
 
 #[unsafe(no_mangle)]
@@ -130,6 +139,11 @@ fn auris_port_now() -> u64 {
 #[unsafe(no_mangle)]
 fn auris_port_alarm(at: u64) {
     ALARM.store(at, SeqCst);
+}
+
+#[unsafe(no_mangle)]
+fn auris_port_highest_bit(bits: u32) -> u32 {
+    bits.ilog2()
 }
 
 #[unsafe(no_mangle)]

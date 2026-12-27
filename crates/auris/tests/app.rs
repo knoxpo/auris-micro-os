@@ -29,7 +29,7 @@ fn the_port_finds_the_threads_in_order() {
     assert!(std::ptr::eq(threads[1], &inner::TWO));
 }
 
-/// `esp-hal` will be replaced, and that must not change any program.
+/// `hello` is also what `auris new` creates.
 #[test]
 fn hello_names_no_espressif_package() {
     for file in [

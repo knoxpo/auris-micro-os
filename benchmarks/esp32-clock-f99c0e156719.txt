@@ -1,0 +1,19 @@
+settings chip: ESP32 revision 3.1, our own clock code, one core
+settings build: f99c0e156719
+settings command: HOST=chip_test.py scripts/run.sh chip-test 120
+settings outside clock: the monotonic clock of a Mac, not compared with anything better
+settings error: a limit, not an estimate. The board read its cycle counter at an unknown moment
+settings   between the question and the answer, at both ends. The Mac's own error comes on top.
+settings allowed: 100 ppm from 240 MHz, with the whole error inside
+result 120.172 s: 239.998221 MHz +- 0.007496 (-7.4 ppm +- 31.2), timer -7.4 ppm, round trips 3.423 and 4.084 ms
+result pass 240 MHz against this computer's clock (right)
+result 120.008 s: 239.999411 MHz +- 0.008436 (-2.5 ppm +- 35.2), timer -2.5 ppm, round trips 4.055 and 4.382 ms
+result pass 240 MHz against this computer's clock (right)
+result 120.126 s: 239.998284 MHz +- 0.007555 (-7.2 ppm +- 31.5), timer -7.2 ppm, round trips 3.668 and 3.894 ms
+result pass 240 MHz against this computer's clock (right)
+result speed 160 MHz
+result 5.001 s: 160.012017 MHz +- 0.133349 (-333283.3 ppm +- 555.6), timer +74.3 ppm, round trips 4.218 and 4.125 ms
+result pass the same measurement refuses 160 MHz
+result speed 240 MHz
+result 5.060 s: 239.996208 MHz +- 0.166565 (-15.8 ppm +- 694.0), timer -16.3 ppm, round trips 3.537 and 3.492 ms
+result pass and no longer refuses after the way back to 240 MHz

@@ -9,6 +9,9 @@ use crate::{
     thread::with,
 };
 
+/// How much of a thread's name a port gets.
+pub const NAME_LEN: usize = 16;
+
 unsafe extern "Rust" {
     /// Builds the first stack frame of a thread below `top`, so that switching to the
     /// returned stack pointer calls `entry(arg)`. `entry` never returns.
@@ -17,6 +20,9 @@ unsafe extern "Rust" {
         entry: extern "C" fn(usize) -> !,
         arg: usize,
     ) -> usize;
+    /// Keeps the name of the thread with this number for a crash record. Called in a critical
+    /// section, before the thread runs. A port that does not need names does nothing.
+    pub(crate) fn auris_port_name(thread: usize, name: [u8; NAME_LEN]);
     /// Leaves the boot stack for good and starts the thread that [`on_switch`] returns.
     pub(crate) fn auris_port_start() -> !;
     /// Asks for a switch. In a thread outside a critical section it happens before this
@@ -31,13 +37,16 @@ unsafe extern "Rust" {
     /// Calls [`on_alarm`] once at this time, or at once if it has passed. `u64::MAX` means
     /// never. Replaces the alarm before.
     pub(crate) fn auris_port_alarm(at: u64);
-    /// Masks every interrupt whose handler may use flash, for as long as a flash operation
-    /// takes. Returns the state to restore. The clock must go on.
+    /// Masks every interrupt whose handler may use flash, and holds back switches, for as long as
+    /// a flash operation takes. Returns the state to restore. The clock must go on. Other handlers
+    /// may run and call the kernel, if the port keeps the kernel's code in RAM.
     pub(crate) fn auris_port_enter_window() -> usize;
     pub(crate) fn auris_port_exit_window(state: usize);
     /// The fastest counter there is, for traces. It may wrap.
     #[cfg(feature = "trace")]
     pub(crate) fn auris_port_cycles() -> u32;
+    /// The number of the highest bit that is set, where the lowest is 0. `bits` is never 0.
+    pub(crate) fn auris_port_highest_bit(bits: u32) -> u32;
     /// Waits for the next interrupt.
     pub(crate) fn auris_port_idle();
 }
@@ -46,7 +55,7 @@ unsafe extern "Rust" {
 /// to run now. Called by the port with kernel interrupts masked, on a stack that belongs
 /// to neither thread or below everything it saved.
 ///
-/// Pass 0 on the very first call, when no thread was running.
+/// The very first call, when no thread was running, forgets the argument.
 pub fn on_switch(old_stack: usize) -> usize {
     with(|core| core.switch(old_stack))
 }
@@ -84,8 +93,15 @@ pub(crate) fn now() -> u64 {
     unsafe { auris_port_now() }
 }
 
+pub(crate) fn highest_bit(bits: u32) -> u32 {
+    // SAFETY: only calculates. The idle thread is always ready, so there is a bit.
+    unsafe { auris_port_highest_bit(bits) }
+}
+
 pub(crate) fn set_alarm(core: &mut sched::Core) {
     let next = core.next_alarm();
+    // Also moves it to a later time. Leaving an early one would save 0.2 us per switch, but its
+    // interrupt for nothing would then hit a switch about every 10 ms and make that one 2 us longer.
     if next != core.alarm {
         core.alarm = next;
         // SAFETY: called with the kernel locked, so alarms are set in order.

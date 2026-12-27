@@ -11,25 +11,34 @@
 //!
 //! This package then does the rest, in this order: masks all interrupts, sets up the register
 //! windows, stack and vectors (`vectors.rs`), clears the zero-initialised data, makes
-//! the upper half of the address space raise an exception, and calls the function named by
+//! the upper half of the address space raise an exception, runs the processor at 240 MHz, starts
+//! the microsecond counter in `auris_chip_esp32::timer`, guards the ends of the main stack and the
+//! interrupt stack, refuses chips older than revision 3.0, and calls the function named by
 //! [`entry!`]. Null pointers raise one too, but empty addresses between 0x20000000 and
 //! 0x80000000 mostly do not: reading them gives a meaningless value.
-//! That function gets a processor with no interrupt enabled and floating point ready.
+//! That function gets a processor with no interrupt enabled and floating point ready. Interrupts
+//! are not masked: [`interrupt::connect`] is enough to get one.
 //!
 //! A program needs `-Tauris-runtime.x` in its build script, [`entry!`], and a panic handler,
 //! which can be [`on_panic`]. An exception ends in that panic handler too.
 //!
-//! Interrupts have no handlers yet: one that is enabled anyway is reported like an exception.
+//! An interrupt that is enabled without a handler is reported like an exception.
 #![no_std]
 #![cfg(target_arch = "xtensa")]
 #![feature(asm_experimental_arch)]
 
 mod fault;
+pub mod interrupt;
 mod vectors;
 
 use core::{arch::asm, fmt, panic::PanicInfo};
 
-use auris_chip_esp32::{console::Console, watchdog};
+use auris_chip_esp32::{
+    clock::{self, Speed},
+    console::Console,
+    reset, timer, watchdog,
+};
+use fault::{GUARD, Guarded};
 
 unsafe extern "C" {
     static mut _bss_start: u32;
@@ -77,6 +86,19 @@ extern "C" fn auris_start() -> ! {
         }
     }
     forbid_empty_addresses();
+    clock::set(Speed::Mhz240);
+    timer::start();
+    // SAFETY: both stacks end there, and the statics below the main one were cleared above.
+    unsafe {
+        let main_bottom = (&raw const _bss_end as usize).next_multiple_of(GUARD);
+        fault::guard(Guarded::MainStack, main_bottom);
+        fault::guard(Guarded::InterruptStack, interrupt::stack_bottom());
+    }
+    let (major, minor) = reset::revision();
+    assert!(
+        major >= 3,
+        "this program needs chip revision 3.0 or newer, not {major}.{minor}"
+    );
     auris_main()
 }
 

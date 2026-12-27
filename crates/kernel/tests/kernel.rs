@@ -28,7 +28,8 @@ type Scenario = fn(&ThreadCx);
 #[test]
 fn kernel() {
     sim::boot(|cx| {
-        let scenarios: [(&str, Scenario); 20] = [
+        let scenarios: [(&str, Scenario); 26] = [
+            ("names_for_crash_records", names_for_crash_records),
             ("priorities", priorities),
             ("sleep", sleep),
             ("turns", turns),
@@ -48,6 +49,14 @@ fn kernel() {
             ("flags", flags),
             ("cleared_flags_still_count", cleared_flags_still_count),
             ("giving_way_ends_the_turn", giving_way_ends_the_turn),
+            ("giving_way_alone", giving_way_alone),
+            (
+                "giving_way_to_a_more_urgent_thread",
+                giving_way_to_a_more_urgent_thread,
+            ),
+            ("early_alarms", early_alarms),
+            ("every_priority", every_priority),
+            ("stack_guard", stack_guard),
             ("masked_threads_switch_later", masked_threads_switch_later),
             ("notifications", notifications),
             ("slots_are_reused", slots_are_reused),
@@ -72,6 +81,19 @@ impl Drop for Together<'_> {
     fn drop(&mut self) {
         self.0.id().set_priority(self.0, Priority::new(1));
     }
+}
+
+/// The port gets each name before the thread runs, also in a place that was used before.
+fn names_for_crash_records(cx: &ThreadCx) {
+    fn note(_: &ThreadCx) {
+        let name = sim::NAMES.lock().unwrap()[current_index().unwrap()];
+        log(str::from_utf8(&name).unwrap().trim_end_matches('\0'));
+    }
+    for name in ["first", "second", "a name that is too long"] {
+        spawn(name, 5, note);
+        cx.give_way();
+    }
+    assert_eq!(take(), "first second a name that is t");
 }
 
 fn priorities(cx: &ThreadCx) {
@@ -468,16 +490,145 @@ fn giving_way_ends_the_turn(cx: &ThreadCx) {
         cx.give_way();
         // A whole turn of 10 ms again, not the 1 ms that was left.
         at(cx, "a");
-        busy(9_000);
+        busy(5_000);
         at(cx, "a");
     });
     spawn("b", 5, move |cx| {
-        busy(15_000);
+        busy(1_000);
+        cx.give_way();
+        // Not charged for what `a` did before it gave way.
+        busy(5_000);
         at(cx, "b");
     });
     cx.sleep(ms(50));
     drop(all);
-    assert_eq!(take(), "a19 a28 b33");
+    assert_eq!(take(), "a10 a15 b20");
+}
+
+/// If nobody else is ready, a new turn begins at once, and not when a peer comes.
+fn giving_way_alone(cx: &ThreadCx) {
+    let all = together(cx);
+    let start = cx.now();
+    let at = move |cx: &ThreadCx, name| {
+        log(format!("{name}{}", (cx.now() - start).as_micros() / 1000));
+    };
+    // First, so that it sleeps when `a` starts.
+    spawn("b", 5, move |cx| {
+        cx.sleep(ms(8));
+        at(cx, "b");
+        busy(1_000);
+    });
+    spawn("a", 5, move |cx| {
+        busy(4_000);
+        cx.give_way();
+        // The peer comes at 8 ms, and the turn ends at 14.
+        busy(12_000);
+        at(cx, "a");
+    });
+    cx.sleep(ms(50));
+    drop(all);
+    assert_eq!(take(), "b14 a17");
+}
+
+/// The time of the urgent thread must not be charged to the one that gave way.
+fn giving_way_to_a_more_urgent_thread(cx: &ThreadCx) {
+    static GO: Semaphore = Semaphore::new(0);
+    let all = together(cx);
+    let start = cx.now();
+    let at = move |cx: &ThreadCx, name| {
+        log(format!("{name}{}", (cx.now() - start).as_micros() / 1000));
+    };
+    spawn("urgent", 9, |cx| {
+        GO.acquire(cx, Deadline::NEVER).unwrap();
+        busy(20_000);
+    });
+    spawn("a", 5, move |cx| {
+        busy(1_000);
+        sim::masked(|| {
+            cx.give_way();
+            GO.release(cx);
+        });
+        at(cx, "a");
+        busy(9_000);
+        at(cx, "a");
+    });
+    spawn("b", 5, move |cx| {
+        busy(9_000);
+        at(cx, "b");
+        busy(9_000);
+        at(cx, "b");
+    });
+    cx.sleep(ms(80));
+    drop(all);
+    // 1 ms, 20 for the urgent one, and then turns of 10 ms.
+    assert_eq!(take(), "b30 a31 a40 b48");
+}
+
+/// An alarm for something that is over finds nothing to do, and sets the next one.
+fn early_alarms(cx: &ThreadCx) {
+    static S: Semaphore = Semaphore::new(0);
+    spawn("woken early", 5, |cx| {
+        S.acquire(cx, after(cx, 5)).unwrap();
+        cx.sleep(ms(20));
+        log("late");
+    });
+    let start = cx.now();
+    cx.sleep(ms(1));
+    S.release(cx);
+    // The alarm for 5 ms still comes, and wakes neither of them.
+    cx.sleep(ms(10));
+    assert_eq!(cx.now() - start, ms(11));
+    assert_eq!(take(), "");
+    cx.sleep(ms(10));
+    assert_eq!(take(), "late");
+}
+
+/// The most urgent one goes first, whichever priorities are ready.
+fn every_priority(cx: &ThreadCx) {
+    let all = together(cx);
+    let levels = (2..31).step_by(2).chain((3..31).step_by(2));
+    for level in levels {
+        spawn("one of many", level, move |_| log(format!("{level}")));
+    }
+    drop(all);
+    let expected: Vec<String> = (2..31).rev().map(|level| level.to_string()).collect();
+    assert_eq!(take(), expected.join(" "));
+}
+
+/// A change in any byte of the guard is noticed, and none above it matters.
+fn stack_guard(cx: &ThreadCx) {
+    extern "C" fn entry(stack: usize) -> ! {
+        let noticed = |byte: usize| {
+            let byte = (stack + byte) as *mut u8;
+            // SAFETY: inside the stack of this thread, which the simulated chip does not use.
+            unsafe { byte.write(!byte.read()) };
+            let found = stack_check();
+            // SAFETY: as above.
+            unsafe { byte.write(!byte.read()) };
+            found == Some("guarded")
+        };
+        assert!((0..32).all(noticed));
+        assert!(!(32..1024).any(noticed));
+        assert_eq!(stack_check(), None);
+        log("checked");
+        // SAFETY: the entry function of a thread.
+        unsafe { ThreadCx::new() }.exit()
+    }
+    let stack = Box::leak(Box::new([0u128; 64])).as_mut_ptr().cast();
+    // SAFETY: the stack is leaked, and its address is what `entry` expects.
+    unsafe {
+        spawn_raw(
+            "guarded",
+            Priority::new(5),
+            stack,
+            1024,
+            entry,
+            stack as usize,
+        )
+    }
+    .unwrap();
+    cx.sleep(ms(1));
+    assert_eq!(take(), "checked");
 }
 
 fn masked_threads_switch_later(cx: &ThreadCx) {

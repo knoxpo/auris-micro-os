@@ -28,32 +28,52 @@ supported chip is the ESP32, revision 3.0 or newer.
 scripts/setup.sh                                      # install the pinned toolchains (Apple silicon Mac)
 scripts/check.sh                                      # test here and build for every target
 scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
-scripts/run.sh kernel-test 30 "kernel tests done"     # test the kernel on the board
+scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
+scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts and pins on the board
+HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/benchmark.sh                                  # measure the kernel and store the results
+scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
+scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
+scripts/setup.sh emulator                             # optional: get Espressif's emulator
+scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 ```
+
+The test commands fail if the board reports a failure. Some tests also erase flash above the
+first 1 MiB: `kernel-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from `0x1F0000`, and
+`chip-test` the last 4 KiB, at `0x3FF000`.
+
+A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
+not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a
+test that cannot work there prints `skip` with the reason, and is never counted as passed. A
+result from there says nothing about the hardware.
 
 To start a project of your own, in a folder outside this one:
 
 ```bash
 cargo build -p auris-cli                              # here; makes target/debug/auris
 <this folder>/target/debug/auris new device --profile micro --target esp32-wroom-32 --os-path <this folder>
-cd device && <this folder>/target/debug/auris build
+cd device && <this folder>/target/debug/auris flash --monitor
 ```
 
-`auris build` compiles the program and the bootloader, checks both, and writes
+`auris flash` builds, writes the program and the bootloader to the ESP32, and restarts it.
+`--monitor` then shows the output until Ctrl-C. Radio calibration, factory data and slot B on
+the board stay, but an update in slot B no longer starts. `--dry-run` shows all this without
+touching the board, and `--no-build` writes the last build again. `auris monitor` alone
+restarts the board and shows its output. For scripts, `--seconds` and `--until` end it.
+`auris --help` lists everything.
+
+If something does not work, `auris doctor` checks the compilers, the linker, espflash and, inside
+a project, its settings and its Auris, and says how to fix what is wrong. With `--port` it also
+checks the board, which restarts it. It installs nothing, and works outside a project too.
+
+`auris build` only compiles the program and the bootloader, checks both, and writes
 `target/auris/flash.bin`. It finds the ESP32 compiler and linker by itself. Do the first build
 without `--locked`: it adds the project itself to `Cargo.lock` and drops the packages that it
 does not use. The versions stay the same, and later builds can use `--locked`.
 
-There is no command yet that writes to a board. Until there is, do it from this folder. This
-overwrites the first 1 MiB of the ESP32. Keep the build in the same line: if Cargo cannot read
-the project, the `flash.bin` of the last build stays, and it would be written instead.
-
-```bash
-(cd <your project> && <this folder>/target/debug/auris build) &&
-  scripts/flash.sh 0 <your project>/target/auris/flash.bin && scripts/listen.sh 10
-```
-
 After an update of this folder, build the `auris` command again.
 
-Set `PORT` to the board's serial port if there is more than one.
+If there is more than one USB serial adapter, choose the board's port with `--port` or
+`AURIS_PORT` for the `auris` command, and with `PORT` for the scripts. Where several people or
+agents share the board, put `<this folder>/scripts/board.sh` in front of `auris flash` and
+`auris monitor`, so that they [take turns](docs/branches.md#sharing-the-test-board).

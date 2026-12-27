@@ -1,4 +1,6 @@
-//! The programs that `auris build` needs: Espressif's Rust compiler and linker, and espflash.
+//! The programs that Auris needs on this computer: Espressif's Rust compiler and linker, the
+//! ordinary Rust, and espflash. `build` and `flash` stop at the first problem, `doctor` lists
+//! all of them.
 
 use std::{
     collections::HashSet,
@@ -11,12 +13,21 @@ use std::{
 
 use serde_json::Value;
 
-use crate::output::Failure;
+use crate::output::{Failure, string};
 
-/// The same as in scripts/env.sh, which installs it. A test compares them.
-const XTENSA_VERSION: &str = "1.100.0.0";
+/// The same as in scripts/env.sh, for scripts/setup.sh to install. A test compares them.
+pub const XTENSA_VERSION: &str = "1.100.0.0";
+pub const RUST_VERSION: &str = "1.100.1";
+pub const ESPFLASH_VERSION: &str = "4.7.0";
 pub const TRIPLE: &str = "xtensa-esp32-none-elf";
 const LINKER: &str = "xtensa-esp32-elf-gcc";
+const METADATA: [&str; 4] = [
+    "metadata",
+    "--format-version=1",
+    "--filter-platform",
+    TRIPLE,
+];
+const ESP_COMPILER: &str = "the Rust compiler for the ESP32";
 const INSTALL: &str = "Run scripts/setup.sh in the Auris repository, which installs it";
 
 pub struct Toolchain {
@@ -33,23 +44,20 @@ pub struct Built {
 
 impl Toolchain {
     pub fn find() -> Result<Self, Failure> {
+        check_compiler()?;
+        let folder = find_linker()?;
         let search = env::var_os("PATH").unwrap_or_default();
-        let version = ask_rustc(&search, "--version")?;
-        if !version.contains(&format!("({XTENSA_VERSION})")) {
-            return Err(Failure::failed(format!(
-                "Auris needs version {XTENSA_VERSION} of the Rust compiler for the ESP32, but the `esp` toolchain is: {version}. {INSTALL}"
-            )));
-        }
-        let folder = linker_folder(Path::new(&ask_rustc(&search, "--print=sysroot")?))?;
         let folders = [folder].into_iter().chain(env::split_paths(&search));
         let path = env::join_paths(folders)
             .map_err(|e| Failure::failed(format!("cannot add the linker to PATH: {e}")))?;
+        check_espflash()?;
         Ok(Self { path })
     }
 
     fn cargo(&self, folder: &Path) -> Command {
-        let mut command = esp(&self.path, "cargo");
+        let mut command = run("esp", "cargo");
         // Errors and progress go straight to the screen.
+        command.env("PATH", &self.path);
         command.current_dir(folder).stderr(Stdio::inherit());
         command
     }
@@ -57,13 +65,7 @@ impl Toolchain {
     /// What Cargo knows about the package in this folder and everything it depends on.
     pub fn metadata(&self, folder: &Path, locked: bool) -> Result<Value, Failure> {
         let mut command = self.cargo(folder);
-        command.args([
-            "metadata",
-            "--format-version=1",
-            "--filter-platform",
-            TRIPLE,
-        ]);
-        command.args(locked.then_some("--locked"));
+        command.args(METADATA).args(locked.then_some("--locked"));
         let output = command.output().map_err(|e| no_start("rustup", &e))?;
         if !output.status.success() {
             let hint = if locked {
@@ -76,8 +78,7 @@ impl Toolchain {
                 folder.display()
             )));
         }
-        serde_json::from_slice(&output.stdout)
-            .map_err(|e| Failure::failed(format!("cannot understand `cargo metadata`: {e}")))
+        parse_metadata(&output.stdout)
     }
 
     /// Runs `cargo build` for one program, with these arguments as well.
@@ -107,7 +108,6 @@ impl Toolchain {
         program: &Path,
         flash_size: &str,
         out: &Path,
-        extra: &[&str],
     ) -> Result<Vec<u8>, Failure> {
         let mut command = Command::new("espflash");
         // It also reads settings from the folder it runs in. There are none in this one.
@@ -115,8 +115,9 @@ impl Toolchain {
         command.args(["save-image", "--skip-update-check", "--chip", "esp32"]);
         command.args(["--flash-mode", "dio", "--flash-freq", "40mhz"]);
         command.args(["--flash-size", &flash_size.to_lowercase()]);
+        // The descriptor is for Espressif's bootloader.
+        command.arg("--ignore-app-descriptor");
         let output = command
-            .args(extra)
             .args([program, out])
             .output()
             .map_err(|e| no_start("espflash", &e))?;
@@ -131,27 +132,133 @@ impl Toolchain {
     }
 }
 
-/// A program of the `esp` toolchain. `rustup run` chooses it even if RUSTUP_TOOLCHAIN or a
-/// rust-toolchain.toml says something else.
-fn esp(path: &OsString, program: &str) -> Command {
+fn parse_metadata(output: &[u8]) -> Result<Value, Failure> {
+    serde_json::from_slice(output)
+        .map_err(|e| Failure::failed(format!("cannot understand `cargo metadata`: {e}")))
+}
+
+/// The same as `Toolchain::metadata`, for `doctor`: it needs no linker, asks nothing, and
+/// leaves Cargo.lock as it is. Cargo works on the copy in `lock_folder` instead. An `Err`
+/// inside holds what Cargo said.
+pub fn quiet_metadata(folder: &Path, lock_folder: &Path) -> Result<Result<Value, String>, Failure> {
+    let lock = lock_folder.join("Cargo.lock");
+    match fs::copy(folder.join("Cargo.lock"), &lock) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            return Err(Failure::failed(format!("cannot copy Cargo.lock: {e}")));
+        }
+        _ => {}
+    }
+    let mut command = run("esp", "cargo");
+    command.current_dir(folder).stdin(Stdio::null());
+    command.args(METADATA).arg("--config").arg(format!(
+        "resolver.lockfile-path={}",
+        string(&lock.to_string_lossy())
+    ));
+    // Cargo can use git and ssh for the source of Auris. They ask for passwords through
+    // these programs, and this one gives no answer.
+    command.env("GIT_TERMINAL_PROMPT", "0");
+    command.env("SSH_ASKPASS_REQUIRE", "force");
+    for asks in ["GIT_ASKPASS", "SSH_ASKPASS"] {
+        command.env(asks, "false");
+    }
+    let output = command.output().map_err(|e| no_start("rustup", &e))?;
+    if output.status.success() {
+        return parse_metadata(&output.stdout).map(Ok);
+    }
+    Ok(Err(String::from_utf8_lossy(&output.stderr).into_owned()))
+}
+
+pub fn check_rustup() -> Result<(), Failure> {
+    let output = rustup().arg("--version").output();
+    let output = output.map_err(|e| no_start("rustup", &e))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(Failure::failed(format!(
+        "rustup does not run: {}. {INSTALL}",
+        first_line(&output.stderr)
+    )))
+}
+
+/// The Rust for this computer, which builds the `auris` command.
+pub fn check_host_rust() -> Result<(), Failure> {
+    let version = ask_rustc(RUST_VERSION, "Rust for this computer", "--version")?;
+    if version.starts_with(&format!("rustc {RUST_VERSION} ")) {
+        return Ok(());
+    }
+    Err(Failure::failed(format!(
+        "Auris needs Rust {RUST_VERSION} for this computer, but rustup gives: {version}. {INSTALL}"
+    )))
+}
+
+pub fn check_compiler() -> Result<(), Failure> {
+    let version = ask_rustc("esp", ESP_COMPILER, "--version")?;
+    if version.contains(&format!("({XTENSA_VERSION})")) {
+        return Ok(());
+    }
+    Err(Failure::failed(format!(
+        "Auris needs version {XTENSA_VERSION} of {ESP_COMPILER}, but the `esp` toolchain is: {version}. {INSTALL}"
+    )))
+}
+
+/// Returns the folder of the linker.
+pub fn find_linker() -> Result<PathBuf, Failure> {
+    linker_folder(Path::new(&ask_rustc(
+        "esp",
+        ESP_COMPILER,
+        "--print=sysroot",
+    )?))
+}
+
+/// What espflash writes and says can change between versions, so take only the tested one.
+pub fn check_espflash() -> Result<(), Failure> {
+    let output = Command::new("espflash")
+        .arg("--version")
+        .output()
+        .map_err(|e| no_start("espflash", &e))?;
+    let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if version == format!("espflash {ESPFLASH_VERSION}") {
+        return Ok(());
+    }
+    Err(Failure::failed(format!(
+        "Auris needs espflash {ESPFLASH_VERSION}, but the one in PATH says: {version}. {INSTALL}"
+    )))
+}
+
+/// Every call of rustup goes through here, because even `rustup --version` installs the
+/// toolchain that a rust-toolchain.toml names.
+fn rustup() -> Command {
     let mut command = Command::new("rustup");
-    command.args(["run", "esp", program]);
-    command.env("PATH", path).env("RUSTUP_AUTO_INSTALL", "0");
+    command.env("RUSTUP_AUTO_INSTALL", "0");
     command
 }
 
-fn ask_rustc(path: &OsString, question: &str) -> Result<String, Failure> {
-    let output = esp(path, "rustc")
+/// A program of this toolchain. `rustup run` chooses it even if RUSTUP_TOOLCHAIN or a
+/// rust-toolchain.toml says something else.
+fn run(toolchain: &str, program: &str) -> Command {
+    let mut command = rustup();
+    command.args(["run", toolchain, program]);
+    command
+}
+
+fn ask_rustc(toolchain: &str, name: &str, question: &str) -> Result<String, Failure> {
+    let output = run(toolchain, "rustc")
         .arg(question)
         .output()
         .map_err(|e| no_start("rustup", &e))?;
     if !output.status.success() {
         return Err(Failure::failed(format!(
-            "the Rust compiler for the ESP32 does not run: {}. {INSTALL}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            "{name} does not run: {}. {INSTALL}",
+            first_line(&output.stderr)
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// Without the advice of rustup in the next lines, which installs another version.
+fn first_line(output: &[u8]) -> String {
+    let text = String::from_utf8_lossy(output);
+    text.trim().lines().next().unwrap_or_default().to_owned()
 }
 
 /// The installer puts the linker inside the toolchain, in a folder named after its version.
@@ -174,7 +281,7 @@ fn linker_folder(sysroot: &Path) -> Result<PathBuf, Failure> {
     })
 }
 
-fn no_start(program: &str, error: &io::Error) -> Failure {
+pub fn no_start(program: &str, error: &io::Error) -> Failure {
     Failure::failed(match error.kind() {
         io::ErrorKind::NotFound => {
             format!("{program} is not installed, or its folder is not in PATH. {INSTALL}")
@@ -213,9 +320,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_compiler_version_is_the_one_that_setup_installs() {
+    fn the_versions_are_the_ones_that_setup_installs() {
         let scripts = include_str!("../../../scripts/env.sh");
         assert!(scripts.contains(&format!("\nXTENSA_VERSION={XTENSA_VERSION}\n")));
+        assert!(scripts.contains(&format!("\nRUST_VERSION={RUST_VERSION}\n")));
+        assert!(scripts.contains(&format!("\nESPFLASH_VERSION={ESPFLASH_VERSION}\n")));
     }
 
     #[test]

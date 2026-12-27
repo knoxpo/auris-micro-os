@@ -5,14 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use auris_boot::Slot;
+use auris_boot::{Slot, crc32};
 use auris_pack::FlashFile;
 use serde_json::Value;
 
 use crate::{
-    output::{Failure, array, object, string},
+    output::{Failure, object, string},
     packages::{self, Espressif, Packages, System},
-    project,
+    project::{self, Project},
     toolchain::Toolchain,
 };
 
@@ -20,20 +20,37 @@ use crate::{
 /// reserved for growth.
 const MAX_PROGRAM: usize = 704 * 1024;
 const MAX_BOOTLOADER: usize = 48 * 1024;
+const FLASH_FILE: &str = "flash.bin";
+/// Says what `flash.bin` was built for, and holds its checksum.
+const BUILT_FOR: &str = "flash.json";
 const BOOTLOADER: &str = "auris-bootloader-esp32";
+
+/// A finished build.
+pub struct Image {
+    pub name: String,
+    pub version: String,
+    /// Holds `flash.bin`.
+    pub folder: PathBuf,
+    /// The contents of `flash.bin`.
+    pub flash: Vec<u8>,
+}
 
 /// Returns what to print.
 pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     let locked = parse(args)?;
-    let here = env::current_dir()
-        .map_err(|e| Failure::failed(format!("cannot open the current folder: {e}")))?;
+    build(locked, json).map(|(_, text)| text)
+}
+
+/// Returns what to print as well.
+pub fn build(locked: bool, json: bool) -> Result<(Image, String), Failure> {
+    let here = project::here()?;
     let project = project::find(&here)?;
     let toolchain = Toolchain::find()?;
 
     let metadata = toolchain.metadata(&project.folder, locked)?;
     let packages = Packages::new(&metadata);
     let out = packages.target_folder().join("auris");
-    let flash_file = out.join("flash.bin");
+    let flash_file = out.join(FLASH_FILE);
     // From here on, a build that fails leaves no older program that could be taken for the new one.
     remove(&flash_file)?;
     fs::create_dir_all(&out)
@@ -42,42 +59,39 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     let root = packages.root()?;
     let name = root["name"].as_str().unwrap_or_default();
     let version = root["version"].as_str().unwrap_or_default();
-    let numbers = auris_pack::parse_version(version).map_err(|_| {
-        Failure::failed(format!(
-            "the version {version} in Cargo.toml does not fit. Use three plain numbers up to 65535, such as 1.2.3"
-        ))
-    })?;
+    let numbers = version_numbers(version)?;
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
         cargo.args(locked.then_some("--locked"));
     })?;
     let radio = |p: &Value| packages::is_radio_driver(p, &system.folder);
-    let espressif = packages.espressif(root, &built.for_chip, radio);
-    let own = |p: &Value| packages::is_auris(p, &system.folder);
-    let added = packages.espressif(root, &built.for_chip, own);
-    check_espressif(&espressif, &added, system.local)?;
+    check_espressif(&packages.espressif(root, &built.for_chip, radio))?;
 
     let bootloader = build_bootloader(&toolchain, &system, &out)?;
-    let boot = toolchain.save_image(
-        &bootloader,
-        project.flash_size,
-        &out.join("bootloader.bin"),
-        // The descriptor is for Espressif's bootloader.
-        &["--ignore-app-descriptor"],
-    )?;
+    let boot =
+        toolchain.save_image(&bootloader, project.flash_size, &out.join("bootloader.bin"))?;
     check_size("the bootloader", boot.len(), MAX_BOOTLOADER)?;
     let app_file = out.join("app.bin");
-    let app = toolchain.save_image(&built.program, project.flash_size, &app_file, &[])?;
+    let app = toolchain.save_image(&built.program, project.flash_size, &app_file)?;
     check_size(name, app.len(), MAX_PROGRAM)?;
 
     let flash = pack(&app_file, &boot, &app, version, numbers)?;
-    fs::write(&flash_file, flash)
-        .map_err(|e| Failure::failed(format!("cannot write {}: {e}", flash_file.display())))?;
+    // The program last, so that it is never there with an older note.
+    let mut note = built_for(&project, &system, name, version)
+        .map(|(key, value)| (key, string(&value)))
+        .to_vec();
+    note.push(("crc32", crc32(&flash).to_string()));
+    write(&out.join(BUILT_FOR), object(&note).as_bytes())?;
+    write(&flash_file, &flash)?;
+    let image = Image {
+        name: name.into(),
+        version: version.into(),
+        folder: out,
+        flash,
+    };
 
-    let mut names: Vec<_> = espressif.iter().map(|e| e.name.as_str()).collect();
-    names.dedup();
     if json {
-        return Ok(object(&[
+        let text = object(&[
             ("ok", "true".into()),
             ("name", string(name)),
             ("version", string(version)),
@@ -87,11 +101,11 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
             ("program_limit", MAX_PROGRAM.to_string()),
             ("bootloader_bytes", boot.len().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
-            ("espressif", array(names.iter().map(|n| string(n)))),
-        ]));
+        ]);
+        return Ok((image, text));
     }
     let shown = flash_file.strip_prefix(&here).unwrap_or(&flash_file);
-    let mut text = format!(
+    let text = format!(
         "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} KiB\n  for flash   {}",
         project.profile,
         project.target,
@@ -100,13 +114,78 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         boot.len().div_ceil(1024),
         shown.display()
     );
-    if !names.is_empty() {
-        text += &format!(
-            "\nnote: the program contains Espressif code: {}. Auris itself still needs it to start the chip. That is allowed only in projects made with --os-path, until Auris has start-up code of its own",
-            names.join(", ")
-        );
+    Ok((image, text))
+}
+
+/// The result of an earlier build, if it still fits the project.
+pub fn existing(locked: bool) -> Result<Image, Failure> {
+    let here = project::here()?;
+    let project = project::find(&here)?;
+    let metadata = Toolchain::find()?.metadata(&project.folder, locked)?;
+    let packages = Packages::new(&metadata);
+    let system = packages.system()?;
+    let root = packages.root()?;
+    let name = root["name"].as_str().unwrap_or_default();
+    let version = root["version"].as_str().unwrap_or_default();
+
+    const AGAIN: &str = "Leave out --no-build to build it again";
+    let folder = packages.target_folder().join("auris");
+    let file = folder.join(FLASH_FILE);
+    let flash = fs::read(&file)
+        .map_err(|e| Failure::failed(format!("cannot read {}: {e}. {AGAIN}", file.display())))?;
+    // A missing or broken note fits nothing.
+    let note = fs::read(folder.join(BUILT_FOR)).unwrap_or_default();
+    let note: Value = serde_json::from_slice(&note).unwrap_or_default();
+    for (key, now) in built_for(&project, &system, name, version) {
+        let then = note[key].as_str().unwrap_or("unknown");
+        if then != now {
+            return Err(Failure::failed(format!(
+                "{} was built for another project or other settings: {key} was {then}, and is {now} now. {AGAIN}",
+                file.display()
+            )));
+        }
     }
-    Ok(text)
+    if note["crc32"] != crc32(&flash) {
+        return Err(Failure::failed(format!(
+            "{} is damaged: it has changed since the build. {AGAIN}",
+            file.display()
+        )));
+    }
+    Ok(Image {
+        name: name.into(),
+        version: version.into(),
+        folder,
+        flash,
+    })
+}
+
+/// What has to be the same for `flash --no-build`.
+fn built_for(
+    project: &Project,
+    system: &System,
+    name: &str,
+    version: &str,
+) -> [(&'static str, String); 5] {
+    [
+        ("name", name.into()),
+        ("version", version.into()),
+        ("profile", project.profile.clone()),
+        ("target", project.target.into()),
+        ("auris", system.source.clone()),
+    ]
+}
+
+fn version_numbers(version: &str) -> Result<[u16; 3], Failure> {
+    auris_pack::parse_version(version).map_err(|_| {
+        Failure::failed(format!(
+            "the version {version} in Cargo.toml does not fit. Use three plain numbers up to 65535, such as 1.2.3"
+        ))
+    })
+}
+
+pub fn write(file: &Path, bytes: &[u8]) -> Result<(), Failure> {
+    fs::write(file, bytes)
+        .map_err(|e| Failure::failed(format!("cannot write {}: {e}", file.display())))
 }
 
 /// Returns whether --locked is there.
@@ -152,16 +231,12 @@ fn program_of(package: &Value) -> Result<&str, Failure> {
     }
 }
 
-/// `found` is everything outside the radio driver. `added` is the part of it that does not
-/// come from Auris itself.
-fn check_espressif(found: &[Espressif], added: &[Espressif], local: bool) -> Result<(), Failure> {
-    // Auris itself still needs esp-hal. Goes away with roadmap items 0.3 and 1.0, and then
-    // everything in `found` is refused.
-    let refused = if local { added } else { found };
-    if refused.is_empty() {
+/// `found` is everything outside the radio driver.
+fn check_espressif(found: &[Espressif]) -> Result<(), Failure> {
+    if found.is_empty() {
         return Ok(());
     }
-    let list: Vec<_> = refused
+    let list: Vec<_> = found
         .iter()
         .map(|e| format!("{} (used by {})", e.name, e.used_by))
         .collect();
@@ -262,16 +337,19 @@ mod tests {
     }
 
     #[test]
-    fn only_a_local_auris_may_bring_espressif_code() {
-        let found = [espressif("esp-hal", "auris-start-esp32")];
-        assert!(check_espressif(&found, &[], true).is_ok());
-        assert!(check_espressif(&[], &[], false).is_ok());
-        let error = check_espressif(&found, &[], false).unwrap_err();
-        let error = format!("{error:?}");
-        assert!(error.contains("code: 1") && error.contains("esp-hal (used by auris-start-esp32)"));
-        let added = [espressif("esp-println", "device")];
-        let error = format!("{:?}", check_espressif(&found, &added, true).unwrap_err());
-        assert!(error.contains("esp-println (used by device)") && !error.contains("esp-hal"));
+    fn espressif_code_is_refused() {
+        assert!(check_espressif(&[]).is_ok());
+        // Also when Auris itself brings it.
+        let found = [
+            espressif("esp-hal", "auris-start-esp32"),
+            espressif("esp-println", "device"),
+        ];
+        let error = format!("{:?}", check_espressif(&found).unwrap_err());
+        assert!(error.contains("code: 1"), "{error}");
+        assert!(
+            error.contains("esp-hal (used by auris-start-esp32), esp-println (used by device)"),
+            "{error}"
+        );
     }
 
     #[test]

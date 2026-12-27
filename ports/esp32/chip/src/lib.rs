@@ -1,17 +1,31 @@
 //! ESP32 facts and register code that the bootloader and programs share: flash layout,
-//! program format, console, watchdog, revision and reset reason.
+//! program format, serial output, watchdog, revision and reset reason. For programs also: clock,
+//! timer, interrupt matrix, serial input and pins.
 //! Uses no Espressif library, only the functions in the chip's own ROM.
 #![no_std]
+#![cfg_attr(target_arch = "xtensa", feature(asm_experimental_arch))]
 
 use auris_boot::Layout;
 
 pub mod image;
+pub mod interrupt;
+pub mod pin;
 pub mod reset;
 
 #[cfg(target_arch = "xtensa")]
+pub mod clock;
+#[cfg(target_arch = "xtensa")]
 pub mod console;
 #[cfg(target_arch = "xtensa")]
+pub mod cpu;
+#[cfg(target_arch = "xtensa")]
 pub mod flash;
+#[cfg(target_arch = "xtensa")]
+pub mod second_timer;
+#[cfg(target_arch = "xtensa")]
+pub mod serial;
+#[cfg(target_arch = "xtensa")]
+pub mod timer;
 #[cfg(target_arch = "xtensa")]
 pub mod watchdog;
 

@@ -1,4 +1,4 @@
-//! Crashes in three ways, one per reset, then reads the records back.
+//! Crashes in four ways, one per reset, then reads the records back.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -6,18 +6,17 @@
 use core::{arch::asm, hint::black_box, panic::PanicInfo};
 
 use auris_boot::Flash;
-use auris_chip_esp32::{console::Console, flash::RomFlash, watchdog};
+use auris_chip_esp32::{
+    flash::RomFlash,
+    reset::{self, Reset},
+    watchdog,
+};
 use auris_crash::Kind;
 use auris_kernel::*;
 use auris_kernel_esp32::crash::{self, AREA};
-use esp_hal::{
-    main,
-    rtc_cntl::{SocResetReason, reset_reason},
-    system::Cpu,
-};
-use esp_println::println;
+use auris_runtime_esp32::println;
 
-esp_bootloader_esp_idf::esp_app_desc!();
+auris_runtime_esp32::entry!(main);
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
@@ -39,6 +38,18 @@ thread!(OVERFLOW, "overflow", |cx| {
     deeper(&cx, 0);
     unreachable!("the overflow was not noticed");
 });
+// These two switch by calling the kernel, and no interrupt helps.
+thread!(CALLER, "caller", |cx| {
+    for _ in 0..10 {
+        cx.give_way();
+    }
+    panic!("after giving way");
+});
+thread!(PEER, "peer", |cx| {
+    loop {
+        cx.give_way();
+    }
+});
 thread!(PANIC, "panic", |cx| {
     cx.sleep(Duration::from_millis(5));
     let list = [1, 2, 3];
@@ -49,9 +60,15 @@ thread!(HANG, "hang", |cx| {
     // SAFETY: masks all interrupts to hang for good, which is the point.
     unsafe { asm!("rsil {0}, 5", out(reg) _) };
     loop {
-        core::hint::spin_loop();
+        // SAFETY: nothing else runs any more.
+        unsafe { (&raw mut HUNG_UNTIL).write_volatile(cx.now().as_micros() as u32) };
     }
 });
+
+/// The last sign of life, in microseconds. This memory keeps its contents when the watchdog resets.
+#[unsafe(link_section = ".rtc_slow.crash_test")]
+static mut HUNG_UNTIL: u32 = 0;
+const LIMIT_SECONDS: u32 = 2;
 
 #[inline(never)]
 fn deeper(cx: &ThreadCx, depth: u32) -> u32 {
@@ -65,13 +82,10 @@ fn deeper(cx: &ThreadCx, depth: u32) -> u32 {
     deeper(cx, depth + 1) + here[3]
 }
 
-#[main]
 fn main() -> ! {
-    let _peripherals = esp_hal::init(esp_hal::Config::default());
-    Console::set_clock(80_000_000);
     // SAFETY: nothing else uses flash commands, and the kernel has not started.
     let mut flash = unsafe { RomFlash::new() };
-    if reset_reason(Cpu::ProCpu) == Some(SocResetReason::ChipPowerOn) {
+    if reset::reason() == Reset::PowerOn {
         println!("first start, clearing old records");
         for sector in 0..AREA.sectors {
             flash
@@ -85,31 +99,59 @@ fn main() -> ! {
         Err(e) => println!("FAIL storing the record: {e:?}"),
     }
 
-    static CRASHES: [[&Thread; 1]; 3] = [[&OVERFLOW], [&PANIC], [&HANG]];
+    static CRASHES: [&[&Thread]; 4] = [&[&OVERFLOW], &[&CALLER, &PEER], &[&PANIC], &[&HANG]];
     let count = AREA
         .latest(&mut flash)
         .unwrap()
         .map_or(0, |r| r.sequence as usize);
-    if let Some(threads) = CRASHES.get(count) {
-        watchdog::start(1);
+    let emulated = reset::emulated();
+    if let Some(threads) = CRASHES.get(count)
+        // The last one needs the watchdog.
+        && !(emulated && count == CRASHES.len() - 1)
+    {
+        watchdog::start(LIMIT_SECONDS);
         start(threads);
     }
+    watchdog::stop();
     let mut passed = true;
     let wanted = [
         (Kind::Panic, "overflow", "overrun its stack"),
+        (Kind::Panic, "caller", "after giving way"),
         (Kind::Panic, "panic", "on purpose, 2"),
         (Kind::Watchdog, "hang", "no sign of life"),
     ];
     for (sector, (kind, thread, message)) in (0..).zip(wanted) {
+        if emulated && kind == Kind::Watchdog {
+            println!("skip {thread}: the emulator has no RTC watchdog");
+            continue;
+        }
         let ok = AREA.read(&mut flash, sector).unwrap().is_some_and(|r| {
             r.kind == kind && r.thread.as_str() == thread && r.message.as_str().contains(message)
         });
         println!("{} {thread}", if ok { "pass" } else { "FAIL" });
         passed &= ok;
     }
+    // The watchdog's clock is not exact, and differs between chips.
+    // SAFETY: only read here, and any content is valid.
+    let us = unsafe { (&raw const HUNG_UNTIL).read_volatile() };
+    let limit = LIMIT_SECONDS * 1_000_000;
+    let ok = (limit / 4 * 3..limit / 2 * 3).contains(&us);
+    if emulated {
+        println!("skip time of the watchdog: the emulator has no RTC watchdog");
+    } else {
+        println!(
+            "{} watchdog after {us} us instead of {limit}",
+            if ok { "pass" } else { "FAIL" }
+        );
+        passed &= ok;
+    }
     println!(
         "crash tests done, {}",
-        if passed { "all passed" } else { "FAILED" }
+        match (passed, emulated) {
+            (false, _) => "FAILED",
+            (true, true) => "2 skipped, the others passed",
+            (true, false) => "all passed",
+        }
     );
     loop {
         core::hint::spin_loop();
