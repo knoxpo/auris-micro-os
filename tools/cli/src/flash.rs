@@ -8,21 +8,15 @@ use auris_pack::{KEPT, Region, WRITTEN};
 use crate::{
     board,
     build::{self, Image},
+    commands::Options,
     monitor,
-    options::Options,
     output::{self, Failure, array, object, string},
     port, project, toolchain,
 };
 
 /// Returns what to print.
-pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let options = Options::parse(
-        "flash",
-        args,
-        &["--port", "--seconds", "--until"],
-        &["--no-build", "--dry-run", "--monitor", "--locked"],
-    )?;
-    let limits = monitor::limits(&options)?;
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
+    let limits = monitor::limits(options)?;
     let dry_run = options.has("--dry-run");
     if !options.has("--monitor") && (options.has("--seconds") || options.has("--until")) {
         return Err(Failure::usage("--seconds and --until need --monitor"));

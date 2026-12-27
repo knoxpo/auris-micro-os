@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::{
     board,
-    options::Options,
+    commands::Options,
     output::{self, Failure, array, object, string},
     packages::Packages,
     port, project,
@@ -71,8 +71,7 @@ impl Report {
 }
 
 /// Returns what to print at the end.
-pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let options = Options::parse("doctor", args, &["--port"], &[])?;
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let here = project::here()?;
     let mut report = Report {
         json,

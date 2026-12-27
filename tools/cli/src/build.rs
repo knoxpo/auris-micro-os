@@ -10,6 +10,7 @@ use auris_pack::FlashFile;
 use serde_json::Value;
 
 use crate::{
+    commands::Options,
     output::{Failure, object, string},
     packages::{self, Espressif, Packages, System},
     program::Program,
@@ -39,9 +40,8 @@ pub struct Image {
 }
 
 /// Returns what to print.
-pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let locked = parse(args)?;
-    let (_, text, report) = build(locked, json)?;
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
+    let (_, text, report) = build(options.has("--locked"), json)?;
     Ok(if json {
         text
     } else {
@@ -235,18 +235,6 @@ fn version_numbers(version: &str) -> Result<[u16; 3], Failure> {
 pub fn write(file: &Path, bytes: &[u8]) -> Result<(), Failure> {
     fs::write(file, bytes)
         .map_err(|e| Failure::failed(format!("cannot write {}: {e}", file.display())))
-}
-
-/// Returns whether --locked is there.
-fn parse(args: &[String]) -> Result<bool, Failure> {
-    for arg in args {
-        if arg != "--locked" {
-            return Err(Failure::usage(format!(
-                "`build` takes only --locked and --json, but got {arg}. See auris --help"
-            )));
-        }
-    }
-    Ok(!args.is_empty())
 }
 
 fn remove(file: &Path) -> Result<(), Failure> {

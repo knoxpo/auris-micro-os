@@ -8,7 +8,10 @@ use std::{
 
 use auris_board::{PROFILES, TARGETS};
 
-use crate::output::{Failure, array, object, string};
+use crate::{
+    commands::{Options, did_you_mean},
+    output::{Failure, array, object, string},
+};
 
 /// The repository that this command was built from.
 pub const BUILT_FROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -37,24 +40,15 @@ channel = "esp"
 /// Path in the project, and contents.
 type File = (String, String);
 
-#[derive(Default)]
-struct Options {
-    name: Option<String>,
-    profile: Option<String>,
-    target: Option<String>,
-    board: Option<String>,
-    os_path: Option<String>,
-}
-
 /// Returns what to print.
-pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let options = parse(args)?;
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let name = options
-        .name
+        .word
+        .clone()
         .ok_or_else(|| Failure::usage("the name is missing, such as in `auris new device`"))?;
     check_name(&name)?;
     let interactive = !json && io::stdin().is_terminal() && io::stderr().is_terminal();
-    match &options.profile {
+    match options.value("--profile") {
         Some(id) => check_profile(id)?,
         None if interactive => {}
         None => {
@@ -64,22 +58,22 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         }
     }
     let (target, chip) =
-        choose_target(TARGETS, options.target.as_deref(), options.board.as_deref())?;
-    let auris = auris_package(options.os_path.as_deref())?;
+        choose_target(TARGETS, options.value("--target"), options.value("--board"))?;
+    let auris = auris_package(options.value("--os-path"))?;
     let folder = Path::new(&name);
     if folder.symlink_metadata().is_ok() {
         return Err(exists(&name));
     }
     // Asked last, so that nobody answers a question for a command that cannot work.
-    let profile = match options.profile {
-        Some(id) => id,
+    let profile = match options.value("--profile") {
+        Some(id) => id.to_owned(),
         None => ask_profile(&mut io::stdin().lock(), &mut io::stderr())?,
     };
 
-    let (board, board_file) = match options.board {
+    let (board, board_file) = match options.value("--board") {
         Some(id) => {
-            let file = find(BOARDS, &id).unwrap_or_default().to_owned();
-            (id, file)
+            let file = find(BOARDS, id).unwrap_or_default().to_owned();
+            (id.to_owned(), file)
         }
         None => (
             name.clone(),
@@ -124,58 +118,6 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     ))
 }
 
-fn parse(args: &[String]) -> Result<Options, Failure> {
-    let mut options = Options::default();
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        if !arg.starts_with('-') {
-            if let Some(name) = &options.name {
-                return Err(Failure::usage(format!(
-                    "`new` takes one name, but got {name} and {arg}"
-                )));
-            }
-            options.name = Some(arg.clone());
-            continue;
-        }
-        let (option, value) = match arg.split_once('=') {
-            Some((option, value)) => (option, Some(value.to_owned())),
-            None => (arg.as_str(), None),
-        };
-        let field = match option {
-            "--profile" => &mut options.profile,
-            "--target" => &mut options.target,
-            "--board" => &mut options.board,
-            "--os-path" => &mut options.os_path,
-            _ => {
-                return Err(Failure::usage(format!(
-                    "`new` has no option {option}. See auris --help"
-                )));
-            }
-        };
-        let value = value
-            .or_else(|| args.next_if_value())
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| Failure::usage(format!("{option} needs a value")))?;
-        if field.replace(value).is_some() {
-            return Err(Failure::usage(format!("{option} is there twice")));
-        }
-    }
-    Ok(options)
-}
-
-/// Takes the next argument, unless it is another option.
-pub trait NextValue {
-    fn next_if_value(&mut self) -> Option<String>;
-}
-
-impl NextValue for std::slice::Iter<'_, String> {
-    fn next_if_value(&mut self) -> Option<String> {
-        let value = self.as_slice().first().filter(|v| !v.starts_with('-'))?;
-        self.next();
-        Some(value.clone())
-    }
-}
-
 /// Names that Cargo refuses, or accepts with a warning, beside the words of Rust.
 #[rustfmt::skip]
 const RESERVED: &[&str] = &[
@@ -205,7 +147,13 @@ fn check_name(name: &str) -> Result<(), Failure> {
 }
 
 fn check_profile(id: &str) -> Result<(), Failure> {
-    auris_board::profile(id).map(|_| ()).map_err(Failure::usage)
+    let hint = match PROFILES.iter().any(|p| p.id == id) {
+        true => String::new(),
+        false => did_you_mean(id, PROFILES.iter().map(|p| p.id)),
+    };
+    auris_board::profile(id)
+        .map(|_| ())
+        .map_err(|e| Failure::usage(format!("{e}{}", hint.replacen(' ', ". ", 1))))
 }
 
 fn profile_list() -> String {
@@ -279,7 +227,11 @@ fn choose_target(
     Err(Failure::usage(if find(BOARDS, id).is_some() {
         format!("{id} is a board, not a target. Use --board {id} instead of --target")
     } else {
-        format!("there is no target {id}. The targets are: {}", ids(targets))
+        format!(
+            "there is no target {id}.{} The targets are: {}",
+            did_you_mean(id, targets.iter().map(|t| t.0)),
+            ids(targets)
+        )
     }))
 }
 
@@ -290,7 +242,11 @@ fn board_target(id: &str) -> Result<&'static str, Failure> {
     Err(Failure::usage(if is_target(id) {
         format!("{id} is a target, not a board. Use --target {id} instead of --board")
     } else {
-        format!("there is no board {id}. The boards are: {}", ids(BOARDS))
+        format!(
+            "there is no board {id}.{} The boards are: {}",
+            did_you_mean(id, BOARDS.iter().map(|b| b.0)),
+            ids(BOARDS)
+        )
     }))
 }
 

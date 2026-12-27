@@ -16,4 +16,5 @@ auris-boot.workspace = true
 auris-pack.workspace = true
 libc.workspace = true
 serde_json.workspace = true
+strsim.workspace = true
 toml_edit.workspace = true

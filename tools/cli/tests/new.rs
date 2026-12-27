@@ -224,7 +224,7 @@ fn wrong_usage_is_refused_and_leaves_nothing() {
             "device --profile micro --profile micro",
             "--profile is there twice",
         ),
-        ("device --colour red", "no option --colour"),
+        ("device --colour red", "`new` does not take --colour"),
         ("device pump --profile micro", "takes one name"),
     ] {
         assert_refused(&new(&folder, words), message);
@@ -251,7 +251,32 @@ fn wrong_usage_is_refused_and_leaves_nothing() {
     }
     assert_refused(&auris_args(&folder, &["new", ""]), "project name");
     assert_refused(&auris(&folder, ""), "a command is missing");
-    assert_refused(&auris(&folder, "update"), "no command update");
+    assert_refused(
+        &auris(&folder, "update"),
+        "no command update. The commands are new, ",
+    );
+    let hint = "no command biuld. Did you mean build? The commands are";
+    assert_refused(&auris(&folder, "biuld"), hint);
+    for (words, hint) in [
+        (
+            "--profile micr --target esp32-wroom-32",
+            "Did you mean micro?",
+        ),
+        (
+            "--profile micro --target esp32-wrom-32",
+            "Did you mean esp32-wroom-32?",
+        ),
+        (
+            "--profile micro --board esp32-devkit-1",
+            "Did you mean esp32-devkit-v1?",
+        ),
+        (
+            "--profil micro",
+            "does not take --profil. Did you mean --profile?",
+        ),
+    ] {
+        assert_refused(&new(&folder, &format!("device {words}")), hint);
+    }
     assert!(files(&folder).is_empty());
     // Not even an empty folder.
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
@@ -342,6 +367,33 @@ fn json() {
     assert!(stdout(&output).starts_with(r#"{"ok":false,"exit_code":2,"error":""#));
     assert_eq!(stderr(&output), "");
     assert!(!folder.join("pump").exists());
+}
+
+#[test]
+fn help_and_version_need_nothing() {
+    let folder = empty("help");
+    let shown = |words: &str| {
+        let output = auris(&folder, words);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(stderr(&output), "");
+        stdout(&output).to_owned()
+    };
+    let all = shown("--help");
+    assert!(all.contains("usage: auris <command>"), "{all}");
+    assert_eq!(shown("help"), all);
+    assert_eq!(shown("-h"), all);
+    let flash = shown("flash --help");
+    assert!(flash.contains("--dry-run") && flash.contains("example: auris flash"));
+    assert_eq!(shown("help flash"), flash);
+    assert_eq!(shown("flash --port x -h"), flash);
+    assert_refused(&auris(&folder, "help flahs"), "Did you mean flash?");
+
+    let number = env!("CARGO_PKG_VERSION");
+    let version = format!("auris {number} (built from source, not a release)\n");
+    assert_eq!(shown("--version"), version);
+    assert_eq!(shown("-V"), version);
+    let json = format!(r#"{{"ok":true,"version":"{number}","release":false}}"#);
+    assert_eq!(shown("--version --json"), json + "\n");
 }
 
 #[test]

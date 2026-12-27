@@ -15,7 +15,7 @@ use std::{
 };
 
 use crate::{
-    options::Options,
+    commands::Options,
     output::{Failure, object, string},
     port,
 };
@@ -52,14 +52,8 @@ pub fn limits(options: &Options) -> Result<Limits, Failure> {
 }
 
 /// Returns what to print at the end.
-pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let options = Options::parse(
-        "monitor",
-        args,
-        &["--port", "--seconds", "--until"],
-        &["--no-reset"],
-    )?;
-    let limits = limits(&options)?;
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
+    let limits = limits(options)?;
     let port = port::choose(options.value("--port"))?;
     show(&port, !options.has("--no-reset"), &limits, json)
 }

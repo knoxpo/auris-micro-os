@@ -50,7 +50,11 @@ fn assert_fails(output: &Output, code: i32, message: &str) {
 fn wrong_usage() {
     let folder = project("usage", SETTINGS, BOARD, "exit 1");
     for arg in ["--release", "device", "--locked=yes"] {
-        assert_fails(&build(&folder, &[arg]), 2, "takes only --locked and --json");
+        assert_fails(
+            &build(&folder, &[arg]),
+            2,
+            &format!("`build` does not take {arg}"),
+        );
     }
     let output = build(Path::new("/"), &[]);
     assert_fails(&output, 2, "there is no auris.toml in / or above it");
