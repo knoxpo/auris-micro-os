@@ -70,6 +70,7 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const all = (selector: string) => [...root.querySelectorAll(selector)].map(box);
 
   const hero = one('.au-hero');
+  const name = one('.au-name');
   const modules = all('.au-module');
   const emulator = one('.au-emulator');
   const screens = all('.au-emulator > *');
@@ -82,7 +83,7 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const numbers = all('.au-panels[data-count="3"] > *');
   const family = all('.au-family > *');
   const closing = one('.au-closing');
-  if (!hero || modules.length !== 4 || !emulator || !layers || !text || !boards || !choice || !closing) return null;
+  if (!hero || !name || modules.length !== 4 || !emulator || !layers || !text || !boards || !choice || !closing) return null;
   if (!slabs.length || !sides.length || !numbers.length || !family.length) return null;
 
   const width = origin.width;
@@ -128,16 +129,19 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   };
   const reach = (panel: Box) => panels.push([panel.element, panel.top]);
 
-  // Out of the circuit, to the four parts.
+  // Out of the circuit, through the meaning of the name, to the four parts.
   const start = hero.bottom - FADE;
   const begin = row(bundle(below ?? (wide ? corridor : width * 0.7), count, pitch), start);
+  const through = (y: number) => row(bundle(port, count, pitch), y);
+  link(begin, through(name.top), hero.bottom, name.top, { first: true });
+  reach(name);
   const [micro, cli, ota, connect] = modules;
   const inTwo = (left: Box, y: number): Point[] => [
     ...row(bundle(left.left + (left.right - left.left) * 0.7, 2, pitch), y),
     ...row(bundle(corridor, 4, pitch).slice(2), y),
   ];
   if (wide) {
-    link(begin, inTwo(micro, micro.top), hero.bottom, micro.top, { first: true });
+    link(through(name.bottom), inTwo(micro, micro.top), name.bottom, micro.top);
     for (const [above, below] of [[micro, ota], [cli, connect]]) {
       const xs = [0.3, 0.7].flatMap((share) =>
         bundle(above.left + (above.right - above.left) * share, 2, pitch),
@@ -149,7 +153,7 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
     }
     link(inTwo(ota, ota.bottom), row(bundle(port, count, pitch), emulator.top), ota.bottom, emulator.top);
   } else {
-    link(begin, row(bundle(port, count, pitch), micro.top), hero.bottom, micro.top, { first: true });
+    link(through(name.bottom), through(micro.top), name.bottom, micro.top);
     for (const [i, above] of modules.slice(0, -1).entries()) {
       const below = modules[i + 1];
       for (const x of bundle(port, count, pitch)) {

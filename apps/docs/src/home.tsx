@@ -9,6 +9,7 @@ import { Hero } from './hero';
 import type { Outlets } from './lanes';
 import { ModuleMark } from './marks';
 import { Command, Section, SiteLayout } from './product';
+import { Name } from './name';
 import { ProfilePanel } from './profiles';
 import { repository } from './site';
 
@@ -143,6 +144,8 @@ export function Home() {
         <Hero outlets={outlets} />
 
         <div className="au-wide au-sections">
+          <Name />
+
           <Section
             title="One system, four parts"
             text="Everything between your code and the chip, made to work together."

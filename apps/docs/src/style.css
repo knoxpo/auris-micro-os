@@ -743,15 +743,6 @@ button.au-part:hover,
   font-size: 1.125rem;
   line-height: 1.6;
 }
-.au-hero .au-meaning {
-  max-width: none;
-  color: var(--color-fd-foreground);
-  font: 500 1.0625rem / 1.4 var(--font-display);
-}
-.au-meaning b {
-  color: var(--color-fd-primary);
-  font-weight: 700;
-}
 .au-gap {
   display: none;
 }
@@ -864,6 +855,137 @@ button.au-part:hover,
 .au-section > header a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* The meaning of the name. Its pictures light up when the light of the lanes gets there. */
+.au-meaning {
+  color: var(--color-fd-foreground);
+  font: 500 clamp(1.1875rem, 2.2vw, 1.5rem) / 1.35 var(--font-display);
+}
+.au-meaning b {
+  color: var(--color-fd-primary);
+  font-weight: 700;
+}
+.au-name {
+  overflow: hidden;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+}
+.au-name-words {
+  display: grid;
+  gap: 2.25rem 1.5rem;
+  padding: 1.5rem;
+}
+.au-name-words li {
+  display: grid;
+  align-content: start;
+  gap: 0.625rem;
+}
+.au-name-words svg {
+  width: 100%;
+  max-height: 13rem;
+  margin-bottom: 0.625rem;
+  padding: 0.75rem;
+  border-radius: var(--auris-radius-control);
+  background: #12141d;
+}
+.au-name-words h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font: 600 1.1875rem / 1.2 var(--font-display);
+  letter-spacing: -0.01em;
+}
+.au-name-words h3 span {
+  color: var(--color-fd-primary);
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+.au-name :is(p, dd) {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+.au-name-reasons {
+  display: grid;
+  gap: 1.5rem;
+  padding: 1.75rem 1.5rem;
+  border-top: 1px solid var(--color-fd-border);
+}
+.au-name-reasons dt {
+  margin-bottom: 0.5rem;
+  font: 600 1.0625rem / 1.3 var(--font-display);
+}
+@media (min-width: 40rem) {
+  .au-name-words {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (min-width: 56rem) {
+  .au-name-reasons {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2.5rem;
+  }
+}
+@media (min-width: 72rem) {
+  .au-name-words {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.au-name svg :is(.box, .wire, .pin) {
+  fill: none;
+  stroke: #4a4e6b;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transition: stroke 600ms;
+}
+.au-name svg .pin {
+  stroke: #b99a62;
+}
+.au-name svg .box {
+  fill: #1b1e2b;
+}
+.au-name svg .box.lit {
+  fill: #26284a;
+  stroke: #7475d6;
+}
+.au-name svg .gap {
+  fill: #12141d;
+}
+.au-name svg .core {
+  fill: #3a3e5c;
+  transition: fill 600ms;
+}
+.au-name svg text {
+  fill: #f8f7f3;
+  font: 500 12px var(--font-mono);
+  text-anchor: middle;
+}
+.au-name svg .faint {
+  fill: #9a9eb3;
+  font-size: 10.5px;
+}
+.au-name[data-powered] svg :is(.box, .wire)[data-lit] {
+  stroke: #7475d6;
+}
+.au-name[data-powered] svg .core[data-lit] {
+  fill: #b0b1ff;
+}
+.au-name[data-powered] svg .core[data-row="1"] {
+  fill: #7475d6;
+}
+.au-name[data-powered] svg .core[data-row="2"] {
+  fill: #5a5d8c;
+}
+.au-name li:nth-child(2) svg * {
+  transition-delay: 150ms;
+}
+.au-name li:nth-child(3) svg * {
+  transition-delay: 300ms;
+}
+.au-name li:nth-child(4) svg * {
+  transition-delay: 450ms;
 }
 
 .au-modules {
@@ -1217,6 +1339,12 @@ button.au-part:hover,
   border-top: 1px solid var(--color-fd-border);
   color: var(--color-fd-muted-foreground);
   font-size: 0.8125rem;
+}
+.au-heart {
+  color: #c8434f;
+}
+.dark .au-heart {
+  color: #ff8f9c;
 }
 .au-footer .au-copyright {
   margin-top: 3.5rem;

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import type { Outlets } from './lanes';
 import type { Scene } from './processor';
-import { Meaning } from './site';
 
 const watchTheme = (changed: () => void) => {
   const observer = new MutationObserver(changed);
@@ -58,7 +57,6 @@ export function Hero({ outlets }: { outlets: Outlets }) {
           <br />
           to hardware.
         </h1>
-        <Meaning />
         <p>
           Auris Micro OS is a small real-time operating system in Rust, with a kernel and a
           bootloader of its own.

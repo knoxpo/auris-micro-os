@@ -78,24 +78,6 @@ function FooterLink({ url, children }: { url: string; children: ReactNode }) {
   return url.startsWith('/') && !url.endsWith('.txt') ? <Link to={url}>{children}</Link> : <a href={url}>{children}</a>;
 }
 
-/** What the letters of the name stand for, from the brand guide. */
-export function Meaning() {
-  return (
-    <p className="au-meaning">
-      {['Adaptive', 'Unified', 'Runtime', 'for', 'Integrated', 'Systems'].map((word) =>
-        word === 'for' ? (
-          'for '
-        ) : (
-          <span key={word}>
-            <b>{word[0]}</b>
-            {word.slice(1)}{' '}
-          </span>
-        ),
-      )}
-    </p>
-  );
-}
-
 /** The foot of the home page and the product pages: where everything is. */
 export function Footer() {
   return (
@@ -104,7 +86,6 @@ export function Footer() {
         <div className="au-footer-top">
           <div>
             <Logo className="w-44" />
-            <Meaning />
             <p>A small real-time operating system in Rust, for constrained microcontrollers.</p>
           </div>
           {columns.map(([title, links]) => (
@@ -131,9 +112,12 @@ export function Copyright() {
   return (
     <div className="au-copyright">
       <p>
-        © 2026 <a href="https://knoxpo.com">Knoxpo Solutions</a>
+        Baked with{' '}
+        <span className="au-heart" role="img" aria-label="love">
+          ♥
+        </span>{' '}
+        in India · © 2026 <a href="https://knoxpo.com/">Knoxpo Solutions</a> · MIT or Apache-2.0
       </p>
-      <p>No release yet</p>
     </div>
   );
 }
