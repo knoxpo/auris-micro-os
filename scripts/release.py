@@ -3,10 +3,14 @@ Start it with `python3 -I`, after `. scripts/env.sh`.
 
   scripts/release.py check               the version, and what is in the way of a release
   scripts/release.py version X.Y.Z       set the version. Commits and tags nothing
+                                         A preview is X.Y.Z-preview.N
   scripts/release.py build [--target T]  build the command, its archive and its npm package
   scripts/release.py pack                the npm launcher, the install scripts and SHA256SUMS
   scripts/release.py test                install the files for this computer and start the command
-  scripts/release.py publish [--yes]     publish the npm packages. Without --yes, a dry run
+  scripts/release.py draft [--yes]       make the draft on GitHub. Without --yes, only show it
+  scripts/release.py publish [--yes]     hand the packages to npm. Without --yes, a dry run
+
+On npm, nobody can install them until a person approves them there with a second factor.
 
 The files go to target/release-files: `github` for the release page, and `npm`.
 """
@@ -23,7 +27,10 @@ TARGETS = {
     "x86_64-pc-windows-msvc": "win32-x64",
 }
 WINDOWS = "x86_64-pc-windows-msvc"
-VERSION = r"\d+\.\d+\.\d+"
+# A release, or a preview of one. scripts/install.sh and install.ps1 take the same.
+VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?"
+# The first npm that can stage a package.
+NPM = (11, 15, 0)
 # One time for every packed file, so that the same input gives the same bytes. npm uses it too.
 TIME = 499162500
 TIME_PARTS = (1985, 10, 26, 8, 15, 0)
@@ -57,8 +64,17 @@ def cargo_toml():
 def current_version():
     version = workspace_setting(cargo_toml(), "version")
     if not re.fullmatch(VERSION, version or ""):
-        fail(f"the version in Cargo.toml is {version}, and not three numbers")
+        fail(f"the version in Cargo.toml is {version}, and not one such as 0.1.0 or 0.1.0-preview.1")
     return version
+
+
+def is_preview(version):
+    return "-" in version
+
+
+def notes(version):
+    """The text of the release page."""
+    return ROOT / f"docs/releases/{version}.md"
 
 
 def licence_files():
@@ -87,6 +103,8 @@ def obstacles(version):
     old = [name for name in TEXTS if UNPUBLISHED.search((ROOT / name).read_text(encoding="utf-8"))]
     if old:
         found.append(f"these still say that there is no release: {', '.join(old)}")
+    if not notes(version).is_file():
+        found.append(f"there are no release notes in {notes(version).relative_to(ROOT).as_posix()}")
     if git("status", "--porcelain"):
         found.append("the checkout has changes that are not committed")
     if f"v{version}" not in git("tag", "--points-at", "HEAD").split():
@@ -107,7 +125,7 @@ def check():
 
 def set_version(version):
     if not re.fullmatch(VERSION, version):
-        fail(f"{version} is not three numbers, such as 0.1.0")
+        fail(f"{version} is not a version such as 0.1.0 or 0.1.0-preview.1")
     old = current_version()
     text = re.sub(rf'(^\[workspace\.package\]\n(?:(?!\[).*\n)*?version *= *"){re.escape(old)}"',
                   rf'\g<1>{version}"', cargo_toml(), count=1, flags=re.M)
@@ -284,6 +302,18 @@ def pack_program(version, target, program):
     ])
 
 
+def install_script(name, version):
+    """The script for the release page. In a preview it installs that preview, because the address of
+    the latest release never leads to one. In a normal release it installs the latest."""
+    text = (ROOT / "scripts" / name).read_bytes()
+    if not is_preview(version):
+        return text
+    line = {"install.sh": b"\npreview=%s\n", "install.ps1": b"\n    $preview = '%s'\n"}[name]
+    if text.count(line % b"") != 1:
+        fail(f"scripts/{name} has no single line for the version of a preview")
+    return text.replace(line % b"", line % version.encode())
+
+
 def pack():
     version = current_version()
     github().mkdir(parents=True, exist_ok=True)
@@ -300,7 +330,7 @@ def pack():
     ])
     scripts = ["install.sh", "install.ps1"]
     for name in scripts:
-        (github() / name).write_bytes((ROOT / "scripts" / name).read_bytes())
+        (github() / name).write_bytes(install_script(name, version))
 
     # Files of an older version must not get into this release.
     archives = [archive_name(version, target) for target in TARGETS]
@@ -337,8 +367,11 @@ def test():
 def test_script(version, work):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(github())))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    env = {"HOME": str(work), "PATH": os.environ["PATH"], "SHELL": "/bin/zsh", "AURIS_VERSION": version,
+    env = {"HOME": str(work), "PATH": os.environ["PATH"], "SHELL": "/bin/zsh",
            "AURIS_BASE_URL": f"http://127.0.0.1:{server.server_port}"}
+    # The script of a preview knows its version.
+    if not is_preview(version):
+        env["AURIS_VERSION"] = version
 
     def script(*args):
         subprocess.run(["sh", str(github() / "install.sh"), *args], env=env, check=True, start_new_session=True)
@@ -380,6 +413,60 @@ def test_launcher(version, target, work):
 
 # Publishing.
 
+def draft(live):
+    """Makes the draft on GitHub, or fills the one that an earlier start left behind."""
+    version = current_version()
+    tag = f"v{version}"
+    files = [github() / name for name in ("SHA256SUMS", "install.ps1", "install.sh")]
+    files += [github() / archive_name(version, target) for target in TARGETS]
+    found = obstacles(version) + [f"{path.name} is missing" for path in files if not path.exists()]
+    # The workflow can be started on any tag, also on another one of the same commit.
+    started = os.environ.get("GITHUB_REF_NAME")
+    if live and started and started != tag:
+        found.append(f"the workflow was started on {started}, and not on the tag {tag}")
+    for reason in found:
+        print(f"in the way: {reason}")
+    create = ["release", "create", tag, *map(str, files), "--draft", "--verify-tag", "--title", f"Auris {version}",
+              "--notes-file", str(notes(version)), *(["--prerelease"] if is_preview(version) else [])]
+    if not live:
+        return print(f"would run: gh {' '.join(create)}\nThis was a dry run. There is no draft.")
+    if found:
+        fail("no draft was made")
+    program = shutil.which("gh") or fail("gh is not in PATH. No draft was made")
+    there = subprocess.run([program, "release", "view", tag, "--json", "isDraft", "--jq", ".isDraft"],
+                           cwd=ROOT, capture_output=True, text=True)
+    if there.returncode and "release not found" not in there.stderr:
+        fail(f"could not ask GitHub for the release: {there.stderr.strip()}")
+    if there.returncode:
+        subprocess.run([program, *create], cwd=ROOT, check=True)
+        print(f"made the draft of {tag}")
+    elif there.stdout.strip() == "true":
+        subprocess.run([program, "release", "upload", tag, *map(str, files), "--clobber"], cwd=ROOT, check=True)
+        print(f"{tag} was a draft already. It has these files now, and its text stays")
+    else:
+        print(f"{tag} is public already, so it stays as it is")
+
+
+def npm_version(program):
+    said = subprocess.run([program, "--version"], capture_output=True, text=True).stdout.strip()
+    numbers = re.match(r"([0-9]+)\.([0-9]+)\.([0-9]+)", said)
+    return tuple(map(int, numbers.groups())) if numbers else (0, 0, 0)
+
+
+def is_published(program, name, version):
+    said = subprocess.run([program, "view", f"{name}@{version}", "version"], capture_output=True, text=True)
+    return said.returncode == 0 and said.stdout.strip() == version
+
+
+def is_staged(program, name, version):
+    """Whether it waits for approval on npm. If npm does not say, staging it again fails and says so."""
+    said = subprocess.run([program, "stage", "list", name, "--json"], capture_output=True, text=True)
+    try:
+        return any(item["packageName"] == name and item["version"] == version for item in json.loads(said.stdout))
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def publish(live):
     version = current_version()
     found = obstacles(version)
@@ -390,25 +477,39 @@ def publish(live):
     for reason in found:
         print(f"in the way: {reason}")
     if live and found:
-        fail("nothing was published")
+        fail("nothing was handed to npm")
     program = shutil.which("npm")
     if live and not program:
-        fail("npm is not in PATH. Nothing was published")
+        fail("npm is not in PATH. Nothing was handed to it")
+    if program and npm_version(program) < NPM:
+        fail(f"npm has to be {'.'.join(map(str, NPM))} or newer, because older ones cannot stage a package")
+    # Without a tag of its own, a preview would become what `npm install` gets.
+    tag = "preview" if is_preview(version) else "latest"
+    waiting = False
     for name, path in files.items():
-        command = ["publish", str(path), "--access", "public"]
+        command = ["stage", "publish", str(path), "--access", "public", "--tag", tag]
+        # Also in a dry run, because npm refuses even that for a version that is there.
+        if program and is_published(program, name, version):
+            print(f"{name} {version} is on npm already")
+            continue
         if not live:
-            print(f"would run: npm {' '.join(command)}")
+            print(f"would run: npm {' '.join(command)}", flush=True)
             if program and path.exists():
                 subprocess.run([program, *command, "--dry-run"], check=True)
             continue
-        there = subprocess.run([program, "view", f"{name}@{version}", "version"], capture_output=True, text=True)
-        if there.returncode == 0 and there.stdout.strip() == version:
-            print(f"{name} {version} is on npm already")
+        waiting = True
+        if is_staged(program, name, version):
+            print(f"{name} {version} waits for approval already")
             continue
         # Shows on npm which workflow built it. Only works there.
         proof = ["--provenance"] if os.environ.get("GITHUB_ACTIONS") == "true" else []
         subprocess.run([program, *command, *proof], check=True)
-    print(f"published {version} on npm" if live else "This was a dry run. Nothing was published.")
+    if not live:
+        print("This was a dry run. Nothing was handed to npm.")
+    elif waiting:
+        print(f"{version} waits on npm. Approve all {len(files)} packages there, under Staged Packages")
+    else:
+        print(f"all packages of {version} are on npm already")
 
 
 def main(args):
@@ -424,6 +525,8 @@ def main(args):
         pack()
     elif args == ["test"]:
         test()
+    elif args in (["draft"], ["draft", "--yes"]):
+        draft("--yes" in args)
     elif args in (["publish"], ["publish", "--yes"]):
         publish("--yes" in args)
     else:
