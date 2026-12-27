@@ -42,7 +42,7 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
-    -p auris-ota -p auris-signature -p auris-storage \
+    -p auris-ota -p auris-signature -p auris-storage -p auris-supervisor \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
@@ -55,14 +55,15 @@ esp32() {
     scripts/own_code.sh
 }
 # The bootloader and the tests that run on the board, in both layouts of Lite and in
-# Nano. Each has to fit. `ota-test` needs a second slot, so for Nano its build has to stop.
+# Nano. Each has to fit. `ota-test` and `trial-test` need a second slot, so for Nano the build of
+# `ota-test` has to stop.
 small() {
   local AURIS_PROFILE test tests out built=target/esp32/xtensa-esp32-none-elf/release
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test"
-    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test"
+    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test trial-test"
     for test in $tests; do
       cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
         --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
