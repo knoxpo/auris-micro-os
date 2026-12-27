@@ -177,7 +177,8 @@ fn auris_port_reschedule() -> bool {
     unsafe { asm!("rsil {0}, 3", out(reg) state) };
     let now = state & 0xF == 0;
     if now {
-        // SAFETY: this is a thread, because interrupt handlers call `request_switch` instead.
+        // SAFETY: nothing was masked, so this is a thread: the runtime runs every interrupt handler
+        // with its own level masked. Now levels 1 to 3 are masked, and the kernel has started.
         unsafe { interrupt::switch_now() };
     } else {
         interrupt::request_switch();
