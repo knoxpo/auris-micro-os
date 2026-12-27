@@ -21,8 +21,8 @@
 //!   manifest differs in any byte, or the slot does not match, the update starts from zero.
 //!
 //! Each `write` erases at most one sector of the slot, so the caller decides how much time the
-//! radio gets in between. Every 64 KiB it also saves the progress, which now and then erases one
-//! more sector.
+//! radio gets in between. The first one also erases the record of the old image. Every 64 KiB it
+//! saves the progress, which now and then erases one more sector.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -30,7 +30,7 @@ mod keys;
 mod manifest;
 mod progress;
 
-use auris_boot::{Flash, ImageRecord, Layout, Region, RegionFlash, Slot};
+use auris_boot::{Flash, IMAGE_RECORD_LEN, ImageRecord, Layout, Region, RegionFlash, Slot};
 pub use auris_signature::PUBLIC_KEY_LEN;
 pub use keys::Keys;
 pub use manifest::{Boards, MAX_MANIFEST, Manifest};
@@ -192,10 +192,16 @@ impl<V: Verifier> Device<'_, V> {
         if let Some(saved) = saved {
             update.resume(flash, &saved).map_err(Error::flash)?;
         }
-        // The old record goes first, so it can never vouch for the new image.
-        flash
-            .erase_sector(layout.image_record(update.slot))
-            .map_err(Error::flash)?;
+        // Only `finish` may write the record. Without anything in the slot, the first `write` erases
+        // it. So many updates that only begin do not wear out its sector.
+        let at = layout.image_record(update.slot);
+        let mut record = [0xFF; IMAGE_RECORD_LEN];
+        if update.written > 0 {
+            flash.read(at, &mut record).map_err(Error::flash)?;
+        }
+        if record != [0xFF; IMAGE_RECORD_LEN] {
+            flash.erase_sector(at).map_err(Error::flash)?;
+        }
         Ok(update)
     }
 
@@ -292,6 +298,10 @@ impl Update {
     }
 
     fn store<F: Flash>(&mut self, flash: &mut F, data: &[u8]) -> Result<(), F::Error> {
+        if self.written == 0 {
+            // The old record goes first, so it can never vouch for the new image.
+            flash.erase_sector(self.layout.image_record(self.slot))?;
+        }
         let at = self.layout.slot(self.slot) + self.written;
         if at.is_multiple_of(self.layout.sector_size) {
             flash.erase_sector(at)?;

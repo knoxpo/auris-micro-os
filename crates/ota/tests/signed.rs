@@ -182,7 +182,8 @@ fn the_limit_holds_against_the_update_itself() {
     let wrong = with_keys(Slot::B, &keys);
     let r = signed_by(&TEST_KEY, &manifest(2));
     let mut limited = right.limit(&mut f, || ());
-    let result = wrong.begin(&mut limited, &r.manifest, &r.signature, |_| Ok(()));
+    let update = wrong.begin(&mut limited, &r.manifest, &r.signature, |_| Ok(()));
+    let result = update.unwrap().write(&mut limited, 0, &r.image[..SECTOR]);
     let refused = BootError::Flash(RegionError::Refused(RangeError::Outside));
     assert_eq!(result.err(), Some(Error::Boot(refused)));
     let outside = Err(RegionError::Refused(RangeError::Outside));

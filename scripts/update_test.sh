@@ -23,8 +23,8 @@ work=$PWD/target/update-test/$layout
 rm -rf "$work"
 mkdir -p "$work"
 # The keys are only for this run, and stay in the folder for builds.
-export AURIS_HOME=$work/home
-(cd "$work" && "$auris" ota key update-test && "$auris" ota key wrong) >"$work/keys.log"
+(cd "$work" && for name in update-test wrong; do "$auris" ota key "$name" --file "$work/keys/$name.key"; done) \
+  >"$work/keys.log"
 export AURIS_UPDATE_KEY=$work/update-test.pub
 
 built=target/esp32/xtensa-esp32-none-elf/release
@@ -33,15 +33,16 @@ make() { # <version> [feature]
     --target-dir target/esp32 -p auris-bootloader-esp32 -p example-esp32-update-test $layout_args \
     ${2:+--features example-esp32-update-test/$2}
   scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-update-test" "$1" "$work/$1"
-  "$auris" ota sign --product update-test --file "$work/$1/all.img" --out "$work/$1.ota"
+  "$auris" ota sign --product update-test --file "$work/$1/all.img" --out "$work/$1.ota" \
+    --key "$work/keys/update-test.key"
 }
 make 0.0.1
 make 0.0.2 second
 make 0.0.3 broken
 "$auris" ota sign --product update-test --file "$work/0.0.2/all.img" --out "$work/wrong-key.ota" \
-  --key "$AURIS_HOME/keys/wrong.key"
+  --key "$work/keys/wrong.key"
 "$auris" ota sign --product other --file "$work/0.0.2/all.img" --out "$work/wrong-product.ota" \
-  --key "$AURIS_HOME/keys/update-test.key"
+  --key "$work/keys/update-test.key"
 
 if [ "$1" = emulator ]; then
   /usr/bin/python3 -I scripts/update_test.py "$auris" "$work" "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$(of_layout size)"

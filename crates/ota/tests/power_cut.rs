@@ -289,7 +289,7 @@ fn saving_the_progress_and_confirming_the_running_slot() {
     cut_at(&[Point::KeepRunning]);
 }
 
-/// The power goes again and again, each time after 40 more operations. The update still ends.
+/// The power goes again and again, each time after 39 more operations. The update still ends.
 #[test]
 fn an_update_ends_in_spite_of_many_cuts() {
     let r = release(2);
@@ -298,7 +298,7 @@ fn an_update_ends_in_spite_of_many_cuts() {
         let mut tries = 0;
         loop {
             tries += 1;
-            f.left = Some((40, damage));
+            f.left = Some((39, damage));
             let done = install(&mut f, Slot::A, &r).is_ok();
             f.left = None;
             if done {

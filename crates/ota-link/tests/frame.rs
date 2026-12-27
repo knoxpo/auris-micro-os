@@ -1,6 +1,6 @@
 //! Frames, and everything that is none.
 
-use auris_ota_link::{Receiver, Reply, Request, State, encode, room};
+use auris_ota_link::{Reason, Receiver, Reply, Request, State, encode, room};
 
 fn frame(number: u16, message: &[u8]) -> Vec<u8> {
     let mut buffer = vec![0xEE; room(message.len())];
@@ -76,6 +76,52 @@ fn text_around_frames_does_no_harm() {
     let found = read(&mut receiver, &line);
     let expected = [(1, &b"one"[..]), (2, b"two"), (3, b"three")];
     assert_eq!(found, expected.map(|(n, text)| (n, text.to_vec())));
+}
+
+#[test]
+fn another_version_of_the_format_is_ignored() {
+    // Version, kind, number and message, without a zero.
+    for (version, frames) in [(1, 1), (2, 0)] {
+        let mut content = vec![version, 7, 1, 1, b'x'];
+        content.extend(auris_boot::crc32(&content).to_le_bytes());
+        assert!(!content.contains(&0));
+        let bytes = [&[0, content.len() as u8 + 1][..], &content, &[0]].concat();
+        assert_eq!(read(&mut Receiver::<64>::new(), &bytes).len(), frames);
+    }
+}
+
+#[test]
+fn every_refusal_has_its_own_reason() {
+    use auris_ota::{Error, NotReady, Refusal};
+    type Any = Error<()>;
+    let refused = |refusal| Reason::from(Any::Refused(refusal));
+    let not_ready = |why| refused(Refusal::NotReady(why));
+    let reasons = [
+        refused(Refusal::NoUpdates),
+        refused(Refusal::Manifest),
+        refused(Refusal::Signature),
+        refused(Refusal::Product),
+        refused(Refusal::BoardRevision),
+        refused(Refusal::Target),
+        refused(Refusal::Size),
+        refused(Refusal::SameVersion),
+        refused(Refusal::OlderVersion),
+        refused(Refusal::OlderEpoch),
+        refused(Refusal::Bootloader),
+        refused(Refusal::FlashLayout),
+        not_ready(NotReady::Busy),
+        not_ready(NotReady::Power),
+        not_ready(NotReady::OutputActive),
+        Any::Boot(auris_boot::Error::NotConfirmed).into(),
+        Any::Boot(auris_boot::Error::Flash(())).into(),
+        Any::Length.into(),
+        Any::WrongImage.into(),
+        Reason::NoOffer,
+    ];
+    // In the order of the table in the docs.
+    for (i, reason) in reasons.into_iter().enumerate() {
+        assert_eq!(reason as usize, i + 1, "{reason:?}");
+    }
 }
 
 /// Longer than the buffer, with and without a zero in it. The next frame counts again.

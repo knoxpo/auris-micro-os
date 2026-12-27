@@ -36,6 +36,8 @@ struct Running {
     service: Service,
     ready: Result<(), NotReady>,
     number: u16,
+    /// How many signatures it had to check.
+    checks: usize,
 }
 
 impl Running {
@@ -46,6 +48,7 @@ impl Running {
             service: Service::new(),
             ready: Ok(()),
             number: 0,
+            checks: 0,
         }
     }
 
@@ -75,8 +78,11 @@ impl Running {
                 &device,
                 &mut self.flash,
                 || (),
-                |_| self.ready,
-                |reply| sent.extend(reply),
+                || self.ready,
+                |reply, checked| {
+                    self.checks += usize::from(checked);
+                    sent.extend(reply);
+                },
             );
         }
         sent
@@ -275,8 +281,11 @@ fn what_does_not_fit_is_refused() {
         (change(&|m| m.version = [0, 0, 9]), Reason::OlderVersion),
         (change(&|m| m.epoch = 1), Reason::OlderEpoch),
     ] {
+        let checks = device.checks;
         assert_eq!(device.offer(&release), REFUSED(reason));
         assert_eq!(device.part(&release, 0), REFUSED(Reason::NoOffer));
+        // The device rests after each.
+        assert_eq!(device.checks, checks + 1);
     }
     for (not_ready, reason) in [
         (NotReady::Busy, Reason::Busy),
@@ -287,6 +296,113 @@ fn what_does_not_fit_is_refused() {
         assert_eq!(device.offer(&signed(2)), REFUSED(reason));
     }
     assert_eq!(device.flash.log, [], "a refusal changed flash");
+}
+
+/// The program can say no at any time. It keeps what is there, and goes on later.
+#[test]
+fn a_no_in_the_middle_changes_nothing() {
+    let mut device = Running::new(from_cable());
+    let new = signed(2);
+    let half = 4 * PART as u32;
+    device.parts(&new, half);
+    let changes = device.flash.log.len();
+    device.ready = Err(NotReady::OutputActive);
+    let no = REFUSED(Reason::OutputActive);
+    assert_eq!(device.part(&new, half), no);
+    assert_eq!(device.offer(&new), no);
+    assert_eq!(device.flash.log.len(), changes);
+    device.ready = Ok(());
+    assert_eq!(device.part(&new, half), ready(&new, half + PART as u32));
+    device.parts(&new, SIZE);
+    let changes = device.flash.log.len();
+    device.ready = Err(NotReady::Busy);
+    assert_eq!(device.finish(&new), REFUSED(Reason::Busy));
+    assert_eq!(device.flash.log.len(), changes);
+    assert!(!device.service.is_selected());
+    device.ready = Ok(());
+    assert!(matches!(device.finish(&new), Reply::Done { .. }));
+    // Asked again, it was all one offer.
+    assert_eq!(device.checks, 1);
+}
+
+/// Without a restart in between.
+#[test]
+fn another_release_can_follow() {
+    let mut device = Running::new(from_cable());
+    let (first, second) = (signed(2), signed(3));
+    let half = 70 * PART as u32;
+    device.parts(&first, half);
+    assert_eq!(device.offer(&second), ready(&second, 0));
+    assert_eq!(device.part(&first, half), REFUSED(Reason::NoOffer));
+    device.parts(&second, SIZE);
+    assert!(matches!(device.finish(&second), Reply::Done { .. }));
+    // Also after one was selected.
+    let third = signed(4);
+    assert_eq!(device.offer(&third), ready(&third, 0));
+    assert!(!device.service.is_selected());
+    device.parts(&third, SIZE);
+    assert!(matches!(device.finish(&third), Reply::Done { .. }));
+    device.restart();
+    assert_eq!(device.status(), (4, State::OnTrial));
+}
+
+/// Two releases in turn, as somebody without the key can send them.
+#[test]
+fn many_offers_do_not_wear_out_flash() {
+    let mut device = Running::new(from_cable());
+    put(&mut device.flash, Slot::B, 0);
+    let (first, second) = (signed(2), signed(3));
+    device.parts(&first, 65 * 1024);
+    let changes = device.flash.log.len();
+    for _ in 0..20 {
+        device.offer(&second);
+        device.offer(&first);
+    }
+    assert_eq!(device.flash.log.len(), changes);
+}
+
+/// The release is named by a CRC-32, which anybody can meet with other bytes.
+#[test]
+fn the_same_checksum_is_not_the_same_release() {
+    let mut device = Running::new(from_cable());
+    let new = signed(2);
+    let wanted = release_id(&new.manifest);
+    let mut forged = b"somebody else made this".to_vec();
+    forged.extend(four_bytes_for(&forged, wanted));
+    assert_eq!(release_id(&forged), wanted);
+    let forged = Release {
+        manifest: forged,
+        signature: [0; 64],
+        image: Vec::new(),
+    };
+    device.parts(&new, SIZE);
+    assert_eq!(device.offer(&forged), REFUSED(Reason::Manifest));
+    device.finish(&new);
+    assert_eq!(device.offer(&forged), REFUSED(Reason::Manifest));
+    assert!(matches!(device.offer(&new), Reply::Done { .. }));
+}
+
+/// The bytes that give `start` this CRC-32 when they follow it.
+fn four_bytes_for(start: &[u8], wanted: u32) -> [u8; 4] {
+    // The CRC with four zeros behind, and what each bit of them changes in it.
+    let with = |last: u32| release_id(&[start, &last.to_le_bytes()].concat());
+    let zero = with(0);
+    let (mut left, mut found) = (zero ^ wanted, 0);
+    let mut rows: Vec<(u32, u32)> = (0..32).map(|i| (with(1 << i) ^ zero, 1 << i)).collect();
+    for bit in 0..32 {
+        let at = rows.iter().position(|(crc, _)| crc >> bit & 1 == 1);
+        let row = rows.swap_remove(at.unwrap());
+        for other in &mut rows {
+            if other.0 >> bit & 1 == 1 {
+                *other = (other.0 ^ row.0, other.1 ^ row.1);
+            }
+        }
+        if left >> bit & 1 == 1 {
+            left ^= row.0;
+            found ^= row.1;
+        }
+    }
+    found.to_le_bytes()
 }
 
 #[test]
@@ -381,8 +497,8 @@ fn one_slot_takes_no_update() {
         let bytes = link::encode(&mut buffer, request.kind(), 1, |to| request.write(to)).unwrap();
         let mut sent = Vec::new();
         for &byte in bytes {
-            let answer = |reply: &[u8]| sent = reply.to_vec();
-            service.take(byte, &one_slot, &mut flash, || (), |_| Ok(()), answer);
+            let answer = |reply: &[u8], _| sent = reply.to_vec();
+            service.take(byte, &one_slot, &mut flash, || (), || Ok(()), answer);
         }
         let mut receiver = Receiver::<200>::new();
         let (last, start) = sent.split_last().unwrap();

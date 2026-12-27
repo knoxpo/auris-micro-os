@@ -39,10 +39,13 @@ fn updates(cx: ThreadCx) -> ! {
 
 Add `UPDATES` to `auris::app!`. Write this first version with `auris flash`. All later ones can come as updates.
 
-The last argument decides whether the device may update now. Return `Err(NotReady::Busy)`, `Power` or `OutputActive`, and the device refuses. It is asked before flash is changed, and again before the restart, which waits until the answer is `Ok`.
+The last argument decides whether the device may update now. Return `Err(NotReady::Busy)`, `Power` or `OutputActive`, and the device refuses. It is asked at the offer, before each part of 1 KiB is written, before the last check, and before the restart. So it has to answer at once.
+
+A no in the middle keeps what has arrived. `auris ota install` asks again for 30 seconds, then stops, and the same command goes on later. The restart waits for as long as the answer is no. An output that turns on right after a yes can still meet one erase, in which no thread runs for up to 23.8 ms.
 
 - The thread takes **all serial input**. The program cannot read any itself.
 - A thread that is more urgent must not work for longer than 80 ms without a pause. Otherwise input gets lost, and the transfer takes longer.
+- A less urgent thread that prints without a pause should not stop the replies, but nobody has tried that on the ESP32.
 - With `nano`, the build stops, because Nano has one slot.
 
 In the test program, all of this takes about 66 KB of flash and 17.5 KB of memory, 16 KiB of it for the stack. The thread used up to 7,420 bytes of the stack in the emulator. A program without the feature stays the same to the byte.
@@ -60,6 +63,12 @@ In the test program, all of this takes about 66 KB of flash and 17.5 KB of memor
 ```
 
 The transfer needs no trust in the cable. Whatever arrives, only an image that a known key has signed is ever selected.
+
+Somebody at the cable without a key can still be a nuisance:
+
+- **Take time.** A signature check takes 0.16 s on the ESP32. The device rests for one second before it answers an offer that needed one, so a flood of offers leaves most of the time to the other threads. In the emulator, a less urgent thread went on printing during such a flood. Nobody has tried it on the ESP32.
+- **Undo a transfer.** Parts of another release that is signed and newer replace what has arrived so far. Your releases are such files, if people can download them. Nothing wrong gets installed, but the transfer starts again.
+- **Wear out flash.** The same parts erase sectors, again and again. Offers alone erase nothing after the first ones.
 
 ## The messages
 
@@ -95,6 +104,8 @@ Numbers have the lowest byte first. *Release* is the CRC-32 of the manifest. It 
 | 10 | An older security epoch | 20 | No such offer, for example after a restart |
 
 After a restart of the device, a part gets reason 20. The computer then offers the release again, and the reply says where to go on.
+
+The reply to Finish can get lost right before the restart. Then the computer offers the release again too. Reason 8 or 16 now means that the new version runs. After reasons 13 to 15 in the middle of a transfer, the computer sends the same request again a little later.
 
 ## The frames
 
@@ -137,10 +148,12 @@ On the computer, the real `auris` command sends releases over a pseudo terminal 
 - Frames are lost, damaged, doubled and cut, with text between them.
 - The transfer breaks at every part and goes on.
 - The device restarts in the middle, and the cable goes away.
+- The reply to the finish is lost, and an old reply comes late.
+- The program says no in the middle, or never agrees to the restart.
 - These are refused: a wrong key, another product, an older version, a damaged file, and an image that is too large.
 
 The tests of the messages, the frames and the service also run in the layouts of both sizes of `lite`.
 
-In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
+In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The test program says no at the first offer, during the transfer, and for ten seconds before the restart. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
 
 Not tested yet: anything of it on the ESP32, and on Windows or Linux as the computer.

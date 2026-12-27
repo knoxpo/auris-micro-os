@@ -11,7 +11,7 @@
 //! Numbers have the lowest byte first. The file ends with the image, whose length and SHA-256 are in
 //! the manifest.
 
-use std::{fs, path::Path};
+use std::{fs, io, path::Path};
 
 use auris_boot::{ImageRecord, Slot};
 use auris_ota::Manifest;
@@ -75,7 +75,15 @@ impl<'a> Release<'a> {
 
 /// Writes it, in place of an older release but of no other file.
 pub fn write(file: &Path, release: &Release) -> Result<(), Failure> {
-    let there = fs::read(file).unwrap_or_default();
+    let there = match fs::read(file) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            return Err(Failure::failed(format!(
+                "{} is there already, and cannot be read: {e}. Choose another place with --out",
+                file.display()
+            )));
+        }
+        there => there.unwrap_or_default(),
+    };
     if !there.is_empty() && !there.starts_with(MAGIC) {
         return Err(Failure::failed(format!(
             "{} is there already, and it is not a release. Choose another place with --out",

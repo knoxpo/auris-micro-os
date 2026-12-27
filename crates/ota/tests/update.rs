@@ -290,6 +290,33 @@ fn an_update_goes_on_where_it_was_saved() {
     install_and_confirm(&mut f, Slot::A, &r).unwrap();
 }
 
+/// The old record goes with the first bytes. It is also gone if a transfer goes on after `finish`
+/// has written it and the selection did not work.
+#[test]
+fn the_record_of_the_other_slot_goes_before_its_image() {
+    let r = release(2);
+    let record = LAYOUT.image_record(Slot::B);
+    let mut f = from_cable();
+    put(&mut f, Slot::B, 0);
+    let mut update = begin(&mut f, Slot::A, &r).unwrap();
+    assert!(!f.log.contains(&Op::Erase(record)));
+    f.log.clear();
+    update.write(&mut f, 0, &r.image[..SECTOR]).unwrap();
+    assert_eq!(
+        f.log,
+        [
+            Op::Erase(record),
+            Op::Erase(LAYOUT.slot(Slot::B)),
+            Op::Program(LAYOUT.slot(Slot::B)),
+        ]
+    );
+    send(&mut f, &mut update, &r).unwrap();
+    update.finish(&mut f).unwrap();
+    assert_ne!(read::<60>(&mut f, record), [0xFF; 60]);
+    assert_eq!(begin(&mut f, Slot::A, &r).unwrap().written(), SIZE);
+    assert_eq!(read::<60>(&mut f, record), [0xFF; 60]);
+}
+
 /// A signed manifest does not help a wrong image, and the wrong bytes are not kept.
 #[test]
 fn a_wrong_image_is_never_selected() {
