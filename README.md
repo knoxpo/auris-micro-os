@@ -12,7 +12,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, crash records |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, updates, crash records |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. Radio is not implemented yet |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
