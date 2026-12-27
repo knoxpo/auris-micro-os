@@ -1,7 +1,7 @@
 //! The log. It holds all files and folders as records, and one checked unit at its end makes
 //! each change valid. When it is long, what still counts moves to a new one.
 
-use crate::unit::{EMPTY_UNIT, MAX_BLOCKS, Map, NONE, Unit, copy, word};
+use crate::unit::{DATA, EMPTY_UNIT, MAX_BLOCKS, Map, NONE, Unit, copy, word};
 use crate::{Error, File, Fs, MAX_CHANGES, MAX_EXTENTS, MAX_NAME, Result, Volume};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"AUFS");
@@ -436,7 +436,8 @@ impl Volume<'_> {
         self.raw(at)?;
         let units = &self.fs.units;
         let generation = word(&units.buf, 8);
-        if word(&units.buf, 0) != MAGIC {
+        // The numbers from `DATA` on stand for files.
+        if word(&units.buf, 0) != MAGIC || generation >= DATA {
             return Ok(0);
         }
         if !units.is_good(at, generation) {
@@ -525,9 +526,17 @@ impl Volume<'_> {
         Ok(())
     }
 
-    /// Starts from what is on the disk.
+    /// Starts from what is on the disk. After an error, the volume has no files and no room.
     pub(crate) fn start(&mut self, read_only: bool) -> Result<()> {
-        self.reset()?;
+        let result = self.reset().and_then(|()| self.read_disk(read_only));
+        if result.is_err() {
+            self.fs.log.clear();
+            self.fs.used = Map::FULL;
+        }
+        result
+    }
+
+    fn read_disk(&mut self, read_only: bool) -> Result<()> {
         let mut limit = NONE;
         // A cut leaves a log that is not finished. The next good start removes it.
         loop {
@@ -792,7 +801,7 @@ impl Volume<'_> {
         let (mut at, mut units) = (log.end, log.units);
         self.fs.writer.generation = log.generation;
         if moves {
-            self.fs.newest += 1;
+            self.fs.newest = self.fs.newest.wrapping_add(1);
             self.fs.writer.generation = self.fs.newest;
             self.allocate(NONE, 0)?;
             (at, units) = (self.fs.new, 0);

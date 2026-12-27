@@ -266,7 +266,7 @@ impl Fs {
             log: Log::EMPTY,
             writer: Writer::EMPTY,
             cursor: Cursor::EMPTY,
-            used: Map::EMPTY,
+            used: Map::FULL,
             turn: 0,
             new: 0,
             newest: 0,
@@ -490,6 +490,7 @@ impl Volume<'_> {
             }
             file.name = name;
             let is_there = self.find(file.parent, name)?;
+            // Whether this was the last name.
             if names.size_hint().1 == Some(0) {
                 return Ok(is_there);
             }
@@ -519,14 +520,14 @@ impl Volume<'_> {
 
     /// A number that no file has.
     fn new_id(&mut self) -> Result<u32> {
-        // There are far more numbers than a log can hold files.
-        loop {
+        for _ in 0..0xFFFF {
             self.fs.last_id = self.fs.last_id % 0xFFFF + 1;
             let id = self.fs.last_id;
             if !self.fs.slots.iter().any(|s| s.id == id) && !self.find_id(id)? {
                 return Ok(id);
             }
         }
+        Err(Error::Full)
     }
 
     /// Puts a file or folder on the disk under its name. A file replaces another file.

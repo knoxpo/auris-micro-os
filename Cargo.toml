@@ -79,6 +79,9 @@ codegen-units = 1
 opt-level = 3
 [profile.release.package.auris-kernel-esp32]
 opt-level = 3
+# Its tests cut the power many thousand times. Overflow checks stay on.
+[profile.dev.package.auris-fs]
+opt-level = 2
 # It waits for the disk most of the time, so only its size matters.
 [profile.release.package.auris-fs]
 opt-level = "z"

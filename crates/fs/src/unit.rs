@@ -65,14 +65,17 @@ impl Units {
     };
 
     pub fn start(&mut self, info: &DiskInfo) -> Result<()> {
-        let needed = info.write_unit.max(info.read_unit).max(1 << UNIT_BITS);
-        let block = info.erase_unit.max(2 * needed);
         self.blocks = 0;
         self.at = NONE;
+        let needed = info.write_unit.max(info.read_unit).max(1 << UNIT_BITS);
         self.unit_bits = bits(needed);
+        if needed as usize > UNIT_MAX || needed != 1 << self.unit_bits {
+            return Err(Error::Unsupported);
+        }
+        let block = info.erase_unit.max(2 * needed);
         let block_bits = bits(block);
         self.per_block_bits = block_bits - self.unit_bits;
-        if needed as usize > UNIT_MAX || block != 1 << block_bits {
+        if block != 1 << block_bits {
             return Err(Error::Unsupported);
         }
         // More than fits a `u32` is too large in any case.
@@ -285,6 +288,7 @@ pub struct Map([u32; MAX_BLOCKS / 32]);
 
 impl Map {
     pub const EMPTY: Self = Self([0; MAX_BLOCKS / 32]);
+    pub const FULL: Self = Self([!0; MAX_BLOCKS / 32]);
 
     /// A block that is too far away counts as used.
     pub fn has(&self, block: u32) -> bool {

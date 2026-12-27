@@ -341,3 +341,80 @@ fn abilities_of_later_versions() {
     fs.mount(&mut disk).unwrap();
     fs.remove(&mut disk, "c").unwrap();
 }
+
+/// Numbers of a log that nobody reaches by normal use.
+#[test]
+fn a_log_with_the_highest_numbers() {
+    let (disk, all) = good();
+    let units = log_units(&disk.data);
+    for (generation, is_good) in [(0xFFFE_FFFF, true), (0xFFFF_0000, false), (u32::MAX, false)] {
+        let mut disk = disk.clone();
+        for &(block, unit, _) in &units {
+            let from = block * 1024 + unit * UNIT;
+            let part = &mut disk.data[from..from + UNIT];
+            if part.starts_with(b"AUFS") {
+                part[8..12].copy_from_slice(&generation.to_le_bytes());
+            }
+            seal(part, generation, block, unit);
+        }
+        let mut fs = Fs::new();
+        assert_eq!(fs.mount(&mut disk).is_ok(), is_good);
+        if is_good {
+            assert_eq!(tree(&mut fs, &mut disk).unwrap(), all);
+        }
+        use_all(disk.data, 1024);
+    }
+}
+
+/// What is left of a volume after a mount that failed: nothing, and no way to write.
+#[test]
+fn a_mount_that_failed() {
+    let (mut disk, _) = good();
+    let mut fs = Fs::new();
+    assert_eq!(fs.space(), 0);
+    assert_eq!(fs.size(&mut disk, "c"), Err(Error::NotFound));
+    fs.mount(&mut disk).unwrap();
+    let file = fs.open(&mut disk, "c", Open::Append).unwrap();
+    let (block, unit, _) = log_units(&disk.data)[1];
+    disk.data[block * 1024 + unit * UNIT] ^= 1;
+    assert_eq!(fs.mount(&mut disk), Err(Error::Damaged));
+    assert_eq!(fs.space(), 0);
+    assert_eq!(fs.close(&mut disk, file), Err(Error::NotOpen));
+    assert_eq!(fs.size(&mut disk, "c"), Err(Error::NotFound));
+    assert_eq!(fs.put(&mut disk, "c", b"1"), Err(Error::ReadOnly));
+}
+
+/// Devices that say strange things about themselves.
+#[test]
+fn strange_devices() {
+    let sizes = [
+        0,
+        1,
+        3,
+        4,
+        255,
+        256,
+        300,
+        512,
+        4096,
+        1 << 21,
+        1 << 31,
+        u32::MAX,
+    ];
+    for write_unit in sizes {
+        for erase_unit in sizes {
+            for size in [0, 1, 4096, 65536, 1 << 31, 1 << 40, u64::MAX] {
+                let mut disk = Sim::new(8, 512);
+                disk.info = DiskInfo {
+                    size,
+                    read_unit: 1,
+                    write_unit,
+                    erase_unit,
+                    erases: true,
+                };
+                disk.is_off = true;
+                assert!(Fs::new().mount(&mut disk).is_err());
+            }
+        }
+    }
+}
