@@ -38,6 +38,7 @@ scripts/run.sh onboard 120 "onboard: button ok"        # the button and the ligh
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
+AURIS_FS_FIRST=100 AURIS_FS_SEEDS=60 cargo test --release -p auris-fs  # 60 new rounds of random work for the file system
 scripts/fs_size.sh                                    # measure how much code, RAM and stack the file system takes
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test

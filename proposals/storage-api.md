@@ -219,7 +219,7 @@ without a general heap, because a heap can run out while a device works.
 | Settings store | about 9.3 KiB, with `migrate` | Measured in `storage-test` |
 | Disk and volumes | 1.5 to 2.5 KiB | Estimate |
 | Files | 7 to 14 KiB | Estimate |
-| Files with everything in the table of calls, as built in step 1 | 11.4 KiB, or 5.4 KiB only to read | Measured with `scripts/fs_size.sh`, without a driver |
+| Files with everything in the table of calls, as built in step 1 | 12.3 KiB, or 5.5 KiB only to read | Measured with `scripts/fs_size.sh`, without a driver |
 | Lock of the kernel, if nothing else uses it | about 2.7 KiB | Measured in `bench` |
 | Encryption | 2 to 3 KiB with Bluetooth in the program, else 7 to 8.5 KiB | Partly measured |
 

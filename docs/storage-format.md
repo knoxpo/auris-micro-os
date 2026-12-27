@@ -199,7 +199,11 @@ anything else:
 - Nothing is added to the old log or to a block of a file that an earlier start was filling. The log
   moves, and the last block of the file is copied.
 
-If one of these fails, the volume can only be read.
+If the disk reports an error in one of these, the mount goes on, but the volume can only be read, and
+nothing in it changes until the next mount. If the unit without a complete mark could not be written
+again, the change that it ends does not count, because it may read differently later. Nobody was told
+that this change was kept. A unit counts all the same if most bits of its mark are set: then the mark
+is only old.
 
 After an ordinary end, mounting writes nothing. There is one exception: a free block with the rest of
 an old file that starts like such a unit, with `FFFFFFFF` for example. Its first unit is overwritten
@@ -220,6 +224,7 @@ damaged at the same time. Then the old log counts, without an error, and the las
 - The smallest write is at most a unit.
 
 Each write is read back. A block that does not keep its content is not used again until the next mount.
+A bit that reads right then and wrong later is only found when that part is read.
 
 ## Encryption, later
 
@@ -268,14 +273,30 @@ So a volume for large disks is a new kind of volume. An old reader refuses it, a
 | Files and folders | Numbers up to 65,535. In practice a few hundred, because each call reads the log |
 | Lists | Each entry reads the log twice. On the simulated disk, with files of 100 bytes: 8,009 reads of 256 bytes to list 100 files, and 31,046 for 200 |
 | Name | 64 bytes. Folders in folders: no limit |
-| Pieces of a file | 32. In a volume with many holes, `Full` can come before the room is used up. See below |
+| Pieces of a file | 32. In a volume with many holes, `Full` can come before the room is used up, if much is added at once. See below |
 | Size of a file | Below 4 GiB, so the volume decides |
 
 **A file that grows over many starts** gets a new piece at each start that adds more than a block,
-because the last block is copied. On a simulated disk of 2 MiB, a file that got 5,000 bytes after each
-start was `Full` after 32 starts, at 160,000 bytes. With 300 bytes each, it was 424 starts and 127,200
-bytes. A `copy` to a new name and a `rename` back put it in one piece again. A writer could do that by
-itself, without a change of the format. This one does not yet.
+because the last block is copied. This is no rule of the format, only a way to write. When a file has
+more than 24 pieces and something is added, this writer first brings pieces together:
+
+- It takes two neighbouring pieces. The second one is copied behind the first one, as far as there is
+  room, or both go to a free place. It chooses what copies the fewest blocks.
+- Then it adds a record of the same file with the new places. So a cut leaves the old places or the new
+  ones, always with the same content, and the old blocks are free again at once.
+- It does this up to four times in a call. So a call has an end, and needs no room for a second copy
+  of the file.
+
+On a simulated disk of 2 MiB, a file that got 5,000 bytes after each start was `Full` after 32 starts
+before, with 92 % of the room free. Now it was `Full` after 403 starts, at 2,015,000 bytes, with 0.1 %
+free. With 300 bytes each, it was 6,720 starts and 2,016,000 bytes. With up to 7 files that grow in
+turn, and other sizes, at most 0.8 % of the room was left, and one start erased at most 21 blocks. On
+smaller disks of 90 to 200 blocks, with random cuts, up to 3.4 % was left. With up to six bad blocks as
+well, it was mostly 3 to 7 %, and 15 % in the worst of about 500 trials.
+
+What stays: a single call, or several without a `sync` between them, that needs more than about 8 new
+pieces can be `Full` early. And a piece with a damaged unit is not copied, so such a file can still
+reach 32 pieces.
 
 A unit of 512 bytes is only known from the disk. If a reader takes a volume with such units for one
 with 256, it answers `Damaged`.
