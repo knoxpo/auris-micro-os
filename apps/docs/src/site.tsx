@@ -59,7 +59,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
       ['SDK', '/docs/sdk/package'],
       ['Boards', '/docs/boards'],
       ['Profiles', '/docs/boards/profiles'],
-      ['ESP32 port', '/docs/esp32/start-up'],
+      ['First port', '/docs/esp32/start-up'],
     ],
   ],
   [

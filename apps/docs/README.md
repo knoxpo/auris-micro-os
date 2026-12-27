@@ -93,6 +93,13 @@ Two of them also show plans, always marked as such: `src/flows.ts` holds the ste
 connection, and `src/variants.ts` what each variant is meant to hold. The roadmap decides. When it
 changes, change these too.
 
+These pages speak of "your board" and "the first board", because Auris is meant for many. They name
+the ESP32 only where a reader needs to know what runs today. The documentation is exact about it.
+`src/boards.tsx` holds what each way to a board needs: add a new port there.
+
+Code on these pages is in `src/snippets.ts`. `scripts/highlight.ts` colours it, together with the code
+of the documentation, in the colours of the brand.
+
 ## Brand and home page
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change

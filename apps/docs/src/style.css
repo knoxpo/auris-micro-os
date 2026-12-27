@@ -1666,6 +1666,105 @@ button.au-part:hover,
   overflow-x: auto;
   font: 0.8125rem / 1.65 var(--font-mono);
 }
+/* The ways to a board, and what each one changes. */
+.au-boards {
+  display: grid;
+  gap: 0.75rem;
+}
+.au-boards-ways {
+  display: grid;
+  gap: 0.75rem;
+}
+.au-boards-ways button {
+  display: grid;
+  gap: 0.25rem;
+  align-content: center;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+  text-align: start;
+}
+.au-boards-ways button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-boards-ways button[aria-pressed="true"] {
+  border-color: var(--color-fd-primary);
+  background: var(--color-fd-accent);
+}
+.au-boards-ways span {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-boards > .au-dark {
+  display: grid;
+  gap: 1.5rem 2.5rem;
+  align-items: center;
+}
+.au-boards-text {
+  display: grid;
+  gap: 0.75rem;
+  align-content: center;
+}
+.au-boards-text h3 {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.au-boards-text p {
+  color: #b8bbcb;
+}
+.au-boards-text a {
+  width: fit-content;
+  color: #b0b1ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.au-boards ol {
+  display: grid;
+  gap: 0.375rem;
+}
+.au-boards li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5625rem 0.875rem;
+  border: 1px solid #343849;
+  border-radius: 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.au-boards li span + span {
+  color: #9a9eb3;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.au-boards li[data-share="new"] {
+  border-color: #b0b1ff;
+  background: #26284a;
+}
+.au-boards li[data-share="new"] span + span {
+  color: #b0b1ff;
+}
+.au-boards li[data-share="done"] {
+  border-color: #83d1c3;
+}
+.au-boards li[data-share="done"] span + span {
+  color: #83d1c3;
+}
+@media (min-width: 60rem) {
+  .au-boards {
+    grid-template-columns: 17rem minmax(0, 1fr);
+  }
+  .au-boards > .au-dark {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  }
+}
+@media (max-width: 59.99rem) {
+  .au-boards-text {
+    min-height: 13rem;
+  }
+}
+
 /* Code on the product pages is dark in both themes, as every piece there is. */
 .au-code-dark {
   --color-fd-card: #12141d;

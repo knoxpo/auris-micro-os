@@ -145,7 +145,7 @@ export const wifiByPhone: Flow = {
       to: 1,
       message: 'Networks here',
       text: 'The device lists the networks that it can hear itself. What it cannot reach is not offered.',
-      wrong: 'The network is missing: the device is too far away, or the router only uses 5 GHz, which the ESP32 cannot hear.',
+      wrong: 'The network is missing: the device is too far away, or the router only uses 5 GHz, which many small chips cannot hear.',
     },
     {
       title: 'Hand over',

@@ -255,7 +255,7 @@ export default function Ota() {
 
       <Today
         works={[
-          'Two slots, one trial, and the way back, shown on the ESP32',
+          'Two slots, one trial, and the way back, shown on the first board',
           'A damaged image is refused',
           'Images written over serial. auris flash always writes slot A',
         ]}

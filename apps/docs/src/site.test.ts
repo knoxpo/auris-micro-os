@@ -3,6 +3,7 @@ import { Glob } from 'bun';
 import meta from '../content/docs/meta.json';
 import cli from './cli-data.json';
 import * as flows from './flows';
+import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
 import { products } from './products';
 import { after, begin, press, running, step } from './scheduler';
@@ -58,4 +59,12 @@ test('the parts of each variant fill its flash', () => {
     expect(parts.reduce((sum, [, size]) => sum + size, 0)).toBe(flash);
   for (const row of compared) expect(row.length).toBe(6);
   expect(Math.round(Number(/program +(\d+)/.exec(cli.report)?.[1]) / 1024)).toBe(programSize);
+});
+
+test('each way to a board names parts that exist, and leaves the kernel alone', () => {
+  for (const { needs } of ways) {
+    for (const part of Object.keys(needs)) expect(boardParts).toContain(part);
+    expect(needs.Kernel).toBeUndefined();
+    expect(needs['Your program']).toBeUndefined();
+  }
 });

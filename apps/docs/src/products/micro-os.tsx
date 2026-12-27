@@ -1,6 +1,7 @@
 import { Minus, Pause, Play, Plus } from 'lucide-react';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { Boards } from '../boards';
 import { Snippet } from '../code';
 import { Points, ProductPage, Section, Today } from '../product';
 import { profiles } from '../profiles';
@@ -145,7 +146,7 @@ function Family() {
             <p className="au-variant-flash">{chosen.flash}</p>
             <p className="faint">planned for the whole flash</p>
             <p className="au-chip" data-on={chosen.works || undefined}>
-              {chosen.works ? 'Runs today, on the ESP32' : 'On the roadmap, nothing runs yet'}
+              {chosen.works ? 'Runs today, on the first board' : 'On the roadmap, nothing runs yet'}
             </p>
           </div>
         </div>
@@ -286,17 +287,19 @@ export default function MicroOs() {
             },
             {
               title: 'Its own code, down to the chip',
-              text: 'The kernel, the start-up and the bootloader link no package from Espressif.',
+              text: 'The kernel, the start-up and the bootloader link no package from the maker of the chip.',
               url: '/docs/esp32/start-up',
             },
             {
-              title: 'Ready for another chip',
+              title: 'Ready for the next chip',
               text: 'The kernel reaches the chip through one small interface. It already builds for RISC-V.',
               url: '/docs/how-it-works',
             },
           ]}
         />
       </Section>
+
+      <Boards />
 
       <Section
         title="Your program is just its threads"
@@ -329,7 +332,7 @@ export default function MicroOs() {
         title="Measured on the board"
         text={
           <>
-            An ESP32 at 240 MHz, with one core. The times hold for 99 of 100 samples.{' '}
+            On the first board, with one core at 240 MHz. The times hold for 99 of 100 samples.{' '}
             <Link to="/docs/kernel/performance">See all results</Link>
           </>
         }
@@ -350,7 +353,7 @@ export default function MicroOs() {
 
       <Today
         works={[
-          'The kernel, on one core of the ESP32, revision 3.0 or newer',
+          'The first port, for one core of the ESP32, revision 3.0 or newer',
           'Threads, time, primitives, interrupts and crash records',
           'A bootloader with two slots and a way back',
           'The Micro variant',
@@ -359,7 +362,7 @@ export default function MicroOs() {
           'A release. Projects use a local copy of the repository',
           'The 24-hour stress run. The longest so far took 30 minutes and found no fault',
           'Finished drivers for sensors, I2C and the ADC',
-          'The second core, other chips, and the other four variants',
+          'The second core, ports for other chips, and the other four variants',
         ]}
       />
     </ProductPage>

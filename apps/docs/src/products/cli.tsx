@@ -158,7 +158,7 @@ export default function Cli() {
       <Today
         works={[
           'new, build, flash, monitor and doctor',
-          'Macs with Apple silicon, and the ESP32',
+          'Macs with Apple silicon, and the first board, an ESP32',
           'On the branch phase/3-boards-and-sdk, not in main yet: the menu, the questions, completion, setup, the full screen and the build report',
         ]}
         planned={[

@@ -24,7 +24,7 @@ const radios = [
     ring: 0,
     state: 'In work, for version 0.1',
     text: 'Set up, watch, control and update a device from a phone, with little power.',
-    hardware: 'Built into the ESP32',
+    hardware: 'Built into many chips',
   },
   {
     name: 'Classic Bluetooth',
@@ -32,7 +32,7 @@ const radios = [
     ring: 0,
     state: 'After version 0.1, first as a proof',
     text: 'A steady stream to a computer or an Android phone.',
-    hardware: 'Built into the ESP32',
+    hardware: 'Built into some chips',
   },
   {
     name: 'Wi-Fi',
@@ -40,7 +40,7 @@ const radios = [
     ring: 1,
     state: 'After version 0.1',
     text: 'Into the home network, and from there to the internet.',
-    hardware: 'Built into the ESP32',
+    hardware: 'Built into some chips',
   },
   {
     name: 'Zigbee and Thread',
@@ -48,7 +48,7 @@ const radios = [
     ring: 1,
     state: 'After version 0.1',
     text: 'Many small devices that pass messages on for each other.',
-    hardware: 'The ESP32 needs a second radio chip',
+    hardware: 'Built into some chips. Others need a second radio',
   },
   {
     name: 'LoRa',
@@ -56,7 +56,7 @@ const radios = [
     ring: 2,
     state: 'After version 0.1',
     text: 'A few bytes over a long way, from a battery.',
-    hardware: 'The ESP32 needs a LoRa module',
+    hardware: 'Most boards need a LoRa module',
   },
   {
     name: 'GSM and cellular',
@@ -64,7 +64,7 @@ const radios = [
     ring: 3,
     state: 'After version 0.1',
     text: 'For places without any other network. It needs a SIM card.',
-    hardware: 'The ESP32 needs a modem',
+    hardware: 'Most boards need a modem',
   },
 ];
 
@@ -191,7 +191,7 @@ const route: Array<{ name: string; state: State; text: string; url?: string }> =
   {
     name: 'Radio start',
     state: 'Partly',
-    text: 'The controller has started on the ESP32 and answered commands. That was with an earlier kernel, and has to be shown again with the current one.',
+    text: 'The controller has started on the first board and answered commands. That was with an earlier kernel, and has to be shown again with the current one.',
   },
   {
     name: 'Packets',
@@ -297,7 +297,7 @@ function KeyMaker() {
               <strong>{key}</strong>
               {source === 'Radio'
                 ? 'The driver has this answer, but no test on a board covers it yet.'
-                : 'Shown on the ESP32. This key is from your browser.'}
+                : 'Shown on the first board. This key is from your browser.'}
             </>
           )}
         </p>
@@ -379,7 +379,7 @@ export default function Connect() {
         id="far"
         chip="Planned after version 0.1"
         title="Many devices, or a long way"
-        text="The ESP32 has no radio for these, so each needs a module beside it. A kit for such outside radios is on the roadmap too."
+        text="Few chips have a radio for these, so most boards need a module beside the chip. A kit for such outside radios is on the roadmap too."
       >
         <FlowTabs
           flows={[
@@ -416,7 +416,7 @@ export default function Connect() {
 
       <Section
         title="A key is random, or there is none"
-        text="The ESP32 always gives numbers that look random. They only are while something feeds the generator. So Auris asks first."
+        text="A chip can always give numbers that look random. On the first board, they only are while something feeds the generator. So Auris asks first."
       >
         <KeyMaker />
       </Section>
@@ -439,21 +439,21 @@ export default function Connect() {
             <span style={{ width: `${(112.4 / 504) * 100}%` }}>Pairing</span>
           </div>
           <p className="faint">
-            Pairing alone takes 112.4 KiB of that. This is Espressif's example with pairing added, built
-            only to measure it. The size of Auris with Bluetooth is not known yet.
+            Pairing alone takes 112.4 KiB of that. This is the example of the chip's maker with pairing added, built
+            only to measure it on the first board. The size of Auris with Bluetooth is not known yet.
           </p>
         </div>
       </Section>
 
       <Section
         title="What is under it"
-        text="Some libraries for the radio of the ESP32 come from Espressif without source code. Auris keeps a clear line between them and everything else."
+        text="Some libraries for a radio come from the maker of the chip without source code. Auris keeps a clear line between them and everything else."
       >
         <Points
           points={[
             {
               title: 'Its own copy of the driver',
-              text: "Espressif's open driver, changed to stand on the kernel and the hardware layer of Auris.",
+              text: "The open driver of the chip's maker, changed to stand on the kernel and the hardware layer of Auris.",
               url: '/docs/connect/radio-copy',
             },
             {

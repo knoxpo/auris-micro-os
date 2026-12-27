@@ -70,8 +70,8 @@ const layers: Layer[] = [
   },
   {
     id: 'port',
-    name: 'ESP32 port',
-    text: 'Fills in that list for one chip: how it starts, how it switches threads, and what survives a crash.',
+    name: 'Board port',
+    text: 'Fills in that list for one chip: how it starts, how it switches threads, and what survives a crash. The first port works, and each new chip gets one of its own.',
     url: '/docs/esp32/start-up',
     parts: [['Start-up', 'works'], ['Switch', 'works'], ['Interrupts', 'works'], ['Crash records', 'works']],
     bridge: 'Rust functions over the registers of the chip, such as set the alarm or send a byte.',
@@ -79,7 +79,7 @@ const layers: Layer[] = [
   {
     id: 'chip',
     name: 'Chip drivers',
-    text: 'The registers of the ESP32. The radio driver is the only place where code from Espressif is allowed.',
+    text: 'The registers of your chip. The radio driver is the only place where code from its maker is allowed.',
     url: '/docs/esp32/clock-and-timers',
     parts: [['Clock', 'works'], ['Serial', 'works'], ['Pins', 'works'], ['Flash', 'works'], ['Radio', 'started']],
     bridge: 'A shared layout of the flash, so that the program can confirm itself to the bootloader.',
@@ -93,11 +93,11 @@ const layers: Layer[] = [
     bridge: 'The ROM loads it from a fixed place in flash.',
   },
   {
-    id: 'esp32',
-    name: 'ESP32',
-    text: 'The hardware: revision 3.0 or newer.',
+    id: 'board',
+    name: 'Your board',
+    text: 'The hardware that you choose. What works here is shown on the first board, and more are to come.',
     url: '/docs/boards',
-    parts: [['Core 0', 'works'], ['Core 1', 'planned'], ['ROM', 'works'], ['Flash', 'works']],
+    parts: [['Core 0', 'works'], ['Core 1', 'planned'], ['ROM', 'works'], ['Flash', 'works'], ['More boards', 'planned']],
   },
 ];
 const stateNames: Record<State, string> = {
@@ -123,7 +123,7 @@ const flows: Flow[] = [
       ['kernel', 'The kernel takes the thread off its list, and looks for the next one.'],
       ['port', 'It asks the port for an alarm at the right time, and for a switch.'],
       ['chip', 'The driver writes the time to the timer.'],
-      ['esp32', 'The core runs another thread, or waits. Then the timer interrupts it.'],
+      ['board', 'The core runs another thread, or waits. Then the timer interrupts it.'],
       ['port', 'The port calls the kernel from the interrupt.'],
       ['kernel', 'The time has come, so the thread is ready again.'],
       ['program', 'It goes on after cx.sleep.'],
@@ -136,13 +136,13 @@ const flows: Flow[] = [
       ['auris', 'The macro formats the line, without a buffer of its own.'],
       ['port', 'The start package hands it to the console.'],
       ['chip', 'The driver writes byte after byte, and waits while the buffer is full.'],
-      ['esp32', 'The serial port sends it at 115200 baud.'],
+      ['board', 'The serial port sends it at 115200 baud.'],
     ],
   },
   {
     name: 'The device starts',
     steps: [
-      ['esp32', 'The ROM loads the bootloader.'],
+      ['board', 'The ROM loads the bootloader.'],
       ['boot', 'It checks the program, and starts one of the two slots.'],
       ['port', 'Stack, vectors, clock. The last crash record goes to flash.'],
       ['kernel', 'All threads are ready. The most urgent one is first.'],
@@ -157,7 +157,7 @@ const flows: Flow[] = [
       ['program', 'Your threads run. If they panic now, the old version comes back.'],
       ['port', 'Five seconds are over. The start package confirms the version.'],
       ['chip', 'The flash driver clears one word in the slot choice.'],
-      ['esp32', 'From now on, this is the version to go back to.'],
+      ['board', 'From now on, this is the version to go back to.'],
     ],
   },
 ];

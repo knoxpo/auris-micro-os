@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { Boards } from './boards';
 import CliEmulator from './demos/cli-emulator';
 import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
@@ -77,10 +78,9 @@ function CliPicture() {
       {`
 Built device 0.1.0
   profile     micro
-  target      esp32-wroom-32
   program     81 of 704 KiB
   bootloader  23 KiB
-Wrote device 0.1.0 to /dev/cu.usbserial-0001 and restarted the board
+Wrote device 0.1.0 and restarted the board
 
 `}
       <i>
@@ -193,11 +193,13 @@ export function Home() {
           <SystemLayers />
         </Section>
 
+        <Boards />
+
         <Section
           title="Measured on the board"
           text={
             <>
-              An ESP32 at 240 MHz, with one core. The times hold for 99 of 100 samples.{' '}
+              On the first board, with one core at 240 MHz. The times hold for 99 of 100 samples.{' '}
               <Link to="/docs/kernel/performance">See all results</Link>
             </>
           }

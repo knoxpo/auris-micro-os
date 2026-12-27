@@ -39,7 +39,7 @@ export const variants: Record<Id, Variant> = {
       ['Program', programSize, 'program'],
       ['Free', 128 - programSize, 'free'],
     ],
-    fit: `A new project on the ESP32 takes ${programSize} KiB today. That fits the largest Nano, but not one with 32 KiB. For that, it still has to shrink.`,
+    fit: `A new project takes ${programSize} KiB on the first board today. That fits the largest Nano, but not one with 32 KiB. For that, it still has to shrink.`,
   },
   lite: {
     flash: 1024,
@@ -79,7 +79,7 @@ export const variants: Record<Id, Variant> = {
       ['Crash records', 64],
       ['Free', 64, 'free'],
     ],
-    fit: 'This is the real layout on the ESP32. Each slot has 896 KiB, and the build allows a program 704 KiB of it.',
+    fit: 'This is the real layout on the first board. Each slot has 896 KiB, and the build allows a program 704 KiB of it.',
   },
   'micro-plus': {
     flash: 4096,
