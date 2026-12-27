@@ -50,9 +50,11 @@ The test commands fail if the board reports a failure. Some tests also erase fla
 1 MiB: `kernel-test`, `bus-test` and `chip-test` 4 KiB at `0x1E0000`, `crash-test` the crash records
 from `0x1F0000`, and `flash-test` all of slot B.
 
-`AURIS_PROFILE=lite-1m` or `AURIS_PROFILE=lite-512k` before `scripts/run.sh` or `scripts/emulator.sh`
-runs an example in the flash layout of Lite. Then nothing beyond the first 1 MiB or 512 KiB is
-written. So far, this has run only in the emulator, not on the ESP32.
+`AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before `scripts/run.sh` or `scripts/emulator.sh` runs an
+example in the flash layout of Lite or Nano. Then nothing beyond the first 1 MiB, 512 KiB or 256 KiB
+is written. Nano has no slot B, so there `flash-test` erases the settings, and leaves
+out what needs more sectors than those two.
+So far, this has run only in the emulator, not on the ESP32.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
 not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a

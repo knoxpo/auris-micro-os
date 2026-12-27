@@ -37,7 +37,7 @@ A profile is a budget. The sizes are planned budgets for the whole flash, not me
 
 | ID | Planned total flash budget | |
 |---|---|---|
-| `nano` | 32-256 KiB | |
+| `nano` | 32-256 KiB | With 256 KiB, works in the tools and the emulator. Not yet run on the ESP32 |
 | `lite` | 512 KiB-1 MiB | Works in the tools and the emulator. Not yet run on the ESP32 |
 | `micro` | 2 MiB | First target |
 | `micro-plus` | 4-16 MiB | |
@@ -47,6 +47,7 @@ A profile is a budget. The sizes are planned budgets for the whole flash, not me
 
 A budget may be smaller than the flash. The flash layout of `micro` ends at 2 MiB, although the test
 board has 4 MB. `lite` has two layouts, for 1 MB and 512 KB. `flash_size` in `auris.toml` says which.
+`nano` has one, for 256 KB.
 `new --flash-size` writes it there, and without the option it takes the largest that the target has.
 [Nano and Lite](nano-and-lite.md) has the addresses and the reasons.
 

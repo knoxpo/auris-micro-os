@@ -12,7 +12,7 @@ code: [docs/build-report.md, tools/cli/src/report.rs, tools/cli/src/program.rs]
 
 | Budget | Limit |
 |---|---|
-| Program, as it is in flash | 704 KiB for `micro`. [Lite](../boards/profiles.md#lite) has less |
+| Program, as it is in flash | 704 KiB for `micro`. [Lite](../boards/profiles.md#lite) and [Nano](../boards/profiles.md#nano) have less |
 | Bootloader | 48 KiB |
 | Main data RAM: data and thread stacks | 120 KiB. The region has 128 KiB, and the main stack needs at least 8 KiB |
 | Upper data RAM: large buffers | 98,768 bytes |

@@ -1,8 +1,8 @@
 # Proposal: Nano and Lite beside Micro
 
-Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1 and L2 are
-built, and were tested on the computer and in the emulator. They have not run on the ESP32 yet, so
-neither step is done.
+Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1, L2,
+N1 and N2 are built, and were tested on the computer and in the emulator. They have not run on the
+ESP32 yet, so no step is done.
 
 Micro waits for its Bluetooth tests. Nano and Lite have no radio, and the parts that they need
 from phases 0, 1 and 3 work on the ESP32 already. So they can go ahead beside Micro. The PRD has
@@ -17,7 +17,7 @@ Micro as the only profile of version 0.1. This changes that.
 | Kernel, crash records, board files, drivers | Yes | Yes | Yes |
 | Program slots | One | Two, with a trial and the way back | Two |
 | Settings that last | Few | Yes | Yes |
-| Updates by cable | Yes | Yes, signed | Yes, signed |
+| Updates by cable | Yes, not signed yet | Yes, signed | Yes, signed |
 | Bluetooth | No | No | Yes |
 
 ## What was measured
@@ -72,7 +72,7 @@ scripts/run.sh hello 10 "running for 1" && scripts/board.sh bash -c 'for n in $(
 done; echo "100 starts, all good"'
 ```
 
-32 KiB is out of reach for Nano on this chip: the bootloader alone takes 22 KiB. That needs a chip
+32 KiB is out of reach for Nano on this chip: its bootloader alone takes 22 KiB. That needs a chip
 that runs programs straight from flash, so it waits for a second port.
 
 ## Flash layouts
@@ -81,12 +81,12 @@ Slots start at a multiple of 64 KiB, because of the pages. These fit exactly:
 
 | | Lite, 1 MiB | Lite, 512 KiB | Nano, two slots, not chosen | Nano, one slot |
 |---|---|---|---|---|
-| Bootloader, 52 KiB | `0x01000` | `0x01000` | `0x01000` | `0x01000` |
+| Bootloader, 52 KiB, for Nano 36 KiB | `0x01000` | `0x01000` | `0x01000` | `0x01000` |
 | Slot choice, 8 KiB | `0x0E000` | `0x0E000` | `0x0E000` | not used |
 | Slot A | `0x10000`, 448 KiB | `0x10000`, 192 KiB | `0x10000`, 64 KiB | `0x10000`, 192 KiB |
 | Slot B | `0x80000`, 448 KiB | `0x40000`, 192 KiB | `0x20000`, 64 KiB | none |
-| Settings, crash records, update progress, factory data | `0xF0000`, 64 KiB | `0x70000`, 64 KiB | `0x30000`, 64 KiB | in the first 64 KiB or the last page, open |
-| Largest program | 444 KiB | 188 KiB | 60 KiB | up to 188 KiB |
+| Settings, crash records, update progress, factory data | `0xF0000`, 64 KiB | `0x70000`, 64 KiB | `0x30000`, 64 KiB | `0x0A000`, 24 KiB, without update progress |
+| Largest program | 444 KiB | 188 KiB | 60 KiB | 188 KiB |
 
 The last 64 KiB of Lite are split the same way in both sizes:
 
@@ -100,21 +100,49 @@ The last 64 KiB of Lite are split the same way in both sizes:
 Settings and update progress were sized by reading the code of phase 4, not by running it here. The
 split can still change until the first release.
 
+Nano has one slot, and everything else is in the first 64 KiB:
+
+| Nano | From | To | Sectors | Why so many |
+|---|---|---|---|---|
+| Reserved by the chip | `0x00000` | `0x01000` | 1 | The ROM looks for the bootloader behind it |
+| Bootloader | `0x01000` | `0x0A000` | 9 | At most 32 KiB, and a sector for a signature. It takes 22.1 KiB now |
+| Settings | `0x0A000` | `0x0C000` | 2 | The least that the storage of phase 4 takes. So there is no room for keys of their own |
+| Crash records | `0x0C000` | `0x0E000` | 2 | The newest two. A power cut while one is stored cannot lose the one before |
+| Factory data | `0x0E000` | `0x10000` | 2 | Serial number, secret and calibration, with a spare copy |
+| Slot A | `0x10000` | `0x40000` | 48 | The last one holds the record of the program |
+
+### What Nano lacks
+
+- **No way back.** `auris flash` writes over the only program. If the cable comes off, the board starts
+  nothing until the next `auris flash`. It never starts a part of a program, because the record is
+  written last and the bootloader checks all of the program.
+- **No trial.** A new version that crashes at each start stays. The bootloader does not notice it.
+- **No watchdog of the system once the program runs.** The other profiles have one for the first five
+  seconds, to end a trial. In Nano it stops before the threads start, so a hang after that is not noticed
+  and leaves no crash record. A panic still does.
+- **No updates by the program itself**, so there is no place for the progress of one.
+- **Two crash records** instead of four or 16, and two sectors for settings.
+- **No radio**, as in Lite.
+
+The code for trials is not in a Nano program: `hello` takes 36,416 bytes, and 40,992 bytes for Micro. The
+bootloader takes 22,656 bytes, and 25,168 bytes for Micro and Lite.
+
 ### How a build gets its layout
 
 All layouts are in `ports/esp32/chip/src/layout.rs`. The bootloader, the start-up, crash records and
 the tools take every address from there. A test checks that the parts do not overlap, start and end
 with a sector, and end with the profile.
 
-- **Choice:** the features `lite-1m` and `lite-512k` of the chip package. Without one, it is Micro, so
+- **Choice:** the features `nano`, `lite-1m` and `lite-512k` of the chip package. Without one, it is Micro, so
   its build did not change. Cargo gives packages with other features other names, so builds for
-  several layouts can share a folder. Both features together do not compile.
+  several layouts can share a folder. Two of them together do not compile.
 - **Projects:** `auris build` sets the feature from `auris.toml`. If a `Cargo.toml` asks for another
   one, the build is refused.
 - **Size:** `flash_size = "1MB"` or `"512KB"` in `auris.toml`, written as in the target file. It is not
   in the target file, because that says what the chip has, and a project may use less. Lite has no
-  default there, because a changed default would move the settings of finished devices.
-- **Mark:** each layout has its own target in the image record: `ES32`, `EL1M` and `EL5K`. So a
+  default there, because a changed default would move the settings of finished devices. Nano has only
+  `"256KB"`, so it needs no size. Smaller ones are refused.
+- **Mark:** each layout has its own target in the image record: `ES32`, `EL1M`, `EL5K` and `EN25`. So a
   bootloader never starts a program of another layout.
 
 ### From one layout to another
@@ -122,18 +150,19 @@ with a sector, and end with the profile.
 `auris flash` writes slot A first, and then the bootloader with an empty slot choice. After both, the
 new program starts, whatever was there before. Old records of images, slots and crashes at other
 places have a mark or a checksum that does not fit. Tests on the computer go every way between the
-three layouts, also with an update in slot B, with crash records, and with a cable that comes off
-between the two writes. Then the old bootloader starts a whole program of its own layout, or none.
+four layouts, also with an update in slot B, with crash records, and with a cable that comes off after
+any sector of slot A. Then the old bootloader starts a whole program of its own layout, or none, and
+the next `auris flash` repairs it.
 
-Lite's slots lie over Micro's places for radio calibration and factory data. So a board with real
-factory data must not change from Micro to Lite. No board has any yet.
+The slots of Lite and Nano lie over Micro's places for radio calibration and factory data. So a board
+with real factory data must not change from Micro to one of them. No board has any yet.
 
 ### Flash size on the chip
 
-The image header and the bootloader both say how large the flash is. For Lite, the bootloader says
+The image header and the bootloader both say how large the flash is. For Lite and Nano, the bootloader says
 the size of the profile, also on a chip with 4 MiB. Then the ROM and the flash driver refuse
-everything behind it. Micro still says 4 MiB, as before. The header says 1 MiB for both sizes of
-Lite, because the format has no smaller number for the ESP32. The ROM only uses it to load the
+everything behind it. Micro still says 4 MiB, as before. The header says 1 MiB for Nano and both
+sizes of Lite, because the format has no smaller number for the ESP32. The ROM only uses it to load the
 bootloader from the first 64 KiB. This is right for a chip of 1 MiB too, but none was tried.
 
 ## Steps
@@ -156,7 +185,8 @@ of phase 4 as they are. Done when: the power-cut tests of phase 4 pass in the Li
 **N1. Smaller programs.** Remove the filler. Done when: `hello` takes less than 50 KiB, and starts
 100 times in a row on the ESP32. This helps Micro and Lite too.
 
-**N2. Nano runs.** As L2, in the layout with one slot.
+**N2. Nano runs.** As L2, in the layout with one slot. In place of an update that goes back: a write
+that was interrupted never starts, and the next `auris flash` repairs the board.
 
 **N3. Preview.** The install page and the site say that Nano and Lite work, and what they lack.
 

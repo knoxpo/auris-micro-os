@@ -14,7 +14,7 @@ code:
 
 ## Flash
 
-This is the map of the profile `micro`. [Lite](../../profiles.md#lite) has its own.
+This is the map of the profile `micro`. [Lite](../../profiles.md#lite) and [Nano](../../profiles.md#nano) have their own.
 
 | From | To | Use |
 |---|---|---|

@@ -44,9 +44,9 @@ The test commands fail if the board reports a failure. Some tests also erase fla
 |---|---|
 | `kernel-test`, `bus-test`, `chip-test` | 4 KiB at `0x1E0000` |
 | `crash-test` | The crash records from `0x1F0000` |
-| `flash-test` | All of slot B |
+| `flash-test` | All of slot B. With `nano`, the settings |
 
-`AURIS_PROFILE=lite-1m` or `AURIS_PROFILE=lite-512k` before a command uses the flash layout of [Lite](../boards/profiles.md#lite), and nothing behind it:
+`AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before a command uses the flash layout of [Lite](../boards/profiles.md#lite) or [Nano](../boards/profiles.md#nano), and nothing behind it:
 
 ```bash
 AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"

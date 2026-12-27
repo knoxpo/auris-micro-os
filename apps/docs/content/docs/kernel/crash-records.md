@@ -30,7 +30,7 @@ Writing flash while the system is failing is not safe. So a crash writes only to
 # The next start stores the record in flash | And prints it
 ```
 
-A hang leads to a reset only while a [watchdog](../boards/espressif/esp32-devkit-v1/watchdog.md) runs. With the `auris` package, that is for the first five seconds. Nothing of the program could run any more then. The next start sees that the watchdog caused the reset and makes the record itself. The name of the running thread is still in RTC memory.
+A hang leads to a reset only while a [watchdog](../boards/espressif/esp32-devkit-v1/watchdog.md) runs. With the `auris` package, that is for the first five seconds. The profile `nano` has no trial, so there it stops before the threads start. Nothing of the program could run any more then. The next start sees that the watchdog caused the reset and makes the record itself. The name of the running thread is still in RTC memory.
 
 ```states Where a record is
 # * No record @ 0,0 | The program runs
@@ -55,7 +55,7 @@ last crash: Panic in thread "pump": main.rs:42 the tank is empty
 
 ## In flash
 
-On the ESP32, the records are in the 64 KiB from `0x1F0000`. There are 16 sectors with one record each, and the newest replaces the oldest. The profile `lite` has four sectors, at [another place](../boards/profiles.md#lite).
+On the ESP32, the records are in the 64 KiB from `0x1F0000`. There are 16 sectors with one record each, and the newest replaces the oldest. The profile `lite` has four sectors, at [another place](../boards/profiles.md#lite), and [`nano`](../boards/profiles.md#nano) has two.
 
 Each record has a checksum. A power cut while one is stored can lose that record and the oldest ones, but never the newest one before it. A sector that does not keep the data is skipped.
 

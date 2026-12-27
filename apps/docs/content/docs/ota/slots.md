@@ -9,7 +9,7 @@ code:
 
 # Bootloader and slots
 
-The flash has two slots, A and B. Each can hold a whole program. So a new version can be written while the old one stays complete.
+The flash has two slots, A and B. Only the profile `nano` has [one](#one-slot). Each can hold a whole program. So a new version can be written while the old one stays complete.
 
 In the profile `micro`:
 
@@ -44,6 +44,10 @@ slot A, version 0.1.0, Fallback
 ```
 
 The last word is the [reason](trial.md#why-a-slot-starts).
+
+## One slot
+
+[Nano](../boards/profiles.md#nano) has only slot A. The bootloader checks it in the same way, and starts it if everything is right. The reason is always `Fallback`. There is no trial, and no other version to go back to.
 
 ## If no slot can start
 
