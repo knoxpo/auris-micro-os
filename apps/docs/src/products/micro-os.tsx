@@ -1,9 +1,10 @@
-import { Pause, Play } from 'lucide-react';
+import { Minus, Pause, Play, Plus } from 'lucide-react';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { program } from '../emulator';
 import { Points, ProductPage, Section, Today } from '../product';
 import { profiles } from '../profiles';
+import { compared, variants } from '../variants';
 import { after, begin, columns, press, running, step, threads } from '../scheduler';
 
 /** Three threads on one core, moving on. The reader makes the urgent one wake. */
@@ -99,32 +100,16 @@ const spans: Record<string, [from: number, to: number]> = {
 };
 const ends = ['32 KiB', '256 KiB', '2 MiB', '16 MiB'];
 
-/** The five variants on one ruler of flash. */
+const colour = (profile: (typeof profiles)[number]) =>
+  ({ '--au-mark': profile.mark, '--au-mark-text': `var(--auris-${profile.id}-text)` }) as CSSProperties;
+
+/** The five variants on one ruler of flash, and what the chosen one holds. */
 function Family() {
   const [id, setId] = useState('micro');
   const chosen = profiles.find((profile) => profile.id === id) ?? profiles[2];
-  const colour = (profile: (typeof profiles)[number]) =>
-    ({ '--au-mark': profile.mark, '--au-mark-text': `var(--auris-${profile.id}-text)` }) as CSSProperties;
+  const variant = variants[chosen.id];
   return (
     <div className="au-variants">
-      <div className="au-variant" style={colour(chosen)} role="status">
-        <div>
-          <img src={chosen.light} alt={chosen.name} className="dark:hidden" />
-          <img src={chosen.dark} alt={chosen.name} className="not-dark:hidden" />
-        </div>
-        <div>
-          <p className="au-variant-flash">{chosen.flash}</p>
-          <p className="faint">planned budget for the whole flash</p>
-        </div>
-        <div>
-          <p className="au-variant-purpose">{chosen.purpose}</p>
-          <p className="faint">
-            {chosen.works
-              ? 'The first target, and the one that you can use now, on the ESP32.'
-              : 'On the roadmap. Nothing runs on it yet.'}
-          </p>
-        </div>
-      </div>
       <div className="au-ruler">
         {profiles.map((profile) => {
           const [from, to] = spans[profile.id];
@@ -146,6 +131,101 @@ function Family() {
           </span>
         ))}
       </div>
+      <div className="au-variant" style={colour(chosen)} role="status">
+        <div className="au-variant-head">
+          <div>
+            <img src={chosen.light} alt={chosen.name} className="dark:hidden" />
+            <img src={chosen.dark} alt={chosen.name} className="not-dark:hidden" />
+          </div>
+          <div>
+            <p className="au-variant-purpose">{variant.lead}</p>
+            <p className="faint">{variant.devices}</p>
+          </div>
+          <div>
+            <p className="au-variant-flash">{chosen.flash}</p>
+            <p className="faint">planned for the whole flash</p>
+            <p className="au-chip" data-on={chosen.works || undefined}>
+              {chosen.works ? 'Runs today, on the ESP32' : 'On the roadmap, nothing runs yet'}
+            </p>
+          </div>
+        </div>
+        <div className="au-variant-lists">
+          <div>
+            <h3>{chosen.works ? 'Comes with it' : 'Meant to come with it'}</h3>
+            <ul>
+              {variant.comes.map((item) => (
+                <li key={item}>
+                  <Plus aria-hidden="true" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3>Left out, or still open</h3>
+            <ul>
+              {variant.leaves.map((item) => (
+                <li key={item}>
+                  <Minus aria-hidden="true" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div className="au-fit">
+          <h3>
+            {chosen.works ? 'Its flash' : "Today's parts in its flash"}, {variant.flashName}
+          </h3>
+          <div aria-hidden="true">
+            {variant.parts.map(([name, size, kind]) => (
+              <span key={name} data-kind={kind} style={{ flexGrow: size }} title={`${name}, ${size} KiB`}>
+                {size / variant.flash > 0.2 && name}
+              </span>
+            ))}
+          </div>
+          <ul>
+            {variant.parts.map(([name, size, kind]) => (
+              <li key={name} data-kind={kind}>
+                {name} <span>{size >= 10240 ? `${Math.round(size / 1024)} MiB` : `${size} KiB`}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="faint">{variant.fit}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** All five side by side. */
+function Compared() {
+  return (
+    <div className="au-compared" tabIndex={0} role="region" aria-label="The variants side by side">
+      <table>
+        <thead>
+          <tr>
+            <td />
+            {profiles.map((profile) => (
+              <th key={profile.id} scope="col" style={colour(profile)}>
+                {profile.name.replace('Auris ', '')}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {compared.map(([what, ...marks]) => (
+            <tr key={what}>
+              <th scope="row">{what}</th>
+              {marks.map((mark, i) => (
+                <td key={profiles[i].id} data-mark={mark}>
+                  {mark}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -166,9 +246,16 @@ export default function MicroOs() {
       <Section
         id="family"
         title="One system, five sizes"
-        text="Every variant is meant to be the same system, with a budget that fits the device. Micro comes first. Choose one to see its place."
+        text="Every variant is meant to be the same system, with a budget that fits the device. Your program keeps its threads and its habits when the product grows. Choose one to see what it holds."
       >
         <Family />
+      </Section>
+
+      <Section
+        title="Side by side"
+        text="Only Micro exists. For the others, this is a direction that follows from measured sizes. Open means that a size has to be measured first."
+      >
+        <Compared />
       </Section>
 
       <Section

@@ -89,6 +89,10 @@ They are in `src/products/`, their names and addresses in `src/products.ts`, and
 share in `src/product.tsx`. Each ends with what works today and what does not, so update that list
 when an item is finished. `src/site.test.ts` checks their links.
 
+Two of them also show plans, always marked as such: `src/flows.ts` holds the steps of each kind of
+connection, and `src/variants.ts` what each variant is meant to hold. The roadmap decides. When it
+changes, change these too.
+
 ## Brand and home page
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change

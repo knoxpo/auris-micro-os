@@ -22,9 +22,9 @@ export const products = [
     name: 'Auris Connect',
     url: '/connect',
     docs: '/docs/connect',
-    title: 'Auris Connect: on the way to the phone',
+    title: 'Auris Connect: six ways to reach a device',
     description:
-      'The part of Auris for connections to phones and other devices, in development. No connection works yet.',
+      'How Auris devices will connect: Bluetooth LE and Classic, Wi-Fi, Zigbee and Thread, LoRa and cellular, step by step. In development, no connection works yet.',
     short: 'Connections to phones and other devices. In development.',
   },
   {

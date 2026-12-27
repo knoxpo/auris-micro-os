@@ -1,68 +1,149 @@
-import { Plug, RotateCcw } from 'lucide-react';
-import { useState } from 'react';
+import { Check, Plug, RotateCcw, Unplug, Zap } from 'lucide-react';
+import { type CSSProperties, useState } from 'react';
 import { Link } from 'react-router';
-import BootSlots from '../demos/boot-slots';
 import { Points, ProductPage, Section, Today } from '../product';
-import { afterCut, phaseAt, phases } from '../update';
+import { afterCut, outcomes, path, phaseAt, phases } from '../update';
 
-/** An update from left to right. The reader cuts the power anywhere, and sees what starts. */
+const blocks = Array.from({ length: 40 }, (_, i) => i);
+
+/** The two halves of the flash, drawn in blocks. The reader cuts the power at any moment. */
 function PullThePlug() {
-  const [at, setAt] = useState(38);
-  const [cut, setCut] = useState(false);
+  const [at, setAt] = useState(34);
+  const [power, setPower] = useState<'on' | 'off' | 'back'>('on');
   const phase = phaseAt(at);
   const result = afterCut(at);
   const written = Math.min(100, Math.round((at / phases[1].from) * 100));
-  const starts = cut ? result.slot : at < phases[2].from ? 'A' : 'B';
-  const slotB = cut && result.slot === 'A' && at >= phases[2].from ? 'refused' : phase.slotB;
+  const runs = power === 'back' ? result.slot : at < phases[2].from ? 'A' : 'B';
+  const failed = power === 'back' && result.slot === 'A' && at >= phases[2].from;
+  const move = (to: number) => {
+    setAt(to);
+    setPower('on');
+  };
+  const slots = [
+    { slot: 'A', version: 1, filled: 100, note: 'kept, complete' },
+    { slot: 'B', version: 2, filled: written, note: failed ? 'refused' : written < 100 ? `${written} % written` : phase.slotB },
+  ];
   return (
-    <div className="au-dark au-plug" data-cut={cut || undefined}>
+    <div className="au-dark au-plug" data-power={power}>
       <p className="au-dark-title">
-        <span>{cut ? 'The power is back' : phase.name}</span>
+        <span>{power === 'on' ? phase.name : power === 'off' ? 'No power' : 'The power is back'}</span>
+        <span className="au-plug-power">
+          <Zap aria-hidden="true" /> {power === 'off' ? 'Off' : 'On'}
+        </span>
       </p>
-      <div className="au-plug-slots">
-        <div data-on={starts === 'A' || undefined}>
-          <strong>Slot A</strong>
-          <span>Version 1</span>
-          <em>{starts === 'A' ? (cut ? 'starts' : 'runs') : 'kept, complete'}</em>
-          <i style={{ width: '100%' }} />
-        </div>
-        <div data-on={starts === 'B' || undefined}>
-          <strong>Slot B</strong>
-          <span>Version 2</span>
-          <em>{starts === 'B' ? (cut ? 'starts' : 'runs') : written < 100 ? `${written} % written` : slotB}</em>
-          <i style={{ width: `${written}%` }} />
-        </div>
+      <div className="au-plug-slots" data-runs={power === 'off' ? undefined : runs}>
+        <p>Bootloader</p>
+        {slots.map(({ slot, version, filled, note }) => {
+          const on = power !== 'off' && runs === slot;
+          return (
+            <div key={slot} data-on={on || undefined} data-refused={(slot === 'B' && failed) || undefined}>
+              <span className="au-plug-name">
+                <strong>Slot {slot}</strong>
+                Version {version}
+              </span>
+              <span className="au-plug-blocks" aria-hidden="true">
+                {blocks.map((block) => (
+                  <i key={block} data-full={block < (filled / 100) * blocks.length || undefined} />
+                ))}
+              </span>
+              <em>{on ? 'runs' : note}</em>
+            </div>
+          );
+        })}
       </div>
-      <label htmlFor="au-moment">Drag through the update</label>
-      <input
-        id="au-moment"
-        type="range"
-        min="0"
-        max="100"
-        value={at}
-        aria-valuetext={phase.name}
-        onChange={(event) => {
-          setAt(event.target.valueAsNumber);
-          setCut(false);
-        }}
-      />
-      <ol aria-hidden="true">
-        {phases.map(({ name, short, from }, i) => (
-          <li
-            key={name}
-            data-on={phase.name === name || undefined}
-            style={{ width: `${(phases[i + 1]?.from ?? 100) - from}%` }}
-          >
-            {short}
+      <div className="au-plug-time" style={{ '--au-at': `${at}%` } as CSSProperties}>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={at}
+          aria-label="Moment of the update"
+          aria-valuetext={phase.name}
+          onChange={(event) => move(event.target.valueAsNumber)}
+        />
+        <ol>
+          {phases.map(({ name, short, from }, i) => {
+            const width = (phases[i + 1]?.from ?? 100) - from;
+            return (
+              <li key={name} data-on={phase.name === name || undefined} style={{ width: `${width}%` }}>
+                <button type="button" onClick={() => move(from + Math.round(width / 2))} aria-label={name}>
+                  {short}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <div className="au-plug-act">
+        <button
+          type="button"
+          className="au-button"
+          data-primary
+          onClick={() => setPower(power === 'on' ? 'off' : power === 'off' ? 'back' : 'on')}
+        >
+          {power === 'on' ? <Unplug /> : power === 'off' ? <Plug /> : <RotateCcw />}
+          {power === 'on' ? 'Pull the plug' : power === 'off' ? 'Plug it back in' : 'Try another moment'}
+        </button>
+        <p role="status">
+          {power === 'on' ? phase.text : power === 'off' ? 'Everything stops, in the middle of it.' : result.text}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** The whole way of an update, with what each part can do today. */
+function Path() {
+  const [chosen, setChosen] = useState(2);
+  const stop = path[chosen];
+  return (
+    <div className="au-path">
+      <ol>
+        {path.map(({ name, state }, i) => (
+          <li key={name} data-state={state}>
+            <button type="button" aria-pressed={i === chosen} onClick={() => setChosen(i)}>
+              <i aria-hidden="true">{state === 'Works' ? <Check /> : i + 1}</i>
+              <strong>{name}</strong>
+              <span>{state}</span>
+            </button>
           </li>
         ))}
       </ol>
-      <div className="au-plug-act">
-        <button type="button" className="au-button" data-primary onClick={() => setCut(!cut)}>
-          {cut ? <RotateCcw /> : <Plug />}
-          {cut ? 'Try another moment' : 'Pull the plug'}
-        </button>
-        <p role="status">{cut ? result.text : phase.text}</p>
+      <p role="status">
+        <strong>{stop.name}.</strong> {stop.text}
+      </p>
+    </div>
+  );
+}
+
+/** What the trial makes of a new version. */
+function Trial() {
+  const [chosen, setChosen] = useState(1);
+  const outcome = outcomes[chosen];
+  return (
+    <div className="au-trial">
+      <div role="group" aria-label="What version 2 does">
+        {outcomes.map(({ name, text }, i) => (
+          <button key={name} type="button" aria-pressed={i === chosen} onClick={() => setChosen(i)}>
+            <strong>{name}</strong>
+            <span>{text}</span>
+          </button>
+        ))}
+      </div>
+      <div className="au-dark" role="status">
+        <p className="au-dark-title">
+          <span>What happens</span>
+        </p>
+        <ol>
+          {outcome.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        <p className="au-trial-end" data-good={outcome.runs === 2 || undefined}>
+          <span>In the end</span>
+          <strong>Version {outcome.runs} runs</strong>
+        </p>
+        {outcome.note && <p className="faint">{outcome.note}</p>}
       </div>
     </div>
   );
@@ -82,12 +163,43 @@ export default function Ota() {
       }}
     >
       <Section
-        title="One trial for each update"
-        text="A good version confirms itself after five seconds. One that panics or hangs the whole system does not, and the old one comes back. Play it through."
+        title="From your computer to a confirmed version"
+        text="The safe half of the way works today. The transfer to a device in the field is still to come."
       >
-        <div className="au-figure au-demo">
-          <BootSlots />
-        </div>
+        <Path />
+      </Section>
+
+      <Section
+        title="One trial for each update"
+        text={
+          <>
+            The new version has five seconds to show that it works. Choose what it does with them.{' '}
+            <Link to="/docs/ota/trial">All the rules</Link>
+          </>
+        }
+      >
+        <Trial />
+      </Section>
+
+      <Section
+        title="Three ways in"
+        text="Whatever brings the update, the same two slots and the same trial receive it."
+      >
+        <ul className="au-panels" data-count="3">
+          {[
+            ['Works', 'By cable', 'auris flash writes slot A over serial. It is how you work at your desk, and how a device is rescued.'],
+            ['Planned for version 0.1', 'From a phone', 'Over Bluetooth, and it goes on where it stopped when the connection breaks. The goal is under 4 minutes for a full 704 KiB.'],
+            ['Planned after version 0.1', 'Over Wi-Fi', 'Without a phone near by, and in stages: a few devices first, then the rest.'],
+          ].map(([state, name, text]) => (
+            <li key={name} className="au-prose">
+              <span className="au-chip" data-on={state === 'Works' || undefined}>
+                {state}
+              </span>
+              <h3>{name}</h3>
+              <p>{text}</p>
+            </li>
+          ))}
+        </ul>
       </Section>
 
       <Section

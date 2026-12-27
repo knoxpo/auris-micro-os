@@ -30,16 +30,20 @@ export function Section({
   id,
   title,
   text,
+  chip,
   children,
 }: {
   id?: string;
   title: string;
+  /** The state of what the section shows, if it does not work yet. */
+  chip?: string;
   text: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section id={id} className="au-section">
       <header>
+        {chip && <span className="au-chip">{chip}</span>}
         <h2>{title}</h2>
         <p>{text}</p>
       </header>
