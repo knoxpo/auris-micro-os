@@ -27,6 +27,14 @@ impl Rng {
     }
 }
 
+/// Does the work with this many different seeds, from this one on. `AURIS_FS_SEEDS` makes the test
+/// longer, and `AURIS_FS_FIRST` takes other seeds.
+pub fn with_seeds(f: impl Fn(u64)) {
+    let number = |name, usual| std::env::var(name).map_or(usual, |n| n.parse().unwrap());
+    let first = number("AURIS_FS_FIRST", 0);
+    (first..first + number("AURIS_FS_SEEDS", 1)).for_each(|n| f(n * 1000));
+}
+
 /// How much of the interrupted write or erase reached the disk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Damage {
@@ -34,6 +42,8 @@ pub enum Damage {
     /// All of it, but the power went before the answer.
     All,
     Half,
+    /// A stretch somewhere in it.
+    Part,
     /// Each bit that was changing reads differently each time.
     Unsure,
     /// Only one bit in about 32 did not make it, and is unsure.
@@ -45,10 +55,11 @@ pub enum Damage {
     OneBit,
 }
 
-pub const DAMAGES: [Damage; 7] = [
+pub const DAMAGES: [Damage; 8] = [
     Damage::Nothing,
     Damage::All,
     Damage::Half,
+    Damage::Part,
     Damage::Unsure,
     Damage::Nearly,
     Damage::Barely,
@@ -67,6 +78,9 @@ pub struct Sim {
     /// Writes and erases left before the power goes.
     pub left: Option<(usize, Damage)>,
     pub is_off: bool,
+    /// Writes and erases left before the driver reports an error for each of them, and for each
+    /// `sync`. Nothing arrives then, but everything can still be read.
+    pub fails: Option<usize>,
     /// Blocks that keep one bit as it is.
     pub worn: BTreeSet<usize>,
     /// Blocks where the driver itself notices that an erase does not work.
@@ -106,6 +120,7 @@ impl Sim {
             rng: Rng(1),
             left: None,
             is_off: false,
+            fails: None,
             worn: BTreeSet::new(),
             refuses: BTreeSet::new(),
             lazy: BTreeMap::new(),
@@ -132,6 +147,11 @@ impl Sim {
         if self.is_off {
             return Err(DiskError::Gone);
         }
+        match &mut self.fails {
+            Some(0) => return Err(DiskError::Failed),
+            Some(n) => *n -= 1,
+            None => {}
+        }
         self.operations += 1;
         match &mut self.left {
             Some((0, damage)) => {
@@ -155,6 +175,8 @@ impl Sim {
             let changing = new.iter().zip(&self.data[at..]).map(bits).sum::<usize>();
             one_bit = self.rng.below(changing.max(1));
         }
+        let from = self.rng.below(length.max(1));
+        let part = from..=from + self.rng.below((length - from).max(1));
         for (i, &new) in new.iter().enumerate() {
             let old = self.data[at + i];
             let one = 1u8 << self.rng.below(8);
@@ -165,6 +187,8 @@ impl Sim {
                 Some(Damage::Nothing) => (0, 0),
                 Some(Damage::Half) if i < length / 2 => (0xFF, 0),
                 Some(Damage::Half) => (0, 0),
+                Some(Damage::Part) if part.contains(&i) => (0xFF, 0),
+                Some(Damage::Part) => (0, 0),
                 Some(Damage::Unsure) => (0, 0xFF),
                 Some(Damage::Nearly) => (!few, few),
                 Some(Damage::Barely) => (0, few),
@@ -178,7 +202,9 @@ impl Sim {
             };
             let block = (at + i) / self.block();
             let stuck = u8::from(self.worn.contains(&block) && (at + i) % 16 == 5);
-            let sure = sure & !stuck;
+            // A bit that never changes is also never unsure. If it were, a new unit could read as
+            // good once and as bad later, which no file system can notice in time.
+            let (sure, unsure) = (sure & !stuck, unsure & !stuck);
             self.data[at + i] = new & sure | old & !sure;
             let changing = (new ^ old | self.unsure[at + i]) & unsure;
             self.unsure[at + i] = self.unsure[at + i] & !sure | changing;
@@ -333,6 +359,9 @@ impl Disk for Sim {
     fn sync(&mut self) -> Result<(), DiskError> {
         if self.is_off {
             return Err(DiskError::Gone);
+        }
+        if self.fails == Some(0) {
+            return Err(DiskError::Failed);
         }
         for (at, data, erases) in std::mem::take(&mut self.waiting) {
             self.apply(at, data, erases);

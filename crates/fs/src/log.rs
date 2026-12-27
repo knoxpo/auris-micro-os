@@ -476,8 +476,9 @@ impl Volume<'_> {
         Ok(())
     }
 
-    /// Reads the log that was found, and with `repair` makes its last unit safe. Returns
-    /// whether the log was finished.
+    /// Reads the log that was found, and with `repair` makes its last unit safe. If that fails,
+    /// the volume can only be read, without a last change that is not sure. Returns whether the
+    /// log was finished.
     fn read_log(&mut self, repair: bool) -> Result<bool> {
         let generation = self.fs.log.generation;
         let mut map = Map::EMPTY;
@@ -499,8 +500,14 @@ impl Volume<'_> {
                 result => result?,
             }
             if repair && self.fs.units.marks && self.fs.units.mark_word() != 0 {
-                self.rewrite(at)?;
-                self.mark(at)?;
+                let is_marked = self.fs.units.is_marked();
+                if self.rewrite(at).and_then(|()| self.mark(at)).is_err() {
+                    self.fs.read_only = true;
+                    // It may read differently later, and nobody was told that it is there.
+                    if !is_marked {
+                        break;
+                    }
+                }
             }
             let ends = self.fs.units.buf[self.fs.units.content() - 1] & ENDS != 0;
             at = self.after(at);
@@ -554,6 +561,7 @@ impl Volume<'_> {
         if result.is_err() {
             self.fs.log.clear();
             self.fs.used = Map::FULL;
+            self.fs.read_only = true;
         }
         result
     }
@@ -590,10 +598,9 @@ impl Volume<'_> {
                 return Err(Error::OtherSize);
             }
             let read_only = read_only || word(head, 16) >> 16 != 0;
+            self.fs.read_only = read_only;
             if self.read_log(!read_only)? {
-                self.read_records()?;
-                self.fs.read_only = read_only;
-                return Ok(());
+                return self.read_records();
             }
             self.fs.broken = true;
         }

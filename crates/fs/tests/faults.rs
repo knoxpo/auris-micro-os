@@ -370,3 +370,176 @@ fn dropped_units_do_not_come_back() {
         }
     }
 }
+
+/// The power goes in a call, and at the next start the driver reports an error for each write from
+/// some point on. Then the volume can still be read.
+#[test]
+fn a_repair_that_fails_leaves_a_volume_to_read() {
+    let mut read_only = 0;
+    for damage in DAMAGES {
+        for at in 0.. {
+            let (mut fs, mut disk) = new(16, 1024);
+            fs.put(&mut disk, "a", &[1; 1500]).unwrap();
+            let old = tree(&mut fs, &mut disk).unwrap();
+            let mut with_b = old.clone();
+            with_b.insert("b".into(), Some(vec![2; 600]));
+            disk.left = Some((at, damage));
+            _ = fs.put(&mut disk, "b", &[2; 600]);
+            if !disk.is_off {
+                break;
+            }
+            disk.restart();
+            for fails in 0.. {
+                let what = format!("{damage:?} at {at}, fails at {fails}");
+                let mut disk = disk.clone();
+                disk.fails = Some(fails);
+                let mut fs = Fs::new();
+                fs.mount(&mut disk)
+                    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let is_new = |found: &Tree| found == &old || found == &with_b;
+                for _ in 0..4 {
+                    let found = tree(&mut fs, &mut disk);
+                    assert!(is_new(&found.expect(&what)), "{what}");
+                }
+                if fs.is_read_only() {
+                    read_only += 1;
+                    assert_eq!(fs.put(&mut disk, "c", b""), Err(Error::ReadOnly));
+                }
+                let is_done = disk.fails != Some(0);
+                disk.fails = None;
+                fs.mount(&mut disk).unwrap();
+                assert!(!fs.is_read_only());
+                let found = tree(&mut fs, &mut disk).unwrap();
+                assert!(is_new(&found), "{what}");
+                check(&mut disk, &found, &what);
+                if is_done {
+                    break;
+                }
+            }
+        }
+    }
+    assert!(read_only > 10, "{read_only}");
+}
+
+/// A bit of an old mark turns, and it cannot be written again. The change counts all the same.
+#[test]
+fn an_old_mark_that_cannot_be_repaired() {
+    let (mut fs, mut disk) = new(16, 1024);
+    for n in 0..9 {
+        fs.put(&mut disk, &format!("{n}"), &[n; 150]).unwrap();
+    }
+    let all = tree(&mut fs, &mut disk).unwrap();
+    let marks = (0..64).map(|unit| unit * 256 + 252);
+    let marks: Vec<usize> = marks
+        .filter(|&at| disk.data[at..at + 4] == [0; 4])
+        .collect();
+    let mut turned = 0;
+    for at in marks {
+        let mut disk = disk.clone();
+        disk.data[at] = 4;
+        disk.fails = Some(0);
+        fs.mount(&mut disk).unwrap();
+        turned += usize::from(fs.is_read_only());
+        assert!(tree(&mut fs, &mut disk).unwrap() == all);
+    }
+    assert!(turned > 5, "{turned}");
+}
+
+/// Calls fail in their last `sync`, although all of it arrived. Until the next change is on the
+/// disk, a cut brings such a change back. So its blocks, and those of a new log, must not get
+/// anything else before. In a volume that is nearly full, the next logs would take them.
+#[test]
+fn a_failed_change_keeps_its_blocks() {
+    let mut cuts = 0;
+    for (files, spare) in [(0, 2), (3, 2), (6, 1), (6, 2), (6, 4), (10, 2)] {
+        // How full the log is. When it cannot get longer, it moves in the call that fails.
+        for changes in [0, 1, 6, 13] {
+            let (mut fs, mut before) = new(24, 512);
+            for n in 0..files {
+                fs.put(&mut before, &format!("{n}"), &[n; 200]).unwrap();
+            }
+            // Leaves a few blocks for other files.
+            let length = fs.space() - spare * 496;
+            let data = vec![8; length as usize];
+            fs.put(&mut before, "fixed", &data).unwrap();
+            let old = tree(&mut fs, &mut before).unwrap();
+            // Does the work again, with failures after so many writes in the last calls.
+            let run = |failures: &[usize]| {
+                let (mut fs, mut disk, mut last) = (Fs::new(), before.clone(), Ok(()));
+                fs.mount(&mut disk).unwrap();
+                for _ in 0..changes {
+                    fs.create_dir(&mut disk, "d").unwrap();
+                    fs.remove(&mut disk, "d").unwrap();
+                }
+                for (n, &writes) in failures.iter().enumerate() {
+                    disk.fails = Some(writes);
+                    last = fs.put(&mut disk, &format!("a{n}"), &[7; 600]);
+                    disk.fails = None;
+                }
+                (fs, disk, last)
+            };
+            let mut failures = Vec::new();
+            for _ in 0..4 {
+                for at in 0.. {
+                    let (mut fs, mut disk, _) = run(&failures);
+                    disk.rng = Rng(at as u64);
+                    disk.left = Some((at / DAMAGES.len(), DAMAGES[at % DAMAGES.len()]));
+                    _ = fs.put(&mut disk, "b", &[6; 100]);
+                    if !disk.is_off {
+                        break;
+                    }
+                    cuts += 1;
+                    disk.restart();
+                    let what = format!(
+                        "{files} files, {spare} spare, {changes} changes, {failures:?}, cut at {at}"
+                    );
+                    let mut fs = Fs::new();
+                    fs.mount(&mut disk)
+                        .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                    let mut found =
+                        tree(&mut fs, &mut disk).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                    for (name, data) in [("b", vec![6; 100])]
+                        .into_iter()
+                        .chain(["a0", "a1", "a2", "a3"].map(|a| (a, vec![7; 600])))
+                    {
+                        let file = found.remove(name);
+                        assert!(file.is_none_or(|f| f.unwrap() == data), "{what}");
+                    }
+                    assert!(found == old, "{what}");
+                }
+                let (mut fs, mut disk, _) = run(&failures);
+                let operations = disk.operations;
+                if fs
+                    .put(&mut disk, &format!("a{}", failures.len()), &[7; 600])
+                    .is_err()
+                {
+                    break;
+                }
+                failures.push(disk.operations - operations);
+                // After a move of the log, one more write makes the old one useless.
+                if run(&failures).2.is_ok() {
+                    *failures.last_mut().unwrap() -= 1;
+                    assert!(run(&failures).2.is_err());
+                }
+            }
+        }
+    }
+    assert!(cuts > 3_000, "{cuts}");
+}
+
+/// A program drops an open file without `close`, and mounts the volume again with the same state.
+/// What it wrote last is still in the block of the file, and the state must not go on there.
+#[test]
+fn a_mount_forgets_the_files_of_the_one_before() {
+    for unsynced in [0, 100, 300, 900] {
+        let (mut fs, mut disk) = new(16, 1024);
+        fs.put(&mut disk, "a", &[1; 300]).unwrap();
+        let mut file = fs.open(&mut disk, "a", Open::Append).unwrap();
+        fs.write(&mut disk, &mut file, &vec![2; unsynced]).unwrap();
+        fs.mount(&mut disk).unwrap();
+        fs.append(&mut disk, "a", &[3; 700]).unwrap();
+        let all = [vec![1; 300], vec![3; 700]].concat();
+        let expected = [("a".to_string(), Some(all))].into();
+        check(&mut disk, &expected, &format!("{unsynced} bytes"));
+    }
+}

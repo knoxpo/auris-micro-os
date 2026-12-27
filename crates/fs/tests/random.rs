@@ -4,7 +4,7 @@
 mod sim;
 
 use auris_fs::{Error, Fs, Open};
-use sim::{DAMAGES, Rng, Sim, Tree, check_space, tree};
+use sim::{DAMAGES, Rng, Sim, Tree, check_space, tree, with_seeds};
 
 const PATHS: [&str; 12] = [
     "a",
@@ -218,12 +218,6 @@ fn run(mut disk: Sim, seed: u64, rounds: usize) -> Outcome {
 }
 
 const ROUNDS: usize = 4000;
-
-/// Does the work with this many different seeds. `AURIS_FS_SEEDS` makes the test longer.
-fn with_seeds(f: impl Fn(u64)) {
-    let count = std::env::var("AURIS_FS_SEEDS").map_or(1, |n| n.parse().unwrap());
-    (0..count).for_each(|n| f(n * 1000));
-}
 
 #[test]
 fn random_calls_on_flash() {
