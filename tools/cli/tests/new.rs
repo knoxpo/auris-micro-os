@@ -292,7 +292,7 @@ fn wrong_usage_is_refused_and_leaves_nothing() {
 fn only_the_checkout_it_was_built_from_is_accepted() {
     let folder = empty("os-path");
     let words = format!("new device --profile micro --target {TARGET}");
-    assert_refused(&auris(&folder, &words), "no release yet");
+    assert_refused(&auris(&folder, &words), "is not a release, so a project needs a local copy");
     for (path, message) in [
         (".", "was built from"),
         ("nowhere", "cannot open --os-path"),

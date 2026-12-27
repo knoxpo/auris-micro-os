@@ -394,7 +394,7 @@ fn auris_folder(os_path: Option<&str>, ask: bool) -> Result<Option<String>, Fail
         None if ask => own_checkout(built_from)?,
         None => {
             return Err(Failure::usage(
-                "Auris has no release yet, so a project needs a local copy of it. Add --os-path with the folder of the Auris repository that this command was built from",
+                "this command is not a release, so a project needs a local copy of Auris. Add --os-path with the folder of the Auris repository that this command was built from",
             ));
         }
     };
@@ -417,7 +417,7 @@ fn without_prefix(path: &str) -> &str {
 fn own_checkout(built_from: &Path) -> Result<PathBuf, Failure> {
     built_from.canonicalize().map_err(|_| {
         Failure::usage(format!(
-            "the folder that this command was built from is gone, and Auris has no release yet. Get the repository from {REPOSITORY}, and run `cargo build -p auris-cli` there"
+            "the folder that this command was built from is gone. Get the repository from {REPOSITORY}, and run `cargo build -p auris-cli` there"
         ))
     })
 }

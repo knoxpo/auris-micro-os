@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::{new::BUILT_FROM, output::Failure};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// The version until the first release.
+/// The version before the first release.
 const UNRELEASED: &str = "0.0.0";
 const RADIO_DRIVER: &str = "auris-radio-esp32";
 /// The closed radio libraries, and all that the radio driver may use from Espressif.
