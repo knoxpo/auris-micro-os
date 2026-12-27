@@ -1,10 +1,10 @@
-//! Crashes in four ways, one per reset, and reads each record back after its reset. In the end it
+//! Crashes in five ways, one per reset, and reads each record back after its reset. In the end it
 //! reads again all that the layout has room for.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
 
-use core::{arch::asm, hint::black_box, panic::PanicInfo};
+use core::{arch::asm, fmt::Write, hint::black_box, panic::PanicInfo};
 
 use auris_boot::Flash;
 use auris_chip_esp32::{
@@ -12,7 +12,7 @@ use auris_chip_esp32::{
     reset::{self, Reset},
     watchdog,
 };
-use auris_crash::{Kind, Record};
+use auris_crash::{Kind, Record, Text};
 use auris_kernel::*;
 use auris_kernel_esp32::crash::{self, AREA};
 use auris_runtime_esp32::println;
@@ -55,6 +55,12 @@ thread!(PANIC, "panic", |cx| {
     cx.sleep(Duration::from_millis(5));
     let list = [1, 2, 3];
     panic!("on purpose, {}", list[black_box(1)]);
+});
+thread!(FAULT, "fault", |cx| {
+    cx.sleep(Duration::from_millis(5));
+    // SAFETY: nothing is at this address, so the processor reports the read.
+    let nothing = unsafe { black_box(0x8000_0000 as *const u32).read_volatile() };
+    unreachable!("read {nothing}");
 });
 thread!(HANG, "hang", |cx| {
     cx.sleep(Duration::from_millis(5));
@@ -100,17 +106,39 @@ fn main() -> ! {
         Err(e) => println!("FAIL storing the record: {e:?}"),
     }
 
-    static CRASHES: [&[&Thread]; 4] = [&[&OVERFLOW], &[&CALLER, &PEER], &[&PANIC], &[&HANG]];
+    static CRASHES: [&[&Thread]; 5] = [
+        &[&OVERFLOW],
+        &[&CALLER, &PEER],
+        &[&PANIC],
+        &[&FAULT],
+        &[&HANG],
+    ];
     let wanted = [
         (Kind::Panic, "overflow", "overrun its stack"),
         (Kind::Panic, "caller", "after giving way"),
         (Kind::Panic, "panic", "on purpose, 2"),
+        (Kind::Panic, "fault", "address 0x80000000"),
         (Kind::Watchdog, "hang", "no sign of life"),
     ];
+    let build = crash::own_build(&mut flash);
     let is_wanted = |record: Option<Record>, crash: usize| {
         let (kind, thread, message) = wanted[crash];
         record.is_some_and(|r| {
-            r.kind == kind && r.thread.as_str() == thread && r.message.as_str().contains(message)
+            let stack_known = r.stack.size == 4096 && (1..=4096).contains(&r.stack.used);
+            // Only an exception has an address, and says it in its text too.
+            let at = r.address.is_some_and(|at| {
+                let mut text = Text::<16>::EMPTY;
+                let _ = write!(text, "at {at:#010x}");
+                r.message.as_str().ends_with(text.as_str())
+            });
+            r.kind == kind
+                && r.thread.as_str() == thread
+                && r.message.as_str().contains(message)
+                && r.build == build
+                && build != [0; 8]
+                && stack_known == (kind == Kind::Panic)
+                && at == (thread == "fault")
+                && r.address.is_some() == at
         })
     };
     let latest = AREA.latest(&mut flash).unwrap();
