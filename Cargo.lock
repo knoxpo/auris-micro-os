@@ -567,6 +567,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-ota-test"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-ota",
+ "auris-runtime-esp32",
+ "p256",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "example-esp32-signature-test"
 version = "0.0.0"
 dependencies = [

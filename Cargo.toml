@@ -21,6 +21,7 @@ auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
 auris-macros = { path = "crates/macros" }
+auris-ota = { path = "crates/ota" }
 auris-signature = { path = "crates/signature" }
 auris-storage = { path = "crates/storage" }
 # Drivers of components. They know no chip, no pin and no kernel.
