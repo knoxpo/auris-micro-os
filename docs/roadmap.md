@@ -192,7 +192,10 @@ the same work as an item from the PRD, the two are joined then.
 
 - [ ] Own flash driver
 - [ ] Signing
-- [ ] Update sequence
+- [ ] Update sequence. *Partly done.*
+  Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
+  Not run on the ESP32, and no program uses it yet. The tests use a stand-in for the signature check, because no ECDSA package is in the workspace.
+  Missing: a real signature check, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
 - [ ] Storage
 - [ ] Diagnostics
 - [ ] Supervisor
@@ -200,7 +203,9 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Secure boot, on the spare board only
 - [ ] **U-04** Serial recovery works with both slots damaged
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
-- [ ] Power cuts at points 1 to 11 of the update, over serial
+- [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*
+  Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11.
+  Missing: all of it on the ESP32 over serial, and point 10, which needs the settings.
 - [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks
 
 ### M5 Packages and power
