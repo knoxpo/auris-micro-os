@@ -10,7 +10,7 @@ code:
 
 # Start-up
 
-The code from the bootloader to the first thread is part of Auris. No package from Espressif is linked, only the functions in the chip's own ROM are used. `scripts/own_code.sh` checks that for the bootloader and for every example.
+The code from the bootloader to the first thread is part of Auris. No package from Espressif is linked, only the functions in the chip's own ROM are used. `scripts/own_code.sh` checks that for the bootloader and for every example. Only programs with the [radio driver](../../../connect/radio-copy.md#what-is-left-from-espressif) may link one, for the closed Bluetooth libraries.
 
 ```steps What the runtime does before your program
 # All interrupts are masked
@@ -46,6 +46,7 @@ An exception prints its cause, the address and all registers, and then panics wi
 | `auris-runtime-esp32` | Start-up, exceptions, and the way in and out of interrupts |
 | `auris-kernel-esp32` | Connects the kernel to the chip, and keeps crash records |
 | `auris-start-esp32` | Starts a program that uses the `auris` package |
+| `auris-radio-esp32` | The [radio driver](../../../connect/radio-copy.md). Only for programs with Bluetooth |
 | `auris-bootloader-esp32` | The [bootloader](../../../ota/slots.md) |
 
 A program with the `auris` package names none of them. The test programs in `examples/esp32` use them directly.

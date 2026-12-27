@@ -57,4 +57,3 @@ These need a decision by a person before a product or a release goes out.
   a controller that Espressif has licensed. No text in the file says so.
 - **`libprintf.a`** looks like a public `printf` with its own MIT licence. It comes without the
   notice that such a licence asks for.
-- **Auris itself has no licence file yet**, so nothing says how it goes together with these.

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
 import meta from '../content/docs/meta.json';
 import cli from './cli-data.json';
+import { play } from './inheritance';
 import * as flows from './flows';
 import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
@@ -29,6 +30,14 @@ test('the pump runs at once, and the others go on after it', () => {
   const pressed = step(press(begin()));
   expect(pressed.past.at(-1)).toBe('pump');
   expect(running(after(pressed, 40))).not.toBe('pump');
+});
+
+test('with inheritance, the pump waits only for the thread that holds the mutex', () => {
+  expect(play(true, 2).waited).toBe(play(true, 24).waited);
+  expect(play(false, 24).waited - play(false, 2).waited).toBe(22);
+  // Every thread gets all of its work done within the drawing.
+  for (const inherits of [true, false])
+    expect(play(inherits, 24).ran.filter((name) => name === 'sensor').length).toBe(24);
 });
 
 test('a power cut leaves the version that the bootloader would choose', () => {

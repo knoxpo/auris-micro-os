@@ -51,6 +51,30 @@ function Module({
   );
 }
 
+/** The layers between a program and the chip. */
+function SystemPicture() {
+  const layers: Array<[name: string, x: number, y: number, width: number]> = [
+    ['Your program', 14, 6, 372],
+    ['auris', 14, 50, 372],
+    ['Kernel', 14, 94, 180],
+    ['Drivers', 206, 94, 180],
+    ['Board and chip', 14, 138, 372],
+  ];
+  return (
+    <svg viewBox="0 0 400 178" className="au-diagram">
+      {layers.map(([name, x, y, width], i) => (
+        <g key={name}>
+          <rect x={x} y={y} width={width} height="34" rx="8" className={i ? 'box' : 'box lit'} />
+          <text x={x + width / 2} y={y + 22} className="middle">
+            {name}
+          </text>
+        </g>
+      ))}
+      <path d="M200 40v10M104 84v10M296 84v10M104 128v10M296 128v10" className="wire" />
+    </svg>
+  );
+}
+
 /** Three threads over time. Only one runs at any moment, and the most urgent one goes first. */
 function KernelPicture() {
   const rows: Array<[name: string, priority: number, runs: Array<[from: number, to: number]>]> = [
@@ -147,13 +171,21 @@ export function Home() {
           <Name />
 
           <Section
-            title="One system, four parts"
+            title="One system and its parts"
             text="Everything between your code and the chip, made to work together."
           >
             <div className="au-modules">
               <Module
                 name="Auris Micro OS"
                 url="/micro-os"
+                title="Everything below your program"
+                text="The kernel, the package for your program, the drivers and the boards. Each layer reaches the next through one small bridge."
+              >
+                <SystemPicture />
+              </Module>
+              <Module
+                name="Auris Kernel"
+                url="/kernel"
                 title="The most urgent thread always runs"
                 text="Threads with fixed priorities, and everything they need to work together, in a kernel that never allocates memory."
               >
@@ -179,7 +211,7 @@ export function Home() {
                 name="Auris Connect"
                 url="/connect"
                 title="Next: talk to a phone"
-                text="The groundwork for Bluetooth is there. Connections do not work yet."
+                text="An iPhone has paired with an example and stayed connected for an hour. Your own program cannot use Bluetooth yet."
                 note="In development"
               >
                 <ConnectPicture />
