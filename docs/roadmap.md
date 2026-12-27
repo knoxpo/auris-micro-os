@@ -190,18 +190,22 @@ the same work as an item from the PRD, the two are joined then.
 
 ### M4 Auris OTA core, over serial
 
-- [ ] Own flash driver
+- [x] Own flash driver
   Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and a test shows that none overlap. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
-  Still open: `flash-test` on the ESP32. It also measures the longest erase, which PRD 12.3 needs. The emulator erases at once, so it cannot tell. It also loses an alarm whose time has already passed, so some builds of `flash-test` stand still there in the middle.
-- [ ] Signing
+  `flash-test` passed on the ESP32 on 27 December 2026. Of 224 erases of 4 KiB, the longest took 23.8 ms and the typical one 20.1 ms. Writing 256 bytes took at most 0.6 ms.
+  Still open: the same measurement on worn or warm flash, where an erase takes longer. The emulator loses an alarm whose time has already passed, so some builds of `flash-test` stand still there in the middle.
+- [ ] Signing. *Partly done.*
+  Written: `auris-signature` checks an ECDSA P-256 signature, with the `p256` and `ecdsa` packages of RustCrypto. Its tests use the published examples of RFC 6979. It adds about 44 KB to `hello`, less in a program that also pairs over Bluetooth, because both use `p256`.
+  `signature-test` passed on the ESP32 on 27 December 2026. One check takes 159 ms.
+  Missing: the keys and the signing command on the computer, and its use in the update.
 - [ ] Update sequence. *Partly done.*
   Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
-  Not run on the ESP32, and no program uses it yet. The tests use a stand-in for the signature check, because no ECDSA package is in the workspace.
-  Missing: a real signature check, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
+  Not run on the ESP32, and no program uses it yet. The tests use a stand-in for the signature check.
+  Missing: the real signature check, which is in `auris-signature`, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
 - [ ] Storage. *Partly done.*
   Works on the host: `crates/storage`, a store for settings and pairing keys in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
-  `storage-test` passed in the emulator, with four starts. That says nothing about the hardware.
-  Missing: `storage-test` on the ESP32, where it has only been compiled for, and cuts of the real power. No service or program uses the store yet.
+  `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
+  Missing: cuts of the real power. No service or program uses the store yet.
 - [ ] Diagnostics
 - [ ] Supervisor
 - [ ] Serial recovery in the bootloader

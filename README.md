@@ -40,6 +40,7 @@ HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and t
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
 scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, and time erasing and writing
 scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
+scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
