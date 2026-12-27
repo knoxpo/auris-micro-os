@@ -20,7 +20,7 @@ use crate::{
     wait_us,
 };
 
-/// Unused flash between slot B and the crash records.
+/// The first sector for settings, which this program does not have.
 const SPARE: u32 = 0x1E_0000;
 
 /// Starts a transfer to nobody, whose address ends after about 1 ms, and runs `during` meanwhile.

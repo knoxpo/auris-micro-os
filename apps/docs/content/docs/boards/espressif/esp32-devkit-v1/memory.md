@@ -22,7 +22,7 @@ code:
 | `0x012000` | `0x020000` | Radio calibration and factory data |
 | `0x020000` | `0x100000` | Slot A |
 | `0x100000` | `0x1E0000` | Slot B |
-| `0x1E0000` | `0x1F0000` | Set aside for settings |
+| `0x1E0000` | `0x1F0000` | Settings and pairing keys |
 | `0x1F0000` | `0x200000` | Crash records |
 | `0x200000` | `0x400000` | Not used |
 

@@ -374,7 +374,7 @@ fn show_inheritance() {
     report("priority inheritance in the trace", step == 3);
 }
 
-/// Unused flash between slot B and the crash records.
+/// The first sector for settings, which this program does not have.
 const SPARE: u32 = 0x1E_0000;
 
 /// Writes flash while another thread and an interrupt keep working.

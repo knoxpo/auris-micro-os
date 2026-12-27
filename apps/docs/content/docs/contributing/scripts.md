@@ -41,7 +41,8 @@ The test commands fail if the board reports a failure. Some tests also erase fla
 
 | Test | Erases |
 |---|---|
-| `kernel-test`, `bus-test` | 4 KiB at `0x1E0000` |
+| `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
+| `kernel-test`, `bus-test` | 4 KiB at `0x1E0000`, which can lose the settings |
 | `crash-test` | The crash records from `0x1F0000` |
 | `chip-test` | The last 4 KiB, at `0x3FF000` |
 

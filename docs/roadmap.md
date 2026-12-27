@@ -193,7 +193,10 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Own flash driver
 - [ ] Signing
 - [ ] Update sequence
-- [ ] Storage
+- [ ] Storage. *Partly done.*
+  Works on the host: `crates/storage`, a store for settings and pairing keys in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
+  `storage-test` passed in the emulator, with four starts. That says nothing about the hardware.
+  Missing: `storage-test` on the ESP32, where it has only been compiled for, and cuts of the real power. No service or program uses the store yet.
 - [ ] Diagnostics
 - [ ] Supervisor
 - [ ] Serial recovery in the bootloader
