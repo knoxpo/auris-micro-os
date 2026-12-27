@@ -38,6 +38,7 @@ scripts/run.sh onboard 120 "onboard: button ok"        # the button and the ligh
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
+scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, and time erasing and writing
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
@@ -47,7 +48,7 @@ scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, 
 
 The test commands fail if the board reports a failure. Some tests also erase flash above the first
 1 MiB: `kernel-test` and `bus-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from
-`0x1F0000`, and `chip-test` the last 4 KiB, at `0x3FF000`.
+`0x1F0000`, `chip-test` the last 4 KiB, at `0x3FF000`, and `flash-test` all of slot B.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
 not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a

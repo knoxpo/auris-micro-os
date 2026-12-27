@@ -89,6 +89,10 @@ pub fn plan(
     if next > image_length {
         return Err(Error::TooLong);
     }
+    // Then the next header is aligned too, as reading flash needs.
+    if !length.is_multiple_of(4) {
+        return Err(Error::Misaligned(address));
+    }
     let flash = slot + data;
 
     let load = if address == 0 || length == 0 {
@@ -104,7 +108,7 @@ pub fn plan(
             pages: (offset + length).div_ceil(PAGE),
         }
     } else if COPY_TO.iter().any(|&range| within(address, length, range)) {
-        if !address.is_multiple_of(4) || !length.is_multiple_of(4) {
+        if !address.is_multiple_of(4) {
             return Err(Error::Misaligned(address));
         }
         Load::Copy {
@@ -234,6 +238,11 @@ mod tests {
         );
         let odd = Err(Error::Misaligned(0x3FFC_0002));
         assert_eq!(plan(&segment(0x3FFC_0002, 8), SLOT, at, 0x1000), odd);
+        // Also in filler and in code that stays in flash.
+        let short = Err(Error::Misaligned(0));
+        assert_eq!(plan(&segment(0, 7), SLOT, at, 0x1000), short);
+        let short = Err(Error::Misaligned(0x400D_0020));
+        assert_eq!(plan(&segment(0x400D_0020, 7), SLOT, at, 0x1000), short);
         let shifted = Err(Error::Misaligned(0x400D_0000));
         assert_eq!(plan(&segment(0x400D_0000, 8), SLOT, at, 0x1000), shifted);
     }

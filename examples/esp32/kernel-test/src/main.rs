@@ -14,7 +14,9 @@ use core::{
 };
 
 use auris_boot::Flash;
-use auris_chip_esp32::{cpu::cycles, flash::RomFlash, interrupt::Source, reset, watchdog};
+use auris_chip_esp32::{
+    SETTINGS, cpu::cycles, flash::RomFlash, interrupt::Source, reset, watchdog,
+};
 use auris_kernel::*;
 use auris_kernel_esp32::{
     flash::WindowedFlash,
@@ -374,8 +376,8 @@ fn show_inheritance() {
     report("priority inheritance in the trace", step == 3);
 }
 
-/// Unused flash between slot B and the crash records.
-const SPARE: u32 = 0x1E_0000;
+/// The first sector of the settings. No other test needs it.
+const SPARE: u32 = SETTINGS.start;
 
 /// Writes flash while another thread and an interrupt keep working.
 fn flash_windows(cx: &ThreadCx) {

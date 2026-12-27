@@ -5,7 +5,8 @@ use auris_chip_esp32::flash::{FlashError, RomFlash};
 use auris_kernel::{ThreadCx, flash_window};
 
 /// Splits the work into flash windows, one per page or sector, so that other threads and
-/// interrupts run in between.
+/// interrupts run in between. Threads that are less urgent than this one do not: use the pause
+/// of `auris_boot::RegionFlash` for that.
 pub struct WindowedFlash<'a> {
     cx: &'a ThreadCx,
     flash: RomFlash,
@@ -15,7 +16,8 @@ pub struct WindowedFlash<'a> {
 const PAGE: usize = 256;
 
 impl<'a> WindowedFlash<'a> {
-    /// A window keeps the promise about interrupts that [`RomFlash::new`] asks for.
+    /// A window keeps the promise about interrupts that [`RomFlash::new`] asks for. No other
+    /// thread runs in it, so several threads may each have one of these.
     pub fn new(cx: &'a ThreadCx, flash: RomFlash) -> Self {
         Self { cx, flash }
     }
@@ -29,6 +31,8 @@ impl Flash for WindowedFlash<'_> {
     }
 
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), FlashError> {
+        // As a whole first, so that a refused operation does nothing.
+        self.flash.check(offset, buf.len(), 4)?;
         for (at, part) in (offset..).step_by(PAGE).zip(buf.chunks_mut(PAGE)) {
             flash_window(self.cx, || self.flash.read(at, part))?;
         }
@@ -36,6 +40,7 @@ impl Flash for WindowedFlash<'_> {
     }
 
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), FlashError> {
+        self.flash.check(offset, data.len(), 4)?;
         for (at, part) in (offset..).step_by(PAGE).zip(data.chunks(PAGE)) {
             flash_window(self.cx, || self.flash.program(at, part))?;
         }

@@ -31,6 +31,7 @@ These overwrite the first 1 MiB of the flash.
 | `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
+| `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
@@ -44,6 +45,7 @@ The test commands fail if the board reports a failure. Some tests also erase fla
 | `kernel-test`, `bus-test` | 4 KiB at `0x1E0000` |
 | `crash-test` | The crash records from `0x1F0000` |
 | `chip-test` | The last 4 KiB, at `0x3FF000` |
+| `flash-test` | All of slot B |
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did not reach the computer, the result is inconclusive, and the run has to be repeated.
 
