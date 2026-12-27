@@ -308,6 +308,23 @@ rm src/lib.rs
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs
 
+# The test bench, with its real board file. All of it fits with a lot to spare for the radio.
+cp "$repo"/examples/esp32/bench/src/*.rs src
+cp "$repo/boards/esp32-bench/board.toml" boards/device.toml
+auris build
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+devices = sorted(d for driver in report["drivers"] for d in driver["devices"])
+assert devices == ["action_button", "battery", "liquid_sensor", "power_button", "pump",
+                   "status_led", "valve"], devices
+asked = [c["name"] for c in report["optional_code"] if c["compiled"]]
+assert asked == ["ADC"], asked
+END
+rm src/states.rs
+cp "$work/board.toml" boards/device.toml
+cp "$work/main.rs" src/main.rs
+
 # A program with nothing but buttons. First, everything in it has to be known here, so that new
 # code of Auris in every program has to be added on purpose.
 cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
