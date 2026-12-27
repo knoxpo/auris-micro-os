@@ -54,7 +54,7 @@ bluetooth: ok, one connection has lasted 3600 s
 
 ## If pairing fails
 
-The first attempt failed in our test too, and we do not know why. The next one worked, so connect again.
+Connect again. One attempt failed in our test too. We do not know why, nor whether it came from the iPhone or from a Mac near by. The next one, with the iPhone, worked.
 
 The board forgets its keys. If the iPhone still has old ones, remove Auris in its Bluetooth settings first. We have not tested that step.
 

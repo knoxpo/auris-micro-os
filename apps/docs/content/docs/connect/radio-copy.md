@@ -43,7 +43,7 @@ let (radio, calibration) = match Radio::start(&cx, &mut flash) {
 
 The program needs `-Tauris-radio.x` in its build script, next to `-Tauris-kernel.x`. A [host](host.md) takes `radio` from here.
 
-The radio has to be calibrated. The first start measures and stores the result at `0x012000` in flash, and later starts reuse it. The record has a checksum, and belongs to one chip and one version of the library. [`auris flash`](../cli/flash.md#what-it-writes) keeps it, and `scripts/run.sh` erases it.
+The radio has to be calibrated. The first start measures and stores the result at `0x012000` in flash, and later starts reuse it. Now and then the library refuses good stored data. Then the start measures again and stores the new result. The record has a checksum, and belongs to one chip and one version of the library. [`auris flash`](../cli/flash.md#what-it-writes) keeps it, and `scripts/run.sh` erases it.
 
 ## What it takes
 
@@ -64,7 +64,7 @@ From the start until the next reset:
 
 One package, `esp-wifi-sys-esp32` 0.4.0. It brings the closed libraries and the types of their functions, and has no dependencies. `scripts/own_code.sh` and `auris build` refuse every other Espressif package. They refuse this one too, if anything but the radio driver uses it.
 
-The closed libraries take 120 KiB of a program. No one outside Espressif can read what they do.
+The closed libraries take 120 KiB of a program. They come without source code, so we cannot check what they do.
 
 Some more of the code comes from Espressif as source: the radio's power and clocks in the chip package, and a list of 279 addresses in the ROM, from `esp-rom-sys` 0.1.6.
 

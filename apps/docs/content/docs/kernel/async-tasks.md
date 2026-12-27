@@ -57,7 +57,7 @@ A task can be woken from another task, from a thread and from an interrupt handl
 
 ## What was tested
 
-On the computer, with a simulated chip: two executors, timers, and wake-ups from a thread, from a handler, and with interrupts masked. On the ESP32, `async-test` passed. It checks that 100 timers in each of two tasks never come early and are less than 1 ms late, that a handler wakes a task within 1 ms, and that a less urgent thread gets at least 90 of 100 ms while the tasks sleep.
+On the computer, with a simulated chip: two executors, timers, and wake-ups from a thread, from a handler, and with interrupts masked. On the ESP32, `async-test` passed. It checks that two loops of 100 timers each, side by side in one task, never come early and are less than 1 ms late, that a handler wakes a task within 1 ms, and that a less urgent thread gets at least 90 of 100 ms while the task sleeps.
 
 ```bash
 scripts/run.sh async-test 60 "async-test: ok"
