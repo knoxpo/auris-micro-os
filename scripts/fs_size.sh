@@ -12,9 +12,14 @@ tools=$(ls -d "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin
 elf=target/fs-size/$target/release/example-esp32-fs-size
 limit=16384 goal=8192
 
+# It waits for the disk most of the time, so only its size matters. When programs can use it, this
+# goes to Cargo.toml and to the template of new projects, which have to be the same.
+level=${FS_OPT_LEVEL:-z}
+
 # Prints all code and constants of the program, what is in functions of auris-fs, and the stack.
 measure() {
   cargo +esp build --locked --release --target $target -Zbuild-std=core,alloc \
+    --config "profile.release.package.auris-fs.opt-level='$level'" \
     --target-dir target/fs-size -p example-esp32-fs-size --no-default-features ${1:+--features "$1"} 2>target/fs-size.log ||
     { cat target/fs-size.log >&2; return 1; }
   "$tools/xtensa-esp32-elf-size" -A "$elf" | awk '$1 ~ /text|rodata|\.data|vectors/ { sum += $2 } END { printf "%d ", sum }'

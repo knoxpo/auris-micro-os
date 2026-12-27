@@ -68,6 +68,10 @@ windows-sys = { version = "=0.101.0", features = [
 strsim = "=0.11.1"
 toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
 
+# Its tests cut the power many thousand times. Overflow checks stay on.
+[profile.dev.package.auris-fs]
+opt-level = 2
+
 [profile.release]
 debug = 2
 opt-level = "s"
@@ -79,9 +83,3 @@ codegen-units = 1
 opt-level = 3
 [profile.release.package.auris-kernel-esp32]
 opt-level = 3
-# Its tests cut the power many thousand times. Overflow checks stay on.
-[profile.dev.package.auris-fs]
-opt-level = 2
-# It waits for the disk most of the time, so only its size matters.
-[profile.release.package.auris-fs]
-opt-level = "z"
