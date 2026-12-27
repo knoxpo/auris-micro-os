@@ -3,7 +3,7 @@
 pub struct Board {
     /// SDA on GPIO21, SCL on GPIO22 (line 10).
     pub i2c0: ::auris::wiring::I2cBus,
-    /// SDA on GPIO19, SCL on GPIO18 (line 56).
+    /// SDA on GPIO19, SCL on GPIO18 (line 57).
     pub i2c1: ::auris::wiring::I2cBus,
     /// For auris-gpio-led, on GPIO23 (line 15).
     pub light: ::auris::wiring::Light,
@@ -19,7 +19,7 @@ pub struct Board {
     pub clock: ::auris::wiring::I2cDevice,
     /// For auris-adc-voltage, on GPIO34 (line 49).
     pub battery: ::auris::wiring::VoltageInput,
-    /// For auris-gpio-button, on GPIO35 (line 61).
+    /// For auris-gpio-button, on GPIO35 (line 62).
     pub door: ::auris::wiring::Button,
 }
 
@@ -101,9 +101,9 @@ impl Board {
                 // upper_ohms
                 100000,
                 // lower_ohms
-                100000,
+                47000,
                 // calibration
-                ::core::option::Option::Some([(1000, 1000), (4000, 4000)]),
+                ::core::option::Option::Some([(1000, 1050), (4000, 4100)]),
             ),
             door: ::auris::wiring::Button::new(
                 // input

@@ -209,7 +209,7 @@ assert len(drivers) == 4 and drivers <= used, (drivers, used)
 END
 # Cargo notices that only the calibration has changed.
 cargo check --locked
-sed -i.bak 's/^measured_mv = 4000/measured_mv = 0/' boards/calibration.toml
+sed -i.bak 's/^measured_mv = 4100/measured_mv = 0/' boards/calibration.toml
 if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong calibration"; fi
 grep -qF "boards/calibration.toml:8: both voltages have to be higher" <<<"$out" ||
   { echo "$out"; fail "wrong message from Cargo"; }

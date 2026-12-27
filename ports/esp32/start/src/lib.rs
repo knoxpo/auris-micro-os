@@ -41,6 +41,12 @@ pub mod wiring {
         };
         I2cBus::new(bus, scl, sda, Config::new(frequency_hz))
     }
+
+    /// Swapped lines would look like a missing device, so the compiler checks them.
+    const _: () = {
+        let (clock, data) = i2c_bus(0, pin(21), pin(22), 100_000).lines();
+        assert!(data.number() == 21 && clock.number() == 22);
+    };
 }
 
 auris_runtime_esp32::entry!(main);

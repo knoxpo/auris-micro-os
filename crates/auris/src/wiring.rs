@@ -209,6 +209,23 @@ impl VoltageInput {
     }
 }
 
+/// The board module passes these by position, and nothing here runs on this computer. So the
+/// compiler checks that they arrive at their place.
+const _: () = {
+    const fn millivolts(input: VoltageInput) -> u32 {
+        // 1000 mV on the pin.
+        input
+            .scale
+            .voltage(1000 * auris_adc_voltage::READINGS as u64)
+            .millivolts
+    }
+    const PIN: AnalogPin = AnalogPin::new(__pin(34));
+    assert!(millivolts(VoltageInput::new(PIN, 0, 0, None)) == 1000);
+    assert!(millivolts(VoltageInput::new(PIN, 200_000, 100_000, None)) == 3000);
+    let points = Some([(2000, 2100), (4000, 4300)]);
+    assert!(millivolts(VoltageInput::new(PIN, 200_000, 100_000, points)) == 3200);
+};
+
 /// Pins of the chip do not fail.
 fn sure<T>(result: Result<T, Infallible>) -> T {
     let Ok(value) = result;

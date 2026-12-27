@@ -49,6 +49,7 @@ address = 0x68
 [devices.battery]
 driver = "auris-adc-voltage"
 bind = { input = 34 }
+# Different, so that a test notices if they are swapped.
 upper_ohms = 100000
-lower_ohms = 100000
+lower_ohms = 47000
 calibration = "boards/calibration.toml"

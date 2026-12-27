@@ -96,6 +96,11 @@ impl I2cBus {
         }
     }
 
+    /// The pins of the clock and of the data.
+    pub const fn lines(&self) -> (Pin, Pin) {
+        (self.clock, self.data)
+    }
+
     /// The bus for drivers that take the `embedded-hal` trait, in this thread.
     pub const fn in_thread<'a>(&self, cx: &'a ThreadCx) -> ThreadBus<'a> {
         ThreadBus { shared: *self, cx }

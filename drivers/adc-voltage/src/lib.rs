@@ -54,21 +54,30 @@ impl Scale {
         for _ in 0..READINGS {
             sum += u64::from(read()?);
         }
-        let (upper, lower) = (u64::from(self.upper_ohms), u64::from(self.lower_ohms));
-        let below = lower * u64::from(READINGS);
+        Ok(self.voltage(sum))
+    }
+
+    /// `sum` is that of [`READINGS`] readings in millivolts.
+    pub const fn voltage(&self, sum: u64) -> Voltage {
+        let (upper, lower) = (self.upper_ohms as u64, self.lower_ohms as u64);
+        let below = lower * READINGS as u64;
         let millivolts = (sum * (upper + lower) + below / 2) / below;
         let millivolts = match self.calibration {
             None => millivolts as i64,
             Some([(from, to), (from_high, to_high)]) => {
-                let [from, to, from_high, to_high] = [from, to, from_high, to_high].map(i64::from);
-                let (step, wide) = (millivolts as i64 - from, from_high - from);
-                to + (step * (to_high - to) + wide / 2).div_euclid(wide)
+                let (from, to) = (from as i64, to as i64);
+                let (step, wide) = (millivolts as i64 - from, from_high as i64 - from);
+                to + (step * (to_high as i64 - to) + wide / 2).div_euclid(wide)
             }
         };
-        Ok(Voltage {
-            millivolts: u32::try_from(millivolts.max(0)).unwrap_or(u32::MAX),
+        Voltage {
+            millivolts: match millivolts {
+                ..0 => 0,
+                0..=0xFFFF_FFFF => millivolts as u32,
+                _ => u32::MAX,
+            },
             calibrated: self.calibration.is_some(),
-        })
+        }
     }
 }
 
