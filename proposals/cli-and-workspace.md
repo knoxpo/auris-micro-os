@@ -116,6 +116,45 @@ a project and builds it, so the template cannot break unnoticed.
   the command itself what fits, so it knows every option and the connected ports.
 - Commands, options, help, hints and completion come from one table, `tools/cli/src/commands.rs`.
 
+## The full screen of `monitor`
+
+`auris monitor --screen`, or `auris flash --monitor --screen`:
+
+```
+hello, running for 26 s
+hello, running for 27 s
+E (27823) wifi: no answer from the router
+hello, running for 28 s
+ connected │ following │ 0:00:28 │ 32 lines │ /dev/cu.usbserial-1
+q quit   ? keys   Space pause   / search   r restart   s save
+```
+
+- It has to be asked for. Without `--screen`, everything stays as it was: the output stays in the
+  terminal after the end and can be selected there, and scripts see no difference. The list of
+  `auris` alone offers both.
+- With `--json`, `--no-input`, `AURIS_NO_INPUT`, `CI` or `TERM=dumb`, if the input, the output or the
+  error output is not a terminal, or in a window with less than 40 columns or 8 rows, `--screen`
+  gives the plain output. It says so on the error output, except with `--json`.
+- It follows the newest line until somebody scrolls. A pause keeps the screen as it is, while the
+  output is still collected. A search looks at finished lines, and ignores capital letters unless
+  one is typed.
+- If the adapter is gone, it waits and connects again by itself, without a restart of the board.
+  Lines between `---` say when that happened. If it is still gone at the end, the exit code is 3, as
+  without `--screen`. The other exit codes are the same too. It knows the adapter by the name of its
+  port, so one that comes back with another name is not found.
+- `s` writes everything that is still in memory to a new file `auris-monitor-1.log` in this folder.
+  `--save` writes each line when it is complete, from the start. No file is ever replaced.
+- It keeps up to 32 MiB of lines in memory, and then drops the oldest. A line over 16 KiB goes on in
+  the next one.
+- Nothing that the board sends reaches the terminal as it is. The 16 plain colours, bold and faint
+  are read, and written again by the command. All other codes and control characters are dropped, and
+  broken UTF-8 is shown as �. The plain output still passes everything on, as before.
+- The terminal is given back after `q`, Ctrl-C, an error, a panic, SIGTERM, SIGHUP and SIGQUIT, and
+  while Ctrl-Z stops the command. What the board sends meanwhile can get lost.
+- The package crossterm reads the keys, because Windows does that in another way than the other
+  systems. The drawing is our own. A library for whole screens would be more code than the few rows
+  need.
+
 ## What `setup` installs
 
 | Part | Where | Checked with |
@@ -168,7 +207,8 @@ which of the two it is.
   `scripts/serial_log.py` for macOS. `--no-reset` leaves the program running, but still drops
   what arrives in the first 0.3 to 3 seconds. Ctrl-C ends it with exit code 0. With `--seconds`
   it stops after a time, and with `--until` at a text. It ends with exit code 1 if that text
-  never came, also after Ctrl-C.
+  never came, also after Ctrl-C. `--save` also writes the output to a new file, as text without
+  colours and control characters. `--screen` shows it on [a full screen](#the-full-screen-of-monitor).
 - The port comes from `--port`, then `AURIS_PORT`, and otherwise it is the only USB serial
   adapter. In a script, several adapters end with exit code 2, because the command needs a choice.
   None, or
@@ -235,6 +275,11 @@ with stand-ins for the board and for the programs that `setup` runs, on a Mac. C
 in Bash 3.2 and zsh. The files that `setup` downloads itself were downloaded, compared and started
 once. A command built as a pretend release made a project and built it, with a tag in a local copy
 in place of GitHub.
+
+The full screen of `monitor` was tried in pseudo terminals on a Mac, with another one in place of the
+board: the keys, a board that is unplugged and comes back, several sizes, every way to end it, and
+Ctrl-Z in a shell. It was not run with the board. The stand-in has no reset line, so the restart with
+`r` and `flash --monitor --screen` were not tried at all.
 
 Not tried: a whole `setup` on a computer without the tools, completion in fish and PowerShell,
 fetching Auris from GitHub, `doctor` with a board of an older revision or with less flash, pulling

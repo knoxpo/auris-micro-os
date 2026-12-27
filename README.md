@@ -77,6 +77,12 @@ the board stay, but an update in slot B no longer starts. `--dry-run` shows all 
 touching the board, and `--no-build` writes the last build again. `auris monitor` alone
 restarts the board and shows its output. For scripts, `--seconds` and `--until` end it.
 
+`auris monitor --screen` and `auris flash --monitor --screen` show the output on a full screen
+instead. There you can scroll back, search, pause, restart the board, and save the output with a
+key. `?` shows the keys. It connects again when the adapter comes back. `--save <file>` writes the
+output to a file, with and without `--screen`. The full screen was tried only with a stand-in, not
+with the board.
+
 If something does not work, `auris doctor` checks the compilers, the linker, espflash and, inside
 a project, its settings and its Auris, and says how to fix what is wrong. With `--port` it also
 checks the board, which restarts it. It installs nothing, and works outside a project too.
