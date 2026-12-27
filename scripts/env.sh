@@ -6,7 +6,8 @@ RISCV_TARGET=riscv32imac-unknown-none-elf
 export RUSTUP_AUTO_INSTALL=0
 # Where `auris setup` puts its tools.
 AURIS_TOOLS=${AURIS_HOME:-$HOME/.auris}
-export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH:$AURIS_TOOLS/tools/espflash-$ESPFLASH_VERSION"
+# This folder holds only the pinned espflash, which has to win over any other version.
+export PATH="$AURIS_TOOLS/tools/espflash-$ESPFLASH_VERSION:$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
 for file in "$HOME/export-esp.sh" "$AURIS_TOOLS/export-esp.sh"; do
   if [ -f "$file" ]; then . "$file"; fi
 done
