@@ -7,6 +7,7 @@ code:
   - scripts/run.sh
   - scripts/stress.sh
   - scripts/emulator.sh
+  - scripts/update_test.sh
 ---
 
 # Scripts and tests
@@ -42,6 +43,7 @@ code:
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
+| `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
@@ -79,6 +81,26 @@ AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
 The [layouts](../boards/profiles.md#lite) say where each part is.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did not reach the computer, the result is inconclusive, and the run has to be repeated.
+
+## Updates over the cable
+
+```bash
+scripts/update_test.sh emulator
+scripts/update_test.sh board
+```
+
+This makes two keys for the run, builds three versions of `update-test`, signs them, and sends them with the real `auris ota install`. It takes 1.5 minutes in the emulator. **It has not run on the board yet.**
+
+It ends with `update tests done, all passed` and exit code 0, or with `update tests done, FAILED` and 1. In between, it prints one line for each check:
+
+- A release with the wrong key is refused, and so is one for another product.
+- Ctrl-C stops the transfer after 64 KiB. After a restart, it goes on there, and version 0.0.2 is installed.
+- Version 0.0.2 again and version 0.0.1 are refused.
+- Version 0.0.3 panics after two seconds, and the device goes back to 0.0.2.
+
+On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. Settings and crash records stay, but the panic of version 0.0.3 adds a crash record. The board is left with 0.0.2 in slot B, confirmed.
+
+Nano has one slot, so there the script stops. On a very busy computer, the emulator is slower than the time that `auris ota install` waits. Then a check fails although nothing is wrong, and the script has to run again.
 
 ## In the emulator
 

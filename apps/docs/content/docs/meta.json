@@ -96,6 +96,7 @@
             "cli/build",
             "cli/flash",
             "cli/monitor",
+            "cli/ota",
             "cli/doctor"
           ]
         },
@@ -145,7 +146,8 @@
             "ota/slots",
             "ota/trial",
             "ota/image-format",
-            "ota/updates"
+            "ota/updates",
+            "ota/cable"
           ]
         }
       ]
