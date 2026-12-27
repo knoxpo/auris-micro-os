@@ -22,11 +22,10 @@ pub fn choose(option: Option<&str>) -> Result<PathBuf, Failure> {
     let Some(port) = option.map(PathBuf::from).or(variable.map(PathBuf::from)) else {
         return only(adapters());
     };
-    // Windows keeps the names of ports in no folder.
-    if cfg!(windows) && adapters().contains(&port) {
+    if cfg!(windows) && exists(&port) {
         return Ok(port);
     }
-    if cfg!(unix) && port.exists() {
+    if cfg!(unix) && exists(&port) {
         // Other programs do not run in this folder.
         return std::path::absolute(&port)
             .map_err(|e| Failure::failed(format!("cannot use {}: {e}", port.display())));
@@ -36,6 +35,14 @@ pub fn choose(option: Option<&str>) -> Result<PathBuf, Failure> {
         port.display(),
         list(&adapters())
     )))
+}
+
+pub fn exists(port: &Path) -> bool {
+    if cfg!(windows) {
+        // Windows keeps the names of ports in no folder.
+        return adapters().iter().any(|adapter| adapter == port);
+    }
+    port.exists()
 }
 
 /// The same without --port, but a person at a terminal can choose from several adapters, or

@@ -44,6 +44,16 @@ const UNTIL: Flag = flag(
     "<TEXT>",
     "stop when the output contains this text. Fails if it never does",
 );
+const SCREEN: Flag = flag(
+    "--screen",
+    "",
+    "full screen, to scroll back, search, pause and restart. Shows its keys with ?\nPlain output if nobody can press a key, or in a small window",
+);
+const SAVE: Flag = flag(
+    "--save",
+    "<FILE>",
+    "write the output to a new file too, without colours and control characters",
+);
 
 pub const COMMANDS: &[Command] = &[
     Command {
@@ -111,8 +121,10 @@ factory data and settings on the board stay.",
             flag(
                 "--monitor",
                 "",
-                "show the output afterwards. Takes --seconds and --until too",
+                "show the output afterwards. Takes --seconds, --until, --screen and --save too",
             ),
+            SCREEN,
+            SAVE,
             SECONDS,
             UNTIL,
             LOCKED,
@@ -124,9 +136,13 @@ factory data and settings on the board stay.",
         name: "monitor",
         about: "Restart the board and show its output",
         word: "",
-        details: "Restarts the board and shows its output until you press Ctrl-C.",
+        details: "\
+Restarts the board and shows its output until you press Ctrl-C. With --screen, it fills the
+window, waits for a board that is unplugged, and connects again.",
         options: &[
             PORT,
+            SCREEN,
+            SAVE,
             flag("--no-reset", "", "do not restart the board"),
             SECONDS,
             UNTIL,

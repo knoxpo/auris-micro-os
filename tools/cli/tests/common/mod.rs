@@ -6,12 +6,15 @@ use std::{
     fs::File,
     io::{Read, Write},
     os::{
-        fd::{AsRawFd, FromRawFd},
+        fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::process::CommandExt,
     },
     path::Path,
-    process::{Child, Command, Stdio},
-    sync::mpsc::{Receiver, RecvTimeoutError, channel},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{
+        Mutex,
+        mpsc::{Receiver, RecvTimeoutError, channel},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -60,6 +63,47 @@ pub const ENTER: &str = "\r";
 pub const ESC: &str = "\x1b";
 pub const CTRL_C: &str = "\x03";
 
+/// Held while files or processes are made. Otherwise the process of one test could inherit
+/// the open board of another, and keep it plugged in.
+pub static MAKING: Mutex<()> = Mutex::new(());
+
+/// A pseudo-terminal in place of a board. It has no reset lines.
+pub struct Board {
+    /// What is written here arrives at the port.
+    chip: File,
+    /// Keeps the port alive while nobody else has it open.
+    _port: OwnedFd,
+    pub name: String,
+}
+
+impl Board {
+    pub fn new() -> Self {
+        let (mut chip, mut port, mut name) = (0, 0, [0; 128]);
+        let none = std::ptr::null_mut();
+        let _making = MAKING.lock();
+        // SAFETY: `name` is longer than any name of a terminal, and the call opens both files.
+        unsafe {
+            let result = libc::openpty(&mut chip, &mut port, name.as_mut_ptr(), none, none.cast());
+            assert_eq!(result, 0);
+            for file in [chip, port] {
+                libc::fcntl(file, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            Self {
+                chip: File::from_raw_fd(chip),
+                _port: OwnedFd::from_raw_fd(port),
+                name: std::ffi::CStr::from_ptr(name.as_ptr())
+                    .to_string_lossy()
+                    .into_owned(),
+            }
+        }
+    }
+
+    pub fn print(&mut self, text: &[u8]) {
+        self.chip.write_all(text).unwrap();
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// A program in a terminal of its own.
 pub struct Terminal {
     keyboard: File,
@@ -70,6 +114,7 @@ pub struct Terminal {
 
 impl Terminal {
     pub fn start(mut command: Command, rows: u16, columns: u16) -> Self {
+        let making = MAKING.lock();
         let (mut ours, mut theirs) = (0, 0);
         let mut size = libc::winsize {
             ws_row: rows,
@@ -101,7 +146,7 @@ impl Terminal {
             })
         };
         let child = command.spawn().unwrap();
-        drop((command, theirs));
+        drop((command, theirs, making));
         let mut reader = ours.try_clone().unwrap();
         let (sender, output) = channel();
         thread::spawn(move || {
@@ -146,6 +191,11 @@ impl Terminal {
     /// Waits for the end, and returns the exit code.
     #[track_caller]
     pub fn end(&mut self) -> Option<i32> {
+        self.status().code()
+    }
+
+    #[track_caller]
+    pub fn status(&mut self) -> ExitStatus {
         loop {
             match self.output.recv_timeout(Duration::from_secs(20)) {
                 Ok(bytes) => self.screen.show(&bytes),
@@ -156,7 +206,28 @@ impl Terminal {
                 }
             }
         }
-        self.child.wait().unwrap().code()
+        self.child.wait().unwrap()
+    }
+
+    pub fn resize(&mut self, rows: u16, columns: u16) {
+        let size = libc::winsize {
+            ws_row: rows,
+            ws_col: columns,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        // SAFETY: the file is open, and the call only reads `size`.
+        unsafe { libc::ioctl(self.keyboard.as_raw_fd(), libc::TIOCSWINSZ as _, &size) };
+        (self.screen.rows, self.screen.columns) = (rows.into(), columns.into());
+        if self.screen.is_full() {
+            self.screen.lines.resize(rows.into(), Vec::new());
+        }
+    }
+
+    /// Sends a signal, as `kill` does.
+    pub fn signal(&self, signal: libc::c_int) {
+        // SAFETY: the process is a child that nobody has waited for yet.
+        unsafe { libc::kill(self.child.id() as i32, signal) };
     }
 
     pub fn process(&self) -> u32 {
@@ -183,6 +254,10 @@ pub struct Screen {
     row: usize,
     column: usize,
     pub cursor_shown: bool,
+    /// Whether a line that is too long goes on in the next one.
+    pub wraps: bool,
+    /// What was there before a program took the whole screen, with the row and the column.
+    before: Option<(Vec<Vec<char>>, usize, usize)>,
     /// Everything that arrived.
     pub raw: Vec<u8>,
     /// The start of a character or an escape code.
@@ -198,6 +273,8 @@ impl Screen {
             row: 0,
             column: 0,
             cursor_shown: true,
+            wraps: true,
+            before: None,
             raw: Vec::new(),
             rest: Vec::new(),
         }
@@ -228,7 +305,8 @@ impl Screen {
                 '\n' => self.down(),
                 c if c.is_control() => {}
                 c => {
-                    if self.column == self.columns {
+                    if self.column >= self.columns {
+                        assert!(self.wraps, "a line is too long:\n{}", self.text());
                         self.column = 0;
                         self.down();
                     }
@@ -260,17 +338,43 @@ impl Screen {
             ("C", _) => self.column += count,
             ("D", _) => self.column = self.column.saturating_sub(count),
             ("G", _) => self.column = count - 1,
+            ("H", _) => {
+                let mut place = number.split(';').map(|n| n.parse().unwrap_or(1));
+                let top = self.lines.len().saturating_sub(self.rows);
+                self.row = top + place.next().unwrap_or(1) - 1;
+                self.column = place.next().unwrap_or(1) - 1;
+                assert!(self.row < self.lines.len(), "row {number} is outside");
+            }
             ("K", "2") => self.lines[self.row].clear(),
             ("K", _) => self.lines[self.row].truncate(self.column),
+            ("J", "2") => {
+                let top = self.lines.len().saturating_sub(self.rows);
+                self.lines[top..].iter_mut().for_each(Vec::clear);
+            }
             ("J", _) => {
                 self.lines[self.row].truncate(self.column);
                 self.lines.truncate(self.row + 1);
             }
             ("h", "?25") => self.cursor_shown = true,
             ("l", "?25") => self.cursor_shown = false,
+            ("h", "?1049") => {
+                assert!(!self.is_full(), "it took the screen twice");
+                let lines = std::mem::replace(&mut self.lines, vec![Vec::new(); self.rows]);
+                self.before = Some((lines, self.row, self.column));
+            }
+            ("l", "?1049") => {
+                (self.lines, self.row, self.column) = self.before.take().expect("it has it");
+            }
+            ("h", "?7") => self.wraps = true,
+            ("l", "?7") => self.wraps = false,
             ("m" | "h" | "l", _) => {}
             _ => panic!("unknown code {number}{name}"),
         }
+    }
+
+    /// Whether a program has the whole screen.
+    pub fn is_full(&self) -> bool {
+        self.before.is_some()
     }
 
     /// Everything, with what has scrolled away.

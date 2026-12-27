@@ -38,6 +38,11 @@ const INSIDE: &[Item] = &[
         &["monitor"],
     ),
     (
+        "monitor --screen",
+        "The same on a full screen, to scroll, search and pause",
+        &["monitor", "--screen"],
+    ),
+    (
         "doctor",
         "Check this computer and this project",
         &["doctor"],

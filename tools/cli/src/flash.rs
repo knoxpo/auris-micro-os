@@ -16,10 +16,13 @@ use crate::{
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
-    let limits = monitor::limits(options)?;
+    let settings = monitor::settings(options)?;
     let dry_run = options.has("--dry-run");
-    if !options.has("--monitor") && (options.has("--seconds") || options.has("--until")) {
-        return Err(Failure::usage("--seconds and --until need --monitor"));
+    let only_with = ["--seconds", "--until", "--screen", "--save"];
+    if !options.has("--monitor") && only_with.iter().any(|name| options.has(name)) {
+        return Err(Failure::usage(
+            "--seconds, --until, --screen and --save need --monitor",
+        ));
     }
     if options.has("--monitor") && dry_run {
         return Err(Failure::usage(
@@ -87,7 +90,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     match port {
         Ok(port) if options.has("--monitor") => {
             output::print(&text);
-            monitor::show(&port, true, &limits, json)
+            monitor::show(&port, true, &settings, json)
         }
         _ => Ok(text),
     }

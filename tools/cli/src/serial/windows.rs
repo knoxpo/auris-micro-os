@@ -120,6 +120,11 @@ impl Serial {
         self.line(CLRDTR)
     }
 
+    /// Resets a board that has run since.
+    pub fn restart(&self) -> io::Result<()> {
+        self.reset()
+    }
+
     /// Both lines are off since the port was opened.
     pub fn release(&self) -> io::Result<()> {
         Ok(())

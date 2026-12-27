@@ -60,7 +60,7 @@ pub fn took(what: &str, time: Duration) {
     }
 }
 
-fn duration(time: Duration) -> String {
+pub fn duration(time: Duration) -> String {
     match time.as_secs() {
         0 => format!("{} ms", time.as_millis()),
         seconds @ 1..60 => format!("{seconds}.{} s", time.subsec_millis() / 100),

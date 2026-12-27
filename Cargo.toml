@@ -39,6 +39,11 @@ embedded-hal = "=1.0.0"
 cliclack = "=0.5.8"
 # Its colours, and the size of the terminal. cliclack uses the same one.
 console = "=0.16.8"
+# Single keys and the settings of the terminal for the full screen of `auris monitor`, also on
+# Windows. Everything that is drawn there comes from our own code.
+crossterm = { version = "=0.29.0", default-features = false, features = ["events", "windows"] }
+# How many columns a character takes. console uses the same one.
+unicode-width = "=0.2.3"
 # Only for this computer: what Cargo reports, and the settings of a project.
 serde_json = "=1.0.157"
 # Settings and control lines of a serial port, which Rust's own library does not cover.

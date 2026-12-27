@@ -7,6 +7,7 @@ mod completion;
 mod doctor;
 mod extras;
 mod flash;
+mod full_screen;
 mod menu;
 mod monitor;
 mod new;

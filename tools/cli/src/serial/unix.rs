@@ -99,6 +99,14 @@ impl Serial {
         self.turn_off(libc::TIOCM_RTS)
     }
 
+    /// Resets a board that has run since `reset` or `release`, so with both lines off.
+    pub fn restart(&self) -> io::Result<()> {
+        let line = libc::TIOCM_RTS;
+        // SAFETY: the file is open, and the call only reads `line`.
+        check(unsafe { libc::ioctl(self.0.as_raw_fd(), libc::TIOCMBIS, &line) })?;
+        self.reset()
+    }
+
     /// Turns both lines off without a reset, which needs RTS first.
     pub fn release(&self) -> io::Result<()> {
         for line in [libc::TIOCM_RTS, libc::TIOCM_DTR] {
