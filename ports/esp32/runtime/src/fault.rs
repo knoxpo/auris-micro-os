@@ -3,7 +3,7 @@
 
 use core::{arch::asm, fmt};
 
-use auris_chip_esp32::{console::Console, interrupt::LINES, watchdog};
+use auris_chip_esp32::{console::Console, interrupt::LINES, pin, watchdog};
 
 use crate::{interrupt, println};
 
@@ -137,11 +137,14 @@ extern "C" fn auris_fault_report(fault: &Fault) -> ! {
         before == YES
     };
     if again {
+        // The outputs are off already, or switching them off is what failed.
         // Reporting failed, or the panic handler did. Trying once more would never end.
         println!("\nanother exception during the report");
         Console::flush();
         watchdog::reset();
     }
+    // Before the report, because printing takes a while.
+    pin::outputs_off();
     watchdog::start(2);
     println!("\nexception: {fault}\nregisters:");
     for (row, values) in fault.registers.chunks(4).enumerate() {

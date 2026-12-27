@@ -1,12 +1,20 @@
 //! Tests the start-up code: static data, floating point, register windows, and then one
-//! exception per reset. Each must end in a panic with the right cause and addresses.
+//! exception per reset. Each must end in a panic with the right cause and addresses, and with the
+//! output on GPIO23 switched off before anything is printed. Nothing has to be connected.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
 
 use core::{fmt::Write, hint::black_box, panic::PanicInfo};
 
-use auris_chip_esp32::{flash::RomFlash, interrupt::Source, reg, reset, reset::Reset, watchdog};
+use auris_chip_esp32::{
+    flash::RomFlash,
+    interrupt::Source,
+    pin::{Output, Pin},
+    reg, reset,
+    reset::Reset,
+    watchdog,
+};
 use auris_crash::Text;
 use auris_runtime_esp32::{
     interrupt::{self, Level},
@@ -16,6 +24,9 @@ use auris_runtime_esp32::{
 mod asm;
 
 auris_runtime_esp32::entry!(main);
+
+/// Stands for a light. It is on when an exception comes.
+const LIGHT: Pin = Pin::new(23).unwrap();
 
 /// A register for software. It keeps its value until the power goes or the RTC watchdog
 /// resets the chip. Holds the marker, then one bit per failed test, then the next test.
@@ -173,6 +184,8 @@ unsafe extern "C" fn fill_interrupt_stack() {
 /// Checks the message of the crash that was asked for, then does what any program can do.
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
+    // First, because `on_panic` below switches it off too.
+    let light = LIGHT.read();
     let mut message = Text::<160>::EMPTY;
     let _ = write!(message, "{}", info.message());
     let (failed, next) = kept();
@@ -182,7 +195,9 @@ fn panic(info: &PanicInfo) -> ! {
         if let Some(at) = crash.at {
             let _ = write!(wanted, "{:#010x}", at as usize);
         }
-        if message.as_str().starts_with(wanted.as_str()) {
+        if light {
+            println!("\nthe output was still on after the report");
+        } else if message.as_str().starts_with(wanted.as_str()) {
             keep(failed & !(1 << (next - 1)), next);
         } else {
             println!("\nwanted: {}", wanted.as_str());
@@ -243,7 +258,12 @@ fn main() -> ! {
     if let Some(crash) = CRASHES.get(next) {
         // Counts as failed until the panic handler has seen the right message.
         keep(failed | 1 << next, next + 1);
+        // Off is low.
+        let _light = Output::new(LIGHT, false);
+        LIGHT.set(true);
         println!("next: {}", crash.name);
+        // The emulator has no pins.
+        assert!(LIGHT.read() || reset::emulated(), "the output is not on");
         // SAFETY: it does something forbidden on purpose. The vectors must catch it.
         unsafe { (crash.run)() };
         panic!("nothing happened");
