@@ -84,7 +84,7 @@ impl Test {
     /// The project uses the Auris in this folder. `source` is JSON.
     fn metadata(&self, system: &str, source: &str) {
         let text = format!(
-            r#"{{"packages":[{{"id":"auris","name":"auris","version":"0.1.0","source":{source},"manifest_path":"{system}/crates/auris/Cargo.toml"}}]}}"#
+            r#"{{"packages":[{{"id":"auris","name":"auris","version":"0.0.9","source":{source},"manifest_path":"{system}/crates/auris/Cargo.toml"}}]}}"#
         );
         write(&self.folder.join("metadata.json"), &text);
     }
@@ -243,9 +243,9 @@ fn problems_in_the_project_are_named() {
     let output = test.run("device", &[], &[]);
     let message = "this command was built from another folder";
     assert_fails(&output, 1, &release, &[], message);
-    test.metadata("/", r#""git+https://me:secret@host/auris?tag=v0.1.0#12""#);
+    test.metadata("/", r#""git+https://me:secret@host/auris?tag=v0.0.9#12""#);
     let output = test.run("device", &[], &[]);
-    let message = "this command is not from a release";
+    let message = "the project uses Auris 0.0.9, but this command is from";
     assert_fails(&output, 1, &release, &[], message);
 
     let test = Test::new("project");
