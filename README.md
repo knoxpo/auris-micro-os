@@ -20,7 +20,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `drivers/` | Drivers for buttons, lights, a distance sensor and a voltage. They work on any chip |
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
-| `npm/` | The npm package that starts `auris`. Not published |
+| `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
 | `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
@@ -67,9 +67,9 @@ cargo build -p auris-cli                              # here; makes target/debug
 cd device && <this folder>/target/debug/auris flash --monitor
 ```
 
-There is no release yet, so building it here is the only way to get the command. An install script
-for macOS and Linux, one for Windows and an npm package are written and tested for the first release,
-but nothing is published. [Installing](docs/install.md) describes them.
+Previews of the command, for macOS, Linux and Windows, are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases).
+If it is empty, building it here is the only way. [Installing](docs/install.md) describes both, and
+what a preview means.
 
 `auris` alone shows a list of what you can do in the folder. In a terminal it asks for what is
 missing, and then shows the same command without questions, such as

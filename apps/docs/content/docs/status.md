@@ -33,14 +33,14 @@ The stress test found no fault in a run of 1,800 seconds. The 24-hour run that t
 | I2C and the ADC | Tests on the computer, and on the ESP32 with nothing wired to it | A real I2C device, and known voltages to compare with |
 | [Drivers](sdk/devices.md) for buttons, lights, a distance and a voltage | Tests with simulated parts, and on the ESP32 with nothing connected | Any real part |
 | The [test bench](../../../../docs/bench.md) with seven devices | The program starts, and names each part as missing | The bench itself |
-| The [`auris` command](cli/index.md) | All commands on these pages | A first release |
+| The [`auris` command](cli/index.md) | All commands on these pages | A normal release |
 
 ## What does not exist yet
 
 - **Radio connections in your program.** An iPhone has paired with the `bluetooth` example and stayed connected for an hour. The `auris` package has no Bluetooth yet.
 - **Updates from a phone or a network.** Images are written over serial.
 - **The second core.** Auris uses one core of the ESP32.
-- **Releases.** Projects need a local copy of the repository. An install script and an npm package are written and tested, but nothing is published.
+- **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
 
 ## Computers
 

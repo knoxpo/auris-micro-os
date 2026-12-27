@@ -45,7 +45,7 @@ None of that is the product, and every product needs it. If each team builds it 
 
 ## When it is not for you yet
 
-There is no release. Projects work with a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. [Where the project stands](status.md) keeps the list.
+There is no normal release, only [previews](https://github.com/knoxpo/auris-micro-os/releases) or a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. [Where the project stands](status.md) keeps the list.
 
 ## What it has today
 
