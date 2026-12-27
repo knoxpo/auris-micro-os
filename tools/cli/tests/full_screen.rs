@@ -321,8 +321,20 @@ fn limits_end_it_with_the_same_codes() {
 
 #[test]
 fn ctrl_z_goes_back_to_the_shell() {
-    let mut test = Test::new("stop");
-    let mut shell = Command::new("/bin/sh");
+    ctrl_z_goes_back_to("/bin/sh", "stop");
+}
+
+/// This is `/bin/sh` on Debian and Ubuntu, and macOS has it too.
+#[test]
+fn ctrl_z_goes_back_to_dash() {
+    if Path::new("/bin/dash").exists() {
+        ctrl_z_goes_back_to("/bin/dash", "stop-dash");
+    }
+}
+
+fn ctrl_z_goes_back_to(shell: &str, name: &str) {
+    let mut test = Test::new(name);
+    let mut shell = Command::new(shell);
     let settings = test.command(&["--screen"]);
     for (name, value) in settings.get_envs() {
         match value {
@@ -368,12 +380,17 @@ fn ctrl_z_goes_back_to_the_shell() {
     run.press(&line);
     run.wait_for("following");
     run.press(CTRL_Z);
-    run.press(&format!("kill %1{ENTER}"));
-    run.press(&format!("jobs; echo left: $(jobs).{ENTER}"));
+    // The signal waits until the command goes on. bash sees to that itself, dash needs `bg`.
+    run.press(&format!("kill %1; bg; wait; jobs{ENTER}"));
+    run.press(&format!("echo left: $(jobs).{ENTER}"));
     run.wait_for("left: .");
     run.press(&format!("exit{ENTER}"));
     assert_eq!(run.end(), Some(0));
+}
 
+#[test]
+fn a_signal_that_nothing_catches_stops_it() {
+    let test = Test::new("stopped");
     // Stopped by a signal that no program can catch.
     let mut run = test.start(&[]);
     run.signal(libc::SIGSTOP);
