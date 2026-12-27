@@ -51,6 +51,9 @@ pub const LAYOUT: Layout = Layout {
     target: TARGET,
 };
 
+/// The 64 KiB for settings and pairing keys, behind slot B.
+pub const STORAGE_START: u32 = 0x1E_0000;
+
 #[cfg(target_arch = "xtensa")]
 pub mod reg {
     /// # Safety
