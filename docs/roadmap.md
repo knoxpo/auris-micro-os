@@ -199,7 +199,7 @@ the same work as an item from the PRD, the two are joined then.
       computer, with a simulated disk whose power is cut at every write and erase, and that wears
       out, fails for a moment and leaves bits that are not sure. A file that grows at each start can
       now fill the volume: 2 MiB took 403 starts with 5,000 bytes each, and 32 before. Its ESP32
-      build has 12,628 bytes of code, and `scripts/check.sh` checks the limit of 16 KiB. It has not run on the ESP32 yet,
+      build has 13,052 bytes of code, and `scripts/check.sh` checks the limit of 16 KiB. It has not run on the ESP32 yet,
       and no program can use it yet
 - [ ] Diagnostics
 - [ ] Supervisor

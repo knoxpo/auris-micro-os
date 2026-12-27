@@ -267,6 +267,21 @@ impl Volume<'_> {
         Ok(())
     }
 
+    /// Overwrites an erased block with zeros, and looks whether they are there. So each bit was
+    /// both 1 and 0.
+    pub(crate) fn clear(&mut self, block: u32) -> Result<()> {
+        for n in 0..self.fs.units.per_block() {
+            let at = self.fs.units.first_of(block) + n;
+            self.retire(at)?;
+            self.raw(at)?;
+            let length = self.fs.units.written_length();
+            if self.fs.units.buf[..length].iter().any(|&b| b != 0) {
+                return Err(DiskError::NotKept.into());
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn sync_disk(&mut self) -> Result<()> {
         Ok(self.disk.sync()?)
     }

@@ -476,6 +476,7 @@ fn a_mount_that_failed() {
     let (block, unit, _) = log_units(&disk.data)[1];
     disk.data[block * 1024 + unit * UNIT] ^= 1;
     assert_eq!(fs.mount(&mut disk), Err(Error::Damaged));
+    assert!(fs.is_read_only());
     assert_eq!(fs.space(), 0);
     assert_eq!(fs.close(&mut disk, file), Err(Error::NotOpen));
     assert_eq!(fs.size(&mut disk, "c"), Err(Error::NotOpen));

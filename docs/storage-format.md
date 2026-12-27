@@ -224,7 +224,16 @@ damaged at the same time. Then the old log counts, without an error, and the las
 - The smallest write is at most a unit.
 
 Each write is read back. A block that does not keep its content is not used again until the next mount.
-A bit that reads right then and wrong later is only found when that part is read.
+A bit that reads right then and wrong later is only found when that part is read. The disk does not
+note which blocks are bad, so each mount has to find them again.
+
+**Room for the log.** To delete, the log has to move, and that needs free blocks that work. So this
+writer keeps back as many blocks as the log has, and one more. If fewer than 16 more than that are
+free, it also tests them before a file or the log takes another block: it erases a block, looks whether
+it is empty, writes zeros over it, and reads them back. A block that works is
+tested once in a mount. So with up to 16 bad blocks among the free ones, a full volume can still
+delete, also after more mounts. With more than 16 this is not sure, and also not if blocks go bad
+after their test. Then delete can answer `Full` for good, but everything can still be read.
 
 ## Encryption, later
 
@@ -284,15 +293,18 @@ more than 24 pieces and something is added, this writer first brings pieces toge
   room, or both go to a free place. It chooses what copies the fewest blocks.
 - Then it adds a record of the same file with the new places. So a cut leaves the old places or the new
   ones, always with the same content, and the old blocks are free again at once.
-- It does this up to four times in a call. So a call has an end, and needs no room for a second copy
-  of the file.
+- It does this up to four times in a call, and once more for each bad block that it meets. So a call
+  has an end, and needs no room for a second copy of the file. But the work grows with the size of the
+  pieces: each time, up to both of them are copied.
+  With 30 pieces of 12 blocks, and one used block between them, adding one byte took 36 erases and
+  577 writes, on 2 MiB with blocks of 4 KiB. There is no fixed limit in this version.
 
 On a simulated disk of 2 MiB, a file that got 5,000 bytes after each start was `Full` after 32 starts
 before, with 92 % of the room free. Now it was `Full` after 403 starts, at 2,015,000 bytes, with 0.1 %
 free. With 300 bytes each, it was 6,720 starts and 2,016,000 bytes. With up to 7 files that grow in
-turn, and other sizes, at most 0.8 % of the room was left, and one start erased at most 21 blocks. On
+turn, and other sizes, at most 0.8 % of the room was left, and one start erased at most 28 blocks. On
 smaller disks of 90 to 200 blocks, with random cuts, up to 3.4 % was left. With up to six bad blocks as
-well, it was mostly 3 to 7 %, and 15 % in the worst of about 500 trials.
+well, it was 6 % on average, and 11 % in the worst of about 720 trials.
 
 What stays: a single call, or several without a `sync` between them, that needs more than about 8 new
 pieces can be `Full` early. And a piece with a damaged unit is not copied, so such a file can still

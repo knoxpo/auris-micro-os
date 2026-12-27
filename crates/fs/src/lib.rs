@@ -48,8 +48,11 @@ pub const MAX_OPEN: usize = 4;
 const MAX_EXTENTS: usize = 32;
 /// How many pieces a file has at most before something is added. The rest is for the new ones.
 const FEW_EXTENTS: usize = MAX_EXTENTS * 3 / 4;
-/// How often one call brings pieces together. So no call takes very long.
+/// How often one call brings pieces together, not counting tries that a bad block ended. Each time,
+/// it copies up to two neighbouring pieces, so the work grows with their size.
 const MAX_JOINS: usize = 4;
+/// With so many free blocks more than are kept back, nobody looks whether they work.
+const MANY_FREE: u32 = 16;
 /// How many records a log gets before it moves.
 const MAX_CHANGES: usize = 64;
 
@@ -260,6 +263,8 @@ pub struct Fs {
     slots: [Slot; MAX_OPEN],
     log: Log,
     used: Map,
+    /// Blocks that were tested since the mount, and work.
+    proven: Map,
     units: Units,
     writer: Writer,
 }
@@ -285,6 +290,7 @@ impl Fs {
             writer: Writer::EMPTY,
             cursor: Cursor::EMPTY,
             used: Map::FULL,
+            proven: Map::EMPTY,
             turn: 0,
             new: 0,
             newest: 0,
@@ -469,7 +475,7 @@ impl Volume<'_> {
     fn reset(&mut self) -> Result<()> {
         let fs = &mut *self.fs;
         fs.log.clear();
-        fs.used = Map::EMPTY;
+        (fs.used, fs.proven) = (Map::EMPTY, Map::EMPTY);
         (fs.turn, fs.newest, fs.last_id) = (0, 0, 0);
         fs.mount = MOUNTS.fetch_add(1, Ordering::Relaxed);
         (fs.read_only, fs.settled, fs.broken) = (true, false, false);
@@ -687,14 +693,17 @@ impl Volume<'_> {
 
     fn write(&mut self, file: &mut File, mut data: &[u8]) -> Result<()> {
         self.fs.check_open(file, true)?;
-        for _ in 0..MAX_JOINS {
+        let mut joins = 0;
+        while joins < MAX_JOINS {
             // Only while the disk knows all of the file.
             if file.changed || data.is_empty() || file.extents.count <= FEW_EXTENTS {
                 break;
             }
             match self.join(file) {
-                Ok(true) => {}
+                Ok(true) => joins += 1,
                 Ok(false) => break,
+                // The next try goes to another place.
+                Err(Error::DiskNotKept) => {}
                 Err(e) => {
                     self.forget(file)?;
                     return Err(e);
@@ -778,8 +787,11 @@ impl Volume<'_> {
     }
 
     /// Brings two neighbouring pieces of a file together, or closer to it, where that copies the
-    /// fewest blocks. The disk knows of it at the end. Returns whether there was room for it.
+    /// fewest blocks. The disk knows of it at the end. Returns whether there was room for it, or
+    /// `DiskNotKept` if another try can go to a better place.
     fn join(&mut self, file: &mut File) -> Result<bool> {
+        // Not needed for safety. The log would move at the end anyway, but this way there are
+        // fewer erases.
         if !self.fs.settled {
             self.commit(None, 0)?;
         }
@@ -829,7 +841,7 @@ impl Volume<'_> {
                             // Worn out. It stays in the map until the next start.
                             Error::DiskNotKept => {
                                 self.fs.used.set(new, true);
-                                Ok(true)
+                                Err(e)
                             }
                             // Something can still be added to a file with a damaged unit.
                             Error::Damaged => Ok(false),

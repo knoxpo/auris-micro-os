@@ -2,7 +2,7 @@
 //! each change valid. When it is long, what still counts moves to a new one.
 
 use crate::unit::{DATA, EMPTY_UNIT, MAX_BLOCKS, Map, NONE, Unit, copy, word};
-use crate::{Error, File, Fs, MAX_CHANGES, MAX_EXTENTS, MAX_NAME, Result, Volume};
+use crate::{Error, File, Fs, MANY_FREE, MAX_CHANGES, MAX_EXTENTS, MAX_NAME, Result, Volume};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"AUFS");
 const VERSION: u8 = 1;
@@ -656,8 +656,8 @@ impl Volume<'_> {
         ]
     }
 
-    /// Takes a free block and erases it. `keep` more have to be free. Its first unit is in
-    /// `fs.new` then.
+    /// Takes a free block and erases it. `keep` more have to be free, and work. Its first unit is
+    /// in `fs.new` then.
     pub(crate) fn allocate(&mut self, near: u32, keep: u32) -> Result<()> {
         loop {
             if self.fs.free() <= keep {
@@ -672,9 +672,46 @@ impl Volume<'_> {
             match self.take(block) {
                 // Worn out. It stays in the map until the next start.
                 Err(Error::DiskNotKept) => {}
+                Ok(()) => {
+                    let new = self.fs.new;
+                    let result = self.prove(keep);
+                    self.fs.new = new;
+                    if result.is_err() {
+                        self.fs.used.set(block, false);
+                    }
+                    return result;
+                }
                 result => return result,
             }
         }
+    }
+
+    /// Makes sure that this many free blocks work. Otherwise the last good ones could go to files,
+    /// and with only bad ones left for the log, nothing could be deleted any more. When many are
+    /// free, some of them do work.
+    fn prove(&mut self, keep: u32) -> Result<()> {
+        for _ in 0..MAX_BLOCKS {
+            let mut good = self.fs.proven;
+            good.remove(&self.fs.used);
+            if good.count() >= keep || self.fs.free() >= keep + MANY_FREE {
+                return Ok(());
+            }
+            let block = self.fs.turn % MAX_BLOCKS as u32;
+            self.fs.turn = block + 1;
+            if self.fs.used.has(block) || self.fs.proven.has(block) {
+                continue;
+            }
+            match self.take(block).and_then(|()| self.clear(block)) {
+                // It stays in the map until the next start.
+                Err(Error::DiskNotKept) => {}
+                result => {
+                    self.fs.used.set(block, false);
+                    result?;
+                    self.fs.proven.set(block, true);
+                }
+            }
+        }
+        Err(Error::Full)
     }
 
     /// Takes this block and erases it.
@@ -867,8 +904,10 @@ impl Volume<'_> {
             self.push_file(file);
             // Otherwise the volume could not even delete any more.
             let blocks = self.fs.units.block_of(self.fs.writer.units) + 1;
-            if moves && self.fs.free() + self.fs.log.map.count() < blocks {
-                return Err(Error::Full);
+            if moves {
+                // Those of the old log work as well, without one that has nothing in it yet.
+                let old = self.fs.log.units.div_ceil(self.fs.units.per_block());
+                self.prove(blocks.saturating_sub(old))?;
             }
         }
         self.fs.writer.result?;

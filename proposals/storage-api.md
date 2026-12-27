@@ -192,7 +192,8 @@ It has to be right from the first version, because devices keep it for years:
   is `Damaged`, and never silently an older state.
 - **Cells that were cut** can read differently each time. So nothing is added to a block that an
   earlier start was filling, and the simulator behaves like that too.
-- **Room is kept back**, so that a full volume can still delete.
+- **Room is kept back**, so that a full volume can still delete. When little is free, these blocks are
+  tested first, so that this also holds with up to 16 bad blocks.
 - A version, and three kinds of marks for later abilities: ignore, only read, refuse.
 - A tool for the computer reads the same format, with the same code.
 
@@ -219,7 +220,7 @@ without a general heap, because a heap can run out while a device works.
 | Settings store | about 9.3 KiB, with `migrate` | Measured in `storage-test` |
 | Disk and volumes | 1.5 to 2.5 KiB | Estimate |
 | Files | 7 to 14 KiB | Estimate |
-| Files with everything in the table of calls, as built in step 1 | 12.3 KiB, or 5.5 KiB only to read | Measured with `scripts/fs_size.sh`, without a driver |
+| Files with everything in the table of calls, as built in step 1 | 12.8 KiB, or 5.5 KiB only to read | Measured with `scripts/fs_size.sh`, without a driver |
 | Lock of the kernel, if nothing else uses it | about 2.7 KiB | Measured in `bench` |
 | Encryption | 2 to 3 KiB with Bluetooth in the program, else 7 to 8.5 KiB | Partly measured |
 
