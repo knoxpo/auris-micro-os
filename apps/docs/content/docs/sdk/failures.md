@@ -1,0 +1,37 @@
+---
+description: What the system does after a panic, an exception, a stack overflow or a hang.
+branch: main
+code:
+  - ports/esp32/start/src/lib.rs
+  - ports/esp32/kernel/src/crash.rs
+  - ports/esp32/runtime/src/fault.rs
+  - examples/esp32/crash-test/src/main.rs
+---
+
+# When a program fails
+
+A program that fails does not stay broken: the device resets, keeps a record, and starts again.
+
+| What happens | How it is noticed | What follows |
+|---|---|---|
+| A panic | At once | Message, record, reset |
+| A processor exception, such as reading an address that is not allowed | At once | Registers on the serial port, then as for a panic |
+| A thread overruns its stack | At the next [switch](../kernel/threads.md#stacks) | As for a panic |
+| The main stack or the interrupt stack overflows | At once, by a watchpoint of the processor | As for a panic |
+| The whole system hangs during the first five seconds | By the [watchdog](../esp32/watchdog.md) | Reset, and a record at the next start |
+
+The [crash record](../kernel/crash-records.md) says which thread was running. The next start prints it.
+
+## After an update
+
+For the first five seconds, a new version is [on trial](../ota/trial.md). If it fails in that time, the reset brings back the last version that worked. This was tested on the ESP32 with a panic, and with a hang while all interrupts were masked.
+
+A program written with [`auris flash`](../cli/flash.md) has no trial. If it fails, it simply starts again.
+
+After the five seconds, the version has confirmed itself. If it fails later, the same version starts again.
+
+## What is not noticed
+
+- **Threads that loop or wait forever,** even if all of them do. The thread that confirms the version is the most urgent one, so it still runs. The watchdog helps only when the whole system stops, for example with interrupts masked.
+- **A hang after the trial.** The start-up watchdog stops once the trial is over. A program with the `auris` package has no watchdog after that.
+- **A function that jumps over the guard** at the end of a stack, for example with a large array.

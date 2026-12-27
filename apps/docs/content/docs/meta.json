@@ -1,0 +1,92 @@
+{
+  "modules": [
+    {
+      "title": "Auris Micro OS",
+      "description": "The kernel, the package for programs, boards and the ESP32",
+      "sections": [
+        {
+          "title": "Getting started",
+          "pages": ["index", "installation", "quick-start", "how-it-works", "status"]
+        },
+        {
+          "title": "Kernel",
+          "pages": [
+            "kernel/threads",
+            "kernel/time",
+            "kernel/primitives",
+            "kernel/interrupts",
+            "kernel/flash-windows",
+            "kernel/crash-records",
+            "kernel/trace",
+            "kernel/performance"
+          ]
+        },
+        {
+          "title": "SDK",
+          "pages": ["sdk/package", "sdk/hello", "sdk/failures", "sdk/board-module"]
+        },
+        {
+          "title": "Boards",
+          "pages": [
+            "boards/index",
+            "boards/profiles",
+            "boards/board-files",
+            "boards/checks",
+            "boards/esp32-devkit-v1"
+          ]
+        },
+        {
+          "title": "ESP32 port",
+          "pages": [
+            "esp32/start-up",
+            "esp32/clock-and-timers",
+            "esp32/interrupts",
+            "esp32/serial-and-pins",
+            "esp32/watchdog",
+            "esp32/memory"
+          ]
+        },
+        {
+          "title": "Contributing",
+          "pages": ["contributing/branches", "contributing/test-board", "contributing/scripts"]
+        }
+      ]
+    },
+    {
+      "title": "CLI",
+      "description": "Create, build and flash projects, and watch their output",
+      "sections": [
+        { "title": "Getting started", "pages": ["cli/index", "cli/first-project"] },
+        {
+          "title": "Commands",
+          "pages": ["cli/new", "cli/build", "cli/flash", "cli/monitor", "cli/doctor"]
+        },
+        { "title": "Reference", "pages": ["cli/build-report", "cli/optional-code"] }
+      ]
+    },
+    {
+      "title": "Auris Connect",
+      "description": "The groundwork for Bluetooth. No connection works yet",
+      "sections": [
+        { "title": "Getting started", "pages": ["connect/index"] },
+        {
+          "title": "Radio",
+          "pages": [
+            "connect/factory-data",
+            "connect/random-numbers",
+            "connect/radio-copy",
+            "connect/size-test"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Auris OTA",
+      "description": "Two slots, a trial for each new version, and the way back",
+      "sections": [
+        { "title": "Getting started", "pages": ["ota/index"] },
+        { "title": "Concepts", "pages": ["ota/slots", "ota/trial", "ota/image-format"] }
+      ]
+    }
+  ]
+}
