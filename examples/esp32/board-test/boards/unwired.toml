@@ -26,6 +26,7 @@ driver = "auris-gpio-button"
 bind = { input = 32 }
 active_low = true
 pull = "up"
+long_press_ms = 300
 edge_interrupt = true
 
 [devices.stop]
@@ -48,3 +49,6 @@ address = 0x68
 [devices.battery]
 driver = "auris-adc-voltage"
 bind = { input = 34 }
+upper_ohms = 100000
+lower_ohms = 100000
+calibration = "boards/calibration.toml"

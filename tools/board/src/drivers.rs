@@ -1,7 +1,7 @@
-//! What each driver needs from the board. The drivers themselves do not exist yet. Until then
-//! the board module hands out what would be passed to them. `auris-i2c-device` stays like that: it is
-//! for any device whose driver the program brings. Once drivers are packages, this comes from the
-//! metadata of the package.
+//! What each driver needs from the board. The drivers are in the folder drivers/, and `auris::wiring`
+//! connects them to the chip. Only `auris-i2c-device` is none: it hands out the bus, for any device
+//! whose driver the program brings. Once drivers are packages, this comes from the metadata of the
+//! package.
 
 pub struct Driver {
     pub name: &'static str,
@@ -24,7 +24,7 @@ pub enum Bind {
     Bus(&'static str),
 }
 
-/// `false` or this value if it is not in the file.
+/// `false`, `None` or this value if it is not in the file.
 #[derive(Clone, Copy)]
 pub enum Setting {
     Flag,
@@ -32,6 +32,8 @@ pub enum Setting {
         default: u32,
         max: u32,
     },
+    /// The path of a file, from the folder of the project.
+    Calibration,
     /// 7 bits, without the addresses that I2C reserves. Has to be there.
     I2cAddress {
         /// The one address that works, if there is only one.
@@ -44,7 +46,17 @@ pub const PULL: &str = "pull";
 /// Counts for the one edge interrupt that a group of pins can have.
 pub const EDGE: &str = "edge_interrupt";
 pub const ADDRESS: &str = "address";
+/// The two resistors that divide a voltage: the one above the pin, and the one to ground.
+pub const UPPER: &str = "upper_ohms";
+pub const LOWER: &str = "lower_ohms";
+pub const CALIBRATION: &str = "calibration";
 pub const ACTIVE_LOW: &str = "active_low";
+
+/// 0 for both resistors means that there are none.
+const OHMS: Setting = Setting::Number {
+    default: 0,
+    max: 10_000_000,
+};
 
 const ESP32: &[&str] = &["esp32"];
 
@@ -63,6 +75,13 @@ pub const DRIVERS: &[Driver] = &[
                     max: 1000,
                 },
             ),
+            (
+                "long_press_ms",
+                Setting::Number {
+                    default: 1000,
+                    max: 60_000,
+                },
+            ),
             ("wake", Setting::Flag),
             (EDGE, Setting::Flag),
         ],
@@ -70,21 +89,21 @@ pub const DRIVERS: &[Driver] = &[
     Driver {
         name: "auris-gpio-led",
         chips: ESP32,
-        kind: "Switch",
+        kind: "Light",
         bind: ("output", Bind::Output),
         settings: &[(ACTIVE_LOW, Setting::Flag)],
     },
     Driver {
         name: "auris-mock-indicator",
         chips: ESP32,
-        kind: "Switch",
+        kind: "Indicator",
         bind: ("output", Bind::Output),
         settings: &[(ACTIVE_LOW, Setting::Flag)],
     },
     Driver {
         name: "auris-vl53l0x",
         chips: ESP32,
-        kind: "I2cDevice",
+        kind: "DistanceSensor",
         bind: ("bus", Bind::Bus("i2c")),
         // After power-on it always answers here, and no driver changes that.
         settings: &[(ADDRESS, Setting::I2cAddress { only: Some(0x29) })],
@@ -99,8 +118,12 @@ pub const DRIVERS: &[Driver] = &[
     Driver {
         name: "auris-adc-voltage",
         chips: ESP32,
-        kind: "AnalogInput",
+        kind: "VoltageInput",
         bind: ("input", Bind::Analog),
-        settings: &[],
+        settings: &[
+            (UPPER, OHMS),
+            (LOWER, OHMS),
+            (CALIBRATION, Setting::Calibration),
+        ],
     },
 ];

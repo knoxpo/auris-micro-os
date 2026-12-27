@@ -1,5 +1,6 @@
 //! Tests the board module that is made from boards/unwired.toml. Needs nothing connected to the
-//! pins in that file. So it does not show that devices on the bus work, or that a voltage is right.
+//! pins in that file: the chip's own pulls press the buttons, and no device is on the bus. So it does
+//! not show that the distance sensor works, or that a voltage is right.
 //!
 //! `scripts/run.sh board-test 20 "board tests done"`
 #![no_std]
@@ -7,14 +8,13 @@
 
 use auris::{
     Deadline, Duration, Priority, Queue, Stack, Thread, ThreadCx,
-    embedded_hal::{
-        digital::{InputPin, OutputPin},
-        i2c::{Error, ErrorKind, I2c, NoAcknowledgeSource::Address},
-    },
+    embedded_hal::i2c::{Error, ErrorKind, I2c, NoAcknowledgeSource::Address},
     println,
-    wiring::{AnalogError, Button, I2cDevice, Switch},
+    wiring::{
+        AnalogError, Button, ButtonEvent, DistanceError, DistanceSensor, I2cDevice, I2cError,
+    },
 };
-use auris_chip_esp32::pin::Pin;
+use auris_chip_esp32::pin::{self, Pin, Pull};
 
 auris::board!();
 
@@ -31,16 +31,23 @@ auris::app!(TEST, OTHER);
 
 const TRIES: u32 = 100;
 
+fn is_missing(error: I2cError) -> bool {
+    error.kind() == ErrorKind::NoAcknowledge(Address)
+}
+
 /// How many of the tries said, as they should, that no such device is there.
 fn missing(cx: &ThreadCx, device: &I2cDevice) -> u32 {
     let mut i2c = device.bus.in_thread(cx);
-    let mut missing = 0;
-    for _ in 0..TRIES {
-        let result = i2c.write(device.address, &[0]);
-        let kind = result.map_err(|error| error.kind());
-        missing += u32::from(kind == Err(ErrorKind::NoAcknowledge(Address)));
-    }
-    missing
+    let tries = (0..TRIES).map(|_| i2c.write(device.address, &[0]));
+    tries.filter(|t| t.is_err_and(is_missing)).count() as u32
+}
+
+/// The same through the driver of the sensor.
+fn no_sensor(cx: &ThreadCx, sensor: &mut DistanceSensor) -> u32 {
+    let tries = (0..TRIES).map(|_| sensor.measure(cx));
+    tries
+        .filter(|t| matches!(t, Err(DistanceError::Bus(error)) if is_missing(*error)))
+        .count() as u32
 }
 
 fn other(cx: ThreadCx) -> ! {
@@ -51,8 +58,40 @@ fn other(cx: ThreadCx) -> ! {
 }
 
 /// What is really on the pin. A program has no other way to know its number.
-fn level(pin: u8) -> bool {
-    Pin::new(pin).expect("is in the board file").read()
+fn pin(number: u8) -> Pin {
+    Pin::new(number).expect("is in the board file")
+}
+
+fn level(number: u8) -> bool {
+    pin(number).read()
+}
+
+/// Presses a button for 500 ms through the pull of its pin, and says whether the driver reported
+/// exactly that, not too early, and as a long press or not.
+fn presses(
+    cx: &ThreadCx,
+    button: &mut Button,
+    press: impl Fn(bool),
+    debounce_ms: u64,
+    is_long: bool,
+) -> bool {
+    let within = |ms| Deadline::at(cx.now() + Duration::from_millis(ms));
+    // It counts only once it was free for the time of bouncing.
+    let quiet = button.next(cx, within(100)).is_err();
+    let start = cx.now();
+    press(true);
+    let pressed = button.next(cx, within(200));
+    let after = (cx.now() - start).as_micros();
+    let long = button.next(cx, within(500));
+    press(false);
+    let released = button.next(cx, within(200));
+    println!("{pressed:?} after {after} us, then {long:?} and {released:?}");
+    quiet
+        && pressed == Ok(ButtonEvent::Pressed)
+        && after >= debounce_ms * 1000
+        && long.ok() == is_long.then_some(ButtonEvent::LongPressed)
+        && released == Ok(ButtonEvent::Released)
+        && !button.is_pressed()
 }
 
 fn test(cx: ThreadCx) -> ! {
@@ -71,35 +110,37 @@ fn test(cx: ThreadCx) -> ! {
     check(level(25), "pump is off at first, which is high");
 
     let mut follows = true;
-    let outputs: [(&mut Switch, u8); 2] = [(&mut board.light, 23), (&mut board.pump, 25)];
-    for (device, pin) in outputs {
-        for on in [true, false, true, false] {
-            let high = on != device.active_low;
-            let Ok(()) = device.output.set_state(high.into());
-            settle();
-            follows &= level(pin) == high;
-        }
+    for on in [true, false, true, false] {
+        board.light.set(on);
+        board.pump.set(on);
+        settle();
+        follows &= level(23) == on && level(25) != on;
+        follows &= board.light.is_on() == on && board.pump.is_on() == on;
     }
     check(follows, "light and pump switch their pins");
+    board.light.set(true);
+    board.pump.set(true);
+    // The first thing that a panic does.
+    pin::outputs_off();
+    settle();
+    check(!level(23) && level(25), "a panic switches both off");
+    board.pump.set(true);
+    drop(board.pump);
+    settle();
+    check(level(25), "a pump that nobody has is off");
 
+    let start = |on| pin(32).set_pull(if on { Pull::Down } else { Pull::Up });
     check(
-        !pressed(&mut board.start),
-        "start is pulled up, not pressed",
+        presses(&cx, &mut board.start, start, 50, true),
+        "start is pressed, held and let go",
     );
+    let stop = |on| pin(33).set_pull(if on { Pull::Up } else { Pull::Down });
     check(
-        !pressed(&mut board.stop),
-        "stop is pulled down, not pressed",
-    );
-    check(
-        board.start.edge_interrupt && board.start.debounce_ms == 50 && board.stop.debounce_ms == 20,
-        "settings of the buttons",
-    );
-    check(
-        board.level.address == 0x29 && board.clock.address == 0x68,
-        "addresses of the devices on the bus",
+        presses(&cx, &mut board.stop, stop, 20, false),
+        "stop is pressed and let go, not long enough for a long press",
     );
     let sent = DEVICE.send(&cx, board.clock, Deadline::NOW).is_ok();
-    let mine = missing(&cx, &board.level);
+    let mine = no_sensor(&cx, &mut board.level);
     let end = Deadline::at(cx.now() + Duration::from_millis(5000));
     let others = ANSWERS.receive(&cx, end);
     println!("no device in {mine} and {others:?} of {TRIES} tries");
@@ -107,9 +148,9 @@ fn test(cx: ThreadCx) -> ! {
         sent && mine == TRIES && others == Ok(TRIES),
         "two threads on one bus, and nobody answers",
     );
-    // Nothing decides the voltage of an open pin, but there has to be a reading.
-    let voltage = board.battery.input.millivolts(&cx);
-    println!("open pin of the battery: {voltage:?} mV");
+    // Nothing decides the voltage of an open pin, but the ADC has to answer.
+    let voltage = board.battery.measure(&cx);
+    println!("open pin of the battery: {voltage:?}");
     check(
         !matches!(voltage, Err(AnalogError::InUse | AnalogError::NoResult)),
         "the ADC reads the pin of the battery",
@@ -119,9 +160,4 @@ fn test(cx: ThreadCx) -> ! {
         _ => println!("board tests done, FAILED"),
     }
     cx.exit()
-}
-
-fn pressed(button: &mut Button) -> bool {
-    let Ok(high) = button.input.is_high();
-    high != button.active_low
 }

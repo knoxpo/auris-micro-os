@@ -9,12 +9,14 @@ import sys
 # New code that every program gets has to be added here on purpose. `record.rs` and `lib.rs` of
 # auris-boot are how a program confirms itself after a trial. They receive and install nothing.
 KNOWN = {
+    "auris": ["wiring.rs"],
     "auris-boot": ["lib.rs", "record.rs"],
     "auris-chip-esp32": [
         "clock.rs", "console.rs", "cpu.rs", "flash.rs", "interrupt.rs", "lib.rs", "pin.rs",
         "reset.rs", "timer.rs", "watchdog.rs",
     ],
     "auris-crash": ["lib.rs"],
+    "auris-gpio-button": ["lib.rs"],
     "auris-kernel": ["port.rs", "sched.rs", "thread.rs", "window.rs"],
     "auris-kernel-esp32": ["crash.rs", "flash.rs", "lib.rs"],
     "auris-runtime-esp32": ["fault.rs", "interrupt.rs", "lib.rs"],

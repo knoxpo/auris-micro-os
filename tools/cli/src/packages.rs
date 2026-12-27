@@ -240,7 +240,7 @@ impl<'a> Packages<'a> {
 /// Whether a package is part of the Auris in this folder.
 fn is_auris(package: &Value, system: &Path) -> bool {
     let manifest = Path::new(text(package, "manifest_path"));
-    ["crates", "ports"]
+    ["crates", "drivers", "ports"]
         .iter()
         .any(|part| manifest.starts_with(system.join(part)))
 }

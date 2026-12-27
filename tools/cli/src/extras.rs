@@ -1,7 +1,7 @@
 //! Code that a program holds only if something in the project asks for it: radio, ADC, update and
 //! battery. `auris build` refuses it otherwise.
 
-use auris_board::Board;
+use auris_board::{Board, is_driver};
 
 use crate::{packages::Package, program};
 
@@ -82,8 +82,10 @@ impl Extra {
     ) -> Found {
         let mut found = Vec::new();
         let mut asked_by = Vec::new();
-        // Being compiled is enough, because code from C has no source file here.
-        for package in packages.iter().filter(|p| p.name != root) {
+        let ours = |p: &Package| p.auris && is_driver(&p.name);
+        // Being compiled is enough, because code from C has no source file here. Every program
+        // compiles our own drivers of devices, which have none, so those count further down.
+        for package in packages.iter().filter(|p| p.name != root && !ours(p)) {
             if self.is_package(&package.name) {
                 found.push(package.name.clone());
                 if package.used_by.iter().any(|(user, _)| user == root) {
@@ -93,7 +95,8 @@ impl Extra {
         }
         let auris = |name: &str| packages.iter().find(|p| p.auris && p.has_crate(name));
         for (name, file) in sources {
-            if let Some(package) = auris(name).filter(|_| self.has_word(file)) {
+            let wanted = |p: &&Package| self.has_word(file) || ours(p) && self.is_package(&p.name);
+            if let Some(package) = auris(name).filter(wanted) {
                 found.push(format!("{}/{file}", package.name));
             }
         }
@@ -112,7 +115,7 @@ impl Extra {
         found.dedup();
         // The services for the others do not work yet, so nothing but Cargo.toml can ask for them.
         if self.name == "ADC" {
-            let devices = board.devices.iter().filter(|d| d.kind == "AnalogInput");
+            let devices = board.devices.iter().filter(|d| d.kind == "VoltageInput");
             asked_by.extend(devices.map(|d| format!("the device {}", d.name)));
         }
         Found {
@@ -230,6 +233,22 @@ mod tests {
         }
     }
 
+    /// Unlike other packages, being compiled does not count.
+    #[test]
+    fn our_own_drivers_count_only_in_the_program() {
+        let voltage = |auris| Some(package("auris-adc-voltage", auris, "auris"));
+        let file = ("auris_adc_voltage", "lib.rs");
+        let none = board(&["Button"]);
+        assert_eq!(unwanted(voltage(true), NO_FILE, "", &none), "");
+        let expected = "ADC: auris-adc-voltage/lib.rs";
+        assert_eq!(unwanted(voltage(true), file, "", &none), expected);
+        let analog = board(&["VoltageInput"]);
+        assert_eq!(unwanted(voltage(true), file, "", &analog), "");
+        // Somebody else's package with this name is not ours.
+        let expected = "ADC: auris-adc-voltage";
+        assert_eq!(unwanted(voltage(false), NO_FILE, "", &none), expected);
+    }
+
     #[test]
     fn code_inside_auris_is_found_by_its_file_or_module() {
         let none = board(&["Button"]);
@@ -245,7 +264,7 @@ mod tests {
         let radio = ("auris_chip_esp32", "radio.rs");
         assert!(unwanted(None, radio, "", &none).starts_with("radio: "));
         // A device asks for the ADC, but not for the radio.
-        let analog = board(&["AnalogInput"]);
+        let analog = board(&["VoltageInput"]);
         assert_eq!(unwanted(None, file, name, &analog), "");
         assert!(unwanted(None, radio, "", &analog).starts_with("radio: "));
     }

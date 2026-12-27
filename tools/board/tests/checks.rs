@@ -11,12 +11,18 @@ const CODES: [&str; 12] = [
     "HW-101", "HW-102", "HW-103",
 ];
 const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
+const CALIBRATION: &str =
+    include_str!("../../../examples/esp32/board-test/boards/calibration.toml");
 const BOARD: &str = "schema = 1\n[board]\nname = \"x\"\ntarget = \"esp32-wroom-32\"\n";
 
 fn read(app: &str, board: &str, targets: &[(&str, &str)]) -> Result<Project, Refused> {
     let open = |file: &str| match file {
         SETTINGS => Ok(app.to_owned()),
         "board.toml" => Ok(board.to_owned()),
+        "boards/calibration.toml" => Ok(CALIBRATION.to_owned()),
+        "falls.toml" => Ok(CALIBRATION.replace("measured_mv = 4000", "measured_mv = 1000")),
+        "mixed.toml" => Ok(CALIBRATION.replace("reported_mv = 4000", "reported_mv = 1000")),
+        "half.toml" => Ok(CALIBRATION.replace("[high]", "[higher]")),
         _ => Err("no such file".to_owned()),
     };
     read_with(open, targets)
@@ -75,6 +81,7 @@ fn wrong_board_files_are_refused() {
     const LED: &str = "[devices.led]\ndriver = \"auris-gpio-led\"\n";
     const BUTTON: &str = "[devices.start]\ndriver = \"auris-gpio-button\"\n";
     const SENSOR: &str = "[devices.level]\ndriver = \"auris-vl53l0x\"\n";
+    const VOLTAGE: &str = "[devices.v]\ndriver = \"auris-adc-voltage\"\nbind = { input = 34 }\n";
     // Each file starts with the four lines of BOARD.
     for (rest, message) in [
         // Pins.
@@ -198,6 +205,44 @@ fn wrong_board_files_are_refused() {
             ":12: HW-008: auris-vl53l0x works only with the address 0x29, but level has 0x2a",
         ),
         (
+            "BUTTONbind = { input = 4 }\nlong_press_ms = 60001",
+            ":8: long_press_ms in [devices.start] has to be a number from 0 to 60000",
+        ),
+        // A voltage.
+        (
+            "VOLTAGEupper_ohms = 100000",
+            ":8: v needs both resistors that divide the voltage",
+        ),
+        ("VOLTAGElower_ohms = 100000", ":8: v needs both resistors"),
+        (
+            "VOLTAGEupper_ohms = 100000\nlower_ohms = 0",
+            ":9: v needs both resistors",
+        ),
+        (
+            "VOLTAGEupper_ohms = 10000001\nlower_ohms = 1",
+            ":8: upper_ohms in [devices.v] has to be a number from 0 to 10000000",
+        ),
+        (
+            "VOLTAGEcalibration = true",
+            ":8: calibration in [devices.v] has to be text in quotes",
+        ),
+        (
+            "VOLTAGEcalibration = \"nowhere.toml\"",
+            "nowhere.toml: cannot read this file: no such file",
+        ),
+        (
+            "VOLTAGEcalibration = \"falls.toml\"",
+            "falls.toml:8: both voltages have to be higher in [high] than in [low]",
+        ),
+        (
+            "VOLTAGEcalibration = \"mixed.toml\"",
+            "mixed.toml:8: both voltages have to be higher",
+        ),
+        (
+            "VOLTAGEcalibration = \"half.toml\"",
+            "half.toml:8: unknown setting higher",
+        ),
+        (
             "I2Cpull_up_ohms = 999",
             ":9: HW-009: 999 ohm is so low that a device may not be able to pull the line down",
         ),
@@ -236,12 +281,16 @@ fn wrong_board_files_are_refused() {
             .replacen("I2C", I2C, usize::from(rest.starts_with("I2C")))
             .replace("LED", LED)
             .replace("BUTTON", BUTTON)
-            .replace("SENSOR", SENSOR);
+            .replace("SENSOR", SENSOR)
+            .replace("VOLTAGE", VOLTAGE);
         let error = match read(APP, &format!("{BOARD}{rest}\n"), TARGETS) {
             Ok(_) => panic!("accepted:\n{rest}"),
             Err(refused) => lines(&refused.problems),
         };
-        let message = format!("board.toml{message}");
+        let message = match message.starts_with(':') {
+            true => format!("board.toml{message}"),
+            false => message.to_owned(),
+        };
         assert!(error.starts_with(&message), "{message}\nis not in\n{error}");
         assert!(!error.contains('\n'), "{error}");
     }
@@ -406,7 +455,11 @@ driver = "auris-gpio-button"
 bind = { input = 35 }
 wake = true
 "#;
-    let code = read(APP, &board, TARGETS).unwrap().module();
+    let project = read(APP, &board, TARGETS).unwrap();
+    // Cargo builds again when one of these changes.
+    let files = [SETTINGS, "board.toml", "boards/calibration.toml"];
+    assert_eq!(project.files, files);
+    let code = project.module();
     let expected = include_str!("module.txt");
     assert!(code == expected, "the module is now:\n{code}");
 }

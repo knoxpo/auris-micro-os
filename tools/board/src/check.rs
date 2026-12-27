@@ -2,7 +2,9 @@
 
 use crate::{
     Problem,
-    drivers::{ACTIVE_LOW, ADDRESS, Bind, DRIVERS, Driver, EDGE, PULL, Setting},
+    drivers::{
+        ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, LOWER, PULL, Setting, UPPER,
+    },
     target::Target,
     toml::{File, Section},
 };
@@ -32,7 +34,7 @@ pub struct Device {
     pub kind: &'static str,
     /// Where it is connected, such as GPIO23 or i2c0.
     pub place: String,
-    /// Name and value, as Rust code.
+    /// Name and value, as Rust code. Its type takes the values in this order.
     pub fields: Vec<(&'static str, String)>,
 }
 
@@ -74,11 +76,13 @@ struct Checker<'a> {
     /// Every number in the file that could be a pin, so that no advice names one of them.
     mentioned: Vec<i64>,
     warnings: &'a mut Vec<Problem>,
+    open: &'a dyn Fn(&str) -> Result<String, String>,
 }
 
 /// Reports one problem at most for each bus and device. `None` if the file cannot be used.
 pub fn board(
     file: &File,
+    open: &dyn Fn(&str) -> Result<String, String>,
     target: &Target,
     problems: &mut Vec<Problem>,
     warnings: &mut Vec<Problem>,
@@ -115,6 +119,7 @@ pub fn board(
         claims: console.collect(),
         mentioned,
         warnings,
+        open,
     };
 
     let mut buses = Vec::new();
@@ -294,6 +299,10 @@ impl Checker<'_> {
                 Setting::Flag => (section.has(key) && section.flag(key)?).to_string(),
                 Setting::Number { default, .. } if !section.has(key) => default.to_string(),
                 Setting::Number { max, .. } => section.number(key, 0..=max)?.to_string(),
+                Setting::Calibration => match section.has(key) {
+                    true => self.calibration(section)?,
+                    false => "::core::option::Option::None".into(),
+                },
                 Setting::I2cAddress { only } => {
                     let address = section.number(key, 0x08..=0x77)?;
                     if let Some(only) = only.filter(|&only| only != address) {
@@ -308,6 +317,7 @@ impl Checker<'_> {
             };
             fields.push((key, value));
         }
+        resistors(section, &name)?;
         self.edge(section, &bind, bind_name, &name, later)?;
         address(section, &place, &name, later)?;
         Ok(Device {
@@ -318,6 +328,27 @@ impl Checker<'_> {
             place,
             fields,
         })
+    }
+
+    /// The two points of a calibration, as Rust code. They are in a file of their own, because they
+    /// belong to one board and not to all boards with the same wiring.
+    fn calibration(&self, section: &Section) -> Result<String, Problem> {
+        let path = section.text(CALIBRATION)?;
+        let file = File::open(path, self.open)?;
+        let root = file.root();
+        root.only(&["schema", "low", "high"])?;
+        let point = |name| {
+            let point = root.table(name)?;
+            point.only(&["reported_mv", "measured_mv"])?;
+            let number = |key| point.number(key, 0..=1_000_000);
+            Ok((number("reported_mv")?, number("measured_mv")?))
+        };
+        let (low, high) = (point("low")?, point("high")?);
+        if low.0 >= high.0 || low.1 >= high.1 {
+            let text = "both voltages have to be higher in [high] than in [low]. Measure twice, at two voltages that are far apart".into();
+            return Err(root.problem("high", None, text));
+        }
+        Ok(format!("::core::option::Option::Some([{low:?}, {high:?}])"))
     }
 
     fn driver(&self, section: &Section) -> Result<&'static Driver, Problem> {
@@ -486,6 +517,20 @@ impl Checker<'_> {
         later.edges.push((group, pin, name.into()));
         Ok(())
     }
+}
+
+/// A divider has both resistors or none.
+fn resistors(section: &Section, name: &str) -> Result<(), Problem> {
+    let zero = |key| section.integer(key) == Some(0);
+    for (key, other) in [(UPPER, LOWER), (LOWER, UPPER)] {
+        if section.has(key) && (zero(key) || !section.has(other)) {
+            let text = format!(
+                "{name} needs both resistors that divide the voltage: {UPPER} from the voltage to the pin, and {LOWER} from the pin to ground. Leave out both if the voltage is on the pin itself"
+            );
+            return Err(section.problem(key, None, text));
+        }
+    }
+    Ok(())
 }
 
 /// `bind`, with all of these names and no others.

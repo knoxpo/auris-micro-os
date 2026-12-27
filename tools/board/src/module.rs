@@ -46,11 +46,17 @@ pub fn code(board: &Board, file: &str) -> String {
             device.place,
             line(device.line)
         );
-        let _ = write!(values, "\n            {name}: ::auris::wiring::{kind} {{");
+        let _ = write!(
+            values,
+            "\n            {name}: ::auris::wiring::{kind}::new("
+        );
         for (key, value) in &device.fields {
-            let _ = write!(values, "\n                {key}: {value},");
+            let _ = write!(
+                values,
+                "\n                // {key}\n                {value},"
+            );
         }
-        values += "\n            },";
+        values += "\n            ),";
     }
     format!(
         "/// Everything that is connected to the chip. Made from {file:?}.
