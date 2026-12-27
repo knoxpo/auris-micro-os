@@ -441,6 +441,9 @@ def draft(live):
         subprocess.run([program, *create], cwd=ROOT, check=True)
         print(f"made the draft of {tag}")
     elif there.stdout.strip() == "true":
+        # Somebody may have changed the mark, and without it a preview could become the latest release.
+        mark = f"--prerelease={str(is_preview(version)).lower()}"
+        subprocess.run([program, "release", "edit", tag, mark], cwd=ROOT, check=True)
         subprocess.run([program, "release", "upload", tag, *map(str, files), "--clobber"], cwd=ROOT, check=True)
         print(f"{tag} was a draft already. It has these files now, and its text stays")
     else:
@@ -459,12 +462,15 @@ def is_published(program, name, version):
 
 
 def is_staged(program, name, version):
-    """Whether it waits for approval on npm. If npm does not say, staging it again fails and says so."""
+    """Whether it waits for approval on npm, or None if npm does not say."""
     said = subprocess.run([program, "stage", "list", name, "--json"], capture_output=True, text=True)
     try:
+        if said.returncode:
+            raise ValueError
         return any(item["packageName"] == name and item["version"] == version for item in json.loads(said.stdout))
     except (ValueError, KeyError, TypeError):
-        return False
+        print(f"npm does not say whether {name} waits: {(said.stderr.strip() or said.stdout.strip())}", flush=True)
+        return None
 
 
 def publish(live):
@@ -485,7 +491,7 @@ def publish(live):
         fail(f"npm has to be {'.'.join(map(str, NPM))} or newer, because older ones cannot stage a package")
     # Without a tag of its own, a preview would become what `npm install` gets.
     tag = "preview" if is_preview(version) else "latest"
-    waiting = False
+    waiting, unknown, refused = False, [], []
     for name, path in files.items():
         command = ["stage", "publish", str(path), "--access", "public", "--tag", tag]
         # Also in a dry run, because npm refuses even that for a version that is there.
@@ -498,12 +504,21 @@ def publish(live):
                 subprocess.run([program, *command, "--dry-run"], check=True)
             continue
         waiting = True
-        if is_staged(program, name, version):
+        waits = is_staged(program, name, version)
+        if waits:
             print(f"{name} {version} waits for approval already")
             continue
         # Shows on npm which workflow built it. Only works there.
         proof = ["--provenance"] if os.environ.get("GITHUB_ACTIONS") == "true" else []
-        subprocess.run([program, *command, *proof], check=True)
+        # The others still get their turn, so that another start has less to do.
+        if subprocess.run([program, *command, *proof]).returncode:
+            (unknown if waits is None else refused).append(name)
+    if refused or unknown:
+        parts = [f"npm did not take {', '.join(refused)}"] if refused else []
+        if unknown:
+            parts.append(f"npm did not take {', '.join(unknown)}, perhaps because it waits already. "
+                         "Look under Staged Packages")
+        fail(". ".join(parts))
     if not live:
         print("This was a dry run. Nothing was handed to npm.")
     elif waiting:

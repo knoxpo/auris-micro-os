@@ -66,7 +66,7 @@ case $1 in
   --version) echo "${{NPM_VERSION:-11.15.0}}" ;;
   view) echo "$@" >>"{calls}"; [ "$2" = "$ON_NPM" ] && echo "${{2##*@}}" || exit 1 ;;
   stage)
-    [ "$2" = list ] || {{ echo "$@" >>"{calls}"; exit 0; }}
+    [ "$2" = list ] || {{ echo "$@" >>"{calls}"; case $3 in *"${{REFUSED:-nothing}}"*) exit 1 ;; esac; exit 0; }}
     [ "$3" != "$BROKEN" ] || {{ echo "npm error"; exit 1; }}
     [ "$3" != "$STAGED" ] || {{ echo "[{{\\"packageName\\": \\"$3\\", \\"version\\": \\"$STAGED_VERSION\\"}}]"; exit 0; }}
     echo "[]" ;;
@@ -87,7 +87,7 @@ for name in ("npm", "gh"):
 os.environ["PATH"] = f"{tools}:{os.environ['PATH']}"
 for name in ("GITHUB_ACTIONS", "GITHUB_REF_NAME", "NPM_VERSION"):
     os.environ.pop(name, None)
-for name in ("ON_NPM", "STAGED", "STAGED_VERSION", "BROKEN", "ON_GITHUB"):
+for name in ("ON_NPM", "STAGED", "STAGED_VERSION", "BROKEN", "REFUSED", "ON_GITHUB"):
     os.environ[name] = ""
 PROGRAM = b"#!/bin/sh\necho auris 0.1.0\n"
 licensed = CARGO.replace("0.0.0", "0.1.0").replace('edition', 'license = "TEST"\nedition')
@@ -150,7 +150,7 @@ def staged():
 assert len(staged()) == 5 and not [line for line in calls.read_text().splitlines() if line.startswith("publish")]
 assert all(line.endswith(" --access public --tag latest --dry-run") for line in staged()), staged()
 calls.write_text("")
-os.environ["ON_NPM"] = "@knoxpo/auris-linux-x64@0.1.0".replace("@knoxpo/auris", manifest["name"])
+os.environ["ON_NPM"] = f"{manifest['name']}-linux-x64@0.1.0"
 out, code = run(release.publish, True)
 assert code == 0, out
 assert all(line.endswith(" --access public --tag latest") for line in staged()), staged()
@@ -215,7 +215,15 @@ for changes in (dict(STAGED_VERSION="0.0.9"), dict(BROKEN=manifest["name"])):
     calls.write_text("")
     os.environ.update(changes)
     assert run(release.publish, True)[1] == 0 and len(staged()) == 5
-os.environ.update(STAGED="", BROKEN="", NPM_VERSION="11.14.9")
+# A package that npm refuses does not stop the others, and is named at the end.
+first_package = next(iter(release.platform_packages().values()))
+for broken, hint in (("", False), (first_package, True)):
+    calls.write_text("")
+    os.environ.update(STAGED="", BROKEN=broken, REFUSED=release.tgz_name(first_package, "0.1.0"))
+    out, code = run(release.publish, True)
+    assert len(staged()) == 5 and code.startswith(f"release: npm did not take {first_package}"), (out, code)
+    assert "Approve all" not in out and ("Staged Packages" in code) == ("npm error" in out) == hint, (out, code)
+os.environ.update(STAGED="", BROKEN="", REFUSED="", NPM_VERSION="11.14.9")
 calls.write_text("")
 assert "npm has to be 11.15.0 or newer" in run(release.publish, True)[1] and not staged()
 del os.environ["NPM_VERSION"]
@@ -237,8 +245,9 @@ assert code == 0 and len(asked) == 1 and asked[0].startswith("release create v0.
 assert "--draft --verify-tag" in asked[0] and "--prerelease" not in asked[0], asked
 assert all(str(path) in asked[0] for path in github.iterdir()) and "docs/releases/0.1.0.md" in asked[0], asked
 out, code, asked = drafted("true")
-assert code == 0 and len(asked) == 1 and asked[0].startswith("release upload v0.1.0 "), asked
-assert asked[0].endswith(" --clobber") and all(str(path) in asked[0] for path in github.iterdir()), asked
+assert code == 0 and len(asked) == 2 and asked[0] == "release edit v0.1.0 --prerelease=false", asked
+assert asked[1].startswith("release upload v0.1.0 ") and asked[1].endswith(" --clobber"), asked
+assert all(str(path) in asked[1] for path in github.iterdir()), asked
 out, code, asked = drafted("false")
 assert code == 0 and not asked and "is public already" in out, (out, asked)
 out, code, asked = drafted("down")
@@ -257,6 +266,8 @@ assert run(release.publish, True)[1] == 0 and len(staged()) == 5
 assert all(line.endswith(" --access public --tag preview") for line in staged()), staged()
 out, code, asked = drafted("")
 assert code == 0 and asked[0].startswith(f"release create v{preview} ") and asked[0].endswith(" --prerelease"), asked
+# A draft that lost its mark gets it back.
+assert drafted("true")[2][0] == f"release edit v{preview} --prerelease=true"
 for name, line in (("install.sh", f"\npreview={preview}\n"), ("install.ps1", f"\n    $preview = '{preview}'\n")):
     ours, packed = (root / "scripts" / name).read_text(), (github / name).read_text()
     assert packed.count(line) == 1, name

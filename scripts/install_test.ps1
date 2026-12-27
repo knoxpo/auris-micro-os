@@ -52,6 +52,18 @@ foreach ($wrong in '0.1', '0.1.0-preview', '0.1.0-preview.0', '0.1.0-preview.1.2
   try { $installer | Invoke-Expression } catch { $message = "$_" }
   Assert "$wrong is refused" ($message -like '*is not a version*')
 }
+# A preview that GitHub calls the latest release by mistake. The function stands in for the download.
+function Invoke-WebRequest([switch]$UseBasicParsing, $Uri, $OutFile) {
+  Set-Content $OutFile "$('0' * 64)  auris-0.1.0-preview.1-x86_64-pc-windows-msvc.zip"
+}
+$address = $env:AURIS_BASE_URL
+$env:AURIS_BASE_URL = $null
+$env:AURIS_VERSION = $null
+$message = ''
+try { Get-Content -Raw 'scripts\install.ps1' | Invoke-Expression } catch { $message = "$_" }
+Remove-Item Function:Invoke-WebRequest
+Assert 'an unmarked preview is refused' ($message -like '*the latest release is a preview*')
+$env:AURIS_BASE_URL = $address
 $env:AURIS_VERSION = $before
 
 $sums = Get-Content -Raw "$files\SHA256SUMS"
