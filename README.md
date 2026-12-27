@@ -33,6 +33,7 @@ scripts/run.sh hello 10                               # run an example; overwrit
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
+scripts/run.sh onboard 120 "onboard: button ok"        # the button and the light on the board; you press BOOT
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board

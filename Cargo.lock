@@ -418,6 +418,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-onboard"
+version = "0.0.0"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "example-esp32-start-test"
 version = "0.0.0"
 dependencies = [
