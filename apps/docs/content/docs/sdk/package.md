@@ -1,6 +1,6 @@
 ---
 description: The one package that a program needs, what is in it, and what it does for you.
-branch: main
+branch: phase/4-ota-core
 code: [crates/auris/src/lib.rs, ports/esp32/start/src/lib.rs]
 ---
 
@@ -20,6 +20,8 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | From `auris` | What it is |
 |---|---|
 | `app!` | Names the threads of the program |
+| `Supervisor`, `CheckIn` | The [supervisor](supervisor.md) of the threads, and the self-test after an update |
+| `crash_record`, `CrashRecord` | Reads the [crash records](../kernel/crash-records.md) |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](../kernel/time.md) |
@@ -44,10 +46,10 @@ It prints one line at 115200 baud, and returns when all of it is in the send buf
 
 ## What it does by itself
 
-Before your threads start, the system sets up the chip, stores the [record of the last crash](../kernel/crash-records.md) and prints it. It also starts a thread of its own, `auris trial`. After five seconds, this thread [confirms a new version](../ota/trial.md), stops the start-up watchdog and ends.
+Before your threads start, the system sets up the chip, stores the [record of the last crash](../kernel/crash-records.md) and prints it. It also starts a thread of its own, `auris trial`. After five seconds, this thread [confirms a new version](../ota/trial.md), stops the start-up watchdog and ends. With a [supervisor](supervisor.md), that takes its place and stays.
 
 The package brings a panic handler too. See [what happens when a program fails](failures.md).
 
 ## What it does not have yet
 
-The package gives programs no interrupt handlers of their own, no flash and no radio. It gives them devices, and [no pins by their number](board-module.md#no-pins-by-number).
+The package gives programs no interrupt handlers of their own, no other flash than its crash records and no radio. It gives them devices, and [no pins by their number](board-module.md#no-pins-by-number).

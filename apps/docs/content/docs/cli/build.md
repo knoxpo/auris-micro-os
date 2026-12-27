@@ -22,8 +22,11 @@ Built device 0.1.0
   target      esp32-wroom-32
   program     81 of 704 KiB
   bootloader  23 of 48 KiB
+  build ID    15b24a11e030fa0b
   for flash   target/auris/flash.bin
 ```
+
+The build ID is the start of the hash of the program. [Crash records](crashes.md) hold it too, so you can tell which build crashed.
 
 After this, it prints the [build report](build-report.md): what takes flash and memory, and why it is there.
 

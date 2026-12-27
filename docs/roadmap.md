@@ -15,7 +15,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | An iPhone paired with the ESP32, and stayed connected for an hour |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store and the tests of power cuts are partly done, on `phase/4-ota-core` |
+| M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store, the crash records, the supervisor and the tests of power cuts are partly done, on `phase/4-ota-core` |
 | M5 to M10 | none | Not started |
 | Nano and Lite | 4 of 6 | Both run on the ESP32, with settings in both and signed updates in Lite. Sending an update over the cable is missing |
 
@@ -224,14 +224,19 @@ the same work as an item from the PRD, the two are joined then.
   The flash is limited: `Device::limit` can write only the other slot, the slot choice and the progress, and can only read the running slot. All tests of whole updates and power cuts use it. `crates/ota/tests/signed.rs` runs whole updates with the real signature check and cuts the power at every write and erase. The other tests use a stand-in for that check, because it is faster.
   On the ESP32: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes on the ESP32, also after 14 hard resets at random moments, with [these times](../benchmarks/ota-test-esp32.txt).
   In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes on the ESP32 in both sizes, also after 12 resets in the middle of the test in each, with [these results](../benchmarks/lite-updates-esp32.txt). Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
-  Missing: a real power cut, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
+  Missing: a real power cut, the transfer over serial, a version number in the bootloader, and both of the following on the ESP32.
+  The self-test within 60 seconds and the store for the security epoch are written, see Diagnostics and Supervisor. The epoch is raised only after the confirmation, and `crates/ota/tests/epoch.rs` cuts the power at every write and erase of both together. It stops accidents, and nobody who has the board in hand.
 - [ ] Storage. *Partly done.*
   Works on the host: `crates/storage`, a store for settings and pairing keys, in Micro in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
   `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
   In Lite and Nano: the cuts run on the computer in the place and size of each layout, and `storage-test` passes on the ESP32 in all of them. Nano has settings but no place for pairing keys.
   Missing: cuts of the real power. No service or program uses the store yet.
-- [ ] Diagnostics
-- [ ] Supervisor
+- [ ] Diagnostics. *Partly done.*
+  Written: crash records with reason, thread, address, build ID, uptime and the most that stacks used. Micro keeps 16, Lite 4, Nano 2. `auris::crash_record` reads them in a program, and `auris inspect crashes` from the computer, with tests that use a stand-in for the board. The larger `crash-test` passes in the emulator in all four profiles.
+  Missing: all of it on the ESP32, and the compact log. The log is only proposed: the texts would stay in the build on the computer, and the device would send a number and the values in the same frames as an update over the cable. So it should come after that transfer.
+- [ ] Supervisor. *Partly done.*
+  Written: threads check in, a late one resets the device and leaves a record with its name, and the hardware watchdog resets if the supervisor itself no longer runs. A new version confirms itself only when its threads and its own checks are good, within 60 seconds. `crates/supervisor` has tests with a simulated clock. In the emulator, `supervisor-test` passes in all four profiles except the hang that needs the hardware watchdog, and `trial-test` in Micro and both sizes of Lite. In Nano, which has no trial, a program with a supervisor now has a watchdog after the start too.
+  Missing: both tests on the ESP32. The hardware watchdog of the supervisor has not been seen to work yet.
 - [ ] Serial recovery in the bootloader
 - [ ] Secure boot, on the spare board only
 - [ ] **U-04** Serial recovery works with both slots damaged
