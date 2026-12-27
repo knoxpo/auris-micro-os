@@ -1,5 +1,5 @@
 """The board's serial port, with nothing but the standard library."""
-import fcntl, os, select, struct, termios, time
+import fcntl, os, re, select, struct, termios, time
 
 
 def open_port(port):
@@ -50,13 +50,24 @@ def discard_until_quiet(fd):
             quiet = time.time() + 0.3
 
 
+def from_reset(seen):
+    """What follows the last banner of the ROM. Without a banner, all of it. If the program has
+    restarted by itself since the reset, it is the banner of the reset: the crash has to show."""
+    start = seen.rfind(b"ets ")
+    if re.search(rb"rst:0x[0-9a-f]+ ", seen[max(start, 0) :]):
+        reset = seen.rfind(b"rst:0x1 ")
+        if reset >= 0:
+            start = seen.rfind(b"ets ", 0, reset)
+    return seen[max(start, 0) :]
+
+
 def wait_for_start(fd):
     """macOS can deliver old bytes many times over, also after the reset, until the chip sends new
-    ones. So only what follows the last banner of the ROM counts. Without a banner, all of it."""
+    ones. So only what follows the reset counts."""
     seen, begin = b"", time.time()
     while time.time() < begin + 0.25 or (b"ets " not in seen and time.time() < begin + 1):
         seen += read_port(fd, 0.02)
-    return seen[max(seen.rfind(b"ets "), 0) :]
+    return from_reset(seen)
 
 
 def start(fd, reset):

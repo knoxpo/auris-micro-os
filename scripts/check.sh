@@ -20,6 +20,7 @@ host() {
     target/host/bench-states &&
     release_mode &&
     /usr/bin/python3 -I scripts/board_test.py &&
+    /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.

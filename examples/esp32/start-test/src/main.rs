@@ -276,6 +276,12 @@ fn main() -> ! {
         println!("start tests done, FAILED: the last one hung without a message");
         idle();
     }
+    if next == 0 && reason == Reset::Software {
+        // The first start is after a reset of the whole chip. So this one is after a panic in it.
+        watchdog::stop();
+        println!("start tests done, FAILED: the first start ended in a crash");
+        idle();
+    }
     check_statics();
     check_windows();
     if next == 0 {

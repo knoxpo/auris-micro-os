@@ -115,9 +115,10 @@ fn main() -> ! {
     };
     let latest = AREA.latest(&mut flash).unwrap();
     let count = latest.as_ref().map_or(0, |r| r.sequence as usize);
-    if (1..=CRASHES.len()).contains(&count) && !is_wanted(latest, count - 1) {
+    if count > 0 && (count > CRASHES.len() || !is_wanted(latest, count - 1)) {
         watchdog::stop();
-        println!("FAIL {}", wanted[count - 1].1);
+        let name = wanted.get(count - 1).map_or("no other crash", |w| w.1);
+        println!("FAIL {name}");
         println!("crash tests done, FAILED");
         idle();
     }

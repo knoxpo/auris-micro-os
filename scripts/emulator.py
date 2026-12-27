@@ -1,8 +1,12 @@
 """Runs a flash image in Espressif's emulator and prints its serial output.
 Arguments: emulator, image, size of the profile, seconds at most, stop text.
 The 4 MiB of flash behind the profile hold a pattern, and it fails if any of that has changed.
-With a stop text, it fails if that never came or if a test failed. Skipped tests are counted."""
+With a stop text, it fails if that never came, if a test failed, or if the program crashed or restarted
+without a plan. Skipped tests are counted."""
 import os, re, select, subprocess, sys, tempfile, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_log
 
 qemu, image, size, seconds = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4])
 stop = sys.argv[5].encode() if len(sys.argv) > 5 else None
@@ -63,5 +67,8 @@ if not outside_kept:
 if stop:
     if stop not in seen:
         print(f"FAIL the text \"{stop.decode()}\" never came")
-    sys.exit(1 if not outside_kept or stop not in seen or count[b"FAIL"] or b"done, FAILED" in seen else 0)
+    crashes = test_log.crashes(seen, stop)
+    for crash in crashes:
+        print(f"FAIL {crash}")
+    sys.exit(1 if not outside_kept or stop not in seen or crashes or count[b"FAIL"] or b"done, FAILED" in seen else 0)
 sys.exit(0 if outside_kept else 1)
