@@ -48,7 +48,7 @@ export const variants: Record<Id, Variant> = {
     lead: 'A bigger program, and an update that can go wrong without harm.',
     comes: ['All of Nano', 'Two slots, one trial and the way back', 'Room for settings that last'],
     leaves: [
-      `Bluetooth with pairing is open. The example takes ${bluetoothSize} KiB of a slot, which leaves little for your program`,
+      `Bluetooth with pairing, and updates from a phone, are open. The example takes ${bluetoothSize} KiB of a slot. Only the largest Lite has room for two such slots, and little is left for your program`,
       'Wi-Fi is open, until its size is measured',
     ],
     parts: [
