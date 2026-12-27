@@ -79,6 +79,14 @@ def log():
     return (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
 
+def log_problems():
+    """What is wrong with the change log, also with its links to files."""
+    text = log()
+    gone = [name for name in dict.fromkeys(changelog.linked_files(text)) 
+            if name and not ((ROOT / name).exists() and (ROOT / name).resolve().is_relative_to(ROOT))]
+    return changelog.problems(text) + [f"a link names {name}, which is not in the repository" for name in gone]
+
+
 def notes(version):
     """The text of the release page."""
     try:
@@ -121,7 +129,7 @@ def obstacles(version, tagged=True):
     if old:
         found.append(f"these still say that there is no release: {', '.join(old)}")
     text = log()
-    found += [f"in CHANGELOG.md, {problem}" for problem in changelog.problems(text)]
+    found += [f"in CHANGELOG.md, {problem}" for problem in log_problems()]
     if not changelog.section(text, version):
         found.append(f"CHANGELOG.md has no text under `## {version}`")
     if changelog.unreleased(text):

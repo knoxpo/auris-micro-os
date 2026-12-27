@@ -244,7 +244,7 @@ test_plain() {
     damaged 0.7.0 "has a file for version 0.7.1"
     damaged 0.8.0 "has no file for $triple"
     damaged 0.9.0 "there is no release 0.9.0 of Auris"
-    for bad in ../0.1.0 0.1 0.1.0-preview 0.1.0-preview.0 0.1.0-preview.01 0.1.0-preview.1.2 0.1.0-Preview.1 \
+    for bad in ../0.1.0 0.1 0.01.0 0.1.0-preview 0.1.0-preview.0 0.1.0-preview.01 0.1.0-preview.1.2 0.1.0-Preview.1 \
       0.1.0-rc.1 0.1.0preview.1 0.1.0-preview.1/..; do damaged "$bad" "is not a version"; done
     [ "$(ls -A "$folder/bin" 2>/dev/null)" = "$([ $start = nothing ] || echo auris)" ] || fail "leftovers"
     [ $start = nothing ] || fresh broken

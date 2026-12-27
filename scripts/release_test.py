@@ -325,9 +325,30 @@ later = cut.replace("## Unreleased\n", "## Unreleased\n\n### Kernel\n\n- Later.\
 folded = changelog.cut(later, "0.2.0-preview.1")
 assert "[More](docs/new.md)\n- Later.\n\n### Bluetooth\n\n- Other.\n\n## 0.1.0" in folded, folded
 assert folded.count("### Install") == 1 and changelog.unreleased(folded) == ""
+# Two branches may each bring the same heading. Everything below both stays, in one part.
+twice = "## Unreleased\n\n### Kernel\n\n- A.\n\n### Bluetooth\n\n- B.\n\n### Kernel\n\n- C.\n\n### Kernel\n"
+for text, version in ((LOG, "0.2.0"), (cut, "0.2.0-preview.1"), (cut + "\n### Kernel\n\n- D.\n", "0.2.0-preview.1")):
+    both = changelog.cut(text.replace("## Unreleased\n", twice, 1), version)
+    kernel = changelog.groups(changelog.section(both, version))[1]["Kernel"]
+    assert "- A.\n- C." in kernel and changelog.section(both, version).count("### Kernel") == 1, both
+    assert "- B." in both and both.count("- First.") == 1 and changelog.problems(both) == [], both
+waiting = cut.replace("- New thing. [More](docs/new.md)", "- New thing.\n\n### Bluetooth\n\n- E.\n\n### Kernel\n\n- F.")
+both = changelog.cut(waiting.replace("## Unreleased\n", twice, 1), "0.2.0-preview.1")
+assert "### Kernel\n\n- New thing.\n- F.\n- A.\n- C.\n\n### Bluetooth\n\n- E.\n- B.\n\n## 0.1.0" in both, both
+assert changelog.join("Text.", "- One.") == "Text.\n\n- One."
 # The date comes later, and only the first line of that version changes.
 dated = changelog.with_status(cut, "0.2.0-preview.1", changelog.released("2027-01-05T12:00:00Z"))
 assert dated == cut.replace(changelog.PENDING, "Released 5 January 2027.") and changelog.pending(dated) == []
+# A version that was given up cannot be installed.
+never = changelog.with_status(cut, "0.2.0-preview.1", changelog.NEVER)
+assert "## 0.2.0-preview.1\n\nNever released.\n\n### Kernel\n\n- New thing." in never and "curl" not in never, never
+assert changelog.problems(never) == []
+# Only links change in the notes, and not code that looks like one.
+code = "`a](b)` and ``a`](b)`` and [t](docs/a.md \"Title\") and [`x`](docs/b.md#c)\n\n```\n[a](b)\n```"
+text = changelog.notes(cut.replace("- New thing. [More](docs/new.md)", f"- {code}"), "0.2.0-preview.1")
+blob = f"{changelog.REPOSITORY}/blob/v0.2.0-preview.1"
+assert code.replace("](docs/", f"]({blob}/docs/") in text, text
+assert changelog.linked_files(code) == ["docs/a.md", "docs/b.md"]
 
 
 def refused(function, *args):
@@ -350,6 +371,8 @@ for wrong, reason in [
     (LOG.replace("### Kernel", "Kernel", 1), "below a heading"),
     (LOG.replace("Released 14 December 2026.", "Soon."), "does not start with a line"),
     (LOG.replace("- First.", ""), "has no changes"),
+    (LOG + "\n### Bluetooth\n", "`### Bluetooth` in `## 0.1.0` has nothing below it"),
+    (LOG.replace("### Kernel", "### Install", 1), "`prepare` writes that part"),
 ]:
     assert reason in changelog.problems(wrong)[0] and reason in refused(changelog.cut, wrong, "0.2.0"), reason
 assert sorted(["0.1.0", "0.1.0-preview.10", "0.1.0-preview.9", "0.0.9"], key=changelog.order) == \
@@ -365,7 +388,7 @@ os.environ["PATH"] = f"{tools}:/usr/bin:/bin"
 (tools / "cargo").write_text("#!/bin/sh\n")
 (tools / "cargo").chmod(0o755)
 for wrong in ("1.2", "1.2.3-preview", "1.2.3-preview.0", "1.2.3-preview.01", "1.2.3-preview.1.2", "1.2.3-Preview.1",
-              "1.2.3-rc.1", "1.2.3+preview.1", "v1.2.3", "1.2.3 ", "1.2.3\n", "\u0661.2.3"):
+              "1.2.3-rc.1", "1.2.3+preview.1", "1.02.3", "01.2.3", "1.2.00", "v1.2.3", "1.2.3 ", "1.2.3\n", "\u0661.2.3"):
     assert "is not a version such as" in run(release.set_version, wrong)[1], wrong
 (root / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n")
 assert "nothing under `## Unreleased`" in run(release.set_version, "1.2.3")[1]

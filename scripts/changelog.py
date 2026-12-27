@@ -7,7 +7,8 @@ and the page on the documentation site come from this file. See docs/releasing.m
 import re
 
 # A release, or a preview of one. scripts/install.sh and install.ps1 take the same.
-VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?"
+NUMBER = "(?:0|[1-9][0-9]*)"
+VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-preview\.[1-9][0-9]*)?"
 REPOSITORY = "https://github.com/knoxpo/auris-micro-os"
 MONTHS = "January February March April May June July August September October November December".split()
 
@@ -16,6 +17,11 @@ PENDING = (f"Not released yet, unless it is on the [releases page]({REPOSITORY}/
            "The commands below work once it is there.")
 NEVER = "Never released."
 STATUS = re.compile(rf"{re.escape(PENDING)}|{re.escape(NEVER)}|Released [0-9]{{1,2}} ({'|'.join(MONTHS)}) [0-9]{{4}}\.")
+# `prepare` writes the commands for installing below this heading.
+INSTALL = "Install"
+# A link to a file of the repository, perhaps with a title. Code stands first, so that it is passed over.
+LINK = re.compile(r"""^```.*?^```|(?<!`)(`+)(?!`)[^\n]+?(?<!`)\1(?!`)|\]\((?!https?://|\#)([^)\s]+)([ ]+"[^"\n]*")?\)""",
+                  re.M | re.S)
 
 
 class Problem(Exception):
@@ -43,11 +49,25 @@ def write(intro, sections):
     return "\n\n".join([intro, *(f"## {heading}\n\n{body}".rstrip() for heading, body in sections)]) + "\n"
 
 
+def join(above, below):
+    """One text of two. Two lists become one."""
+    listed = above.split("\n")[-1].startswith(("- ", "  ")) and below.startswith("- ")
+    return ("\n" if listed else "\n\n").join(filter(None, [above, below]))
+
+
 def groups(body):
-    """The parts of a section below their `### ` headings, and what stands before the first."""
+    """The parts of a section below their `### ` headings, and what stands before the first. A
+    heading that is there twice, as after two merges, gets everything below both."""
     first, *parts = re.split(r"^### ", body, flags=re.M)
-    pairs = [part.partition("\n") for part in parts]
-    return first.strip(), {heading.strip(): content.strip() for heading, _, content in pairs}
+    found = {}
+    for heading, _, content in (part.partition("\n") for part in parts):
+        found[heading.strip()] = join(found.get(heading.strip(), ""), content.strip())
+    return first.strip(), found
+
+
+def together(first, parts):
+    """The opposite of `groups`, without the headings that have nothing below them."""
+    return join(first, "\n\n".join(f"### {heading}\n\n{content}" for heading, content in parts.items() if content))
 
 
 def problems(text):
@@ -66,11 +86,22 @@ def problems(text):
         first, parts = groups(body)
         if name == "Unreleased" and first:
             wrong.append("each change under `## Unreleased` has to be below a heading such as `### Kernel`")
+        if name == "Unreleased" and INSTALL in parts:
+            wrong.append(f"`### {INSTALL}` under `## Unreleased` is not possible, because `prepare` writes that part. "
+                         "Take another heading, such as `### Command line`")
         if name != "Unreleased" and not STATUS.fullmatch(first.split("\n\n")[0]):
             wrong.append(f"`## {name}` does not start with a line such as `Released 5 January 2027.`")
         if name != "Unreleased" and not any(parts.values()):
             wrong.append(f"`## {name}` has no changes")
+        elif name != "Unreleased":
+            wrong += [f"`### {heading}` in `## {name}` has nothing below it"
+                      for heading, content in parts.items() if not content]
     return wrong
+
+
+def linked_files(text):
+    """The files of the repository that the text links to."""
+    return [found[2].partition("#")[0] for found in LINK.finditer(text) if found[2]]
 
 
 def section(text, heading):
@@ -94,10 +125,14 @@ def pending(text):
 
 
 def with_status(text, version, line):
-    """Changes the first line of a version."""
+    """Changes the first line of a version. One that was never released cannot be installed, so it
+    loses the commands for that."""
+    body = line + section(text, version)[len(status(text, version)):]
+    if line == NEVER:
+        first, parts = groups(body)
+        body = together(first, {heading: content for heading, content in parts.items() if heading != INSTALL})
     intro, sections = parse(text)
-    return write(intro, [(heading, line + body[len(status(text, version)):] if heading == version else body)
-                         for heading, body in sections])
+    return write(intro, [(heading, body if heading == version else old) for heading, old in sections])
 
 
 def released(day):
@@ -141,15 +176,13 @@ def cut(text, version):
     if section(text, version):
         if version not in pending(text):
             raise Problem(f"`## {version}` is there already, and is not waiting for its release")
-        first, parts = groups(section(text, version))
-        for heading, content in groups(new)[1].items():
-            parts[heading] = "\n".join(filter(None, [parts.get(heading), content]))
-        body = "\n\n".join([first, *(f"### {heading}\n\n{content}" for heading, content in parts.items())])
+        body = together(*groups(f"{section(text, version)}\n\n{new}"))
         sections = [(heading, body if heading == version else old) for heading, old in sections]
     else:
         if sections and order(version) <= order(sections[0][0]):
             raise Problem(f"{version} has to be newer than {sections[0][0]}")
-        sections = [(version, f"{PENDING}\n\n### Install\n\n{install(version)}\n\n{new}"), *sections]
+        body = together(PENDING, {INSTALL: install(version), **groups(new)[1]})
+        sections = [(version, body), *sections]
     return write(intro, [("Unreleased", ""), *sections])
 
 
@@ -159,4 +192,5 @@ def notes(text, version):
     body = section(text, version)[len(status(text, version)):].strip()
     if not body:
         raise Problem(f"it has no text under `## {version}`")
-    return re.sub(r"\]\((?!https?://|#)([^)\s]+)\)", rf"]({REPOSITORY}/blob/v{version}/\1)", body) + "\n"
+    return LINK.sub(lambda found: f"]({REPOSITORY}/blob/v{version}/{found[2]}{found[3] or ''})" if found[2]
+                    else found[0], body) + "\n"

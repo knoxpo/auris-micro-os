@@ -127,7 +127,7 @@
 
     $version = "$env:AURIS_VERSION" -replace '^v', ''
     if (-not $version) { $version = $preview }
-    $number = '[0-9]+\.[0-9]+\.[0-9]+(?:-preview\.[1-9][0-9]*)?'
+    $number = '(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-preview\.[1-9][0-9]*)?'
     if ($version -and $version -cnotmatch "\A$number\z") {
         throw "auris install: '$version' is not a version, such as 0.1.0 or 0.1.0-preview.1"
     }
