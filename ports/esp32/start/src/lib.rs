@@ -19,8 +19,8 @@ use auris_runtime_esp32::println;
 /// What the board module is made of.
 pub mod wiring {
     pub use auris_chip_esp32::{
-        pin::{Pin, Pull},
-        wiring::{Input, Output, pin},
+        pin::{Input, Output, Pin, Pull},
+        wiring::pin,
     };
 }
 
