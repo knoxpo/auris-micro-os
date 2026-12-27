@@ -8,6 +8,7 @@
     "build": "bun scripts/task.ts build",
     "generate": "bun scripts/task.ts generate",
     "check": "bun scripts/task.ts check",
+    "publish-site": "bun scripts/publish.ts",
     "preview": "bun --bun vite preview"
   },
   "dependencies": {

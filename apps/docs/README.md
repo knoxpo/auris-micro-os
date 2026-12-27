@@ -121,4 +121,13 @@ WebGL the page works without it.
 ## What the build makes
 
 `dist/` is a static site. It also has a Markdown version of every page beside its address, and
-`llms.txt`, a list of them for AI agents. Nothing publishes it yet.
+`llms.txt`, a list of them for AI agents.
+
+## Publish
+
+```bash
+bun run publish-site   # checks, builds, and pushes the site to the branch gh-pages
+```
+
+GitHub Pages shows that branch at <https://knoxpo.github.io/auris-micro-os/>. No workflow does this:
+the site changes only when somebody runs the command. It needs all changes to be committed.
