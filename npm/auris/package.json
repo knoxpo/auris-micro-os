@@ -1,0 +1,29 @@
+{
+  "name": "@knoxpo/auris",
+  "version": "0.0.0",
+  "description": "The auris command, which creates, builds and flashes projects for Auris Micro OS.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/knoxpo/auris-micro-os.git",
+    "directory": "npm/auris"
+  },
+  "homepage": "https://github.com/knoxpo/auris-micro-os#readme",
+  "bugs": "https://github.com/knoxpo/auris-micro-os/issues",
+  "keywords": ["auris", "embedded", "esp32", "rtos", "rust"],
+  "bin": {
+    "auris": "bin/auris.js"
+  },
+  "files": ["bin", "README.md"],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@knoxpo/auris-darwin-arm64": "0.0.0",
+    "@knoxpo/auris-linux-arm64": "0.0.0",
+    "@knoxpo/auris-linux-x64": "0.0.0",
+    "@knoxpo/auris-win32-x64": "0.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
