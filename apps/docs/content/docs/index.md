@@ -45,7 +45,7 @@ None of that is the product, and every product needs it. If each team builds it 
 
 ## When it is not for you yet
 
-There is no release. Projects work with a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. [Where the project stands](status.md) keeps the list.
+There is no release. Projects work with a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](status.md) keeps the list.
 
 ## What it has today
 
@@ -55,8 +55,9 @@ There is no release. Projects work with a local copy of [the repository](https:/
 - **[Crash records](kernel/crash-records.md)** that survive a reset and say which thread failed, and why.
 - **[Board files](boards/board-files.md)** that say what is wired to which pin. The build checks them, and your program names a [device](sdk/devices.md), never a pin.
 - **One package for programs**, [`auris`](sdk/package.md), and the [`auris` command](cli/index.md), which creates, builds and flashes a project.
+- **The groundwork for [Bluetooth](connect/index.md)**: a radio driver, a host and an example that a phone can pair with. It is not in the `auris` package yet.
 
-No Auris program links a package from Espressif. A script checks that for the bootloader and for every example.
+Only a program with the radio links a package from Espressif: the closed libraries of the Bluetooth controller, which have no public source code. A script checks that for the bootloader and for every example.
 
 ## The layers
 

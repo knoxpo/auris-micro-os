@@ -20,6 +20,8 @@ A handler has level 1, 2 or 3. A higher level can interrupt a lower one. Levels 
 
 If all places of a level are taken, `connect` panics. Handlers of the same level run in the order in which they were connected.
 
+Three more lines of level 1 are kept for the [radio](../../../connect/radio-copy.md), because its closed library names them itself: 5, 7 and 8. `connect` never gives them out.
+
 ## Sources
 
 | Source | Raised by |

@@ -13,7 +13,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | Folder | Contents |
 |---|---|
 | `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, crash records |
-| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. An iPhone has paired with the Bluetooth example, and stayed connected for an hour |
+| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
@@ -23,7 +23,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `npm/` | The npm package that starts `auris`. Not published |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
+| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -57,6 +57,12 @@ A result of `stress.sh` is pass, fail or inconclusive. If the board lost power o
 not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a
 test that cannot work there prints `skip` with the reason, and is never counted as passed. A
 result from there says nothing about the hardware.
+
+**Bluetooth** works in the `bluetooth` example: an iPhone has paired with it and stayed connected for
+[an hour](benchmarks/bluetooth-hour-iphone-227fd1c.txt).
+[This page](apps/docs/content/docs/connect/first-connection.md) shows how to try it. The `auris` package
+has no Bluetooth for your program yet. Images with the radio hold Espressif's closed libraries, and
+[a list](ports/esp32/radio/ORIGIN.md) says which, and what is still open about their licences.
 
 To start a project of your own, in a folder outside this one:
 

@@ -4,12 +4,13 @@ What each one is tested with. "Called" is what the library did on the ESP32 in
 [one run](../../../benchmarks/radio-start-cee4c15a6961.txt) of `radio-start`: the start, advertising
 and listening, without a connection.
 
-- `callback-test` calls 55 of them itself and checks what each does. It has passed in the emulator.
-  **It has not run on a board yet.**
-- `radio-start` checks the effect of `patch_apply`: functions in the ROM have a newer one. That
-  check is new, and has not run on a board yet either.
+- `callback-test` calls 55 of them itself and checks what each does. It has passed in the emulator
+  and on the ESP32, there at commit a599c13.
+- `radio-start` checks the effect of `patch_apply`: functions in the ROM have a newer one. It
+  has passed on the ESP32 with that check, at commit b8c55b3.
 - The `bluetooth` example prints every callback that the library uses for the first time during a
-  connection. Nobody has connected yet, so some of the 28 below may move up.
+  connection. In [an hour with a Mac](../../../benchmarks/bluetooth-hour-2bf284e.txt), and while pairing, there
+  was none that it had not used in its first second.
 
 ## Called: 33
 

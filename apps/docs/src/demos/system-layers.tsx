@@ -82,9 +82,9 @@ const layers: Layer[] = [
   {
     id: 'chip',
     name: 'Chip drivers',
-    text: 'The registers of your chip. The radio driver is the only place where code from its maker is allowed.',
+    text: 'The registers of your chip. The radio driver is the only place where code from its maker is allowed. An example uses it to connect to a phone.',
     url: '/docs/boards/espressif/esp32-devkit-v1/clock-and-timers',
-    parts: [['Clock', 'works'], ['Serial', 'works'], ['Pins', 'works'], ['Flash', 'works'], ['Radio', 'started']],
+    parts: [['Clock', 'works'], ['Serial', 'works'], ['Pins', 'works'], ['Flash', 'works'], ['Radio', 'works']],
     bridge: 'A shared layout of the flash, so that the program can confirm itself to the bootloader.',
   },
   {

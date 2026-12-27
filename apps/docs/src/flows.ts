@@ -1,6 +1,7 @@
 /*
  * How a device gets connected over each radio. All of this is the plan of M6 and M9 in
- * docs/roadmap.md, told with how these radios work in general. None of it runs yet.
+ * docs/roadmap.md, told with how these radios work in general. Only the example
+ * `bluetooth` runs so far: a phone finds it, connects and pairs, without comparing a number.
  */
 export type Party = 'device' | 'phone' | 'computer' | 'router' | 'hub' | 'mesh' | 'gateway' | 'tower' | 'server';
 
