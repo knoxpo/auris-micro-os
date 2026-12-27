@@ -12,8 +12,6 @@ Both start from a clean, newest `main`. They check everything, show what they wi
 they change anything. If one stops halfway, start it again: it goes on from there. They never merge,
 approve, publish a draft, handle a token, or delete a branch or a tag.
 
-They were tested with stand-ins for GitHub, and have not made a real release yet.
-
 ## The change log
 
 - Every change worth telling users about adds a line under `## Unreleased`, in the same pull request.
@@ -22,10 +20,14 @@ They were tested with stand-ins for GitHub, and have not made a real release yet
   under `### Known limits`.
 - Write each line without a line break, because GitHub would show the break on the release page.
 - `prepare` turns `## Unreleased` into the section of the version, and puts the commands for installing
-  on top. If more comes in before the tag, `prepare` with the same version moves that there too.
+  on top. So `### Install` is not a heading for changes. If more comes in before the tag, `prepare` with
+  the same version moves that there too. If its pull request is still open then, `prepare` says which
+  lines are missing in it: close it and run `prepare` again, or merge `main` into its branch.
+- A link names a file of the repository by its path, such as `docs/install.md`. Both commands check that
+  the file exists. On the release page it becomes a full link.
 - A version has no date until it is out. The date comes from GitHub, when `publish` runs again after the
   release. If that is forgotten, the next `prepare` does it. A version that was given up gets the line
-  `Never released.`
+  `Never released.`, and loses the commands for installing.
 
 The documentation site shows the change log as a page. It changes only with
 `cd apps/docs && bun run publish-site`.
@@ -33,8 +35,7 @@ The documentation site shows the change log as a page. It changes only with
 ## Each release
 
 1. **Prepare.** `scripts/release.sh prepare`, with a version or without one: then it suggests some. Read
-   the pull request, run `scripts/check.sh` on its branch, and merge it. The version in `main` now,
-   0.1.0-preview.1, is prepared already, so the first release starts at step 2.
+   the pull request, run `scripts/check.sh` on its branch, and merge it.
 2. **npm token.** Each release gets a new one, because step 7 deletes it.
    [On npmjs.com](https://docs.npmjs.com/creating-and-viewing-access-tokens), your picture,
    *Access Tokens*, *Generate New Token*:
@@ -64,6 +65,7 @@ The documentation site shows the change log as a page. It changes only with
    programs are not.
 5. **Read the draft**, on the [releases page](https://github.com/knoxpo/auris-micro-os/releases), and
    publish it. A preview has to keep the mark *Set as a pre-release*, or it becomes the latest release.
+   `publish` looks at the mark too, each time it runs.
 6. **Approve on npm.** On npmjs.com, *Staged Packages* in your account: five packages, each with the tag
    `preview`, or `latest` for a normal release. `@auris-os/auris` comes last, because it needs the
    others. For the first preview, [look at the tags](#the-first-preview-on-npm) in between.
@@ -91,6 +93,9 @@ gh workflow run release.yml --repo knoxpo/auris-micro-os --ref main
 `publish` says whether the workflow has passed on the commit that it would tag.
 
 ## Once, before the first release
+
+The two commands were tested with stand-ins for GitHub, before the first real release. Its version,
+0.1.0-preview.1, was prepared by hand, so that release starts at step 2.
 
 1. **npm account and organisation.** On npmjs.com, turn on two-factor authentication in your account.
    The packages belong to the organisation `auris-os`, which exists. Open it there, and check that your
@@ -127,8 +132,8 @@ npm dist-tag add @auris-os/auris@0.0.0-stage latest
 ## If something goes wrong
 
 - **A job failed.** `scripts/release.sh publish` offers to start the failed jobs again, with the same
-  files. After 30 days it starts the whole workflow again. If the token has expired by then, store a new
-  one first.
+  files. It does so also when the release is public already, because npm comes after the draft. After
+  30 days it starts the whole workflow again. If the token has expired by then, store a new one first.
 - **The last job ran twice.** It fills a draft that is there already, leaves a public release as it is,
   and skips packages that npm has or that wait there. If npm refuses one, it goes on with the others and
   names it at the end.

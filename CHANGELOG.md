@@ -42,7 +42,7 @@ Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a pr
 ### Bootloader
 
 - Written for Auris. It has two slots, and checks every byte of a program before it starts it.
-- A new version has to confirm itself. If it hangs or panics before that, the last good one comes back.
+- A new version has to confirm itself. If it panics, or hangs completely, before that, the last good one comes back.
 
 ### Boards and drivers
 
@@ -69,13 +69,14 @@ Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a pr
 
 ### Documentation
 
-- A [documentation site](https://auris.knoxpo.com/) with a quick start, guides, and a copy of the `auris` command that runs in the browser.
+- A [documentation site](https://auris.knoxpo.com/) with a quick start, guides, and the `auris` command, emulated in the browser.
 
 ### Known limits
 
 - Your own project cannot use Bluetooth yet. The `auris` package has none.
 - This version has only the Micro profile. It has no Lite and no Nano, no updates over the cable, and no stored settings.
 - There is no Wi-Fi, no update by radio, and no use of the second core.
+- If only one thread hangs, a new version still confirms itself, and the last good one does not come back.
 - Programs for the ESP32 are not signed. The bootloader starts any undamaged one.
 - Only one board has been used: an ESP32 DevKit V1 with chip revision 3.1, connected to a Mac.
 - On Linux and Windows, `setup`, `new`, `build` and `doctor` ran on GitHub's computers, without a board. On Windows, `flash`, `monitor` and the questions have never been tried.
