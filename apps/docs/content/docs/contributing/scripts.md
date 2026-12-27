@@ -42,10 +42,17 @@ The test commands fail if the board reports a failure. Some tests also erase fla
 
 | Test | Erases |
 |---|---|
-| `kernel-test`, `bus-test` | 4 KiB at `0x1E0000` |
+| `kernel-test`, `bus-test`, `chip-test` | 4 KiB at `0x1E0000` |
 | `crash-test` | The crash records from `0x1F0000` |
-| `chip-test` | The last 4 KiB, at `0x3FF000` |
 | `flash-test` | All of slot B |
+
+`AURIS_PROFILE=lite-1m` or `AURIS_PROFILE=lite-512k` before a command uses the flash layout of [Lite](../boards/profiles.md#lite), and nothing behind it:
+
+```bash
+AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
+```
+
+So far, this has run only in the emulator, not on the ESP32.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did not reach the computer, the result is inconclusive, and the run has to be repeated.
 
@@ -56,7 +63,7 @@ scripts/setup.sh emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"
 ```
 
-A test that cannot work there prints `skip` with the reason, and never counts as passed. A result from the emulator says nothing about the hardware.
+A test that cannot work there prints `skip` with the reason, and never counts as passed. The script also fails if a program writes behind the flash of its profile. A result from the emulator says nothing about the hardware.
 
 ## These pages
 

@@ -4,12 +4,14 @@ branch: main
 code:
   - crates/boot/src/lib.rs
   - ports/esp32/bootloader/src/main.rs
-  - ports/esp32/chip/src/lib.rs
+  - ports/esp32/chip/src/layout.rs
 ---
 
 # Bootloader and slots
 
 The flash has two slots, A and B. Each can hold a whole program. So a new version can be written while the old one stays complete.
+
+In the profile `micro`:
 
 | | Flash | Size |
 |---|---|---|
@@ -17,7 +19,7 @@ The flash has two slots, A and B. Each can hold a whole program. So a new versio
 | Slot A | `0x020000` | 896 KiB |
 | Slot B | `0x100000` | 896 KiB |
 
-The build allows a program 704 KiB. The [memory map](../boards/espressif/esp32-devkit-v1/memory.md) shows the rest of the flash.
+The build allows a program 704 KiB. [Lite](../boards/profiles.md#lite) has smaller slots at other addresses. The [memory map](../boards/espressif/esp32-devkit-v1/memory.md) shows the rest of the flash.
 
 ## What the bootloader does
 
@@ -27,7 +29,7 @@ The build allows a program 704 KiB. The [memory map](../boards/espressif/esp32-d
 - [The rules](trial.md): The version that was selected last, if it may start. Otherwise the one before it.
 # Checks the image | Before it starts, and the whole of it
 - Record: It must be complete, with a right checksum.
-- Target: An image for another chip is never started.
+- Target: An image for another chip, or for another profile, is never started.
 - SHA-256: It must match every byte of the program.
 - Addresses: Each part must go to memory that a program may use.
 # Loads the program | Copies code and data to RAM, and maps the rest from flash

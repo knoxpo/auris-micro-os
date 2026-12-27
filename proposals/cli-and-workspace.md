@@ -38,15 +38,17 @@ A profile is a budget. The sizes are planned budgets for the whole flash, not me
 | ID | Planned total flash budget | |
 |---|---|---|
 | `nano` | 32-256 KiB | |
-| `lite` | 512 KiB-1 MiB | |
+| `lite` | 512 KiB-1 MiB | Works in the tools and the emulator. Not yet run on the ESP32 |
 | `micro` | 2 MiB | First target |
 | `micro-plus` | 4-16 MiB | |
 | `edge` | 32 MiB or more | |
 
-Until another profile works, `new` shows it as planned and refuses to create a project with it.
+`new` shows the others as planned and refuses to create a project with them.
 
-A budget may be smaller than the flash. The current flash layout ends at 2 MiB, so it fits
-`micro`, although the test board has 4 MB.
+A budget may be smaller than the flash. The flash layout of `micro` ends at 2 MiB, although the test
+board has 4 MB. `lite` has two layouts, for 1 MB and 512 KB. `flash_size` in `auris.toml` says which.
+`new --flash-size` writes it there, and without the option it takes the largest that the target has.
+[Nano and Lite](nano-and-lite.md) has the addresses and the reasons.
 
 ## Target and board
 
@@ -80,7 +82,7 @@ boards/esp32-devkit-v1/board.toml     name, target = "esp32-wroom-32", usb_seria
 |---|---|
 | `Cargo.toml` | Name, version, release tag of the operating system, and the optimisation settings |
 | `Cargo.lock` | The package versions that the release was tested with |
-| `auris.toml` | Format version, profile and board |
+| `auris.toml` | Format version, profile, board, and the flash size if the profile has several |
 | `boards/<name>.toml` | Target and wiring, in [this format](../docs/board-files.md) |
 | `build.rs`, `.cargo/config.toml`, `rust-toolchain.toml` | Linker flags, chip and compiler |
 | `src/main.rs` | A small program that prints a line every second |
@@ -195,13 +197,14 @@ which of the two it is.
 
 - **`build`** first checks the settings, the board file and the target, and shows warnings. With
   `--json` they are in `warnings` and `problems`. Then it compiles the program, and the bootloader from the same release. It then checks
-  the images with the code that the bootloader itself uses. An image over 704 KiB or a
-  full memory region fails with exit code 4. Every build has a [report](../docs/build-report.md).
+  the images with the code that the bootloader itself uses. A program over the limit of
+  the [profile](nano-and-lite.md#flash-layouts), 704 KiB for `micro`, or a full memory region fails with exit code 4. Every build has a [report](../docs/build-report.md).
   Espressif code outside the radio driver fails with exit code 1. The result is `target/auris/flash.bin`,
-  the first 1 MiB of flash. Compiler settings in the developer's environment reach the program,
+  flash up to the end of slot A. Compiler settings in the developer's environment reach the program,
   but not the bootloader.
 - **`flash`** builds first. It writes slot A, then the bootloader and an empty slot choice, and
-  restarts the board only at the end. The area for radio calibration and factory data stays.
+  restarts the board only at the end. The area for radio calibration and factory data stays, as long as the profile and its size stay.
+  Nothing beyond the size of the profile is written.
   It uses espflash, and only version 4.7.0. Each write gets three tries. `--no-build` writes
   the last build, but refuses a damaged one, or one for another project version, profile,
   target or Auris release. It cannot see that source files or a local copy of Auris have
@@ -325,5 +328,5 @@ setup test, which is started by hand, runs it there.
 
 ## Later
 
-When a second profile works: for a flash size between two profiles, such as 384 KiB or 24 MiB,
+For a flash size between two profiles, such as 384 KiB or 24 MiB,
 suggest the largest profile that fits.

@@ -1,6 +1,8 @@
 # Proposal: Nano and Lite beside Micro
 
-Status: agreed on 27 December 2026: Lite first, then Nano with one slot. Nothing here is built yet.
+Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1 and L2 are
+built, and were tested on the computer and in the emulator. They have not run on the ESP32 yet, so
+neither step is done.
 
 Micro waits for its Bluetooth tests. Nano and Lite have no radio, and the parts that they need
 from phases 0, 1 and 3 work on the ESP32 already. So they can go ahead beside Micro. The PRD has
@@ -47,8 +49,56 @@ Slots start at a multiple of 64 KiB, because of the pages. These fit exactly:
 | Slot choice, 8 KiB | `0x0E000` | `0x0E000` | `0x0E000` | not used |
 | Slot A | `0x10000`, 448 KiB | `0x10000`, 192 KiB | `0x10000`, 64 KiB | `0x10000`, 192 KiB |
 | Slot B | `0x80000`, 448 KiB | `0x40000`, 192 KiB | `0x20000`, 64 KiB | none |
-| Settings, crash records, update progress | `0xF0000`, 64 KiB | `0x70000`, 64 KiB | `0x30000`, 64 KiB | in the first 64 KiB or the last page, open |
+| Settings, crash records, update progress, factory data | `0xF0000`, 64 KiB | `0x70000`, 64 KiB | `0x30000`, 64 KiB | in the first 64 KiB or the last page, open |
 | Largest program | 444 KiB | 188 KiB | 60 KiB | up to 188 KiB |
+
+The last 64 KiB of Lite are split the same way in both sizes:
+
+| | Lite, 1 MiB | Lite, 512 KiB | Sectors | Why so many |
+|---|---|---|---|---|
+| Settings | `0xF0000` | `0x70000` | 8 | The storage of phase 4 takes an even number from two up. Six for settings and two for keys would fit |
+| Crash records | `0xF8000` | `0x78000` | 4 | One record in each. `crash-test` leaves up to four |
+| Update progress | `0xFC000` | `0x7C000` | 2 | One can be erased while the other is valid |
+| Factory data | `0xFE000` | `0x7E000` | 2 | Serial number, secret and calibration, with a spare copy |
+
+Settings and update progress were sized by reading the code of phase 4, not by running it here. The
+split can still change until the first release.
+
+### How a build gets its layout
+
+All layouts are in `ports/esp32/chip/src/layout.rs`. The bootloader, the start-up, crash records and
+the tools take every address from there. A test checks that the parts do not overlap, start and end
+with a sector, and end with the profile.
+
+- **Choice:** the features `lite-1m` and `lite-512k` of the chip package. Without one, it is Micro, so
+  its build did not change. Cargo gives packages with other features other names, so builds for
+  several layouts can share a folder. Both features together do not compile.
+- **Projects:** `auris build` sets the feature from `auris.toml`. If a `Cargo.toml` asks for another
+  one, the build is refused.
+- **Size:** `flash_size = "1MB"` or `"512KB"` in `auris.toml`, written as in the target file. It is not
+  in the target file, because that says what the chip has, and a project may use less. Lite has no
+  default there, because a changed default would move the settings of finished devices.
+- **Mark:** each layout has its own target in the image record: `ES32`, `EL1M` and `EL5K`. So a
+  bootloader never starts a program of another layout.
+
+### From one layout to another
+
+`auris flash` writes slot A first, and then the bootloader with an empty slot choice. After both, the
+new program starts, whatever was there before. Old records of images, slots and crashes at other
+places have a mark or a checksum that does not fit. Tests on the computer go every way between the
+three layouts, also with an update in slot B, with crash records, and with a cable that comes off
+between the two writes. Then the old bootloader starts a whole program of its own layout, or none.
+
+Lite's slots lie over Micro's places for radio calibration and factory data. So a board with real
+factory data must not change from Micro to Lite. No board has any yet.
+
+### Flash size on the chip
+
+The image header and the bootloader both say how large the flash is. For Lite, the bootloader says
+the size of the profile, also on a chip with 4 MiB. Then the ROM and the flash driver refuse
+everything behind it. Micro still says 4 MiB, as before. The header says 1 MiB for both sizes of
+Lite, because the format has no smaller number for the ESP32. The ROM only uses it to load the
+bootloader from the first 64 KiB. This is right for a chip of 1 MiB too, but none was tried.
 
 ## Steps
 

@@ -21,7 +21,7 @@ If one of these is exceeded, the build ends with exit code 4 and leaves no `flas
 
 | Budget | Limit |
 |---|---|
-| Program, as it is in flash | 704 KiB |
+| Program, as it is in flash | 704 KiB for `micro`, 444 KiB for `lite` with 1 MB, 188 KiB with 512 KB |
 | Bootloader | 48 KiB |
 | Main data RAM: data, thread stacks | 120 KiB. The region has 128 KiB, and the main stack needs at least 8 KiB |
 | Upper data RAM: large buffers | 98,768 bytes |

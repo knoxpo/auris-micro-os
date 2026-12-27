@@ -55,7 +55,7 @@ last crash: Panic in thread "pump": main.rs:42 the tank is empty
 
 ## In flash
 
-On the ESP32, the records are in the 64 KiB from `0x1F0000`. There are 16 sectors with one record each, and the newest replaces the oldest.
+On the ESP32, the records are in the 64 KiB from `0x1F0000`. There are 16 sectors with one record each, and the newest replaces the oldest. The profile `lite` has four sectors, at [another place](../boards/profiles.md#lite).
 
 Each record has a checksum. A power cut while one is stored can lose that record and the oldest ones, but never the newest one before it. A sector that does not keep the data is skipped.
 

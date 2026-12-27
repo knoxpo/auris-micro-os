@@ -9,7 +9,7 @@ Each fact has one place:
 |---|---|
 | `targets/<id>.toml` | What the module has: pins, buses, flash, and the faults of its chip |
 | The board file | The wiring, and the target that it is for |
-| `auris.toml` | The profile, and which board file the project uses |
+| `auris.toml` | The profile, its flash size if it has several, and which board file the project uses |
 
 ```toml
 schema = 1                      # version of this format
