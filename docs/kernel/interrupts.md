@@ -57,4 +57,4 @@ interrupt::connect(Source::PINS, Level::One, on_pin);
 - The handler has to clear the interrupt at its source, or it runs again and again. Here, `take_edges` does that.
 - A handler that uses the kernel has to go through `in_interrupt`, which also does the switch.
 
-[Interrupts of the ESP32](/auris-micro-os/docs/esp32/interrupts.md) lists the sources and levels.
+[Interrupts of the ESP32](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/interrupts.md) lists the sources and levels.

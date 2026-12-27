@@ -1,4 +1,4 @@
-# ESP32 DevKit V1
+# The DevKit V1 board
 
 This is the board that Auris is developed and tested on.
 

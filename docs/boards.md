@@ -39,4 +39,4 @@ A program refuses to start on an older chip, and [`auris doctor --port`](/auris-
 
 ## Boards
 
-There is one known board, the [ESP32 DevKit V1](/auris-micro-os/docs/boards/esp32-devkit-v1.md). Without `--board`, `auris new` writes a board file with the name of the project and the target. In `main`, only the target in it is used. The wiring comes with the [board files](/auris-micro-os/docs/boards/board-files.md) of phase 3.
+There is one known board, the [ESP32 DevKit V1](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1.md). Without `--board`, `auris new` writes a board file with the name of the project and the target. In `main`, only the target in it is used. The wiring comes with the [board files](/auris-micro-os/docs/boards/board-files.md) of phase 3.

@@ -9,7 +9,7 @@ What the runtime does before your program:
 3. **Variables are cleared**: Those that start as zero
 4. **Empty addresses are forbidden**: The lowest 512 MiB and the upper half of the address space raise an exception
 5. **The processor goes to 240 MHz**
-   - [Clock](/auris-micro-os/docs/esp32/clock-and-timers.md): The bootloader leaves it at 40 MHz.
+   - [Clock](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/clock-and-timers.md): The bootloader leaves it at 40 MHz.
 6. **The clock in microseconds starts**
 7. **Two stacks get a guard**: The main stack and the interrupt stack
 8. **The chip is checked**: A revision below 3.0 ends in a panic

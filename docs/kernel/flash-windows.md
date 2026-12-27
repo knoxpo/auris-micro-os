@@ -14,7 +14,7 @@ One flash window:
 
 ## What still runs
 
-On the ESP32, the kernel's code is in RAM. A handler that is in RAM too, with everything that it calls, runs during a window. The handler for [serial input](/auris-micro-os/docs/esp32/serial-and-pins.md#input) is one, so input is not lost while flash is written.
+On the ESP32, the kernel's code is in RAM. A handler that is in RAM too, with everything that it calls, runs during a window. The handler for [serial input](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md#input) is one, so input is not lost while flash is written.
 
 ## Listen to windows
 

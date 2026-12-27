@@ -9,7 +9,7 @@ The start of a program on the ESP32:
    - [Slots](/auris-micro-os/docs/ota/slots.md): It checks the SHA-256 of the whole image before it starts it.
    - [Trial](/auris-micro-os/docs/ota/trial.md): A new version gets one start to show that it works.
 3. **The runtime**: Sets up the processor
-   - [Start-up](/auris-micro-os/docs/esp32/start-up.md): Stack, vectors, 240 MHz, and the clock in microseconds.
+   - [Start-up](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/start-up.md): Stack, vectors, 240 MHz, and the clock in microseconds.
 4. **The start package**: Prepares the system
    - [Crash records](/auris-micro-os/docs/kernel/crash-records.md): If the last run crashed, its record is printed and moved to flash.
 5. **The kernel**: Starts all threads that app! names

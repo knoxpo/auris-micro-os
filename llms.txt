@@ -21,13 +21,13 @@
 - [Profiles](/auris-micro-os/docs/boards/profiles.md): Five planned budgets for the flash, one family, and the one that works today.
 - [Board files](/auris-micro-os/docs/boards/board-files.md): Describe what is wired to which pin, in a file that the build checks.
 - [Board checks](/auris-micro-os/docs/boards/checks.md): The mistakes in the wiring that the build finds, by their code.
-- [ESP32 DevKit V1](/auris-micro-os/docs/boards/esp32-devkit-v1.md): The development board that Auris is tested on.
-- [Start-up](/auris-micro-os/docs/esp32/start-up.md): What happens between the bootloader and your first thread, without any Espressif package.
-- [Clock and timers](/auris-micro-os/docs/esp32/clock-and-timers.md): How the processor gets to 240 MHz, how exact that is, and the two timers.
-- [Interrupts of the ESP32](/auris-micro-os/docs/esp32/interrupts.md): Interrupt levels, sources and lines of the ESP32, and what a handler may do.
-- [Serial and pins](/auris-micro-os/docs/esp32/serial-and-pins.md): Serial output and input at 115200 baud, and pins as inputs, outputs and edge interrupts.
-- [Watchdog](/auris-micro-os/docs/esp32/watchdog.md): The watchdog that resets a hanging chip, and when it runs.
-- [Memory map](/auris-micro-os/docs/esp32/memory.md): What is where in the flash and the memory of the ESP32.
+- [The DevKit V1 board](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1.md): The development board that Auris is tested on.
+- [Start-up](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/start-up.md): What happens between the bootloader and your first thread, without any Espressif package.
+- [Clock and timers](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/clock-and-timers.md): How the processor gets to 240 MHz, how exact that is, and the two timers.
+- [Interrupts of the ESP32](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/interrupts.md): Interrupt levels, sources and lines of the ESP32, and what a handler may do.
+- [Serial and pins](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md): Serial output and input at 115200 baud, and pins as inputs, outputs and edge interrupts.
+- [Watchdog](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/watchdog.md): The watchdog that resets a hanging chip, and when it runs.
+- [Memory map](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/memory.md): What is where in the flash and the memory of the ESP32.
 - [Branches](/auris-micro-os/docs/contributing/branches.md): How work gets into main, and the rules that go with it.
 - [Sharing the test board](/auris-micro-os/docs/contributing/test-board.md): There is one test board. A lock lets people and agents take turns.
 - [Scripts and tests](/auris-micro-os/docs/contributing/scripts.md): The scripts for checks, board tests, benchmarks and the emulator.
