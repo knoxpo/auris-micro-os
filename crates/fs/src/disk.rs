@@ -6,7 +6,9 @@ pub trait Disk {
     fn read(&mut self, at: u64, buf: &mut [u8]) -> Result<(), DiskError>;
     /// Where [`DiskInfo::erases`] is set, this can only turn 1 bits into 0.
     fn write(&mut self, at: u64, data: &[u8]) -> Result<(), DiskError>;
-    /// Prepares whole erase units for writing. Does nothing where that is not needed.
+    /// Prepares whole erase units for writing. After this, nothing of what was there can be
+    /// read any more. That also holds for disks that could write without it, such as cards:
+    /// otherwise an old log could look like the rest of a new one.
     fn erase(&mut self, at: u64, length: u64) -> Result<(), DiskError>;
     /// When this returns, everything written before is kept, before anything written later.
     /// The promises about power cuts are only as good as the disk is at this.

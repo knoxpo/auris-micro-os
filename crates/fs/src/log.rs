@@ -1,7 +1,7 @@
 //! The log. It holds all files and folders as records, and one checked unit at its end makes
 //! each change valid. When it is long, what still counts moves to a new one.
 
-use crate::unit::{EMPTY_UNIT, Map, NONE, Unit, copy, word};
+use crate::unit::{EMPTY_UNIT, MAX_BLOCKS, Map, NONE, Unit, copy, word};
 use crate::{DiskError, Error, File, Fs, MAX_CHANGES, MAX_EXTENTS, MAX_NAME, Result, Volume};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"AUFS");
@@ -22,15 +22,17 @@ const OPTIONAL: u32 = 0x80;
 
 /// The valid log.
 pub struct Log {
-    pub first: u32,
+    first: u32,
     generation: u32,
     /// Where the next unit goes, or `NONE` if the log has to move first.
     end: u32,
     /// How many units it has, and how many of them came with the last move.
-    pub units: u32,
+    units: u32,
     base: u32,
     /// A unit that a cut left half written.
     torn: u32,
+    /// Its blocks, also one that has nothing in it yet.
+    map: Map,
     /// The files that changed since the last move, the newest last.
     changed: [u16; MAX_CHANGES],
     changes: usize,
@@ -44,9 +46,18 @@ impl Log {
         units: 0,
         base: 0,
         torn: NONE,
+        map: Map::EMPTY,
         changed: [0; MAX_CHANGES],
         changes: 0,
     };
+
+    /// Notes that a file changed.
+    fn note(&mut self, id: u32) -> Result<()> {
+        let place = self.changed.get_mut(self.changes).ok_or(Error::Damaged)?;
+        *place = id as u16;
+        self.changes += 1;
+        Ok(())
+    }
 }
 
 /// The unit of a log that is being filled.
@@ -70,7 +81,7 @@ impl Writer {
 
 /// A position in the log.
 #[derive(Clone, Copy)]
-pub struct Position {
+struct Position {
     at: u32,
     byte: usize,
     /// How many units of the log are before it. This also ends every walk.
@@ -79,43 +90,57 @@ pub struct Position {
 
 /// Walks over the records that count.
 pub struct Cursor {
+    /// The current record, and where its name is.
+    pub record: Record,
+    name: Position,
+    /// Where [`Volume::walk`] goes on. After a step to the next record, this is at its name.
     position: Position,
+    /// Where the next record starts.
+    next: Position,
     /// How many records came since the last move of the log.
     changes: usize,
 }
 
-/// The start of a record. Behind it are the name, the extents and the tail.
-#[derive(Clone, Copy)]
-pub struct Record {
-    words: [u32; 3],
-    pub rest: Position,
+impl Cursor {
+    pub const EMPTY: Self = Self {
+        record: Record([0; 3]),
+        name: Position::EMPTY,
+        position: Position::EMPTY,
+        next: Position::EMPTY,
+        changes: 0,
+    };
 }
 
+impl Position {
+    const EMPTY: Self = Self {
+        at: NONE,
+        byte: 0,
+        units: 0,
+    };
+}
+
+/// The start of a record. Behind it are the name, the extents and the tail.
+#[derive(Clone, Copy)]
+pub struct Record([u32; 3]);
+
 impl Record {
-    pub fn new(kind: u32, name: usize, id: u32, parent: u32, length: usize, size: u32) -> [u32; 3] {
-        [
-            kind | (name as u32) << 8 | id << 16,
-            parent | (length as u32) << 16,
-            size,
-        ]
-    }
     pub fn kind(&self) -> u32 {
-        self.words[0] & 0xFF
+        self.0[0] & 0xFF
     }
     pub fn name(&self) -> usize {
-        self.words[0] as usize >> 8 & 0xFF
+        self.0[0] as usize >> 8 & 0xFF
     }
     pub fn id(&self) -> u32 {
-        self.words[0] >> 16
+        self.0[0] >> 16
     }
     pub fn parent(&self) -> u32 {
-        self.words[1] & 0xFFFF
+        self.0[1] & 0xFFFF
     }
     fn length(&self) -> usize {
-        self.words[1] as usize >> 16
+        self.0[1] as usize >> 16
     }
     pub fn size(&self) -> u32 {
-        self.words[2]
+        self.0[2]
     }
 }
 
@@ -178,36 +203,29 @@ impl Extents {
 }
 
 impl Fs {
-    /// The blocks of the log, also one that has nothing in it yet.
-    pub(crate) fn log_blocks(&self) -> u32 {
-        let log = &self.log;
-        (log.units + u32::from(log.end != NONE)).div_ceil(self.units.per_block())
+    /// The blocks that files cannot have, so that a full volume can still delete.
+    pub(crate) fn kept_back(&self) -> u32 {
+        self.log.map.count() + 1
     }
 
     pub(crate) fn free(&self) -> u32 {
-        let blocks = 0..self.units.blocks;
-        blocks.filter(|&b| !self.used.has(b)).count() as u32
-    }
-
-    /// The blocks that files cannot have, so that a full volume can still delete.
-    pub(crate) fn kept_back(&self) -> u32 {
-        self.log_blocks() + 1
+        // Blocks behind the end count as used.
+        MAX_BLOCKS as u32 - self.used.count()
     }
 }
 
 impl Volume<'_> {
     // --- Reading ---
 
-    pub(crate) fn records(&self) -> Cursor {
-        let position = Position {
+    /// Goes before the first record.
+    pub(crate) fn rewind(&mut self) {
+        let cursor = &mut self.fs.cursor;
+        cursor.changes = 0;
+        cursor.next = Position {
             at: self.fs.log.first,
             byte: HEAD,
             units: 0,
         };
-        Cursor {
-            position,
-            changes: 0,
-        }
     }
 
     /// How many bytes of records this unit of a log can hold.
@@ -228,32 +246,34 @@ impl Volume<'_> {
         }
     }
 
-    /// Goes to the next unit. The current one has to be loaded.
-    fn step(&self, position: &mut Position) {
-        *position = Position {
-            at: self.after(position.at),
-            byte: 0,
-            units: position.units + 1,
-        };
+    /// Brings the unit of the position into the buffer. Returns how much of it is left. If
+    /// that is nothing, or with `skip`, it goes to the next unit instead, and returns 0.
+    fn here(&mut self, skip: bool) -> Result<usize> {
+        let Position { at, byte, units } = self.fs.cursor.position;
+        if units >= self.fs.log.units {
+            return Err(Error::Damaged);
+        }
+        self.load(at, self.fs.log.generation)?;
+        let mut left = self.room(at).saturating_sub(byte);
+        // Behind a change, the rest of its last unit is empty.
+        if skip && self.fs.units.buf.get(byte) == Some(&0) {
+            left = 0;
+        }
+        if left == 0 {
+            self.fs.cursor.position = Position {
+                at: self.after(at),
+                byte: 0,
+                units: units + 1,
+            };
+        }
+        Ok(left)
     }
 
     /// Moves on by `length` bytes, and copies those for which there is a place.
-    pub(crate) fn walk(
-        &mut self,
-        position: &mut Position,
-        mut length: usize,
-        mut to: &mut [u8],
-    ) -> Result<()> {
+    pub(crate) fn walk(&mut self, mut length: usize, mut to: &mut [u8]) -> Result<()> {
         while length > 0 {
-            if position.units >= self.fs.log.units {
-                return Err(Error::Damaged);
-            }
-            self.load(position.at, self.fs.log.generation)?;
-            let n = length.min(self.room(position.at).saturating_sub(position.byte));
-            if n == 0 {
-                self.step(position);
-                continue;
-            }
+            let n = self.here(false)?.min(length);
+            let position = &mut self.fs.cursor.position;
             let from = self.fs.units.buf.get(position.byte..).unwrap_or(&[]);
             let (now, later) = to.split_at_mut(n.min(to.len()));
             copy(now, from);
@@ -264,83 +284,81 @@ impl Volume<'_> {
         Ok(())
     }
 
-    fn walk_word(&mut self, position: &mut Position) -> Result<u32> {
+    fn walk_word(&mut self) -> Result<u32> {
         let mut bytes = [0; 4];
-        self.walk(position, 4, &mut bytes)?;
+        self.walk(4, &mut bytes)?;
         Ok(u32::from_le_bytes(bytes))
     }
 
-    /// The next record, whether it still counts or not.
-    fn next_of_all(&mut self, cursor: &mut Cursor) -> Result<Option<Record>> {
+    /// Goes to the next record, whether it still counts or not.
+    fn next_of_all(&mut self) -> Result<bool> {
+        self.fs.cursor.position = self.fs.cursor.next;
         loop {
-            let position = &mut cursor.position;
-            if position.units >= self.fs.log.units {
-                return Ok(None);
+            if self.fs.cursor.position.units >= self.fs.log.units {
+                return Ok(false);
             }
-            self.load(position.at, self.fs.log.generation)?;
-            // Behind a change, the rest of its last unit is empty.
-            let next = self.fs.units.buf.get(position.byte);
-            if position.byte >= self.room(position.at) || next == Some(&0) {
-                self.step(position);
-                continue;
+            if self.here(true)? > 0 {
+                break;
             }
-            cursor.changes += usize::from(position.units >= self.fs.log.base);
-            let mut words = [0; 3];
-            for word in &mut words {
-                *word = self.walk_word(position)?;
-            }
-            let record = Record {
-                words,
-                rest: *position,
-            };
-            self.walk(position, record.length(), &mut [])?;
-            return Ok(Some(record));
         }
+        let is_change = self.fs.cursor.position.units >= self.fs.log.base;
+        self.fs.cursor.changes += usize::from(is_change);
+        for n in 0..3 {
+            let word = self.walk_word()?;
+            if let Some(to) = self.fs.cursor.record.0.get_mut(n) {
+                *to = word;
+            }
+        }
+        self.fs.cursor.name = self.fs.cursor.position;
+        self.walk(self.fs.cursor.record.length(), &mut [])?;
+        self.fs.cursor.next = self.fs.cursor.position;
+        self.fs.cursor.position = self.fs.cursor.name;
+        Ok(true)
     }
 
-    pub(crate) fn next(&mut self, cursor: &mut Cursor) -> Result<Option<Record>> {
-        while let Some(record) = self.next_of_all(cursor)? {
-            let log = &self.fs.log;
+    /// Goes to the next record that counts.
+    pub(crate) fn next(&mut self) -> Result<bool> {
+        while self.next_of_all()? {
+            let (log, cursor) = (&self.fs.log, &self.fs.cursor);
             let changed = log.changed.iter().take(log.changes);
             let mut later = changed.skip(cursor.changes);
-            if record.kind() < REMOVED && !later.any(|&id| u32::from(id) == record.id()) {
-                return Ok(Some(record));
+            let id = cursor.record.id();
+            if cursor.record.kind() < REMOVED && !later.any(|&i| u32::from(i) == id) {
+                return Ok(true);
             }
         }
-        Ok(None)
+        Ok(false)
     }
 
     /// Finds a file or folder by its number.
-    pub(crate) fn find_id(&mut self, id: u32) -> Result<Option<Record>> {
-        let mut cursor = self.records();
-        while let Some(record) = self.next(&mut cursor)? {
-            if record.id() == id {
-                return Ok(Some(record));
+    pub(crate) fn find_id(&mut self, id: u32) -> Result<bool> {
+        self.rewind();
+        while self.next()? {
+            if self.fs.cursor.record.id() == id {
+                return Ok(true);
             }
         }
-        Ok(None)
+        Ok(false)
     }
 
-    /// Reads where the blocks of a file are. The position stops at its tail.
-    pub(crate) fn extents(&mut self, record: &Record, to: &mut Position) -> Result<Extents> {
+    /// Reads where the blocks of the current file are. The position stops at its tail.
+    pub(crate) fn extents(&mut self, extents: &mut Extents) -> Result<()> {
+        let record = self.fs.cursor.record;
         let content = self.fs.units.content() as u32;
         let tail = (record.size() % content) as usize;
         let length = record.length().wrapping_sub(record.name() + tail);
-        let mut extents = Extents::EMPTY;
-        extents.count = length / 4;
-        *to = record.rest;
-        self.walk(to, record.name(), &mut [])?;
+        self.fs.cursor.position = self.fs.cursor.name;
+        self.walk(record.name(), &mut [])?;
         let mut blocks = 0;
+        extents.count = length / 4;
         for row in extents.rows.iter_mut().take(length / 4) {
-            *row = self.walk_word(to)?;
+            *row = self.walk_word()?;
             blocks += *row >> 16;
-            if *row >> 16 == 0 {
-                return Err(Error::Damaged);
-            }
         }
         let units = record.size() / content;
         if length > MAX_EXTENTS * 4
             || length % 4 != 0
+            || extents.rows().iter().any(|row| row >> 16 == 0)
             || blocks != units.div_ceil(self.fs.units.per_block())
             || blocks > self.fs.units.blocks
             || record.id() == 0
@@ -348,7 +366,7 @@ impl Volume<'_> {
         {
             return Err(Error::Damaged);
         }
-        Ok(extents)
+        Ok(())
     }
 
     /// Sets a block in a map. One that is there already would belong to two.
@@ -360,30 +378,13 @@ impl Volume<'_> {
         Ok(())
     }
 
-    /// Sets the blocks of a file in the map.
-    pub(crate) fn claim_file(&mut self, record: &Record, map: &mut Map) -> Result<()> {
-        let extents = self.extents(record, &mut { record.rest })?;
+    /// Sets the blocks of the current file in the map.
+    pub(crate) fn claim_file(&mut self, map: &mut Map) -> Result<()> {
+        let mut extents = Extents::EMPTY;
+        self.extents(&mut extents)?;
         let mut result = Ok(());
         extents.each(|block| result = result.and_then(|()| self.claim(block, map)));
         result
-    }
-
-    /// The same for the blocks of the log.
-    fn claim_log(&mut self, map: &mut Map) -> Result<()> {
-        let mut at = self.fs.log.first;
-        for _ in 0..self.fs.log_blocks() {
-            self.claim(self.fs.units.block_of(at), map)?;
-            at |= self.fs.units.per_block() - 1;
-            // Behind the last block, there is nothing to read yet.
-            if self.fs.log.end <= at
-                && self.fs.units.block_of(self.fs.log.end) == self.fs.units.block_of(at)
-            {
-                break;
-            }
-            self.load(at, self.fs.log.generation)?;
-            at = self.after(at);
-        }
-        Ok(())
     }
 
     // --- Starting ---
@@ -418,19 +419,16 @@ impl Volume<'_> {
     /// Reads the log that starts here, and with `repair` makes its last unit safe. Returns
     /// whether the log was finished.
     fn read_log(&mut self, first: u32, generation: u32, repair: bool) -> Result<bool> {
-        self.fs.log = Log {
-            first,
-            generation,
-            ..Log::EMPTY
-        };
-        let mut at = first;
-        for units in 1..=self.fs.units.first_of(self.fs.units.blocks) {
-            if at == NONE {
-                break;
+        self.fs.log = Log::EMPTY;
+        (self.fs.log.first, self.fs.log.generation) = (first, generation);
+        let mut map = Map::EMPTY;
+        let (mut at, mut units) = (first, 0);
+        while at != NONE {
+            if self.fs.units.is_first(at) {
+                self.claim(self.fs.units.block_of(at), &mut map)?;
             }
             match self.load(at, generation) {
-                Ok(()) => {}
-                Err(Error::Damaged) if at < self.fs.units.first_of(self.fs.units.blocks) => {
+                Err(Error::Damaged) => {
                     if self.fs.units.is_marked() {
                         return Err(Error::Damaged);
                     }
@@ -439,7 +437,7 @@ impl Volume<'_> {
                     }
                     break;
                 }
-                Err(e) => return Err(e),
+                result => result?,
             }
             if repair && self.fs.units.marks && self.fs.units.mark_word() != 0 {
                 self.rewrite(at)?;
@@ -447,6 +445,7 @@ impl Volume<'_> {
             }
             let ends = self.fs.units.buf[self.fs.units.content() - 1] != 0;
             at = self.after(at);
+            units += 1;
             if ends {
                 let log = &mut self.fs.log;
                 (log.end, log.units) = (at, units);
@@ -455,38 +454,31 @@ impl Volume<'_> {
                 }
             }
         }
+        self.fs.log.map = map;
         Ok(self.fs.log.units > 0)
     }
 
     /// Looks at each record, and finds the blocks in use.
     fn read_records(&mut self) -> Result<()> {
-        let mut cursor = self.records();
-        while let Some(record) = self.next_of_all(&mut cursor)? {
+        self.rewind();
+        while self.next_of_all()? {
+            let record = self.fs.cursor.record;
             if record.kind() > REMOVED && record.kind() < OPTIONAL {
                 return Err(Error::Unsupported);
             }
-            if cursor.changes > self.fs.log.changes {
-                self.note(record.id())?;
+            if self.fs.cursor.changes > self.fs.log.changes {
+                self.fs.log.note(record.id())?;
             }
             self.fs.last_id = self.fs.last_id.max(record.id());
         }
-        let mut used = Map::EMPTY;
-        self.claim_log(&mut used)?;
-        let mut cursor = self.records();
-        while let Some(record) = self.next(&mut cursor)? {
-            self.claim_file(&record, &mut used)?;
+        let mut used = self.fs.used;
+        used.add_new(&self.fs.log.map, &Map::EMPTY);
+        self.rewind();
+        while self.next()? {
+            self.claim_file(&mut used)?;
         }
         self.fs.used = used;
         self.fs.turn = self.fs.units.block_of(self.fs.log.first) + 1;
-        Ok(())
-    }
-
-    /// Notes that a file changed.
-    fn note(&mut self, id: u32) -> Result<()> {
-        let log = &mut self.fs.log;
-        let place = log.changed.get_mut(log.changes).ok_or(Error::Damaged)?;
-        *place = id as u16;
-        log.changes += 1;
         Ok(())
     }
 
@@ -494,14 +486,13 @@ impl Volume<'_> {
     pub(crate) fn start(&mut self, read_only: bool) -> Result<()> {
         self.reset()?;
         let mut limit = u64::MAX;
-        // Only a cut leaves a log that is not finished, and the next start removes it.
-        for _ in 0..4 {
-            let key = self.scan(limit, false)?;
-            if key == 0 {
+        // A cut leaves a log that is not finished. The next good start removes it.
+        loop {
+            limit = self.scan(limit, false)?;
+            if limit == 0 {
                 break;
             }
-            limit = key;
-            let (first, generation) = (key as u32, (key >> 32) as u32);
+            let (first, generation) = (limit as u32, (limit >> 32) as u32);
             self.fs.newest = self.fs.newest.max(generation);
             match self.load(first, generation) {
                 // It was good a moment ago. So this is a log that was just being retired.
@@ -510,17 +501,14 @@ impl Volume<'_> {
             }
             let head = &self.fs.units.buf;
             let (sizes, abilities) = (word(head, 4), word(head, 20));
-            let ours = word(&self.head(0), 4);
+            let ours = self.head(0);
             if sizes as u8 != VERSION || abilities as u16 != 0 {
                 return Err(Error::Unsupported);
             }
-            if abilities >> 16 & 0xFF != 0 {
+            if abilities != ours[5] {
                 return Err(Error::Encrypted);
             }
-            if abilities >> 24 != HEAD as u32 {
-                return Err(Error::Unsupported);
-            }
-            if sizes != ours || word(head, 12) != self.fs.units.blocks {
+            if sizes != ours[1] || word(head, 12) != ours[3] {
                 return Err(Error::OtherSize);
             }
             let read_only = read_only || word(head, 16) >> 16 != 0;
@@ -568,45 +556,44 @@ impl Volume<'_> {
     // --- Writing ---
 
     /// The start of a new log.
-    fn head(&self, generation: u32) -> [u8; HEAD] {
+    fn head(&self, generation: u32) -> [u32; HEAD / 4] {
         let units = &self.fs.units;
-        let sizes = [
-            VERSION,
-            units.unit_bits() as u8,
-            units.block_bits as u8,
-            units.marks.into(),
-        ];
-        let mut head = [0; HEAD];
-        copy(&mut head, &MAGIC.to_le_bytes());
-        copy(&mut head[4..], &sizes);
-        copy(&mut head[8..], &generation.to_le_bytes());
-        copy(&mut head[12..], &units.blocks.to_le_bytes());
-        head[23] = HEAD as u8;
-        head
+        let sizes = VERSION as u32
+            | units.unit_bits() << 8
+            | units.block_bits << 16
+            | u32::from(units.marks) << 24;
+        [
+            MAGIC,
+            sizes,
+            generation,
+            units.blocks,
+            0,
+            (HEAD as u32) << 24,
+            0,
+            0,
+        ]
     }
 
     /// Takes a free block and erases it. `keep` more have to be free.
     pub(crate) fn allocate(&mut self, near: u32, keep: u32) -> Result<u32> {
         loop {
-            let (mut free, mut run, mut longest, mut block) = (0, 0, 0, 0);
-            for b in 0..self.fs.units.blocks {
-                run += 1;
-                if self.fs.used.has(b) {
-                    run = 0;
-                } else {
-                    free += 1;
-                }
-                if run > longest {
-                    (longest, block) = (run, b + 1 - run);
-                }
-            }
-            if free <= keep {
+            if self.fs.free() <= keep {
                 return Err(Error::Full);
             }
             // Next to the rest of the file, or the next one in turn, or where most room is.
-            for b in [self.fs.turn, near] {
-                if b < self.fs.units.blocks && !self.fs.used.has(b) {
-                    block = b;
+            let (mut run, mut longest, mut block) = (0, 0, near);
+            if self.fs.used.has(block) {
+                block = self.fs.turn;
+            }
+            if self.fs.used.has(block) {
+                for b in 0..self.fs.units.blocks {
+                    run += 1;
+                    if self.fs.used.has(b) {
+                        run = 0;
+                    }
+                    if run > longest {
+                        (longest, block) = (run, b + 1 - run);
+                    }
                 }
             }
             self.fs.used.set(block, true);
@@ -637,10 +624,9 @@ impl Volume<'_> {
                 result = self.allocate(NONE, keep);
             }
             let link = match result {
-                Ok(block) => block,
                 // Then it moves before the next change.
                 Err(Error::Full) if ends => NO_LINK,
-                Err(e) => return Err(e),
+                result => result?,
             };
             next = if link == NO_LINK {
                 NONE
@@ -649,7 +635,7 @@ impl Volume<'_> {
             };
             copy(
                 &mut self.fs.writer.unit[content - LINK..],
-                &(link as u16).to_le_bytes(),
+                &link.to_le_bytes(),
             );
         }
         self.fs.writer.unit[content - 1] = ends.into();
@@ -689,17 +675,12 @@ impl Volume<'_> {
     fn push_file(&mut self, file: &File) -> Result<()> {
         let rows = file.extents.rows();
         let tail = file.tail();
-        let name = file.name.len();
-        let length = name + rows.len() * 4 + tail.len();
-        let size = file.size(self.fs.units.content());
-        self.push_words(&Record::new(
-            file.kind,
-            name,
-            file.id,
-            file.parent,
-            length,
-            size,
-        ))?;
+        let length = file.name.len() + rows.len() * 4 + tail.len();
+        self.push_words(&[
+            file.kind | (file.name.len() as u32) << 8 | file.id << 16,
+            file.parent | (length as u32) << 16,
+            file.size(self.fs.units.content()),
+        ])?;
         self.push(file.name)?;
         self.push_words(rows)?;
         self.push(tail)
@@ -715,28 +696,36 @@ impl Volume<'_> {
         self.disk.sync()?;
         let mut dead = Map::EMPTY;
         for id in [removed, file.map_or(0, |f| f.id)] {
-            if let Some(record) = self.find_id(id)? {
-                self.claim_file(&record, &mut dead)?;
+            if id != 0 && self.find_id(id)? {
+                self.claim_file(&mut dead)?;
             }
         }
         if let Some(file) = file {
             file.extents.each(|block| dead.set(block, false));
         }
+        let mut before = self.fs.used;
         let mut result = Err(Error::Full);
         if self.fs.settled {
-            result = self.add_change(file, removed);
+            result = self.write_log(false, file, removed);
         }
         self.fs.settled = false;
-        let old = self.fs.log.first;
+        // Also after an error, the end of the log may point to a new block.
+        self.fs.log.map.add_new(&self.fs.used, &before);
         while let Err(Error::Full | Error::Disk(DiskError::NotKept)) = result {
-            let before = self.fs.used;
-            let mut dead_log = dead;
-            self.claim_log(&mut dead_log)?;
-            result = self.move_log(file, removed);
+            let old = self.fs.log.first;
+            before = self.fs.used;
+            result = self.write_log(true, file, removed);
             if result.is_ok() {
-                dead = dead_log;
+                dead.add_new(&self.fs.log.map, &Map::EMPTY);
+                self.fs.log.map = Map::EMPTY;
+                self.fs.log.map.add_new(&self.fs.used, &before);
+                if old != NONE {
+                    self.retire(old)?;
+                }
                 break;
             }
+            // What was written of the new log points to blocks that others will use.
+            _ = self.scan(0, true);
             self.fs.used = before;
             if result == Err(Error::Full) {
                 break;
@@ -747,84 +736,66 @@ impl Volume<'_> {
         }
         result?;
         self.fs.used.remove(&dead);
-        if old != self.fs.log.first && old != NONE {
-            self.retire(old)?;
-        }
         self.fs.settled = true;
         Ok(())
     }
 
-    /// Adds a change to the end of the log.
-    fn add_change(&mut self, file: Option<&File>, removed: u32) -> Result<()> {
+    /// Adds a change to the end of the log. Or, if it moves, writes a new one with everything
+    /// that counts and the change.
+    fn write_log(&mut self, moves: bool, file: Option<&File>, removed: u32) -> Result<()> {
         let log = &self.fs.log;
-        if log.end == NONE || log.changes + 2 > MAX_CHANGES {
+        let (mut at, mut units) = (log.end, log.units);
+        self.fs.writer.generation = log.generation;
+        if moves {
+            self.fs.newest += 1;
+            self.fs.writer.generation = self.fs.newest;
+            let block = self.allocate(NONE, 0)?;
+            (at, units) = (self.fs.units.first_of(block), 0);
+        } else if at == NONE || log.changes + 2 > MAX_CHANGES {
             return Err(Error::Full);
         }
-        self.fs.writer.generation = log.generation;
-        self.begin(log.end, log.units);
-        if removed != 0 {
-            self.push_words(&Record::new(REMOVED, 0, removed, 0, 0, 0))?;
-        }
-        if let Some(file) = file {
-            self.push_file(file)?;
-        }
-        self.finish()?;
-        if removed != 0 {
-            self.note(removed)?;
-        }
-        if let Some(file) = file {
-            self.note(file.id)?;
-        }
-        Ok(())
-    }
-
-    /// Writes the unit that makes everything before it valid.
-    fn finish(&mut self) -> Result<()> {
-        self.flush(true)?;
-        self.disk.sync()?;
-        let (w, log) = (&self.fs.writer, &mut self.fs.log);
-        if w.generation != log.generation {
-            *log = Log {
-                generation: w.generation,
-                base: w.units,
-                ..Log::EMPTY
-            };
-        }
-        (log.end, log.units) = (w.at, w.units);
-        Ok(())
-    }
-
-    /// Writes a new log with everything that counts and this change.
-    fn move_log(&mut self, file: Option<&File>, removed: u32) -> Result<()> {
-        self.fs.newest += 1;
-        self.fs.writer.generation = self.fs.newest;
-        let first = self.allocate(NONE, 0)?;
-        let first = self.fs.units.first_of(first);
-        self.begin(first, 0);
-        self.push(&self.head(self.fs.newest))?;
-        let mut cursor = self.records();
-        while let Some(record) = self.next(&mut cursor)? {
-            if record.id() == removed || file.is_some_and(|f| f.id == record.id()) {
-                continue;
+        self.begin(at, units);
+        if moves {
+            self.push_words(&self.head(self.fs.newest))?;
+            self.rewind();
+            while self.next()? {
+                let record = self.fs.cursor.record;
+                if record.id() == removed || file.is_some_and(|f| f.id == record.id()) {
+                    continue;
+                }
+                self.push_words(&record.0)?;
+                for _ in 0..record.length() {
+                    let mut byte = [0];
+                    self.walk(1, &mut byte)?;
+                    self.push(&byte)?;
+                }
             }
-            self.push_words(&record.words)?;
-            let mut rest = record.rest;
-            for _ in 0..record.length() {
-                let mut byte = [0];
-                self.walk(&mut rest, 1, &mut byte)?;
-                self.push(&byte)?;
-            }
+        } else if removed != 0 {
+            self.push_words(&[REMOVED | removed << 16, 0, 0])?;
         }
         if let Some(file) = file {
             self.push_file(file)?;
             // Otherwise the volume could not even delete any more.
             let blocks = self.fs.units.block_of(self.fs.writer.units) + 1;
-            if self.fs.free() + self.fs.log_blocks() < blocks {
+            if moves && self.fs.free() + self.fs.log.map.count() < blocks {
                 return Err(Error::Full);
             }
         }
-        self.finish()?;
-        self.fs.log.first = first;
+        // This unit makes everything before it valid.
+        self.flush(true)?;
+        self.disk.sync()?;
+        let (w, log) = (&self.fs.writer, &mut self.fs.log);
+        (log.end, log.units) = (w.at, w.units);
+        if moves {
+            (log.first, log.generation, log.base) = (at, w.generation, w.units);
+            log.changes = 0;
+            return Ok(());
+        }
+        for id in [removed, file.map_or(0, |f| f.id)] {
+            if id != 0 {
+                log.note(id)?;
+            }
+        }
         Ok(())
     }
 }

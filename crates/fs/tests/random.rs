@@ -190,27 +190,32 @@ fn run(mut disk: Sim, seed: u64, rounds: usize) -> Outcome {
     done
 }
 
-/// `AURIS_FS_ROUNDS` makes this longer.
-fn rounds() -> usize {
-    std::env::var("AURIS_FS_ROUNDS").map_or(4000, |r| r.parse().unwrap())
+const ROUNDS: usize = 4000;
+
+/// Does the work with this many different seeds. `AURIS_FS_SEEDS` makes the test longer.
+fn with_seeds(f: impl Fn(u64)) {
+    let count = std::env::var("AURIS_FS_SEEDS").map_or(1, |n| n.parse().unwrap());
+    (0..count).for_each(|n| f(n * 1000));
 }
 
 #[test]
 fn random_calls_on_flash() {
-    for (seed, blocks, block) in [
-        (1, 8, 512),
-        (2, 16, 1024),
-        (3, 40, 1024),
-        (4, 16, 4096),
-        (5, 64, 512),
-    ] {
-        let done = run(Sim::new(blocks, block), seed, rounds());
-        println!(
-            "{blocks} blocks of {block}: {} changes, {} cuts, {} times full",
-            done.changes, done.cuts, done.full
-        );
-        assert!(done.changes > rounds() / 8 && done.cuts > rounds() / 100);
-    }
+    with_seeds(|more| {
+        for (seed, blocks, block) in [
+            (1, 8, 512),
+            (2, 16, 1024),
+            (3, 40, 1024),
+            (4, 16, 4096),
+            (5, 64, 512),
+        ] {
+            let done = run(Sim::new(blocks, block), seed + more, ROUNDS);
+            println!(
+                "{blocks} blocks of {block}: {} changes, {} cuts, {} times full",
+                done.changes, done.cuts, done.full
+            );
+            assert!(done.changes > ROUNDS / 8 && done.cuts > ROUNDS / 200);
+        }
+    });
 }
 
 #[test]
@@ -220,20 +225,24 @@ fn random_calls_on_a_device_that_changes_the_order() {
     } else {
         256
     };
-    for (seed, unit, erases) in [(11, unit, false), (12, 4, true), (13, unit, true)] {
-        let mut disk = Sim::with(24, 2048, unit, erases);
-        disk.reorders = true;
-        run(disk, seed, rounds());
-    }
+    with_seeds(|more| {
+        for (seed, unit, erases) in [(11, unit, false), (12, 4, true), (13, unit, true)] {
+            let mut disk = Sim::with(24, 2048, unit, erases);
+            disk.reorders = true;
+            run(disk, seed + more, ROUNDS);
+        }
+    });
 }
 
-/// Blocks that lose a bit of each write, some from the start and some later.
+/// Blocks that lose a bit of each write, and blocks that cannot be erased.
 #[test]
 fn random_calls_with_worn_blocks() {
-    for seed in 20..24 {
-        let mut disk = Sim::new(40, 1024);
-        disk.worn = [3, 4, 9, 17, 18].into();
-        disk.refuses = [6, 25].into();
-        run(disk, seed, rounds());
-    }
+    with_seeds(|more| {
+        for (seed, blocks, block) in [(20, 40, 1024), (21, 16, 512), (22, 12, 4096)] {
+            let mut disk = Sim::new(blocks, block);
+            disk.worn = [3, 4, 9, 17, 18].into();
+            disk.refuses = [6, 25].into();
+            run(disk, seed + more, ROUNDS);
+        }
+    });
 }

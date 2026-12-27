@@ -35,7 +35,7 @@ mod unit;
 pub use disk::{Disk, DiskError, DiskInfo, RamDisk};
 pub use unit::MAX_BLOCKS;
 
-use log::{Extents, FILE, FOLDER, Log, Record, Writer};
+use log::{Cursor, Extents, FILE, FOLDER, Log, Record, Writer};
 use unit::{DATA, EMPTY_UNIT, Map, NONE, Unit, Units, copy};
 
 /// The longest name of a file or folder, in bytes.
@@ -130,12 +130,13 @@ pub struct File<'a> {
 }
 
 impl<'a> File<'a> {
-    fn new(kind: u32, parent: u32, name: &'a [u8]) -> Self {
+    /// A new and empty file without a name.
+    fn new() -> Self {
         Self {
-            name,
-            kind,
+            name: &[],
+            kind: FILE,
             id: 0,
-            parent,
+            parent: 0,
             slot: MAX_OPEN,
             mount: 0,
             writes: true,
@@ -210,6 +211,7 @@ pub struct Fs {
     units: Units,
     log: Log,
     writer: Writer,
+    cursor: Cursor,
     used: Map,
     /// The block after the one that was taken last, so that all get their turn.
     turn: u32,
@@ -246,6 +248,7 @@ impl Fs {
             units: Units::EMPTY,
             log: Log::EMPTY,
             writer: Writer::EMPTY,
+            cursor: Cursor::EMPTY,
             used: Map::EMPTY,
             turn: 0,
             newest: 0,
@@ -286,7 +289,9 @@ impl Fs {
     }
 
     pub fn open<'a>(&mut self, disk: &mut dyn Disk, path: &'a str, how: Open) -> Result<File<'a>> {
-        self.on(disk).open(path, how)
+        let mut file = File::new();
+        self.on(disk).open(&mut file, path, how)?;
+        Ok(file)
     }
 
     /// Reads from the current position on. Returns how much, which is less than asked for only
@@ -351,10 +356,7 @@ impl Fs {
         other: Option<(&mut Fs, &mut dyn Disk)>,
         to: &str,
     ) -> Result<()> {
-        let mut other = match other {
-            Some((fs, disk)) => Some(Volume { fs, disk }),
-            None => None,
-        };
+        let mut other = other.map(|(fs, disk)| Volume { fs, disk });
         self.on(disk).copy(from, &mut other, to)
     }
 
@@ -409,15 +411,6 @@ impl Fs {
         }
         Ok(())
     }
-
-    /// Whether a file may take the place of this one. Returns its number.
-    fn check_replace(&self, old: &Record) -> Result<u32> {
-        if old.kind() != FILE {
-            return Err(Error::Exists);
-        }
-        self.check_closed(old.id())?;
-        Ok(old.id())
-    }
 }
 
 impl Volume<'_> {
@@ -430,7 +423,10 @@ impl Volume<'_> {
         (fs.read_only, fs.settled) = (true, false);
         (fs.broken, fs.others) = (false, false);
         fs.slots = [Slot::EMPTY; MAX_OPEN];
-        fs.units.start(&self.disk.info()?)
+        fs.units.start(&self.disk.info()?)?;
+        // Nobody can take the blocks behind the end.
+        (fs.units.blocks..MAX_BLOCKS as u32).for_each(|b| fs.used.set(b, true));
+        Ok(())
     }
 
     fn format(&mut self) -> Result<()> {
@@ -450,48 +446,56 @@ impl Volume<'_> {
     // --- Names ---
 
     /// Finds an entry in a folder by its name.
-    fn find(&mut self, parent: u32, name: &[u8]) -> Result<Option<Record>> {
-        let mut cursor = self.records();
-        while let Some(record) = self.next(&mut cursor)? {
+    fn find(&mut self, parent: u32, name: &[u8]) -> Result<bool> {
+        self.rewind();
+        while self.next()? {
+            let record = &self.fs.cursor.record;
             if record.parent() == parent && record.name() == name.len() {
                 let mut buf = [0; MAX_NAME];
-                self.walk(&mut { record.rest }, name.len(), &mut buf)?;
+                self.walk(name.len(), &mut buf)?;
                 if buf.starts_with(name) {
-                    return Ok(Some(record));
+                    return Ok(true);
                 }
             }
         }
-        Ok(None)
+        Ok(false)
     }
 
-    /// Splits a path into the number of its folder and the last name. The way must not lead
-    /// through the folder `avoid`.
-    fn resolve<'p>(&mut self, path: &'p str, avoid: u32) -> Result<(u32, &'p [u8])> {
-        let mut parent = 0;
+    /// Finds the folder and the last name of a path for this file. Returns whether something
+    /// is there already. The way must not lead through the folder `avoid`.
+    fn place<'p>(&mut self, file: &mut File<'p>, path: &'p str, avoid: u32) -> Result<bool> {
         let mut names = path.as_bytes().split(|&b| b == b'/');
-        let mut name = names.next().unwrap_or(&[]);
-        loop {
+        while let Some(name) = names.next() {
             if !(1..=MAX_NAME).contains(&name.len()) || name == b"." || name == b".." {
                 return Err(Error::BadName);
             }
-            let Some(next) = names.next() else {
-                return Ok((parent, name));
-            };
-            let folder = self.find(parent, name)?.ok_or(Error::NotFound)?;
+            file.name = name;
+            let is_there = self.find(file.parent, name)?;
+            if names.size_hint().1 == Some(0) {
+                return Ok(is_there);
+            }
+            let folder = self.fs.cursor.record;
+            if !is_there {
+                return Err(Error::NotFound);
+            }
             if folder.kind() != FOLDER {
                 return Err(Error::WrongKind);
             }
-            parent = folder.id();
-            if parent == avoid {
+            if folder.id() == avoid {
                 return Err(Error::BadName);
             }
-            name = next;
+            file.parent = folder.id();
         }
+        Err(Error::BadName)
     }
 
+    /// Goes to the record of what has this path.
     fn look_up(&mut self, path: &str) -> Result<Record> {
-        let (parent, name) = self.resolve(path, 0)?;
-        self.find(parent, name)?.ok_or(Error::NotFound)
+        if self.place(&mut File::new(), path, 0)? {
+            Ok(self.fs.cursor.record)
+        } else {
+            Err(Error::NotFound)
+        }
     }
 
     /// A number that no file has.
@@ -500,43 +504,60 @@ impl Volume<'_> {
         loop {
             self.fs.last_id = self.fs.last_id % 0xFFFF + 1;
             let id = self.fs.last_id;
-            if !self.fs.slots.iter().any(|s| s.id == id) && self.find_id(id)?.is_none() {
+            if !self.fs.slots.iter().any(|s| s.id == id) && !self.find_id(id)? {
                 return Ok(id);
             }
         }
     }
 
+    /// Puts a file or folder on the disk under its name. A file replaces another file.
+    fn save(&mut self, file: &File) -> Result<()> {
+        let mut replaced = 0;
+        if self.find(file.parent, file.name)? {
+            let old = self.fs.cursor.record;
+            if old.id() != file.id {
+                if old.kind() != FILE || file.kind != FILE {
+                    return Err(Error::Exists);
+                }
+                replaced = old.id();
+                self.fs.check_closed(replaced)?;
+            }
+        }
+        self.commit(Some(file), replaced)
+    }
+
     // --- Open files ---
 
-    /// Takes over what the disk knows about a file or folder.
-    fn load_file(&mut self, record: &Record, file: &mut File) -> Result<()> {
+    /// Takes over what the disk knows about the current file or folder.
+    fn load_file(&mut self, file: &mut File) -> Result<()> {
+        let record = self.fs.cursor.record;
         let content = self.fs.units.content();
         (file.id, file.kind) = (record.id(), record.kind());
         file.units = record.size() / content as u32;
         file.fill = record.size() as usize % content;
-        let mut position = record.rest;
-        file.extents = self.extents(record, &mut position)?;
-        self.walk(&mut position, file.fill, &mut file.unit)
+        file.changed = false;
+        self.extents(&mut file.extents)?;
+        self.walk(file.fill, &mut file.unit)
     }
 
-    fn open<'p>(&mut self, path: &'p str, how: Open) -> Result<File<'p>> {
-        let (parent, name) = self.resolve(path, 0)?;
-        let mut file = File::new(FILE, parent, name);
+    fn open<'p>(&mut self, file: &mut File<'p>, path: &'p str, how: Open) -> Result<()> {
         file.writes = how != Open::Read;
         if file.writes && self.fs.read_only {
             return Err(Error::ReadOnly);
         }
-        match self.find(parent, name)? {
-            Some(record) if record.kind() != FILE => return Err(Error::WrongKind),
-            Some(record) => {
-                file.id = record.id();
-                if how != Open::Replace {
-                    self.load_file(&record, &mut file)?;
-                    file.changed = false;
-                }
+        if self.place(file, path, 0)? {
+            let record = self.fs.cursor.record;
+            file.id = record.id();
+            if record.kind() != FILE {
+                return Err(Error::WrongKind);
             }
-            None if how == Open::Read => return Err(Error::NotFound),
-            None => file.id = self.new_id()?,
+            if how != Open::Replace {
+                self.load_file(file)?;
+            }
+        } else if file.writes {
+            file.id = self.new_id()?;
+        } else {
+            return Err(Error::NotFound);
         }
         let mut slot = MAX_OPEN;
         for (n, s) in self.fs.slots.iter().enumerate() {
@@ -553,7 +574,7 @@ impl Volume<'_> {
         file.fresh = s.id == file.id && last != NONE && last == s.block;
         *s = Slot {
             id: file.id,
-            parent,
+            parent: file.parent,
             is_open: true,
             writes: file.writes,
             // A reader changes nothing about the last block.
@@ -564,7 +585,7 @@ impl Volume<'_> {
             },
         };
         (file.slot, file.mount) = (slot, self.fs.mounts);
-        Ok(file)
+        Ok(())
     }
 
     fn read(&mut self, file: &mut File, buf: &mut [u8]) -> Result<usize> {
@@ -672,18 +693,10 @@ impl Volume<'_> {
 
     fn sync(&mut self, file: &mut File) -> Result<()> {
         self.fs.check_open(file, true)?;
-        if !file.changed {
-            return Ok(());
-        }
-        // Since `open`, something else may have got this name.
-        let mut replaced = 0;
-        if let Some(other) = self.find(file.parent, file.name)?
-            && other.id() != file.id
+        if file.changed
+            && let Err(e) = self.save(file)
         {
-            replaced = self.fs.check_replace(&other)?;
-        }
-        if let Err(e) = self.commit(Some(file), replaced) {
-            if e != Error::Full {
+            if let Error::Disk(_) = e {
                 // Perhaps it is valid after all, so its blocks stay as they are.
                 file.extents = Extents::EMPTY;
             }
@@ -695,11 +708,8 @@ impl Volume<'_> {
     }
 
     fn close(&mut self, file: &mut File) -> Result<()> {
-        if file.writes
-            && let Err(e) = self.sync(file)
-        {
-            self.forget(file)?;
-            return Err(e);
+        if file.writes {
+            self.sync(file)?;
         }
         self.fs.check_open(file, file.writes)?;
         if let Some(slot) = self.fs.slots.get_mut(file.slot) {
@@ -723,9 +733,9 @@ impl Volume<'_> {
             // The blocks that only this file knows are free again.
             let mut own = Map::EMPTY;
             file.extents.each(|block| own.set(block, true));
-            if let Some(record) = self.find_id(file.id)? {
+            if self.find_id(file.id)? {
                 let mut known = Map::EMPTY;
-                self.claim_file(&record, &mut known)?;
+                self.claim_file(&mut known)?;
                 own.remove(&known);
             }
             self.fs.used.remove(&own);
@@ -736,13 +746,15 @@ impl Volume<'_> {
     // --- Whole files ---
 
     fn add(&mut self, path: &str, how: Open, data: &[u8]) -> Result<()> {
-        let mut file = self.open(path, how)?;
+        let mut file = File::new();
+        self.open(&mut file, path, how)?;
         self.write(&mut file, data)?;
         self.close(&mut file)
     }
 
     fn get(&mut self, path: &str, buf: &mut [u8]) -> Result<usize> {
-        let mut file = self.open(path, Open::Read)?;
+        let mut file = File::new();
+        self.open(&mut file, path, Open::Read)?;
         let result = if file.size(self.fs.units.content()) as usize > buf.len() {
             Err(Error::BufferTooSmall)
         } else {
@@ -761,67 +773,57 @@ impl Volume<'_> {
     }
 
     fn copy(&mut self, from: &str, other: &mut Option<Volume>, to: &str) -> Result<()> {
-        let mut source = self.open(from, Open::Read)?;
-        let result = self.copy_file(&mut source, other, to);
-        self.forget(&mut source)?;
-        result
-    }
-
-    fn copy_file(&mut self, source: &mut File, other: &mut Option<Volume>, to: &str) -> Result<()> {
-        let mut file = self.target(other).open(to, Open::Replace)?;
+        let (mut source, mut file) = (File::new(), File::new());
+        self.open(&mut source, from, Open::Read)?;
+        let mut result = self.target(other).open(&mut file, to, Open::Replace);
         let mut part = [0; 64];
-        loop {
-            let result = self.read(source, &mut part);
-            let mut target = self.target(other);
-            match result {
-                Ok(0) => return target.close(&mut file),
-                Ok(n) => target.write(&mut file, part.get(..n).unwrap_or(&[]))?,
-                Err(e) => {
-                    target.forget(&mut file)?;
-                    return Err(e);
+        while result.is_ok() {
+            result = match self.read(&mut source, &mut part) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let part = part.get(..n).unwrap_or(&[]);
+                    self.target(other).write(&mut file, part)
                 }
-            }
+                Err(e) => Err(e),
+            };
         }
+        self.forget(&mut source)?;
+        let mut target = self.target(other);
+        if result.is_ok() {
+            result = target.close(&mut file);
+        } else {
+            target.forget(&mut file)?;
+        }
+        result
     }
 
     // --- Names again ---
 
     fn rename(&mut self, from: &str, to: &str) -> Result<()> {
-        let record = self.look_up(from)?;
-        self.fs.check_closed(record.id())?;
-        let (parent, name) = self.resolve(to, record.id())?;
-        let mut replaced = 0;
-        if let Some(target) = self.find(parent, name)? {
-            if target.id() == record.id() {
-                return Ok(());
-            }
-            if record.kind() != FILE {
-                return Err(Error::Exists);
-            }
-            replaced = self.fs.check_replace(&target)?;
-        }
-        let mut file = File::new(FILE, parent, name);
-        self.load_file(&record, &mut file)?;
-        self.commit(Some(&file), replaced)
+        let id = self.look_up(from)?.id();
+        self.fs.check_closed(id)?;
+        let mut file = File::new();
+        self.place(&mut file, to, id)?;
+        self.find_id(id)?;
+        self.load_file(&mut file)?;
+        self.save(&file)
     }
 
     fn create_dir(&mut self, path: &str) -> Result<()> {
-        let (parent, name) = self.resolve(path, 0)?;
-        if self.find(parent, name)?.is_some() {
-            return Err(Error::Exists);
-        }
-        let mut folder = File::new(FOLDER, parent, name);
+        let mut folder = File::new();
+        self.place(&mut folder, path, 0)?;
+        folder.kind = FOLDER;
         folder.id = self.new_id()?;
-        self.commit(Some(&folder), 0)
+        self.save(&folder)
     }
 
     fn remove(&mut self, path: &str) -> Result<()> {
-        let record = self.look_up(path)?;
-        self.fs.check_closed(record.id())?;
-        if self.child(record.id(), 0)?.is_some() {
+        let id = self.look_up(path)?.id();
+        self.fs.check_closed(id)?;
+        if self.child(id, 0)? != 0 {
             return Err(Error::NotEmpty);
         }
-        self.commit(None, record.id())
+        self.commit(None, id)
     }
 
     fn list(&mut self, path: &str) -> Result<List> {
@@ -837,28 +839,32 @@ impl Volume<'_> {
     }
 
     fn next_entry(&mut self, list: &mut List) -> Result<Option<Entry>> {
-        let Some(record) = self.child(list.folder, list.last)? else {
+        list.last = self.child(list.folder, list.last)?;
+        if list.last == 0 || !self.find_id(list.last)? {
+            // The end stays the end.
+            list.last = NONE;
             return Ok(None);
-        };
-        list.last = record.id();
+        }
+        let record = self.fs.cursor.record;
         let mut entry = Entry {
             name: [0; MAX_NAME],
             length: record.name().min(MAX_NAME),
             is_folder: record.kind() == FOLDER,
             size: record.size(),
         };
-        self.walk(&mut { record.rest }, entry.length, &mut entry.name)?;
+        self.walk(entry.length, &mut entry.name)?;
         Ok(Some(entry))
     }
 
-    /// The entry of a folder with the lowest number above this one.
-    fn child(&mut self, folder: u32, above: u32) -> Result<Option<Record>> {
-        let mut best: Option<Record> = None;
-        let mut cursor = self.records();
-        while let Some(record) = self.next(&mut cursor)? {
+    /// The entry of a folder with the lowest number above this one, or 0.
+    fn child(&mut self, folder: u32, above: u32) -> Result<u32> {
+        let mut best = 0;
+        self.rewind();
+        while self.next()? {
+            let record = &self.fs.cursor.record;
             let id = record.id();
-            if record.parent() == folder && id > above && best.is_none_or(|b| id < b.id()) {
-                best = Some(record);
+            if record.parent() == folder && id > above && (best == 0 || id < best) {
+                best = id;
             }
         }
         Ok(best)

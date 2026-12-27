@@ -234,7 +234,8 @@ impl Volume<'_> {
         let units = &mut self.fs.units;
         units.at = NONE;
         let at = units.position(units.first_of(block));
-        self.disk.erase(at, 1 << units.block_bits)
+        self.disk.erase(at, 1 << units.block_bits)?;
+        self.disk.sync()
     }
 }
 
@@ -271,8 +272,14 @@ pub struct Map([u32; MAX_BLOCKS / 32]);
 impl Map {
     pub const EMPTY: Self = Self([0; MAX_BLOCKS / 32]);
 
+    /// A block that is too far away counts as used.
     pub fn has(&self, block: u32) -> bool {
-        self.0[block as usize / 32 % (MAX_BLOCKS / 32)] >> (block % 32) & 1 != 0
+        let word = self.0.get(block as usize / 32);
+        word.is_none_or(|word| word >> (block % 32) & 1 != 0)
+    }
+
+    pub fn count(&self) -> u32 {
+        self.0.iter().map(|word| word.count_ones()).sum()
     }
 
     pub fn set(&mut self, block: u32, on: bool) {
@@ -284,6 +291,13 @@ impl Map {
     pub fn remove(&mut self, other: &Self) {
         for (word, other) in self.0.iter_mut().zip(&other.0) {
             *word &= !other;
+        }
+    }
+
+    /// Adds what is in `now` but was not in `before`.
+    pub fn add_new(&mut self, now: &Self, before: &Self) {
+        for (word, (now, before)) in self.0.iter_mut().zip(now.0.iter().zip(&before.0)) {
+            *word |= now & !before;
         }
     }
 }

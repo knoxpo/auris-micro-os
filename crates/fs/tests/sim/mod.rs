@@ -246,7 +246,8 @@ impl Disk for Sim {
         assert!(at + length <= self.data.len());
         self.erases[at / block] += 1;
         if !self.info.erases {
-            return Ok(());
+            // Like a card, which can do this in any order too.
+            return self.write(at as u64, &vec![0; length]);
         }
         let damage = self.count()?;
         if self.refuses.contains(&(at / block)) {
