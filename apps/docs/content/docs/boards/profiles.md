@@ -12,8 +12,8 @@ A profile is a budget for the whole flash of a device. All profiles are the same
 
 | Name | ID in `auris.toml` | Planned budget for the whole flash | State |
 |---|---|---|---|
-| Auris Nano | `nano` | 32 to 256 KiB | Only 256 KiB. Not yet run on the ESP32 |
-| Auris Lite | `lite` | 512 KiB to 1 MiB | Not yet run on the ESP32 |
+| Auris Nano | `nano` | 32 to 256 KiB | Only 256 KiB. Works on the ESP32 |
+| Auris Lite | `lite` | 512 KiB to 1 MiB | Works on the ESP32 |
 | **Auris Micro** | `micro` | 2 MiB | First target |
 | Auris Micro Plus | `micro-plus` | 4 to 16 MiB | Roadmap |
 | Auris Edge | `edge` | 32 MiB or more | Roadmap |
@@ -60,7 +60,7 @@ board = "boards/device.toml"
 
 Lite has no place for radio data. The size may be smaller than the flash of the target, but not larger. Auris then writes nothing behind it.
 
-Lite was tested on the computer and in the emulator. It has not run on the ESP32 yet, and our only board has 4 MB of flash, so a chip with less was never tried.
+Lite passed its tests on the ESP32 in both sizes. Our only board has 4 MB of flash, so a chip with less was never tried.
 
 ## Nano
 
@@ -87,4 +87,4 @@ Know what it lacks before you choose it:
 - **No watchdog of the system once the program runs.** If it hangs, nothing restarts it.
 - **Two crash records**, no radio data, and no updates by the program itself.
 
-Nano was tested on the computer and in the emulator. It has not run on the ESP32 yet.
+Nano passed its tests on the ESP32. The board has 4 MB of flash, so a chip with only 256 KB was never tried.

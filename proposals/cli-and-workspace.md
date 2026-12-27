@@ -37,8 +37,8 @@ A profile is a budget. The sizes are planned budgets for the whole flash, not me
 
 | ID | Planned total flash budget | |
 |---|---|---|
-| `nano` | 32-256 KiB | With 256 KiB, works in the tools and the emulator. Not yet run on the ESP32 |
-| `lite` | 512 KiB-1 MiB | Works in the tools and the emulator. Not yet run on the ESP32 |
+| `nano` | 32-256 KiB | With 256 KiB, works on the ESP32 |
+| `lite` | 512 KiB-1 MiB | Works on the ESP32 |
 | `micro` | 2 MiB | First target |
 | `micro-plus` | 4-16 MiB | |
 | `edge` | 32 MiB or more | |

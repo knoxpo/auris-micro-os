@@ -45,7 +45,7 @@ A program refuses to start on an older chip, and [`auris doctor --port`](../cli/
 
 ## The profile
 
-Three [profiles](profiles.md) work in the tools: `micro`, and `lite` and `nano`, which have not run on the ESP32 yet. `micro-plus` and `edge` are planned, and `auris new` refuses them. Their flash sizes are goals for a design, not measured sizes.
+Three [profiles](profiles.md) work in the tools: `micro`, and `lite` and `nano`, which passed their tests on our board with 4 MB of flash. `micro-plus` and `edge` are planned, and `auris new` refuses them. Their flash sizes are goals for a design, not measured sizes.
 
 ## Boards
 
