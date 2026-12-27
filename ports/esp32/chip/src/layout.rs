@@ -186,17 +186,45 @@ mod tests {
         }
     }
 
-    /// The numbers of proposals/nano-and-lite.md.
+    /// The numbers of proposals/nano-and-lite.md, and for Micro those that it always had. A part
+    /// that moves is lost on every device that has it already.
     #[test]
     fn the_layouts_are_the_agreed_ones() {
-        for (layout, slots, largest_kib, data) in [
-            (LITE_512K, [0x1_0000, 0x4_0000], 188, 0x7_0000),
-            (LITE_1M, [0x1_0000, 0x8_0000], 444, 0xF_0000),
-            (MICRO, [0x2_0000, 0x10_0000], 704, 0x1E_0000),
+        // Slot choice, both slots, settings, crash records, update progress, factory data.
+        for (layout, largest_kib, starts) in [
+            (
+                LITE_512K,
+                188,
+                [
+                    0xE000, 0x1_0000, 0x4_0000, 0x7_0000, 0x7_8000, 0x7_C000, 0x7_E000,
+                ],
+            ),
+            (
+                LITE_1M,
+                444,
+                [
+                    0xE000, 0x1_0000, 0x8_0000, 0xF_0000, 0xF_8000, 0xF_C000, 0xF_E000,
+                ],
+            ),
+            (
+                MICRO,
+                704,
+                [
+                    0x1_0000, 0x2_0000, 0x10_0000, 0x1E_0000, 0x1F_0000, 0x1_7000, 0x1_3000,
+                ],
+            ),
         ] {
-            assert_eq!(layout.boot.slots, slots);
+            let found = [
+                layout.slot_choice().start,
+                layout.boot.slots[0],
+                layout.boot.slots[1],
+                layout.settings.start,
+                layout.crash_and_logs.start,
+                layout.update_progress.start,
+                layout.factory_data.start,
+            ];
+            assert_eq!(found, starts, "{}", layout.name);
             assert_eq!(layout.program_limit, largest_kib * KIB);
-            assert_eq!(layout.settings.start, data);
         }
     }
 
