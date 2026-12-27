@@ -41,6 +41,7 @@ code:
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
+| `scripts/run.sh volume-test 180 "volume tests done"` | Uses files in RAM and in flash with the same code, and resets the chip while it writes them |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
@@ -55,6 +56,7 @@ Some tests also erase flash behind slot A. In `micro`:
 | Test | Erases |
 |---|---|
 | `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
+| `volume-test` | The 2 MiB for volumes from `0x200000`, and 4 KiB at `0x019000`, which is reserved |
 | `kernel-test`, `bus-test`, `chip-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |
 | `flash-test` | All of slot B |
@@ -74,6 +76,7 @@ AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
 | `crash-test` | The crash records | The same |
 | `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
 | `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |
+| `volume-test` | Nothing: there is no place for volumes in flash, so it only uses RAM | The same |
 | `ota-test` | Both slots, the slot choice, the progress of updates, and the first 4 KiB of the settings | Does not build, because there is one slot |
 
 The [layouts](../boards/profiles.md#lite) say where each part is.

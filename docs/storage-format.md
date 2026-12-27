@@ -4,8 +4,9 @@ This is version 1 of what `crates/fs` writes to a disk. It is exact enough to wr
 reader. All numbers are little endian. "Must" is for writers. "What a reader checks" says which of
 these rules a reader can rely on.
 
-Tested on a computer only, with a simulated disk that loses its power. Nothing of it has run on the
-ESP32 yet.
+Tested on a computer, with a simulated disk that loses its power at every write and erase. On the
+ESP32, `volume-test` uses it in RAM and in flash, also with resets at random moments. Nobody has cut
+the real power there yet. "Times on the ESP32" below has what it measured.
 
 ## In short
 
@@ -315,3 +316,22 @@ with 256, it answers `Damaged`.
 
 Damage in the log, while a mark says it was whole, makes the whole volume `Damaged`. There is only one
 copy of the log. Damage in a file is found when that part is read. It does not hurt the others.
+
+## Times on the ESP32
+
+In flash, by `volume-test`. [All numbers](../benchmarks/volume-test-esp32.txt). Where nothing else is
+said, on a volume of 2 MiB with 512 blocks.
+
+| | Typical | Longest |
+|---|---|---|
+| Format | 82 ms | |
+| Mount, empty or with 330 KB in two files | 54 ms | |
+| Mount 256 KiB, with five files and a folder | 12 ms | 16 ms |
+| Append 100 bytes | 8 ms | 43 ms |
+| Append 5,000 bytes, the first one after a mount | 167 ms | 275 ms, which also brought pieces together |
+| Append 1 byte to 30 pieces of 48 KiB | | 1.23 s, for 26 sectors erased or completed |
+
+While the chip erases a sector, nothing else runs, except for interrupt handlers in RAM. That took up
+to 27 ms at a time. A more urgent thread waited as long, and no longer, because it runs between two
+sectors or pages. A less urgent thread only runs when the thread with the files pauses, once for each
+sector that was erased or completed. It waited up to 176 ms.

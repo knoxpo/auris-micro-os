@@ -30,7 +30,7 @@ This is the map of the profile `micro`. [Lite](../../profiles.md#lite) and [Nano
 | `0x100000` | `0x1E0000` | Slot B |
 | `0x1E0000` | `0x1F0000` | Settings and pairing keys |
 | `0x1F0000` | `0x200000` | Crash records, and later logs |
-| `0x200000` | `0x400000` | Not used |
+| `0x200000` | `0x400000` | For [storage volumes](../../../../../../../docs/storage-format.md), behind the 2 MiB of Micro. Only `volume-test` uses it yet |
 
 A slot has 896 KiB. The build allows a program 704 KiB. The last sector of a slot holds the [image record](../../../ota/image-format.md).
 

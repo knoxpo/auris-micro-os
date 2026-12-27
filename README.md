@@ -40,6 +40,7 @@ HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and t
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
 scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, and time erasing and writing
 scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
+scripts/run.sh volume-test 180 "volume tests done"    # the same files in RAM and in flash, with resets while it writes
 scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
 scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
 scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
@@ -57,10 +58,10 @@ scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, 
 
 The test commands fail if the board reports a failure, or if the program crashes or restarts without
 a plan. Some tests also erase flash above the first 1 MiB: `flash-test` and `ota-test` all of slot
-B, `storage-test` the settings and pairing keys, 64 KiB from `0x1E0000`, and `crash-test` the crash
-records from `0x1F0000`. `kernel-test`, `bus-test`, `chip-test` and `ota-test` use 4 KiB at
-`0x019000`, which is reserved. `ota-test` ends in slot B. The next `run.sh` or `auris flash` starts
-from slot A again.
+B, `storage-test` the settings and pairing keys, 64 KiB from `0x1E0000`, `crash-test` the crash records from `0x1F0000`, and
+`volume-test` the 2 MiB for volumes from `0x200000`. `kernel-test`, `bus-test`, `chip-test`,
+`volume-test` and `ota-test` use 4 KiB at `0x019000`, which is reserved. `ota-test` ends in slot B.
+The next `run.sh` or `auris flash` starts from slot A again.
 
 `AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before `scripts/run.sh` or `scripts/emulator.sh` runs
 an example in the flash layout of Lite or Nano. Then nothing beyond the first 1 MiB, 512 KiB or 256
@@ -68,7 +69,8 @@ KiB is written. Lite and Nano have no reserved flash, so there the tests that ne
 first ones of the settings. In Nano, each `run.sh` also empties the settings, crash records and
 factory data, because they are in front of the slot. Nano has no slot B: `flash-test` erases the
 settings and leaves out what needs more sectors than those two, `storage-test` has no pairing keys,
-and `ota-test` does not build.
+and `ota-test` does not build. Lite and Nano have no place for volumes in flash, so there `volume-test`
+only uses RAM.
 [What ran on the ESP32 and what did not](proposals/nano-and-lite.md).
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did

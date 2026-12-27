@@ -1,9 +1,9 @@
 # Proposal: one storage API
 
-Status: third draft, 27 December 2026, after three independent checks. Step 1 is built,
-except for the measurement of the longest erase. Its [format](../docs/storage-format.md) is simpler
-than planned below: one log, without a tree, for volumes of up to 512 blocks. Agreed: a file system of our own, the style of the
-program code and of the project file, and encryption that is off unless chosen.
+Status: third draft, 27 December 2026, after three independent checks. Steps 1 and 2 are built. The
+[format](../docs/storage-format.md) is simpler than planned below: one log, without a tree, for
+volumes of up to 512 blocks. Agreed: a file system of our own, the style of the program code and of
+the project file, and encryption that is off unless chosen.
 
 A program should use storage as on a normal operating system: open something by name, read, write,
 and close it. It should not matter to the program whether the data is in RAM or in flash. Settings
@@ -42,7 +42,7 @@ The disk says what it is, and the file system adapts:
 | | RAM | The chip's flash | Outside device |
 |---|---|---|---|
 | Size known | When building | When building | Only when it is connected |
-| Erase before writing | No | Yes, 4 KiB at a time | The driver says |
+| Erase before writing | Yes, 512 bytes at a time, so that it behaves as flash | Yes, 4 KiB at a time | The driver says |
 | Spreads the wear | Not needed | Yes | Yes, unless the device does it |
 | Keeps data without power | No | Yes | Yes |
 | Can disappear while in use | No | No | Yes |
@@ -218,9 +218,9 @@ without a general heap, because a heap can run out while a device works.
 | | Code on the ESP32 | |
 |---|---|---|
 | Settings store | about 9.3 KiB, with `migrate` | Measured in `storage-test` |
-| Disk and volumes | 1.5 to 2.5 KiB | Estimate |
-| Files | 7 to 14 KiB | Estimate |
-| Files with everything in the table of calls, as built in step 1 | 12.8 KiB, or 5.5 KiB only to read | Measured with `scripts/fs_size.sh`, without a driver |
+| Disk and volumes, as built in step 2 | 2.0 KiB, for a volume in RAM and one in flash | Measured with `scripts/fs_size.sh`, without the flash driver |
+| Files with everything in the table of calls, as built in step 1 | 12.8 KiB, or 5.5 KiB only to read | Measured with `scripts/fs_size.sh` |
+| Both together | 14.7 KiB of the 16 KiB | Measured with `scripts/fs_size.sh` |
 | Lock of the kernel, if nothing else uses it | about 2.7 KiB | Measured in `bench` |
 | Encryption | 2 to 3 KiB with Bluetooth in the program, else 7 to 8.5 KiB | Partly measured |
 
@@ -237,7 +237,7 @@ change, and if the limit does not hold, features go before anything else is buil
 | Micro | None inside its 2 MiB. The first board has 2 MiB more behind it |
 
 A small volume loses a good part to order: of 64 KiB, about 39 KiB are left for files. The build
-report shows it. The smallest volume has 8 blocks: 2 KiB in RAM, and 32 KiB in flash.
+report shows it. The smallest volume has 8 blocks: 4 KiB in RAM, and 32 KiB in flash.
 
 ## Steps
 
@@ -247,6 +247,10 @@ report shows it. The smallest volume has 8 blocks: 2 KiB in RAM, and 32 KiB in f
    a trial. Done when: the trial stays within 16 KiB, and survives a cut at every write.
 2. **Disk and volumes** for RAM and flash, with the map. Done when: one program runs unchanged on
    both on the ESP32, and nothing outside its volume is ever written.
+   Built, as `RamDisk`, `FlashDisk` and `Volume` in `crates/fs`, and `volumes` in
+   `auris-kernel-esp32`. `volume-test` passed on the ESP32 on 28 December 2026, with
+   [these results](../benchmarks/volume-test-esp32.txt). The program still names the place and size of
+   its volume itself. That the build does this, and refuses volumes that overlap, comes with step 5.
 3. **Files.** Done when: the power is cut at every write and erase, and each file is whole
    afterwards.
 4. **Encryption.** Done when: no content or name can be found on the disk, changed, swapped and older
