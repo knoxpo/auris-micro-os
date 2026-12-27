@@ -161,6 +161,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-storage"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "sha2",
+]
+
+[[package]]
 name = "auris-vl53l0x"
 version = "0.0.0"
 dependencies = [
@@ -450,6 +458,18 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-storage-test"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "auris-storage",
 ]
 
 [[package]]

@@ -24,10 +24,10 @@ code:
 | `0x012000` | `0x013000` | Set aside for radio calibration |
 | `0x013000` | `0x017000` | Set aside for factory data |
 | `0x017000` | `0x019000` | Set aside for the progress of an update |
-| `0x019000` | `0x020000` | Reserved |
+| `0x019000` | `0x020000` | Reserved. Tests use the first 4 KiB |
 | `0x020000` | `0x100000` | Slot A |
 | `0x100000` | `0x1E0000` | Slot B |
-| `0x1E0000` | `0x1F0000` | Set aside for settings |
+| `0x1E0000` | `0x1F0000` | Settings and pairing keys |
 | `0x1F0000` | `0x200000` | Crash records, and later logs |
 | `0x200000` | `0x400000` | Not used |
 

@@ -12,7 +12,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, updates, crash records |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, updates, settings, crash records |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. Radio is not implemented yet |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
@@ -23,7 +23,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `npm/` | The npm package that starts `auris`. Not published |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
+| `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, the memory of the ESP32, and [how settings are stored](docs/storage.md) |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -39,6 +39,7 @@ scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons,
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
 scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, and time erasing and writing
+scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
@@ -47,8 +48,9 @@ scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, 
 ```
 
 The test commands fail if the board reports a failure. Some tests also erase flash above the first
-1 MiB: `kernel-test` and `bus-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from
-`0x1F0000`, `chip-test` the last 4 KiB, at `0x3FF000`, and `flash-test` all of slot B.
+1 MiB: `flash-test` all of slot B, `storage-test` the settings and pairing keys, 64 KiB from
+`0x1E0000`, `crash-test` the crash records from `0x1F0000`, and `chip-test` the last 4 KiB, at
+`0x3FF000`. `kernel-test` and `bus-test` use 4 KiB at `0x019000`, which is reserved.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
 not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a

@@ -5,7 +5,7 @@ use core::{future::Future, pin::pin, sync::atomic::Ordering::Relaxed, task::Cont
 
 use auris_boot::Flash;
 use auris_chip_esp32::{
-    SETTINGS,
+    TEST_SECTOR,
     flash::RomFlash,
     i2c::{Error, Spin},
     timer,
@@ -20,9 +20,6 @@ use crate::{
     pretend::{WOKEN, bus, finish, waker},
     wait_us,
 };
-
-/// The first sector of the settings. No other test needs it.
-const SPARE: u32 = SETTINGS.start;
 
 /// Starts a transfer to nobody, whose address ends after about 1 ms, and runs `during` meanwhile.
 /// Returns its result, and whether the waker was called afterwards and the transfer then ended as
@@ -64,7 +61,7 @@ pub fn run(cx: &ThreadCx) {
     let mut shortest = u64::MAX;
     for _ in 0..5 {
         let from = timer::now();
-        let (erased, right) = transfer_during(|| flash.erase_sector(SPARE));
+        let (erased, right) = transfer_during(|| flash.erase_sector(TEST_SECTOR.start));
         shortest = shortest.min(timer::now() - from);
         all_right &= erased.is_ok() && right;
     }

@@ -198,7 +198,10 @@ the same work as an item from the PRD, the two are joined then.
   Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
   Not run on the ESP32, and no program uses it yet. The tests use a stand-in for the signature check, because no ECDSA package is in the workspace.
   Missing: a real signature check, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
-- [ ] Storage
+- [ ] Storage. *Partly done.*
+  Works on the host: `crates/storage`, a store for settings and pairing keys in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
+  `storage-test` passed in the emulator, with four starts. That says nothing about the hardware.
+  Missing: `storage-test` on the ESP32, where it has only been compiled for, and cuts of the real power. No service or program uses the store yet.
 - [ ] Diagnostics
 - [ ] Supervisor
 - [ ] Serial recovery in the bootloader

@@ -62,6 +62,8 @@ pub const RADIO_CALIBRATION: Region = Region::new(0x1_2000, 0x1_3000);
 pub const FACTORY_DATA: Region = Region::new(0x1_3000, 0x1_7000);
 /// How far an update has come. Two sectors, so that one can be erased while the other is valid.
 pub const UPDATE_PROGRESS: Region = Region::new(0x1_7000, 0x1_9000);
+/// Reserved flash. The tests on the ESP32 use this sector, and a program must not.
+pub const TEST_SECTOR: Region = Region::new(0x1_9000, 0x1_A000);
 /// Settings and pairing keys.
 pub const SETTINGS: Region = Region::new(0x1E_0000, 0x1F_0000);
 /// Crash records use all of it today.
@@ -81,6 +83,7 @@ mod tests {
             RADIO_CALIBRATION,
             FACTORY_DATA,
             UPDATE_PROGRESS,
+            TEST_SECTOR,
             SETTINGS,
             CRASH_AND_LOGS,
         ]);
