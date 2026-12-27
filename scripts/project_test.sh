@@ -317,8 +317,8 @@ assert code >> 16 == 0x400D and code % 65536 == code_at % 65536 and code_at == c
 assert all(address for address, _, _ in parts), parts
 END
 done
-# A constant with a large alignment must not move the others away from the headers, which would bring
-# the filler back.
+# A constant with a large alignment must not move the others away from the headers. That could bring
+# up to 64 KiB of filler back, depending on the parts in RAM.
 cat "$work/main.rs" - >src/main.rs <<'END'
 #[repr(align(64))]
 struct Wide([u32; 16]);
@@ -326,10 +326,12 @@ struct Wide([u32; 16]);
 static WIDE: Wide = Wide([7; 16]);
 END
 auris build >/dev/null
-/usr/bin/python3 -I - "$result/report.json" <<'END'
-import json, sys
-report = json.load(open(sys.argv[1]))
-assert report["padding_bytes"] < 256, report["padding_bytes"]
+/usr/bin/python3 -I - "$result/app.bin" <<'END'
+import struct, sys
+app = open(sys.argv[1], "rb").read()
+constants, length = struct.unpack_from("<II", app, 24)
+code, = struct.unpack_from("<I", app, 32 + length)
+assert constants == 0x3F400020 and code == 0x400D0000 + 40 + length, (hex(constants), hex(code))
 END
 read -r constants code main upper iram rtc <<<"$full"
 fill "$constants" $((code + 16)) "$main" "$upper" "$iram" "$rtc"
