@@ -26,7 +26,7 @@ fn crc32(bytes: impl Iterator<Item = u8>) -> u32 {
 fn seal(unit: &mut [u8], generation: u32, block: usize, number: usize) {
     let place = [
         generation.to_le_bytes(),
-        ((block << 16 | number) as u32).to_le_bytes(),
+        ((block * 4 + number) as u32).to_le_bytes(),
     ];
     let content = unit[..CONTENT].iter().copied();
     let crc = crc32(place.concat().into_iter().chain(content));

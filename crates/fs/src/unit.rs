@@ -1,87 +1,71 @@
-//! Units: the smallest pieces that are written, each with its own check. And which blocks are used.
+//! Units: the smallest pieces that are written, each with its own check. And which blocks are
+//! used. A unit has a number, counted from the start of the volume.
 
-use crate::{Disk, DiskError, DiskInfo, Error, Result};
+use crate::{DiskError, DiskInfo, Error, Result, Volume};
 
-pub const UNIT_BITS: u32 = 8;
+const UNIT_BITS: u32 = 8;
 #[cfg(not(feature = "large-units"))]
-pub const UNIT_MAX: usize = 256;
+const UNIT_MAX: usize = 256;
 #[cfg(feature = "large-units")]
-pub const UNIT_MAX: usize = 512;
-/// Behind the content of each unit: its check, and the mark that says that it was complete.
-pub const TRAILER: usize = 8;
+const UNIT_MAX: usize = 512;
+/// The mark at the end of a unit says that the unit was complete. Before it is the check.
 const MARK: usize = 4;
+const TRAILER: usize = 4 + MARK;
 /// The most blocks that a volume can have in this version of the code.
 pub const MAX_BLOCKS: usize = 1024;
-pub const NO_BLOCK: u32 = 0xFFFF;
+/// The number of no block and of no unit.
+pub const NONE: u32 = u32::MAX;
 
 /// Stands before the number of a file in the check of its units. No log gets this number.
-const DATA: u32 = 0xFFFF_0000;
+pub const DATA: u32 = 0xFFFF_0000;
 
 pub type Unit = [u8; UNIT_MAX];
+pub const EMPTY_UNIT: Unit = [0; UNIT_MAX];
 
-pub fn half(b: &[u8], at: usize) -> u32 {
-    match b.get(at..at + 2) {
-        Some(&[a, b]) => u32::from(a) | u32::from(b) << 8,
-        _ => 0,
+pub fn word(b: &[u8], at: usize) -> u32 {
+    let bytes = b.get(at..).and_then(|b| b.first_chunk());
+    bytes.map_or(0, |b| u32::from_le_bytes(*b))
+}
+
+/// Copies as much as both have. Has no way to panic, which would take room.
+pub fn copy(to: &mut [u8], from: &[u8]) {
+    for (to, from) in to.iter_mut().zip(from) {
+        *to = *from;
     }
 }
 
-pub fn word(b: &[u8], at: usize) -> u32 {
-    half(b, at) | half(b, at + 2) << 16
-}
-
-/// The place of a unit.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Place {
-    pub block: u32,
-    pub unit: u32,
-}
-
-const NOWHERE: Place = Place {
-    block: NO_BLOCK,
-    unit: 0,
-};
-
-/// Reads and writes units, and keeps the one that was read last.
+/// The sizes of a volume, and the unit that was read last.
 pub struct Units {
     pub blocks: u32,
     pub block_bits: u32,
-    #[cfg(feature = "large-units")]
     unit_bits: u32,
     /// Whether complete units of the log get a mark.
     pub marks: bool,
-    at: Place,
+    at: u32,
     tag: u32,
     pub buf: Unit,
 }
 
 impl Units {
-    pub const fn new() -> Self {
-        Self {
-            blocks: 0,
-            block_bits: 0,
-            #[cfg(feature = "large-units")]
-            unit_bits: UNIT_BITS,
-            marks: false,
-            at: NOWHERE,
-            tag: 0,
-            buf: [0; UNIT_MAX],
-        }
-    }
+    pub const EMPTY: Self = Self {
+        blocks: 0,
+        block_bits: 0,
+        unit_bits: UNIT_BITS,
+        marks: false,
+        at: NONE,
+        tag: 0,
+        buf: EMPTY_UNIT,
+    };
 
     pub fn start(&mut self, info: &DiskInfo) -> Result<()> {
-        #[cfg(feature = "large-units")]
-        {
-            self.unit_bits = info.write_unit.max(1 << UNIT_BITS).trailing_zeros();
-        }
-        let unit = self.unit() as u32;
-        let block = info.erase_unit.max(2 * unit);
-        self.block_bits = block.trailing_zeros();
+        let needed = info.write_unit.max(info.read_unit).max(1 << UNIT_BITS);
+        let block = info.erase_unit.max(2 * needed);
         self.blocks = 0;
-        self.at = NOWHERE;
+        self.at = NONE;
+        self.unit_bits = needed.trailing_zeros();
+        self.block_bits = block.trailing_zeros();
         let blocks = info.size >> self.block_bits;
-        let units = info.write_unit.max(info.read_unit);
-        if unit > UNIT_MAX as u32 || units > unit || !block.is_power_of_two() {
+        if needed as usize > UNIT_MAX || !block.is_power_of_two() {
             return Err(Error::Unsupported);
         }
         if blocks < 8 {
@@ -96,14 +80,16 @@ impl Units {
     }
 
     pub fn unit_bits(&self) -> u32 {
-        #[cfg(feature = "large-units")]
-        return self.unit_bits;
-        #[cfg(not(feature = "large-units"))]
-        UNIT_BITS
+        // The compiler makes smaller code if it knows the size.
+        if UNIT_MAX == 1 << UNIT_BITS {
+            UNIT_BITS
+        } else {
+            self.unit_bits
+        }
     }
 
-    pub fn unit(&self) -> usize {
-        1 << self.unit_bits()
+    fn unit(&self) -> usize {
+        UNIT_MAX.min(1 << self.unit_bits())
     }
 
     /// The bytes that a unit holds for its user.
@@ -120,63 +106,49 @@ impl Units {
         1 << self.per_block_bits()
     }
 
-    fn position(&self, at: Place) -> u64 {
+    pub fn first_of(&self, block: u32) -> u32 {
+        block << self.per_block_bits()
+    }
+
+    pub fn block_of(&self, at: u32) -> u32 {
+        at >> self.per_block_bits()
+    }
+
+    pub fn is_last(&self, at: u32) -> bool {
+        self.is_first(at.wrapping_add(1))
+    }
+
+    pub fn is_first(&self, at: u32) -> bool {
+        at & (self.per_block() - 1) == 0
+    }
+
+    fn position(&self, at: u32) -> u64 {
         // At most 1,024 blocks of 2 MiB.
-        u64::from((at.block << self.block_bits) + (at.unit << self.unit_bits()))
+        (at << self.unit_bits()).into()
     }
 
     /// The check of a unit covers its place and what it belongs to, so a unit that is old or
     /// in the wrong place is refused.
-    fn check(content: &[u8], at: Place, tag: u32) -> u32 {
-        let place = at.block << 16 | at.unit;
+    fn check(&self, unit: &Unit, at: u32, tag: u32) -> u32 {
         let mut crc = !0;
-        for word in [tag, place] {
+        for word in [tag, at] {
             crc = crc32(crc, &word.to_le_bytes());
         }
-        !crc32(crc, content)
+        !crc32(crc, &unit[..self.content()])
     }
 
-    /// Reads a unit without looking at its check.
-    pub fn raw(&mut self, disk: &mut dyn Disk, at: Place) -> Result<()> {
-        self.at = NOWHERE;
-        if at.block >= self.blocks {
-            return Err(Error::Damaged);
-        }
-        let (at, unit) = (self.position(at), self.unit());
-        disk.read(at, &mut self.buf[..unit])?;
-        Ok(())
+    pub fn is_good(&self, at: u32, tag: u32) -> bool {
+        word(&self.buf, self.content()) == self.check(&self.buf, at, tag)
     }
 
-    pub fn is_good(&self, at: Place, tag: u32) -> bool {
-        let content = self.content();
-        word(&self.buf, content) == Self::check(&self.buf[..content], at, tag)
-    }
-
-    /// Brings a unit of the log with this number into `buf`.
-    pub fn load(&mut self, disk: &mut dyn Disk, at: Place, tag: u32) -> Result<()> {
-        if self.at != at || self.tag != tag {
-            self.raw(disk, at)?;
-            if !self.is_good(at, tag) {
-                return Err(Error::Damaged);
-            }
-            (self.at, self.tag) = (at, tag);
-        }
-        Ok(())
-    }
-
-    /// The same for a unit of a file.
-    pub fn load_data(&mut self, disk: &mut dyn Disk, at: Place, id: u32) -> Result<()> {
-        self.load(disk, at, DATA | id)
+    pub fn mark_word(&self) -> u32 {
+        word(&self.buf, self.content() + 4)
     }
 
     /// Whether the unit in `buf` was complete once. A cut may leave only a part of the mark,
     /// and a bit may turn with age, so most bits decide.
     pub fn is_marked(&self) -> bool {
-        self.mark_word().count_zeros() >= 16
-    }
-
-    pub fn mark_word(&self) -> u32 {
-        word(&self.buf, self.content() + MARK)
+        self.marks && self.mark_word().count_zeros() >= 16
     }
 
     pub fn is_blank(&self) -> bool {
@@ -187,72 +159,82 @@ impl Units {
     fn written_length(&self) -> usize {
         self.unit() - if self.marks { MARK } else { 0 }
     }
+}
 
-    /// Adds the check to a unit and writes it. Then reads it back.
-    pub fn store(
-        &mut self,
-        disk: &mut dyn Disk,
-        at: Place,
-        tag: u32,
-        unit: &mut Unit,
-    ) -> Result<()> {
-        let content = self.content();
-        let crc = Self::check(&unit[..content], at, tag);
-        let trailer = u64::from(crc) | 0xFFFF_FFFF << 32;
-        unit[content..content + TRAILER].copy_from_slice(&trailer.to_le_bytes());
-        let length = self.written_length();
-        disk.write(self.position(at), &unit[..length])?;
-        self.raw(disk, at)?;
-        if self.buf[..length] != unit[..length] {
-            return Err(DiskError::NotKept.into());
+impl Volume<'_> {
+    /// Reads a unit into `units.buf` without looking at its check.
+    pub(crate) fn raw(&mut self, at: u32) -> Result<()> {
+        let units = &mut self.fs.units;
+        units.at = NONE;
+        if units.block_of(at) >= units.blocks {
+            return Err(Error::Damaged);
         }
-        (self.at, self.tag) = (at, tag);
+        let (position, unit) = (units.position(at), units.unit());
+        Ok(self.disk.read(position, &mut units.buf[..unit])?)
+    }
+
+    /// Brings a good unit into `units.buf`. The tag is the number of its log, or that of its
+    /// file with [`DATA`].
+    pub(crate) fn load(&mut self, at: u32, tag: u32) -> Result<()> {
+        if self.fs.units.at != at || self.fs.units.tag != tag {
+            self.raw(at)?;
+            if !self.fs.units.is_good(at, tag) {
+                return Err(Error::Damaged);
+            }
+            (self.fs.units.at, self.fs.units.tag) = (at, tag);
+        }
         Ok(())
     }
 
-    pub fn store_data(
-        &mut self,
-        disk: &mut dyn Disk,
-        at: Place,
-        id: u32,
-        unit: &mut Unit,
-    ) -> Result<()> {
-        self.store(disk, at, DATA | id, unit)
+    /// Adds the check to `writer.unit` and writes it. Then reads it back.
+    pub(crate) fn store(&mut self, at: u32, tag: u32) -> Result<()> {
+        let unit = &mut self.fs.writer.unit;
+        let content = self.fs.units.content();
+        let crc = self.fs.units.check(unit, at, tag);
+        let trailer = u64::from(crc) | 0xFFFF_FFFF << 32;
+        copy(&mut unit[content..], &trailer.to_le_bytes());
+        let length = self.fs.units.written_length();
+        let position = self.fs.units.position(at);
+        self.disk.write(position, &unit[..length])?;
+        self.raw(at)?;
+        if self.fs.units.buf[..length] != self.fs.writer.unit[..length] {
+            return Err(DiskError::NotKept.into());
+        }
+        (self.fs.units.at, self.fs.units.tag) = (at, tag);
+        Ok(())
     }
 
     /// Says for all time that this unit was complete.
-    pub fn mark(&mut self, disk: &mut dyn Disk, at: Place) -> Result<()> {
-        if self.marks {
-            disk.sync()?;
-            let at = self.position(at) + (self.content() + MARK) as u64;
-            disk.write(at, &[0; MARK])?;
+    pub(crate) fn mark(&mut self, at: u32) -> Result<()> {
+        if self.fs.units.marks {
+            self.disk.sync()?;
+            let end = self.fs.units.position(at + 1);
+            self.disk.write(end - MARK as u64, &[0; MARK])?;
         }
         Ok(())
     }
 
     /// Writes the unit in `buf` again to the place that it came from. Bits that a cut left
     /// between 0 and 1 are sure then.
-    pub fn strengthen(&mut self, disk: &mut dyn Disk, at: Place) -> Result<()> {
-        let length = self.written_length();
-        disk.write(self.position(at), &self.buf[..length])?;
-        self.mark(disk, at)
+    pub(crate) fn rewrite(&mut self, at: u32) -> Result<()> {
+        let units = &self.fs.units;
+        let length = units.written_length();
+        Ok(self.disk.write(units.position(at), &units.buf[..length])?)
     }
 
     /// Makes a unit useless. Flash can do that without an erase. The mark stays as it is.
-    pub fn retire(&mut self, disk: &mut dyn Disk, at: Place) -> Result<()> {
-        self.at = NOWHERE;
-        let length = self.written_length();
-        self.buf[..length].fill(0);
-        disk.write(self.position(at), &self.buf[..length])?;
-        Ok(disk.sync()?)
+    pub(crate) fn retire(&mut self, at: u32) -> Result<()> {
+        self.fs.units.at = NONE;
+        self.fs.units.buf.fill(0);
+        self.rewrite(at)?;
+        Ok(self.disk.sync()?)
     }
 
-    pub fn erase(&mut self, disk: &mut dyn Disk, block: u32) -> Result<(), DiskError> {
-        self.at = NOWHERE;
-        disk.erase(
-            self.position(Place { block, unit: 0 }),
-            1 << self.block_bits,
-        )
+    pub(crate) fn erase(&mut self, block: u32) -> Result<(), DiskError> {
+        let units = &mut self.fs.units;
+        units.at = NONE;
+        let at = units.position(units.first_of(block));
+        self.disk.erase(at, 1 << units.block_bits)
     }
 }
 
@@ -275,8 +257,9 @@ fn crc32(mut crc: u32, bytes: &[u8]) -> u32 {
     };
     for &byte in bytes {
         crc ^= u32::from(byte);
-        crc = crc >> 4 ^ TABLE[crc as usize & 15];
-        crc = crc >> 4 ^ TABLE[crc as usize & 15];
+        for _ in 0..2 {
+            crc = crc >> 4 ^ TABLE[crc as usize & 15];
+        }
     }
     crc
 }
@@ -289,16 +272,13 @@ impl Map {
     pub const EMPTY: Self = Self([0; MAX_BLOCKS / 32]);
 
     pub fn has(&self, block: u32) -> bool {
-        self.0
-            .get(block as usize / 32)
-            .is_some_and(|w| w >> (block % 32) & 1 != 0)
+        self.0[block as usize / 32 % (MAX_BLOCKS / 32)] >> (block % 32) & 1 != 0
     }
 
     pub fn set(&mut self, block: u32, on: bool) {
-        if let Some(word) = self.0.get_mut(block as usize / 32) {
-            let bit = 1 << (block % 32);
-            *word = if on { *word | bit } else { *word & !bit };
-        }
+        let word = &mut self.0[block as usize / 32 % (MAX_BLOCKS / 32)];
+        let bit = 1 << (block % 32);
+        *word = if on { *word | bit } else { *word & !bit };
     }
 
     pub fn remove(&mut self, other: &Self) {

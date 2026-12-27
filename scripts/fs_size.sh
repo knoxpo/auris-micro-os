@@ -15,19 +15,19 @@ measure() {
   cargo +esp build --locked --release --target $target -Zbuild-std=core,alloc \
     --target-dir target/fs-size -p example-esp32-fs-size --no-default-features ${1:+--features "$1"} >&2 2>/dev/null
   "$tools/xtensa-esp32-elf-size" -A "$elf" | awk '$1 ~ /text|rodata|\.data|vectors/ { sum += $2 } END { printf "%d ", sum }'
-  "$tools/xtensa-esp32-elf-nm" -S -C -t d "$elf" | awk '/auris_fs|example_esp32_fs_size::calls/ && $3 ~ /[tT]/ { sum += $2 } END { print sum + 0 }'
+  "$tools/xtensa-esp32-elf-nm" -S -C -t d "$elf" | awk '/auris_fs/ && $3 ~ /[tT]/ { sum += $2 } END { print sum + 0 }'
 }
 
 read -r empty rest <<<"$(measure "")"
-printf '%-28s %10s %10s\n' "calls" "all code" "functions"
+printf '%-36s %10s %10s\n' "calls" "all code" "functions"
 last=0
-for group in "read:mount, read" "write:+ format, put, append" "folders:+ folders, remove, list" "copy:+ copy, rename (all)"; do
+for group in "read:mount_read_only, get, read" "write:+ mount, format, put, append" "folders:+ folders, remove, list" "copy:+ copy, rename: everything"; do
   read -r all functions <<<"$(measure "${group%%:*}")"
   last=$((all - empty))
-  printf '%-28s %10d %10d\n' "${group#*:}" "$last" "$functions"
+  printf '%-36s %10d %10d\n' "${group#*:}" "$last" "$functions"
 done
 echo "goal $goal, limit $limit bytes"
 if [ "${1:-}" = symbols ]; then
-  "$tools/xtensa-esp32-elf-nm" -S -C -t d --size-sort -r "$elf" | grep -E "auris_fs|fs_size" | awk '{ $1 = ""; print }' | head -60
+  "$tools/xtensa-esp32-elf-nm" -S -C -t d --size-sort -r "$elf" | grep -E "auris_fs" | awk '{ $1 = ""; print }' | head -60
 fi
 [ "$last" -le $limit ] || { echo "over the limit" >&2; exit 1; }
