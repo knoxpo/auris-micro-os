@@ -174,6 +174,7 @@ fn inspect_pins_shows_every_pin() {
     let text = passes(&auris(&folder, "inspect pins"));
     for line in [
         "  21  i2c0 (sda)",
+        "  22  i2c0 (scl)",
         "  19  pump (output)",
         "   6  flash",
         "   1  serial console",
@@ -204,6 +205,18 @@ fn inspect_pins_shows_every_pin() {
     let note = pin(12)["notes"][0].as_str().unwrap();
     assert!(note.contains("this module does not start"), "{note}");
 
+    let notes = pin(36)["notes"].as_array().unwrap();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n == "sees a short false pulse when the ADC powers up")
+    );
+
+    let folder = project("pins", &light(12));
+    let output = auris(&folder, "inspect pins");
+    passes(&output);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.starts_with("warning: boards/device.toml:7: HW-101: "));
     let folder = project("pins", &light(34));
     fails(&auris(&folder, "inspect pins"), 1, "HW-001");
 }

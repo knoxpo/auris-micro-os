@@ -715,6 +715,15 @@ mod tests {
     }
 
     #[test]
+    fn the_memory_alone_has_every_package_that_takes_some() {
+        let text = report(2000, 1000, 100).memory_text();
+        let (_, packages) = text.split_once("Packages in memory").unwrap();
+        let rows = packages.lines().skip(1);
+        let names: Vec<_> = rows.filter_map(|l| l.split_whitespace().next()).collect();
+        assert_eq!(names, ["device", "auris-kernel"], "{text}");
+    }
+
+    #[test]
     fn the_text_says_what_is_over_and_what_is_left_out() {
         let text = report(704 * 1024 + 1, 0, 0).text();
         assert!(text.contains("1 OVER"), "{text}");
