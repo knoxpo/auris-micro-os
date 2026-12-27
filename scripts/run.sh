@@ -3,8 +3,8 @@
 # its output. Erases the slot choice, so the bootloader falls back to slot A every time.
 # Usage: run.sh <example> <seconds to listen> [stop text]
 # For example: run.sh kernel-test 30 "kernel tests done"
-# PORT chooses the board if there are several. AURIS_PROFILE=lite-1m or lite-512k uses the flash
-# layout of Lite instead of Micro, with nothing beyond its 1 MiB or 512 KiB.
+# PORT chooses the board if there are several. AURIS_PROFILE=lite-1m, lite-512k or nano uses the
+# flash layout of Lite or Nano instead of Micro, with nothing beyond its 1 MiB, 512 KiB or 256 KiB.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
