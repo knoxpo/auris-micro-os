@@ -64,6 +64,7 @@ const OUTSIDE: u32 = TEST_SECTOR.start + 4;
 const SECOND_DONE: u32 = TEST_SECTOR.start + 8;
 const ANY_FAILED: u32 = TEST_SECTOR.start + 12;
 const ALL_DONE: u32 = TEST_SECTOR.start + 16;
+const PREPARED: u32 = TEST_SECTOR.start + 20;
 /// One word for each reset.
 const ROUNDS: u32 = TEST_SECTOR.start + 0x40;
 const SET: u32 = 0;
@@ -241,12 +242,12 @@ fn with_flash(cx: &ThreadCx, region: Region) -> Outcome {
     let new_flash = || WindowedFlash::new(cx, unsafe { RomFlash::new() });
     let (mut flash, mut state) = (new_flash(), new_flash());
     let reason = reset::reason();
+    if get(&mut state, ANY_FAILED)? == SET {
+        check(false, "the starts before passed");
+    }
     if get(&mut state, ALL_DONE)? == SET {
         println!("\nvolume test ended before. Write it again to repeat it");
         return Ok(());
-    }
-    if get(&mut state, ANY_FAILED)? == SET {
-        check(false, "the starts before passed");
     }
 
     let mut fs = Fs::new();
@@ -283,7 +284,6 @@ fn with_flash(cx: &ThreadCx, region: Region) -> Outcome {
             check(again == Err(Error::Blank), "after a restart, RAM is blank");
             let again = files::again(&mut fs, &mut volume);
             check(again == Ok(true), "after a restart, flash has everything");
-            cuts::prepare(&mut fs, &mut volume)?;
         } else {
             println!("\nvolume test, after reset {round} of {RESETS}, {reason:?}");
         }
@@ -291,28 +291,25 @@ fn with_flash(cx: &ThreadCx, region: Region) -> Outcome {
     let same = checksum(&mut flash, volume)? == get(&mut state, OUTSIDE)?;
     check(same, "nothing outside of the volume has changed");
 
-    let first_round = get(&mut state, SECOND_DONE)? != SET;
-    if first_round {
-        set(&mut state, SECOND_DONE, SET)?;
-    }
+    // Each step is noted when it is done, so a reset at any moment only repeats one.
+    set(&mut state, SECOND_DONE, SET)?;
     let mut disk = disk(&mut flash, cx)?;
     let mut volume = Volume::new(&mut disk, START.into(), SIZE.into())?;
+    let first_round = get(&mut state, PREPARED)? != SET;
+    if first_round {
+        cuts::prepare(&mut fs, &mut volume)?;
+        set(&mut state, PREPARED, SET)?;
+    }
     let start = cx.now();
     fs.mount(&mut volume)?;
     println!("     mount {} us", (cx.now() - start).as_micros());
     check(!fs.is_read_only(), "it can be mounted and written");
-    let mut found = [0; 5];
-    match cuts::look(&mut fs, &mut volume)? {
-        Some(versions) => found = versions,
-        None => check(false, "each file is whole"),
-    }
+    let look = cuts::look(&mut fs, &mut volume)?;
+    let found = look.unwrap_or_default();
     let mut notes = Kept;
-    if first_round || reason == Reset::RtcWatchdog {
-        let promised = first_round || notes.agree(&found);
-        check(promised, "each file is whole, and as new as was promised");
-    } else {
-        println!("     {reason:?}: only the disk knows which versions there were");
-        check(FAILED.load(Relaxed) == 0, "each file is whole");
+    check(look.is_some(), "each file is whole");
+    if reason == Reset::RtcWatchdog && !first_round {
+        check(notes.agree(&found), "each file is as new as was promised");
     }
     println!("     versions {found:?}");
     notes.restart(&found);
@@ -334,7 +331,13 @@ fn with_flash(cx: &ThreadCx, region: Region) -> Outcome {
     Console::flush();
     RESET_IN.store(delay, Relaxed);
     let mut rng = Rng(random | 1);
-    match cuts::work(&mut fs, &mut volume, &mut found, &mut notes, &mut rng) {
+    match cuts::work(
+        &mut fs,
+        &mut volume,
+        &mut found.clone(),
+        &mut notes,
+        &mut rng,
+    ) {
         Err(e) => Err(e.into()),
         Ok(()) => unreachable!("it goes on until the reset"),
     }
