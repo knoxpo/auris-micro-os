@@ -21,7 +21,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, and running an example |
 | `benchmarks/` | Stored measurements, with build ID and settings |
-| `docs/` | The roadmap as a checklist, board files, the build report, how branches work, and the memory of the ESP32 |
+| `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -32,7 +32,7 @@ scripts/run.sh hello 10                               # run an example; overwrit
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
-scripts/run.sh bench 60                               # use the test bench: buttons, lights, distance and voltage
+scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
 scripts/benchmark.sh                                  # measure the kernel and store the results

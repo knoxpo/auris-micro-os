@@ -172,7 +172,10 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
   Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
   Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
-- [ ] **H-01** All bench devices work through the generated board module
+- [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
+  Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. In the emulator, which has no pins, bus or ADC, it names all seven devices as missing.
+  Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
+  Missing: all of it on the ESP32 with the real parts. Done when `bench` prints `bench: ok`, by the steps in [bench.md](bench.md#test-it).
 - [x] **H-02** Every board check has one passing and one failing example.
   Proof: HW-001 to HW-009 and HW-101 to HW-103 in `tools/board/tests/checks`, run by `scripts/check.sh`.
 - [x] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code.

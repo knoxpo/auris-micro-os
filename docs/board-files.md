@@ -179,7 +179,8 @@ An error frees the bus for the next device, if whatever blocks it lets go.
   correction has not run on the ESP32.
 - I2C with any real device, and how exact a distance or a voltage is.
 
-The [roadmap](roadmap.md) says what is missing.
+The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
+all of these devices.
 
 ## Pins by number
 
