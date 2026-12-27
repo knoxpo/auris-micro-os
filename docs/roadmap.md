@@ -206,12 +206,12 @@ the same work as an item from the PRD, the two are joined then.
   Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
   The flash is limited: `Device::limit` can write only the other slot, the slot choice and the progress, and can only read the running slot. All tests of whole updates and power cuts use it. `crates/ota/tests/signed.rs` runs whole updates with the real signature check and cuts the power at every write and erase. The other tests use a stand-in for that check, because it is faster.
   On the ESP32: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes on the ESP32, also after 14 hard resets at random moments, with [these times](../benchmarks/ota-test-esp32.txt).
-  In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes there in the emulator. It has not run on the ESP32 in Lite yet. Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
+  In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes on the ESP32 in both sizes, also after 12 resets in the middle of the test in each, with [these results](../benchmarks/lite-updates-esp32.txt). Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
   Missing: a real power cut, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
 - [ ] Storage. *Partly done.*
   Works on the host: `crates/storage`, a store for settings and pairing keys, in Micro in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
   `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
-  In Lite and Nano: the cuts run on the computer in the place and size of each layout, and `storage-test` passes there in the emulator. It has not run on the ESP32 in them yet. Nano has settings but no place for pairing keys.
+  In Lite and Nano: the cuts run on the computer in the place and size of each layout, and `storage-test` passes on the ESP32 in all of them. Nano has settings but no place for pairing keys.
   Missing: cuts of the real power. No service or program uses the store yet.
 - [ ] Diagnostics
 - [ ] Supervisor
@@ -305,13 +305,13 @@ Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
 - [x] **L2** Lite runs, in 1 MiB and in 512 KiB.
   Proof on the ESP32: `kernel-test`, `start-test`, `crash-test` and `board-test` pass in both sizes, an update that hangs goes back, and the flash behind the profile is unchanged.
 - [ ] **L3** Lite keeps settings and takes signed updates by cable. *Partly done.*
-  Works on the computer and in the emulator: the settings, and the part on the device that checks and writes a signed update.
-  Missing: both on the ESP32 in Lite, and the transfer over the cable, see [M4](#m4-auris-ota-core-over-serial).
+  Proof on the ESP32: the settings, and the part on the device that checks and writes a signed update, pass in both sizes, with [these results](../benchmarks/lite-updates-esp32.txt).
+  Missing: the transfer over the cable, see [M4](#m4-auris-ota-core-over-serial).
 - [x] **N1** Smaller programs, without filler.
   Proof on the ESP32: `hello` takes about 40 KiB instead of 81, and in Micro it started 100 times in a row.
 - [x] **N2** Nano runs, with one slot.
   Proof on the ESP32: the four tests of L2 pass. A write that was cut never starts, and the next `auris flash` repairs the board. The cut was a killed `auris flash`. Nobody has pulled the cable yet.
-  Not covered: the settings of Nano came later and ran only on the computer and in the emulator.
+  The settings of Nano came later, and `storage-test` passes there too.
 - [ ] **N3** Preview: the install page and the site say that Nano and Lite work, and what they lack. Not decided yet.
 
 ## After v0.1

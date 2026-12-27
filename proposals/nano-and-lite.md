@@ -4,8 +4,8 @@ Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1, L2,
 N1 and N2 are done, with [these results](../benchmarks/lite-and-nano-esp32.txt)
 on the ESP32. The cut write of N2 was a killed `auris flash`. Nobody has pulled the cable yet.
 L3 is partly built: the settings, and the part on the device that checks and writes a signed update.
-Both pass on the computer and in the emulator. **They have not run on the ESP32 in Lite or Nano yet, and
-nothing sends an update over the cable yet.** `auris flash` writes without a signature.
+Both pass on the ESP32, with [these results](../benchmarks/lite-updates-esp32.txt). **Nothing sends an
+update over the cable yet.** `auris flash` writes without a signature.
 
 Micro waits for its Bluetooth tests. Nano and Lite have no radio, and the parts that they need
 from phases 0, 1 and 3 work on the ESP32 already. So they can go ahead beside Micro. The PRD has
@@ -195,8 +195,9 @@ failed update goes back, a program that is too large is refused, and the end of 
 written.
 
 **L3. Lite keeps settings and takes signed updates by cable.** This uses the storage and the update
-of phase 4. Done when: the power-cut tests of phase 4 pass in the Lite layout. They do, on the computer.
-Still missing: the tests on the ESP32, and the transfer over the cable, which phase 4 does not have yet.
+of phase 4. Done when: the power-cut tests of phase 4 pass in the Lite layout. They do, on the computer,
+and `storage-test` and `ota-test` pass on the ESP32.
+Still missing: the transfer over the cable, which phase 4 does not have yet.
 Until then, only `ota-test` updates a program, with a copy of its own image.
 
 **N1. Smaller programs.** Remove the filler. Done when: `hello` takes less than 50 KiB, and starts
@@ -213,6 +214,10 @@ it goes in after the flash driver.
 ## What L3 showed
 
 This is about the settings and the part on the device that takes an update. No update came over a cable.
+
+**On the ESP32**, all tests pass in all four layouts without a skip, and nothing behind the profile was
+written. In both sizes of Lite, 12 resets in the middle of `ota-test` did no harm. The
+[results](../benchmarks/lite-updates-esp32.txt) have each test.
 
 **On the computer**, with simulated flash and cuts of the power:
 
@@ -235,8 +240,8 @@ This is about the settings and the part on the device that takes an update. No u
 | `start-test` | 11 passed, 4 skipped | the same | the same | the same |
 | `crash-test` | 3 passed, 2 skipped | the same | the same | the same |
 
-The skipped tests cannot work there. The six of `kernel-test` are accepted, and the others are not: they need the
-board.
+The skipped tests cannot work there. The six of `kernel-test` are accepted. The others needed the
+board, and passed there.
 
 Three tests fail in the emulator, and only their result on the board counts. `board-test` and `bus-test` fail
 on pins, buttons, the I2C bus and the ADC. `chip-test` fails on pins, but also on timers, alarms, the check that

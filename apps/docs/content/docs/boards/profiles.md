@@ -60,7 +60,7 @@ board = "boards/device.toml"
 
 Lite has no place for radio data. The size may be smaller than the flash of the target, but not larger. Auris then writes nothing behind it.
 
-Lite passed its first tests on the ESP32 in both sizes. The store for settings and the signed update came later, and in Lite they have run only in the emulator. With 188 KiB for a program, there is room for both: `ota-test`, which checks and also makes signatures, takes 112 KiB. Our only board has 4 MB of flash, so a chip with less was never tried.
+Lite passed its first tests on the ESP32 in both sizes. The store for settings and the signed update pass there too, also after 12 resets in the middle of the test in each size. With 188 KiB for a program, there is room for both: `ota-test`, which checks and also makes signatures, takes 112 KiB. Our only board has 4 MB of flash, so a chip with less was never tried.
 
 ## Nano
 
@@ -89,4 +89,4 @@ Know what it lacks before you choose it:
 - **Less room for settings**, about 3 KiB, and none for pairing keys.
 - **Two crash records**, and no radio data.
 
-Nano passed its first tests on the ESP32. The store for settings came later, and in Nano it has run only in the emulator. The board has 4 MB of flash, so a chip with only 256 KB was never tried.
+Nano passed its first tests on the ESP32. The store for settings passes there too. The board has 4 MB of flash, so a chip with only 256 KB was never tried.
