@@ -1,4 +1,5 @@
-# Runs scripts/setup.sh on a temporary Mac without our toolchain (roadmap 0.2).
+# Runs scripts/setup.sh on temporary Macs without our toolchain (roadmap 0.2). On Linux and Windows,
+# it tests the installers, and takes the `auris` command from `setup` to a finished build.
 # Only starts by hand. It is not CI.
 name: Clean setup
 on: workflow_dispatch
@@ -6,7 +7,11 @@ permissions:
   contents: read
 jobs:
   setup:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,3 +45,62 @@ jobs:
         run: '"$RUNNER_TEMP/clean" scripts/check.sh'
       - name: Install again, which must change nothing
         run: '"$RUNNER_TEMP/clean" scripts/setup.sh'
+
+  systems:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, python: python3 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, python: python3 }
+          - { target: x86_64-pc-windows-msvc, os: windows-2025, python: python }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Install the pinned Rust
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - name: Test the command
+        run: cargo test --locked -p auris-cli -p auris-board -p auris-pack
+      # Goes on after a failure, so that one run shows every problem.
+      - name: Install the compiler with auris setup
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cargo build --locked -p auris-cli
+          target/debug/auris setup --yes
+      - name: Make a project, build it and check the computer
+        if: ${{ !cancelled() }}
+        run: |
+          auris=$PWD/target/debug/auris system=$PWD
+          if [ "$RUNNER_OS" = Windows ]; then system=$(cygpath -w "$PWD"); fi
+          cd "$RUNNER_TEMP"
+          "$auris" new device --profile micro --target esp32-wroom-32 --os-path "$system"
+          cd device
+          "$auris" build
+          "$auris" doctor
+      - name: Build a release and install it, with the script and with the npm launcher
+        if: ${{ !cancelled() }}
+        run: |
+          ${{ matrix.python }} -I scripts/release.py build --target ${{ matrix.target }}
+          ${{ matrix.python }} -I scripts/release.py pack
+          ${{ matrix.python }} -I scripts/release.py test
+      - name: Test install.sh
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: scripts/install_test.sh
+      # `powershell` is the old 5.1 that every Windows has.
+      - name: Test install.ps1
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: powershell
+        run: scripts\install_test.ps1
