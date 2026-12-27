@@ -364,6 +364,7 @@ fn ctrl_z_goes_back_to_the_shell() {
     run.press(&format!("echo code $?{ENTER}"));
     run.wait_for("code 0");
 
+    test.board.as_ref().unwrap().unlock();
     run.press(&line);
     run.wait_for("following");
     run.press(CTRL_Z);
