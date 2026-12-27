@@ -1,7 +1,9 @@
 # Proposal: one storage API
 
-Status: third draft, 27 December 2026, after three independent checks. Nothing here is built yet. Agreed, with step 1 started: a file system of our own, the
-style of the program code and of the project file, and encryption that is off unless chosen.
+Status: third draft, 27 December 2026, after three independent checks. Step 1 is built,
+except for the measurement of the longest erase. Its [format](../docs/storage-format.md) is simpler
+than planned below: one log, without a tree. Agreed: a file system of our own, the style of the
+program code and of the project file, and encryption that is off unless chosen.
 
 A program should use storage as on a normal operating system: open something by name, read, write,
 and close it. It should not matter to the program whether the data is in RAM or in flash. Settings
