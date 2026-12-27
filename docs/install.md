@@ -14,11 +14,11 @@ normal release never bring one.
 |---|---|---|
 | macOS, Linux | `curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh \| sh` | [Below](#with-the-install-script) |
 | Windows, in PowerShell | `irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 \| iex` | [Below](#with-the-install-script) |
-| npm | `npm install -g @knoxpo/auris@preview` | `npm install -g @knoxpo/auris` |
+| npm | `npm install -g @auris-os/auris@preview` | `npm install -g @auris-os/auris` |
 
 The script on the page of a preview installs exactly that preview. For another one, put its version
 into the address. As long as there is no normal release, its address does not exist, and npm without
-`@preview` gets an empty package.
+`@preview` should get an empty package.
 
 ## Systems
 
@@ -71,7 +71,7 @@ curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/latest/download/ins
 ## With npm
 
 ```bash
-npm install -g @knoxpo/auris
+npm install -g @auris-os/auris
 ```
 
 For a preview, add `@preview`. The package is a small launcher for Node 18 or
@@ -119,12 +119,12 @@ auris new       # creates a project
 
 ## Update and uninstall
 
-To update, run the install script again, or `npm install -g @knoxpo/auris@latest`. To go from one
-preview to the next, use the address of the new one, or `npm install -g @knoxpo/auris@preview`.
+To update, run the install script again, or `npm install -g @auris-os/auris@latest`. To go from one
+preview to the next, use the address of the new one, or `npm install -g @auris-os/auris@preview`.
 
 To uninstall, run the script with `--uninstall`, or on Windows with `$env:AURIS_UNINSTALL = '1'`. It
 removes the paths in the table above and its own line. Everything else stays, also in `tools`. With
-npm, it is `npm uninstall -g @knoxpo/auris`, which leaves what `auris setup` put into `~/.auris`.
+npm, it is `npm uninstall -g @auris-os/auris`, which leaves what `auris setup` put into `~/.auris`.
 
 Rust and the ESP32 compiler stay, because other projects may use them. To remove the compiler:
 `rustup toolchain uninstall esp`.
@@ -160,36 +160,16 @@ and a package that does not exist yet [can be staged](https://docs.npmjs.com/sta
 ### Once, before the first release
 
 1. **npm account and organisation.** On npmjs.com, turn on two-factor authentication in your account.
-   Then create the organisation `knoxpo` [with the free plan](https://docs.npmjs.com/creating-an-organization),
-   for public packages. If the name is taken, stop: the name in `npm/auris/package.json` and in the
-   texts has to change first.
-2. **npm token.** [On npmjs.com](https://docs.npmjs.com/creating-and-viewing-access-tokens), your
-   picture, *Access Tokens*, *Generate New Token*:
-
-   | Field | Value |
-   |---|---|
-   | Bypass two-factor authentication | Not ticked. Staging does not need it |
-   | Packages and scopes, permissions | *Read and write (stage only)* |
-   | Select packages | *Only select packages and scopes*, then the scope `@knoxpo` |
-   | Organizations | *No access*. It is not needed for packages |
-   | Expiration | 7 days |
-
-   With this token, nobody can publish a package without your second factor. It can still move tags
-   and deprecate versions, so delete it after the release.
-3. **GitHub environment.** `release` exists, with a reviewer. In the repository's *Settings*,
+   The packages belong to the organisation `auris-os`, which exists. Open it there, and check that your
+   account is an owner of it.
+2. **GitHub environment.** `release` exists, with a reviewer. In the repository's *Settings*,
    *Environments*, `release`: check that the reviewer is you, and that *Prevent self-review* is off,
    or you cannot approve a run that you started. Under *Deployment branches and tags*, choose *Selected
    branches and tags*, and add a rule with the type *Tag* and the pattern `v*`.
-4. **The secret.** This asks for the token and does not show it:
-
-   ```bash
-   gh secret set NPM_TOKEN --env release --repo knoxpo/auris-micro-os
-   gh secret list --env release --repo knoxpo/auris-micro-os    # only names and dates
-   ```
 
 ### Each release
 
-For a normal release, leave out `-preview.1` everywhere.
+For a normal release, leave out `-preview.1` everywhere, and write `--prerelease=false` in step 7.
 
 1. **Prepare**, on a branch: `. scripts/env.sh`, then
    `python3 -I scripts/release.py version 0.1.0-preview.1`. It changes `Cargo.toml` and `Cargo.lock`.
@@ -213,34 +193,72 @@ For a normal release, leave out `-preview.1` everywhere.
    git push origin v0.1.0-preview.1
    ```
 
-4. **Start it on the tag.** On a branch, the last job would be skipped:
+4. **npm token.** Each release gets a new one, because step 9 deletes it.
+   [On npmjs.com](https://docs.npmjs.com/creating-and-viewing-access-tokens), your picture,
+   *Access Tokens*, *Generate New Token*:
+
+   | Field | Value |
+   |---|---|
+   | Bypass two-factor authentication | Not ticked. Staging does not need it |
+   | Packages and scopes, permissions | *Read and write (stage only)* |
+   | Select packages | *Only select packages and scopes*, then the scope `@auris-os` |
+   | Organizations | *No access*. It is not needed for packages |
+   | Expiration | 7 days |
+
+   With this token, nobody can publish a package without your second factor. It can still move tags
+   and deprecate versions. Store it on GitHub. This asks for it, does not show it, and replaces an
+   older one:
+
+   ```bash
+   gh secret set NPM_TOKEN --env release --repo knoxpo/auris-micro-os
+   gh secret list --env release --repo knoxpo/auris-micro-os    # only names and dates
+   ```
+
+5. **Start it on the tag.** On a branch, the last job would be skipped:
 
    ```bash
    gh workflow run release.yml --repo knoxpo/auris-micro-os --ref v0.1.0-preview.1 -f publish=true
    ```
 
-5. **Allow the last job.** Open the run on GitHub, [*Review deployments*](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments),
+6. **Allow the last job.** Open the run on GitHub, [*Review deployments*](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments),
    `release`, *Approve and deploy*. From then on, the names of the packages are public on npm, with an
    empty version `0.0.0-stage`. The programs are not.
-6. **Read the draft**, and publish it. A preview stays marked as a pre-release:
+7. **Read the draft**, and publish it. `--prerelease` keeps a preview from becoming the latest release:
 
    ```bash
    gh release view v0.1.0-preview.1 --repo knoxpo/auris-micro-os --web
-   gh release edit v0.1.0-preview.1 --repo knoxpo/auris-micro-os --draft=false
+   gh release edit v0.1.0-preview.1 --repo knoxpo/auris-micro-os --prerelease --draft=false
    ```
 
-7. **Approve on npm.** On npmjs.com, *Staged Packages* in your account: five packages, each with the
-   tag `preview`, or `latest` for a normal release. Approve the four for the systems first, and
-   `@knoxpo/auris` last, because it needs them.
-8. **Look at the result**, and delete the token on npmjs.com:
+8. **Approve on npm.** On npmjs.com, *Staged Packages* in your account: five packages, each with the
+   tag `preview`, or `latest` for a normal release. For the first preview, approve only
+   `@auris-os/auris-linux-x64`, and look at its tags:
 
    ```bash
-   curl -s https://registry.npmjs.org/-/package/@knoxpo%2fauris/dist-tags
+   curl -s https://registry.npmjs.org/-/package/@auris-os%2fauris-linux-x64/dist-tags
    ```
 
-   After a first preview, `preview` names it. `latest` should name `0.0.0-stage`, the empty package. npm's
-   documentation does not say so, but it was so for another package that began with a preview. If
-   `latest` names the preview, an ordinary `npm install` would bring it.
+   `preview` should name the preview, and `latest` the empty version `0.0.0-stage`. npm's documentation
+   does not say so, but it was so for another package that began with a preview. Then approve the other
+   three for the systems, and `@auris-os/auris` last, because it needs them. Look at its tags too:
+
+   ```bash
+   curl -s https://registry.npmjs.org/-/package/@auris-os%2fauris/dist-tags
+   ```
+
+   If `latest` names the preview there, an ordinary `npm install` would bring it. Move it back at once.
+   This needs npm on your computer and asks for your second factor. It has not been tried:
+
+   ```bash
+   npm login
+   npm dist-tag add @auris-os/auris@0.0.0-stage latest
+   ```
+
+9. **Clean up.** Delete the token on npmjs.com, and the secret on GitHub:
+
+   ```bash
+   gh secret delete NPM_TOKEN --env release --repo knoxpo/auris-micro-os
+   ```
 
 If the last job fails halfway, start only that one again, with the same files. This works for 30 days:
 
@@ -248,9 +266,13 @@ If the last job fails halfway, start only that one again, with the same files. T
 gh run rerun --repo knoxpo/auris-micro-os <number of the run> --failed
 ```
 
-It fills a draft that is there already, leaves a public release as it is, and skips packages that npm
-has or that wait there. A version that was ever on npm cannot be used again: if something is wrong with
-it, make the next one, such as `0.1.0-preview.2`.
+If the token has expired or is deleted by then, store a new one first, as in step 4.
+
+The job fills a draft that is there already, leaves a public release as it is, and skips packages that
+npm has or that wait there. If npm refuses one, the job goes on with the others and names it at the end.
+
+A version that was ever on npm cannot be used again. If something is wrong with it, make the next
+one, such as `0.1.0-preview.2`.
 
 Once the packages exist, npm can trust the workflow itself, [without a token](https://docs.npmjs.com/trusted-publishers).
 Set that up for each of the five packages, with the workflow `release.yml` and the environment
