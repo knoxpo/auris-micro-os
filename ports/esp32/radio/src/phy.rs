@@ -19,11 +19,12 @@ const _: () = assert!(size_of::<esp_phy_calibration_data_t>() == DATA_LEN);
 /// How the radio was calibrated in this start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Calibration {
-    /// The data in flash was used.
+    /// The data in flash was used, and the new measurements were close to it.
     Reused,
     /// There was no good data in flash, so everything was measured. The new data is in flash now.
     Measured,
-    /// As `Measured`, but the closed library had refused the data in flash.
+    /// The data in flash was intact, but the closed library refused it. It most likely does so if one
+    /// new measurement is too far from the stored one. The new data is in flash now.
     MeasuredAgain,
     /// Everything was measured, but the data could not be stored. The next start measures again.
     NotStored,

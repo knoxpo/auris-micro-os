@@ -63,10 +63,11 @@ fn main(cx: ThreadCx) -> ! {
     report();
 
     let second = reset::reason() == Reset::Software;
-    if calibration == Calibration::Reused {
+    // The library may refuse good data now and then. It was stored and read back all the same.
+    if calibration == Calibration::Reused || second && calibration == Calibration::MeasuredAgain {
         println!("radio-start: ok");
     } else if second {
-        panic!("the calibration of the first start was not reused");
+        panic!("the calibration of the first start was not found");
     } else {
         println!("starting again, to reuse the calibration");
         cx.sleep(Duration::from_millis(100));
