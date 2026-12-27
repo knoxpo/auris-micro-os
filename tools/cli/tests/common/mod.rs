@@ -99,6 +99,14 @@ impl Board {
         }
     }
 
+    /// Lets the next program open the port. Linux keeps it locked until everybody has closed it,
+    /// and `_port` never does. With a real board, nobody else has it open.
+    pub fn unlock(&self) {
+        // SAFETY: the file is open.
+        let result = unsafe { libc::ioctl(self._port.as_raw_fd(), libc::TIOCNXCL as _) };
+        assert_eq!(result, 0);
+    }
+
     pub fn print(&mut self, text: &[u8]) {
         self.chip.write_all(text).unwrap();
         thread::sleep(Duration::from_millis(50));

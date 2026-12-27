@@ -71,7 +71,7 @@ jobs:
           rustup toolchain install
           rustup target add ${{ matrix.target }}
       - name: Test the command
-        run: cargo test --locked -p auris-cli -p auris-board -p auris-pack
+        run: cargo test --locked --no-fail-fast -p auris-cli -p auris-board -p auris-pack
       # Goes on after a failure, so that one run shows every problem.
       - name: Install the compiler with auris setup
         if: ${{ !cancelled() }}

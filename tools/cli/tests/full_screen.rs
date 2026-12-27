@@ -50,6 +50,7 @@ impl Test {
     }
 
     fn command(&self, args: &[&str]) -> Command {
+        self.board.as_ref().inspect(|board| board.unlock());
         let mut command = auris(&self.folder);
         // Without lsof, which would find this test.
         command.env("PATH", "");
@@ -323,7 +324,12 @@ fn ctrl_z_goes_back_to_the_shell() {
     let mut test = Test::new("stop");
     let mut shell = Command::new("/bin/sh");
     let settings = test.command(&["--screen"]);
-    shell.envs(settings.get_envs().filter_map(|(k, v)| Some((k, v?))));
+    for (name, value) in settings.get_envs() {
+        match value {
+            Some(value) => shell.env(name, value),
+            None => shell.env_remove(name),
+        };
+    }
     shell.env_remove("ENV").env("PS1", "ready> ");
     shell.current_dir(&test.folder).arg("-i");
     let mut run = Terminal::start(shell, 24, 80);
@@ -448,6 +454,7 @@ fn plain_output_stays_where_nobody_can_use_the_screen() {
     for (mut command, rows, columns) in runs {
         command.arg("--until=done");
         let shown = format!("{command:?}");
+        test.board.as_ref().unwrap().unlock();
         let mut run = Terminal::start(command, rows, columns);
         std::thread::sleep(std::time::Duration::from_millis(900));
         test.print("a \x1b[31mred\x1b[0m\ndone\n");

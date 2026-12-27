@@ -464,14 +464,16 @@ fn first_line(output: &[u8]) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
 }
 
-/// The installer puts the linker inside the toolchain, in a folder named after its version.
+/// The installer puts the linker inside the toolchain, in a folder named after its version. On
+/// Windows it leaves that folder out.
 fn linker_folder(sysroot: &Path) -> Result<PathBuf, Failure> {
     let versions = sysroot.join("xtensa-esp-elf");
     let mut folders: Vec<_> = fs::read_dir(&versions)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|entry| entry.path().join("xtensa-esp-elf/bin"))
+        .map(|entry| entry.path().join("xtensa-esp-elf").join("bin"))
+        .chain([versions.join("bin")])
         .filter(|folder| folder.join(exe(LINKER)).is_file())
         .collect();
     // The newest, if an update left an old one behind.
@@ -560,6 +562,32 @@ fn read_messages(messages: &[Value]) -> Option<Built> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_linker_is_found_as_on_every_system() {
+        let sysroot = env::temp_dir().join(format!("auris-test-linker-{}", std::process::id()));
+        let versions = sysroot.join("xtensa-esp-elf");
+        let mut found = Vec::new();
+        for folder in [
+            "bin",
+            "esp-1/xtensa-esp-elf/bin",
+            "esp-2/xtensa-esp-elf/bin",
+        ] {
+            let folder = versions.join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            found.push(linker_folder(&sysroot).ok());
+            fs::write(folder.join(exe(LINKER)), "").unwrap();
+            found.push(linker_folder(&sysroot).ok());
+        }
+        fs::remove_dir_all(&sysroot).unwrap();
+        let windows = Some(versions.join("bin"));
+        let first = Some(versions.join("esp-1").join("xtensa-esp-elf").join("bin"));
+        let second = Some(versions.join("esp-2").join("xtensa-esp-elf").join("bin"));
+        assert_eq!(
+            found,
+            [None, windows.clone(), windows, first.clone(), first, second]
+        );
+    }
 
     #[test]
     fn only_what_was_compiled_for_the_chip_counts() {

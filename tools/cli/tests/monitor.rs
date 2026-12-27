@@ -15,6 +15,7 @@ use common::{Board, MAKING};
 
 /// Starts the command, and waits until it has thrown away old data.
 fn monitor(board: &Board, args: &[&str]) -> Child {
+    board.unlock();
     let making = MAKING.lock();
     let child = common::auris(Path::new("/"))
         // Without lsof, which would find this test.
