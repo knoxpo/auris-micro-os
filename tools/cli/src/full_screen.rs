@@ -273,7 +273,7 @@ impl<'a> Board<'a> {
     }
 
     fn restart(&mut self, view: &mut View) {
-        let Some(serial) = &self.serial else {
+        let Some(serial) = &mut self.serial else {
             view.say("The board is not connected");
             return;
         };

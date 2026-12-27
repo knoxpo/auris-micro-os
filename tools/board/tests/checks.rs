@@ -3,13 +3,9 @@
 
 use std::{collections::BTreeSet, fs, path::Path};
 
-use auris_board::{Project, Refused, SETTINGS, TARGETS, lines, read_with};
+use auris_board::{Project, RULES, Refused, SETTINGS, TARGETS, lines, read_board, read_with};
 use auris_chip_esp32::{adc, i2c::FREQUENCIES_HZ, pin::Pin};
 
-const CODES: [&str; 12] = [
-    "HW-001", "HW-002", "HW-003", "HW-004", "HW-005", "HW-006", "HW-007", "HW-008", "HW-009",
-    "HW-101", "HW-102", "HW-103",
-];
 const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
 const CALIBRATION: &str =
     include_str!("../../../examples/esp32/board-test/boards/calibration.toml");
@@ -46,13 +42,14 @@ fn every_check_has_a_passing_and_a_failing_example() {
         pair.to_owned()
     });
     let pairs: BTreeSet<_> = files.collect();
-    for code in CODES {
+    for code in RULES.iter().map(|r| r.code) {
         assert!(pairs.contains(code), "{code} has no example");
     }
     for pair in &pairs {
-        let code = CODES
-            .into_iter()
-            .find(|&code| pair.starts_with(code))
+        let code = RULES
+            .iter()
+            .map(|r| r.code)
+            .find(|code| pair.starts_with(code))
             .expect(pair);
         let pass = example(&format!("{pair}-pass.toml")).expect(pair);
         let project =
@@ -72,6 +69,55 @@ fn every_check_has_a_passing_and_a_failing_example() {
         assert_eq!((problem.code, problem.line), (Some(code), Some(line)));
         println!("{problem}");
     }
+}
+
+#[test]
+fn every_check_has_a_long_version_and_a_line_in_the_documentation() {
+    let documented = include_str!("../../../docs/board-files.md");
+    let rows = documented.lines().filter(|l| l.starts_with("| HW-"));
+    let rows: Vec<_> = rows.map(|l| &l[2..8]).collect();
+    let codes: Vec<_> = RULES.iter().map(|r| r.code).collect();
+    assert_eq!(rows, codes);
+    // No code in the checks without a long version.
+    let checks = concat!(
+        include_str!("../src/check.rs"),
+        include_str!("../src/lib.rs")
+    );
+    for (start, _) in checks.match_indices("\"HW-") {
+        let code = &checks[start + 1..start + 7];
+        assert!(codes.contains(&code), "{code}");
+    }
+    for rule in RULES {
+        assert_eq!(
+            rule.code.starts_with("HW-1"),
+            rule.about.starts_with("Only warns: "),
+            "{}",
+            rule.code
+        );
+        for line in rule.details.lines().chain([rule.about]) {
+            assert!(line.chars().count() <= 100, "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_board_file_is_checked_without_a_project() {
+    let light = |pin| {
+        format!("{BOARD}[devices.a]\ndriver = \"auris-gpio-led\"\nbind = {{ output = {pin} }}\n")
+    };
+    let read = |board: String| read_board("b.toml", move |_| Ok(board.clone()));
+    let wiring = read(light(12)).unwrap();
+    assert_eq!(wiring.target.id, "esp32-wroom-32");
+    assert_eq!(wiring.board.devices[0].pin(), Some(12));
+    assert_eq!(wiring.board.devices[0].binding(), "output");
+    assert!(lines(&wiring.warnings).starts_with("b.toml:7: HW-101: "));
+    let refused = read(light(34)).unwrap_err();
+    assert!(lines(&refused.problems).starts_with("b.toml:7: HW-001: "));
+    let refused = read_board("b.toml", |_| Err("no such file".into())).unwrap_err();
+    assert_eq!(
+        lines(&refused.problems),
+        "b.toml: cannot read this file: no such file"
+    );
 }
 
 #[test]
@@ -347,6 +393,62 @@ fn services_are_refused() {
     }
 }
 
+/// A profile with one size does not need it, and one with two has no default that could surprise.
+#[test]
+fn a_flash_size_has_to_belong_to_the_profile() {
+    let with = |lines: &str| APP.replace("profile = \"micro\"", lines);
+    for (settings, name) in [
+        ("profile = \"micro\"", "micro"),
+        ("profile = \"micro\"\nflash_size = \"2MB\"", "micro"),
+        ("profile = \"nano\"", "nano"),
+        ("profile = \"nano\"\nflash_size = \"256KB\"", "nano"),
+        (
+            "profile = \"lite\"\nflash_size = \"1MB\"",
+            "lite with 1MB of flash",
+        ),
+        (
+            "profile = \"lite\"\nflash_size = \"512KB\"",
+            "lite with 512KB of flash",
+        ),
+    ] {
+        let project = read(&with(settings), BOARD, TARGETS).unwrap();
+        assert_eq!(project.profile_name(), name);
+    }
+    for (settings, message) in [
+        (
+            "profile = \"lite\"",
+            "auris.toml:3: the profile lite needs a flash_size, which is 1MB or 512KB",
+        ),
+        (
+            "profile = \"lite\"\nflash_size = \"2MB\"",
+            "auris.toml:4: the profile lite takes 1MB or 512KB of flash, not 2MB",
+        ),
+        (
+            "profile = \"lite\"\nflash_size = \"1024KB\"",
+            "auris.toml:4: the profile lite takes 1MB or 512KB of flash, not 1024KB",
+        ),
+        (
+            "profile = \"lite\"\nflash_size = 1",
+            "auris.toml:4: flash_size in [app] has to be text",
+        ),
+        (
+            "profile = \"micro\"\nflash_size = \"4MB\"",
+            "auris.toml:4: the profile micro takes 2MB of flash, not 4MB",
+        ),
+        (
+            "profile = \"nano\"\nflash_size = \"32KB\"",
+            "auris.toml:4: the profile nano takes 256KB of flash, not 32KB",
+        ),
+        (
+            "profile = \"edge\"\nflash_size = \"256KB\"",
+            "auris.toml:3: the profile edge is planned and does not work yet. Use nano, lite or micro",
+        ),
+    ] {
+        let error = lines(&read(&with(settings), BOARD, TARGETS).unwrap_err().problems);
+        assert!(error.starts_with(message), "{error}");
+    }
+}
+
 /// HW-008 for the profile and the chip, which needs targets that do not exist.
 #[test]
 fn profile_target_and_driver_have_to_fit() {
@@ -357,6 +459,42 @@ fn profile_target_and_driver_have_to_fit() {
     assert!(error.starts_with(message), "{error}");
     let enough = text.replace("\"4MB\"", "\"2MB\"");
     assert!(read(APP, BOARD, &[(id, &enough)]).is_ok());
+
+    let lite = |size: &str| {
+        let line = format!("profile = \"lite\"\nflash_size = \"{size}\"");
+        APP.replace("profile = \"micro\"", &line)
+    };
+    assert_eq!(
+        read(&lite("1MB"), BOARD, &[(id, &small)])
+            .unwrap()
+            .flash_size
+            .layout,
+        "lite-1m"
+    );
+    let tiny = text.replace("\"4MB\"", "\"512KB\"");
+    let error = lines(
+        &read(&lite("1MB"), BOARD, &[(id, &tiny)])
+            .unwrap_err()
+            .problems,
+    );
+    let message = "auris.toml:4: HW-008: the profile lite needs 1024 KiB of flash, but esp32-wroom-32 has 512 KiB. Choose a smaller flash size or another target";
+    assert_eq!(error, message);
+    assert_eq!(
+        read(&lite("512KB"), BOARD, &[(id, &tiny)])
+            .unwrap()
+            .flash_size
+            .layout,
+        "lite-512k"
+    );
+
+    let nano = APP.replace("\"micro\"", "\"nano\"");
+    let smallest = text.replace("\"4MB\"", "\"256KB\"");
+    let project = read(&nano, BOARD, &[(id, &smallest)]).unwrap();
+    assert_eq!(project.flash_size.layout, "nano");
+    let less = text.replace("\"4MB\"", "\"128KB\"");
+    let error = lines(&read(&nano, BOARD, &[(id, &less)]).unwrap_err().problems);
+    let message = "auris.toml:3: HW-008: the profile nano needs 256 KiB of flash, but esp32-wroom-32 has 128 KiB. Choose a smaller profile or another target";
+    assert_eq!(error, message);
 
     let other = text.replace("chip = \"esp32\"", "chip = \"esp32c6\"");
     let board = example("HW-101-pass.toml").unwrap();

@@ -3,7 +3,7 @@
 //! Code that runs from flash cannot be fetched while a flash command runs. So each
 //! operation turns the cache off, and the code that does this sits in RAM (`.rwtext`).
 
-use auris_boot::{Flash, Slot};
+use auris_boot::{Flash, RangeError, Region, Slot};
 
 use crate::{LAYOUT, image::PAGE, reg};
 
@@ -24,6 +24,8 @@ const ROM_PAGES_CLEAR: usize = 0x4000_95A4;
 const ROM_PAGES_SET: usize = 0x4000_95E0;
 /// First word of the ROM's description of the flash chip: its device ID.
 const ROM_CHIP_ID: usize = 0x3FFA_E270;
+/// The word after it: the size of the flash chip in bytes.
+const ROM_CHIP_SIZE: usize = 0x3FFA_E274;
 
 type RomRead = unsafe extern "C" fn(u32, *mut u32, i32) -> i32;
 type RomProgram = unsafe extern "C" fn(u32, *const u32, i32) -> i32;
@@ -42,18 +44,22 @@ macro_rules! rom {
     }};
 }
 
-/// The ROM reported a failure or a timeout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FlashError(pub i32);
+pub enum FlashError {
+    /// Not aligned, or not in the flash chip. The ROM was not called.
+    Refused(RangeError),
+    /// The ROM reported a failure or a timeout.
+    Rom(i32),
+}
 
-/// Direct flash access. Only one may be in use.
+/// Direct flash access, to the whole chip. `auris_boot::RegionFlash` limits it to one part.
 pub struct RomFlash(());
 
 impl RomFlash {
     /// # Safety
-    /// While this exists, no other code may use the flash commands, the second core must
-    /// be stopped, and only interrupt handlers in RAM may run during an operation. Once the kernel
-    /// runs, `WindowedFlash` in `auris-kernel-esp32` takes care of the interrupts.
+    /// During an operation, no other code may use the flash commands, the second core must
+    /// be stopped, and only interrupt handlers in RAM may run. Once the kernel runs,
+    /// `WindowedFlash` in `auris-kernel-esp32` takes care of other threads and of interrupts.
     pub unsafe fn new() -> Self {
         Self(())
     }
@@ -76,6 +82,22 @@ impl RomFlash {
         })
     }
 
+    /// The size that `configure` told the ROM. The bootloader does that before a program starts.
+    pub fn size(&self) -> u32 {
+        // SAFETY: a word in RAM that the ROM set aside for this.
+        unsafe { reg::read(ROM_CHIP_SIZE) }
+    }
+
+    /// Refuses what the ROM must never see. Every operation here starts with it.
+    pub fn check(&self, offset: u32, length: usize, unit: u32) -> Result<(), FlashError> {
+        let chip = Region {
+            start: 0,
+            end: self.size(),
+        };
+        chip.check(offset, length, unit)
+            .map_err(FlashError::Refused)
+    }
+
     /// Reads straight into memory that may only accept whole words.
     ///
     /// # Safety
@@ -86,6 +108,7 @@ impl RomFlash {
         to: *mut u32,
         length: u32,
     ) -> Result<(), FlashError> {
+        self.check(from, length as usize, 4)?;
         // SAFETY: the memory is promised by the caller, the rest by `new`.
         check(unsafe { read_uncached(from, to, length as i32) })
     }
@@ -99,47 +122,37 @@ impl Flash for RomFlash {
     }
 
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), FlashError> {
+        self.check(offset, buf.len(), 4)?;
         let mut words = [0u32; 64];
-        let mut at = offset;
-        for part in buf.chunks_mut(256) {
+        for (at, part) in (offset..).step_by(256).zip(buf.chunks_mut(256)) {
             // SAFETY: `words` holds 256 bytes, and a part is never longer.
-            unsafe {
-                self.read_to(
-                    at,
-                    words.as_mut_ptr(),
-                    part.len().next_multiple_of(4) as u32,
-                )?
-            };
+            unsafe { self.read_to(at, words.as_mut_ptr(), part.len() as u32)? };
             for (bytes, word) in part.chunks_mut(4).zip(words) {
-                bytes.copy_from_slice(&word.to_le_bytes()[..bytes.len()]);
+                bytes.copy_from_slice(&word.to_le_bytes());
             }
-            at += part.len() as u32;
         }
         Ok(())
     }
 
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), FlashError> {
         // Goes through RAM, because `data` itself may be in flash.
+        self.check(offset, data.len(), 4)?;
         let mut words = [0u32; 64];
-        let mut at = offset;
-        for part in data.chunks(256) {
-            let mut length = 0;
-            for (word, bytes) in words.iter_mut().zip(part.chunks(4)) {
-                let mut padded = [0xFF; 4];
-                padded[..bytes.len()].copy_from_slice(bytes);
-                *word = u32::from_le_bytes(padded);
-                length += 4;
+        for (at, part) in (offset..).step_by(256).zip(data.chunks(256)) {
+            for (word, bytes) in words.iter_mut().zip(part.as_chunks().0) {
+                *word = u32::from_le_bytes(*bytes);
             }
-            // SAFETY: `words` is in RAM and holds `length` bytes. The rest is from `new`.
-            check(unsafe { program_uncached(at, words.as_ptr(), length) })?;
-            at += part.len() as u32;
+            // SAFETY: `words` is in RAM and holds the part. The rest is from `new`.
+            check(unsafe { program_uncached(at, words.as_ptr(), part.len() as i32) })?;
         }
         Ok(())
     }
 
     fn erase_sector(&mut self, offset: u32) -> Result<(), FlashError> {
+        let size = LAYOUT.sector_size;
+        self.check(offset, size as usize, size)?;
         // SAFETY: promised by `new`.
-        check(unsafe { erase_uncached(offset / LAYOUT.sector_size) })
+        check(unsafe { erase_uncached(offset / size) })
     }
 }
 
@@ -147,7 +160,7 @@ fn check(status: i32) -> Result<(), FlashError> {
     if status == 0 {
         Ok(())
     } else {
-        Err(FlashError(status))
+        Err(FlashError::Rom(status))
     }
 }
 
@@ -263,7 +276,7 @@ pub unsafe fn cache_on() {
 pub fn running_slot() -> Option<Slot> {
     // SAFETY: reading the page table changes nothing. Entry 0 is address 0x3F400000.
     let flash = unsafe { reg::read(PAGE_TABLE) } * PAGE;
-    Slot::ALL.into_iter().find(|&slot| {
+    LAYOUT.slots().iter().copied().find(|&slot| {
         let start = LAYOUT.slot(slot);
         (start..start + LAYOUT.slot_size).contains(&flash)
     })

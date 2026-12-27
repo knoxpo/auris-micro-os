@@ -4,7 +4,7 @@ Arguments: port, 1 to reset first, seconds for each measurement."""
 import os, re, select, sys, termios, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import serial_port
+import serial_port, test_log
 
 port, reset, seconds = sys.argv[1], sys.argv[2] == "1", float(sys.argv[3])
 MHZ = 240
@@ -13,6 +13,7 @@ ALLOWED_PPM = 100
 
 fd = serial_port.open_port(port)
 seen = b""
+heard = b""
 
 
 def show(data):
@@ -22,13 +23,14 @@ def show(data):
 
 def wait_for(text, limit, quiet=False):
     """Returns the match, and forgets everything up to it."""
-    global seen
+    global seen, heard
     end = time.time() + limit
     while not (match := re.search(text, seen)):
         if time.time() > end:
             sys.exit(f"\nFAIL no {text} from the board within {limit} s")
         data = serial_port.read(fd, 0.1)
         seen += data
+        heard += data
         if not quiet:
             show(data)
     seen = seen[match.end():]
@@ -128,4 +130,7 @@ wait_for(rb"speed 240 MHz\r?\n", 2)
 good &= report(measure(5, MHZ) != "wrong", "and no longer refuses after the way back to 240 MHz")
 send(b"q" if good else b"x")
 wait_for(rb"chip tests done, all passed\r?\n", 3)
-sys.exit(0 if good else 1)
+crashes = test_log.crashes(heard)
+for crash in crashes:
+    report(False, crash)
+sys.exit(0 if good and not crashes else 1)

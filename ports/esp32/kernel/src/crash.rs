@@ -3,6 +3,7 @@
 use core::{fmt::Write, panic::PanicInfo, ptr};
 
 use auris_chip_esp32::{
+    CRASH_AND_LOGS, LAYOUT,
     console::Console,
     flash::{FlashError, RomFlash},
     pin,
@@ -12,11 +13,10 @@ use auris_chip_esp32::{
 use auris_crash::{Area, Kind, RECORD_LEN, Record, StoreError, Text};
 use auris_kernel::{MAX_THREADS, port};
 
-/// The 64 KiB after slot B.
 pub const AREA: Area = Area {
-    start: 0x1F_0000,
-    sectors: 16,
-    sector_size: 0x1000,
+    start: CRASH_AND_LOGS.start,
+    sectors: CRASH_AND_LOGS.size() / LAYOUT.sector_size,
+    sector_size: LAYOUT.sector_size,
 };
 
 type Name = [u8; port::NAME_LEN];

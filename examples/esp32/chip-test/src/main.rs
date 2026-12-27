@@ -15,7 +15,9 @@ use core::{
 };
 
 use auris_boot::Flash;
-use auris_chip_esp32::{LAYOUT, cpu, flash::RomFlash, interrupt::Source, reset, timer, watchdog};
+use auris_chip_esp32::{
+    LAYOUT, TEST_SECTOR, cpu, flash::RomFlash, interrupt::Source, reset, timer, watchdog,
+};
 use auris_runtime_esp32::{interrupt, interrupt::Level, println};
 
 mod asm;
@@ -180,8 +182,7 @@ fn cpu_wait() {
     while cpu::cycles().wrapping_sub(from) < 500 {}
 }
 
-/// Free: behind both slots.
-const SCRATCH: u32 = 0x3F_F000;
+const SCRATCH: u32 = TEST_SECTOR.start;
 
 fn sum(start: u32, bytes: impl Iterator<Item = u8>) -> u32 {
     bytes.fold(start, |sum, byte| {
@@ -211,7 +212,7 @@ fn flash() {
     let mut direct = 0;
     let held = interrupt::hold_flash_handlers();
     for block in (0..PAGE).step_by(buffer.len()) {
-        let _ = flash.read(LAYOUT.slots[0] + block as u32, &mut buffer);
+        let _ = flash.read(LAYOUT.slot_a + block as u32, &mut buffer);
         direct = sum(direct, buffer.iter().copied());
     }
     interrupt::release_flash_handlers(held);

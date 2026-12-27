@@ -1,82 +1,29 @@
 //! Runs updates against simulated flash and cuts the power at every operation.
 
+mod sim;
+
 use auris_boot::*;
 use sha2::{Digest, Sha256};
+use sim::{DAMAGE, Damage, PowerCut, SECTOR, Sim};
 
-const SECTOR: usize = 4096;
+const FLASH: usize = 0xA000;
 const LAYOUT: Layout = Layout {
-    selection: [0, 0x1000],
-    slots: [0x2000, 0x6000],
+    slot_a: 0x2000,
+    slot_b: Some(SlotB {
+        start: 0x6000,
+        selection: [0, 0x1000],
+    }),
     slot_size: 0x4000,
     sector_size: SECTOR as u32,
     target: 7,
 };
 
-#[derive(Debug, PartialEq, Eq)]
-struct PowerCut;
-
-/// How much of the interrupted operation reached the flash.
-#[derive(Clone, Copy, Debug)]
-enum Damage {
-    Nothing,
-    Half,
-    Scrambled,
-    All,
-}
-const DAMAGE: [Damage; 4] = [
-    Damage::Nothing,
-    Damage::Half,
-    Damage::Scrambled,
-    Damage::All,
-];
-
-#[derive(Clone)]
-struct Sim {
-    data: Vec<u8>,
-    /// Writes and erases left before the power goes.
-    left: Option<(usize, Damage)>,
+/// Writes images as a cable would.
+trait WriteImage {
+    fn write_image(&mut self, slot: Slot, version: u16) -> Result<(), Error<PowerCut>>;
 }
 
-impl Sim {
-    fn new() -> Self {
-        Self {
-            data: vec![0xFF; 0xA000],
-            left: None,
-        }
-    }
-
-    fn apply(&mut self, at: usize, new: Vec<u8>) -> Result<(), PowerCut> {
-        let len = new.len();
-        let cut = match &mut self.left {
-            None => None,
-            Some((0, damage)) => Some(*damage),
-            Some((n, _)) => {
-                *n -= 1;
-                None
-            }
-        };
-        let old = self.data[at..at + len].to_vec();
-        for i in 0..len {
-            self.data[at + i] = match cut {
-                None | Some(Damage::All) => new[i],
-                Some(Damage::Nothing) => old[i],
-                Some(Damage::Half) => {
-                    if i < len / 2 {
-                        new[i]
-                    } else {
-                        old[i]
-                    }
-                }
-                // Each bit that was changing may or may not have made it.
-                Some(Damage::Scrambled) => {
-                    let mask = (i as u8).wrapping_mul(0x9D) ^ 0x5A;
-                    (new[i] & mask) | (old[i] & !mask)
-                }
-            };
-        }
-        if cut.is_some() { Err(PowerCut) } else { Ok(()) }
-    }
-
+impl WriteImage for Sim {
     fn write_image(&mut self, slot: Slot, version: u16) -> Result<(), Error<PowerCut>> {
         let body = body(version);
         let base = LAYOUT.slot(slot);
@@ -90,29 +37,6 @@ impl Sim {
         }
         self.program(LAYOUT.image_record(slot), &record(version, 7).to_bytes())?;
         Ok(())
-    }
-}
-
-impl Flash for Sim {
-    type Error = PowerCut;
-    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), PowerCut> {
-        assert!(offset.is_multiple_of(4) && buf.len().is_multiple_of(4));
-        buf.copy_from_slice(&self.data[offset as usize..][..buf.len()]);
-        Ok(())
-    }
-    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
-        assert!(offset.is_multiple_of(4) && data.len().is_multiple_of(4));
-        let at = offset as usize;
-        let new = data
-            .iter()
-            .zip(&self.data[at..])
-            .map(|(n, o)| n & o)
-            .collect();
-        self.apply(at, new)
-    }
-    fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
-        assert_eq!(offset as usize % SECTOR, 0);
-        self.apply(offset as usize, vec![0xFF; SECTOR])
     }
 }
 
@@ -134,7 +58,7 @@ fn record(version: u16, target: u32) -> ImageRecord {
 
 /// A device running version 1 from slot A, confirmed.
 fn device() -> Sim {
-    let mut f = Sim::new();
+    let mut f = Sim::new(FLASH);
     f.write_image(Slot::A, 1).unwrap();
     select(&mut f, &LAYOUT, Slot::A).unwrap();
     choose(&mut f, &LAYOUT).unwrap();
@@ -150,12 +74,15 @@ fn boot(f: &mut Sim) -> (u16, Reason) {
 
 #[test]
 fn a_blank_device_has_nothing_to_start() {
-    assert_eq!(choose(&mut Sim::new(), &LAYOUT), Err(Error::NothingToStart));
+    assert_eq!(
+        choose(&mut Sim::new(FLASH), &LAYOUT),
+        Err(Error::NothingToStart)
+    );
 }
 
 #[test]
 fn an_image_starts_without_any_selection() {
-    let mut f = Sim::new();
+    let mut f = Sim::new(FLASH);
     f.write_image(Slot::B, 3).unwrap();
     assert_eq!(boot(&mut f), (3, Reason::Fallback));
 }
@@ -236,6 +163,33 @@ fn wrong_target_damage_and_bad_lengths_are_refused() {
     }
 }
 
+/// The first word of a record is always the same, so a program could count it as its own last one
+/// and still have the right hash.
+#[test]
+fn an_image_that_reaches_into_its_record_is_refused() {
+    let one = Layout {
+        slot_b: None,
+        ..LAYOUT
+    };
+    for (extra, starts) in [(0, true), (4, false)] {
+        let mut f = Sim::new(FLASH);
+        let length = LAYOUT.max_image() + extra;
+        let mut whole = vec![1; LAYOUT.max_image() as usize];
+        f.program(LAYOUT.slot_a, &whole).unwrap();
+        whole.extend(&record(1, 7).to_bytes()[..extra as usize]);
+        let image = ImageRecord {
+            length,
+            sha256: Sha256::digest(&whole).into(),
+            ..record(1, 7)
+        };
+        f.program(LAYOUT.image_record(Slot::A), &image.to_bytes())
+            .unwrap();
+        for layout in [&LAYOUT, &one] {
+            assert_eq!(choose(&mut f, layout).is_ok(), starts, "{extra}");
+        }
+    }
+}
+
 /// A whole update, starting from `f`: write, select, restart, confirm.
 fn update(f: &mut Sim, slot: Slot, version: u16) -> Result<(), Error<PowerCut>> {
     f.write_image(slot, version)?;
@@ -295,7 +249,7 @@ fn power_cuts_never_leave_the_device_without_a_valid_image() {
 fn a_single_image_starts_again_until_it_confirms() {
     for cut in [None, Some(0)] {
         for damage in DAMAGE {
-            let mut f = Sim::new();
+            let mut f = Sim::new(FLASH);
             f.write_image(Slot::A, 1).unwrap();
             select(&mut f, &LAYOUT, Slot::A).unwrap();
             if let Some(at) = cut {
@@ -323,4 +277,156 @@ fn a_refused_image_is_the_last_resort() {
     for _ in 0..3 {
         assert_eq!(boot(&mut f), (2, Reason::Fallback));
     }
+}
+
+/// States with version 1 running in slot A, although nothing confirms it as the newest choice.
+fn unsettled() -> Vec<Sim> {
+    let mut from_cable = Sim::new(FLASH);
+    from_cable.write_image(Slot::A, 1).unwrap();
+
+    // Slot B was confirmed last, and then its image went bad.
+    let mut damaged = device();
+    update(&mut damaged, Slot::B, 2).unwrap();
+    damaged.data[LAYOUT.slot(Slot::B) as usize] ^= 1;
+
+    // Slot B was selected, but not started yet.
+    let mut selected = device();
+    selected.write_image(Slot::B, 2).unwrap();
+    select(&mut selected, &LAYOUT, Slot::B).unwrap();
+
+    vec![from_cable, damaged, selected]
+}
+
+#[test]
+fn a_kept_slot_starts_again_whatever_is_in_the_other_one() {
+    for start in unsettled() {
+        for at in 0.. {
+            let mut finished = false;
+            for damage in DAMAGE {
+                let mut f = start.clone();
+                f.left = Some((at, damage));
+                finished = keep(&mut f, &LAYOUT, Slot::A).is_ok();
+                f.left = None;
+                if !finished {
+                    // A cut leaves the old choice or the new one.
+                    boot(&mut f);
+                    continue;
+                }
+                // Keeping it again writes nothing.
+                f.log.clear();
+                keep(&mut f, &LAYOUT, Slot::A).unwrap();
+                assert!(f.log.is_empty());
+                f.write_image(Slot::B, 3).unwrap();
+                assert_eq!(boot(&mut f), (1, Reason::Confirmed));
+                break;
+            }
+            if finished {
+                assert_eq!(at, 3);
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn a_slot_on_trial_cannot_be_kept() {
+    let mut f = device();
+    f.write_image(Slot::B, 2).unwrap();
+    select(&mut f, &LAYOUT, Slot::B).unwrap();
+    assert_eq!(boot(&mut f), (2, Reason::Trial));
+    f.log.clear();
+    assert_eq!(keep(&mut f, &LAYOUT, Slot::B), Err(Error::NotConfirmed));
+    assert!(f.log.is_empty());
+}
+
+/// Flash that loses the first word of each write, without an error.
+struct Worn(Sim);
+
+impl Flash for Worn {
+    type Error = PowerCut;
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), PowerCut> {
+        self.0.read(offset, buf)
+    }
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
+        self.0.program(offset + 4, &data[4..])
+    }
+    fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
+        self.0.erase_sector(offset)
+    }
+}
+
+#[test]
+fn a_lost_write_of_the_selection_is_noticed() {
+    let mut f = Sim::new(FLASH);
+    f.write_image(Slot::A, 1).unwrap();
+    let mut f = Worn(f);
+    assert_eq!(keep(&mut f, &LAYOUT, Slot::A), Err(Error::WriteFailed));
+    assert_eq!(select(&mut f, &LAYOUT, Slot::A), Err(Error::WriteFailed));
+    assert_eq!(boot(&mut f.0), (1, Reason::Fallback));
+}
+
+/// Without slot B, an update writes over the only program. Whatever a power cut leaves, a mix of
+/// both versions never starts, and writing again repairs it.
+#[test]
+fn with_one_slot_only_a_whole_image_starts() {
+    let one = Layout {
+        slot_b: None,
+        ..LAYOUT
+    };
+    assert_eq!(
+        choose(&mut Sim::new(FLASH), &one),
+        Err(Error::NothingToStart)
+    );
+    let mut old = Sim::new(FLASH);
+    old.write_image(Slot::A, 1).unwrap();
+    // What was slot choice and slot B in another layout means nothing here.
+    select(&mut old, &LAYOUT, Slot::A).unwrap();
+    old.write_image(Slot::B, 9).unwrap();
+
+    let (mut cuts, mut nothing) = (0, 0);
+    let mut started = [0; 3];
+    for at in 0.. {
+        let mut finished = false;
+        for damage in DAMAGE {
+            let mut f = old.clone();
+            f.left = Some((at, damage));
+            finished = f.write_image(Slot::A, 2).is_ok();
+            if finished {
+                break;
+            }
+            cuts += 1;
+            // A start changes nothing, so the power can go at any time during it.
+            f.left = Some((0, Damage::Nothing));
+            let before = f.data.clone();
+            match choose(&mut f, &one) {
+                Ok(c) => {
+                    assert_eq!((c.slot, c.reason), (Slot::A, Reason::Fallback));
+                    assert_eq!(check_image(&mut f, &one, Slot::A), Ok(Some(c.image)));
+                    started[c.image.version[1] as usize] += 1;
+                }
+                Err(e) => {
+                    assert_eq!(e, Error::NothingToStart);
+                    nothing += 1;
+                }
+            }
+            assert!(f.data == before);
+            f.left = None;
+            f.write_image(Slot::A, 3).unwrap();
+            assert_eq!(choose(&mut f, &one).unwrap().image.version, [0, 3, 0]);
+        }
+        if finished {
+            break;
+        }
+    }
+    // The old version only if nothing was erased yet, and the new one only if its record is there.
+    assert_eq!(started, [0, 1, 1]);
+    assert_eq!(nothing, cuts - 2);
+
+    // None of these changes flash.
+    let refused = Err(Error::NotOnTrial);
+    let writes = old.log.clone();
+    assert_eq!(select(&mut old, &one, Slot::A), refused);
+    assert_eq!(confirm(&mut old, &one, Slot::A), refused);
+    assert_eq!(keep(&mut old, &one, Slot::A), refused);
+    assert!(old.log == writes);
 }

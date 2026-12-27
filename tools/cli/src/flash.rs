@@ -3,7 +3,7 @@
 
 use std::{ffi::OsStr, path::Path, time::Instant};
 
-use auris_pack::{KEPT, Region, WRITTEN};
+use auris_pack::Region;
 
 use crate::{
     board,
@@ -52,6 +52,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     if let (Ok(port), false) = (&port, dry_run) {
         write_all(&image, port)?;
     }
+    let written = auris_pack::written(image.layout);
+    let kept = auris_pack::kept(image.layout);
     let text = if json {
         let null = || "null".to_owned();
         let (port, problem) = match &port {
@@ -65,8 +67,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             ("port", port),
             ("port_problem", problem),
             ("dry_run", dry_run.to_string()),
-            ("written", array(WRITTEN.map(region_json))),
-            ("kept", array(KEPT.map(region_json))),
+            ("written", array(written.iter().map(region_json))),
+            ("kept", array(kept.iter().map(region_json))),
         ])
     } else {
         let (name, version) = (&image.name, &image.version);
@@ -84,7 +86,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
                 problem.message()
             ),
         };
-        let text = format!("{first}\n{}\nKept\n{}", lines(&WRITTEN), lines(&KEPT));
+        let text = format!("{first}\n{}\nKept\n{}", lines(&written), lines(&kept));
         ui::result(&text)
     };
     match port {
@@ -107,7 +109,7 @@ fn lines(regions: &[Region]) -> String {
     lines.join("\n")
 }
 
-fn region_json(region: Region) -> String {
+fn region_json(region: &Region) -> String {
     object(&[
         ("name", string(region.name)),
         ("start", region.start.to_string()),
@@ -123,15 +125,16 @@ fn write_all(image: &Image, port: &Path) -> Result<(), Failure> {
     // Someone may have opened it during the build.
     port::check_free(port)?;
     let begin = Instant::now();
-    for (i, region) in WRITTEN.into_iter().enumerate() {
+    let written = auris_pack::written(image.layout);
+    for (i, region) in written.iter().enumerate() {
         let end = region.end.map_or(image.flash.len(), |end| end as usize);
         let file = image.folder.join(format!("write-{}.bin", i + 1));
         build::write(&file, &image.flash[region.start as usize..end])?;
         // Between the writes the board has the old bootloader and the new program, so it
         // must not start.
-        let last = i + 1 == WRITTEN.len();
+        let last = i + 1 == written.len();
         let after = if last { "hard-reset" } else { "no-reset" };
-        let doing = format!("Writing {} of {}: {}", i + 1, WRITTEN.len(), region.name);
+        let doing = format!("Writing {} of {}: {}", i + 1, written.len(), region.name);
         output::print_error(&doing);
         write(port, region.start, &file, after, &doing)?;
     }

@@ -4,10 +4,10 @@
 
 use std::io::{self, Write};
 
-use auris_board::PROFILES;
+use auris_board::{PROFILES, RULES};
 
 use crate::{
-    commands::{self, COMMANDS, Command, Flag, Options, SHARED, VERSION, did_you_mean},
+    commands::{self, COMMANDS, Command, Flag, GROUPS, Options, SHARED, VERSION, did_you_mean},
     new,
     output::{Failure, object, string},
     port,
@@ -130,36 +130,70 @@ type Candidate = (String, String);
 fn candidates(before: &[&str], word: &str) -> Vec<Candidate> {
     let all = match before.split_first() {
         None => {
-            let mut all: Vec<_> = COMMANDS.iter().map(described).collect();
+            let mut all = first_words();
             all.extend(flags(&[&VERSION, &SHARED[SHARED.len() - 1]]));
             all
         }
-        Some((name, before)) => match commands::find(name) {
-            Ok(command) => arguments(command, before, word),
-            Err(_) => Vec::new(),
-        },
+        Some((&"help", [group])) if is_group(group) => second_words(group),
+        Some((group, [])) if is_group(group) => second_words(group),
+        Some((group, [second, before @ ..])) if is_group(group) => {
+            known(&format!("{group} {second}"), before, word)
+        }
+        Some((name, before)) => known(name, before, word),
     };
     all.into_iter()
         .filter(|(name, _)| name.starts_with(word))
         .collect()
 }
 
+fn is_group(name: &str) -> bool {
+    GROUPS.iter().any(|(group, _)| *group == name)
+}
+
+/// Every command, or the first word of those with two.
+fn first_words() -> Vec<Candidate> {
+    let one = COMMANDS.iter().filter(|c| !c.name.contains(' '));
+    let groups = GROUPS.map(|(name, about)| (name.into(), about.into()));
+    one.map(described).chain(groups).collect()
+}
+
+fn second_words(group: &str) -> Vec<Candidate> {
+    let commands = commands::group(group);
+    let second = |c: &&Command| (c.name[group.len() + 1..].into(), c.about.into());
+    commands.iter().map(second).collect()
+}
+
+fn known(name: &str, before: &[&str], word: &str) -> Vec<Candidate> {
+    match commands::find(name) {
+        Ok(command) => arguments(command, before, word),
+        Err(_) => Vec::new(),
+    }
+}
+
 fn arguments(command: &Command, before: &[&str], word: &str) -> Vec<Candidate> {
     let find = |name: &str| command.options.iter().find(|flag| flag.name == name);
     // `--port=x` is one word, and gets the option back in front of each value.
     if let Some((name, _)) = word.split_once('=') {
-        let values = find(name).map(values).unwrap_or_default();
+        let values = find(name).map(|flag| values(flag, before));
+        let values = values.unwrap_or_default();
         let with_name = |(value, about)| (format!("{name}={value}"), about);
         return values.into_iter().map(with_name).collect();
     }
     if let Some(flag) = before.last().and_then(|name| find(name))
         && !flag.value.is_empty()
     {
-        return values(flag);
+        return values(flag, before);
     }
     let mut all: Vec<Candidate> = match command.name {
         _ if before.iter().any(|word| !word.starts_with('-')) => Vec::new(),
-        "help" => COMMANDS.iter().map(described).collect(),
+        "help" => first_words(),
+        // Options in the list would keep the shell from showing files.
+        "board check" if word.is_empty() => return Vec::new(),
+        // The rest needs a build to be known.
+        "explain" => RULES
+            .iter()
+            .map(|rule| (rule.code.into(), rule.about.into()))
+            .collect(),
         "completion" => SHELLS.map(|(name, _)| (name.into(), String::new())).into(),
         _ => Vec::new(),
     };
@@ -189,12 +223,26 @@ fn flags(flags: &[&Flag]) -> Vec<Candidate> {
 }
 
 /// What an option can get here and now. Reads names only, and opens nothing.
-fn values(flag: &Flag) -> Vec<Candidate> {
+fn values(flag: &Flag, before: &[&str]) -> Vec<Candidate> {
+    // The profile that is there already, as `--profile lite` or `--profile=lite`.
+    let profile = before.iter().enumerate().find_map(|(i, word)| {
+        let next = before.get(i + 1).copied();
+        match word.strip_prefix("--profile")? {
+            "" => next,
+            value => value.strip_prefix('='),
+        }
+    });
     match flag.name {
         "--profile" => PROFILES
             .iter()
-            .filter(|p| p.works)
+            .filter(|p| p.works())
             .map(|p| (p.id.into(), format!("{} of flash", p.flash)))
+            .collect(),
+        "--flash-size" => PROFILES
+            .iter()
+            .filter(|p| profile.is_none_or(|id| p.id == id))
+            .flat_map(|p| p.sizes.iter().map(move |s| (p, s)))
+            .map(|(p, s)| (s.id.into(), format!("for {}", p.id)))
             .collect(),
         "--target" => new::targets(),
         "--board" => new::boards(),
@@ -221,7 +269,11 @@ mod tests {
     fn every_command_and_option_completes() {
         let all = names("");
         for command in COMMANDS {
-            assert!(all.contains(&command.name.to_owned()), "{}", command.name);
+            let (first, second) = command.name.split_once(' ').unwrap_or((command.name, ""));
+            assert!(all.contains(&first.to_owned()), "{}", command.name);
+            if !second.is_empty() {
+                assert!(names(&format!("{first} ")).contains(&second.to_owned()));
+            }
             let own = names(&format!("{} --", command.name));
             for flag in command.options.iter().chain(SHARED) {
                 assert!(own.contains(&flag.name.to_owned()), "{}", flag.name);
@@ -234,9 +286,18 @@ mod tests {
         let of = |line: &str| names(line).join(" ");
         assert_eq!(of("f"), "flash");
         assert_eq!(of("--"), "--version --help");
-        assert_eq!(of("new device --profile "), "micro");
+        assert_eq!(of("new device --profile "), "nano lite micro");
         assert_eq!(of("new --profile=m"), "--profile=micro");
         assert_eq!(of("new --profile=x"), "");
+        assert_eq!(of("new device --flash-size "), "256KB 1MB 512KB 2MB");
+        assert_eq!(of("new device --profile lite --flash-size "), "1MB 512KB");
+        assert_eq!(
+            of("new --profile=lite --flash-size=5"),
+            "--flash-size=512KB"
+        );
+        assert_eq!(of("new --profile micro --flash-size "), "2MB");
+        assert_eq!(of("new --profile nano --flash-size "), "256KB");
+        assert_eq!(of("new --profile edge --flash-size "), "");
         assert_eq!(of("new --board "), "esp32-devkit-v1 esp32-bench");
         assert_eq!(
             of("new --board=esp32-devkit-v1 --b"),
@@ -246,6 +307,17 @@ mod tests {
         assert_eq!(of("new --target e"), "esp32-wroom-32");
         assert_eq!(of("help mo"), "monitor");
         assert_eq!(of("help monitor mo"), "");
+        assert_eq!(of("b"), "build board");
+        assert_eq!(of("board "), "check init");
+        assert_eq!(of("help board c"), "check");
+        assert_eq!(of("help board check "), "--json --no-input --help");
+        assert_eq!(of("board init x --target "), "esp32-wroom-32");
+        for line in ["board check ", "board check bo"] {
+            assert_eq!(of(line), "", "the shell completes a file");
+        }
+        assert_eq!(of("board check --j"), "--json");
+        assert_eq!(of("board nonsense "), "");
+        assert_eq!(of("explain HW-10"), "HW-101 HW-102 HW-103");
         assert_eq!(
             of("completion "),
             "bash zsh fish powershell --json --no-input --help"

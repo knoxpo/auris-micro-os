@@ -9,7 +9,7 @@ use core::{fmt::Write, panic::PanicInfo};
 
 use auris_boot::{Choice, Flash};
 use auris_chip_esp32::{
-    LAYOUT,
+    FLASH, LAYOUT,
     console::Console,
     flash::{self, FlashError, RomFlash},
     image::{self, HEADER_LEN, Header, Load, SEGMENT_HEADER_LEN},
@@ -18,7 +18,6 @@ use auris_chip_esp32::{
 
 /// Long enough to check and load the largest image, and for firmware to take over.
 const START_SECONDS: u32 = 9;
-const FLASH_SIZE: u32 = 4 * 1024 * 1024;
 
 macro_rules! say {
     ($($part:tt)*) => {{ let _ = writeln!(Console, $($part)*); }};
@@ -67,7 +66,7 @@ extern "C" fn _start() -> ! {
         flash::unmap_all();
         RomFlash::new()
     };
-    if let Err(e) = flash.configure(FLASH_SIZE) {
+    if let Err(e) = flash.configure(FLASH.visible) {
         halt(format_args!("flash setup failed: {e:?}"));
     }
 

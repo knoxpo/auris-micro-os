@@ -13,13 +13,13 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 1 of 6 | 2.1 is done. The rest of the phase is on `phase/2-radio-contract` |
+| M2 Radio contract | 6 of 6 | An iPhone paired with the ESP32, and stayed connected for an hour |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 | none | Only the file system for storage, see below |
+| M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store, the file system for storage and the tests of power cuts are partly done, on `phase/4-ota-core` |
 | M5 to M10 | none | Not started |
+| Nano and Lite | 4 of 6 | Both run on the ESP32, with settings in both and signed updates in Lite. Sending an update over the cable is missing |
 
-**Next: K-02**, the 24-hour run. The decision in 0.6 was
-go and the chip basics are done, so the radio work in M2 can start too.
+**Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
 is set in the same commit as the work.
@@ -54,7 +54,7 @@ A branch is created when its work starts. How branches work is described in
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
 - [x] **0.5 Radio size test.**
   Done when: the size and memory of Espressif's Bluetooth example, with pairing on, are reported at `s` and `z`. Throwaway code.
-  Proof: 455.6 KiB at `s` and 462.4 KiB at `z`, started and advertising on the ESP32, in [the result](../benchmarks/radio-size-a2a81739bc1e.txt). No phone has connected yet.
+  Proof: 455.6 KiB at `s` and 462.4 KiB at `z`, started and advertising on the ESP32, in [the result](../benchmarks/radio-size-a2a81739bc1e.txt). An iPhone connected to it later, in 2.0.
 - [x] **0.6 Go or no-go.**
   Done when: one page gives the numbers and the decision. Up to 504 KiB: go. Up to 568 KiB: go, with a plan for the difference. Above that: stop.
   Proof: decided as go, in [go-or-no-go.md](go-or-no-go.md).
@@ -127,16 +127,34 @@ our own hardware layer, so an Auris image still never holds `esp-hal`. `esp-phy`
 for the radio's analog part, is treated the same way. Both are published under MIT or Apache-2.0,
 and the copy keeps their licence texts.
 
-- [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
+- [x] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
+  Proof: an iPhone did all three on 27 December 2026. The heap reached 15,884 bytes, in [the result](../benchmarks/bluetooth-reference-iphone.txt).
 - [x] **2.1 eFuse and random numbers.**
   Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
   Works: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
   Proof on the ESP32, at commit `cee4c15` by the times of the logs, which do not name it: `chip-test` printed the same factory address as `espflash board-info`. It also shows that the driver says "off" without a noise source and "ADC" with it, and that it refuses random numbers without one, also once somebody else takes the ADC.
   Not covered: no board test asks yet whether the driver says "radio" while the radio is on. Nothing here can tell real noise from numbers that only look random.
-- [ ] **2.2 Copy without `esp-hal`.** Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
-- [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
-- [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
-- [ ] **2.5 First connection.** Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
+- [x] **2.2 Copy without `esp-hal`.**
+  Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
+  Proof: `ports/esp32/radio` builds for Bluetooth on our chip layer, runtime and kernel. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no `esp-hal`, and refused it when it was added on purpose. Its [list](../ports/esp32/radio/ORIGIN.md) names what is left from Espressif, and what is not clear about the licences. [Sizes](../benchmarks/radio-start-374ca4e9c3f8.txt) next to those of 0.5.
+  This item says only that it builds. What it does on the ESP32 is in 2.3.
+- [x] **2.3 Radio start-up.**
+  Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
+  Works on the ESP32, at the same commit as in 2.1: `radio-start` ended with ok, in [the result](../benchmarks/radio-start-cee4c15a6961.txt). The controller ran after 226 ms, answered 10 commands, and heard 124 advertisements with its own advertising switched on. It reused calibration data that the start before had stored. The library called 33 of its 61 callbacks, and the 28 others are listed.
+  With the newest kernel, at commit b8c55b3: `radio-start` passed again. After its stored calibration was erased, it measured a new one and started in 245 ms, and the next start reused that and took 223 ms. Also, `callback-test` passed at commit a599c13. It checks 55 of the 61 callbacks, and `radio-start` checks `patch_apply`. The [list](../ports/esp32/radio/CALLBACKS.md) has all 61, with the 28 that were never called.
+  During a connection of an hour, and while pairing, the library called none that it had not called in its first second, in [the result](../benchmarks/bluetooth-hour-2bf284e.txt). In that test a Mac saw the advertisements and connected.
+- [x] **2.4 Packet path.**
+  Done when: the Bluetooth host resets the controller and reads its version.
+  Built: `auris-async` runs Embassy's executor in a kernel thread, `auris-bluetooth` connects the TrouBLE host to the radio driver, and the `bluetooth` example prints the version. Flow control lets the controller send at most 8 packets of data that the host has not read. The host's random numbers come from `random::fill`.
+  Tested on this computer and in the emulator: two of the real hosts connect, pair and exchange data through this code, without a radio. There, 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait.
+  Proof on the ESP32, at commit b8c55b3: `async-test` ended with ok, and `bluetooth` reset the controller, read its version, Bluetooth 4.2, and started to advertise as Auris. So the closed controller accepts the flow control.
+- [x] **2.5 First connection.**
+  Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
+  Built: the `bluetooth` example, a device named Auris that a phone can pair with. It counts connection time, lost connections and memory. Keys are not stored, and anyone near can pair at any time, so it is only for this test.
+  Size: 390.9 KiB, 64.7 KiB less than in 0.5, in [the comparison](../benchmarks/bluetooth-fa7c9ffdc383.txt).
+  With a Mac in place of a phone, on 27 December 2026 at commit 2bf284e: it saw the device and paired, and a later connection, which did not pair, held for 3,600 seconds without a loss. The radio's heap reached 11,328 bytes and did not grow. [The result](../benchmarks/bluetooth-hour-2bf284e.txt).
+  The image from 0.5 reached 15,884 bytes with an iPhone, in [its result](../benchmarks/bluetooth-reference-iphone.txt). The two programs differ, so that is a rough comparison.
+  With an iPhone, on the same day at commit 227fd1c: it paired, and that connection held for 3,600 seconds without a loss, with 3,459 numbers sent. The heap again reached 11,328 bytes. [The result](../benchmarks/bluetooth-hour-iphone-227fd1c.txt). One attempt before it failed to pair and was ended after 53 seconds, and it is not known by which device.
 
 ## M3 to M10
 
@@ -176,8 +194,9 @@ the same work as an item from the PRD, the two are joined then.
   Works too: `auris monitor --screen`, a full screen that scrolls, searches, pauses, saves, and connects again by itself. Tests in pseudo terminals with a stand-in for the board cover it. On the ESP32, `flash --monitor --screen` wrote a program, showed it, restarted the board with a key, searched, paused, and saved with `--save`. Not tried there: the key that saves, and pulling out a real adapter.
   Works too, on this Mac only: `scripts/install.sh` and the npm launcher, with files that `scripts/release.py` built and a server on the same computer. See [installing](install.md).
   Works on Linux x64 and arm64 and on Windows x64, on [GitHub's computers](https://github.com/knoxpo/auris-micro-os/actions/runs/52092342563): `auris setup` with the real compiler, `new`, `build`, `doctor`, and the install scripts. On Linux, all tests of the command pass too.
+  Works too, on this Mac only: `auris board check` and `board init`, `inspect pins` and `inspect memory`, and `explain`, for the codes of the checks and for why something is in a program. They need no board. `scripts/project_test.sh` compares them with the report of a real build.
   Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and the release workflow.
-  Missing: a first release. Nothing is published. Until then, projects work only with a local copy of this repository. The other commands in PRD section 11 are missing too.
+  Missing: a first release. Nothing is published. Until then, projects work only with a local copy of this repository. Of the commands that PRD section 11 lists for M1, `test`, `bench` and `inspect tasks` are missing too, and the plan says [why they wait](../proposals/cli-and-workspace.md#commands-that-wait).
 - [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
   Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
   Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
@@ -191,23 +210,36 @@ the same work as an item from the PRD, the two are joined then.
 
 ### M4 Auris OTA core, over serial
 
-- [ ] Own flash driver
-- [ ] Signing
-- [ ] Update sequence
-- [ ] Storage. Partly done: our own file system with files, folders, copy and move, in
-      `crates/fs`, its [format](storage-format.md), and a tool that reads images. Tested on a
-      computer, with a simulated disk whose power is cut at every write and erase, and that wears
-      out, fails for a moment and leaves bits that are not sure. A file that grows at each start can
-      now fill the volume: 2 MiB took 403 starts with 5,000 bytes each, and 32 before. Its ESP32
-      build has 13,052 bytes of code, and `scripts/check.sh` checks the limit of 16 KiB. It has not run on the ESP32 yet,
-      and no program can use it yet
+- [x] Own flash driver
+  Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and each profile has its own layout of them. A test shows that in none of the four layouts two parts overlap or one lies outside. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
+  `flash-test` passed on the ESP32 on 27 December 2026. Of 224 erases of 4 KiB, the longest took 23.8 ms and the typical one 20.1 ms. Writing 256 bytes took at most 0.6 ms.
+  Still open: the same measurement on worn or warm flash, where an erase takes longer. The emulator loses an alarm whose time has already passed, so some builds of `flash-test` stand still there in the middle.
+- [ ] Signing. *Partly done.*
+  Written: `auris-signature` checks an ECDSA P-256 signature, with the `p256` and `ecdsa` packages of RustCrypto. Its tests use the published examples of RFC 6979. It adds about 44 KB to `hello`, less in a program that also pairs over Bluetooth, because both use `p256`.
+  `signature-test` passed on the ESP32 on 27 December 2026. One check takes 159 ms.
+  In the update: `auris_ota::Keys` is a fixed list of key IDs and public keys. An unknown ID, a malformed key and a wrong signature are all refused. Only a program with `auris-ota` or `auris-signature` links this check. Pairing over Bluetooth also links `p256`.
+  Missing: the keys and the signing command on the computer.
+- [ ] Update sequence. *Partly done.*
+  Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
+  The flash is limited: `Device::limit` can write only the other slot, the slot choice and the progress, and can only read the running slot. All tests of whole updates and power cuts use it. `crates/ota/tests/signed.rs` runs whole updates with the real signature check and cuts the power at every write and erase. The other tests use a stand-in for that check, because it is faster.
+  On the ESP32: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes on the ESP32, also after 14 hard resets at random moments, with [these times](../benchmarks/ota-test-esp32.txt).
+  In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes on the ESP32 in both sizes, also after 12 resets in the middle of the test in each, with [these results](../benchmarks/lite-updates-esp32.txt). Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
+  Missing: a real power cut, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
+- [ ] Storage. *Partly done.*
+  Works on the host: `crates/storage`, a store for settings and pairing keys, in Micro in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
+  `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
+  In Lite and Nano: the cuts run on the computer in the place and size of each layout, and `storage-test` passes on the ESP32 in all of them. Nano has settings but no place for pairing keys.
+  Missing: cuts of the real power. No service or program uses the store yet.
+  File system, for other data: `crates/fs` has files, folders, copy and move, and the [format](storage-format.md) is written down. `auris-volume` reads images on a computer. Tested on a computer, with a simulated disk whose power is cut at every write and erase, and that wears out, fails for a moment and leaves bits that are not sure. A file that grows at each start can now fill the volume: 2 MiB took 403 starts with 5,000 bytes each, and 32 before. Its ESP32 build has 13,052 bytes of code, and `scripts/check.sh` checks the limit of 16 KiB. It has not run on the ESP32 yet, and no program can use it yet.
 - [ ] Diagnostics
 - [ ] Supervisor
 - [ ] Serial recovery in the bootloader
 - [ ] Secure boot, on the spare board only
 - [ ] **U-04** Serial recovery works with both slots damaged
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
-- [ ] Power cuts at points 1 to 11 of the update, over serial
+- [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*
+  Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11. `crates/storage/tests/update.rs` has point 10, the settings. Both run in the layouts of Micro and of both sizes of Lite.
+  Missing: all of it on the ESP32 over serial.
 - [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks
 
 ### M5 Packages and power
@@ -280,7 +312,27 @@ After v0.1. It needs Wi-Fi from M9.
 
 These are O6 to O10.
 
+## Nano and Lite, beside Micro
+
+Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
+[proposal](../proposals/nano-and-lite.md#steps). The results are in
+[one file](../benchmarks/lite-and-nano-esp32.txt).
+
+- [x] **L1** One layout for each profile.
+  Proof: `ports/esp32/chip/src/layout.rs` is the only place with addresses, and its tests hold the places of all four layouts.
+- [x] **L2** Lite runs, in 1 MiB and in 512 KiB.
+  Proof on the ESP32: `kernel-test`, `start-test`, `crash-test` and `board-test` pass in both sizes, an update that hangs goes back, and the flash behind the profile is unchanged.
+- [ ] **L3** Lite keeps settings and takes signed updates by cable. *Partly done.*
+  Proof on the ESP32: the settings, and the part on the device that checks and writes a signed update, pass in both sizes, with [these results](../benchmarks/lite-updates-esp32.txt).
+  Missing: the transfer over the cable, see [M4](#m4-auris-ota-core-over-serial).
+- [x] **N1** Smaller programs, without filler.
+  Proof on the ESP32: `hello` takes about 40 KiB instead of 81, and in Micro it started 100 times in a row.
+- [x] **N2** Nano runs, with one slot.
+  Proof on the ESP32: the four tests of L2 pass. A write that was cut never starts, and the next `auris flash` repairs the board. The cut was a killed `auris flash`. Nobody has pulled the cable yet.
+  The settings of Nano came later, and `storage-test` passes there too.
+- [ ] **N3** Preview: the install page and the site say that Nano and Lite work, and what they lack. Not decided yet.
+
 ## After v0.1
 
 M9 and M10 above. Each of these gets a PRD of its own: a RISC-V board, a public registry, free thread movement,
-a mobile SDK, and the other profiles.
+a mobile SDK, and the profiles Micro Plus and Edge.

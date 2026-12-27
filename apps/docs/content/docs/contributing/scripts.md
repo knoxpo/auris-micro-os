@@ -22,7 +22,16 @@ code:
 
 ## On the board
 
-These overwrite the first 1 MiB of the flash.
+`run.sh` writes the flash from its start to the end of slot A, and everything in there is lost:
+
+| Profile | Overwritten each time | What else is in there |
+|---|---|---|
+| `micro` | `0x000000` to `0x100000` | The slot choice, radio calibration, factory data, and the progress of updates |
+| `lite`, 1 MiB | `0x000000` to `0x080000` | The slot choice |
+| `lite`, 512 KiB | `0x000000` to `0x040000` | The slot choice |
+| `nano` | `0x000000` to `0x040000`, all that it has | **The settings, crash records and factory data** |
+
+[`auris flash`](../cli/flash.md) is different: it leaves settings, crash records and factory data alone.
 
 | Command | What it does |
 |---|---|
@@ -31,19 +40,43 @@ These overwrite the first 1 MiB of the flash.
 | `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
+| `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
+| `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
 | `scripts/benchmark.sh` | [Measures the kernel](../kernel/performance.md) and stores the result |
 | `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
 
-The test commands fail if the board reports a failure. Some tests also erase flash above the first 1 MiB:
+The test commands fail if the board reports a failure, or skips a test. They also fail if the program panics or restarts when it did not plan to, even if all tests pass after that. `crash-test` and `start-test` crash on purpose, and check each crash themselves.
+
+Some tests also erase flash behind slot A. In `micro`:
 
 | Test | Erases |
 |---|---|
-| `kernel-test`, `bus-test` | 4 KiB at `0x1E0000` |
+| `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
+| `kernel-test`, `bus-test`, `chip-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |
-| `chip-test` | The last 4 KiB, at `0x3FF000` |
+| `flash-test` | All of slot B |
+| `ota-test` | All of slot B. Below 1 MiB, it also writes slot A, the slot choice, the progress of updates and the reserved 4 KiB at `0x019000` |
+
+`ota-test` leaves the board with slot B selected and confirmed. The next `run.sh` or `auris flash` starts from slot A again. After its end, it runs again only when it is written again.
+
+`AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before a command uses the flash layout of [Lite](../boards/profiles.md#lite) or [Nano](../boards/profiles.md#nano), and nothing behind it:
+
+```bash
+AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
+```
+
+| Test | Erases in Lite | In Nano |
+|---|---|---|
+| `kernel-test`, `bus-test`, `chip-test` | The first 4 KiB of the settings | The same, but `run.sh` has emptied all of them already |
+| `crash-test` | The crash records | The same |
+| `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
+| `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |
+| `ota-test` | Both slots, the slot choice, the progress of updates, and the first 4 KiB of the settings | Does not build, because there is one slot |
+
+The [layouts](../boards/profiles.md#lite) say where each part is.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did not reach the computer, the result is inconclusive, and the run has to be repeated.
 
@@ -54,7 +87,7 @@ scripts/setup.sh emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"
 ```
 
-A test that cannot work there prints `skip` with the reason, and never counts as passed. A result from the emulator says nothing about the hardware.
+A test that cannot work there prints `skip` with the reason, and never counts as passed. The script also fails if a program writes behind the flash of its profile, or crashes as described above. A result from the emulator says nothing about the hardware.
 
 ## These pages
 

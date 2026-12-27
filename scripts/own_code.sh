@@ -1,7 +1,7 @@
 #!/bin/bash
-# Checks that the bootloader and every ESP32 example hold no Espressif package. Looks at the
-# packages in Cargo.lock and of each program, at the names in it, and at the files that the
-# linker reads. Never touches a board.
+# Checks that the bootloader and every ESP32 example hold no Espressif package. Only the radio
+# driver may bring one: the closed radio libraries. Looks at the packages in Cargo.lock and of
+# each program, at the names in it, and at the files that the linker reads. Never touches a board.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -10,12 +10,40 @@ nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtens
 # Everything else is refused, so a new package has to be added here on purpose.
 packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|embedded-hal(-async)?|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
+# What only a program that checks signatures may hold: the cryptography of RustCrypto.
+signature=auris-signature
+signature_packages='base16ct|const-oid|crypto-bigint|der|ecdsa|elliptic-curve|ff|generic-array|group|hmac'
+signature_packages+='|p256|primeorder|rand[_-]core|rfc6979|sec1|signature|subtle|version_check|zeroize'
+# What only a program with the radio driver may hold: the package with the closed libraries, those
+# libraries, and the names of theirs that look like a package.
+driver=auris-radio-esp32
+radio_package=esp-wifi-sys-esp32
+radio_files='lib(btdm-app|phy|rtc|coexist|printf)\.a'
+radio_names=' __esp_radio_printf$'
+# What only a program with Bluetooth may hold: the host, the async layer below it, and for pairing the
+# cryptography. In this order: Bluetooth, Embassy, small parts, cryptography, and what only runs on
+# this computer to make code.
+bluetooth=auris-bluetooth
+bluetooth_packages='trouble-host|bt-hci|btuuid|uuid'
+bluetooth_packages+='|embassy-(executor|executor-timer-queue|futures|sync|time|time-driver|time-queue-utils)'
+bluetooth_packages+='|byteorder|cordyceps|critical-section|embedded-hal|embedded-hal-async|embedded-io'
+bluetooth_packages+='|embedded-io-async|futures|futures-(channel|core|intrusive|io|sink|task|util)|hash32|heapless'
+bluetooth_packages+='|lock_api|nb|pin-project-lite|portable-atomic|scopeguard|stable_deref_trait|static_cell|void|zerocopy'
+bluetooth_packages+='|aes|base16ct|cipher|cmac|const-oid|crypto-bigint|dbl|der|elliptic-curve|ff|generic-array|group|hkdf'
+bluetooth_packages+='|hmac|inout|p256|ppv-lite86|primeorder|rand|rand_chacha|rand_core|sec1|subtle|zeroize'
+bluetooth_packages+='|convert_case|darling|darling_core|darling_macro|document-features|embassy-executor-macros|fnv'
+bluetooth_packages+='|ident_case|litrs|proc-macro2|quote|strsim|syn|trouble-host-macros|unicode-ident'
+bluetooth_packages+='|unicode-segmentation|version_check'
 fail() { echo "$1" >&2; exit 1; }
 tree() { cargo tree --locked --target $target -e normal,build,no-proc-macro --prefix none "$@" | awk '{ print $1 }' | sort -u; }
 
 # Macros run on this computer, so their packages are only looked at here.
-others=$(grep -E '^name = "(esp-|esp32|xtensa-lx)' Cargo.lock || true)
+others=$(grep -E '^name = "(esp-|esp32|xtensa-lx)' Cargo.lock | grep -vxF "name = \"$radio_package\"" || true)
 [ -z "$others" ] || fail "Cargo.lock holds: $others"
+others=$(awk -F '"' -v radio="$radio_package" -v driver="$driver" '
+  /^name = / { name = $2 }
+  /^ "/ { split($2, part, " "); if (part[1] == radio && name != driver) print name }' Cargo.lock)
+[ -z "$others" ] || fail "only $driver may use $radio_package, but these do too: $others"
 programs="auris-bootloader-esp32 $(cd examples/esp32 && printf 'example-esp32-%s ' *)"
 mkdir -p target/logs
 map=$PWD/target/logs/link-$$.map
@@ -25,11 +53,20 @@ cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $prog
 
 for package in $programs; do
   packages=$(tree -p "$package")
-  others=$(grep -vxE "$packages_ok" <<<"$packages" || true)
+  allowed=$packages_ok files_ok='' names_ok='' result="none from Espressif"
+  if grep -qx "$signature" <<<"$packages"; then allowed+="|$signature_packages"; fi
+  if grep -qxF "$bluetooth" <<<"$packages"; then
+    allowed+="|$bluetooth_packages"
+  fi
+  if grep -qxF "$driver" <<<"$packages"; then
+    allowed+="|$radio_package" files_ok="|$radio_files" names_ok=$radio_names
+    result="from Espressif only the radio libraries"
+  fi
+  others=$(grep -vxE "$allowed" <<<"$packages" || true)
   [ -z "$others" ] || fail "$package depends on: $others"
   names=$("$nm" -C "target/esp32/$target/release/$package")
   grep -qw _start <<<"$names" || fail "$package has no _start, so this check cannot read it"
-  others=$(grep -E "$espressif" <<<"$names" || true)
+  others=$(grep -E "$espressif" <<<"$names" | grep -vE "${names_ok:-^$}" || true)
   [ -z "$others" ] || fail "$package contains: $others"
 
   # The real build merges all packages into one file before the linker runs. This one keeps
@@ -39,8 +76,9 @@ for package in $programs; do
   files=$(awk '$1 == "LOAD" { print $2 }' "$map")
   grep -q '/libauris_chip_esp32-' <<<"$files" || fail "the link map of $package does not name its packages"
   # From .../libauris_boot-0123abcd.rlib to auris-boot. Rust's own object files have other names.
+  # Some packages have _ in their name, and here every name has -.
   others=$(sed -E 's#^.*/lib([^/]*)-[0-9a-f]+\.rlib$#\1#; s#^.*/##' <<<"$files" | tr _ - |
-    grep -vxE "$packages_ok|core|alloc|compiler-builtins|$package[-.].*\.o|symbols\.o" || true)
+    grep -vxE "$(tr _ - <<<"$allowed")$files_ok|core|alloc|compiler-builtins|$package[-.].*\.o|symbols\.o" || true)
   [ -z "$others" ] || fail "$package is linked with: $others"
-  echo "$package: $(wc -l <<<"$packages" | tr -d ' ') packages and $(wc -l <<<"$files" | tr -d ' ') linked files, none from Espressif"
+  echo "$package: $(wc -l <<<"$packages" | tr -d ' ') packages and $(wc -l <<<"$files" | tr -d ' ') linked files, $result"
 done

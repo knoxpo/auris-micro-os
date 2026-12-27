@@ -177,23 +177,32 @@ pub fn busy(us: u64) {
     }
 }
 
-/// Runs `f` with interrupts masked by the thread itself.
-pub fn masked(f: impl FnOnce()) {
-    MASKED_BY_THREAD.store(true, SeqCst);
-    f();
-    MASKED_BY_THREAD.store(false, SeqCst);
-    if port::switch_due() {
+/// Masks interrupts as a thread does it, not the kernel. Returns what [`unmask`] needs.
+pub fn mask() -> bool {
+    MASKED_BY_THREAD.swap(true, SeqCst)
+}
+
+/// Ends [`mask`], and makes the switch that waited for it.
+pub fn unmask(before: bool) {
+    MASKED_BY_THREAD.store(before, SeqCst);
+    if !before && port::switch_due() {
         auris_port_reschedule();
     }
 }
 
+/// Runs `f` with interrupts masked by the thread itself.
+pub fn masked(f: impl FnOnce()) {
+    let before = mask();
+    f();
+    unmask(before);
+}
+
 /// Runs `handler` as an interrupt would, on top of the current thread.
 pub fn interrupt(handler: impl FnOnce(&IsrCx)) {
-    // SAFETY: this is the port, and it asks for a switch below.
+    let before = mask();
+    // SAFETY: this is the port, and `unmask` asks for a switch.
     handler(&unsafe { IsrCx::new() });
-    if port::switch_due() {
-        auris_port_reschedule();
-    }
+    unmask(before);
 }
 
 /// Starts a thread that ends when `f` returns.

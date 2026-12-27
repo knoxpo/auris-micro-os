@@ -89,6 +89,10 @@ pub fn plan(
     if next > image_length {
         return Err(Error::TooLong);
     }
+    // Then the next header is aligned too, as reading flash needs.
+    if !length.is_multiple_of(4) {
+        return Err(Error::Misaligned(address));
+    }
     let flash = slot + data;
 
     let load = if address == 0 || length == 0 {
@@ -104,7 +108,7 @@ pub fn plan(
             pages: (offset + length).div_ceil(PAGE),
         }
     } else if COPY_TO.iter().any(|&range| within(address, length, range)) {
-        if !address.is_multiple_of(4) || !length.is_multiple_of(4) {
+        if !address.is_multiple_of(4) {
             return Err(Error::Misaligned(address));
         }
         Load::Copy {
@@ -203,6 +207,32 @@ mod tests {
         }
     }
 
+    /// The segments of `hello`, linked by auris-sections.x. The code follows the constants, so
+    /// both need the same page.
+    #[test]
+    fn maps_one_page_for_constants_and_code() {
+        let map = |address, flash, pages| Load::Map {
+            address,
+            flash,
+            pages,
+        };
+        for (constants, code, expected) in [
+            (0x1CD8, 0x400D_1D00, map(0x400D_0000, SLOT, 1)),
+            // The constants fill a page and end in the next one, and so does the code.
+            (0x1_1000, 0x400D_1028, map(0x400D_0000, SLOT + PAGE, 2)),
+            // Only the header of the code is left in the page of the constants.
+            (0xFFD8, 0x400D_0000, map(0x400D_0000, SLOT + PAGE, 1)),
+        ] {
+            let segment_a = segment(0x3F40_0020, constants);
+            let (load, at) = plan(&segment_a, SLOT, HEADER_LEN, 0x4_0000).unwrap();
+            let pages = (0x20 + constants).div_ceil(PAGE);
+            assert_eq!(load, map(0x3F40_0000, SLOT, pages));
+            let length = if constants < PAGE / 2 { 0x44A8 } else { 0xF800 };
+            let (load, _) = plan(&segment(code, length), SLOT, at, 0x4_0000).unwrap();
+            assert_eq!(load, expected, "{constants:#x}");
+        }
+    }
+
     #[test]
     fn refuses_memory_that_is_not_the_firmwares() {
         // The bootloader's code and data, ROM data, registers, and a range that wraps.
@@ -234,8 +264,122 @@ mod tests {
         );
         let odd = Err(Error::Misaligned(0x3FFC_0002));
         assert_eq!(plan(&segment(0x3FFC_0002, 8), SLOT, at, 0x1000), odd);
+        // Also in filler and in code that stays in flash.
+        let short = Err(Error::Misaligned(0));
+        assert_eq!(plan(&segment(0, 7), SLOT, at, 0x1000), short);
+        let short = Err(Error::Misaligned(0x400D_0020));
+        assert_eq!(plan(&segment(0x400D_0020, 7), SLOT, at, 0x1000), short);
         let shifted = Err(Error::Misaligned(0x400D_0000));
         assert_eq!(plan(&segment(0x400D_0000, 8), SLOT, at, 0x1000), shifted);
+        // The place has to fit in a page of 64 KiB, not only in a sector.
+        let sector = Err(Error::Misaligned(0x400D_1020));
+        assert_eq!(plan(&segment(0x400D_1020, 8), SLOT, at, 0x1000), sector);
+    }
+
+    struct Bytes(std::vec::Vec<u8>);
+
+    impl Flash for Bytes {
+        type Error = core::convert::Infallible;
+        fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
+            buf.copy_from_slice(&self.0[(offset - SLOT) as usize..][..buf.len()]);
+            Ok(())
+        }
+        fn program(&mut self, _: u32, _: &[u8]) -> Result<(), Self::Error> {
+            unreachable!()
+        }
+        fn erase_sector(&mut self, _: u32) -> Result<(), Self::Error> {
+            unreachable!()
+        }
+    }
+
+    /// Whatever the headers say: a program that is not refused stays away from the bootloader
+    /// and the ROM's memory, and shows only flash of its own slot.
+    #[test]
+    fn wrong_headers_reach_nothing_of_others() {
+        // Constants, code in the same page, data and code in RAM.
+        let parts = [
+            (0x3F40_0020, 0x1000),
+            (0x400D_1028, 0x2000),
+            (0x3FFC_0000, 0x100),
+            (0x4008_0000, 0x400),
+        ];
+        let mut good = std::vec![0; HEADER_LEN as usize];
+        good[..2].copy_from_slice(&[0xE9, parts.len() as u8]);
+        good[4..8].copy_from_slice(&0x400D_1028u32.to_le_bytes());
+        let mut words = std::vec![0, 4];
+        for (address, length) in parts {
+            words.extend([good.len(), good.len() + 4]);
+            good.extend(segment(address, length));
+            good.resize(good.len() + length as usize, 0);
+        }
+        let length = good.len() as u32;
+        assert_eq!(loadable(&mut Bytes(good.clone()), SLOT, length), Ok(true));
+        for short in (HEADER_LEN..length).step_by(4) {
+            assert_eq!(loadable(&mut Bytes(good.clone()), SLOT, short), Ok(false));
+        }
+
+        let borders = [
+            0,
+            SEGMENT_HEADER_LEN,
+            PAGE,
+            length,
+            0x3F40_0000,
+            0x3F80_0000,
+            0x3FF8_0000,
+            0x3FFA_E000,
+            0x3FFB_0000,
+            0x3FFE_0000,
+            0x3FFF_0000,
+            0x4007_8000,
+            0x4008_0000,
+            0x400A_0000,
+            0x400D_0000,
+            0x4040_0000,
+            0x8000_0000,
+        ];
+        let mut accepted = 0;
+        for word in words {
+            for value in borders.iter().flat_map(|border| {
+                [-0x1000, -4, -1, 0, 4, 0x20, 0x28, 0x1028].map(|by| border.wrapping_add_signed(by))
+            }) {
+                let mut bytes = Bytes(good.clone());
+                bytes.0[word..word + 4].copy_from_slice(&value.to_le_bytes());
+                if !loadable(&mut bytes, SLOT, length).unwrap() {
+                    continue;
+                }
+                accepted += 1;
+                let mut at = HEADER_LEN;
+                for _ in 0..bytes.0[1] {
+                    let header = bytes.0[at as usize..][..8].try_into().unwrap();
+                    let (load, next) = plan(&header, SLOT, at, length).unwrap();
+                    match load {
+                        Load::Copy {
+                            address, length, ..
+                        } => {
+                            let end = address + length;
+                            // The ROM's data and stacks with the bootloader's data behind them,
+                            // and the cache with the bootloader's code behind it.
+                            for (from, to) in [
+                                (0x3FFA_E000, 0x3FFB_0000),
+                                (0x3FFE_0000, 0x4000_0000),
+                                (0x4007_0000, 0x4008_0000),
+                            ] {
+                                assert!(end <= from || address >= to, "{load:x?}");
+                            }
+                        }
+                        Load::Map { flash, pages, .. } => {
+                            let pages_of_image = length.div_ceil(PAGE);
+                            assert!(flash >= SLOT, "{load:x?}");
+                            assert!((flash - SLOT) / PAGE + pages <= pages_of_image, "{load:x?}");
+                        }
+                        Load::Skip => {}
+                    }
+                    at = next;
+                }
+            }
+        }
+        // Another address in the same memory is fine, so some have to pass.
+        assert!(accepted > 20, "{accepted}");
     }
 
     #[test]

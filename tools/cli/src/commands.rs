@@ -1,9 +1,13 @@
 //! Every command with its options. Reading arguments, help, completion and suggestions all come
 //! from this one table.
 
-use crate::{IS_RELEASE, build, completion, doctor, flash, monitor, new, output::Failure, setup};
+use crate::{
+    IS_RELEASE, build, completion, doctor, explain, flash, inspect, monitor, new, output::Failure,
+    setup, wiring,
+};
 
 pub struct Command {
+    /// One word, or two if the first one is in [`GROUPS`].
     pub name: &'static str,
     /// One line, for lists.
     pub about: &'static str,
@@ -55,6 +59,12 @@ const SAVE: Flag = flag(
     "write the output to a new file too, without colours and control characters",
 );
 
+/// The first word of the commands that have two, and what they are about.
+pub const GROUPS: [(&str, &str); 2] = [
+    ("board", "Check a board file, or start a new one"),
+    ("inspect", "Show the pins or the memory of a project"),
+];
+
 pub const COMMANDS: &[Command] = &[
     Command {
         name: "new",
@@ -65,7 +75,12 @@ pub const COMMANDS: &[Command] = &[
             flag(
                 "--profile",
                 "<ID>",
-                "flash budget: micro. The other profiles are planned",
+                "flash budget: nano, lite or micro. The other profiles are planned",
+            ),
+            flag(
+                "--flash-size",
+                "<SIZE>",
+                "for lite: 1MB or 512KB. Without it, 1MB if that fits",
             ),
             flag("--target", "<ID>", "chip or module, such as esp32-wroom-32"),
             flag(
@@ -96,8 +111,8 @@ pub const COMMANDS: &[Command] = &[
         word: "",
         details: "\
 Compiles the project in the current folder and its bootloader, checks them, and writes
-target/auris/flash.bin, which holds the first 1 MiB of flash. It reports how much flash and
-memory they take, what is in the program and why, and also writes that to
+target/auris/flash.bin, which holds the start of flash with both. It reports how much flash
+and memory they take, what is in the program and why, and also writes that to
 target/auris/report.json.",
         options: &[LOCKED],
         example: "auris build --locked",
@@ -109,7 +124,7 @@ target/auris/report.json.",
         word: "",
         details: "\
 Builds, writes the program and the bootloader to the board, and restarts it. Calibration,
-factory data and settings on the board stay.",
+factory data and settings on the board stay, if it had the same profile and size before.",
         options: &[
             PORT,
             flag("--no-build", "", "write the result of the last build"),
@@ -149,6 +164,71 @@ window, waits for a board that is unplugged, and connects again.",
         ],
         example: "auris monitor --until \"hello, running for\" --seconds 10",
         run: monitor::run,
+    },
+    Command {
+        name: "board check",
+        about: "Check what is wired to which pin",
+        word: "<file>",
+        details: "\
+Checks the settings and the board file of the project, without a compiler and without a board.
+With <file>, it checks only that board file, also outside a project. Every problem has its file,
+line and reason, and most have a code, such as HW-001, which `auris explain HW-001` explains.",
+        options: &[],
+        example: "auris board check boards/device.toml",
+        run: wiring::check,
+    },
+    Command {
+        name: "board init",
+        about: "Start a new board file",
+        word: "<name>",
+        details: "\
+Writes boards/<name>.toml in the project, with the module that you choose and examples to change.
+In a terminal, it asks for what is missing. It changes no other file.",
+        options: &[
+            flag("--target", "<ID>", "chip or module, such as esp32-wroom-32"),
+            flag(
+                "--board",
+                "<ID>",
+                "start with the wiring of a known board, such as esp32-devkit-v1",
+            ),
+        ],
+        example: "auris board init device-2 --target esp32-wroom-32",
+        run: wiring::init,
+    },
+    Command {
+        name: "inspect pins",
+        about: "Show which pins are used and which are free",
+        word: "",
+        details: "\
+Shows every pin of the module, what the board file connects to it, and what to know before using
+it. Needs no compiler and no board.",
+        options: &[],
+        example: "auris inspect pins",
+        run: inspect::pins,
+    },
+    Command {
+        name: "inspect memory",
+        about: "Show what takes the memory",
+        word: "",
+        details: "\
+Builds the project, and shows how full each part of the memory is, with every stack, the largest
+variables and what each package takes. It works too if the program is over a limit in flash. It is
+measured in the finished program, and not on a running board.",
+        options: &[LOCKED],
+        example: "auris inspect memory --json",
+        run: inspect::memory,
+    },
+    Command {
+        name: "explain",
+        about: "Say why something is in the program, or what a code means",
+        word: "<what>",
+        details: "\
+For a code from a message, such as HW-001, it shows the long version. For a package, a driver, a
+device from the board file, or one of radio, ADC, update and battery, it builds the project and
+says whether it is in the program, why, and what it takes.",
+        options: &[LOCKED],
+        example: "auris explain auris-kernel",
+        run: explain::run,
     },
     Command {
         name: "setup",
@@ -259,17 +339,70 @@ pub fn find(name: &str) -> Result<&'static Command, Failure> {
         let known: Vec<_> = names().collect();
         Failure::usage(format!(
             "there is no command {name}.{} The commands are {}. See auris --help",
-            did_you_mean(name, names()),
+            did_you_mean(name, names().chain(GROUPS.map(|(group, _)| group))),
             known.join(", ")
         ))
     })
 }
 
+/// The commands that start with this word, if there are several.
+pub fn group(name: &str) -> Vec<&'static Command> {
+    let is_in = |c: &&Command| {
+        c.name
+            .split_once(' ')
+            .is_some_and(|(first, _)| first == name)
+    };
+    COMMANDS.iter().filter(is_in).collect()
+}
+
+/// The command that these arguments start with, and the rest of them.
+fn split(args: &[String]) -> Result<(&'static Command, &[String]), Failure> {
+    let (first, rest) = args.split_first().expect("it starts with a command");
+    let group = group(first);
+    if group.is_empty() {
+        return Ok((find(first)?, rest));
+    }
+    match rest.split_first() {
+        Some((second, rest)) if !second.starts_with('-') => {
+            Ok((find(&format!("{first} {second}"))?, rest))
+        }
+        _ => {
+            let names: Vec<_> = group
+                .iter()
+                .map(|c| format!("`auris {}`", c.name))
+                .collect();
+            Err(Failure::usage(format!(
+                "`{first}` needs one more word. Use {}",
+                names.join(" or ")
+            )))
+        }
+    }
+}
+
 /// Runs the command that these arguments start with, and returns what to print.
 pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let (name, rest) = args.split_first().expect("it starts with a command");
-    let command = find(name)?;
+    let (command, rest) = split(args)?;
     (command.run)(&Options::parse(command, rest)?, json)
+}
+
+/// For `--help` behind these arguments.
+pub fn help_for(args: &[String]) -> String {
+    match split(args) {
+        Ok((command, _)) => command.help(),
+        Err(_) => group_help(&args[0]).unwrap_or_else(overview),
+    }
+}
+
+fn group_help(name: &str) -> Option<String> {
+    let (_, about) = GROUPS.iter().find(|(group, _)| *group == name)?;
+    let rows: Vec<_> = group(name)
+        .iter()
+        .map(|c| (c.name.to_owned(), c.about))
+        .collect();
+    Some(format!(
+        "{about}.\n\n{}\n\n`auris <command> --help` explains one command.",
+        table(&rows)
+    ))
 }
 
 /// The commands with what they do, one on each line.
@@ -292,7 +425,10 @@ pub fn overview() -> String {
 
 fn help(options: &Options, _json: bool) -> Result<String, Failure> {
     match &options.word {
-        Some(name) => Ok(find(name)?.help()),
+        Some(name) => match group_help(name) {
+            Some(help) => Ok(help),
+            None => Ok(find(name)?.help()),
+        },
         None => Ok(overview()),
     }
 }
@@ -327,7 +463,12 @@ impl Options {
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             if !arg.starts_with('-') && !command.word.is_empty() {
-                if let Some(word) = &options.word {
+                if let Some(word) = &mut options.word {
+                    // A command can have two words.
+                    if command.name == "help" {
+                        *word = format!("{word} {arg}");
+                        continue;
+                    }
                     return Err(Failure::usage(format!(
                         "`{}` takes one {}, but got {word} and {arg}",
                         command.name,
@@ -444,18 +585,56 @@ mod tests {
             ("buildd", " Did you mean build?"),
             ("mointr", " Did you mean monitor?"),
             ("nwe", " Did you mean new?"),
+            ("inspct", " Did you mean inspect?"),
+            ("board chek", " Did you mean board check?"),
             ("erase", ""),
             ("xyz", ""),
             ("n", ""),
             ("", ""),
         ] {
-            assert_eq!(did_you_mean(word, names()), expected, "{word}");
+            let known = names().chain(GROUPS.map(|(group, _)| group));
+            assert_eq!(did_you_mean(word, known), expected, "{word}");
         }
         let flash = find("flash").ok().unwrap();
         let hint = |arg: &str| format!("{:?}", Options::parse(flash, &[arg.into()]).unwrap_err());
         assert!(hint("--mointor").contains("does not take --mointor. Did you mean --monitor? See"));
         assert!(hint("--dry-run=yes").contains("Did you mean --dry-run?"));
         assert!(!hint("--erase").contains("Did you mean"));
+    }
+
+    #[test]
+    fn a_command_can_have_two_words() {
+        let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        let args = words("board check x.toml");
+        let (command, rest) = split(&args).ok().unwrap();
+        assert_eq!((command.name, rest), ("board check", &args[2..]));
+        for (line, message) in [
+            (
+                "board",
+                "`board` needs one more word. Use `auris board check` or `auris board init`",
+            ),
+            (
+                "inspect --json",
+                "Use `auris inspect pins` or `auris inspect memory`",
+            ),
+            (
+                "board chek",
+                "there is no command board chek. Did you mean board check?",
+            ),
+        ] {
+            let error = split(&words(line)).err().unwrap();
+            assert!(error.message().contains(message), "{error:?}");
+        }
+        let pins = find("inspect pins").ok().unwrap().help();
+        assert_eq!(help_for(&words("inspect pins --help")), pins);
+        assert!(help_for(&words("board --help")).contains("  board init "));
+        // Every group has a line, and every line a group.
+        for command in COMMANDS {
+            if let Some((first, _)) = command.name.split_once(' ') {
+                assert!(GROUPS.iter().any(|(name, _)| *name == first), "{first}");
+            }
+        }
+        assert!(GROUPS.iter().all(|(name, _)| group(name).len() > 1));
     }
 
     #[test]

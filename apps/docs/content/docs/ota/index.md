@@ -8,7 +8,9 @@ code: [crates/boot/src/lib.rs, crates/boot/tests/power_cut.rs, ports/esp32/bootl
 
 Auris OTA is the part of Auris for updates. Today it has the half that makes an update safe: a bootloader with two slots, that goes back when a new version fails.
 
-**The transfer does not exist yet.** A device cannot receive an update from a phone or a network. Images are written over serial, and [`auris flash`](../cli/flash.md) always writes to slot A. Images are not signed.
+**The transfer does not exist yet.** A device cannot receive an update from a phone or a network. Images are written over serial, and [`auris flash`](../cli/flash.md) always writes to slot A, without a signature.
+
+The part on the device that checks a signed update and writes it is on the branch of phase 4. [Take an update](updates.md) describes it. Its test passed on the ESP32 with the profiles `micro` and `lite`.
 
 ## What works
 
@@ -24,6 +26,7 @@ These were shown on the ESP32, with test images written to both slots over seria
 - [Bootloader and slots](slots.md): what the bootloader checks before it starts a program
 - [Trial, confirm and roll back](trial.md): how a new version proves itself
 - [Image format](image-format.md): the bytes in flash
+- [Take an update](updates.md): how a signed update gets into the other slot
 
 ## One part for every chip
 

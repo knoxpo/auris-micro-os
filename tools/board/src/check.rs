@@ -38,6 +38,18 @@ pub struct Device {
     pub fields: Vec<(&'static str, String)>,
 }
 
+impl Device {
+    /// The pin that it is connected to, if it is not on a bus.
+    pub fn pin(&self) -> Option<u8> {
+        self.place.strip_prefix("GPIO")?.parse().ok()
+    }
+
+    /// What `bind` calls that place, such as input.
+    pub fn binding(&self) -> &'static str {
+        self.fields.first().map_or("", |(name, _)| name)
+    }
+}
+
 /// What a pin has to be able to do.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Use {
