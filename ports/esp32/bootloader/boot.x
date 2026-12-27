@@ -19,6 +19,8 @@ SECTIONS
 
   .data : ALIGN(4)
   {
+    /* The number of the bootloader comes first, where `image::bootloader_number` looks for it. */
+    KEEP(*(.auris.number))
     *(.rodata .rodata.* .srodata .srodata.*)
     *(.data .data.* .sdata .sdata.*)
     . = ALIGN(4);

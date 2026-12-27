@@ -12,13 +12,19 @@
 //!
 //! A device without room for slot B has only the first kind. It starts slot A if that is whole, and
 //! otherwise nothing. There is no trial and no way back.
+//!
+//! When nothing can start, [`recovery`] takes a new program over a cable.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 mod record;
+pub mod recovery;
 mod region;
 
-pub use record::{IMAGE_RECORD_LEN, ImageRecord, SELECTION_RECORD_LEN, Selection, crc32};
+pub use record::{
+    BOOTLOADER_MARK_LEN, IMAGE_RECORD_LEN, ImageRecord, SELECTION_RECORD_LEN, Selection,
+    bootloader_mark, bootloader_number, crc32,
+};
 pub use region::{RangeError, Region, RegionError, RegionFlash};
 use sha2::{Digest, Sha256};
 
@@ -134,7 +140,7 @@ pub struct Choice {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error<E> {
     Flash(E),
-    /// No slot holds an image that may start. The device needs serial recovery.
+    /// No slot holds an image that may start. See [`recovery`].
     NothingToStart,
     /// The slot does not hold a complete, matching image.
     InvalidImage,
@@ -346,19 +352,28 @@ pub fn check_image<F: Flash>(
     let Some(image) = ImageRecord::from_bytes(&bytes) else {
         return Ok(None);
     };
+    Ok(holds(flash, layout, slot, &image)?.then_some(image))
+}
+
+/// Whether the slot holds the image that this record describes, and it may start here.
+fn holds<F: Flash>(
+    flash: &mut F,
+    layout: &Layout,
+    slot: Slot,
+    image: &ImageRecord,
+) -> Result<bool, F::Error> {
     if image.target != layout.target
         || image.length == 0
         || image.length > layout.max_image()
         || !image.length.is_multiple_of(4)
     {
-        return Ok(None);
+        return Ok(false);
     }
 
     let mut hash = Sha256::new();
     hash_flash(flash, layout.slot(slot), image.length, &mut hash)?;
     let digest: [u8; 32] = hash.finalize().into();
-    let good = digest == image.sha256 && flash.loadable(layout.slot(slot), image.length)?;
-    Ok(good.then_some(image))
+    Ok(digest == image.sha256 && flash.loadable(layout.slot(slot), image.length)?)
 }
 
 /// Adds `length` bytes of flash to a hash. The length is a multiple of 4.

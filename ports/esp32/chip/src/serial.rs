@@ -1,4 +1,5 @@
-//! Serial input on UART0, received by interrupt. Output is in `console`.
+//! Serial input on UART0, received by interrupt. Output is in `console`. The bootloader has no
+//! interrupts and uses [`poll`].
 //!
 //! The hardware holds 128 bytes and the buffer here holds [`BUFFER`]. At 115200 baud a byte
 //! takes 87 microseconds.
@@ -73,6 +74,12 @@ pub fn start() {
         reg::write(INT_CLEAR, FULL | PAUSE | OVERFLOW | DAMAGED);
         reg::write(INT_ENABLE, FULL | PAUSE | OVERFLOW | DAMAGED);
     }
+}
+
+/// Takes a byte straight from the hardware, if there is one. Only for a program that never calls
+/// [`start`], such as the bootloader.
+pub fn poll() -> Option<u8> {
+    (waiting() != 0).then(take_from_fifo)
 }
 
 /// Takes the oldest byte, if there is one. Only one thread may call this.

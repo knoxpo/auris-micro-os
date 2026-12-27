@@ -31,6 +31,15 @@ impl Console {
         (unsafe { reg::read(STATUS) } >> 16) & 0xFF
     }
 
+    /// Sends these bytes as they are. Returns when all of them are in the send buffer.
+    pub fn send(bytes: &[u8]) {
+        for &byte in bytes {
+            while Self::waiting() >= 126 {}
+            // SAFETY: there is room in the send buffer.
+            unsafe { reg::write(FIFO, u32::from(byte)) };
+        }
+    }
+
     /// Waits until everything has left the buffer, plus the byte being sent.
     pub fn flush() {
         while Self::waiting() != 0 {}
@@ -41,11 +50,7 @@ impl Console {
 
 impl fmt::Write for Console {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        for byte in s.bytes() {
-            while Self::waiting() >= 126 {}
-            // SAFETY: there is room in the send buffer.
-            unsafe { reg::write(FIFO, u32::from(byte)) };
-        }
+        Self::send(s.as_bytes());
         Ok(())
     }
 }

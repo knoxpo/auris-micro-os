@@ -1,6 +1,6 @@
 //! Reads the ESP32 program format: a header, then segments of address, length and data.
 
-use auris_boot::Flash;
+use auris_boot::{BOOTLOADER_MARK_LEN, Flash};
 
 pub const HEADER_LEN: u32 = 24;
 pub const SEGMENT_HEADER_LEN: u32 = 8;
@@ -142,6 +142,15 @@ pub fn loadable<F: Flash>(flash: &mut F, slot: u32, length: u32) -> Result<bool,
         }
     }
     Ok(true)
+}
+
+/// The number of the bootloader in this flash. It is at the start of its first segment, where
+/// `boot.x` puts it. The ROM needs the bootloader at the same place in every layout.
+pub fn bootloader_number<F: Flash>(flash: &mut F) -> Result<u32, F::Error> {
+    let mut mark = [0; BOOTLOADER_MARK_LEN];
+    let at = crate::BOOTLOADER.start + HEADER_LEN + SEGMENT_HEADER_LEN;
+    flash.read(at, &mut mark)?;
+    Ok(auris_boot::bootloader_number(&mark))
 }
 
 #[cfg(test)]
