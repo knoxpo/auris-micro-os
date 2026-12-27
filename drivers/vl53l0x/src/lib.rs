@@ -10,9 +10,17 @@
 //! reason in `vl53l0x_api_core.c`.
 //!
 //! # What is left out
-//! ST's code first writes a long list of settings that nobody explains, and then measures the
-//! sensor's own errors. This driver does neither: it uses the sensor as it is after power on.
-//! So the range and accuracy in the datasheet are not promised.
+//! This driver uses the sensor as it is after power on, so the range and accuracy in the datasheet
+//! are not promised. ST's code does more:
+//!
+//! - It first writes a long list of settings that nobody explains.
+//! - It measures the sensor's own errors.
+//! - It switches the sensor's pins to 2.8 V, if it is built for that.
+//! - It reads a value from the sensor once, and before each start it writes that back between six
+//!   other writes, all without an explanation.
+//! - It takes a report back with 1 and then 0. Here it is only 1.
+//!
+//! If a real sensor ends in [`Error::NotReady`] or [`Error::Timeout`], look at the last two first.
 #![no_std]
 #![forbid(unsafe_code)]
 

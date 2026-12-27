@@ -90,7 +90,8 @@ When a light is off:
 | | What keeps it off |
 |---|---|
 | From `Board::take` on | The driver, until the program switches it on |
-| After a panic or an exception | The first thing that the panic handler does. A program that brings its own panic handler has to do it there |
+| After an exception | The runtime, before it prints anything. If that itself fails, the chip resets |
+| After a panic | The first thing that the panic handler does. A program that brings its own panic handler has to do it there |
 | While the chip resets, until `Board::take` | **Only a resistor on the board**, because no software can drive the pin then. For a light that is on when the pin is high, 10 kOhm from the pin to ground |
 | If the program hangs | Nothing. The pin stays as it is. The watchdog runs only for the first 5 seconds of a program |
 
@@ -113,8 +114,9 @@ that was plugged in again works. `reading.at` is when it was measured.
 
 The datasheet of the VL53L0X does not say how to measure. The few register numbers here are facts from
 ST's own C code, which has a BSD licence, and [the driver](../drivers/vl53l0x/src/lib.rs) says which
-file each comes from. It leaves out ST's unexplained settings and self-calibration, so **the range and
-accuracy in the datasheet are not promised**. Compare it with a ruler before a program relies on it.
+file each comes from. It leaves out ST's unexplained settings, the self-calibration, and an unexplained
+sequence of seven writes before each start, so **the range and accuracy in the datasheet are not
+promised**. Compare it with a ruler before a program relies on it.
 
 ### A voltage
 
@@ -172,7 +174,7 @@ An error frees the bus for the next device, if whatever blocks it lets go.
 
 - Every driver. They pass tests on the host with simulated parts, and `board-test` and
   [`bench`](../examples/esp32/bench) build, but neither has run on the ESP32 with them.
-- That a panic switches outputs off.
+- That a panic or an exception switches outputs off. `board-test` and `start-test` check it.
 - What a shared bus and a voltage do in a program, because `board-test` and `bus-test` have not run
   since they were added.
 - The I2C error for a device that does not answer. The first try reported a wrong one, and the
