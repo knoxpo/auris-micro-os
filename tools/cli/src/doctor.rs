@@ -227,6 +227,7 @@ fn read_project(folder: &Path) -> Result<Value, Failure> {
 /// A new folder that only this user can read. Everyone can write to the folder for temporary files
 /// on some systems, so one that is there already can hold a trap, such as a link.
 fn new_folder(parent: &Path) -> Result<PathBuf, Failure> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
