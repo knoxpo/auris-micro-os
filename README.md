@@ -12,18 +12,18 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, crash records |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, file system, crash records |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. Radio is not implemented yet |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
-| `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
+| `tools/` | Programs for your computer: the `auris` command, the checks of board files, the image packer, and a reader for storage volumes |
 | `drivers/` | Drivers for buttons, lights, a distance sensor and a voltage. They work on any chip |
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
 | `npm/` | The npm package that starts `auris`. Not published |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
+| `docs/` | The roadmap as a checklist, board files, the [format of storage volumes](docs/storage-format.md), the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -38,6 +38,7 @@ scripts/run.sh onboard 120 "onboard: button ok"        # the button and the ligh
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
+scripts/fs_size.sh                                    # measure how much code, RAM and stack the file system takes
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time

@@ -15,7 +15,8 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 1 of 6 | 2.1 is done. The rest of the phase is on `phase/2-radio-contract` |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 to M10 | none | Not started |
+| M4 | none | Only the file system for storage, see below |
+| M5 to M10 | none | Not started |
 
 **Next: K-02**, the 24-hour run. The decision in 0.6 was
 go and the chip basics are done, so the radio work in M2 can start too.
@@ -193,7 +194,10 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Own flash driver
 - [ ] Signing
 - [ ] Update sequence
-- [ ] Storage
+- [ ] Storage. Partly done: our own file system with files, folders, copy and move, in
+      `crates/fs`, its [format](storage-format.md), and a tool that reads images. Tested on a
+      computer, with a simulated disk whose power is cut at every write and erase. Not on the
+      ESP32 yet, and no program can use it yet
 - [ ] Diagnostics
 - [ ] Supervisor
 - [ ] Serial recovery in the bootloader
