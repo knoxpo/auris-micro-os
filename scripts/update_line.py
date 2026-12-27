@@ -362,10 +362,10 @@ def at_random():
         moment = moments.uniform(first, last)
         time.sleep(max(0, start + moment - time.monotonic()))
         selected = any(m[0] >= begin and m[1] == DONE for m in line.messages)
-        reset = time.monotonic()
         line.device.reset()
         # What the chip sent before may still be on its way.
-        version, state = line.running(reset + 0.15)
+        reset = time.monotonic() + 0.05
+        version, state = line.running(reset)
         right = version in (now, new) and (kind != "transfer" or version == now)
         right = right and (kind != "wait for the restart" or version == new)
         status, out = end(process)
