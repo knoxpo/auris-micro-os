@@ -1007,6 +1007,21 @@ button.au-part:hover,
   background: var(--color-fd-card);
   transition: border-color 200ms;
 }
+/* The whole system above its parts. */
+@media (min-width: 56rem) {
+  .au-module:first-child {
+    grid-column: 1 / -1;
+    grid-template-rows: 1fr;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1rem;
+  }
+  .au-module:first-child .au-module-text {
+    align-content: center;
+  }
+  .au-module:first-child .au-module-picture {
+    margin: 0.75rem 0.75rem 0.75rem 0;
+  }
+}
 .au-module:hover {
   border-color: var(--color-fd-primary);
 }
@@ -1535,7 +1550,9 @@ button.au-part:hover,
   font-size: 0.9375rem;
 }
 .au-scheduler > .faint {
-  margin-top: 0.75rem;
+  margin: 0.75rem 0 0;
+  color: #9a9eb3;
+  font-size: 0.8125rem;
 }
 @media (max-width: 40rem) {
   .au-dark {
@@ -1547,6 +1564,116 @@ button.au-part:hover,
     align-content: start;
     min-height: 8rem;
   }
+}
+
+/* Three threads and one mutex. */
+.au-scheduler svg g rect.held {
+  fill: #f2be7d;
+}
+.au-scheduler svg g rect.waits {
+  fill: none;
+  stroke: #f2be7d;
+  stroke-width: 1.5;
+  stroke-dasharray: 3 4;
+}
+.au-inherit-key {
+  display: flex;
+  gap: 1.25rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  color: #b8bbcb;
+  font-size: 0.8125rem;
+  list-style: none;
+}
+.au-inherit-key li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+}
+.au-inherit-key li::before {
+  width: 1.25rem;
+  height: 0.25rem;
+  background: #f2be7d;
+  content: "";
+}
+.au-inherit-key li[data-kind="waits"]::before {
+  height: 0.75rem;
+  border: 1.5px dashed #f2be7d;
+  border-radius: 0.1875rem;
+  background: none;
+}
+.au-inherit-work {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 1.25rem;
+  font-size: 0.875rem;
+}
+.au-inherit-work span {
+  display: flex;
+  justify-content: space-between;
+}
+.au-inherit-work output {
+  color: #b0b1ff;
+  font: 600 0.875rem var(--font-mono);
+}
+.au-inherit-result {
+  min-height: 4.75rem;
+  margin: 1rem 0 0;
+  color: #b8bbcb;
+  font-size: 0.9375rem;
+}
+.au-inherit-result strong {
+  color: #f8f7f3;
+}
+
+/* What the kernel asks of a chip. */
+.au-port {
+  display: grid;
+  gap: 1.25rem;
+}
+.au-port-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.875rem 1.125rem;
+  border: 1px solid #343849;
+  border-radius: var(--auris-radius-control);
+}
+.au-port-side span {
+  color: #b8bbcb;
+  font-size: 0.875rem;
+}
+.au-port > .au-port-side,
+.au-port-side[data-on] {
+  border-color: #b0b1ff;
+  background: #26284a;
+}
+.au-port ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: 1.25rem;
+  padding-inline: 1.125rem;
+}
+.au-port li {
+  display: grid;
+  gap: 0.375rem;
+  align-content: start;
+}
+.au-port li strong {
+  font-size: 0.9375rem;
+}
+.au-port code {
+  color: #b0b1ff;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-port-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 0.75rem;
 }
 
 /* The five variants. */
@@ -1991,6 +2118,23 @@ button.au-part:hover,
 }
 .au-code ol strong {
   color: var(--color-fd-foreground);
+}
+/* The longest sample decides, so that the page does not move with the choice. */
+.au-primitive {
+  align-items: start;
+}
+.au-primitive a {
+  color: var(--color-fd-primary);
+  font-weight: 600;
+}
+@media (min-width: 60rem) {
+  .au-primitive {
+    min-height: 24rem;
+  }
+  .au-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
 }
 .au-codes > div {
   display: grid;
@@ -2784,6 +2928,9 @@ button.au-part:hover,
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
   margin-top: 1.25rem;
+}
+.au-choices[data-count="2"] {
+  grid-template-columns: 1fr 1fr;
 }
 .au-choices button {
   min-height: 3.25rem;

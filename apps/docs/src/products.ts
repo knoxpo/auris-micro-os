@@ -1,4 +1,4 @@
-/** The four products, each with a page of its own beside the documentation. */
+/** The products, each with a page of its own beside the documentation. */
 export const products = [
   {
     name: 'Auris Micro OS',
@@ -7,7 +7,16 @@ export const products = [
     title: 'Auris Micro OS: a system that keeps time',
     description:
       'A small real-time operating system in Rust. The most urgent thread always runs, and one family is planned for five sizes of device.',
-    short: 'The kernel, the package for your program, and the boards.',
+    short: 'The whole system: kernel, package, drivers and boards.',
+  },
+  {
+    name: 'Auris Kernel',
+    url: '/kernel',
+    docs: '/docs/kernel',
+    title: 'Auris Kernel: the base that everything stands on',
+    description:
+      'The kernel decides which thread runs, wakes those that wait, and keeps the time. It knows no chip and never allocates memory.',
+    short: 'Threads, time, and ways to work together.',
   },
   {
     name: 'CLI',
