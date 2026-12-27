@@ -20,7 +20,7 @@ fn read(app: &str, board: &str, targets: &[(&str, &str)]) -> Result<Project, Ref
         SETTINGS => Ok(app.to_owned()),
         "board.toml" => Ok(board.to_owned()),
         "boards/calibration.toml" => Ok(CALIBRATION.to_owned()),
-        "falls.toml" => Ok(CALIBRATION.replace("measured_mv = 4000", "measured_mv = 1000")),
+        "falls.toml" => Ok(CALIBRATION.replace("measured_mv = 4100", "measured_mv = 1050")),
         "mixed.toml" => Ok(CALIBRATION.replace("reported_mv = 4000", "reported_mv = 1000")),
         "half.toml" => Ok(CALIBRATION.replace("[high]", "[higher]")),
         _ => Err("no such file".to_owned()),
@@ -78,6 +78,7 @@ fn every_check_has_a_passing_and_a_failing_example() {
 fn wrong_board_files_are_refused() {
     const I2C: &str =
         "[buses.i2c0]\ntype = \"i2c\"\nbind = { sda = 21, scl = 22 }\nfrequency_hz = 100000\n";
+    let fast = format!("{}pull_up_ohms = ", I2C.replace("100000", "400000"));
     const LED: &str = "[devices.led]\ndriver = \"auris-gpio-led\"\n";
     const BUTTON: &str = "[devices.start]\ndriver = \"auris-gpio-button\"\n";
     const SENSOR: &str = "[devices.level]\ndriver = \"auris-vl53l0x\"\n";
@@ -251,6 +252,10 @@ fn wrong_board_files_are_refused() {
             ":9: HW-009: 23501 ohm is so high that the line rises too slowly for i2c0 at 100000 Hz. Use 1000 to 23500 ohm",
         ),
         (
+            "FAST7001",
+            ":9: HW-009: 7001 ohm is so high that the line rises too slowly for i2c0 at 400000 Hz. Use 1000 to 7000 ohm",
+        ),
+        (
             "I2Cpull_up_ohms = true",
             ":9: pull_up_ohms in [buses.i2c0] has to be a number",
         ),
@@ -279,6 +284,7 @@ fn wrong_board_files_are_refused() {
     ] {
         let rest = rest
             .replacen("I2C", I2C, usize::from(rest.starts_with("I2C")))
+            .replace("FAST", &fast)
             .replace("LED", LED)
             .replace("BUTTON", BUTTON)
             .replace("SENSOR", SENSOR)
@@ -293,6 +299,24 @@ fn wrong_board_files_are_refused() {
         };
         assert!(error.starts_with(&message), "{message}\nis not in\n{error}");
         assert!(!error.contains('\n'), "{error}");
+    }
+}
+
+/// The numbers next to those that are refused above.
+#[test]
+fn pull_ups_at_the_limits_are_accepted() {
+    for (frequency, ohms) in [
+        (100_000, 1000),
+        (100_000, 23_500),
+        (400_000, 1000),
+        (400_000, 7000),
+    ] {
+        let board = format!(
+            "{BOARD}[buses.i2c0]\ntype = \"i2c\"\nbind = {{ sda = 21, scl = 22 }}\nfrequency_hz = {frequency}\npull_up_ohms = {ohms}\n"
+        );
+        if let Err(refused) = read(APP, &board, TARGETS) {
+            panic!("{}", lines(&refused.problems));
+        }
     }
 }
 

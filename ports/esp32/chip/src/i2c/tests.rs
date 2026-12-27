@@ -428,7 +428,7 @@ fn late_refusals_belong_to_the_step_before() {
 #[test]
 fn frees_a_device_that_hangs_in_a_byte() {
     for byte in [0x00, 0x01, 0x80, 0xAA, 0x55, 0xFE, 0xFF] {
-        for clocks in 0..9 {
+        for (clocks, clock_free) in (0..18).map(|n| (n / 2, n % 2 == 0)) {
             let mut master = master();
             master.hardware.device.memory[0] = byte;
             let bus = &mut master.hardware;
@@ -437,7 +437,9 @@ fn frees_a_device_that_hangs_in_a_byte() {
             for _ in 0..clocks {
                 bus.bit(true);
             }
-            bus.drive(true, true);
+            // If the clock is still low, the device has not even shown its next bit, so it needs a
+            // clock more: 9 for a whole byte of zeros.
+            bus.drive(clock_free, true);
             let hangs = !bus.data();
             check_reading(&mut master);
             assert!(!hangs || master.hardware.clocks_by_hand > 0);

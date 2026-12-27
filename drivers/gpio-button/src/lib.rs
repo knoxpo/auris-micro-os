@@ -188,6 +188,9 @@ mod tests {
         let levels = [(2000, true), (2500, false)];
         let expected = vec![(2550, Pressed)];
         assert_eq!(events(button(false), &levels, 3000), expected);
+        // A contact that opens for a moment while it is held was not let go.
+        let levels = [(100, true), (110, false)];
+        assert_eq!(events(button(false), &levels, 10_000), []);
     }
 
     #[test]
