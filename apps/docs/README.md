@@ -74,7 +74,7 @@ page holds only that.
 |---|---|
 | `kernel-ready-queue` | `crates/kernel/src/sched.rs` |
 | `boot-slots` | `crates/boot/src/lib.rs` |
-| `cli-emulator` | `tools/cli/src`. `src/emulator.test.ts` compares it with real output |
+| `cli-emulator` | `tools/cli/src`. `scripts/cli-data.ts` takes help and completions from the real command, and `src/emulator.test.ts` checks the rest |
 | `system-layers` | `docs/roadmap.md` for what works, and the code for the bridges |
 | `profiles` | `brand/tokens/auris.tokens.json` |
 | `esp32-memory` | `tools/pack/src/lib.rs`, `ports/esp32/runtime/auris-memory.x` |

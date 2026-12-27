@@ -1,44 +1,77 @@
 import { expect, test } from 'bun:test';
-import { complete, CREATE, run, type Shell } from './emulator';
+import { accept, type Answer, candidates, run, type Shell } from './emulator';
 
-const text = (input: string, shell: Shell = { inside: false }) =>
-  run(input, shell)
-    .lines.map((line) => line.text)
-    .join('\n');
-const inside: Shell = { project: 'device', inside: true };
+const home: Shell = { inside: false };
+const inside: Shell = { project: 'device', board: 'esp32-devkit-v1', inside: true };
+const said = (answer: Answer) => answer.lines.map((line) => line.text).join('\n');
+const text = (input: string, shell = home) => said(run(input, shell));
+const names = (input: string, shell = home) => candidates(input, shell).map(({ name }) => name).join(' ');
 
-// The expected texts were printed by the real command.
+// The expected texts were printed by the real command, at the commit in cli-data.json.
 test('says what the real command says', () => {
-  expect(text(CREATE)).toBe(
-    'Created device\n  profile  micro\n  target   esp32-wroom-32\n  board    boards/device.toml\nNext: cd device && auris build',
+  expect(text('auris biuld')).toBe(
+    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, setup, doctor, completion, help. See auris --help',
   );
-  expect(text('auris build', inside)).toBe(
-    'Built device 0.1.0\n  profile     micro\n  target      esp32-wroom-32\n  program     81 of 704 KiB\n  bootloader  23 KiB\n  for flash   target/auris/flash.bin',
+  expect(text('auris flash --mointor', inside)).toBe(
+    'error: `flash` does not take --mointor. Did you mean --monitor? See auris flash --help',
   );
-  expect(text('auris test')).toBe(
-    'error: there is no command test. The commands are new, build, flash, monitor and doctor. See auris --help',
+  expect(text('auris new x --profile micor')).toBe(
+    'error: there is no profile micor. The profiles are nano, lite, micro, micro-plus, edge. Only micro works so far. Did you mean micro?',
   );
-  expect(text('auris new x --profile nano --target esp32-wroom-32')).toBe(
-    'error: the profile nano is planned and does not work yet. Use micro',
+  expect(text('auris build', inside)).toContain(
+    'Built device 0.1.0\n  profile     micro\n  target      esp32-wroom-32\n  program     81 of 704 KiB\n  bootloader  23 of 48 KiB',
   );
-  expect(text('auris doctor', inside)).toContain(
-    'ok       project settings  profile micro, target esp32-wroom-32',
-  );
+  expect(text('auris setup --dry-run')).toContain('  ESP32 compiler 1.100.0.0   already there');
+  expect(text('auris doctor')).toContain('ok       Rust              1.100.1\n');
+  expect(text('auris erase')).not.toContain('Did you mean');
 });
 
-test('refuses what the real command refuses', () => {
-  expect(text('auris flash')).toStartWith('error: there is no auris.toml');
-  expect(text('auris new Device --profile micro')).toContain('cannot be a project name');
-  expect(text('auris new d --profile micro --target esp32-wroom-32')).toContain('Add --os-path');
-  expect(text('auris flash --dry-run --monitor', inside)).toContain('nothing to show');
-  expect(text('auris build --fast', inside)).toContain('`build` does not take --fast');
-  expect(run('auris flash --dry-run', inside).board).toBeUndefined();
-  expect(run('auris flash --monitor', inside).board).toBe('restart and show');
+test('asks for what is missing in auris new', () => {
+  const name = run('auris new', home).question;
+  expect(name?.title).toBe('What is the project called?');
+  const flash = name?.answer('device').question;
+  expect(flash?.title).toBe('How much flash may it take?');
+  expect(flash?.items?.[flash.first ?? 0].name).toBe('micro');
+  // A planned profile says so, and asks again.
+  const again = flash?.answer('edge');
+  expect(again && said(again)).toContain('is planned and does not work yet');
+  expect(again?.question?.title).toBe(flash?.title);
+  const board = flash?.answer('micro').question;
+  expect(board?.items?.map((item) => item.name)).toEqual(['esp32-devkit-v1', 'esp32-bench', 'esp32-wroom-32']);
+  const done = board?.answer('esp32-devkit-v1');
+  expect(done && said(done)).toContain('board    boards/esp32-devkit-v1.toml');
+  expect(done?.shell.project).toBe('device');
+  expect(() => name?.answer('Device')).toThrow('cannot be a project name');
 });
 
-test('completes a word that is clear', () => {
-  expect(complete('auris fl', inside)).toBe('auris flash ');
-  expect(complete('cd de', inside)).toBe('cd device ');
-  expect(complete('auris --mo', inside)).toBe('auris --monitor ');
-  expect(complete('auris m', inside)).toBe('auris m');
+test('opens a list when auris is alone', () => {
+  expect(run('auris', home).question?.items).toHaveLength(4);
+  const menu = run('auris', inside).question;
+  expect(menu?.items).toHaveLength(8);
+  expect(menu?.answer('flash --monitor').board).toBe('restart and show');
+  expect(menu?.answer('monitor --screen').board).toBe('restart on a full screen');
+});
+
+// The same cases as in tools/cli/src/completion.rs.
+test('completes as the real command does', () => {
+  expect(names('auris f')).toBe('flash');
+  expect(names('auris --')).toBe('--version --help');
+  expect(names('auris new device --profile ')).toBe('micro');
+  expect(names('auris new --profile=m')).toBe('--profile=micro');
+  expect(names('auris new --board ')).toBe('esp32-devkit-v1 esp32-bench');
+  expect(names('auris new --board=esp32-devkit-v1 --b')).toBe('');
+  expect(names('auris new --target e')).toBe('esp32-wroom-32');
+  expect(names('auris help mo')).toBe('monitor');
+  expect(names('auris help monitor mo')).toBe('');
+  expect(names('auris completion ')).toBe('bash zsh fish powershell --json --no-input --help');
+  expect(names('auris flash --n')).toBe('--no-build --no-input');
+  expect(names('auris flash --seconds ')).toBe('');
+  expect(names('auris nonsense ')).toBe('');
+});
+
+test('completes the shell around it too', () => {
+  expect(names('a')).toBe('auris');
+  expect(names('cd d', { ...inside, inside: false })).toBe('device');
+  expect(names('cat src', inside)).toBe('src/main.rs');
+  expect(accept('auris fl', { name: 'flash', about: '' })).toBe('auris flash ');
 });

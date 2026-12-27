@@ -33,7 +33,13 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 
 ## Try it here
 
-::demo cli-emulator The auris command, emulated in the browser, with a board that is emulated too. Its messages are those of the real command. Write a program to the board, then make it panic or hang.
+This is the new, guided version of the command. It is on the branch `phase/3-boards-and-sdk`, and not in `main` yet. The rest of this page describes `main`.
+
+- Start typing, and a list shows what fits. In a real shell, the Tab key brings it.
+- Type `auris` alone to choose from a list.
+- Type `auris new`, and it asks for whatever is missing.
+
+::demo cli-emulator The auris command, emulated in the browser, with a board that is emulated too. Its help, completions and messages come from the real command. Write a program to the board, then make it panic or hang.
 
 ## Build it
 

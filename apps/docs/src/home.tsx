@@ -233,7 +233,7 @@ export function Home() {
 
         <Section
           title="Try the command line"
-          text="No board needed. Create a project, write it to an emulated board, then make it crash and see what comes back."
+          text="No board needed. Start typing and the list shows what fits, or type auris alone and choose. Then write a program to the emulated board, and make it crash."
         >
           <CliEmulator />
         </Section>
