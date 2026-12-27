@@ -53,18 +53,22 @@ the code. Nothing else had to change:
 - **The image format is the same**, and espflash still writes it. Without a gap to fill, it adds no
   filler. If the constants would end in the first 36 bytes of a page, espflash makes them longer and
   the addresses no longer fit, so the linker script makes them longer first.
-- **The bootloader is the same, byte for byte.** It always mapped the pages of each part by itself. So an
-  older bootloader starts new programs, and a new one starts old programs. If an address did not fit its
-  place in flash, both would refuse the program, as before.
+- **The bootloader did not change for this.** It always mapped the pages of each part by itself. So an
+  older bootloader starts new programs, and a new one starts old programs. `kernel-test` passed both ways
+  for Micro in the emulator. If an address does not fit its place in flash, both refuse the program, as before.
+- **Alignment:** the constants always start right behind the headers, also if one of them needs a larger
+  alignment. Otherwise up to 64 KiB of filler could come back.
 - **Addresses in crash records** are still those of the program file, so its debugging symbols fit.
 - **What can be seen by accident:** the mapped pages have always shown what is next to a part in the file,
   such as headers and the first content of RAM. Now also the constants can be read as code in that one
   page, and the code as constants. Nobody can write there, and nothing in it is secret.
 
 This ran in the emulator: `kernel-test`, `start-test`, `crash-test`, `flash-test` and `hello`. `start-test`
-reads the whole page through both addresses and compares it with flash. It also passed there with
-80 KB more constants and code, so that the shared page is not the first one. **A page that is mapped twice
-has not been seen on the ESP32.** This makes 100 starts in a row there:
+reads the whole page through both addresses and compares it with flash. It also passed there with 80 KB more
+constants and code, so that the shared page is not the first one. Programs whose constants end 8 or 4 bytes
+before a page, or 36 or 44 bytes behind its start, started there too, and so did one with 200 KB more
+constants, 90 KB more code and 90 KB more data. **A page that is mapped twice has not been seen on the
+ESP32.** This makes 100 starts in a row there:
 
 ```bash
 scripts/run.sh hello 10 "running for 1" && scripts/board.sh bash -c 'for n in $(seq 100); do
