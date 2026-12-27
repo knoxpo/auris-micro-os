@@ -66,6 +66,12 @@ fn assert_cancelled(mut terminal: Terminal) {
     assert!(terminal.echoes());
 }
 
+/// Whether it shows this command with the path that it was started by, which may take two lines.
+fn shows_command(terminal: &Terminal, args: &str) -> bool {
+    let text = terminal.screen.text().replace('\n', "");
+    text.contains(&format!("$ {} {args}", env!("CARGO_BIN_EXE_auris")))
+}
+
 #[test]
 fn the_menu_fits_the_folder() {
     let folder = project("menu");
@@ -108,7 +114,7 @@ fn the_menu_fits_the_folder() {
     outside.press(ENTER);
     assert_eq!(outside.end(), Some(0));
     let text = outside.screen.text();
-    assert!(text.contains("$ auris help\n"), "{text}");
+    assert!(shows_command(&outside, "help"), "{text}");
     assert!(text.contains("usage: auris <command>"), "{text}");
 }
 
@@ -149,7 +155,7 @@ fn a_key_never_prints_the_list_again() {
     );
     menu.press(ENTER);
     menu.end();
-    assert!(menu.screen.text().contains("$ auris doctor\n"));
+    assert!(shows_command(&menu, "doctor"));
 }
 
 #[test]
@@ -317,6 +323,7 @@ fn it_does_not_ask_when_nobody_can_answer() {
         (&["new"], "the name is missing"),
         (&["new", "pump"], "--profile is missing"),
         (&["monitor"], "there are several USB serial adapters"),
+        (&["flash"], "there are several USB serial adapters"),
     ] {
         let mut runs: Vec<_> = ["--json", "--no-input"]
             .map(|option| command(&folder, &[args, &[option]].concat()))
@@ -336,8 +343,8 @@ fn it_does_not_ask_when_nobody_can_answer() {
             let text = run.screen.text().replace('\n', "");
             assert!(text.contains(message), "{shown}: {text}");
         }
-        // A pipe on one side.
-        for redirect in ["</dev/null", "2>errors"] {
+        // Something else than a terminal on one side.
+        for redirect in ["</dev/null", "2>errors", ">file"] {
             let mut run = command(&folder, &[]);
             let program = run.get_program().to_owned();
             run = {

@@ -6,7 +6,7 @@ use console::style;
 use crate::{
     commands,
     output::{Failure, print_error},
-    project, prompt,
+    project, prompt, ui,
 };
 
 /// Name, explanation and arguments of each choice.
@@ -74,7 +74,7 @@ pub fn run() -> Result<String, Failure> {
         .map(|(name, about, args)| (*args, (*name).to_owned(), (*about).to_owned()))
         .collect();
     let chosen = prompt::select("What do you want to do?", &items, None)?;
-    let command = format!("$ auris {}", chosen.join(" "));
+    let command = format!("$ {}", ui::command(chosen));
     print_error(&style(command).for_stderr().dim().to_string());
     let args: Vec<_> = chosen.iter().map(|arg| (*arg).to_owned()).collect();
     commands::run(&args, false)

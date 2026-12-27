@@ -4,6 +4,7 @@
 use std::{
     env,
     io::{self, IsTerminal},
+    path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
@@ -121,9 +122,58 @@ fn boxed(text: &str, columns: usize) -> String {
     out + "\n" + &edge(format!("╰{line}╯"))
 }
 
+/// A command to type in a shell. Until a release puts `auris` in PATH, people call it by its path.
+pub fn command(args: &[&str]) -> String {
+    let mut words = vec![quoted(&program())];
+    words.extend(args.iter().map(|arg| quoted(arg)));
+    words.join(" ")
+}
+
+fn program() -> String {
+    let called = env::args_os().next().map(PathBuf::from).unwrap_or_default();
+    let by_path = called.components().count() > 1;
+    match std::path::absolute(&called) {
+        Ok(path) if by_path => path.display().to_string(),
+        _ => "auris".into(),
+    }
+}
+
+/// One word for a shell: PowerShell on Windows, and otherwise any other.
+fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=\\".contains(c);
+    if !word.is_empty()
+        && word
+            .chars()
+            .all(|c| plain(c) && (c != '\\' || cfg!(windows)))
+    {
+        return word.to_owned();
+    }
+    format!(
+        "'{}'",
+        word.replace('\'', if cfg!(windows) { "''" } else { r"'\''" })
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shell_reads_a_quoted_word_as_one() {
+        let sh = |word: &str| {
+            let script = format!("printf %s {}", quoted(word));
+            let output = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .output();
+            String::from_utf8(output.unwrap().stdout).unwrap()
+        };
+        assert_eq!(quoted("/a/b-c_1.0"), "/a/b-c_1.0");
+        if cfg!(unix) {
+            for word in ["", "/my files/auris", "it's", "a\\b", "$HOME;*", "é"] {
+                assert_eq!(sh(word), word);
+            }
+        }
+    }
 
     #[test]
     fn a_box_needs_room() {

@@ -11,7 +11,7 @@ use std::{
     },
     path::Path,
     process::{Child, Command, Stdio},
-    sync::mpsc::{Receiver, channel},
+    sync::mpsc::{Receiver, RecvTimeoutError, channel},
     thread,
     time::{Duration, Instant},
 };
@@ -144,9 +144,17 @@ impl Terminal {
     }
 
     /// Waits for the end, and returns the exit code.
+    #[track_caller]
     pub fn end(&mut self) -> Option<i32> {
-        while let Ok(bytes) = self.output.recv_timeout(Duration::from_secs(20)) {
-            self.screen.show(&bytes);
+        loop {
+            match self.output.recv_timeout(Duration::from_secs(20)) {
+                Ok(bytes) => self.screen.show(&bytes),
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    self.child.kill().unwrap();
+                    panic!("it does not end:\n{}", self.screen.text());
+                }
+            }
         }
         self.child.wait().unwrap().code()
     }

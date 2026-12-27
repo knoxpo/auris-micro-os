@@ -63,8 +63,8 @@ There is no release yet, so building it here is the only way to get the command.
 `auris` alone shows a list of what you can do in the folder. In a terminal it asks for what is
 missing, and then shows the same command without questions, such as
 `auris new device --profile micro --board esp32-devkit-v1 --os-path <this folder>`. It never asks
-in a script: with `--json`, `--no-input`, `AURIS_NO_INPUT=1`, `CI=1` or without a terminal, a
-missing answer ends with exit code 2 and the name of the option.
+in a script: with `--json`, `--no-input`, `AURIS_NO_INPUT=1`, `CI=1`, without a terminal, or if its
+output goes to a file or a pipe, a missing answer ends with exit code 2 and the name of the option.
 
 `auris --help` lists the commands, and `auris flash --help` explains one. For completion with the
 Tab key, put the command in your PATH and see `auris completion --help`.

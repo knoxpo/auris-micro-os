@@ -152,19 +152,13 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let text =
         format!("Created {name}\n  profile  {profile}\n  target   {target}\n  board    {board}");
     if !ui::is_shown() {
-        if asked {
-            print_error(&format!(
-                "The same without questions:\n  {}",
-                command(&again)
-            ));
-        }
         return Ok(format!("{text}\nNext: cd {name} && auris build"));
     }
     let mut text = ui::result(&text);
     if asked {
-        text += &format!("\nThe same without questions:\n  {}", command(&again));
+        text += &format!("\nThe same without questions:\n  {}", ui::command(&again));
     }
-    let flash = command(&["flash", "--monitor"]);
+    let flash = ui::command(&["flash", "--monitor"]);
     Ok(text + &format!("\nNext:\n  cd {name}\n  {flash}"))
 }
 
@@ -280,38 +274,6 @@ fn ask_module() -> Result<(Option<String>, Option<String>), Failure> {
     let targets = targets.map(|(id, about)| ((Some(id.clone()), None), id, about));
     let items: Vec<_> = boards.chain(targets).collect();
     prompt::select("Which board do you have?", &items, None)
-}
-
-/// A command to type in a shell. Until a release puts `auris` in PATH, people call it by its path.
-fn command(args: &[&str]) -> String {
-    let mut words = vec![quoted(&program())];
-    words.extend(args.iter().map(|arg| quoted(arg)));
-    words.join(" ")
-}
-
-fn program() -> String {
-    let called = env::args_os().next().map(PathBuf::from).unwrap_or_default();
-    let by_path = called.components().count() > 1;
-    match std::path::absolute(&called) {
-        Ok(path) if by_path => path.display().to_string(),
-        _ => "auris".into(),
-    }
-}
-
-/// One word for a shell: PowerShell on Windows, and otherwise any other.
-fn quoted(word: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=\\".contains(c);
-    if !word.is_empty()
-        && word
-            .chars()
-            .all(|c| plain(c) && (c != '\\' || cfg!(windows)))
-    {
-        return word.to_owned();
-    }
-    format!(
-        "'{}'",
-        word.replace('\'', if cfg!(windows) { "''" } else { r"'\''" })
-    )
 }
 
 /// Returns the target ID and its chip.
@@ -509,23 +471,6 @@ mod tests {
         match result {
             Ok(_) => panic!("this has to fail"),
             Err(failure) => format!("{failure:?}"),
-        }
-    }
-
-    #[test]
-    fn a_shell_reads_a_quoted_word_as_one() {
-        let sh = |word: &str| {
-            let script = format!("printf %s {}", quoted(word));
-            let output = std::process::Command::new("sh")
-                .args(["-c", &script])
-                .output();
-            String::from_utf8(output.unwrap().stdout).unwrap()
-        };
-        assert_eq!(quoted("/a/b-c_1.0"), "/a/b-c_1.0");
-        if cfg!(unix) {
-            for word in ["", "/my files/auris", "it's", "a\\b", "$HOME;*", "é"] {
-                assert_eq!(sh(word), word);
-            }
         }
     }
 

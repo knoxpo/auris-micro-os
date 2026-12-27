@@ -32,6 +32,8 @@ pub fn allowed() -> bool {
         && !set("CI")
         && !ui::is_dumb()
         && io::stdin().is_terminal()
+        // Whoever sends the normal output elsewhere would not see what is asked about.
+        && io::stdout().is_terminal()
         && io::stderr().is_terminal()
 }
 

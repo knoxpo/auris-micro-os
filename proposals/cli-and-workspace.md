@@ -104,7 +104,7 @@ a project and builds it, so the template cannot break unnoticed.
   `flash --dry-run` never asks.
 - `setup` asks once, after it has shown everything.
 - Nobody is asked with `--json`, `--no-input`, `AURIS_NO_INPUT` or `CI` (unless they are empty, `0`
-  or `false`), with `TERM=dumb`, or if the input or the error output is not a terminal. A missing
+  or `false`), with `TERM=dumb`, or if the input, the output or the error output is not a terminal. A missing
   answer then ends with exit code 2 and names the option.
 - Ctrl-C or Esc in a question ends with exit code 130, and nothing has changed. Ctrl-C in
   `monitor` still ends with 0.

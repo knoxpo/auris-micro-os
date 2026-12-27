@@ -190,6 +190,23 @@ fn a_problem_stops_it() {
     assert_ends(&test.run(&["--dry-run"]), 0, "", "curl is missing");
 }
 
+/// The plan is in the file, so whoever sits at the terminal cannot know what a yes would mean.
+#[test]
+fn it_does_not_ask_when_its_plan_goes_to_a_file() {
+    let test = Test::new("file");
+    let setup = test.command(&[]);
+    let mut shell = Command::new("/bin/sh");
+    shell.envs(setup.get_envs().filter_map(|(k, v)| Some((k, v?))));
+    shell.args(["-c", "\"$0\" setup >plan"]);
+    shell.arg(setup.get_program()).current_dir(&test.folder);
+    let mut setup = Terminal::start(shell, 40, 100);
+    assert_eq!(setup.end(), Some(2), "{}", setup.screen.text());
+    assert!(setup.screen.text().contains("Add --yes to install this"));
+    let plan = fs::read_to_string(test.folder.join("plan")).unwrap();
+    assert!(plan.contains("will be installed"), "{plan}");
+    assert!(!test.has("espup.log"));
+}
+
 #[test]
 fn it_asks_once_in_a_terminal() {
     let test = Test::new("ask");
