@@ -137,6 +137,9 @@ fn refusals(flash: &mut WindowedFlash, spare: Region, running: u32) {
         refused &= flash.read(offset, &mut bytes) == outside;
     }
     refused &= flash.erase_sector(size) == outside;
+    // Only the second page is outside. The first must not be read either.
+    let mut pages = [0x5A; 2 * PAGE];
+    refused &= flash.read(size - PAGE as u32, &mut pages) == outside && pages == [0x5A; 2 * PAGE];
     check(refused, "the driver refuses what is not in the chip");
 
     let misaligned = Err(FlashError::Refused(Misaligned));
