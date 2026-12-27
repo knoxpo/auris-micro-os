@@ -196,8 +196,10 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Update sequence
 - [ ] Storage. Partly done: our own file system with files, folders, copy and move, in
       `crates/fs`, its [format](storage-format.md), and a tool that reads images. Tested on a
-      computer, with a simulated disk whose power is cut at every write and erase. Not on the
-      ESP32 yet, and no program can use it yet
+      computer, with a simulated disk whose power is cut at every write and erase, and that wears
+      out, fails for a moment and leaves bits that are not sure. Its ESP32 build has 11,696 bytes
+      of code, and `scripts/check.sh` checks the limit of 16 KiB. It has not run on the ESP32 yet,
+      and no program can use it yet
 - [ ] Diagnostics
 - [ ] Supervisor
 - [ ] Serial recovery in the bootloader
