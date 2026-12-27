@@ -61,4 +61,6 @@ flash.erase_sector(spare.start)?;
 flash.program(spare.start, &data)?;
 ```
 
+`RegionFlash::for_update` is for an [update](../ota/updates.md#limited-flash): it can write the other slot, the slot choice and the progress, and only read the running slot.
+
 `flash-test` measured how long the windows are on one ESP32: at most 23.8 ms to erase 4 KiB, and 0.6 ms to write 256 bytes. Worn or warm flash can take longer.

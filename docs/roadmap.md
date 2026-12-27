@@ -15,7 +15,8 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 1 of 6 | 2.1 is done. The rest of the phase is on `phase/2-radio-contract` |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 to M10 | none | Not started |
+| M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store and the tests of power cuts are partly done, on `phase/4-ota-core` |
+| M5 to M10 | none | Not started |
 
 **Next: K-02**, the 24-hour run. The decision in 0.6 was
 go and the chip basics are done, so the radio work in M2 can start too.
@@ -197,11 +198,13 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Signing. *Partly done.*
   Written: `auris-signature` checks an ECDSA P-256 signature, with the `p256` and `ecdsa` packages of RustCrypto. Its tests use the published examples of RFC 6979. It adds about 44 KB to `hello`, less in a program that also pairs over Bluetooth, because both use `p256`.
   `signature-test` passed on the ESP32 on 27 December 2026. One check takes 159 ms.
-  Missing: the keys and the signing command on the computer, and its use in the update.
+  In the update: `auris_ota::Keys` is a fixed list of key IDs and public keys. An unknown ID, a malformed key and a wrong signature are all refused. Only a program with `auris-ota` or `auris-signature` links this check. Pairing over Bluetooth also links `p256`.
+  Missing: the keys and the signing command on the computer.
 - [ ] Update sequence. *Partly done.*
   Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
-  Not run on the ESP32, and no program uses it yet. The tests use a stand-in for the signature check.
-  Missing: the real signature check, which is in `auris-signature`, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
+  The flash is limited: `Device::limit` can write only the other slot, the slot choice and the progress, and can only read the running slot. All tests of whole updates and power cuts use it. `crates/ota/tests/signed.rs` runs whole updates with the real signature check and cuts the power at every write and erase. The other tests use a stand-in for that check, because it is faster.
+  Written: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes in the emulator. It has not run on the ESP32.
+  Missing: `ota-test` on the ESP32 with its times, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
 - [ ] Storage. *Partly done.*
   Works on the host: `crates/storage`, a store for settings and pairing keys in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
   `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.

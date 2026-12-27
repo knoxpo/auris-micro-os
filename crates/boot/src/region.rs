@@ -1,6 +1,6 @@
-//! Parts of flash, and a view that cannot leave one.
+//! Parts of flash, and a view that cannot leave the ones it was made for.
 
-use crate::Flash;
+use crate::{Flash, Layout, Slot};
 
 /// A part of flash, from `start` up to but not including `end`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,16 +40,24 @@ impl Region {
             Ok(())
         }
     }
+
+    /// Whether any of these bytes is in the region.
+    fn touches(&self, offset: u32, length: usize) -> bool {
+        offset < self.end && length > self.start.saturating_sub(offset) as usize
+    }
 }
 
-/// Flash that ends at the borders of one region, for the update service and for storage.
+/// Flash that ends at the borders of one region, or of the `N` regions that an update needs.
 ///
 /// Offsets are still from the start of flash, so everything that works with [`Flash`] works
 /// here too. It reads back what it writes. After each erased or completed sector it calls
 /// `pause`, where a thread can sleep so that less urgent ones run too.
-pub struct RegionFlash<'a, F, P> {
+pub struct RegionFlash<'a, F, P, const N: usize = 1> {
     flash: &'a mut F,
-    region: Region,
+    /// Each operation has to fit into one of them.
+    regions: [Region; N],
+    /// May be read. Never written or erased, even if one of `regions` covers it by mistake.
+    read_only: Option<Region>,
     sector_size: u32,
     pause: P,
 }
@@ -58,15 +66,54 @@ impl<'a, F: Flash, P: FnMut()> RegionFlash<'a, F, P> {
     pub fn new(flash: &'a mut F, region: Region, sector_size: u32, pause: P) -> Self {
         Self {
             flash,
-            region,
+            regions: [region],
+            read_only: None,
             sector_size,
             pause,
         }
     }
+}
 
-    fn check<E>(&self, offset: u32, length: usize, unit: u32) -> Result<(), RegionError<E>> {
-        self.region
-            .check(offset, length, unit)
+impl<'a, F: Flash, P: FnMut()> RegionFlash<'a, F, P, 4> {
+    /// What an update may change: the slot that is not `running`, the slot choice and
+    /// `progress`. The running slot can only be read.
+    pub fn for_update(
+        flash: &'a mut F,
+        layout: &Layout,
+        running: Slot,
+        progress: Region,
+        pause: P,
+    ) -> Self {
+        let sector = |start| Region::new(start, start + layout.sector_size);
+        let [first, second] = layout.selection.map(sector);
+        Self {
+            flash,
+            regions: [layout.slot_region(running.other()), progress, first, second],
+            read_only: Some(layout.slot_region(running)),
+            sector_size: layout.sector_size,
+            pause,
+        }
+    }
+}
+
+impl<F: Flash, P: FnMut(), const N: usize> RegionFlash<'_, F, P, N> {
+    fn check<E>(
+        &self,
+        writes: bool,
+        offset: u32,
+        length: usize,
+        unit: u32,
+    ) -> Result<(), RegionError<E>> {
+        let closed = |region: Region| writes && region.touches(offset, length);
+        if self.read_only.is_some_and(closed) {
+            return Err(RegionError::Refused(RangeError::Outside));
+        }
+        let outside = Err(RangeError::Outside);
+        // At most one region can hold the operation, and that one knows whether it is aligned.
+        (self.regions.iter().chain(&self.read_only))
+            .map(|region| region.check(offset, length, unit))
+            .find(|result| *result != outside)
+            .unwrap_or(outside)
             .map_err(RegionError::Refused)
     }
 
@@ -97,16 +144,16 @@ impl<E> From<E> for RegionError<E> {
     }
 }
 
-impl<F: Flash, P: FnMut()> Flash for RegionFlash<'_, F, P> {
+impl<F: Flash, P: FnMut(), const N: usize> Flash for RegionFlash<'_, F, P, N> {
     type Error = RegionError<F::Error>;
 
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
-        self.check(offset, buf.len(), 4)?;
+        self.check(false, offset, buf.len(), 4)?;
         Ok(self.flash.read(offset, buf)?)
     }
 
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error> {
-        self.check(offset, data.len(), 4)?;
+        self.check(true, offset, data.len(), 4)?;
         let (mut at, mut data) = (offset, data);
         while !data.is_empty() {
             let to_border = self.sector_size - at % self.sector_size;
@@ -125,14 +172,15 @@ impl<F: Flash, P: FnMut()> Flash for RegionFlash<'_, F, P> {
     }
 
     fn erase_sector(&mut self, offset: u32) -> Result<(), Self::Error> {
-        self.check(offset, self.sector_size as usize, self.sector_size)?;
+        let size = self.sector_size;
+        self.check(true, offset, size as usize, size)?;
         self.flash.erase_sector(offset)?;
         (self.pause)();
         Ok(())
     }
 
     fn loadable(&mut self, offset: u32, length: u32) -> Result<bool, Self::Error> {
-        self.check(offset, length as usize, 4)?;
+        self.check(false, offset, length as usize, 4)?;
         Ok(self.flash.loadable(offset, length)?)
     }
 }

@@ -5,7 +5,9 @@
 #[path = "../../../boot/tests/sim/mod.rs"]
 pub mod sim;
 
-use auris_boot::{Choice, Error as BootError, Flash, ImageRecord, Layout, Reason, Region, Slot};
+use auris_boot::{
+    Choice, Error as BootError, Flash, ImageRecord, Layout, Reason, Region, RegionError, Slot,
+};
 use auris_ota::{Boards, Device, Error, MAX_MANIFEST, Manifest, Signature, Update, Verifier};
 use std::sync::OnceLock;
 
@@ -128,12 +130,22 @@ pub fn put(f: &mut Sim, slot: Slot, version: u16) {
     f.data[at..at + 60].copy_from_slice(&record.to_bytes());
 }
 
-pub fn begin(f: &mut Sim, running: Slot, r: &Release) -> Result<Update, Error<PowerCut>> {
-    device(running).begin(f, &r.manifest, &r.signature, |_| Ok(()))
+/// What can go wrong with the flash that `Device::limit` gives. The device uses only that one, so
+/// these tests also show that it allows all that an update needs.
+pub type Failure = Error<RegionError<PowerCut>>;
+
+pub fn begin(f: &mut Sim, running: Slot, r: &Release) -> Result<Update, Failure> {
+    let device = device(running);
+    device.begin(
+        &mut device.limit(f, || ()),
+        &r.manifest,
+        &r.signature,
+        |_| Ok(()),
+    )
 }
 
 /// Sends the rest of the image, a sector at a time.
-pub fn send(f: &mut Sim, update: &mut Update, r: &Release) -> Result<(), Error<PowerCut>> {
+pub fn send<F: Flash>(f: &mut F, update: &mut Update, r: &Release) -> Result<(), Error<F::Error>> {
     while update.written() < r.image.len() as u32 {
         let at = update.written();
         let end = (at as usize + SECTOR).min(r.image.len());
@@ -142,21 +154,26 @@ pub fn send(f: &mut Sim, update: &mut Update, r: &Release) -> Result<(), Error<P
     Ok(())
 }
 
-pub fn install(f: &mut Sim, running: Slot, r: &Release) -> Result<(), Error<PowerCut>> {
+pub fn install(f: &mut Sim, running: Slot, r: &Release) -> Result<(), Failure> {
     let mut update = begin(f, running, r)?;
-    send(f, &mut update, r)?;
-    update.finish(f)
+    let mut f = device(running).limit(f, || ());
+    send(&mut f, &mut update, r)?;
+    update.finish(&mut f)
 }
 
 /// An update up to its confirmation, with the restart in between.
-pub fn install_and_confirm(f: &mut Sim, running: Slot, r: &Release) -> Result<(), Error<PowerCut>> {
+pub fn install_and_confirm(f: &mut Sim, running: Slot, r: &Release) -> Result<(), Failure> {
     install(f, running, r)?;
-    let choice = auris_boot::choose(f, &LAYOUT)?;
+    // The bootloader is not limited.
+    let Ok(choice) = auris_boot::choose(f, &LAYOUT) else {
+        return Err(Error::Boot(BootError::Flash(RegionError::Flash(PowerCut))));
+    };
     assert_eq!(
         (choice.slot, choice.reason),
         (running.other(), Reason::Trial)
     );
-    Ok(auris_boot::confirm(f, &LAYOUT, choice.slot)?)
+    let mut f = device(choice.slot).limit(f, || ());
+    Ok(auris_boot::confirm(&mut f, &LAYOUT, choice.slot)?)
 }
 
 /// A reset. Whatever starts has to be a whole image.
@@ -174,4 +191,4 @@ pub fn read<const N: usize>(f: &mut Sim, at: u32) -> [u8; N] {
     bytes
 }
 
-pub const ON_TRIAL: Error<PowerCut> = Error::Boot(BootError::NotConfirmed);
+pub const ON_TRIAL: Failure = Error::Boot(BootError::NotConfirmed);

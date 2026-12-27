@@ -158,3 +158,86 @@ fn a_slot_region_is_that_slot_with_its_image_record() {
     assert_eq!(layout.slot_region(Slot::A), Region::new(0x2000, 0x6000));
     assert_eq!(layout.slot_region(Slot::B), Region::new(0x6000, 0xA000));
 }
+
+const LAYOUT: Layout = Layout {
+    selection: [0x1000, 0x2000],
+    slots: [0x4000, 0x8000],
+    slot_size: 0x4000,
+    sector_size: SECTOR,
+    target: 0,
+};
+const PROGRESS: Region = Region::new(0x3000, 0x4000);
+const FLASH_END: u32 = 0xE000;
+
+/// Tries every word and every sector of flash. An update may write its four parts, and may also
+/// read the running slot. The rest is refused, on both sides of every border.
+#[test]
+fn an_update_writes_only_its_parts_and_reads_the_running_slot() {
+    for running in Slot::ALL {
+        let parts = [
+            (0x1000, 0x2000),
+            (0x2000, 0x3000),
+            (0x3000, 0x4000),
+            (
+                LAYOUT.slot(running.other()),
+                LAYOUT.slot(running.other()) + 0x4000,
+            ),
+        ];
+        let own = (LAYOUT.slot(running), LAYOUT.slot(running) + 0x4000);
+        let inside = |from: u32, length: u32, (start, end): (u32, u32)| {
+            from >= start && from + length <= end
+        };
+        let mut sim = Sim::new();
+        sim.data = vec![0; FLASH_END as usize];
+        sim.data[own.0 as usize..own.1 as usize].fill(0x5A);
+        let mut view = RegionFlash::for_update(&mut sim, &LAYOUT, running, PROGRESS, || ());
+        for sector in (0..FLASH_END).step_by(SECTOR as usize) {
+            let may = parts.iter().any(|&part| inside(sector, SECTOR, part));
+            let wanted = if may { Ok(()) } else { Err(Refused(Outside)) };
+            assert_eq!(view.erase_sector(sector), wanted, "{running:?} {sector:#x}");
+        }
+        for at in (0..FLASH_END - 8).step_by(4) {
+            for length in [4, 8] {
+                let may = parts.iter().any(|&part| inside(at, length, part));
+                let wanted = if may { Ok(()) } else { Err(Refused(Outside)) };
+                let data = [0xFF; 8];
+                let result = view.program(at, &data[..length as usize]);
+                assert_eq!(result, wanted, "{running:?} {at:#x}");
+
+                let may = may || inside(at, length, own);
+                let mut back = [0; 8];
+                let result = view.read(at, &mut back[..length as usize]);
+                assert_eq!(result.is_ok(), may, "{running:?} {at:#x}");
+                let result = view.loadable(at, length);
+                assert_eq!(result.is_ok(), may, "{running:?} {at:#x}");
+            }
+        }
+        assert_eq!(view.program(own.0 + 2, &[0; 4]), Err(Refused(Outside)));
+        assert_eq!(view.read(own.0 + 2, &mut [0; 4]), Err(Refused(Misaligned)));
+        assert_eq!(view.program(0x3002, &[0; 4]), Err(Refused(Misaligned)));
+        for (at, byte) in sim.data.iter().enumerate() {
+            let at = at as u32;
+            let wanted = if parts.iter().any(|&part| inside(at, 1, part)) {
+                0xFF
+            } else if inside(at, 1, own) {
+                0x5A
+            } else {
+                0
+            };
+            assert_eq!(*byte, wanted, "{running:?} {at:#x}");
+        }
+    }
+}
+
+/// A mistake in the regions does not open the running slot.
+#[test]
+fn the_running_slot_stays_closed_if_another_region_covers_it() {
+    let mut sim = Sim::new();
+    let progress = Region::new(0x3000, 0x5000);
+    let mut view = RegionFlash::for_update(&mut sim, &LAYOUT, Slot::A, progress, || ());
+    assert_eq!(view.erase_sector(0x4000), Err(Refused(Outside)));
+    assert_eq!(view.program(0x4000, &[0; 4]), Err(Refused(Outside)));
+    assert_eq!(view.program(0x3FFC, &[0; 8]), Err(Refused(Outside)));
+    assert_eq!(view.program(0x3FFC, &[0; 4]), Ok(()));
+    assert_eq!(view.erase_sector(0x3000), Ok(()));
+}

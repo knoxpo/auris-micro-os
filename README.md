@@ -41,6 +41,7 @@ scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, wi
 scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, and time erasing and writing
 scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
 scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
+scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
@@ -49,9 +50,10 @@ scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, 
 ```
 
 The test commands fail if the board reports a failure. Some tests also erase flash above the first
-1 MiB: `flash-test` all of slot B, `storage-test` the settings and pairing keys, 64 KiB from
+1 MiB: `flash-test` and `ota-test` all of slot B, `storage-test` the settings and pairing keys, 64 KiB from
 `0x1E0000`, `crash-test` the crash records from `0x1F0000`, and `chip-test` the last 4 KiB, at
-`0x3FF000`. `kernel-test` and `bus-test` use 4 KiB at `0x019000`, which is reserved.
+`0x3FF000`. `kernel-test`, `bus-test` and `ota-test` use 4 KiB at `0x019000`, which is reserved.
+`ota-test` ends in slot B. The next `run.sh` or `auris flash` starts from slot A again.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
 not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a

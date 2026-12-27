@@ -10,6 +10,8 @@
 //! - **The running slot is never changed**, and it stays the one that starts until `finish`
 //!   selects the other one. While the running firmware is on trial, no update begins, because
 //!   the other slot is the way back.
+//! - **The flash can refuse the rest.** [`Device::limit`] gives a view of flash that an update can
+//!   use, and that can write nowhere else. Use it for every call here.
 //! - **Versions only go up.** The version that runs is refused, and so is every older one.
 //!   A newer version that failed its trial may be sent again.
 //! - **After a break**, call `begin` again with the same manifest and go on at
@@ -22,10 +24,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod keys;
 mod manifest;
 mod progress;
 
-use auris_boot::{Flash, ImageRecord, Layout, Region, Slot};
+use auris_boot::{Flash, ImageRecord, Layout, Region, RegionFlash, Slot};
+pub use auris_signature::PUBLIC_KEY_LEN;
+pub use keys::Keys;
 pub use manifest::{Boards, MAX_MANIFEST, Manifest};
 use progress::{Log, Record};
 use sha2::{Digest, Sha256};
@@ -37,6 +42,8 @@ pub const SAVE_EVERY: u32 = 64 * 1024;
 pub type Signature = [u8; 64];
 
 /// Checks signatures with a reviewed library. Auris has no cryptography of its own.
+///
+/// [`Keys`] is the one for products. Tests may have others.
 pub trait Verifier {
     /// Whether `signature` is a valid ECDSA P-256 signature of the SHA-256 of `message`, by the
     /// key with this ID. An unknown key is a no.
@@ -121,9 +128,25 @@ impl<E> Error<E> {
     }
 }
 
+impl<V> Device<'_, V> {
+    /// The flash that this device needs for an update, and for its confirmation after the
+    /// restart. It reads and writes the other slot, the progress and the slot choice, only reads
+    /// the running slot, and refuses everything else. `pause` is as in [`RegionFlash`].
+    pub fn limit<'f, F: Flash, P: FnMut()>(
+        &self,
+        flash: &'f mut F,
+        pause: P,
+    ) -> RegionFlash<'f, F, P, 4> {
+        RegionFlash::for_update(flash, &self.layout, self.running, self.progress, pause)
+    }
+}
+
 impl<V: Verifier> Device<'_, V> {
     /// Checks an update, then asks `ready` whether the device may update now: it is idle, has
     /// enough power and no output is active. Only then flash is written for the first time.
+    ///
+    /// The signature check needs much stack. A thread that called this used about 8 KiB in the
+    /// emulator, so give it 16 KiB.
     pub fn begin<F: Flash>(
         &self,
         flash: &mut F,

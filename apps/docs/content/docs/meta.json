@@ -144,7 +144,8 @@
           "pages": [
             "ota/slots",
             "ota/trial",
-            "ota/image-format"
+            "ota/image-format",
+            "ota/updates"
           ]
         }
       ]

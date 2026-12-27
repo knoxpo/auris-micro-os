@@ -129,6 +129,8 @@ name = "auris-ota"
 version = "0.0.0"
 dependencies = [
  "auris-boot",
+ "auris-signature",
+ "p256",
  "sha2 0.11.3",
 ]
 
@@ -562,6 +564,20 @@ name = "example-esp32-onboard"
 version = "0.0.0"
 dependencies = [
  "auris",
+]
+
+[[package]]
+name = "example-esp32-ota-test"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-ota",
+ "auris-runtime-esp32",
+ "p256",
+ "sha2 0.11.3",
 ]
 
 [[package]]
