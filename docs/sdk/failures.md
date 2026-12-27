@@ -6,19 +6,19 @@ A program that fails does not stay broken: the device resets, keeps a record, an
 |---|---|---|
 | A panic | At once | Message, record, reset |
 | A processor exception, such as reading an address that is not allowed | At once | Registers on the serial port, then as for a panic |
-| A thread overruns its stack | At the next [switch](/auris-micro-os/docs/kernel/threads.md#stacks) | As for a panic |
+| A thread overruns its stack | At the next [switch](/docs/kernel/threads.md#stacks) | As for a panic |
 | The main stack or the interrupt stack overflows | At once, by a watchpoint of the processor | As for a panic |
-| The whole system hangs during the first five seconds | By the [watchdog](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/watchdog.md) | Reset, and a record at the next start |
+| The whole system hangs during the first five seconds | By the [watchdog](/docs/boards/espressif/esp32-devkit-v1/watchdog.md) | Reset, and a record at the next start |
 
-After a panic or an exception, the system switches all [lights and indicators](/auris-micro-os/docs/sdk/devices.md#lights) off before it does anything else. When a program hangs, they stay as they are.
+After a panic or an exception, the system switches all [lights and indicators](/docs/sdk/devices.md#lights) off before it does anything else. When a program hangs, they stay as they are.
 
-The [crash record](/auris-micro-os/docs/kernel/crash-records.md) says which thread was running. The next start prints it.
+The [crash record](/docs/kernel/crash-records.md) says which thread was running. The next start prints it.
 
 ## After an update
 
-For the first five seconds, a new version is [on trial](/auris-micro-os/docs/ota/trial.md). If it fails in that time, the reset brings back the last version that worked. This was tested on the ESP32 with a panic, and with a hang while all interrupts were masked.
+For the first five seconds, a new version is [on trial](/docs/ota/trial.md). If it fails in that time, the reset brings back the last version that worked. This was tested on the ESP32 with a panic, and with a hang while all interrupts were masked.
 
-A program written with [`auris flash`](/auris-micro-os/docs/cli/flash.md) has no trial. If it fails, it simply starts again.
+A program written with [`auris flash`](/docs/cli/flash.md) has no trial. If it fails, it simply starts again.
 
 After the five seconds, the version has confirmed itself. If it fails later, the same version starts again.
 

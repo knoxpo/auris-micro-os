@@ -20,14 +20,14 @@ The stress test found no fault in a run of 1,800 seconds. The 24-hour run that t
 
 ## Still open in the boards phase
 
-[Board files](/auris-micro-os/docs/boards/board-files.md), their [checks](/auris-micro-os/docs/boards/checks.md), the [board module](/auris-micro-os/docs/sdk/board-module.md) and the [build report](/auris-micro-os/docs/cli/build-report.md) are done. These are partly done:
+[Board files](/docs/boards/board-files.md), their [checks](/docs/boards/checks.md), the [board module](/docs/sdk/board-module.md) and the [build report](/docs/cli/build-report.md) are done. These are partly done:
 
 | What | Works | Missing |
 |---|---|---|
 | I2C and the ADC | Tests on the computer, and on the ESP32 with nothing wired to it | A real I2C device, and known voltages to compare with |
-| [Drivers](/auris-micro-os/docs/sdk/devices.md) for buttons, lights, a distance and a voltage | Tests with simulated parts, and on the ESP32 with nothing connected | Any real part |
+| [Drivers](/docs/sdk/devices.md) for buttons, lights, a distance and a voltage | Tests with simulated parts, and on the ESP32 with nothing connected | Any real part |
 | The [test bench](https://github.com/knoxpo/auris-micro-os/blob/main/docs/bench.md) with seven devices | The program starts, and names each part as missing | The bench itself |
-| The [`auris` command](/auris-micro-os/docs/cli.md) | All commands on these pages | A first release |
+| The [`auris` command](/docs/cli.md) | All commands on these pages | A first release |
 
 ## What does not exist yet
 

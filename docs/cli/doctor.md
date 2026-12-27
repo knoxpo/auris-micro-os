@@ -4,7 +4,7 @@
 auris doctor
 ```
 
-Checks the programs that Auris needs. Every problem comes with its fix. It installs and changes nothing, and works outside a project too. [`auris setup`](/auris-micro-os/docs/cli/setup.md) installs what is missing.
+Checks the programs that Auris needs. Every problem comes with its fix. It installs and changes nothing, and works outside a project too. [`auris setup`](/docs/cli/setup.md) installs what is missing.
 
 ```text
 ok       rustup

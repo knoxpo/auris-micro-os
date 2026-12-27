@@ -7,7 +7,7 @@
 auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 ```
 
-[`auris new`](/auris-micro-os/docs/cli/new.md) writes this line. Programs do not depend on how the port to a chip is made, so a new port will not change them.
+[`auris new`](/docs/cli/new.md) writes this line. Programs do not depend on how the port to a chip is made, so a new port will not change them.
 
 ## What is in it
 
@@ -15,10 +15,10 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 |---|---|
 | `app!` | Names the threads of the program |
 | `println!` | Prints a line on the serial port |
-| `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](/auris-micro-os/docs/kernel/threads.md) |
-| `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](/auris-micro-os/docs/kernel/time.md) |
-| `Semaphore`, `Mutex`, `RecursiveMutex`, `Queue`, `EventFlags`, `Wait` | [Primitives](/auris-micro-os/docs/kernel/primitives.md) |
-| `board!`, `wiring` | [The board module](/auris-micro-os/docs/sdk/board-module.md) and the types of its [devices](/auris-micro-os/docs/sdk/devices.md) |
+| `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](/docs/kernel/threads.md) |
+| `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](/docs/kernel/time.md) |
+| `Semaphore`, `Mutex`, `RecursiveMutex`, `Queue`, `EventFlags`, `Wait` | [Primitives](/docs/kernel/primitives.md) |
+| `board!`, `wiring` | [The board module](/docs/sdk/board-module.md) and the types of its [devices](/docs/sdk/devices.md) |
 | `embedded_hal` | The common traits for pins and buses, for drivers that you bring |
 | `info`, `ThreadInfo` | What a thread is doing, and how much stack it has used |
 | `spawn_raw`, `IsrCx`, `MAX_THREADS`, `MAX_APP_THREADS`, `SLICE` | For special cases |
@@ -38,10 +38,10 @@ It prints one line at 115200 baud, and returns when all of it is in the send buf
 
 ## What it does by itself
 
-Before your threads start, the system sets up the chip, stores the [record of the last crash](/auris-micro-os/docs/kernel/crash-records.md) and prints it. It also starts a thread of its own, `auris trial`. After five seconds, this thread [confirms a new version](/auris-micro-os/docs/ota/trial.md), stops the start-up watchdog and ends.
+Before your threads start, the system sets up the chip, stores the [record of the last crash](/docs/kernel/crash-records.md) and prints it. It also starts a thread of its own, `auris trial`. After five seconds, this thread [confirms a new version](/docs/ota/trial.md), stops the start-up watchdog and ends.
 
-The package brings a panic handler too. See [what happens when a program fails](/auris-micro-os/docs/sdk/failures.md).
+The package brings a panic handler too. See [what happens when a program fails](/docs/sdk/failures.md).
 
 ## What it does not have yet
 
-The package gives programs no interrupt handlers of their own, no flash and no radio. It gives them devices, and [no pins by their number](/auris-micro-os/docs/sdk/board-module.md#no-pins-by-number).
+The package gives programs no interrupt handlers of their own, no flash and no radio. It gives them devices, and [no pins by their number](/docs/sdk/board-module.md#no-pins-by-number).

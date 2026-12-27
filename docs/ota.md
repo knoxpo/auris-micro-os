@@ -2,7 +2,7 @@
 
 Auris OTA is the part of Auris for updates. Today it has the half that makes an update safe: a bootloader with two slots, that goes back when a new version fails.
 
-**The transfer does not exist yet.** A device cannot receive an update from a phone or a network. Images are written over serial, and [`auris flash`](/auris-micro-os/docs/cli/flash.md) always writes to slot A. Images are not signed.
+**The transfer does not exist yet.** A device cannot receive an update from a phone or a network. Images are written over serial, and [`auris flash`](/docs/cli/flash.md) always writes to slot A. Images are not signed.
 
 ## What works
 
@@ -15,9 +15,9 @@ These were shown on the ESP32, with test images written to both slots over seria
 
 ## The pages
 
-- [Bootloader and slots](/auris-micro-os/docs/ota/slots.md): what the bootloader checks before it starts a program
-- [Trial, confirm and roll back](/auris-micro-os/docs/ota/trial.md): how a new version proves itself
-- [Image format](/auris-micro-os/docs/ota/image-format.md): the bytes in flash
+- [Bootloader and slots](/docs/ota/slots.md): what the bootloader checks before it starts a program
+- [Trial, confirm and roll back](/docs/ota/trial.md): how a new version proves itself
+- [Image format](/docs/ota/image-format.md): the bytes in flash
 
 ## One part for every chip
 

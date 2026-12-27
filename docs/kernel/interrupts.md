@@ -14,7 +14,7 @@ fn handler(cx: &IsrCx) {
 }
 ```
 
-The [call made for interrupts](/auris-micro-os/docs/kernel/primitives.md#from-interrupts) compiles:
+The [call made for interrupts](/docs/kernel/primitives.md#from-interrupts) compiles:
 
 ```rust
 fn handler(cx: &IsrCx) {
@@ -32,7 +32,7 @@ A handler wakes a more urgent thread:
 3. **The kernel looks for the most urgent thread**: If it is another one, a switch is requested
 4. **The last handler returns**: The switch happens now, to the thread that was woken
 
-On the ESP32, 99 of 100 waiting threads ran [within 5.2 µs](/auris-micro-os/docs/kernel/performance.md) of the interrupt, in a system that was idle.
+On the ESP32, 99 of 100 waiting threads ran [within 5.2 µs](/docs/kernel/performance.md) of the interrupt, in a system that was idle.
 
 Interrupts of level 1 to 3 may call the kernel. The kernel masks them during its critical sections, which are short. Work that takes longer, such as waking many threads, is split into several sections, so that interrupts get in between.
 
@@ -57,4 +57,4 @@ interrupt::connect(Source::PINS, Level::One, on_pin);
 - The handler has to clear the interrupt at its source, or it runs again and again. Here, `take_edges` does that.
 - A handler that uses the kernel has to go through `in_interrupt`, which also does the switch.
 
-[Interrupts of the ESP32](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/interrupts.md) lists the sources and levels.
+[Interrupts of the ESP32](/docs/boards/espressif/esp32-devkit-v1/interrupts.md) lists the sources and levels.

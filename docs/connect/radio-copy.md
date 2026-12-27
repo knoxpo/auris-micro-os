@@ -18,9 +18,9 @@ The radio driver and what it stands on, from top to bottom:
    - Packets: The way to and from the controller.
    - Calibration: Keeps what the radio measured. This part is new.
 - **Kernel and ESP32 port**: Written for Auris, except the radio's power and clocks
-   - [Threads and primitives](/auris-micro-os/docs/kernel/primitives.md): In place of Espressif's scheduler.
-   - [Interrupts](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/interrupts.md): The libraries use lines that are kept for them.
-   - [Random numbers](/auris-micro-os/docs/connect/random-numbers.md): For the libraries too.
+   - [Threads and primitives](/docs/kernel/primitives.md): In place of Espressif's scheduler.
+   - [Interrupts](/docs/boards/espressif/esp32-devkit-v1/interrupts.md): The libraries use lines that are kept for them.
+   - [Random numbers](/docs/connect/random-numbers.md): For the libraries too.
 
 ## What is left from Espressif
 

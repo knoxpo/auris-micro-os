@@ -1,6 +1,6 @@
 # Interrupts of the ESP32
 
-[Interrupts](/auris-micro-os/docs/kernel/interrupts.md) explains how handlers and threads work together. This page is about the chip.
+[Interrupts](/docs/kernel/interrupts.md) explains how handlers and threads work together. This page is about the chip.
 
 ## Levels
 
@@ -29,7 +29,7 @@ If all places of a level are taken, `connect` panics. Handlers of the same level
 - It runs on a stack that all handlers share. So a thread needs room for only one saved set of registers.
 - It has to clear the interrupt at its source, or it runs again and again.
 - Floating point is off. Using it raises an exception.
-- If its code is in flash, it waits while flash is written. See [flash windows](/auris-micro-os/docs/kernel/flash-windows.md).
+- If its code is in flash, it waits while flash is written. See [flash windows](/docs/kernel/flash-windows.md).
 
 ## Two ways to switch threads
 

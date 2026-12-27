@@ -1,6 +1,6 @@
 # Devices
 
-The [board file](/auris-micro-os/docs/boards/board-files.md) names the driver of each device, and the [board module](/auris-micro-os/docs/sdk/board-module.md) hands the device to your program.
+The [board file](/docs/boards/board-files.md) names the driver of each device, and the [board module](/docs/sdk/board-module.md) hands the device to your program.
 
 **No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured.
 
@@ -70,7 +70,7 @@ match board.battery.measure(&cx) {
 
 It reads the pin 16 times and gives the average. The pin itself has to be between 0.15 and about 2.2 V. Outside that, there is an error and no number.
 
-**The pin must never get more than 3.3 V.** A higher voltage needs two resistors, and the driver multiplies. The [board file](/auris-micro-os/docs/boards/board-files.md#a-voltage) names them, and can name a calibration too. `reading.value.calibrated` says whether there was one.
+**The pin must never get more than 3.3 V.** A higher voltage needs two resistors, and the driver multiplies. The [board file](/docs/boards/board-files.md#a-voltage) names them, and can name a calibration too. `reading.value.calibrated` says whether there was one.
 
 The result is a voltage, and not how full a battery is.
 

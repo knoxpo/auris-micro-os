@@ -1,6 +1,6 @@
 # Quick start
 
-This page assumes that the [tools are installed](/auris-micro-os/docs/installation.md), and that your shell finds `cargo`.
+This page assumes that the [tools are installed](/docs/installation.md), and that your shell finds `cargo`.
 
 ## 1. Build the command
 
@@ -28,7 +28,7 @@ $AURIS/target/debug/auris new device --profile micro --target esp32-wroom-32 --o
 
 With `new` alone, it asks for the name, the profile and the board.
 
-The [new project](/auris-micro-os/docs/cli/new.md) holds this program:
+The [new project](/docs/cli/new.md) holds this program:
 
 ```rust
 #![no_std]
@@ -70,11 +70,11 @@ This builds the program and the bootloader, writes both, restarts the board and 
 $AURIS/target/debug/auris doctor
 ```
 
-[`auris doctor`](/auris-micro-os/docs/cli/doctor.md) checks the tools and the project, and says how to fix each problem.
+[`auris doctor`](/docs/cli/doctor.md) checks the tools and the project, and says how to fix each problem.
 
 ## Next
 
-- [Hello, line by line](/auris-micro-os/docs/sdk/hello.md)
-- [Board files](/auris-micro-os/docs/boards/board-files.md) and [devices](/auris-micro-os/docs/sdk/devices.md), to connect a button or a light
-- [Threads](/auris-micro-os/docs/kernel/threads.md) and [primitives](/auris-micro-os/docs/kernel/primitives.md)
-- [What happens when a program fails](/auris-micro-os/docs/sdk/failures.md)
+- [Hello, line by line](/docs/sdk/hello.md)
+- [Board files](/docs/boards/board-files.md) and [devices](/docs/sdk/devices.md), to connect a button or a light
+- [Threads](/docs/kernel/threads.md) and [primitives](/docs/kernel/primitives.md)
+- [What happens when a program fails](/docs/sdk/failures.md)

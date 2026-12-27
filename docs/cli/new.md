@@ -10,13 +10,13 @@ Creates a project in a new folder. In a terminal, it asks for whatever is missin
 auris new device --profile micro --board esp32-devkit-v1 --os-path <the repository>
 ```
 
-It checks everything first, so a command that fails writes nothing. The [files](/auris-micro-os/docs/cli/first-project.md) are described on their own page.
+It checks everything first, so a command that fails writes nothing. The [files](/docs/cli/first-project.md) are described on their own page.
 
 | Option | Meaning |
 |---|---|
 | `--profile <ID>` | The budget for the flash. Only `micro` works |
 | `--target <ID>` | The chip or module, such as `esp32-wroom-32` |
-| `--board <ID>` | A [known board](/auris-micro-os/docs/boards.md#boards), such as `esp32-devkit-v1`. Selects the target as well |
+| `--board <ID>` | A [known board](/docs/boards.md#boards), such as `esp32-devkit-v1`. Selects the target as well |
 | `--os-path <DIR>` | The copy of the repository that this command was built from. Needed until the first release |
 | `--json` | Prints the result as JSON, and never asks |
 

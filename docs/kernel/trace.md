@@ -26,4 +26,4 @@ for entry in trace::entries() {
 
 The trace holds the last 256 events. `start` forgets the old ones. Stop it before you read it.
 
-`trace` is a feature of `auris-kernel`, and the `auris` package does not pass it on. The tests of the kernel use it to show [priority inheritance](/auris-micro-os/docs/kernel/primitives.md#mutex).
+`trace` is a feature of `auris-kernel`, and the `auris` package does not pass it on. The tests of the kernel use it to show [priority inheritance](/docs/kernel/primitives.md#mutex).

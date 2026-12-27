@@ -31,11 +31,11 @@ An unknown or misspelled setting in `auris.toml` is an error.
 | Crystal | 40 MHz |
 | Cores | 2, of which Auris uses one |
 
-A program refuses to start on an older chip, and [`auris doctor --port`](/auris-micro-os/docs/cli/doctor.md#check-a-board) checks the revision and the flash size of a connected board.
+A program refuses to start on an older chip, and [`auris doctor --port`](/docs/cli/doctor.md#check-a-board) checks the revision and the flash size of a connected board.
 
 ## The profile
 
-`micro` is the only [profile](/auris-micro-os/docs/boards/profiles.md) that works. `nano`, `lite`, `micro-plus` and `edge` are planned, and `auris new` refuses them. Their flash sizes are goals for a design, not measured sizes.
+`micro` is the only [profile](/docs/boards/profiles.md) that works. `nano`, `lite`, `micro-plus` and `edge` are planned, and `auris new` refuses them. Their flash sizes are goals for a design, not measured sizes.
 
 ## Boards
 
@@ -43,7 +43,7 @@ A program refuses to start on an older chip, and [`auris doctor --port`](/auris-
 
 | Board | What it is |
 |---|---|
-| `esp32-devkit-v1` | The [ESP32 DevKit V1](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1.md), with no wiring yet |
+| `esp32-devkit-v1` | The [ESP32 DevKit V1](/docs/boards/espressif/esp32-devkit-v1.md), with no wiring yet |
 | `esp32-bench` | The same board with [seven devices around it](https://github.com/knoxpo/auris-micro-os/blob/main/docs/bench.md), to test Auris. Nobody has built it with real parts yet |
 
-Without `--board`, `auris new` writes a board file with the name of the project and the target. You add your own wiring to it, as [board files](/auris-micro-os/docs/boards/board-files.md) shows.
+Without `--board`, `auris new` writes a board file with the name of the project and the target. You add your own wiring to it, as [board files](/docs/boards/board-files.md) shows.

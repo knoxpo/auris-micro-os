@@ -1,0 +1,1 @@
+export{t as fetchClient}from"./fetch-DP8FuI9l.js";

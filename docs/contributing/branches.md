@@ -8,7 +8,7 @@
 | `feature/<name>` | Its phase branch | Its phase branch | The feature is done |
 
 - One feature, one branch, one agent or developer. Features of a phase can run side by side, each in its own Git worktree.
-- A finished feature merges right away. Before that, it takes in the latest phase branch, and [`scripts/check.sh`](/auris-micro-os/docs/contributing/scripts.md) passes.
+- A finished feature merges right away. Before that, it takes in the latest phase branch, and [`scripts/check.sh`](/docs/contributing/scripts.md) passes.
 - If a feature changes what runs on the board, its board tests pass too.
 - Merged branches stay. Only the project owner removes old ones.
 

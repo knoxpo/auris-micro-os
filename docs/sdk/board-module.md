@@ -1,6 +1,6 @@
 # The board module
 
-`auris::board!()` turns the [board file](/auris-micro-os/docs/boards/board-files.md) of a project into a Rust module. The program then names a device, never a pin.
+`auris::board!()` turns the [board file](/docs/boards/board-files.md) of a project into a Rust module. The program then names a device, never a pin.
 
 ```rust
 auris::board!();
@@ -30,11 +30,11 @@ Each device comes with the driver that the board file names. The types are in `a
 | `VoltageInput` | Measures a voltage |
 | `I2cDevice` | Any other device on a bus, with a driver from your program |
 
-[Devices](/auris-micro-os/docs/sdk/devices.md) shows how to use each of them.
+[Devices](/docs/sdk/devices.md) shows how to use each of them.
 
 ## Threads and devices
 
-A thread owns the device and passes its `&cx`, so that other threads run while the driver waits. A device can also be sent to another thread, through a [queue](/auris-micro-os/docs/kernel/primitives.md).
+A thread owns the device and passes its `&cx`, so that other threads run while the driver waits. A device can also be sent to another thread, through a [queue](/docs/kernel/primitives.md).
 
 ## No pins by number
 

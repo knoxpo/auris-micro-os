@@ -8,7 +8,7 @@ Restarts the board and shows its output at 115200 baud, until you press Ctrl-C.
 
 | Option | Meaning |
 |---|---|
-| `--port <PORT>` | The [serial port](/auris-micro-os/docs/cli.md#which-port) of the board |
+| `--port <PORT>` | The [serial port](/docs/cli.md#which-port) of the board |
 | `--screen` | Shows the output on a [full screen](#the-full-screen) |
 | `--save <FILE>` | Writes the output to a new file too, without colours and control characters |
 | `--no-reset` | Does not restart the board |

@@ -51,7 +51,7 @@ ok    installers
 
 ## Linux and Windows
 
-`scripts/setup.sh` is only for the Mac. On Linux and on Windows x64, install Rust, build the [`auris` command](/auris-micro-os/docs/cli.md#build-it), and let [`auris setup`](/auris-micro-os/docs/cli/setup.md) install the rest. This works on GitHub's computers, but nobody has used a board there yet.
+`scripts/setup.sh` is only for the Mac. On Linux and on Windows x64, install Rust, build the [`auris` command](/docs/cli.md#build-it), and let [`auris setup`](/docs/cli/setup.md) install the rest. This works on GitHub's computers, but nobody has used a board there yet.
 
 ## The emulator, if you want it
 
@@ -61,8 +61,8 @@ Espressif's emulator can run the test programs without a board:
 scripts/setup.sh emulator
 ```
 
-It needs some libraries from Homebrew, and the script names those that are missing. A result from the emulator [never counts](/auris-micro-os/docs/contributing/scripts.md#in-the-emulator) as a result of the hardware.
+It needs some libraries from Homebrew, and the script names those that are missing. A result from the emulator [never counts](/docs/contributing/scripts.md#in-the-emulator) as a result of the hardware.
 
 ## Next
 
-Go on with the [quick start](/auris-micro-os/docs/quick-start.md). If something does not work later, [`auris doctor`](/auris-micro-os/docs/cli/doctor.md) says what is wrong and how to fix it.
+Go on with the [quick start](/docs/quick-start.md). If something does not work later, [`auris doctor`](/docs/cli/doctor.md) says what is wrong and how to fix it.

@@ -4,12 +4,12 @@
 
 | Command | What it does |
 |---|---|
-| [`auris setup`](/auris-micro-os/docs/cli/setup.md) | Installs the compiler and tools for the ESP32 |
-| [`auris new`](/auris-micro-os/docs/cli/new.md) | Creates a project |
-| [`auris build`](/auris-micro-os/docs/cli/build.md) | Compiles the program and its bootloader, and checks both |
-| [`auris flash`](/auris-micro-os/docs/cli/flash.md) | Builds, writes to the board and restarts it |
-| [`auris monitor`](/auris-micro-os/docs/cli/monitor.md) | Restarts the board and shows its output |
-| [`auris doctor`](/auris-micro-os/docs/cli/doctor.md) | Checks the tools, the project and, if you want, the board |
+| [`auris setup`](/docs/cli/setup.md) | Installs the compiler and tools for the ESP32 |
+| [`auris new`](/docs/cli/new.md) | Creates a project |
+| [`auris build`](/docs/cli/build.md) | Compiles the program and its bootloader, and checks both |
+| [`auris flash`](/docs/cli/flash.md) | Builds, writes to the board and restarts it |
+| [`auris monitor`](/docs/cli/monitor.md) | Restarts the board and shows its output |
+| [`auris doctor`](/docs/cli/doctor.md) | Checks the tools, the project and, if you want, the board |
 | `auris completion` | Prints the script for [the Tab key](#the-tab-key) |
 
 From an idea to a running board. Choose a state to see the commands:
@@ -69,7 +69,7 @@ These also stop all questions: `--no-input`, `AURIS_NO_INPUT=1`, `CI=1`, and out
 | 1 | Failed |
 | 2 | Wrong usage, or an answer is missing |
 | 3 | The board was not found or does not answer |
-| 4 | A [budget](/auris-micro-os/docs/cli/build-report.md#budgets) for flash or memory is exceeded |
+| 4 | A [budget](/docs/cli/build-report.md#budgets) for flash or memory is exceeded |
 | 130 | You cancelled a question |
 
 ## Which port

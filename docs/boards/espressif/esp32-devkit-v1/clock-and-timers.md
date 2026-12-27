@@ -16,7 +16,7 @@ The uncertainty comes from the serial line between the two. The error of the Mac
 
 ## The clock of the system
 
-Timer 0 of timer group 0 is a 64-bit counter of microseconds with one alarm. The kernel gets its [time](/auris-micro-os/docs/kernel/time.md) from it, and sets its alarm for the next deadline. It goes on while flash is written.
+Timer 0 of timer group 0 is a 64-bit counter of microseconds with one alarm. The kernel gets its [time](/docs/kernel/time.md) from it, and sets its alarm for the next deadline. It goes on while flash is written.
 
 ## A second timer
 

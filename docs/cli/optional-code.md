@@ -20,7 +20,7 @@ It looks for words in the names of all packages. Inside Auris, it also looks at 
 
 The packages `trouble-host` and `esp-phy` count as radio too, by their full names.
 
-A package counts as soon as it is compiled, even if the linker drops it. Only Auris's own [drivers](/auris-micro-os/docs/boards/board-files.md#drivers) are compiled for every program, so they count when their code is in it.
+A package counts as soon as it is compiled, even if the linker drops it. Only Auris's own [drivers](/docs/boards/board-files.md#drivers) are compiled for every program, so they count when their code is in it.
 
 ## What it does not find
 

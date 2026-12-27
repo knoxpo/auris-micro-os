@@ -52,10 +52,10 @@ The entry function gets a `ThreadCx`. Every call that may block needs a referenc
 | Call | What it does |
 |---|---|
 | `cx.now()` | The time since the start |
-| `cx.sleep(time)`, `cx.sleep_until(instant)` | Waits. See [time and deadlines](/auris-micro-os/docs/kernel/time.md) |
+| `cx.sleep(time)`, `cx.sleep_until(instant)` | Waits. See [time and deadlines](/docs/kernel/time.md) |
 | `cx.give_way()` | Lets others of the same priority go first |
 | `cx.id()` | Its own `ThreadId` |
-| `cx.wait_notification(deadline)` | Waits for a [notification](/auris-micro-os/docs/kernel/primitives.md#notifications) |
+| `cx.wait_notification(deadline)` | Waits for a [notification](/docs/kernel/primitives.md#notifications) |
 | `cx.exit()` | Ends the thread and frees its place |
 
 A thread that holds a mutex cannot end. `exit` panics then, because nobody could ever unlock it.

@@ -1,6 +1,6 @@
 # Board files
 
-A board file says what is wired to which pin. The build [checks it](/auris-micro-os/docs/boards/checks.md) and turns it into [a module](/auris-micro-os/docs/sdk/board-module.md) for the program.
+A board file says what is wired to which pin. The build [checks it](/docs/boards/checks.md) and turns it into [a module](/docs/sdk/board-module.md) for the program.
 
 Each fact has one place:
 
@@ -15,9 +15,9 @@ From a file to a device in your program:
 1. **You describe the wiring**: In the board file
 2. **The build reads the target**: Which pins there are, and what is special about them
 3. **It checks every pin and bus**
-   - [Checks](/auris-micro-os/docs/boards/checks.md): A mistake stops the build, with the file, the line and the reason.
+   - [Checks](/docs/boards/checks.md): A mistake stops the build, with the file, the line and the reason.
 4. **It writes a Rust module**
-   - [The board module](/auris-micro-os/docs/sdk/board-module.md): One field for each device, with its driver.
+   - [The board module](/docs/sdk/board-module.md): One field for each device, with its driver.
 5. **Your program names the device**: board.light, and never GPIO23
 
 ## An example
@@ -57,12 +57,12 @@ address = 0x29
 
 | Driver | `bind` | Settings | Type in the module |
 |---|---|---|---|
-| `auris-gpio-button` | `input` | `active_low`, `pull`, `debounce_ms`, `long_press_ms`, `wake`, `edge_interrupt` | [`Button`](/auris-micro-os/docs/sdk/devices.md#buttons) |
-| `auris-gpio-led` | `output` | `active_low` | [`Light`](/auris-micro-os/docs/sdk/devices.md#lights) |
-| `auris-mock-indicator` | `output` | `active_low` | [`Indicator`](/auris-micro-os/docs/sdk/devices.md#lights) |
-| `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | [`DistanceSensor`](/auris-micro-os/docs/sdk/devices.md#a-distance) |
-| `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | [`VoltageInput`](/auris-micro-os/docs/sdk/devices.md#a-voltage) |
-| `auris-i2c-device`, for any other device | `bus` | `address`, required, `0x08` to `0x77` | [`I2cDevice`](/auris-micro-os/docs/sdk/devices.md#any-other-device-on-a-bus) |
+| `auris-gpio-button` | `input` | `active_low`, `pull`, `debounce_ms`, `long_press_ms`, `wake`, `edge_interrupt` | [`Button`](/docs/sdk/devices.md#buttons) |
+| `auris-gpio-led` | `output` | `active_low` | [`Light`](/docs/sdk/devices.md#lights) |
+| `auris-mock-indicator` | `output` | `active_low` | [`Indicator`](/docs/sdk/devices.md#lights) |
+| `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | [`DistanceSensor`](/docs/sdk/devices.md#a-distance) |
+| `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | [`VoltageInput`](/docs/sdk/devices.md#a-voltage) |
+| `auris-i2c-device`, for any other device | `bus` | `address`, required, `0x08` to `0x77` | [`I2cDevice`](/docs/sdk/devices.md#any-other-device-on-a-bus) |
 
 - `pull` is `"up"`, `"down"` or `"none"`. Without it, there is none.
 - `debounce_ms` is 50 if it is not there, and at most 1000.
@@ -73,7 +73,7 @@ address = 0x29
 
 Each driver is a package in [`drivers/`](https://github.com/knoxpo/auris-micro-os/blob/main/drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0. Every program compiles all of them, and the linker keeps those that the board file names.
 
-**No driver has been tried with a real part yet.** [Devices](/auris-micro-os/docs/sdk/devices.md) says what was tested.
+**No driver has been tried with a real part yet.** [Devices](/docs/sdk/devices.md) says what was tested.
 
 ## A voltage
 

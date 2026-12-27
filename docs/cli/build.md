@@ -15,7 +15,7 @@ Built device 0.1.0
   for flash   target/auris/flash.bin
 ```
 
-After this, it prints the [build report](/auris-micro-os/docs/cli/build-report.md): what takes flash and memory, and why it is there.
+After this, it prints the [build report](/docs/cli/build-report.md): what takes flash and memory, and why it is there.
 
 | Option | Meaning |
 |---|---|
@@ -28,18 +28,18 @@ What it does:
 2. **Compiles the program**: With the ESP32 compiler and linker, which it finds by itself
 3. **Refuses Espressif packages**: An Auris program holds none
 4. **Checks the wiring**
-   - [Board checks](/auris-micro-os/docs/boards/checks.md): A mistake in the board file stops the build.
+   - [Board checks](/docs/boards/checks.md): A mistake in the board file stops the build.
 5. **Compiles the bootloader**: From the same copy of Auris
 6. **Checks the sizes and the content**
-   - [Budgets](/auris-micro-os/docs/cli/build-report.md#budgets): The limits for flash and memory.
-   - [Optional code](/auris-micro-os/docs/cli/optional-code.md): Code for the radio, the ADC, updates or the battery that nobody asked for.
+   - [Budgets](/docs/cli/build-report.md#budgets): The limits for flash and memory.
+   - [Optional code](/docs/cli/optional-code.md): Code for the radio, the ADC, updates or the battery that nobody asked for.
 7. **Writes flash.bin**: The first 1 MiB of flash, checked with the bootloader's own code
 
 ## If the program is too big
 
 The build ends with exit code 4 and says by how much. It leaves no `flash.bin`, so an older program cannot be taken for the new one.
 
-The same happens if it needs too much memory. The [budgets](/auris-micro-os/docs/cli/build-report.md#budgets) list all limits.
+The same happens if it needs too much memory. The [budgets](/docs/cli/build-report.md#budgets) list all limits.
 
 ## The first build
 

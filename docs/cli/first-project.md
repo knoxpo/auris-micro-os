@@ -20,9 +20,9 @@ Next: cd device && auris build
 
 | File | What it is |
 |---|---|
-| `src/main.rs` | Your program. At first, [hello](/auris-micro-os/docs/sdk/hello.md) |
+| `src/main.rs` | Your program. At first, [hello](/docs/sdk/hello.md) |
 | `auris.toml` | The profile, and which board file to use |
-| `boards/device.toml` | The [board file](/auris-micro-os/docs/boards/board-files.md): its name and target, and later your wiring. With `--board`, it has the name of that board |
+| `boards/device.toml` | The [board file](/docs/boards/board-files.md): its name and target, and later your wiring. With `--board`, it has the name of that board |
 | `Cargo.toml` | The dependency on `auris`, and the settings of the compiler |
 | `Cargo.lock` | The exact versions that Auris was tested with |
 | `build.rs` | Tells the linker which script to use |

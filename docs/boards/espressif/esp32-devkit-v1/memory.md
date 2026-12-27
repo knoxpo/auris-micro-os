@@ -16,7 +16,7 @@ Interactive on the website: Choose a region to see its addresses, its size and i
 | `0x1F0000` | `0x200000` | Crash records |
 | `0x200000` | `0x400000` | Not used |
 
-A slot has 896 KiB. The build allows a program 704 KiB. The last sector of a slot holds the [image record](/auris-micro-os/docs/ota/image-format.md).
+A slot has 896 KiB. The build allows a program 704 KiB. The last sector of a slot holds the [image record](/docs/ota/image-format.md).
 
 ## Memory for programs
 

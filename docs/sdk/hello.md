@@ -25,10 +25,10 @@ fn hello(cx: ThreadCx) -> ! {
 
 - `#![no_std]` and `#![no_main]`: there is no operating system below the program, so Rust's standard library and its usual `main` do not exist here.
 - `STACK` is the memory for the stack of the thread, 4096 bytes. It is a static, so the build knows about it.
-- `HELLO` is the thread: its name for messages, its [priority](/auris-micro-os/docs/kernel/threads.md#which-thread-runs), its stack and its function.
+- `HELLO` is the thread: its name for messages, its [priority](/docs/kernel/threads.md#which-thread-runs), its stack and its function.
 - `auris::app!` names the threads that the system starts.
 - `hello` gets a `ThreadCx`, which proves that it runs in a thread. It returns `!`, which means never.
-- `next` is worked out before each sleep, so the lines come [at a steady pace](/auris-micro-os/docs/kernel/time.md#sleep-at-a-steady-pace), however long printing takes.
+- `next` is worked out before each sleep, so the lines come [at a steady pace](/docs/kernel/time.md#sleep-at-a-steady-pace), however long printing takes.
 
 ## The build script
 

@@ -24,7 +24,7 @@ The parts of a program in flash start on pages of 64 KiB, so a small program has
 - The ten largest parts in flash, and the ten largest in memory
 - Every package, with its size and who asks for it
 - The drivers in the board file
-- [Optional code](/auris-micro-os/docs/cli/optional-code.md): what is left out, or who asks for it
+- [Optional code](/docs/cli/optional-code.md): what is left out, or who asks for it
 
 ## JSON
 

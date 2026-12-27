@@ -36,7 +36,7 @@ If the new version panics before that, or hangs so that the whole system stops, 
 | `Trial` | The first start after an update |
 | `Fallback` | Nothing usable was selected, so this is simply a slot with a good image |
 
-After [`auris flash`](/auris-micro-os/docs/cli/flash.md), nothing is selected. So the program starts as `Fallback`, without a trial.
+After [`auris flash`](/docs/cli/flash.md), nothing is selected. So the program starts as `Fallback`, without a trial.
 
 If both slots were refused but one still holds a complete image, the bootloader starts that one. A refused version is better than a device that does nothing.
 

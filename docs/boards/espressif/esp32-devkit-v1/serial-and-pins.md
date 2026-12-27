@@ -1,6 +1,6 @@
 # Serial and pins
 
-These are parts of `auris-chip-esp32`, for the port and its tests. A program with the `auris` package prints with `println!`. It gets its [devices](/auris-micro-os/docs/sdk/devices.md) from the [board module](/auris-micro-os/docs/sdk/board-module.md), and never a pin.
+These are parts of `auris-chip-esp32`, for the port and its tests. A program with the `auris` package prints with `println!`. It gets its [devices](/docs/sdk/devices.md) from the [board module](/docs/sdk/board-module.md), and never a pin.
 
 ## Output
 

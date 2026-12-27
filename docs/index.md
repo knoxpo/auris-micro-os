@@ -30,25 +30,25 @@ None of that is the product, and every product needs it. If each team builds it 
 
 | The need | What Auris does about it | Today |
 |---|---|---|
-| React in time | The most urgent thread always runs. A call that could block an interrupt [does not compile](/auris-micro-os/docs/kernel/interrupts.md) | Works, and is [measured](/auris-micro-os/docs/kernel/performance.md) |
-| Survive a bad update | A new version gets [one trial](/auris-micro-os/docs/ota/trial.md). If it fails, the last good one comes back | Works over serial. The transfer by radio is planned |
-| Say what went wrong | A [crash record](/auris-micro-os/docs/kernel/crash-records.md) survives the reset | Works |
-| Fit | One image with only what the program asks for, and a build that [refuses](/auris-micro-os/docs/cli/build.md#if-the-program-is-too-big) what is too big | Works. Optional services are planned |
-| Move to the next chip | The kernel reaches the chip only through [one small interface](/auris-micro-os/docs/how-it-works.md#ports) | Works for the ESP32. The kernel also builds for RISC-V |
-| Be pleasant to use | [One command](/auris-micro-os/docs/cli.md) creates, builds, writes and watches a project | Works on Apple silicon Macs. On Linux and Windows, [not with a board yet](/auris-micro-os/docs/status.md#computers) |
+| React in time | The most urgent thread always runs. A call that could block an interrupt [does not compile](/docs/kernel/interrupts.md) | Works, and is [measured](/docs/kernel/performance.md) |
+| Survive a bad update | A new version gets [one trial](/docs/ota/trial.md). If it fails, the last good one comes back | Works over serial. The transfer by radio is planned |
+| Say what went wrong | A [crash record](/docs/kernel/crash-records.md) survives the reset | Works |
+| Fit | One image with only what the program asks for, and a build that [refuses](/docs/cli/build.md#if-the-program-is-too-big) what is too big | Works. Optional services are planned |
+| Move to the next chip | The kernel reaches the chip only through [one small interface](/docs/how-it-works.md#ports) | Works for the ESP32. The kernel also builds for RISC-V |
+| Be pleasant to use | [One command](/docs/cli.md) creates, builds, writes and watches a project | Works on Apple silicon Macs. On Linux and Windows, [not with a board yet](/docs/status.md#computers) |
 
 ## When it is not for you yet
 
-There is no release. Projects work with a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. [Where the project stands](/auris-micro-os/docs/status.md) keeps the list.
+There is no release. Projects work with a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. [Where the project stands](/docs/status.md) keeps the list.
 
 ## What it has today
 
-- **A kernel** with preemptive [threads](/auris-micro-os/docs/kernel/threads.md) of fixed priority. It never allocates memory and has no periodic tick.
-- **[Primitives](/auris-micro-os/docs/kernel/primitives.md)** for threads and interrupts to work together: semaphores, mutexes with priority inheritance, queues, event flags and notifications.
-- **A bootloader** with two slots. A new version gets [one trial](/auris-micro-os/docs/ota/trial.md), and the last good one comes back if it fails.
-- **[Crash records](/auris-micro-os/docs/kernel/crash-records.md)** that survive a reset and say which thread failed, and why.
-- **[Board files](/auris-micro-os/docs/boards/board-files.md)** that say what is wired to which pin. The build checks them, and your program names a [device](/auris-micro-os/docs/sdk/devices.md), never a pin.
-- **One package for programs**, [`auris`](/auris-micro-os/docs/sdk/package.md), and the [`auris` command](/auris-micro-os/docs/cli.md), which creates, builds and flashes a project.
+- **A kernel** with preemptive [threads](/docs/kernel/threads.md) of fixed priority. It never allocates memory and has no periodic tick.
+- **[Primitives](/docs/kernel/primitives.md)** for threads and interrupts to work together: semaphores, mutexes with priority inheritance, queues, event flags and notifications.
+- **A bootloader** with two slots. A new version gets [one trial](/docs/ota/trial.md), and the last good one comes back if it fails.
+- **[Crash records](/docs/kernel/crash-records.md)** that survive a reset and say which thread failed, and why.
+- **[Board files](/docs/boards/board-files.md)** that say what is wired to which pin. The build checks them, and your program names a [device](/docs/sdk/devices.md), never a pin.
+- **One package for programs**, [`auris`](/docs/sdk/package.md), and the [`auris` command](/docs/cli.md), which creates, builds and flashes a project.
 
 No Auris program links a package from Espressif. A script checks that for the bootloader and for every example.
 
@@ -56,14 +56,14 @@ No Auris program links a package from Espressif. A script checks that for the bo
 
 Each layer reaches what is below it through a small interface, a bridge. That is why another chip changes neither the kernel nor your program.
 
-Drivers for connected parts, such as buttons and sensors, lie beside the kernel. They reach the chip through the common traits of `embedded-hal`, so they work without knowing the chip. The [drivers](/auris-micro-os/docs/sdk/devices.md) pass their tests with simulated parts, and have not been tried with real ones yet.
+Drivers for connected parts, such as buttons and sensors, lie beside the kernel. They reach the chip through the common traits of `embedded-hal`, so they work without knowing the chip. The [drivers](/docs/sdk/devices.md) pass their tests with simulated parts, and have not been tried with real ones yet.
 
 Interactive on the website: Choose a layer to see its parts, what works today, and where its bridge leads. Or choose what happens, and go through it step by step.
 
 ## Where to start
 
-1. [Install](/auris-micro-os/docs/installation.md) the pinned tools.
-2. Follow the [quick start](/auris-micro-os/docs/quick-start.md) to a program that runs on a board.
-3. Read [how it works](/auris-micro-os/docs/how-it-works.md) for the way from power-on to your first thread.
+1. [Install](/docs/installation.md) the pinned tools.
+2. Follow the [quick start](/docs/quick-start.md) to a program that runs on a board.
+3. Read [how it works](/docs/how-it-works.md) for the way from power-on to your first thread.
 
-[Where the project stands](/auris-micro-os/docs/status.md) lists what is finished and what is not.
+[Where the project stands](/docs/status.md) lists what is finished and what is not.

@@ -24,7 +24,7 @@ From the crash to the record in flash:
 4. **The chip resets**: The bootloader starts a slot as usual
 5. **The next start stores the record in flash**: And prints it
 
-A hang leads to a reset only while a [watchdog](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/watchdog.md) runs. With the `auris` package, that is for the first five seconds. Nothing of the program could run any more then. The next start sees that the watchdog caused the reset and makes the record itself. The name of the running thread is still in RTC memory.
+A hang leads to a reset only while a [watchdog](/docs/boards/espressif/esp32-devkit-v1/watchdog.md) runs. With the `auris` package, that is for the first five seconds. Nothing of the program could run any more then. The next start sees that the watchdog caused the reset and makes the record itself. The name of the running thread is still in RTC memory.
 
 Where a record is:
 

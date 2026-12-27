@@ -10,7 +10,7 @@ Primitives let threads and interrupts work together. All of them live in statics
 | Wait for one or all of several conditions | [`EventFlags`](#event-flags) |
 | Wake one certain thread | [Notifications](#notifications) |
 
-Every call that may wait takes a `&ThreadCx` and a [deadline](/auris-micro-os/docs/kernel/time.md#deadlines). If several threads wait, the most urgent one goes first, and among equals the one that came first.
+Every call that may wait takes a `&ThreadCx` and a [deadline](/docs/kernel/time.md#deadlines). If several threads wait, the most urgent one goes first, and among equals the one that came first.
 
 ## Semaphore
 

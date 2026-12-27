@@ -14,7 +14,7 @@ One flash window:
 
 ## What still runs
 
-On the ESP32, the kernel's code is in RAM. A handler that is in RAM too, with everything that it calls, runs during a window. The handler for [serial input](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md#input) is one, so input is not lost while flash is written.
+On the ESP32, the kernel's code is in RAM. A handler that is in RAM too, with everything that it calls, runs during a window. The handler for [serial input](/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md#input) is one, so input is not lost while flash is written.
 
 ## Listen to windows
 
@@ -38,4 +38,4 @@ These calls are in `auris-kernel`. The `auris` package does not pass them on, an
 
 ## Write from a thread
 
-In the ESP32 port, `WindowedFlash` splits work into one window for each page of 256 bytes or sector of 4 KiB. Other threads and interrupts run in between. The start package uses it to [confirm a new version](/auris-micro-os/docs/ota/trial.md).
+In the ESP32 port, `WindowedFlash` splits work into one window for each page of 256 bytes or sector of 4 KiB. Other threads and interrupts run in between. The start package uses it to [confirm a new version](/docs/ota/trial.md).
