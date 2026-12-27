@@ -10,6 +10,10 @@ nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtens
 # Everything else is refused, so a new package has to be added here on purpose.
 packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|embedded-hal(-async)?|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
+# What only a program that checks signatures may hold: the cryptography of RustCrypto.
+signature=auris-signature
+signature_packages='base16ct|const-oid|crypto-bigint|der|ecdsa|elliptic-curve|ff|generic-array|group|hmac'
+signature_packages+='|p256|primeorder|rand[_-]core|rfc6979|sec1|signature|subtle|version_check|zeroize'
 fail() { echo "$1" >&2; exit 1; }
 tree() { cargo tree --locked --target $target -e normal,build,no-proc-macro --prefix none "$@" | awk '{ print $1 }' | sort -u; }
 
@@ -25,7 +29,9 @@ cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $prog
 
 for package in $programs; do
   packages=$(tree -p "$package")
-  others=$(grep -vxE "$packages_ok" <<<"$packages" || true)
+  allowed=$packages_ok
+  if grep -qx "$signature" <<<"$packages"; then allowed+="|$signature_packages"; fi
+  others=$(grep -vxE "$allowed" <<<"$packages" || true)
   [ -z "$others" ] || fail "$package depends on: $others"
   names=$("$nm" -C "target/esp32/$target/release/$package")
   grep -qw _start <<<"$names" || fail "$package has no _start, so this check cannot read it"
@@ -40,7 +46,7 @@ for package in $programs; do
   grep -q '/libauris_chip_esp32-' <<<"$files" || fail "the link map of $package does not name its packages"
   # From .../libauris_boot-0123abcd.rlib to auris-boot. Rust's own object files have other names.
   others=$(sed -E 's#^.*/lib([^/]*)-[0-9a-f]+\.rlib$#\1#; s#^.*/##' <<<"$files" | tr _ - |
-    grep -vxE "$packages_ok|core|alloc|compiler-builtins|$package[-.].*\.o|symbols\.o" || true)
+    grep -vxE "$allowed|core|alloc|compiler-builtins|$package[-.].*\.o|symbols\.o" || true)
   [ -z "$others" ] || fail "$package is linked with: $others"
   echo "$package: $(wc -l <<<"$packages" | tr -d ' ') packages and $(wc -l <<<"$files" | tr -d ' ') linked files, none from Espressif"
 done

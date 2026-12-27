@@ -21,6 +21,7 @@ auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
 auris-macros = { path = "crates/macros" }
+auris-signature = { path = "crates/signature" }
 # Drivers of components. They know no chip, no pin and no kernel.
 auris-adc-voltage = { path = "drivers/adc-voltage" }
 auris-gpio-button = { path = "drivers/gpio-button" }
@@ -43,6 +44,8 @@ embedded-hal-async = "=1.0.0"
 
 # Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
 sha2 = { version = "=0.11.3", default-features = false }
+# Checks the signature of an update, for the same reason. It brings ecdsa, signature and rfc6979.
+p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
 # Lists, text input and the spinner of the auris command. It draws again in place, and gives the
 # terminal back after Ctrl-C.
 cliclack = "=0.5.8"

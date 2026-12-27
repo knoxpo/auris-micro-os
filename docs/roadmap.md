@@ -191,7 +191,9 @@ the same work as an item from the PRD, the two are joined then.
 ### M4 Auris OTA core, over serial
 
 - [ ] Own flash driver
-- [ ] Signing
+- [ ] Signing. *Partly done.*
+  Written: `auris-signature` checks an ECDSA P-256 signature, with the `p256` and `ecdsa` packages of RustCrypto. Its tests use the published examples of RFC 6979. It adds about 44 KB to `hello`, less in a program that also pairs over Bluetooth, because both use `p256`.
+  Missing: `signature-test` on the ESP32, the keys and the signing command on the computer, and its use in the update.
 - [ ] Update sequence
 - [ ] Storage
 - [ ] Diagnostics
