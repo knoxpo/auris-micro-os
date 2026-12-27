@@ -551,6 +551,7 @@ for size in lite:1MB:lite-1m:0x80000:0x10000:444:EL1M lite:512KB:lite-512k:0x400
   cmp "$result/flash.bin" "$result/compare/all.img"
   no_paths "$result/flash.bin"
   "$repo/target/host/debug/auris-pack" check "$layout" <(cat "$result/flash.bin" "$result/flash.bin") >"$work/start"
+  grep -qx "bootloader number [1-9][0-9]*" "$work/start" || { cat "$work/start"; fail "the bootloader has no number"; }
   grep -qF "slot A" "$work/start" || { cat "$work/start"; fail "the bootloader does not start it"; }
   cp "$work/board" "$work/before"
   : >"$work/writes"

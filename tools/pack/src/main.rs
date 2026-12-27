@@ -15,6 +15,7 @@
 use std::{env, error::Error, fs, process::ExitCode};
 
 use auris_boot::Slot;
+use auris_chip_esp32::image;
 use auris_pack::{FlashFile, FlashLayout, layout};
 
 const USAGE: &str = "\
@@ -119,10 +120,14 @@ fn show(layout: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Shows what the bootloader would start on the next three resets if nothing confirms,
+/// Shows the number of the bootloader, what it would start on the next three resets if nothing confirms,
 /// and how it would load it. The file itself is not changed.
 fn check(layout: &str, path: &str) -> Result<(), Box<dyn Error>> {
     let mut flash = FlashFile::new(named(layout)?, path, fs::read(path)?)?;
+    println!(
+        "bootloader number {}",
+        image::bootloader_number(&mut flash)?
+    );
     for reset in 1..=3 {
         let start = flash.reset().map_err(|e| format!("reset {reset}: {e}"))?;
         let choice = start.choice;

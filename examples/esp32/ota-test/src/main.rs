@@ -26,6 +26,7 @@ use auris_chip_esp32::{
     BOOTLOADER, CRASH_AND_LOGS, FLASH, LAYOUT, SETTINGS, TEST_SECTOR,
     console::Console,
     flash::{FlashError, RomFlash, running_slot},
+    image,
     reset::{self, Reset},
     watchdog,
 };
@@ -202,6 +203,14 @@ fn step(cx: &ThreadCx, place: &mut impl Flash<Error = Problem>, number: usize) -
         check(false, "started from a slot");
         return Ok(false);
     };
+    // SAFETY: as in `run`. Each window belongs to one of the two.
+    let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
+    let bootloader = image::bootloader_number(&mut flash)
+        .map_err(|e| BootError::Flash(RegionError::Flash(e)))?;
+    if number == 0 {
+        println!("     the bootloader has the number {bootloader}");
+        check(bootloader > 0, "the bootloader has a number");
+    }
     let keys = [(KEY_ID, public(TEST_KEY))];
     let device = Device {
         layout: LAYOUT,
@@ -210,12 +219,10 @@ fn step(cx: &ThreadCx, place: &mut impl Flash<Error = Problem>, number: usize) -
         product: "ota-test",
         board_revision: 1,
         epoch: 0,
-        bootloader: 0,
+        bootloader,
         flash_layout: 1,
         verifier: Keys(&keys),
     };
-    // SAFETY: as in `run`. Each window belongs to one of the two.
-    let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
     let mut flash = device.limit(&mut flash, || ());
     let image = auris_boot::check_image(&mut flash, &LAYOUT, running)
         .map_err(BootError::Flash)?
@@ -391,7 +398,7 @@ impl Here<'_> {
             sha256: self.image.sha256,
             version,
             epoch: 0,
-            oldest_bootloader: 0,
+            oldest_bootloader: self.device.bootloader,
             settings: 1,
             flash_layout: 1,
             release: 1,
@@ -493,6 +500,12 @@ impl Here<'_> {
         };
         let unknown = Manifest { key: 2, ..good };
         again(&unknown, Refusal::Signature, "refuses an unknown key ID");
+        let next = Manifest {
+            oldest_bootloader: self.device.bootloader + 1,
+            ..good
+        };
+        let name = "refuses what needs a newer bootloader";
+        again(&next, Refusal::Bootloader, name);
         let same = self.manifest(self.image.version);
         again(&same, Refusal::SameVersion, "refuses the same version");
         if self.image.version > [0, 0, 0] {

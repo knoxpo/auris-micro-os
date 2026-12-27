@@ -4,6 +4,7 @@ use auris_chip_esp32::{
     FLASH, LAYOUT,
     console::Console,
     flash::{RomFlash, running_slot},
+    image,
     interrupt::Source,
     serial, watchdog,
 };
@@ -36,8 +37,6 @@ pub struct Product {
     pub keys: &'static [(u32, [u8; PUBLIC_KEY_LEN])],
 }
 
-/// The bootloader has no number of its own yet.
-const BOOTLOADER: u32 = 0;
 /// Changes when parts of flash move within a profile.
 const FLASH_LAYOUT: u32 = 1;
 
@@ -62,6 +61,8 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
         println!("this program runs from no slot, so it takes no updates");
         cx.exit()
     };
+    // SAFETY: every other user of flash goes through a `WindowedFlash` too.
+    let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
     let device = Device {
         layout: LAYOUT,
         progress: FLASH.update_progress,
@@ -69,12 +70,11 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
         product: product.name,
         board_revision: product.board_revision,
         epoch: product.epoch,
-        bootloader: BOOTLOADER,
+        // One that cannot be read counts as old, so what needs a newer one is refused.
+        bootloader: image::bootloader_number(&mut flash).unwrap_or(0),
         flash_layout: FLASH_LAYOUT,
         verifier: Keys(product.keys),
     };
-    // SAFETY: every other user of flash goes through a `WindowedFlash` too.
-    let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
     connect(Source::SERIAL, Level::Two, serial::on_interrupt);
     serial::start();
 
