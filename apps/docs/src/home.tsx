@@ -211,7 +211,7 @@ export function Home() {
                 name="Auris Connect"
                 url="/connect"
                 title="Next: talk to a phone"
-                text="The groundwork for Bluetooth is there. Connections do not work yet."
+                text="An example has paired with an iPhone over Bluetooth. Your own programs cannot use it yet."
                 note="In development"
               >
                 <ConnectPicture />

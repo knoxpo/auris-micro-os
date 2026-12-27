@@ -2330,15 +2330,15 @@ button.au-part:hover,
   height: 100%;
   border-inline-start: 2px dashed #4a4e6b;
 }
-.au-route li:is([data-state="Works"], [data-state="Builds"])::before {
+.au-route li[data-state="Works"]::before {
   border-color: #b0b1ff;
   background: #b0b1ff;
 }
-.au-route li:is([data-state="Works"], [data-state="Builds"])::after {
+.au-route li[data-state="Works"]::after {
   border-color: #b0b1ff;
   border-style: solid;
 }
-.au-route li[data-state="Partly"]::before {
+.au-route li[data-state="Example"]::before {
   border-color: #b0b1ff;
   background: linear-gradient(#12141d 50%, #b0b1ff 50%);
 }
@@ -2361,7 +2361,7 @@ button.au-part:hover,
   color: #9a9eb3;
   font: 500 0.8125rem var(--font-mono);
 }
-.au-route li:is([data-state="Works"], [data-state="Builds"], [data-state="Partly"]) button > :last-child {
+.au-route li:is([data-state="Works"], [data-state="Example"]) button > :last-child {
   color: #b0b1ff;
 }
 .au-route button:hover {

@@ -12,7 +12,7 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 |---|---|---|
 | M0 Facts | Done, 6 of 6 items | `main` |
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
-| M2 Radio contract | 3 of 6 items done | `phase/2-radio-contract`. One of them is in `main` too |
+| M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 10 items done, the other 4 partly | `main` |
 | M4 to M10 | Not started | |
 

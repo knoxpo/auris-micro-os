@@ -138,7 +138,7 @@
     },
     {
       "title": "Auris Connect",
-      "description": "The groundwork for Bluetooth. No connection works yet",
+      "description": "The groundwork for Bluetooth, which works in an example",
       "sections": [
         {
           "title": "Getting started",

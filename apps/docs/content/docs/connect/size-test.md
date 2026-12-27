@@ -33,8 +33,8 @@ The controller takes another 65,536 bytes, which are not in this table.
 
 ## What the numbers do not show
 
-- **The size of Auris with Bluetooth.** Everything around the closed libraries in this test is Espressif's code.
+- **The size of Auris with Bluetooth.** Everything around the closed libraries in this test is Espressif's code. The [example of Auris](index.md#what-the-example-has-shown) came later, with 390.9 KiB.
 - **A connection.** This test only started and advertised on the ESP32. An iPhone connected and paired with the example later, on 27 December 2026.
-- **Memory during a connection and pairing.**
+- **Memory during a connection and pairing.** That was measured later: the heap reached 15,884 bytes.
 
 The [decision](../../../../../docs/go-or-no-go.md) and the [full result](../../../../../benchmarks/radio-size-a2a81739bc1e.txt) have the settings and the method.

@@ -17,7 +17,7 @@ code:
 |---|---|
 | `scripts/setup.sh` | [Installs the tools](../installation.md) |
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, compiles the `auris` command for other systems, and tests the installers |
-| `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package. Part of `check.sh` |
+| `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the radio libraries in one that uses the radio. Part of `check.sh` |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
 
 ## On the board

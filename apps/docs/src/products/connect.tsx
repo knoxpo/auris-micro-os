@@ -176,8 +176,8 @@ function Tracking() {
   );
 }
 
-type State = 'Works' | 'Builds' | 'Partly' | 'Planned';
-/* Items 2.1 to 2.5 and M6 of docs/roadmap.md, with the states on phase/2-radio-contract. */
+type State = 'Works' | 'Example' | 'Planned';
+/* Items 2.1 to 2.5 and M6 of docs/roadmap.md, with their states. */
 const route: Array<{ name: string; state: State; text: string; url?: string }> = [
   {
     name: 'Address',
@@ -193,35 +193,35 @@ const route: Array<{ name: string; state: State; text: string; url?: string }> =
   },
   {
     name: 'Radio driver',
-    state: 'Builds',
-    text: 'It compiles on the hardware layer and the kernel of Auris, without esp-hal.',
+    state: 'Works',
+    text: 'It stands on the hardware layer and the kernel of Auris, without esp-hal.',
     url: '/docs/connect/radio-copy',
   },
   {
     name: 'Radio start',
-    state: 'Partly',
-    text: 'The controller has started on the first board and answered commands. That was with an earlier kernel, and has to be shown again with the current one.',
+    state: 'Works',
+    text: 'The controller starts on the first board in about a quarter of a second, and uses its stored calibration again.',
   },
   {
     name: 'Packets',
-    state: 'Planned',
-    text: 'The Bluetooth host talks to the controller.',
+    state: 'Works',
+    text: 'The Bluetooth host talks to the controller, which never sends more than the host can take.',
   },
   {
     name: 'First connection',
-    state: 'Planned',
-    text: 'A phone sees the device, and one connection holds for an hour.',
+    state: 'Example',
+    text: 'An iPhone saw the device, paired with it, and stayed connected for an hour without a loss.',
   },
   {
-    name: 'Pairing',
+    name: 'In your program',
     state: 'Planned',
-    text: 'Then come pairing, permissions and reconnecting.',
+    text: 'Then come stored keys, permissions and reconnecting, and a way to use it from the auris package.',
   },
 ];
 
 /** The way from the device to the phone, and how far it is done. */
 function Route() {
-  const [chosen, setChosen] = useState(3);
+  const [chosen, setChosen] = useState(5);
   const stop = route[chosen];
   return (
     <div className="au-dark au-route">
@@ -320,7 +320,7 @@ export default function Connect() {
     <ProductPage
       name="Auris Connect"
       headline="Six ways to reach a device."
-      lead="Find it, know it, pair it, and keep track of it. Auris Connect is meant to do that the same careful way over each radio, beginning with Bluetooth LE. No connection works yet, so this page shows the plan and how far it is."
+      lead="Find it, know it, pair it, and keep track of it. Auris Connect is meant to do that the same careful way over each radio, beginning with Bluetooth LE. An example has paired with an iPhone and stayed connected for an hour. Your own programs cannot use it yet, so this page shows the plan and how far it is."
       chip="In development"
       start={['See what exists', '/docs/connect']}
       hero={<Reach />}
@@ -449,7 +449,7 @@ export default function Connect() {
           </div>
           <p className="faint">
             Pairing alone takes 112.4 KiB of that. This is the example of the chip's maker with pairing added, built
-            only to measure it on the first board. The size of Auris with Bluetooth is not known yet.
+            only to measure it on the first board. The Bluetooth example of Auris itself takes 390.9 KiB. The two do not do quite the same.
           </p>
         </div>
       </Section>
@@ -483,11 +483,11 @@ export default function Connect() {
         works={[
           'The factory address and the calibration of the chip',
           'Random numbers that are refused without a noise source',
-          'The radio driver compiles for Auris. What it does on the board is still being shown',
-          'The radio driver is on the branch phase/2-radio-contract, not in main yet',
+          'The radio driver and the Bluetooth host, on the first board',
+          'In an example: an iPhone paired and stayed connected for an hour',
         ]}
         planned={[
-          'Any connection to a phone, and pairing',
+          'Bluetooth in your own programs, with keys that are stored',
           'A protocol for devices, with Rust and Dart code from one schema',
           'State that stays the same on the device and the phone',
           'After version 0.1: Classic Bluetooth, Wi-Fi, Zigbee and Thread, LoRa and cellular',

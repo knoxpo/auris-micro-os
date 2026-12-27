@@ -56,7 +56,7 @@ There is no release. Projects work with a local copy of [the repository](https:/
 - **[Board files](boards/board-files.md)** that say what is wired to which pin. The build checks them, and your program names a [device](sdk/devices.md), never a pin.
 - **One package for programs**, [`auris`](sdk/package.md), and the [`auris` command](cli/index.md), which creates, builds and flashes a project.
 
-No Auris program links a package from Espressif. A script checks that for the bootloader and for every example.
+No Auris program links a package from Espressif, except the closed radio libraries in the [Bluetooth examples](connect/radio-copy.md). A script checks that for the bootloader and for every example.
 
 ## The layers
 

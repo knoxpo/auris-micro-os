@@ -1,9 +1,10 @@
 ---
 description: Espressif's Bluetooth driver on the hardware layer and kernel of Auris, and what is left from Espressif.
-branch: phase/2-radio-contract
+branch: main
 code:
   - ports/esp32/radio/ORIGIN.md
   - scripts/own_code.sh
+  - benchmarks/radio-start-cee4c15a6961.txt
   - benchmarks/radio-start-374ca4e9c3f8.txt
 ---
 
@@ -11,7 +12,7 @@ code:
 
 `ports/esp32/radio` started as a copy of two packages of the esp-hal project, `esp-radio` 1.0.0-rc.0 and `esp-phy` 0.4.0. It is now changed heavily, and builds for Bluetooth on the hardware layer and the kernel of Auris.
 
-**This page says only that it builds.** Starting the radio on the ESP32 is another item of the roadmap, and not finished.
+On the ESP32, the radio starts in about a quarter of a second, and an example has [held a connection for an hour](index.md#what-the-example-has-shown).
 
 ```layers The radio driver and what it stands on
 # Controller | From Espressif, closed
@@ -39,4 +40,4 @@ Some more of the code comes from Espressif as source: the radio's power and cloc
 
 ## Licences
 
-The two packages state `MIT OR Apache-2.0`, and the copy keeps that licence. Before a product or a release goes out, a person has to decide some open questions. For example, the closed libraries come without a licence text. The [list](https://github.com/knoxpo/auris-micro-os/blob/phase/2-radio-contract/ports/esp32/radio/ORIGIN.md) names all of them.
+The two packages state `MIT OR Apache-2.0`, and the copy keeps that licence. Before a product or a release goes out, a person has to decide some open questions. For example, the closed libraries come without a licence text. The [list](../../../../../ports/esp32/radio/ORIGIN.md) names all of them.
