@@ -5,6 +5,7 @@ use core::{future::Future, pin::pin, sync::atomic::Ordering::Relaxed, task::Cont
 
 use auris_boot::Flash;
 use auris_chip_esp32::{
+    SETTINGS,
     flash::RomFlash,
     i2c::{Error, Spin},
     timer,
@@ -20,8 +21,8 @@ use crate::{
     wait_us,
 };
 
-/// Unused flash between slot B and the crash records.
-const SPARE: u32 = 0x1E_0000;
+/// The first sector of the settings. No other test needs it.
+const SPARE: u32 = SETTINGS.start;
 
 /// Starts a transfer to nobody, whose address ends after about 1 ms, and runs `during` meanwhile.
 /// Returns its result, and whether the waker was called afterwards and the transfer then ended as
