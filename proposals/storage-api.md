@@ -1,6 +1,6 @@
 # Proposal: one storage API
 
-Status: second draft, 27 December 2026. Nothing here is built. Agreed: a file system of our own, the
+Status: third draft, 27 December 2026, after three independent checks. Nothing here is built. Agreed: a file system of our own, the
 style of the program code and of the project file, and encryption that is off unless chosen.
 
 A program should use storage as on a normal operating system: open something by name, read, write,
@@ -23,14 +23,17 @@ program can stop at layer 2.
 
 ```rust
 pub trait Disk {
-    type Error;
-    fn info(&mut self) -> Result<DiskInfo, Self::Error>; // size, units, needs erase, keeps data
-    fn read(&mut self, at: u64, buf: &mut [u8]) -> Result<(), Self::Error>;
-    fn write(&mut self, at: u64, data: &[u8]) -> Result<(), Self::Error>;
-    fn erase(&mut self, at: u64, length: u64) -> Result<(), Self::Error>;
-    fn sync(&mut self) -> Result<(), Self::Error>;
+    fn info(&mut self) -> Result<DiskInfo, DiskError>; // size, read, write and erase units
+    fn read(&mut self, at: u64, buf: &mut [u8]) -> Result<(), DiskError>;
+    fn write(&mut self, at: u64, data: &[u8]) -> Result<(), DiskError>;
+    fn erase(&mut self, at: u64, length: u64) -> Result<(), DiskError>;
+    fn sync(&mut self) -> Result<(), DiskError>;
 }
 ```
+
+After `sync`, everything written before it is kept, before anything that is written later. All
+promises about power cuts rest on that. One error type for all disks keeps the file system in the
+program once, also with several disks.
 
 The disk says what it is, and the file system adapts:
 
@@ -69,8 +72,11 @@ at_least = "64 MiB" # or mounting fails with TooSmall
   that touch the system's parts. A name that does not exist does not compile.
 - **Outside**, the size is asked for when mounting. The device carries a small table of its volumes,
   so it can be read on another board. Errors are `NotThere`, `TooSmall`, `Unknown` and `Gone`.
-- **Nothing is formatted by itself.** A device with unknown content gives `Unknown`, and only an
-  explicit `format` erases it.
+- **No data is erased by itself.** RAM starts empty each time, and flash that is blank from start to
+  end counts as new. Everything else that is not known gives `Unknown`, and only an explicit
+  `format` erases it.
+- **Places stay.** The build writes the place of each volume into `storage.lock`, which belongs in
+  Git. In the first version, an update cannot move, shrink or grow a volume. New ones go behind it.
 
 **One map for everything.** The bootloader, the program slots, the slot choice, settings, crash
 records and volumes are in one map, made from the profile. The system's parts are in it so that
@@ -89,7 +95,9 @@ volume.write(cx, 0, &data)?;
 ## 3. Files: the normal way
 
 ```rust
-let disk = storage::mount!("data")?; // or "scratch", the rest stays the same
+auris::storage!(); // once, at the top of the program, like board!()
+
+let disk = storage::mount!(cx, "data")?; // or "scratch", the rest stays the same
 
 let mut file = disk.open(cx, "log.txt", Open::Append)?;
 file.write(b"started\n")?;
@@ -98,7 +106,7 @@ file.close()?;
 
 let mut file = disk.open(cx, "log.txt", Open::Read)?;
 let n = file.read(&mut buf)?;
-file.seek(0)?;
+file.seek(0)?; // only for reading
 
 disk.rename(cx, "new.cfg", "old.cfg")?; // whole or not at all
 disk.remove(cx, "log.txt")?;
@@ -107,9 +115,14 @@ let free = disk.space(cx)?;
 ```
 
 - **Safe:** after a power cut, a file has what it had at its last `sync`, never a mix.
-- **Shared:** several threads can use one volume. Auris does the locking.
+- **Closing:** `close` does a `sync` and says if it failed. A file that is only dropped loses what
+  came after the last `sync`.
+- **Shared:** several threads can use one volume. Auris locks for each call, never for as long as a
+  file is open. A file has one writer or several readers, otherwise `Busy`.
+- **Threads first:** async tasks must not wait for flash. They get a storage thread later.
 - **No heap:** open files and buffers have a fixed number and size, chosen at build time.
-- **Wear:** writes are spread over the volume.
+- **Wear:** writes are spread over the free part of the volume.
+- **Not in the first version:** writing in the middle of a file.
 - **First version:** names in one level. The format has room for folders.
 
 ## Encryption: a choice for each volume
@@ -124,37 +137,50 @@ encrypted = true
 ```
 
 ```rust
-let disk = storage::mount_encrypted!("private", &key)?;
+let disk = storage::mount_encrypted!(cx, "private", &key)?;
 ```
 
-- Contents, names and sizes of files are encrypted. A changed or foreign block is noticed, not only
-  unreadable. That a block was put back to an older state is harder to notice, and is open.
-- A wrong key gives `WrongKey`, and changes nothing.
-- It costs room in each block, time, and code. Volumes without it carry none of that code.
-- We write the file system ourselves, but not the ciphers. Those come from a reviewed library, or
-  from the AES unit of the chip.
+- Contents, names and exact sizes are hidden. Still visible: that it is an Auris volume, how much of
+  it is used, and which parts change.
+- A changed block, a swapped one, and a single older one are refused. An older copy of the **whole**
+  volume is accepted. Mounting returns a number that only grows, so a phone can notice that.
+- A wrong key gives `WrongKey`, and changes nothing. A lost key means lost data.
+- The program's key only opens a random key inside the volume. So it can be changed without writing
+  everything again.
+- Proposed: AES-SIV, because it stays safe if a power cut makes a number repeat. The usual AES-GCM
+  does not. It needs one new outside package, `aes-siv`, which **needs a yes** before step 4.
+- The program's key is 32 random bytes, never a PIN or a password.
+- Settings, pairing keys and crash records are not encrypted by this.
 
-**The key decides what it is worth.** If the key lies in the same flash, whoever reads the flash has
-both. Three sources, from weak to strong:
+**The key decides what it is worth:**
 
-| Key from | Protects against |
-|---|---|
-| The chip's own flash | Someone who takes only the outside card or chip |
-| The user or the phone, at each start | Someone who has the whole device, while it is off |
-| Permanent fuses of the chip | The same, without a user. It cannot be undone, so only on a spare board, later |
+| Key from | Stops | Does not stop |
+|---|---|---|
+| A constant in the program | Practically nothing | Anyone with an update file |
+| Random, in the chip's flash | Someone with only the outside card | Anyone with the device and a cable |
+| Random, from the phone at each start | Someone with the device without power | Someone who recorded the unlocking, changed the firmware, or has the device while it runs |
+
+Keys in permanent fuses are not in the first version.
 
 ## The format on the disk
 
 It has to be right from the first version, because devices keep it for years:
 
-- A version, the block size, and a mark for each optional ability. An older Auris refuses a volume
-  with an ability that it does not know, instead of damaging it.
-- A checksum for each block, or the proof of the cipher in its place.
-- New data goes to a free place, and one small write makes it valid. That is what survives power
-  cuts, and it spreads the wear.
-- Room for folders, times and large files, also where the first version does not use them.
-- A tool for the computer reads the same format, with the same code: `auris storage list` and
-  `auris storage copy`, on a file or a card.
+- **One log decides.** Every change, also a rename, becomes valid through one checked record in one
+  log. Behind the log is a sorted tree of the files, so mounting never reads the whole disk.
+- **Small checked units**, of 256 or 512 bytes, so that adding to a file needs no erase each time.
+  Step 1 chooses the size by measuring.
+- **Small files** and the end of each file live inside the record itself, without a block.
+- **Damage is not a power cut.** If the newest state was complete once and is broken now, the answer
+  is `Damaged`, and never silently an older state.
+- **Cells that were cut** can read differently each time. So nothing is added to a block that an
+  earlier start was filling, and the simulator behaves like that too.
+- **Room is kept back**, so that a full volume can still delete.
+- A version, and three kinds of marks for later abilities: ignore, only read, refuse.
+- A tool for the computer reads the same format, with the same code.
+
+The first version is meant for up to about 10,000 files. Large disks need a stored map of the free
+places, which the format has room for.
 
 ## 4. Settings: on top
 
@@ -173,28 +199,37 @@ without a general heap, because a heap can run out while a device works.
 
 | | Code on the ESP32 | |
 |---|---|---|
-| Settings store | about 8.6 KiB | Measured in `storage-test` |
-| Disk and volumes | about 1 KiB | Estimate |
-| Files | 8 to 15 KiB | Estimate, to be measured early |
+| Settings store | about 9.3 KiB, with `migrate` | Measured in `storage-test` |
+| Disk and volumes | 1.5 to 2.5 KiB | Estimate |
+| Files | 7 to 14 KiB | Estimate |
+| Lock of the kernel, if nothing else uses it | about 2.7 KiB | Measured in `bench` |
+| Encryption | 2 to 3 KiB with Bluetooth in the program, else 7 to 8.5 KiB | Partly measured |
+
+A limit for the first three steps: disk, volumes and files together at most 16 KiB. If the trial
+is larger, features go before anything else is built.
 
 | Profile | Room for a volume in flash |
 |---|---|
-| Nano | Practically none. RAM and a few settings |
-| Lite | Only what its program slots give up |
-| Micro | None inside its 2 MiB today. The first board has 2 MiB more behind it |
+| Nano, and Lite with 512 KiB | None. RAM volumes and settings only |
+| Lite with 1 MiB | None in its first layout. Later a second fixed layout with 128 KiB, for smaller slots |
+| Micro | None inside its 2 MiB. The first board has 2 MiB more behind it |
+
+A small volume loses a good part to order: of 64 KiB, about 39 KiB are left for files. The build
+report shows it. The smallest volume has 8 blocks: 2 KiB in RAM, and 32 KiB in flash.
 
 ## Steps
 
-1. **Format and simulator.** The format in writing, and a disk on the computer that can cut the
-   power at any write, wear out, and disappear. Done when: a trial shows the real code size.
+1. **Format and simulator.** First the longest erase is measured on the ESP32, with `flash-test`,
+   because it stops everything else in the chip. Then the format in writing, a disk on the computer
+   that can cut the power at any write, wear out and disappear, the tool that reads the format, and
+   a trial. Done when: the trial stays within 16 KiB, and survives a cut at every write.
 2. **Disk and volumes** for RAM and flash, with the map. Done when: one program runs unchanged on
    both on the ESP32, and nothing outside its volume is ever written.
 3. **Files.** Done when: the power is cut at every write and erase, and each file is whole
    afterwards.
-4. **Encryption.** Done when: no content or name can be found on the disk, changed blocks and wrong
-   keys are refused, and no nonce is used twice, also after power cuts.
-5. **In the `auris` package:** the macros, typed settings, the tool for the computer, an example and
-   documentation.
+4. **Encryption.** Done when: no content or name can be found on the disk, changed, swapped and older
+   blocks and wrong keys are refused, and a restored copy gives nothing away.
+5. **In the `auris` package:** the macros, typed settings, an example and documentation.
 6. **Outside devices.** They need an SPI driver first, and a real device to test with.
 
 ## Decided on 27 December 2026
