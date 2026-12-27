@@ -311,6 +311,13 @@ mod registers {
         }
     }
 
+    /// Sets several pins of a group, one bit each: pins 0 to 31 are group 0, the others group 1.
+    pub(super) fn set_all(group: usize, pins: u32, high: bool) {
+        let register = if high { OUT_SET } else { OUT_CLEAR };
+        // SAFETY: only affects these pins.
+        unsafe { reg::write(register + 12 * group, pins) };
+    }
+
     /// Drops the edges of these pins, one bit each, that nobody has taken yet.
     pub(crate) fn forget_edges(pins: u64) {
         // SAFETY: clears nothing but these edges.
@@ -346,14 +353,28 @@ pub use registers::take_edges;
 #[cfg(target_arch = "xtensa")]
 pub(crate) use registers::{forget_edges, waiting_edges};
 
+/// Sets every pin that is an [`Output`] to the level it started with, which has to be the one that
+/// switches it off. For a panic: nothing may set a pin after this. Pins that were set up in
+/// another way stay as they are.
+///
+/// Only software does this. While the chip resets, no output drives its pin, so only a resistor on
+/// the board decides its level then.
+#[cfg(target_arch = "xtensa")]
+pub fn outputs_off() {
+    traits::outputs_off();
+}
+
 /// The `embedded-hal` traits. An `Input` cannot be set and an `Output` always drives its pin.
 #[cfg(target_arch = "xtensa")]
 mod traits {
-    use core::convert::Infallible;
+    use core::{
+        convert::Infallible,
+        sync::atomic::{AtomicU32, Ordering::Relaxed},
+    };
 
     use embedded_hal::digital::{ErrorType, InputPin, OutputPin, StatefulOutputPin};
 
-    use super::{Pin, Pull};
+    use super::{Pin, Pull, registers::set_all};
 
     /// A pin as an input.
     #[derive(Debug)]
@@ -381,15 +402,32 @@ mod traits {
         }
     }
 
+    /// Pins that are an [`Output`] with this level when it is off, first low and then high. One bit
+    /// for each pin, in two groups of 32.
+    static OFF: [[AtomicU32; 2]; 2] = [const { [const { AtomicU32::new(0) }; 2] }; 2];
+
+    pub fn outputs_off() {
+        for (level, groups) in OFF.iter().enumerate() {
+            for (group, pins) in groups.iter().enumerate() {
+                set_all(group, pins.load(Relaxed), level == 1);
+            }
+        }
+    }
+
     /// A pin as an output.
     #[derive(Debug)]
     pub struct Output(Pin);
 
     impl Output {
+        /// `high` is the level that switches off what is connected. A panic goes back to it.
+        ///
         /// # Panics
         /// As [`Pin::output`] does.
         pub fn new(pin: Pin, high: bool) -> Self {
             pin.output(high);
+            let (group, bit) = (usize::from(pin.number() / 32), 1 << (pin.number() % 32));
+            OFF[usize::from(!high)][group].fetch_and(!bit, Relaxed);
+            OFF[usize::from(high)][group].fetch_or(bit, Relaxed);
             Self(pin)
         }
     }
