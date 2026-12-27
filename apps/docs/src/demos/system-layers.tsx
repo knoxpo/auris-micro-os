@@ -11,6 +11,10 @@ interface Layer {
   parts: Array<[name: string, state: State]>;
   /** What connects it to the layer below. */
   bridge?: string;
+  /** The layer at the other end of the bridge, if it is not the next one. */
+  to?: string;
+  /** Lies beside the way down to the kernel, and has a bridge of its own. */
+  beside?: boolean;
 }
 
 /* From the top down. The states follow docs/roadmap.md, and the bridges follow the code. */
@@ -38,6 +42,23 @@ const layers: Layer[] = [
     url: '/docs/sdk/package',
     parts: [['app!', 'works'], ['println!', 'works'], ['Board module', 'branch']],
     bridge: 'The same types. auris passes on the threads and primitives of the kernel.',
+    to: 'kernel',
+  },
+  {
+    id: 'drivers',
+    name: 'Device drivers',
+    text: 'The parts that you connect, such as a button, a light or a sensor. A driver names no chip and no pin. The board file says how the part is wired.',
+    url: '/docs/boards/board-files',
+    parts: [
+      ['Button', 'started'],
+      ['Light', 'started'],
+      ['Indicator', 'started'],
+      ['Distance sensor', 'started'],
+      ['Voltage', 'started'],
+    ],
+    bridge: 'For pins and buses, the common Rust traits of embedded-hal. This bridge goes past the kernel, to the drivers of the chip.',
+    to: 'chip',
+    beside: true,
   },
   {
     id: 'kernel',
@@ -86,6 +107,8 @@ const stateNames: Record<State, string> = {
   planned: 'Planned',
 };
 const at = (id: string) => layers.findIndex((layer) => layer.id === id);
+/** The level at the other end of a layer's bridge. */
+const below = (level: number) => (layers[level].to ? at(layers[level].to) : level + 1);
 
 interface Flow {
   name: string;
@@ -154,16 +177,42 @@ const spot = (x: number, y: number, level: number): [number, number] => [
 const shape = (points: Array<[number, number]>) => points.map((point) => point.join(',')).join(' ');
 const down = ([x, y]: [number, number]): [number, number] => [x, y + THICK];
 
+const isPlanned = (layer: Layer) =>
+  layer.parts.every(([, state]) => state === 'planned' || state === 'started');
+
+/** The posts of a bridge: where each one stands, and its two ends. */
+function posts(layer: Layer, level: number): Array<[x: number, from: number, to: number]> {
+  const end = below(level);
+  if (layer.beside)
+    return [1.6, 2.1, 2.6, 4, 4.5, 5].map((y) => {
+      const [x, from] = spot(10, y, level);
+      return [x, from + THICK, spot(10, y, end)[1]];
+    });
+  const [x, from] = spot(10, 10, level);
+  return [-34, -26, -18, 18, 26, 34].map((shift) => {
+    const rise = Math.abs(shift) * 0.46;
+    return [x + shift, from + THICK - rise, spot(10, 10, end)[1] - rise];
+  });
+}
+
 function Slab({ layer, level, on }: { layer: Layer; level: number; on: boolean }) {
   const corner = (x: number, y: number) => spot(x, y, level);
-  const [left, front, right] = [corner(0, 10), corner(10, 10), corner(10, 0)];
-  const planned = layer.parts.every(([, state]) => state === 'planned' || state === 'started');
+  // A layer beside the kernel leaves the front corner free for the bridge that passes it.
+  const [back, end] = layer.beside ? [5.4, 7] : [0, 10];
+  const [left, front, right] = [corner(back, end), corner(10, end), corner(10, 0)];
+  const planned = isPlanned(layer);
   // The parts lie in a row along each front edge, so that they show below the next slab.
   const tiles = layer.parts.map(([name, state], i) => {
     const count = layer.parts.length;
+    if (layer.beside) {
+      const each = 6.2 / count;
+      const [from, to] = [0.5 + i * each, 0.5 + (i + 1) * each - 0.3];
+      const points = [corner(7.6, from), corner(9.4, from), corner(9.4, to), corner(7.6, to)];
+      return <polygon key={name} points={shape(points)} className="tile" data-state={state} />;
+    }
     const along = i < Math.ceil(count / 2);
     const place = along ? i : i - Math.ceil(count / 2);
-    const each = 9 / (along ? Math.ceil(count / 2) : Math.floor(count / 2)) ;
+    const each = 9 / (along ? Math.ceil(count / 2) : Math.floor(count / 2));
     const from = 0.5 + place * (along ? each : each * 0.78);
     const to = from + (along ? each : each * 0.78) - 0.4;
     const points: Array<[number, number]> = along
@@ -175,7 +224,7 @@ function Slab({ layer, level, on }: { layer: Layer; level: number; on: boolean }
     <g className="au-slab" data-on={on || undefined} data-planned={planned || undefined}>
       <polygon points={shape([left, front, down(front), down(left)])} className="side" />
       <polygon points={shape([front, right, down(right), down(front)])} className="side dark" />
-      <polygon points={shape([corner(0, 0), right, front, left])} className="top" />
+      <polygon points={shape([corner(back, 0), right, front, left])} className="top" />
       {tiles}
     </g>
   );
@@ -230,16 +279,16 @@ export default function SystemLayers() {
                 <g key={entry.id}>
                   {/* The bridges to the layer below: thin posts at the front, and none to what is not there yet. */}
                   {i < layers.length - 1 &&
-                    [-34, -26, -18, 18, 26, 34].map((shift) => (
+                    posts(entry, i).map(([post, from, to]) => (
                       <line
-                        key={shift}
-                        x1={x + shift}
-                        x2={x + shift}
-                        y1={edge(i) + THICK - Math.abs(shift) * 0.46}
-                        y2={edge(i + 1) - Math.abs(shift) * 0.46}
+                        key={post}
+                        x1={post}
+                        x2={post}
+                        y1={from}
+                        y2={to}
                         className="bridge"
                         data-on={(!flow && i === level) || undefined}
-                        data-planned={entry.id === 'services' || undefined}
+                        data-planned={isPlanned(entry) || undefined}
                       />
                     ))}
                   {/* biome-ignore lint/a11y: the buttons beside the drawing do the same. */}
@@ -300,7 +349,7 @@ export default function SystemLayers() {
               </ul>
               {layer.bridge && (
                 <div className="au-layer-bridge">
-                  <p>Bridge to the layer below</p>
+                  <p>Bridge to: {layers[below(level)].name}</p>
                   <p>{layer.bridge}</p>
                 </div>
               )}

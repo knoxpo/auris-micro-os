@@ -1399,6 +1399,12 @@ button.au-part:hover,
   fill-opacity: 0.35;
   stroke-dasharray: 5 4;
 }
+.au-slab[data-on][data-planned] :is(.top, .side) {
+  fill-opacity: 0.9;
+}
+.au-slab[data-on] .tile:not([data-state="works"]) {
+  stroke: var(--color-fd-primary);
+}
 .au-slab[data-on] .top {
   fill: color-mix(in oklab, var(--auris-brand) 38%, var(--color-fd-card));
   stroke: var(--color-fd-primary);

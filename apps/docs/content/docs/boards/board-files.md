@@ -58,7 +58,7 @@ address = 0x29
 
 ## Drivers
 
-**The drivers with these names do not exist yet.** For now, a name only says what a device needs, and the module hands out exactly that.
+**The drivers with these names are in development.** For now, a name only says what a device needs, and the module hands out exactly that.
 
 | Driver | `bind` | Settings | Type in the module |
 |---|---|---|---|

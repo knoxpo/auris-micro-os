@@ -50,7 +50,9 @@ No Auris program links a package from Espressif. A script checks that for the bo
 
 Each layer reaches what is below it through a small interface, a bridge. That is why another chip changes neither the kernel nor your program.
 
-::demo system-layers Choose a layer to see its parts, what works today, and the bridge to the next layer. Or follow a call through all of them.
+Drivers for connected parts, such as buttons and sensors, lie beside the kernel. They reach the chip through the common traits of `embedded-hal`, so they work without knowing the chip. These drivers are in development.
+
+::demo system-layers Choose a layer to see its parts, what works today, and where its bridge leads. Or follow a call through all of them.
 
 ## Where to start
 
