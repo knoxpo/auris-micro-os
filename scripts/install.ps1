@@ -1,0 +1,230 @@
+# Installs the `auris` command from a release on GitHub, for Windows on x64:
+#
+#   irm https://github.com/knoxpo/auris-micro-os/releases/latest/download/install.ps1 | iex
+#
+# There is no release yet, so today this only says so. See docs/install.md.
+# Works in Windows PowerShell 5.1 and newer. Options are variables, because `iex` takes none:
+#
+#   $env:AURIS_VERSION = '0.1.0'     this release instead of the latest one
+#   $env:AURIS_HOME = 'D:\auris'     the folder for everything, by default .auris in your home folder
+#   $env:AURIS_MODIFY_PATH = '1'     add it to your PATH without asking. '0': do not
+#   $env:AURIS_UNINSTALL = '1'       remove the command and what `auris setup` put beside it
+#   $env:AURIS_BASE_URL              for tests: load the files of AURIS_VERSION from this address
+#
+# It all is one block, so half a download does nothing. It never uses `exit`, which would close
+# the window.
+& {
+    $ErrorActionPreference = 'Stop'
+    # The progress bar makes downloads in PowerShell 5.1 many times slower.
+    $ProgressPreference = 'SilentlyContinue'
+    $releases = 'https://github.com/knoxpo/auris-micro-os/releases'
+
+    # Loads an address into a file. $missing says what it means if the address does not exist.
+    function Get-Address([string]$address, [string]$file, [string]$missing) {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri $address -OutFile $file
+        } catch {
+            $response = $_.Exception.Response
+            if ($response -and [int]$response.StatusCode -eq 404) { throw "auris install: $missing" }
+            throw "auris install: could not load $address. $($_.Exception.Message)"
+        }
+    }
+
+    # The version that a program reports, or nothing.
+    function Get-ProgramVersion([string]$program) {
+        try { $line = & $program --version | Select-Object -First 1 } catch { return $null }
+        if ("$line" -match '^auris (\S+)') { return $Matches[1] }
+    }
+
+    # True if this entry of PATH is the folder. Entries may hold variables or a last backslash.
+    function Test-Entry([string]$entry, [string]$folder) {
+        [Environment]::ExpandEnvironmentVariables($entry).Trim().TrimEnd('\') -eq $folder
+    }
+
+    # Changes the user's PATH in the registry. `[Environment]::SetEnvironmentVariable` alone would
+    # write entries such as %USERPROFILE%\bin back with the variable replaced.
+    function Set-UserPath([string]$folder, [bool]$add) {
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+        try {
+            $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+            if ($key.GetValueNames() -contains 'Path') { $kind = $key.GetValueKind('Path') }
+            $old = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $new = (@($old -split ';') | Where-Object { -not (Test-Entry $_ $folder) }) -join ';'
+            if ($add) { $new = if ($new) { "$folder;$new" } else { $folder } }
+            if ($new -eq $old) { return }
+            $key.SetValue('Path', $new, $kind)
+        } finally {
+            $key.Close()
+        }
+        # Setting and removing a variable tells the running programs to read them again.
+        $name = 'AURIS_INSTALL_' + [Guid]::NewGuid().ToString('N')
+        [Environment]::SetEnvironmentVariable($name, '1', 'User')
+        [Environment]::SetEnvironmentVariable($name, [NullString]::Value, 'User')
+    }
+
+    function Test-UserPath([string]$folder) {
+        $path = [string][Environment]::GetEnvironmentVariable('Path', 'User')
+        [bool](@($path -split ';') | Where-Object { Test-Entry $_ $folder })
+    }
+
+    if ($env:OS -ne 'Windows_NT') {
+        throw "auris install: this script is for Windows. On macOS and Linux: curl -fsSL $releases/latest/download/install.sh | sh"
+    }
+
+    $auris = $env:AURIS_HOME
+    if (-not $auris) { $auris = Join-Path $env:USERPROFILE '.auris' }
+    if ($auris -notmatch '^([A-Za-z]:[\\/]|\\\\)') { throw "auris install: AURIS_HOME has to be a full path, not '$auris'" }
+    if ($auris.Contains(';')) { throw "auris install: AURIS_HOME cannot have a semicolon in it: $auris" }
+    $auris = [IO.Path]::GetFullPath($auris)
+    if ($auris -eq [IO.Path]::GetPathRoot($auris) -or $auris.TrimEnd('\') -eq $env:USERPROFILE.TrimEnd('\')) {
+        throw "auris install: AURIS_HOME cannot be $auris. It has to be a folder only for Auris"
+    }
+    $auris = $auris.TrimEnd('\')
+    $bin = Join-Path $auris 'bin'
+    $command = Join-Path $bin 'auris.exe'
+
+    if ($env:AURIS_UNINSTALL -eq '1') {
+        Set-UserPath $bin $false
+        # `tools` holds what `auris setup` loaded, and export-esp its settings. All other files stay.
+        foreach ($path in 'bin\auris.exe', 'tools', 'export-esp.sh', 'export-esp.ps1', 'shell.zsh', 'shell.bash') {
+            $path = Join-Path $auris $path
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+        }
+        if (Test-Path -LiteralPath $bin) {
+            Get-ChildItem -LiteralPath $bin -Filter 'auris-old-*.exe' | Remove-Item -Force
+        }
+        foreach ($folder in $bin, $auris) {
+            if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $folder -Force)) {
+                Remove-Item -LiteralPath $folder
+            }
+        }
+        if (Test-Path -LiteralPath $auris) {
+            Write-Host "Removed Auris. $auris stays, because it holds other files."
+        } else {
+            Write-Host "Auris is removed from $auris"
+        }
+        Write-Host ''
+        Write-Host 'Rust and the ESP32 compiler stay, because other projects may use them. To remove the compiler:'
+        Write-Host '  rustup toolchain uninstall esp'
+        return
+    }
+
+    # The processor of the computer. $env:PROCESSOR_ARCHITECTURE is that of this program.
+    $machine = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+    $processor = (Get-ItemProperty $machine).PROCESSOR_ARCHITECTURE
+    if ($processor -eq 'ARM64') { throw 'auris install: Windows on ARM is not supported yet, only x64' }
+    if ($processor -ne 'AMD64') { throw "auris install: there is no auris for Windows on $processor, only for x64" }
+    $triple = 'x86_64-pc-windows-msvc'
+
+    $version = "$env:AURIS_VERSION" -replace '^v', ''
+    if ($version -and $version -notmatch '\A\d+\.\d+\.\d+\z') {
+        throw "auris install: '$version' is not a version, such as 0.1.0"
+    }
+    $missing = 'Auris has no release yet. Until then, use the repository: https://github.com/knoxpo/auris-micro-os'
+    if ($version) { $missing = "there is no release $version of Auris" }
+    if ($env:AURIS_BASE_URL) {
+        if (-not $version) { throw 'auris install: AURIS_BASE_URL needs AURIS_VERSION too' }
+        $list = $env:AURIS_BASE_URL
+    } elseif ($version) {
+        $list = "$releases/download/v$version"
+    } else {
+        $list = "$releases/latest/download"
+    }
+
+    # Older systems do not offer TLS 1.2 by themselves, and GitHub needs it.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $work = Join-Path ([IO.Path]::GetTempPath()) ('auris-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $work | Out-Null
+    $new = $null
+    try {
+        $sums = Join-Path $work 'SHA256SUMS'
+        Get-Address "$list/SHA256SUMS" $sums $missing
+        # Only a plain name of the expected form, so nothing can land outside the temporary folder.
+        $pattern = '\A([0-9a-f]{64})  (auris-(\d+\.\d+\.\d+)-' + $triple + '\.zip)\z'
+        $entries = @(Get-Content -LiteralPath $sums | Where-Object { $_ -cmatch $pattern })
+        if ($entries.Count -ne 1) { throw "auris install: this release has no single file for $triple" }
+        $null = $entries[0] -cmatch $pattern
+        $sum, $archive, $found = $Matches[1], $Matches[2], $Matches[3]
+        if ($version -and $found -ne $version) { throw "auris install: release $version has a file for version $found" }
+        $version = $found
+
+        # From exactly this version, because a new release may have come since the list was loaded.
+        $files = $env:AURIS_BASE_URL
+        if (-not $files) { $files = "$releases/download/v$version" }
+        Write-Host "Loading auris $version for $triple"
+        $zip = Join-Path $work $archive
+        Get-Address "$files/$archive" $zip "release $version has no file $archive, although its list names it"
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sum) {
+            throw "auris install: $archive is damaged: its checksum is wrong. Nothing was changed. Try again"
+        }
+        $unpacked = Join-Path $work 'unpacked'
+        Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+        $program = Join-Path $unpacked 'auris.exe'
+        if (-not (Test-Path -LiteralPath $program -PathType Leaf)) {
+            throw "auris install: $archive does not hold auris.exe. Nothing was changed"
+        }
+
+        # The old command stays until the new one has run, in the folder where it will be.
+        New-Item -ItemType Directory -Force -Path $bin | Out-Null
+        $new = Join-Path $bin "auris-new-$PID.exe"
+        Copy-Item -LiteralPath $program -Destination $new -Force
+        if ((Get-ProgramVersion $new) -ne $version) {
+            throw "auris install: the new auris does not run here, or is not version $version. Nothing was changed"
+        }
+        # Windows does not overwrite a program that runs, but it can be renamed.
+        Get-ChildItem -LiteralPath $bin -Filter 'auris-old-*.exe' | Remove-Item -Force -ErrorAction SilentlyContinue
+        $old = $null
+        if (Test-Path -LiteralPath $command) {
+            $old = Join-Path $bin ('auris-old-' + [Guid]::NewGuid().ToString('N') + '.exe')
+            Move-Item -LiteralPath $command -Destination $old
+        }
+        try {
+            Move-Item -LiteralPath $new -Destination $command
+        } catch {
+            if ($old) { Move-Item -LiteralPath $old -Destination $command }
+            throw
+        }
+        # If it still runs, the next update or uninstall removes it.
+        if ($old) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
+        Write-Host "Installed auris $version in $bin"
+    } finally {
+        if ($new -and (Test-Path -LiteralPath $new)) { Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $ready = Test-UserPath $bin
+    if (-not $ready) {
+        $answer = $env:AURIS_MODIFY_PATH
+        if ($answer -ne '1' -and $answer -ne '0') {
+            $answer = '0'
+            if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+                # Fails in a PowerShell that was started without questions. Then nothing is changed.
+                try { if ((Read-Host "Add $bin to your PATH? [Y/n]") -match '^\s*(y|yes)?\s*$') { $answer = '1' } } catch { }
+            }
+        }
+        if ($answer -eq '1') {
+            Set-UserPath $bin $true
+            $ready = $true
+            Write-Host 'Added it to your PATH.'
+        } else {
+            Write-Host "Your PATH was not changed. To start it as ``auris``, add this folder: $bin"
+        }
+    }
+    $other = Get-Command auris -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($other -and $other.Source -ne $command) {
+        Write-Host "Note: another auris comes first in PATH: $($other.Source)"
+    }
+    # For this window. New ones read it from the registry.
+    $start = "& '$($command -replace "'", "''")'"
+    if ($ready) {
+        $start = 'auris'
+        if (-not (@($env:Path -split ';') | Where-Object { Test-Entry $_ $bin })) { $env:Path = "$bin;$env:Path" }
+    }
+    Write-Host ''
+    if ($env:AURIS_HOME) { Write-Host "Keep AURIS_HOME set to $auris. ``auris setup``, updates and uninstalling need it." }
+    Write-Host 'For completion, add this line to the file that $PROFILE names:'
+    Write-Host "  $start completion powershell | Out-String | Invoke-Expression"
+    Write-Host 'Next:'
+    Write-Host "  $start setup   get the compiler and tools for the ESP32"
+    Write-Host "  $start new     create a project"
+}
