@@ -56,7 +56,7 @@ code:
 - auris-chip-esp32: Flash, watchdog and serial output
 ```
 
-The packages of the port use some of the lower ones directly too. The map leaves those lines out.
+The packages of the port use some of the lower ones directly too. The map leaves those lines out. It also leaves out the packages for Bluetooth, which have [a map of their own](connect/first-connection.md#how-it-is-put-together).
 
 ## Ideas behind it
 
@@ -74,4 +74,4 @@ The packages of the port use some of the lower ones directly too. The map leaves
 
 A port defines the functions that [`crates/kernel/src/port.rs`](../../../../crates/kernel/src/port.rs) lists. In return, it calls `on_switch` when it switches threads and `on_alarm` from its timer interrupt.
 
-The ESP32 is the only port. The kernel, the boot logic and the crash records also build for RISC-V without a change, and `scripts/check.sh` tests that they do. No RISC-V chip runs them yet.
+The ESP32 is the only port. The kernel, async tasks, the Bluetooth package, the boot logic and the crash records also build for RISC-V without a change, and `scripts/check.sh` tests that they do. No RISC-V chip runs them yet.

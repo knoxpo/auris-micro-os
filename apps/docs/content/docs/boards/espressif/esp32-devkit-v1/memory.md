@@ -37,6 +37,6 @@ A slot has 896 KiB. The build allows a program 704 KiB. The last sector of a slo
 | Instruction RAM | `40080400` to `400A0000` | 127 KiB | Code that must run while flash is written |
 | RTC memory | `50000000` to `50002000` | 8 KiB | Survives a reset. Crash records use the first 716 bytes |
 
-The 64 KiB from `3FFB0000` are kept free for the Bluetooth controller. A program without Bluetooth could have them, but the map does not give them out for now.
+The 64 KiB from `3FFB0000` are kept free for the Bluetooth controller. A program without Bluetooth could have them, but the map does not give them out for now. A program with the [radio driver](../../../connect/radio-copy.md#what-it-takes) also gives it 48 KiB of the upper data RAM.
 
 The three large regions and the Bluetooth region were tested on the ESP32: every free word was written, read back, and tested again with every bit reversed. [The notes](../../../../../../../docs/esp32-memory.md) have the details, and list what was not tested.

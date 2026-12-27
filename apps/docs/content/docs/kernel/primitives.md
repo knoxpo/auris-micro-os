@@ -101,4 +101,6 @@ An interrupt handler must not wait, so it has calls of its own. They take an `&I
 | `EventFlags` | `set_from_isr` |
 | `ThreadId` | `notify_from_isr` |
 
+`ThreadId` also has `notify_from_anywhere`, in the package `auris-kernel`. It is for code that does not know whether a thread or a handler calls it, such as the waker of an [async task](async-tasks.md).
+
 A mutex has none, because an interrupt cannot wait for its holder.

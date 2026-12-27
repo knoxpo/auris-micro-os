@@ -43,4 +43,4 @@ Every program can confirm itself to the bootloader after a trial, and store a cr
 
 The `buttons` example is a program with two buttons. A test builds it as a project and compares every package and every Auris file in it with a list. None of the four is in it.
 
-The ADC code of Auris is found too, in a project that has a voltage in its board file. There is no real code for the other three yet. That the build refuses such code was tested with stand-in packages.
+The ADC code of Auris is found too, in a project that has a voltage in its board file. That the build refuses the other three was tested with stand-in packages. The [radio driver](../connect/radio-copy.md) has a name that the check finds, and a project that names the driver itself builds. There is no real code for updates and the battery yet.
