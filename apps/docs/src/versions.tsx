@@ -10,7 +10,13 @@ export const Versions = createContext<Version[]>([]);
 
 /** Only a version that is out gets its `v`. */
 function Name({ version }: { version: Version }) {
-  return version.released ? `v${version.name}` : `Next: ${version.name}`;
+  if (version.released) return `v${version.name}`;
+  return (
+    <>
+      <span className="au-next">Next: </span>
+      {version.name}
+    </>
+  );
 }
 
 /** The version in the header. It leads to its section of the change log. */

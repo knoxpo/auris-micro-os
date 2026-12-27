@@ -656,21 +656,41 @@ button.au-part:hover,
 .au-version[data-next] {
   border-style: dashed;
 }
-/* No room for it beside the menu, or beside the badge of the docs on a phone. The sidebar of the
-   docs has the version menu at every size. */
-@media (max-width: 39.99rem) {
+/* Where the header is narrow, it does without the word `Next:`, and then the dashed border says that.
+   Where there is no room at all, it goes. The sidebar of the docs has the version menu at every size. */
+@media (max-width: 26.24rem), (min-width: 46.5rem) and (max-width: 71.99rem) {
+  #nd-nav .au-version > .au-next {
+    display: none;
+  }
+}
+@media (max-width: 27.99rem), (min-width: 48rem) and (max-width: 71.99rem) {
+  #nd-subnav .au-version > .au-next {
+    display: none;
+  }
+}
+@media (max-width: 21.24rem), (min-width: 40rem) and (max-width: 46.49rem) {
+  #nd-nav .au-version {
+    display: none;
+  }
+}
+@media (max-width: 24.36rem), (min-width: 48rem) and (max-width: 54.99rem) {
   #nd-subnav .au-version {
     display: none;
   }
 }
-@media (max-width: 22.49rem) {
-  .au-version {
-    display: none;
+/* The menu and the search make some room for it. */
+@media (min-width: 46.5rem) and (max-width: 51.24rem) {
+  #nd-nav ul:first-of-type > li > a {
+    padding-inline: 0.25rem;
   }
 }
-@media (min-width: 40rem) and (max-width: 71.99rem) {
-  .au-version {
-    display: none;
+@media (min-width: 64rem) and (max-width: 71.99rem) {
+  .au-docs-nav {
+    gap: 1rem;
+    margin-inline-start: 1.25rem;
+  }
+  #nd-nav [data-search-full] {
+    max-width: 10rem;
   }
 }
 .au-version:hover {

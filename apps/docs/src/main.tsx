@@ -249,9 +249,10 @@ function App({ data }: { data: Data }) {
   return (
     <RootProvider search={{ SearchDialog: SearchDialogWithData }}>
       {/* A new page starts at the top, and Back returns to where the reader was. */}
-      {/* Every first page of a visit has the key `default`, so those go by their address. */}
+      {/* Every first page of a visit has the key `default`, so those go by their address. The
+          section is a part of it, or a link to one would open where the reader was before. */}
       <ScrollRestoration
-        getKey={({ key, pathname }) => (key === 'default' ? pathname : key)}
+        getKey={({ key, pathname, hash }) => (key === 'default' ? pathname + hash : key)}
       />
       <Routes>
         <Route path="/" element={<Home />} />
