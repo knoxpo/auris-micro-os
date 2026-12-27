@@ -274,6 +274,8 @@ mod tests {
             package("kernel", &["auris", "chip"]),
             package("chip", &["auris"]),
             package("list", &["chip", "kernel", "device"]),
+            package("side", &["device"]),
+            package("leaf", &["side", "kernel"]),
         ];
         let all: Vec<_> = all.iter().collect();
         let of = |i: usize| path(all[i], &all).join(" ");
@@ -281,6 +283,7 @@ mod tests {
         assert_eq!(of(2), "device auris kernel");
         assert_eq!(of(3), "device auris chip");
         assert_eq!(of(4), "device list");
+        assert_eq!(of(6), "device side leaf");
     }
 
     #[test]
