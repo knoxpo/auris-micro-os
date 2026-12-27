@@ -1,6 +1,8 @@
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { GAP, offsets, progress, stretch } from '../chip';
+import { bundle } from '../lanes';
 
 type State = 'works' | 'branch' | 'started' | 'planned';
 interface Layer {
@@ -168,7 +170,6 @@ const flows: Flow[] = [
 const SIDE = 17;
 const FLAT = 0.4;
 const THICK = 15;
-const GAP = 62;
 const WIDTH = 2 * 10 * SIDE * 0.87 + 20;
 const TOP = 26;
 const HEIGHT = TOP + 20 * SIDE * 0.87 * FLAT * 1.15 + GAP * (layers.length - 1) + THICK + 12;
@@ -195,6 +196,142 @@ function posts(layer: Layer, level: number): Array<[x: number, from: number, to:
     const rise = Math.abs(shift) * 0.46;
     return [x + shift, from + THICK - rise, spot(10, 10, end)[1] - rise];
   });
+}
+
+/** The cover of the closed chip, made like the processor at the top of the page. */
+function Lid() {
+  const high = 9;
+  const corner = (x: number, y: number): [number, number] => [spot(x, y, 0)[0], spot(x, y, 0)[1] - high];
+  const low = ([x, y]: [number, number]): [number, number] => [x, y + high];
+  const square = (from: number, to: number) =>
+    shape([corner(from, from), corner(to, from), corner(to, to), corner(from, to)]);
+  const [left, front, right] = [corner(0, 10), corner(10, 10), corner(10, 0)];
+  const wires = [3.9, 4.45, 5, 5.55, 6.1].flatMap((at) =>
+    [[corner(at, 6.7), corner(5 + (at - 5) * 2, 8.4)], [corner(6.7, at), corner(8.4, 5 + (at - 5) * 2)],
+     [corner(at, 3.3), corner(5 + (at - 5) * 2, 1.6)], [corner(3.3, at), corner(1.6, 5 + (at - 5) * 2)]],
+  );
+  return (
+    <g className="au-lid">
+      <polygon points={shape([left, front, low(front), low(left)])} className="edge" />
+      <polygon points={shape([front, right, low(right), low(front)])} className="edge dark" />
+      <polygon points={square(0, 10)} className="cover" />
+      <polygon points={square(1.2, 8.8)} className="frame" />
+      {wires.map(([from, to]) => (
+        <path key={`${from}${to}`} d={`M${from}L${to}`} className="wire" />
+      ))}
+      <polygon points={square(3.3, 6.7)} className="die" />
+    </g>
+  );
+}
+
+/** The gold contacts along the two front edges of the lowest layer. */
+function Contacts() {
+  const level = layers.length - 1;
+  return Array.from({ length: 11 }, (_, i) => 0.6 + i * 0.76).flatMap((from) =>
+    [false, true].map((right) => {
+      const corner = (along: number, out: number) =>
+        down(right ? spot(10 + out, along, level) : spot(along, 10 + out, level));
+      const points = [corner(from, -0.1), corner(from + 0.4, -0.1), corner(from + 0.4, 0.75), corner(from, 0.75)];
+      return <polygon key={`${from}${right}`} points={shape(points)} className="contact" />;
+    }),
+  );
+}
+
+/** How long the chip takes to come apart and to close, in milliseconds. */
+const OPENS = 1900;
+const CLOSES = 1000;
+
+/**
+ * Takes the chip apart when its top has come up to the middle of the window, and closes it when it
+ * goes back down. Without motion it is always open.
+ */
+function useChip(chip: boolean) {
+  const root = useRef<HTMLDivElement>(null);
+  const force = useRef<() => void>(undefined);
+  useEffect(() => {
+    const element = root.current;
+    if (!element || !chip) return;
+    const slabs = [...element.querySelectorAll<SVGGElement>('[data-slab]')];
+    const bridges = [...element.querySelectorAll<SVGLineElement>('.bridge')].map((line) => ({
+      line,
+      ends: [Number(line.dataset.level), Number(line.dataset.to)],
+      from: line.y1.baseVal.value,
+      to: line.y2.baseVal.value,
+    }));
+    const guides = [...element.querySelectorAll<SVGLineElement>('.guide')];
+    const names = [...element.querySelectorAll<HTMLElement>('[data-name]')];
+    const lid = element.querySelector<SVGGElement>('.au-lid');
+    const last = layers.length - 1;
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    let open = still.matches ? 1 : 0;
+    let goal = open;
+    let held = false;
+    let frame = 0;
+    let before = 0;
+
+    const show = () => {
+      const moved = offsets(open, layers.length);
+      const shares = progress(open, layers.length);
+      for (const slab of slabs) slab.setAttribute('transform', `translate(0 ${moved[Number(slab.dataset.slab)]})`);
+      for (const { line, ends, from, to } of bridges)
+        line.setAttribute('transform', stretch(from, to, moved[ends[0]], moved[ends[1]]));
+      for (const guide of guides) guide.setAttribute('y1', String(Number(guide.dataset.from) + moved[last]));
+      for (const name of names)
+        name.style.opacity = String(Math.min(1, Math.max(0, shares[Number(name.dataset.name)] * 3 - 2)));
+      // The cover goes first.
+      const lift = Math.min(1, open / 0.3);
+      if (lid) {
+        lid.setAttribute('transform', `translate(0 ${-22 * lift * lift})`);
+        lid.style.opacity = String(1 - lift);
+      }
+      element.toggleAttribute('data-open', open === 1);
+      element.toggleAttribute('data-moving', open > 0 && open < 1);
+    };
+    const move = (now: number) => {
+      const step = Math.min(now - before, 50);
+      before = now;
+      open = goal > open ? Math.min(1, open + step / OPENS) : Math.max(0, open - step / CLOSES);
+      show();
+      frame = open === goal ? 0 : requestAnimationFrame(move);
+    };
+    const go = () => {
+      if (still.matches) {
+        open = goal = 1;
+        show();
+      } else if (open !== goal && !frame) {
+        before = performance.now();
+        frame = requestAnimationFrame(move);
+      }
+    };
+    const look = () => {
+      const place = (element.querySelector('svg') ?? element).getBoundingClientRect().top / innerHeight;
+      if (place > 1) held = false;
+      if (place < 0.48) goal = 1;
+      else if (place > 0.66 && !held) goal = 0;
+      go();
+    };
+    // Whoever uses the layers wants to see them.
+    force.current = () => {
+      held = true;
+      goal = 1;
+      go();
+    };
+    look();
+    // A visit that starts further down finds the chip open.
+    if (goal && !still.matches && element.getBoundingClientRect().bottom < 0) open = 1;
+    show();
+    addEventListener('scroll', look, { passive: true });
+    addEventListener('resize', look);
+    still.addEventListener('change', look);
+    return () => {
+      cancelAnimationFrame(frame);
+      force.current = undefined;
+      removeEventListener('scroll', look);
+      removeEventListener('resize', look);
+      still.removeEventListener('change', look);
+    };
+  }, [chip]);
+  return { root, use: () => force.current?.() };
 }
 
 function Slab({ layer, level, on }: { layer: Layer; level: number; on: boolean }) {
@@ -232,7 +369,9 @@ function Slab({ layer, level, on }: { layer: Layer; level: number; on: boolean }
   );
 }
 
-export default function SystemLayers() {
+/** The layers. With `chip`, they are a closed chip first, which comes apart when the reader gets there. */
+export default function SystemLayers({ chip = false }: { chip?: boolean }) {
+  const { root, use } = useChip(chip);
   const [chosen, setChosen] = useState('kernel');
   const [flow, setFlow] = useState<Flow>();
   const [step, setStep] = useState(0);
@@ -250,10 +389,16 @@ export default function SystemLayers() {
     setChosen(id);
   };
   return (
-    <div className="au-layers">
+    <div ref={root} className="au-layers" data-chip={chip || undefined} onClick={use} onFocus={use}>
       <div className="au-layers-main">
         <div className="au-stack">
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true">
+            {/* While the chip is closed, its lanes go on to the edge of the panel. */}
+            {chip &&
+              bundle(x, 4, 9).map((lane) => {
+                const end = edge(layers.length - 1) + THICK - Math.abs(lane - x) * 0.46;
+                return <line key={lane} x1={lane} x2={lane} y1={end} y2={end} data-from={end} className="guide" />;
+              })}
             {layers
               .map((entry, i) => ({ entry, i }))
               .reverse()
@@ -269,16 +414,20 @@ export default function SystemLayers() {
                         y1={from}
                         y2={to}
                         className="bridge"
+                        data-level={i}
+                        data-to={below(i)}
                         data-on={(!flow && i === level) || undefined}
                         data-planned={isPlanned(entry) || undefined}
                       />
                     ))}
                   {/* biome-ignore lint/a11y: the buttons beside the drawing do the same. */}
-                  <g onClick={() => choose(entry.id)} className="cursor-pointer">
+                  <g onClick={() => choose(entry.id)} className="cursor-pointer" data-slab={i}>
+                    {chip && i === layers.length - 1 && <Contacts />}
                     <Slab layer={entry} level={i} on={i === level} />
                   </g>
                 </g>
               ))}
+            {chip && <Lid />}
             {before !== undefined && before !== level && (
               <path
                 key={`${flow?.name}${step}`}
@@ -290,7 +439,7 @@ export default function SystemLayers() {
           </svg>
           <ol>
             {layers.map((entry, i) => (
-              <li key={entry.id} data-aside={aside(entry.id)} style={{ top: `${((spot(10, 0, i)[1] + THICK / 2) / HEIGHT) * 100}%` }}>
+              <li key={entry.id} data-name={i} data-aside={aside(entry.id)} style={{ top: `${((spot(10, 0, i)[1] + THICK / 2) / HEIGHT) * 100}%` }}>
                 <button type="button" aria-pressed={i === level} onClick={() => choose(entry.id)}>
                   {entry.name}
                 </button>

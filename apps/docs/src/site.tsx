@@ -41,7 +41,7 @@ export function Logo({ className = 'w-30' }: { className?: string }) {
 }
 
 const columns: Array<[title: string, links: Array<[label: string, url: string]>]> = [
-  ['Products', products.map(({ name, url }) => [name, url])],
+  ['Products', products.map(({ name, url }) => [name === 'CLI' ? 'Auris CLI' : name, url])],
   [
     'Start',
     [
@@ -78,6 +78,24 @@ function FooterLink({ url, children }: { url: string; children: ReactNode }) {
   return url.startsWith('/') && !url.endsWith('.txt') ? <Link to={url}>{children}</Link> : <a href={url}>{children}</a>;
 }
 
+/** What the letters of the name stand for, from the brand guide. */
+export function Meaning() {
+  return (
+    <p className="au-meaning">
+      {['Adaptive', 'Unified', 'Runtime', 'for', 'Integrated', 'Systems'].map((word) =>
+        word === 'for' ? (
+          'for '
+        ) : (
+          <span key={word}>
+            <b>{word[0]}</b>
+            {word.slice(1)}{' '}
+          </span>
+        ),
+      )}
+    </p>
+  );
+}
+
 /** The foot of the home page and the product pages: where everything is. */
 export function Footer() {
   return (
@@ -86,6 +104,7 @@ export function Footer() {
         <div className="au-footer-top">
           <div>
             <Logo className="w-44" />
+            <Meaning />
             <p>A small real-time operating system in Rust, for constrained microcontrollers.</p>
           </div>
           {columns.map(([title, links]) => (

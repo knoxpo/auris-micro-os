@@ -52,6 +52,17 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
     };
   };
   type Box = ReturnType<typeof box>;
+  /** Where a part of the layers is in the open chip, also while the chip is closed. */
+  const inStack = (element: SVGGraphicsElement): Box => {
+    const svg = element.ownerSVGElement as SVGSVGElement;
+    const place = box(svg);
+    const scale = (place.right - place.left) / svg.viewBox.baseVal.width;
+    const { x, y, width: w, height: h } = element.getBBox();
+    const left = place.left + x * scale;
+    const top = place.top + y * scale;
+    return { element, left, right: left + w * scale, top, bottom: top + h * scale, middle: left + (w * scale) / 2 };
+  };
+  const parts = (selector: string) => [...root.querySelectorAll<SVGGraphicsElement>(selector)].map(inStack);
   const one = (selector: string) => {
     const found = root.querySelector(selector);
     return found && box(found);
@@ -63,8 +74,8 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const emulator = one('.au-emulator');
   const screens = all('.au-emulator > *');
   const layers = one('.au-layers');
-  const slabs = all('.au-layers .au-slab .top');
-  const sides = all('.au-layers .au-slab .side');
+  const slabs = parts('.au-layers .au-slab .top');
+  const sides = parts('.au-layers .au-slab .side');
   const text = one('.au-layers-main > :last-child');
   const boards = one('.au-boards > .au-dark');
   const choice = one('.au-boards-ways > button');
@@ -166,7 +177,7 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const landings = row(bundle(upper.middle, count, pitch), upper.top + 20);
   reach(layers);
   // Down the bridges that there are, and out of the board at the bottom.
-  for (const bridge of all('.au-layers .bridge:not([data-planned])'))
+  for (const bridge of parts('.au-layers .bridge:not([data-planned])'))
     lanes.push({
       path: `M${bridge.middle} ${bridge.top}V${bridge.bottom}`,
       from: bridge.top,
@@ -351,7 +362,7 @@ export function BoardLanes({ root, outlets }: { root: RefObject<HTMLElement | nu
       </defs>
       <g ref={group}>
         {lanes.map(({ path, bridge, first, pin }, i) => (
-          <g key={i} mask={first && !pin ? 'url(#au-lane-mask)' : undefined}>
+          <g key={i} data-bridge={bridge} mask={first && !pin ? 'url(#au-lane-mask)' : undefined}>
             {!bridge && <path d={path} />}
             <path d={path} data-light="on" strokeDasharray="0 99999" />
             <path d={path} data-light="head" strokeDasharray="0 99999" />

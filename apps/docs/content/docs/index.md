@@ -8,6 +8,17 @@ code: [README.md, crates/kernel/src/lib.rs, crates/auris/src/lib.rs, crates/kern
 
 Auris Micro OS is a small real-time operating system in Rust, for devices with little memory. It has its own kernel and its own bootloader. The first supported chip is the ESP32, revision 3.0 or newer.
 
+## What the name means
+
+Auris stands for **A**daptive **U**nified **R**untime for **I**ntegrated **S**ystems.
+
+| Word | What it says about the system |
+|---|---|
+| Adaptive | An image holds only what the program asks for, and the kernel is not tied to one chip |
+| Unified | The kernel, the bootloader, the package for programs and the command are made to work together |
+| Runtime | It runs below your program: it decides which thread runs, and wakes those that wait |
+| Integrated Systems | It is for the small computers inside other things, such as a pump, a door bell or a sensor |
+
 ## Why it exists
 
 Think of a small device: a pump controller, a door bell, a sensor in a field. Its own logic is often small. But the device also has to do this:

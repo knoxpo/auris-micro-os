@@ -743,6 +743,15 @@ button.au-part:hover,
   font-size: 1.125rem;
   line-height: 1.6;
 }
+.au-hero .au-meaning {
+  max-width: none;
+  color: var(--color-fd-foreground);
+  font: 500 1.0625rem / 1.4 var(--font-display);
+}
+.au-meaning b {
+  color: var(--color-fd-primary);
+  font-weight: 700;
+}
 .au-gap {
   display: none;
 }
@@ -791,6 +800,14 @@ button.au-part:hover,
 }
 .au-board-lanes [data-light="head"] {
   stroke: color-mix(in oklab, var(--color-fd-primary) 60%, var(--color-fd-foreground));
+}
+/* No light on the bridges before the chip is open. */
+.au-board-lanes [data-bridge] {
+  transition: opacity 400ms;
+}
+.au-board:has(.au-layers[data-chip]:not([data-open])) .au-board-lanes [data-bridge] {
+  opacity: 0;
+  transition: none;
 }
 /* The gold of the pins of the processor. */
 .au-board-lanes .pin {
@@ -3777,6 +3794,62 @@ button.au-part:hover,
 }
 .au-stack .bridge[data-on] {
   stroke: var(--color-fd-primary);
+}
+/* The closed chip. Its cover looks like the processor at the top of the page. */
+.au-layers[data-chip]:not([data-open], [data-moving]) .bridge {
+  visibility: hidden;
+}
+.au-layers[data-moving] .bridge {
+  stroke: var(--color-fd-primary);
+}
+.au-stack .guide {
+  display: none;
+  stroke: color-mix(in oklab, var(--auris-brand) 62%, var(--color-fd-background));
+  stroke-width: 3;
+}
+@media (min-width: 56rem) {
+  .au-stack .guide {
+    display: inline;
+  }
+}
+.au-stack .contact {
+  fill: #b99a62;
+}
+.au-lid {
+  pointer-events: none;
+}
+.au-lid .cover {
+  fill: #1b1e2b;
+  stroke: #4a4e66;
+}
+.au-lid .edge {
+  fill: #3a3e52;
+}
+.au-lid .edge.dark {
+  fill: #2c3042;
+}
+.au-lid .frame {
+  fill: none;
+  stroke: #7d809a;
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+.au-lid .wire {
+  stroke: #565a86;
+  stroke-width: 1.5;
+  transition: stroke 500ms;
+}
+.au-lid .die {
+  fill: #3a3e6e;
+  stroke: #b99a62;
+  transition: fill 500ms, filter 500ms;
+}
+.au-layers[data-powered] .au-lid .wire {
+  stroke: #b0b1ff;
+}
+.au-layers[data-powered] .au-lid .die {
+  fill: #b0b1ff;
+  filter: drop-shadow(0 0 10px #7475d6);
 }
 .au-stack .signal {
   fill: none;

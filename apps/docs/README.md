@@ -128,6 +128,16 @@ WebGL the page works without it.
 `dist/` is a static site. It also has a Markdown version of every page beside its address, and
 `llms.txt`, a list of them for AI agents.
 
+## App and icons
+
+The built site can be installed as an app, and works without a network after the first visit.
+`scripts/generate.ts` writes `manifest.webmanifest`, and `scripts/static-routes.ts` writes `sw.js`
+from `scripts/worker.ts`. Pages come from the network first, so nobody online reads an old one. The
+development server has no service worker.
+
+`icons/` holds the app icons: the glyph of the brand kit on the dark colour of the brand. If the
+glyph changes, run `bun scripts/icons.ts` on a Mac and commit the result.
+
 ## Publish
 
 ```bash

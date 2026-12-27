@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Index } from 'flexsearch';
 import { loader, type StaticSource } from 'fumadocs-core/source';
@@ -80,5 +80,41 @@ await writeFile(
   `# Auris Micro OS\n\n${entries
     .map((page) => `- [${page.title}](${markdownAddress(page.url)}): ${page.description}`)
     .join('\n')}\n`,
+);
+
+/** What a system needs to install the site as an app. */
+const appIcons = [
+  ['app-192.png', 192, 'any'],
+  ['app-512.png', 512, 'any'],
+  ['app-maskable-192.png', 192, 'maskable'],
+  ['app-maskable-512.png', 512, 'maskable'],
+] as const;
+await mkdir(join(output, 'icons'));
+for (const name of [...appIcons.map(([name]) => name), 'apple-touch-180.png'])
+  await copyFile(join(docsDir, 'icons', name), join(output, 'icons', name));
+await writeFile(
+  join(output, 'manifest.webmanifest'),
+  JSON.stringify({
+    id: `${base}/`,
+    name: 'Auris Micro OS',
+    short_name: 'Auris',
+    description: 'A small real-time operating system in Rust: its documentation, also without a network.',
+    lang: 'en',
+    start_url: `${base}/`,
+    scope: `${base}/`,
+    display: 'standalone',
+    background_color: '#171923',
+    theme_color: '#171923',
+    icons: appIcons.map(([name, size, purpose]) => ({
+      src: `${base}/icons/${name}`,
+      sizes: `${size}x${size}`,
+      type: 'image/png',
+      purpose,
+    })),
+    shortcuts: [
+      { name: 'Documentation', url: `${base}/docs` },
+      { name: 'Quick start', url: `${base}/docs/quick-start` },
+    ],
+  }),
 );
 console.log(`${pages.length} pages.`);

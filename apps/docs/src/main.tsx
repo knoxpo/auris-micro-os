@@ -272,3 +272,7 @@ try {
 } catch (error) {
   root.render(<main role="alert">{String(error)}</main>);
 }
+
+// Keeps the site for the times without a network, and makes it an app that can be installed.
+if (import.meta.env.PROD && 'serviceWorker' in navigator)
+  navigator.serviceWorker.register(`${base}sw.js`).catch(() => {});
