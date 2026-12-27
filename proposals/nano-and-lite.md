@@ -3,6 +3,7 @@
 Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1, L2,
 N1 and N2 are done, with [these results](../benchmarks/lite-and-nano-esp32.txt)
 on the ESP32. The cut write of N2 was a killed `auris flash`. Nobody has pulled the cable yet.
+L3 is built and passes on the computer and in the emulator. **It has not run on the ESP32 yet.**
 
 Micro waits for its Bluetooth tests. Nano and Lite have no radio, and the parts that they need
 from phases 0, 1 and 3 work on the ESP32 already. So they can go ahead beside Micro. The PRD has
@@ -16,7 +17,8 @@ Micro as the only profile of version 0.1. This changes that.
 | For | One job, such as a switch or a sensor | A controller or a meter | A device with an app |
 | Kernel, crash records, board files, drivers | Yes | Yes | Yes |
 | Program slots | One | Two, with a trial and the way back | Two |
-| Settings that last | Few | Yes | Yes |
+| Settings that last | About 3 KiB | About 9 KiB | About 18 KiB |
+| Place for pairing keys | No | Yes | Yes |
 | Updates by cable | Yes, not signed yet | Yes, signed | Yes, signed |
 | Bluetooth | No | No | Yes |
 
@@ -96,13 +98,13 @@ The last 64 KiB of Lite are split the same way in both sizes:
 
 | | Lite, 1 MiB | Lite, 512 KiB | Sectors | Why so many |
 |---|---|---|---|---|
-| Settings | `0xF0000` | `0x70000` | 8 | The storage of phase 4 takes an even number from two up. Six for settings and two for keys would fit |
+| Settings | `0xF0000` | `0x70000` | 8 | Six for settings and two for pairing keys, half of what Micro has |
 | Crash records | `0xF8000` | `0x78000` | 4 | One record in each. `crash-test` leaves up to four |
 | Update progress | `0xFC000` | `0x7C000` | 2 | One can be erased while the other is valid |
 | Factory data | `0xFE000` | `0x7E000` | 2 | Serial number, secret and calibration, with a spare copy |
 
-Settings and update progress were sized by reading the code of phase 4, not by running it here. The
-split can still change until the first release.
+The storage and the update of phase 4 run with these sizes, see [L3](#what-l3-showed). The split can still
+change until the first release.
 
 Nano has one slot, and everything else is in the first 64 KiB:
 
@@ -110,7 +112,7 @@ Nano has one slot, and everything else is in the first 64 KiB:
 |---|---|---|---|---|
 | Reserved by the chip | `0x00000` | `0x01000` | 1 | The ROM looks for the bootloader behind it |
 | Bootloader | `0x01000` | `0x0A000` | 9 | At most 32 KiB, and a sector for a signature. It takes 22.1 KiB now |
-| Settings | `0x0A000` | `0x0C000` | 2 | The least that the storage of phase 4 takes. So there is no room for keys of their own |
+| Settings | `0x0A000` | `0x0C000` | 2 | The least that the storage takes. So there is no room for pairing keys, and each call for one is refused |
 | Crash records | `0x0C000` | `0x0E000` | 2 | The newest two. A power cut while one is stored cannot lose the one before |
 | Factory data | `0x0E000` | `0x10000` | 2 | Serial number, secret and calibration, with a spare copy |
 | Slot A | `0x10000` | `0x40000` | 48 | The last one holds the record of the program |
@@ -124,7 +126,10 @@ Nano has one slot, and everything else is in the first 64 KiB:
 - **No watchdog of the system once the program runs.** The other profiles have one for the first five
   seconds, to end a trial. In Nano it stops before the threads start, so a hang after that is not noticed
   and leaves no crash record. A panic still does.
-- **No updates by the program itself**, so there is no place for the progress of one.
+- **No updates by the program itself**, so there is no place for the progress of one. `auris-ota` answers
+  `NoUpdates` before it reads or writes flash. This is checked when the program runs, because the package
+  knows no profile. The layout has no place for the progress either, so a program that needs one as a
+  constant, such as `ota-test`, does not build.
 - **Two crash records** instead of four or 16, and two sectors for settings.
 - **No radio**, as in Lite.
 
@@ -133,8 +138,9 @@ bootloader takes 22,656 bytes, and 25,168 bytes for Micro and Lite.
 
 ### How a build gets its layout
 
-All layouts are in `ports/esp32/chip/src/layout.rs`. The bootloader, the start-up, crash records and
-the tools take every address from there. A test checks that the parts do not overlap, start and end
+All layouts are in `ports/esp32/chip/src/layout.rs`. The bootloader, the start-up, crash records, settings,
+updates, tests and the tools take every address from there. Micro has 4 KiB of reserved flash for tests. Lite
+and Nano have none, so there a test erases the first 4 KiB of the settings instead. A test checks that the parts do not overlap, start and end
 with a sector, and end with the profile.
 
 - **Choice:** the features `nano`, `lite-1m` and `lite-512k` of the chip package. Without one, it is Micro, so
@@ -184,7 +190,8 @@ failed update goes back, a program that is too large is refused, and the end of 
 written.
 
 **L3. Lite keeps settings and takes signed updates by cable.** This uses the storage and the update
-of phase 4 as they are. Done when: the power-cut tests of phase 4 pass in the Lite layout.
+of phase 4. Done when: the power-cut tests of phase 4 pass in the Lite layout. They do, on the computer.
+The tests on the ESP32 are still to come.
 
 **N1. Smaller programs.** Remove the filler. Done when: `hello` takes less than 50 KiB, and starts
 100 times in a row on the ESP32. This helps Micro and Lite too.
@@ -196,6 +203,46 @@ that was interrupted never starts, and the next `auris flash` repairs the board.
 
 L1, L2 and N1 do not need phase 4 and can start now. L1 changes files that phase 4 also changes, so
 it goes in after the flash driver.
+
+## What L3 showed
+
+**On the computer**, with simulated flash and the power cut at every write and erase:
+
+- An update, at points 1 to 9 and 11, in the layouts of Micro and of both sizes of Lite. After each start,
+  the settings, crash records, factory data and bootloader are still as before.
+- The storage, in the settings of all four layouts, also while a full bank is rewritten.
+- The change of settings after an update, point 10, in the three layouts with two slots.
+
+**In the emulator**, in all four layouts, without a failure:
+
+| | Micro | Lite, 1 MiB | Lite, 512 KiB | Nano |
+|---|---|---|---|---|
+| `kernel-test` | 20 passed, 6 skipped | the same | the same | the same |
+| `storage-test` | 18 passed | 18 passed | 18 passed | 15 passed |
+| `ota-test` | 31 passed | 31 passed | 31 passed | does not build |
+| `signature-test` | passed | passed | passed | passed |
+| `flash-test` | 9 passed, 1 skipped | the same | the same | 4 passed, 1 skipped |
+| `start-test` | 11 passed, 4 skipped | the same | the same | the same |
+| `crash-test` | 3 passed, 2 skipped | the same | the same | the same |
+
+The skipped tests cannot work there. The six of `kernel-test` are accepted, and the others are not: they need the
+board. `board-test`, `bus-test` and `chip-test` do not work in the emulator, because it does not act on the pins.
+In each run, nothing behind the profile was written.
+
+**Sizes** of the programs in flash, in bytes:
+
+| | Micro | Lite, 1 MiB | Lite, 512 KiB | Nano |
+|---|---|---|---|---|
+| `kernel-test` | 64,640 | 64,640 | 64,640 | 64,640 |
+| `bus-test` | 64,304 | 64,304 | 64,304 | 64,304 |
+| `storage-test` | 53,616 | 53,616 | 53,616 | 52,496 |
+| `flash-test` | 38,928 | 38,848 | 39,120 | 30,832 |
+| `signature-test` | 85,392 | 86,016 | 86,016 | 80,976 |
+| `ota-test` | 114,096 | 114,096 | 114,096 | does not build |
+| Largest program | 720,896 | 454,656 | 192,512 | 192,512 |
+
+`ota-test` took 142,720 bytes before the filler was removed. In Lite with 512 KiB it leaves 76 KiB free. It also
+holds the code that signs, which a product does not need.
 
 ## What the tests cannot show
 

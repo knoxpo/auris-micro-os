@@ -52,15 +52,15 @@ board = "boards/device.toml"
 | Slot choice, two sectors | `0x00E000` | `0x00E000` |
 | Slot A | `0x010000` | `0x010000` |
 | Slot B | `0x080000` | `0x040000` |
-| Set aside for settings, 32 KiB | `0x0F0000` | `0x070000` |
+| [Settings and pairing keys](../../../../../docs/storage.md), 32 KiB | `0x0F0000` | `0x070000` |
 | Crash records, 16 KiB | `0x0F8000` | `0x078000` |
-| Set aside for the progress of an update, 8 KiB | `0x0FC000` | `0x07C000` |
+| The progress of an [update](../ota/updates.md), 8 KiB | `0x0FC000` | `0x07C000` |
 | Set aside for factory data, 8 KiB | `0x0FE000` | `0x07E000` |
 | End | `0x100000` | `0x080000` |
 
 Lite has no place for radio data. The size may be smaller than the flash of the target, but not larger. Auris then writes nothing behind it.
 
-Lite passed its tests on the ESP32 in both sizes. Our only board has 4 MB of flash, so a chip with less was never tried.
+Lite passed its first tests on the ESP32 in both sizes. The store for settings and the signed update came later, and in Lite they have run only in the emulator. With 188 KiB for a program, there is room for both: `ota-test`, which checks and also makes signatures, takes 112 KiB. Our only board has 4 MB of flash, so a chip with less was never tried.
 
 ## Nano
 
@@ -74,7 +74,7 @@ Nano takes 256 KiB. The smaller sizes of the budget are refused, because there i
 |---|---|
 | Largest program | 188 KiB |
 | Bootloader, at most 32 KiB | `0x001000` |
-| Set aside for settings, 8 KiB | `0x00A000` |
+| Settings, 8 KiB, without pairing keys | `0x00A000` |
 | Crash records, 8 KiB | `0x00C000` |
 | Set aside for factory data, 8 KiB | `0x00E000` |
 | The only slot | `0x010000` |
@@ -85,6 +85,8 @@ Know what it lacks before you choose it:
 - **No second slot.** A new program replaces the old one. If the cable comes off in between, the board starts nothing until the next [`auris flash`](../cli/flash.md).
 - **No [trial](../ota/trial.md).** A new version that does not work stays.
 - **No watchdog of the system once the program runs.** If it hangs, nothing restarts it.
-- **Two crash records**, no radio data, and no updates by the program itself.
+- **No updates by the program itself.** `auris-ota` refuses each one before it reads or writes flash. Use a cable.
+- **Less room for settings**, about 3 KiB, and none for pairing keys.
+- **Two crash records**, and no radio data.
 
-Nano passed its tests on the ESP32. The board has 4 MB of flash, so a chip with only 256 KB was never tried.
+Nano passed its first tests on the ESP32. The store for settings came later, and in Nano it has run only in the emulator. The board has 4 MB of flash, so a chip with only 256 KB was never tried.

@@ -14,7 +14,7 @@ code:
 
 The package `auris-ota` takes an update in parts and writes it to the slot that does not run. It does not care how the parts arrive. **No transfer exists yet**, and the `auris` package does not offer updates to a program yet.
 
-A test, `ota-test`, updates itself with a copy of its own image. It passes on the ESP32.
+A test, `ota-test`, updates itself with a copy of its own image. It passes on the ESP32 with the profile `micro`.
 
 ```steps From a signed manifest to a new version
 # The program calls begin | With the manifest and its signature. Nothing is written before every check has passed
@@ -27,6 +27,18 @@ A test, `ota-test`, updates itself with a copy of its own image. It passes on th
 # The device restarts
 - [The trial](trial.md): The new version has to confirm that it works
 ```
+
+## Which profiles take updates
+
+`micro` and both sizes of `lite` have a second slot. The places for the slots and the progress come from the layout that the program is built for:
+
+```rust
+use auris_chip_esp32::{FLASH, LAYOUT};
+
+let device = Device { layout: LAYOUT, progress: FLASH.update_progress, running, /* ... */ };
+```
+
+[Nano](../boards/profiles.md#nano) has one slot, so `update_progress` is `None`. There `begin` answers `Refusal::NoUpdates` before it reads or writes anything, and the limited flash lets nothing be written.
 
 ## Keys
 
@@ -75,6 +87,6 @@ Call `begin` again with the same manifest, and go on at `written()`. What is alr
 
 ## What is tested
 
-Tests on the computer cut the power at every write and erase of an update, on simulated flash. They use the limited view. One of them does it with the real signature check.
+Tests on the computer cut the power at every write and erase of an update, on simulated flash, with the layouts of `micro` and of both sizes of `lite`. They use the limited view. One of them does it with the real signature check.
 
-`ota-test` restarts the chip in the middle of an update, lets one version confirm itself and another one not. It also shows that these are refused: a changed manifest, a wrong key, an unknown key ID, an older version, a changed byte in the image, and a write to the running slot. On the ESP32, writing an image of 142,720 bytes took up to 1.5 seconds, and one part of 1024 bytes up to 33.5 ms. The board was also reset at 14 random moments and always started the confirmed version. Nobody has cut the real power yet.
+`ota-test` restarts the chip in the middle of an update, lets one version confirm itself and another one not. It also shows that these are refused: a changed manifest, a wrong key, an unknown key ID, an older version, a changed byte in the image, and a write to the running slot. In `lite`, it has passed only in the emulator so far. On the ESP32 with `micro`, writing an image of 142,720 bytes took up to 1.5 seconds, and one part of 1024 bytes up to 33.5 ms. The board was also reset at 14 random moments and always started the confirmed version. Nobody has cut the real power yet.

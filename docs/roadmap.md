@@ -193,7 +193,7 @@ the same work as an item from the PRD, the two are joined then.
 ### M4 Auris OTA core, over serial
 
 - [x] Own flash driver
-  Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and a test shows that none overlap. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
+  Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and each profile has its own layout of them. A test shows that in none of the four layouts two parts overlap or one lies outside. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
   `flash-test` passed on the ESP32 on 27 December 2026. Of 224 erases of 4 KiB, the longest took 23.8 ms and the typical one 20.1 ms. Writing 256 bytes took at most 0.6 ms.
   Still open: the same measurement on worn or warm flash, where an erase takes longer. The emulator loses an alarm whose time has already passed, so some builds of `flash-test` stand still there in the middle.
 - [ ] Signing. *Partly done.*
@@ -205,10 +205,12 @@ the same work as an item from the PRD, the two are joined then.
   Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
   The flash is limited: `Device::limit` can write only the other slot, the slot choice and the progress, and can only read the running slot. All tests of whole updates and power cuts use it. `crates/ota/tests/signed.rs` runs whole updates with the real signature check and cuts the power at every write and erase. The other tests use a stand-in for that check, because it is faster.
   On the ESP32: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes on the ESP32, also after 14 hard resets at random moments, with [these times](../benchmarks/ota-test-esp32.txt).
+  In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes there in the emulator. It has not run on the ESP32 in Lite yet. Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
   Missing: a real power cut, the transfer over serial, a version number in the bootloader, a store for the security epoch, and the self-test within 60 seconds.
 - [ ] Storage. *Partly done.*
-  Works on the host: `crates/storage`, a store for settings and pairing keys in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
+  Works on the host: `crates/storage`, a store for settings and pairing keys, in Micro in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
   `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
+  In Lite and Nano: the cuts run on the computer in the place and size of each layout, and `storage-test` passes there in the emulator. It has not run on the ESP32 in them yet. Nano has settings but no place for pairing keys.
   Missing: cuts of the real power. No service or program uses the store yet.
 - [ ] Diagnostics
 - [ ] Supervisor
@@ -217,8 +219,8 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] **U-04** Serial recovery works with both slots damaged
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
 - [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*
-  Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11.
-  Missing: all of it on the ESP32 over serial, and point 10, which needs the settings.
+  Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11. `crates/storage/tests/update.rs` has point 10, the settings. Both run in the layouts of Micro and of both sizes of Lite.
+  Missing: all of it on the ESP32 over serial.
 - [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks
 
 ### M5 Packages and power
