@@ -34,7 +34,7 @@ target = "xtensa-esp32-none-elf"
 build-std = ["core", "alloc"]
 trim-paths = true
 "#;
-const TOOLCHAIN: &str = r#"# Espressif's Rust compiler. scripts/setup.sh in the Auris repository installs it.
+const TOOLCHAIN: &str = r#"# Espressif's Rust compiler. `auris setup` installs it.
 [toolchain]
 channel = "esp"
 "#;

@@ -180,7 +180,7 @@ fn a_missing_or_wrong_compiler() {
     for (rustup, message) in [
         (
             missing,
-            "does not run: error: toolchain 'esp' is not installed. Run scripts/setup.sh",
+            "does not run: error: toolchain 'esp' is not installed. Run `auris setup`",
         ),
         (
             old,

@@ -18,5 +18,6 @@ cliclack.workspace = true
 console.workspace = true
 libc.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 strsim.workspace = true
 toml_edit.workspace = true

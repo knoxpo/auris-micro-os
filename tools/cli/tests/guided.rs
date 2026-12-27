@@ -102,8 +102,9 @@ fn the_menu_fits_the_folder() {
     );
     // The choice is shown as a command, and runs.
     outside.press(UP);
-    outside.press(DOWN);
-    outside.press(DOWN);
+    for _ in 0..3 {
+        outside.press(DOWN);
+    }
     outside.press(ENTER);
     assert_eq!(outside.end(), Some(0));
     let text = outside.screen.text();
@@ -127,7 +128,7 @@ fn a_key_never_prints_the_list_again() {
         let text = menu.screen.text();
         assert_eq!(menu.screen.count(start), 1, "{rows}x{columns}:\n{text}");
         // Before anything is chosen, the chosen line is on the screen.
-        assert!(text.contains("● monitor"), "{rows}x{columns}:\n{text}");
+        assert!(text.contains("● doctor"), "{rows}x{columns}:\n{text}");
         assert!(
             text.lines()
                 .all(|line| line.chars().count() <= columns.into())

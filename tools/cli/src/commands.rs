@@ -1,7 +1,7 @@
 //! Every command with its options. Reading arguments, help, completion and suggestions all come
 //! from this one table.
 
-use crate::{build, completion, doctor, flash, monitor, new, output::Failure};
+use crate::{build, completion, doctor, flash, monitor, new, output::Failure, setup};
 
 pub struct Command {
     pub name: &'static str,
@@ -125,6 +125,21 @@ factory data and settings on the board stay.",
         ],
         example: "auris monitor --until \"hello, running for\" --seconds 10",
         run: monitor::run,
+    },
+    Command {
+        name: "setup",
+        about: "Install the compiler and tools for the ESP32",
+        word: "",
+        details: "\
+Installs what `build` and `flash` need: Espressif's Rust compiler with its linker, and espflash.
+Everything goes to your home folder, and no password is needed. It shows what is missing and
+how big it is, and installs nothing without a yes. Safe to run again.",
+        options: &[
+            flag("--yes", "", "install without asking"),
+            flag("--dry-run", "", "only show what would be installed"),
+        ],
+        example: "auris setup --dry-run",
+        run: setup::run,
     },
     Command {
         name: "doctor",

@@ -26,9 +26,10 @@ pub fn run(
     doing: &str,
     lost: impl Fn(&str) -> String,
 ) -> Result<Output, Failure> {
+    let espflash = toolchain::check_espflash()?;
     let mut problem = String::new();
     for attempt in 1..=TRIES {
-        let mut command = Command::new("espflash");
+        let mut command = Command::new(espflash);
         // It also reads settings from the folder it runs in. There are none in this one.
         command.current_dir("/");
         command.args(&args[..1]);

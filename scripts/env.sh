@@ -1,19 +1,15 @@
-# Sourced by the other scripts: pinned versions and paths.
-RUST_VERSION=1.100.1
-XTENSA_VERSION=1.100.0.0
-ESPUP_VERSION=0.19.0
-ESPUP_SHA256=e18e722774b5fa2e8de73753ffe14370a621af7366ad5bdb73d7c42054fa2cdd
-ESPFLASH_VERSION=4.7.0
-ESPFLASH_SHA256=4313a4cf3e05036d4e1d8edeef938a11661eb5b9ba5759cabbf48ad4f6fbc180
-# Espressif's emulator, only for tests on this computer. Optional.
-QEMU_VERSION=9.2.2-20261109
-QEMU_SHA256=35d0b68908c90697f997543e0c604d4462b46abff7c4bcb07ba513dcc300c792
+# Sourced by the other scripts: pinned versions, paths and the board's port.
+. "$(dirname "${BASH_SOURCE[0]}")/versions.env"
 QEMU_FOLDER=${XDG_CACHE_HOME:-$HOME/.cache}/auris/qemu-esp-develop-$QEMU_VERSION
 RISCV_TARGET=riscv32imac-unknown-none-elf
 
 export RUSTUP_AUTO_INSTALL=0
-export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
-if [ -f "$HOME/export-esp.sh" ]; then . "$HOME/export-esp.sh"; fi
+# Where `auris setup` puts its tools.
+AURIS_TOOLS=${AURIS_HOME:-$HOME/.auris}
+export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH:$AURIS_TOOLS/tools/espflash-$ESPFLASH_VERSION"
+for file in "$HOME/export-esp.sh" "$AURIS_TOOLS/export-esp.sh"; do
+  if [ -f "$file" ]; then . "$file"; fi
+done
 
 # Sets `port` to $PORT, or to the only USB serial adapter there is.
 find_port() {
@@ -38,6 +34,3 @@ check_port() {
     return 1
   fi
 }
-
-# espup writes no version file we rely on; ask the compiler itself.
-xtensa_ok() { rustc +esp --version 2>/dev/null | grep -qF "($XTENSA_VERSION)"; }

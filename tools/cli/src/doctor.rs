@@ -7,12 +7,12 @@ use auris_board::{TARGETS, Target, flash_kib};
 use serde_json::Value;
 
 use crate::{
-    board,
+    IS_RELEASE, board,
     commands::Options,
     output::{self, Failure, array, object, string},
     packages::Packages,
     port, project,
-    toolchain::{self, ESPFLASH_VERSION, RUST_VERSION, XTENSA_VERSION},
+    toolchain::{self, version},
 };
 
 const RUSTUP: &str = "rustup";
@@ -32,6 +32,25 @@ struct Report {
 }
 
 impl Report {
+    fn new(json: bool) -> Self {
+        Self {
+            json,
+            checks: Vec::new(),
+            failed: Vec::new(),
+            no_board: false,
+        }
+    }
+
+    fn failure(self) -> Failure {
+        let message = format!("problems found with: {}", self.failed.join(", "));
+        let failure = if self.no_board {
+            Failure::device(message)
+        } else {
+            Failure::failed(message)
+        };
+        failure.with_field("checks", array(self.checks))
+    }
+
     fn line(&mut self, state: &str, name: &'static str, message: &str) {
         let message = without_secrets(message);
         if !self.json {
@@ -70,24 +89,20 @@ impl Report {
     }
 }
 
-/// Returns what to print at the end.
-pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
-    let here = project::here()?;
-    let mut report = Report {
-        json,
-        checks: Vec::new(),
-        failed: Vec::new(),
-        no_board: false,
-    };
-
+/// Checks the programs, and returns whether the compiler and espflash are fine.
+fn check_computer(report: &mut Report) -> (bool, bool) {
     let rustup = report.add(RUSTUP, toolchain::check_rustup(), |_| String::new());
     let compiler = if rustup.is_some() {
-        let rust = toolchain::check_host_rust();
-        report.add("Rust", rust, |_| RUST_VERSION.into());
+        if !IS_RELEASE {
+            let rust = toolchain::check_host_rust();
+            report.add("Rust", rust, |_| version("RUST_VERSION").into());
+        }
         let compiler = toolchain::check_compiler();
-        report.add(COMPILER, compiler, |_| XTENSA_VERSION.into())
+        report.add(COMPILER, compiler, |_| version("XTENSA_VERSION").into())
     } else {
-        report.skip("Rust", RUSTUP);
+        if !IS_RELEASE {
+            report.skip("Rust", RUSTUP);
+        }
         report.skip(COMPILER, RUSTUP);
         None
     };
@@ -98,7 +113,26 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         None => report.skip("ESP32 linker", COMPILER),
     }
     let espflash = toolchain::check_espflash();
-    let espflash = report.add(ESPFLASH, espflash, |_| ESPFLASH_VERSION.into());
+    let espflash = report.add(ESPFLASH, espflash, |_| version("ESPFLASH_VERSION").into());
+    report.add("C linker", toolchain::check_c_linker(), |_| String::new());
+    (compiler.is_some(), espflash.is_some())
+}
+
+/// Checks only the programs.
+pub fn after_setup(json: bool) -> Result<(), Failure> {
+    let mut report = Report::new(json);
+    check_computer(&mut report);
+    if report.failed.is_empty() {
+        return Ok(());
+    }
+    Err(report.failure())
+}
+
+/// Returns what to print at the end.
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
+    let here = project::here()?;
+    let mut report = Report::new(json);
+    let (compiler, espflash) = check_computer(&mut report);
 
     // Outside a project, the board is compared with the only target there is.
     let (id, file) = TARGETS[0];
@@ -108,7 +142,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             format!("profile {}, target {}", p.files.profile.id, p.target())
         });
         target = project.map(|p| p.files.target);
-        if compiler.is_some() {
+        if compiler {
             check_auris(&mut report, folder);
         } else {
             report.skip(SOURCE, COMPILER);
@@ -118,7 +152,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
 
     if let Some(port) = options.value("--port") {
         match (espflash, target) {
-            (None, _) => report.skip(BOARD, ESPFLASH),
+            (false, _) => report.skip(BOARD, ESPFLASH),
             (_, None) => report.skip(BOARD, SETTINGS),
             (_, Some(target)) => check_board(&mut report, port, &target),
         }
@@ -134,22 +168,20 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         output::print(&format!("USB adapters: {}{hint}", port::list(&adapters)));
     }
     let ports = adapters.iter().map(|p| string(&p.display().to_string()));
-    let mut fields = vec![("checks", array(report.checks)), ("adapters", array(ports))];
+    let ports = ("adapters", array(ports));
     if report.failed.is_empty() {
-        fields.insert(0, ("ok", "true".into()));
+        let fields = [
+            ("ok", "true".into()),
+            ("checks", array(report.checks)),
+            ports,
+        ];
         return Ok(if json {
             object(&fields)
         } else {
             "No problems found".into()
         });
     }
-    let message = format!("problems found with: {}", report.failed.join(", "));
-    let failure = if report.no_board {
-        Failure::device(message)
-    } else {
-        Failure::failed(message)
-    };
-    Err(failure.with_fields(fields))
+    Err(report.failure().with_field(ports.0, ports.1))
 }
 
 /// Whether Cargo gets the Auris that the project names, and whether this command fits it.

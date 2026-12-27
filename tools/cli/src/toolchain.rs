@@ -10,6 +10,7 @@ use std::{
     io::{self, BufRead, BufReader, IsTerminal, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::OnceLock,
     thread,
 };
 
@@ -17,10 +18,8 @@ use serde_json::Value;
 
 use crate::output::{Failure, array, object, print_error, string};
 
-/// The same as in scripts/env.sh, for scripts/setup.sh to install. A test compares them.
-pub const XTENSA_VERSION: &str = "1.100.0.0";
-pub const RUST_VERSION: &str = "1.100.1";
-pub const ESPFLASH_VERSION: &str = "4.7.0";
+/// scripts/setup.sh uses the same versions.
+const VERSIONS: &str = include_str!("../../../scripts/versions.env");
 pub const TRIPLE: &str = "xtensa-esp32-none-elf";
 const LINKER: &str = "xtensa-esp32-elf-gcc";
 /// Names in the linker script, and for people.
@@ -37,7 +36,59 @@ const METADATA: [&str; 4] = [
     TRIPLE,
 ];
 const ESP_COMPILER: &str = "the Rust compiler for the ESP32";
-const INSTALL: &str = "Run scripts/setup.sh in the Auris repository, which installs it";
+const INSTALL: &str = "Run `auris setup`, which installs it";
+
+/// A version or checksum in scripts/versions.env. A test asks for all of them.
+pub fn version(key: &str) -> &'static str {
+    VERSIONS
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(known, _)| *known == key)
+        .map(|(_, value)| value)
+        .unwrap_or_else(|| panic!("scripts/versions.env has no {key}"))
+}
+
+pub fn home() -> Result<PathBuf, Failure> {
+    env::home_dir()
+        .filter(|home| !home.as_os_str().is_empty())
+        .ok_or_else(|| Failure::failed("cannot find your home folder. Set HOME"))
+}
+
+/// Where Auris keeps its own tools.
+pub fn auris_home() -> Result<PathBuf, Failure> {
+    folder_from("AURIS_HOME", ".auris")
+}
+
+/// Where rustup is, even if PATH does not have it yet.
+pub fn cargo_home() -> Result<PathBuf, Failure> {
+    folder_from("CARGO_HOME", ".cargo")
+}
+
+fn folder_from(variable: &str, default: &str) -> Result<PathBuf, Failure> {
+    let folder = match env::var_os(variable).filter(|folder| !folder.is_empty()) {
+        Some(folder) => PathBuf::from(folder),
+        None => home()?.join(default),
+    };
+    std::path::absolute(&folder)
+        .map_err(|e| Failure::failed(format!("cannot use {}: {e}", folder.display())))
+}
+
+pub fn tool_folder(auris_home: &Path, name: &str, version: &str) -> PathBuf {
+    auris_home.join("tools").join(format!("{name}-{version}"))
+}
+
+/// The file name of a program on this computer.
+pub fn exe(name: &str) -> String {
+    format!("{name}{}", env::consts::EXE_SUFFIX)
+}
+
+pub fn in_path(name: &str) -> Option<PathBuf> {
+    let folders = env::var_os("PATH")?;
+    let files = env::split_paths(&folders).map(|folder| folder.join(exe(name)));
+    let file = files.into_iter().find(|file| file.is_file())?;
+    // Some programs run in another folder.
+    std::path::absolute(file).ok()
+}
 
 pub struct Toolchain {
     /// With the linker first.
@@ -186,7 +237,7 @@ impl Toolchain {
         flash_size: &str,
         out: &Path,
     ) -> Result<Vec<u8>, Failure> {
-        let mut command = Command::new("espflash");
+        let mut command = Command::new(check_espflash()?);
         // It also reads settings from the folder it runs in. There are none in this one.
         command.current_dir(out.parent().unwrap_or(Path::new(".")));
         command.args(["save-image", "--skip-update-check", "--chip", "esp32"]);
@@ -259,22 +310,24 @@ pub fn check_rustup() -> Result<(), Failure> {
 
 /// The Rust for this computer, which builds the `auris` command.
 pub fn check_host_rust() -> Result<(), Failure> {
-    let version = ask_rustc(RUST_VERSION, "Rust for this computer", "--version")?;
-    if version.starts_with(&format!("rustc {RUST_VERSION} ")) {
+    let needed = version("RUST_VERSION");
+    let version = ask_rustc(needed, "Rust for this computer", "--version")?;
+    if version.starts_with(&format!("rustc {needed} ")) {
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "Auris needs Rust {RUST_VERSION} for this computer, but rustup gives: {version}. {INSTALL}"
+        "Auris needs Rust {needed} for this computer, but rustup gives: {version}. {INSTALL}"
     )))
 }
 
 pub fn check_compiler() -> Result<(), Failure> {
+    let needed = version("XTENSA_VERSION");
     let version = ask_rustc("esp", ESP_COMPILER, "--version")?;
-    if version.contains(&format!("({XTENSA_VERSION})")) {
+    if version.contains(&format!("({needed})")) {
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "Auris needs version {XTENSA_VERSION} of {ESP_COMPILER}, but the `esp` toolchain is: {version}. {INSTALL}"
+        "Auris needs version {needed} of {ESP_COMPILER}, but the `esp` toolchain is: {version}. {INSTALL}"
     )))
 }
 
@@ -287,25 +340,98 @@ pub fn find_linker() -> Result<PathBuf, Failure> {
     )?))
 }
 
-/// What espflash writes and says can change between versions, so take only the tested one.
-pub fn check_espflash() -> Result<(), Failure> {
-    let output = Command::new("espflash")
-        .arg("--version")
-        .output()
-        .map_err(|e| no_start("espflash", &e))?;
-    let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if version == format!("espflash {ESPFLASH_VERSION}") {
-        return Ok(());
+/// Whether there is a toolchain of this name, of any version.
+pub fn has_esp() -> bool {
+    let output = rustup().args(["toolchain", "list"]).output();
+    output.is_ok_and(|output| {
+        let list = String::from_utf8_lossy(&output.stdout).into_owned();
+        list.lines()
+            .any(|line| line.split(' ').next() == Some("esp"))
+    })
+}
+
+/// Returns espflash: the one in PATH, or else the one that `auris setup` installed. What it
+/// writes and says can change between versions, so take only the tested one.
+pub fn check_espflash() -> Result<&'static Path, Failure> {
+    static FOUND: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(found) = FOUND.get() {
+        return Ok(found);
     }
-    Err(Failure::failed(format!(
-        "Auris needs espflash {ESPFLASH_VERSION}, but the one in PATH says: {version}. {INSTALL}"
-    )))
+    let needed = version("ESPFLASH_VERSION");
+    let own = tool_folder(&auris_home()?, "espflash", needed).join(exe("espflash"));
+    let in_path = in_path("espflash");
+    let mut other = None;
+    for program in in_path.into_iter().chain(own.is_file().then_some(own)) {
+        let output = Command::new(&program)
+            .arg("--version")
+            .output()
+            .map_err(|e| no_start("espflash", &e))?;
+        let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        if version == format!("espflash {needed}") {
+            return Ok(FOUND.get_or_init(|| program));
+        }
+        other.get_or_insert(version);
+    }
+    Err(match other {
+        Some(version) => Failure::failed(format!(
+            "Auris needs espflash {needed}, but the one in PATH says: {version}. {INSTALL}"
+        )),
+        None => no_start("espflash", &io::ErrorKind::NotFound.into()),
+    })
+}
+
+/// Cargo links build scripts and macros for this computer with it. Only the system's own
+/// installer brings it.
+pub fn check_c_linker() -> Result<(), Failure> {
+    let (found, message) = if cfg!(target_os = "macos") {
+        // `cc` itself would open a window that asks to install it.
+        let found = succeeds(Command::new("/usr/bin/xcode-select").arg("-p"));
+        (
+            found,
+            "Apple's command line tools are missing. Run `xcode-select --install`",
+        )
+    } else if cfg!(windows) {
+        (
+            has_visual_studio(),
+            "the C++ build tools of Visual Studio are missing. Run `winget install Microsoft.VisualStudio.2022.BuildTools --override \"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\"`",
+        )
+    } else {
+        let found = succeeds(Command::new("cc").arg("--version"));
+        (
+            found,
+            "a C compiler is missing. Install one, such as with `sudo apt install gcc`",
+        )
+    };
+    found.then_some(()).ok_or_else(|| Failure::failed(message))
+}
+
+fn succeeds(command: &mut Command) -> bool {
+    command.output().is_ok_and(|output| output.status.success())
+}
+
+/// Asks the program that every installer of Visual Studio leaves in this place.
+fn has_visual_studio() -> bool {
+    let programs = env::var_os("ProgramFiles(x86)").unwrap_or_default();
+    let ask = Path::new(&programs).join("Microsoft Visual Studio/Installer/vswhere.exe");
+    let mut command = Command::new(ask);
+    command.args(["-latest", "-products", "*", "-property", "installationPath"]);
+    command.args([
+        "-requires",
+        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+    ]);
+    let output = command.output();
+    output.is_ok_and(|output| !output.stdout.trim_ascii().is_empty())
 }
 
 /// Every call of rustup goes through here, because even `rustup --version` installs the
 /// toolchain that a rust-toolchain.toml names.
-fn rustup() -> Command {
-    let mut command = Command::new("rustup");
+pub fn rustup() -> Command {
+    let in_cargo = || {
+        let file = cargo_home().ok()?.join("bin").join(exe("rustup"));
+        file.is_file().then_some(file)
+    };
+    let program = in_path("rustup").or_else(in_cargo);
+    let mut command = Command::new(program.unwrap_or_else(|| "rustup".into()));
     command.env("RUSTUP_AUTO_INSTALL", "0");
     command
 }
@@ -434,14 +560,6 @@ fn read_messages(messages: &[Value]) -> Option<Built> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_versions_are_the_ones_that_setup_installs() {
-        let scripts = include_str!("../../../scripts/env.sh");
-        assert!(scripts.contains(&format!("\nXTENSA_VERSION={XTENSA_VERSION}\n")));
-        assert!(scripts.contains(&format!("\nRUST_VERSION={RUST_VERSION}\n")));
-        assert!(scripts.contains(&format!("\nESPFLASH_VERSION={ESPFLASH_VERSION}\n")));
-    }
 
     #[test]
     fn only_what_was_compiled_for_the_chip_counts() {

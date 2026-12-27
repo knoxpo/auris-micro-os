@@ -54,6 +54,7 @@ dependencies = [
  "console",
  "libc",
  "serde_json",
+ "sha2",
  "strsim",
  "toml_edit",
 ]

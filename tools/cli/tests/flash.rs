@@ -269,7 +269,7 @@ fn another_espflash_is_refused() {
         let mut command = test.command(&["--no-build"]);
         let output = command.env("FAKE_VERSION", version).output().unwrap();
         let message = format!(
-            "Auris needs espflash 4.7.0, but the one in PATH says: espflash {version}. Run scripts/setup.sh"
+            "Auris needs espflash 4.7.0, but the one in PATH says: espflash {version}. Run `auris setup`"
         );
         assert_fails(&output, 1, &message);
     }

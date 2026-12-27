@@ -17,6 +17,7 @@ mod program;
 mod project;
 mod prompt;
 mod report;
+mod setup;
 mod toolchain;
 mod ui;
 
@@ -26,7 +27,7 @@ use output::{Failure, object, string};
 
 /// Set by scripts/release.py. Any other build is one from source, which works only with the copy
 /// of the repository that it came from.
-pub const RELEASE: bool = option_env!("AURIS_RELEASE").is_some();
+pub const IS_RELEASE: bool = option_env!("AURIS_RELEASE").is_some();
 
 fn main() -> ExitCode {
     let words: Vec<_> = env::args_os()
@@ -97,9 +98,9 @@ fn version(json: bool) -> String {
         return object(&[
             ("ok", "true".into()),
             ("version", string(version)),
-            ("release", RELEASE.to_string()),
+            ("release", IS_RELEASE.to_string()),
         ]);
     }
     let source = " (built from source, not a release)";
-    format!("auris {version}{}", if RELEASE { "" } else { source })
+    format!("auris {version}{}", if IS_RELEASE { "" } else { source })
 }

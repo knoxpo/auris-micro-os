@@ -76,6 +76,14 @@ impl Failure {
         }
     }
 
+    /// Says what to do next.
+    pub fn with_hint(self, hint: &str) -> Self {
+        Self {
+            message: format!("{}. {hint}", self.message),
+            ..self
+        }
+    }
+
     pub fn with_field(mut self, name: &'static str, value: String) -> Self {
         self.fields.push((name, value));
         self

@@ -14,8 +14,13 @@ type Item = (&'static str, &'static str, &'static [&'static str]);
 
 const NEW: Item = ("new", "Create a project", &["new"]);
 const DOCTOR: Item = ("doctor", "Check this computer", &["doctor"]);
+const SETUP: Item = (
+    "setup",
+    "Install the compiler and tools for the ESP32",
+    &["setup"],
+);
 const HELP: Item = ("help", "Show every command", &["help"]);
-const OUTSIDE: &[Item] = &[NEW, DOCTOR, HELP];
+const OUTSIDE: &[Item] = &[NEW, SETUP, DOCTOR, HELP];
 const INSIDE: &[Item] = &[
     (
         "flash and monitor",
@@ -37,6 +42,7 @@ const INSIDE: &[Item] = &[
         "Check this computer and this project",
         &["doctor"],
     ),
+    SETUP,
     ("new", "Create another project", &["new"]),
     HELP,
 ];
