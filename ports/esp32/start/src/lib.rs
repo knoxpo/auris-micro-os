@@ -17,6 +17,9 @@ use auris_kernel_esp32::{crash, flash::WindowedFlash};
 pub use auris_runtime_esp32::print;
 use auris_runtime_esp32::println;
 
+#[cfg(feature = "update")]
+pub mod update;
+
 /// What the board module is made of.
 pub mod wiring {
     use auris_chip_esp32::i2c::{Bus, Config};
@@ -115,7 +118,7 @@ extern "C" fn end_trial(_: usize) -> ! {
     let cx = unsafe { ThreadCx::new() };
     cx.sleep(TRIAL);
     if let Some(slot) = flash::running_slot() {
-        // SAFETY: programs have no access to flash yet, so nothing else uses flash commands.
+        // SAFETY: all other users of flash, such as `update`, go through a `WindowedFlash` too.
         let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
         match auris_boot::confirm(&mut flash, &LAYOUT, slot) {
             Ok(()) | Err(Error::NotOnTrial) => {}

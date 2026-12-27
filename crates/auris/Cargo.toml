@@ -14,6 +14,8 @@ esp32 = ["dep:auris-start-esp32"]
 # A panic prints its reason, leaves a crash record and resets the chip. Without this
 # feature, the program has to bring its own panic handler.
 panic-handler = ["auris-start-esp32?/panic-handler"]
+# The module `update`, which takes signed updates over the serial line.
+update = ["auris-start-esp32?/update"]
 # The flash layout, if it is not that of Micro. `auris build` chooses it from `auris.toml`, so a
 # project does not name it.
 nano = ["auris-start-esp32?/nano"]
