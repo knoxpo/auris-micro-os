@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ModuleMark } from './marks';
 import { type ProductName, products } from './products';
-import { RadioLogo, type RadioName } from './radio-logo';
 import { Footer, Logo, menu, repository } from './site';
 
 /** The frame of the home page and of the product pages. */
@@ -29,22 +28,18 @@ export function Section({
   title,
   text,
   chip,
-  logo,
   children,
 }: {
   id?: string;
   title: string;
   /** The state of what the section shows, if it does not work yet. */
   chip?: string;
-  /** The radio that the section is about. */
-  logo?: RadioName;
   text: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section id={id} className="au-section">
       <header>
-        {logo && <RadioLogo of={logo} />}
         {chip && <span className="au-chip">{chip}</span>}
         <h2>{title}</h2>
         <p>{text}</p>
