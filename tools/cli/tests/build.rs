@@ -1,12 +1,15 @@
 //! What `auris build` refuses before it compiles anything. It gets a stand-in for the
 //! compiler, so these tests run without the ESP32 toolchain. scripts/project_test.sh runs
 //! real builds.
+#![cfg(unix)]
+
+mod common;
 
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Output,
 };
 
 const SETTINGS: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n";
@@ -29,8 +32,7 @@ fn project(test: &str, settings: &str, board: &str, rustup: &str) -> PathBuf {
 }
 
 fn build(folder: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_auris"))
-        .current_dir(folder)
+    common::auris(folder)
         .env("PATH", folder.join("bin"))
         .arg("build")
         .args(args)
@@ -50,7 +52,11 @@ fn assert_fails(output: &Output, code: i32, message: &str) {
 fn wrong_usage() {
     let folder = project("usage", SETTINGS, BOARD, "exit 1");
     for arg in ["--release", "device", "--locked=yes"] {
-        assert_fails(&build(&folder, &[arg]), 2, "takes only --locked and --json");
+        assert_fails(
+            &build(&folder, &[arg]),
+            2,
+            &format!("`build` does not take {arg}"),
+        );
     }
     let output = build(Path::new("/"), &[]);
     assert_fails(&output, 2, "there is no auris.toml in / or above it");
@@ -174,7 +180,7 @@ fn a_missing_or_wrong_compiler() {
     for (rustup, message) in [
         (
             missing,
-            "does not run: error: toolchain 'esp' is not installed. Run scripts/setup.sh",
+            "does not run: error: toolchain 'esp' is not installed. Run `auris setup`",
         ),
         (
             old,
@@ -187,8 +193,7 @@ fn a_missing_or_wrong_compiler() {
         let folder = project("compiler", SETTINGS, BOARD, rustup);
         // Also from a folder inside the project.
         for inside in ["", "src"] {
-            let output = Command::new(env!("CARGO_BIN_EXE_auris"))
-                .current_dir(folder.join(inside))
+            let output = common::auris(&folder.join(inside))
                 .env("PATH", folder.join("bin"))
                 .arg("build")
                 .output()

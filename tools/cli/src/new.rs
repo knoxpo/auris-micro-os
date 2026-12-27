@@ -1,26 +1,37 @@
 //! `auris new`: checks everything first, then writes the project.
 
 use std::{
-    env, fs,
-    io::{self, BufRead, IsTerminal, Write},
+    env, fs, io,
     path::{Path, PathBuf},
 };
 
 use auris_board::{PROFILES, TARGETS};
 
-use crate::output::{Failure, array, object, string};
+use crate::{
+    IS_RELEASE,
+    commands::{Options, did_you_mean},
+    output::{Failure, array, object, print_error, string},
+    prompt, ui,
+};
 
-/// The repository that this command was built from.
-pub const BUILT_FROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+/// The repository that this command was built from. A release works without it, and must not hold
+/// a path of the computer that built it.
+pub const BUILT_FROM: Option<&str> = if IS_RELEASE {
+    None
+} else {
+    Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+};
+
+const REPOSITORY: &str = "https://github.com/knoxpo/auris-micro-os";
 
 const BOARDS: &[(&str, &str)] = &[
     (
-        "esp32-bench",
-        include_str!("../../../boards/esp32-bench/board.toml"),
-    ),
-    (
         "esp32-devkit-v1",
         include_str!("../../../boards/esp32-devkit-v1/board.toml"),
+    ),
+    (
+        "esp32-bench",
+        include_str!("../../../boards/esp32-bench/board.toml"),
     ),
 ];
 
@@ -35,7 +46,7 @@ target = "xtensa-esp32-none-elf"
 build-std = ["core", "alloc"]
 trim-paths = true
 "#;
-const TOOLCHAIN: &str = r#"# Espressif's Rust compiler. scripts/setup.sh in the Auris repository installs it.
+const TOOLCHAIN: &str = r#"# Espressif's Rust compiler. `auris setup` installs it.
 [toolchain]
 channel = "esp"
 "#;
@@ -43,49 +54,68 @@ channel = "esp"
 /// Path in the project, and contents.
 type File = (String, String);
 
-#[derive(Default)]
-struct Options {
-    name: Option<String>,
-    profile: Option<String>,
-    target: Option<String>,
-    board: Option<String>,
-    os_path: Option<String>,
-}
-
 /// Returns what to print.
-pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let options = parse(args)?;
-    let name = options
-        .name
-        .ok_or_else(|| Failure::usage("the name is missing, such as in `auris new device`"))?;
-    check_name(&name)?;
-    let interactive = !json && io::stdin().is_terminal() && io::stderr().is_terminal();
-    match &options.profile {
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
+    let ask = prompt::allowed();
+    let given = |name: &str| options.value(name).map(str::to_owned);
+    let (name, profile) = (options.word.clone(), given("--profile"));
+    let (target, board) = (given("--target"), given("--board"));
+    // Everything that is there is checked before the first question, so that nobody answers for
+    // a command that cannot work.
+    match &name {
+        Some(name) => check_name(name)?,
+        None if ask => {}
+        None => {
+            let message = "the name is missing, such as in `auris new device`";
+            return Err(Failure::usage(message));
+        }
+    }
+    match &profile {
         Some(id) => check_profile(id)?,
-        None if interactive => {}
+        None if ask => {}
         None => {
             return Err(Failure::usage("--profile is missing. Use --profile micro")
                 .with_list(profile_list())
                 .with_fields(vec![("profiles", profiles_json())]));
         }
     }
-    let (target, chip) =
-        choose_target(TARGETS, options.target.as_deref(), options.board.as_deref())?;
-    let auris = auris_package(options.os_path.as_deref())?;
-    let folder = Path::new(&name);
-    if folder.symlink_metadata().is_ok() {
-        return Err(exists(&name));
+    let no_module = target.is_none() && board.is_none();
+    if !(ask && no_module) {
+        choose_target(TARGETS, target.as_deref(), board.as_deref())?;
     }
-    // Asked last, so that nobody answers a question for a command that cannot work.
-    let profile = match options.profile {
-        Some(id) => id,
-        None => ask_profile(&mut io::stdin().lock(), &mut io::stderr())?,
-    };
+    let auris = auris_folder(options.value("--os-path"), ask)?;
+    if let Some(name) = &name {
+        check_free(name)?;
+    }
 
-    let (board, board_file) = match options.board {
+    let asked = ask
+        && (name.is_none()
+            || profile.is_none()
+            || no_module
+            || (auris.is_some() && !options.has("--os-path")));
+    let name = name.map_or_else(ask_name, Ok)?;
+    let profile = profile.map_or_else(ask_profile, Ok)?;
+    let (target, board) = if no_module {
+        ask_module()?
+    } else {
+        (target, board)
+    };
+    let (target, chip) = choose_target(TARGETS, target.as_deref(), board.as_deref())?;
+    let module = match &board {
+        Some(board) => ["--board", board],
+        None => ["--target", target],
+    };
+    let mut again = vec!["new", &name, "--profile", &profile];
+    again.extend(module);
+    if let Some(path) = &auris {
+        again.extend(["--os-path", path]);
+    }
+
+    let folder = Path::new(&name);
+    let (board, board_file) = match &board {
         Some(id) => {
-            let file = find(BOARDS, &id).unwrap_or_default().to_owned();
-            (id, file)
+            let file = find(BOARDS, id).unwrap_or_default().to_owned();
+            (id.clone(), file)
         }
         None => (
             name.clone(),
@@ -98,7 +128,7 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
     let manifest = MANIFEST
         .replace("{name}", &name)
         .replace("{chip}", chip)
-        .replace("{auris_path}", &string(&auris));
+        .replace("{auris}", &dependency(auris.as_deref()));
     let files: [File; 9] = [
         ("Cargo.toml".into(), manifest),
         ("Cargo.lock".into(), LOCKFILE.into()),
@@ -125,61 +155,17 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
             ("files", array(files.iter().map(|(path, _)| string(path)))),
         ]));
     }
-    Ok(format!(
-        "Created {name}\n  profile  {profile}\n  target   {target}\n  board    {board}\nNext: cd {name} && auris build"
-    ))
-}
-
-fn parse(args: &[String]) -> Result<Options, Failure> {
-    let mut options = Options::default();
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        if !arg.starts_with('-') {
-            if let Some(name) = &options.name {
-                return Err(Failure::usage(format!(
-                    "`new` takes one name, but got {name} and {arg}"
-                )));
-            }
-            options.name = Some(arg.clone());
-            continue;
-        }
-        let (option, value) = match arg.split_once('=') {
-            Some((option, value)) => (option, Some(value.to_owned())),
-            None => (arg.as_str(), None),
-        };
-        let field = match option {
-            "--profile" => &mut options.profile,
-            "--target" => &mut options.target,
-            "--board" => &mut options.board,
-            "--os-path" => &mut options.os_path,
-            _ => {
-                return Err(Failure::usage(format!(
-                    "`new` has no option {option}. See auris --help"
-                )));
-            }
-        };
-        let value = value
-            .or_else(|| args.next_if_value())
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| Failure::usage(format!("{option} needs a value")))?;
-        if field.replace(value).is_some() {
-            return Err(Failure::usage(format!("{option} is there twice")));
-        }
+    let text =
+        format!("Created {name}\n  profile  {profile}\n  target   {target}\n  board    {board}");
+    if !ui::is_shown() {
+        return Ok(format!("{text}\nNext: cd {name} && auris build"));
     }
-    Ok(options)
-}
-
-/// Takes the next argument, unless it is another option.
-pub trait NextValue {
-    fn next_if_value(&mut self) -> Option<String>;
-}
-
-impl NextValue for std::slice::Iter<'_, String> {
-    fn next_if_value(&mut self) -> Option<String> {
-        let value = self.as_slice().first().filter(|v| !v.starts_with('-'))?;
-        self.next();
-        Some(value.clone())
+    let mut text = ui::result(&text);
+    if asked {
+        text += &format!("\nThe same without questions:\n  {}", ui::command(&again));
     }
+    let flash = ui::command(&["flash", "--monitor"]);
+    Ok(text + &format!("\nNext:\n  cd {name}\n  {flash}"))
 }
 
 /// Names that Cargo refuses, or accepts with a warning, beside the words of Rust.
@@ -211,7 +197,13 @@ fn check_name(name: &str) -> Result<(), Failure> {
 }
 
 fn check_profile(id: &str) -> Result<(), Failure> {
-    auris_board::profile(id).map(|_| ()).map_err(Failure::usage)
+    let hint = match PROFILES.iter().any(|p| p.id == id) {
+        true => String::new(),
+        false => did_you_mean(id, PROFILES.iter().map(|p| p.id)),
+    };
+    auris_board::profile(id)
+        .map(|_| ())
+        .map_err(|e| Failure::usage(format!("{e}{}", hint.replacen(' ', ". ", 1))))
 }
 
 fn profile_list() -> String {
@@ -234,24 +226,60 @@ fn profiles_json() -> String {
     }))
 }
 
-/// Shows the list and takes a number or an ID.
-fn ask_profile(input: &mut impl BufRead, output: &mut impl Write) -> Result<String, Failure> {
-    let failed = |e: io::Error| Failure::failed(format!("cannot ask for the profile: {e}"));
-    write!(output, "{}\nProfile, as number or name: ", profile_list()).map_err(failed)?;
-    output.flush().map_err(failed)?;
-    let mut line = String::new();
-    input.read_line(&mut line).map_err(failed)?;
-    let answer = line.trim();
-    if answer.is_empty() {
-        return Err(Failure::usage("no profile chosen. Nothing was created"));
+/// Every board, with its name and target.
+pub fn boards() -> Vec<(String, String)> {
+    let about = |file| format!("{}, with {}", value(file, "name"), value(file, "target"));
+    let boards = BOARDS.iter();
+    boards
+        .map(|(id, file)| ((*id).into(), about(file)))
+        .collect()
+}
+
+pub fn targets() -> Vec<(String, String)> {
+    let about = "another board with this module, no wiring yet";
+    let targets = TARGETS.iter();
+    targets
+        .map(|(id, _)| ((*id).into(), about.into()))
+        .collect()
+}
+
+fn ask_name() -> Result<String, Failure> {
+    prompt::text("What is the project called?", "device", |name| {
+        check_name(name)?;
+        check_free(name)
+    })
+}
+
+fn ask_profile() -> Result<String, Failure> {
+    let items: Vec<_> = PROFILES
+        .iter()
+        .map(|p| {
+            let state = if p.works { "" } else { ", planned" };
+            (
+                p.id,
+                p.id.to_owned(),
+                format!("{} of flash{state}", p.flash),
+            )
+        })
+        .collect();
+    let works = PROFILES.iter().find(|p| p.works).map(|p| p.id);
+    loop {
+        let id = prompt::select("How much flash may it take?", &items, works)?;
+        match check_profile(id) {
+            Ok(()) => return Ok(id.to_owned()),
+            Err(planned) => print_error(planned.message()),
+        }
     }
-    let id = answer
-        .parse::<usize>()
-        .ok()
-        .and_then(|number| PROFILES.get(number.checked_sub(1)?))
-        .map_or(answer, |p| p.id);
-    check_profile(id)?;
-    Ok(id.to_owned())
+}
+
+/// Returns a target or a board, as if it came from an option.
+fn ask_module() -> Result<(Option<String>, Option<String>), Failure> {
+    let boards = boards().into_iter();
+    let boards = boards.map(|(id, about)| ((None, Some(id.clone())), id, about));
+    let targets = targets().into_iter();
+    let targets = targets.map(|(id, about)| ((Some(id.clone()), None), id, about));
+    let items: Vec<_> = boards.chain(targets).collect();
+    prompt::select("Which board do you have?", &items, None)
 }
 
 /// Returns the target ID and its chip.
@@ -285,7 +313,11 @@ fn choose_target(
     Err(Failure::usage(if find(BOARDS, id).is_some() {
         format!("{id} is a board, not a target. Use --board {id} instead of --target")
     } else {
-        format!("there is no target {id}. The targets are: {}", ids(targets))
+        format!(
+            "there is no target {id}.{} The targets are: {}",
+            did_you_mean(id, targets.iter().map(|t| t.0)),
+            ids(targets)
+        )
     }))
 }
 
@@ -296,7 +328,11 @@ fn board_target(id: &str) -> Result<&'static str, Failure> {
     Err(Failure::usage(if is_target(id) {
         format!("{id} is a target, not a board. Use --target {id} instead of --board")
     } else {
-        format!("there is no board {id}. The boards are: {}", ids(BOARDS))
+        format!(
+            "there is no board {id}.{} The boards are: {}",
+            did_you_mean(id, BOARDS.iter().map(|b| b.0)),
+            ids(BOARDS)
+        )
     }))
 }
 
@@ -321,24 +357,64 @@ fn value(file: &'static str, key: &str) -> &'static str {
         .map_or("", |(_, value)| value.trim_matches('"'))
 }
 
-/// The folder of the `auris` package, for the manifest.
-fn auris_package(os_path: Option<&str>) -> Result<String, Failure> {
-    // The first release writes its tag here instead.
-    let Some(os_path) = os_path else {
-        return Err(Failure::usage(
-            "Auris has no release yet, so a project needs a local copy of it. Add --os-path with the folder of the Auris repository that this command was built from",
-        ));
+/// Where Cargo gets Auris: from a local copy, or else from the release of this command.
+fn dependency(path: Option<&str>) -> String {
+    match path {
+        Some(path) => format!("path = {}", string(&format!("{path}/crates/auris"))),
+        None => format!(
+            "git = \"{REPOSITORY}\", tag = \"v{}\"",
+            env!("CARGO_PKG_VERSION")
+        ),
+    }
+}
+
+/// The folder of the Auris repository, or nothing for a release. Only one can work, so a person
+/// at a terminal does not have to name it.
+fn auris_folder(os_path: Option<&str>, ask: bool) -> Result<Option<String>, Failure> {
+    let Some(built_from) = BUILT_FROM.map(Path::new) else {
+        return match os_path {
+            None => Ok(None),
+            Some(path) => Err(Failure::usage(format!(
+                "this command is a release, and works only with its own version of Auris. For the copy in {path}, run `cargo build -p auris-cli` there and use the command from its target folder"
+            ))),
+        };
     };
-    let given = Path::new(os_path)
-        .canonicalize()
-        .map_err(|e| Failure::usage(format!("cannot open --os-path {os_path}: {e}")))?;
-    let package = same_checkout(&given, Path::new(BUILT_FROM))?.join("crates/auris");
-    match package.to_str() {
-        Some(path) => Ok(path.to_owned()),
+    let folder = match os_path {
+        Some(os_path) => {
+            let given = Path::new(os_path)
+                .canonicalize()
+                .map_err(|e| Failure::usage(format!("cannot open --os-path {os_path}: {e}")))?;
+            same_checkout(&given, built_from)?
+        }
+        None if ask => own_checkout(built_from)?,
+        None => {
+            return Err(Failure::usage(
+                "Auris has no release yet, so a project needs a local copy of it. Add --os-path with the folder of the Auris repository that this command was built from",
+            ));
+        }
+    };
+    match folder.to_str() {
+        Some(path) => Ok(Some(without_prefix(path).to_owned())),
         None => Err(Failure::usage(
             "the path of the Auris repository is not valid UTF-8 text. Move it to another folder",
         )),
     }
+}
+
+/// Windows puts `\\?\` before a path that it has looked up, which Cargo does not take.
+fn without_prefix(path: &str) -> &str {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => rest,
+        _ => path,
+    }
+}
+
+fn own_checkout(built_from: &Path) -> Result<PathBuf, Failure> {
+    built_from.canonicalize().map_err(|_| {
+        Failure::usage(format!(
+            "the folder that this command was built from is gone, and Auris has no release yet. Get the repository from {REPOSITORY}, and run `cargo build -p auris-cli` there"
+        ))
+    })
 }
 
 /// The project gets files that are built into this command, so they have to fit the system.
@@ -354,6 +430,13 @@ fn same_checkout(given: &Path, built_from: &Path) -> Result<PathBuf, Failure> {
             "the folder that this command was built from is gone. Build it again: run `cargo build -p auris-cli` in {}",
             given.display()
         ))),
+    }
+}
+
+fn check_free(name: &str) -> Result<(), Failure> {
+    match Path::new(name).symlink_metadata() {
+        Ok(_) => Err(exists(name)),
+        Err(_) => Ok(()),
     }
 }
 
@@ -397,25 +480,6 @@ mod tests {
         }
     }
 
-    fn ask(answer: &str) -> Result<String, Failure> {
-        let mut shown = Vec::new();
-        let result = ask_profile(&mut answer.as_bytes(), &mut shown);
-        let shown = String::from_utf8(shown).unwrap();
-        assert!(PROFILES.iter().all(|p| shown.contains(p.id)), "{shown}");
-        result
-    }
-
-    #[test]
-    fn the_question_takes_a_number_or_a_name() {
-        assert_eq!(ask("3\n").unwrap(), "micro");
-        assert_eq!(ask(" micro \n").unwrap(), "micro");
-        assert!(message(ask("1\n")).contains("nano is planned"));
-        assert!(message(ask("0\n")).contains("no profile 0"));
-        assert!(message(ask("6\n")).contains("no profile 6"));
-        assert!(message(ask("\n")).contains("no profile chosen"));
-        assert!(message(ask("")).contains("no profile chosen"));
-    }
-
     #[test]
     fn a_board_and_a_target_that_disagree_are_refused() {
         // There is only one real target so far.
@@ -427,7 +491,7 @@ mod tests {
     #[test]
     fn every_target_and_board_file_is_known_and_complete() {
         let names = |folder: &str| {
-            let mut names: Vec<_> = fs::read_dir(Path::new(BUILT_FROM).join(folder))
+            let mut names: Vec<_> = fs::read_dir(Path::new(BUILT_FROM.unwrap()).join(folder))
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name().into_string().unwrap())
                 .filter(|name| !name.starts_with('.'))
@@ -437,7 +501,10 @@ mod tests {
             names.join(", ")
         };
         assert_eq!(names("targets"), ids(TARGETS));
-        assert_eq!(names("boards"), ids(BOARDS));
+        // The order in the list for users is another one.
+        let mut boards: Vec<_> = BOARDS.iter().map(|(id, _)| *id).collect();
+        boards.sort();
+        assert_eq!(names("boards"), boards.join(", "));
         for (id, file) in TARGETS {
             // The settings of a project are for this chip only.
             assert_eq!(value(file, "chip"), "esp32", "{id}");
@@ -465,10 +532,13 @@ mod tests {
 
     #[test]
     fn another_checkout_is_refused() {
-        let ours = Path::new(BUILT_FROM).canonicalize().unwrap();
-        assert_eq!(same_checkout(&ours, Path::new(BUILT_FROM)).unwrap(), ours);
+        let built_from = Path::new(BUILT_FROM.unwrap());
+        let ours = built_from.canonicalize().unwrap();
+        assert_eq!(same_checkout(&ours, built_from).unwrap(), ours);
         assert!(message(same_checkout(Path::new("/"), &ours)).contains("was built from"));
         assert!(message(same_checkout(&ours, Path::new("/no/such"))).contains("is gone"));
+        assert_eq!(own_checkout(built_from).unwrap(), ours);
+        assert!(message(own_checkout(Path::new("/no/such"))).contains("Get the repository from"));
     }
 
     #[test]

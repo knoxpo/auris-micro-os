@@ -42,10 +42,28 @@ embedded-hal-async = "=1.0.0"
 
 # Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
 sha2 = { version = "=0.11.3", default-features = false }
+# Lists, text input and the spinner of the auris command. It draws again in place, and gives the
+# terminal back after Ctrl-C.
+cliclack = "=0.5.8"
+# Its colours, and the size of the terminal. cliclack uses the same one.
+console = "=0.16.8"
+# The settings and codes of the terminal for the full screen of `auris monitor`, and its keys on
+# Windows. Everything that is drawn there comes from our own code.
+crossterm = { version = "=0.29.0", default-features = false, features = ["events", "windows"] }
+# How many columns a character takes. console uses the same one.
+unicode-width = "=0.2.3"
 # Only for this computer: what Cargo reports, and the settings of a project.
 serde_json = "=1.0.157"
 # Settings and control lines of a serial port, which Rust's own library does not cover.
 libc = "=0.2.192"
+# The same for Windows, from Microsoft.
+windows-sys = { version = "=0.101.0", features = [
+    "Win32_Devices_Communication",
+    "Win32_Foundation",
+    "Win32_System_Console",
+] }
+# Finds the command that was meant when one is mistyped.
+strsim = "=0.11.1"
 toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
 
 [profile.release]

@@ -1,72 +1,33 @@
 //! `auris monitor` on a pseudo-terminal in place of a board. That has no reset lines, so the
 //! restart itself is tested only on a board.
+#![cfg(unix)]
+
+mod common;
 
 use std::{
-    fs::File,
-    io::Write,
-    os::fd::{FromRawFd, OwnedFd},
     path::Path,
-    process::{Child, Command, Output, Stdio},
-    sync::Mutex,
+    process::{Child, Output, Stdio},
     thread::sleep,
     time::{Duration, Instant},
 };
 
-/// Held while files or processes are made. Otherwise the process of one test could inherit
-/// the open board of another, and keep it plugged in.
-static MAKING: Mutex<()> = Mutex::new(());
+use common::{Board, MAKING};
 
-struct Board {
-    /// What is written here arrives at the port.
-    chip: File,
-    /// Keeps the port alive while nobody else has it open.
-    _port: OwnedFd,
-    name: String,
-}
-
-impl Board {
-    fn new() -> Self {
-        let (mut chip, mut port, mut name) = (0, 0, [0; 128]);
-        let none = std::ptr::null_mut();
-        let _making = MAKING.lock();
-        // SAFETY: `name` is longer than any name of a terminal, and the call opens both files.
-        unsafe {
-            let result = libc::openpty(&mut chip, &mut port, name.as_mut_ptr(), none, none.cast());
-            assert_eq!(result, 0);
-            for file in [chip, port] {
-                libc::fcntl(file, libc::F_SETFD, libc::FD_CLOEXEC);
-            }
-            Self {
-                chip: File::from_raw_fd(chip),
-                _port: OwnedFd::from_raw_fd(port),
-                name: std::ffi::CStr::from_ptr(name.as_ptr())
-                    .to_string_lossy()
-                    .into_owned(),
-            }
-        }
-    }
-
-    /// Starts the command, and waits until it has thrown away old data.
-    fn monitor(&self, args: &[&str]) -> Child {
-        let making = MAKING.lock();
-        let child = Command::new(env!("CARGO_BIN_EXE_auris"))
-            // Without lsof, which would find this test.
-            .env("PATH", "")
-            .args(["monitor", "--port", &self.name])
-            .args(args)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        drop(making);
-        sleep(Duration::from_millis(900));
-        child
-    }
-
-    fn print(&mut self, text: &[u8]) {
-        self.chip.write_all(text).unwrap();
-        sleep(Duration::from_millis(50));
-    }
+/// Starts the command, and waits until it has thrown away old data.
+fn monitor(board: &Board, args: &[&str]) -> Child {
+    let making = MAKING.lock();
+    let child = common::auris(Path::new("/"))
+        // Without lsof, which would find this test.
+        .env("PATH", "")
+        .args(["monitor", "--port", &board.name])
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(making);
+    sleep(Duration::from_millis(900));
+    child
 }
 
 #[track_caller]
@@ -82,7 +43,10 @@ fn it_stops_at_the_text() {
     let mut board = Board::new();
     board.print(b"old\n");
     let start = Instant::now();
-    let child = board.monitor(&["--no-reset", "--until", "done", "--seconds", "20"]);
+    let child = monitor(
+        &board,
+        &["--no-reset", "--until", "done", "--seconds", "20"],
+    );
     // In pieces, also of the text and of a character.
     for part in [&b"r\xC3"[..], b"\xBCn\r\ntests do", b"ne: 4\n"] {
         board.print(part);
@@ -99,10 +63,10 @@ fn it_stops_at_the_text() {
 #[test]
 fn it_stops_at_the_time() {
     let mut board = Board::new();
-    let child = board.monitor(&["--no-reset", "--seconds", "1.5"]);
+    let child = monitor(&board, &["--no-reset", "--seconds", "1.5"]);
     board.print(b"hello\n");
     assert_ends(child.wait_with_output().unwrap(), 0, "hello\n", "");
-    let child = board.monitor(&["--no-reset", "--seconds", "1.5", "--until=done"]);
+    let child = monitor(&board, &["--no-reset", "--seconds", "1.5", "--until=done"]);
     board.print(b"hello\n");
     let message = "the output did not contain \"done\" before the end";
     assert_ends(child.wait_with_output().unwrap(), 1, "hello\n", message);
@@ -111,7 +75,7 @@ fn it_stops_at_the_time() {
 #[test]
 fn ctrl_c_ends_it_normally() {
     let mut board = Board::new();
-    let child = board.monitor(&["--no-reset", "--json"]);
+    let child = monitor(&board, &["--no-reset", "--json"]);
     board.print(b"a \"b\"\r\nend");
     // SAFETY: the process is a child that nobody has waited for yet.
     unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
@@ -121,7 +85,7 @@ fn ctrl_c_ends_it_normally() {
     );
     assert_ends(child.wait_with_output().unwrap(), 0, &expected, "");
 
-    let child = board.monitor(&["--no-reset", "--until", "done"]);
+    let child = monitor(&board, &["--no-reset", "--until", "done"]);
     // SAFETY: as above.
     unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
     assert_ends(child.wait_with_output().unwrap(), 1, "", "before Ctrl-C");
@@ -130,7 +94,7 @@ fn ctrl_c_ends_it_normally() {
 #[test]
 fn an_unplugged_board_is_reported() {
     let board = Board::new();
-    let child = board.monitor(&["--no-reset"]);
+    let child = monitor(&board, &["--no-reset"]);
     drop(board);
     assert_ends(
         child.wait_with_output().unwrap(),
@@ -143,7 +107,7 @@ fn an_unplugged_board_is_reported() {
 #[test]
 fn it_needs_a_serial_port() {
     let run = |port: &str, args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
+        let mut command = common::auris(Path::new("/"));
         command.env("PATH", "").args(["monitor", "--port", port]);
         command.args(args).output().unwrap()
     };

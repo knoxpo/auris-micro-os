@@ -13,7 +13,7 @@ test = false
 bench = false
 
 [dependencies]
-auris = { path = {auris_path}, features = ["{chip}"] }
+auris = { {auris}, features = ["{chip}"] }
 
 # Auris does not run without optimisation. This also keeps `cargo check` and editors working.
 [profile.dev]

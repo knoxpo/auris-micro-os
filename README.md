@@ -19,7 +19,8 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
 | `drivers/` | Drivers for buttons, lights, a distance sensor and a voltage. They work on any chip |
 | `examples/` | Example and test programs that run on a board |
-| `scripts/` | Setup, checks, benchmarks, and running an example |
+| `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
+| `npm/` | The npm package that starts `auris`. Not published |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
@@ -55,20 +56,43 @@ To start a project of your own, in a folder outside this one:
 
 ```bash
 cargo build -p auris-cli                              # here; makes target/debug/auris
-<this folder>/target/debug/auris new device --profile micro --target esp32-wroom-32 --os-path <this folder>
+<this folder>/target/debug/auris setup                # what is missing for the ESP32, and asks before it installs
+<this folder>/target/debug/auris new                  # asks for name, profile and board
 cd device && <this folder>/target/debug/auris flash --monitor
 ```
+
+There is no release yet, so building it here is the only way to get the command. An install script
+for macOS and Linux, one for Windows and an npm package are written for the first release, but nothing
+is published, and the one for Windows has never run. [Installing](docs/install.md) describes them.
+
+`auris` alone shows a list of what you can do in the folder. In a terminal it asks for what is
+missing, and then shows the same command without questions, such as
+`auris new device --profile micro --board esp32-devkit-v1 --os-path <this folder>`. It never asks
+in a script: with `--json`, `--no-input`, `AURIS_NO_INPUT=1`, `CI=1`, without a terminal, or if its
+output goes to a file or a pipe, a missing answer ends with exit code 2 and the name of the option.
+
+`auris --help` lists the commands, and `auris flash --help` explains one. For completion with the
+Tab key, put the command in your PATH and see `auris completion --help`.
 
 `auris flash` builds, writes the program and the bootloader to the ESP32, and restarts it.
 `--monitor` then shows the output until Ctrl-C. Radio calibration, factory data and slot B on
 the board stay, but an update in slot B no longer starts. `--dry-run` shows all this without
 touching the board, and `--no-build` writes the last build again. `auris monitor` alone
 restarts the board and shows its output. For scripts, `--seconds` and `--until` end it.
-`auris --help` lists everything.
+
+`auris monitor --screen` and `auris flash --monitor --screen` show the output on a full screen
+instead. There you can scroll back, search, pause, restart the board, and save the output with a
+key. `?` shows the keys. It connects again when the adapter comes back. `--save <file>` writes the
+output to a file, with and without `--screen`. The full screen was tried only with a stand-in, not
+with the board.
 
 If something does not work, `auris doctor` checks the compilers, the linker, espflash and, inside
 a project, its settings and its Auris, and says how to fix what is wrong. With `--port` it also
 checks the board, which restarts it. It installs nothing, and works outside a project too.
+`auris setup` installs what is missing, and `auris setup --dry-run` only shows it.
+
+macOS on Apple silicon is the only system where all this was tried. The command also compiles for
+Windows and Linux, but nobody has run it there.
 
 `auris build` only compiles the program and the bootloader, checks both, and writes
 `target/auris/flash.bin`. Its [report](docs/build-report.md) shows what takes flash and memory, and
@@ -78,7 +102,7 @@ does not use. The versions stay the same, and later builds can use `--locked`.
 
 After an update of this folder, build the `auris` command again.
 
-If there is more than one USB serial adapter, choose the board's port with `--port` or
+If there is more than one USB serial adapter, `auris` asks for the board's port. In scripts, choose it with `--port` or
 `AURIS_PORT` for the `auris` command, and with `PORT` for the scripts. Where several people or
 agents share the board, put `<this folder>/scripts/board.sh` in front of `auris flash` and
 `auris monitor`, so that they [take turns](docs/branches.md#sharing-the-test-board).

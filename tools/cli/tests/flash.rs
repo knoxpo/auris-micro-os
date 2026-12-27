@@ -1,6 +1,9 @@
 //! What `auris flash` does with the board. It gets stand-ins for the compiler and for
 //! espflash, so these tests need neither the ESP32 toolchain nor a board.
 //! scripts/project_test.sh writes a real build to a stand-in.
+#![cfg(unix)]
+
+mod common;
 
 use std::{
     fs::{self, File},
@@ -27,6 +30,7 @@ for file; do :; done
 /bin/cp "$file" "$HERE/written-$((count))"
 outcome=$(echo "$OUTCOMES" | /usr/bin/cut -d' ' -f$((count)))
 case "$outcome" in
+  slow) /bin/sleep 1 ;;
   lost) printf 'Error:   \303\227 Communication error\n' >&2; exit 1 ;;
   busy) printf 'Error:   \303\227 Failed to open serial port\n  \342\225\260\342\224\200\342\226\266 Device or resource busy\n' >&2; exit 1 ;;
   other-chip) printf 'Error: espflash::chip_mismatch\n\n  \303\227 Chip provided with `-c/--chip` (esp32) does not match the detected chip\n  \342\224\202 (esp32c3)\n  help: x\n' >&2; exit 1 ;;
@@ -102,8 +106,7 @@ impl Test {
 
     /// `flash` with these arguments. Never finds a real board: the port is always given.
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
-        command.current_dir(&self.folder);
+        let mut command = common::auris(&self.folder);
         command.env("PATH", self.folder.join("bin"));
         command.env("AURIS_PORT", self.folder.join("port"));
         // Another program's variable.
@@ -267,7 +270,7 @@ fn another_espflash_is_refused() {
         let mut command = test.command(&["--no-build"]);
         let output = command.env("FAKE_VERSION", version).output().unwrap();
         let message = format!(
-            "Auris needs espflash 4.7.0, but the one in PATH says: espflash {version}. Run scripts/setup.sh"
+            "Auris needs espflash 4.7.0, but the one in PATH says: espflash {version}. Run `auris setup`"
         );
         assert_fails(&output, 1, &message);
     }
@@ -331,6 +334,9 @@ fn wrong_usage() {
         (&["--port", "--no-build"], "--port needs a value"),
         (&["--no-build", "--no-build"], "--no-build is there twice"),
         (&["--seconds", "3"], "need --monitor"),
+        (&["--until", "x"], "need --monitor"),
+        (&["--screen"], "need --monitor"),
+        (&["--save", "x"], "need --monitor"),
         (
             &["--monitor", "--seconds", "soon"],
             "--seconds soon is not a number",
@@ -343,4 +349,33 @@ fn wrong_usage() {
     let output = command.current_dir("/").output().unwrap();
     assert_fails(&output, 2, "there is no auris.toml in /");
     assert!(test.writes().is_empty());
+}
+
+#[test]
+fn a_terminal_shows_a_spinner_that_leaves_nothing_behind() {
+    let test = Test::new("spinner");
+    let mut command = test.command(&["--no-build"]);
+    command.env("OUTCOMES", "slow lost");
+    let mut run = common::Terminal::start(command, 24, 100);
+    // The line itself, and the spinner below it.
+    run.wait_for("  Writing 1 of 2");
+    assert_eq!(run.end(), Some(0));
+    let text = run.screen.text();
+    assert_eq!(run.screen.count("Writing 1 of 2"), 1, "{text}");
+    assert_eq!(run.screen.count("Writing 2 of 2"), 1, "{text}");
+    assert!(
+        text.contains("\ntry 1 of 3 failed: Communication error\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nWritten in 1."), "{text}");
+    assert!(run.screen.cursor_shown);
+
+    // Ctrl-C during a write.
+    let mut command = test.command(&["--no-build"]);
+    command.env("OUTCOMES", "- - - slow");
+    let mut run = common::Terminal::start(command, 24, 100);
+    run.wait_for("  Writing 1 of 2");
+    run.press(common::CTRL_C);
+    assert_eq!(run.end(), None, "a signal ended it");
+    assert!(run.screen.cursor_shown && run.echoes());
 }

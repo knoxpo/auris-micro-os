@@ -2,7 +2,7 @@
 //! file. `auris-board` reads and checks them.
 
 use std::{
-    env,
+    env, fs,
     path::{Path, PathBuf},
 };
 
@@ -34,6 +34,17 @@ pub fn here() -> Result<PathBuf, Failure> {
 /// Finds the project from any folder inside it, as Cargo does.
 pub fn folder(from: &Path) -> Option<&Path> {
     from.ancestors().find(|f| f.join(SETTINGS).is_file())
+}
+
+/// The project's name in Cargo.toml, or else the name of its folder.
+pub fn name(folder: &Path) -> String {
+    let manifest = fs::read_to_string(folder.join("Cargo.toml")).unwrap_or_default();
+    let manifest = manifest.parse::<toml_edit::Document<String>>().ok();
+    let name = manifest
+        .as_ref()
+        .and_then(|m| m.get("package")?.get("name")?.as_str());
+    let folder = folder.file_name().unwrap_or_default().to_string_lossy();
+    name.unwrap_or(&folder).to_owned()
 }
 
 pub fn find(from: &Path) -> Result<Project, Failure> {
