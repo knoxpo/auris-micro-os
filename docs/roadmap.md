@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 5 of 6 | 0.2 is partly done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | none | Not started |
+| M2 Radio contract | none | The code of 2.1 is here, for the claim on the ADC. Its state and the rest of the phase are on `phase/2-radio-contract` |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -127,7 +127,10 @@ for the radio's analog part, is treated the same way. Both are published under M
 and the copy keeps their licence texts.
 
 - [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
-- [ ] **2.1 eFuse and random numbers.** Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
+- [ ] **2.1 eFuse and random numbers.** *Partly done.*
+  Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
+  Written: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
+  Missing: nothing of this has run on the ESP32. `chip-test` prints the address, to compare with `espflash board-info`, and tests the ADC's noise source.
 - [ ] **2.2 Copy without `esp-hal`.** Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
 - [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
 - [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
