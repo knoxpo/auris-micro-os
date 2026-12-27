@@ -3,7 +3,9 @@
 Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1, L2,
 N1 and N2 are done, with [these results](../benchmarks/lite-and-nano-esp32.txt)
 on the ESP32. The cut write of N2 was a killed `auris flash`. Nobody has pulled the cable yet.
-L3 is built and passes on the computer and in the emulator. **It has not run on the ESP32 yet.**
+L3 is partly built: the settings, and the part on the device that checks and writes a signed update.
+Both pass on the computer and in the emulator. **They have not run on the ESP32 in Lite or Nano yet, and
+nothing sends an update over the cable yet.** `auris flash` writes without a signature.
 
 Micro waits for its Bluetooth tests. Nano and Lite have no radio, and the parts that they need
 from phases 0, 1 and 3 work on the ESP32 already. So they can go ahead beside Micro. The PRD has
@@ -19,7 +21,8 @@ Micro as the only profile of version 0.1. This changes that.
 | Program slots | One | Two, with a trial and the way back | Two |
 | Settings that last | About 3 KiB | About 9 KiB | About 18 KiB |
 | Place for pairing keys | No | Yes | Yes |
-| Updates by cable | Yes, not signed yet | Yes, signed | Yes, signed |
+| Updates by cable, today | With `auris flash`, not signed | The same | The same |
+| Signed updates by cable, planned | No | Yes, once the transfer exists | Yes, once the transfer exists |
 | Bluetooth | No | No | Yes |
 
 ## What was measured
@@ -39,13 +42,13 @@ each started in a page of their own.
 
 ### Without the filler
 
-Built on this branch, for Micro, from the file that goes to flash:
+Built for Micro with the updates and settings of L3, from the file that goes to flash:
 
 | | Before | Now |
 |---|---|---|
-| `hello` | 83,184 bytes | 40,976 bytes, 40.0 KiB |
-| `buttons` | not measured again | 41,056 bytes |
-| `bench`, with all drivers | not measured again | 64,016 bytes |
+| `hello` | 83,184 bytes | 41,024 bytes, 40.1 KiB |
+| `buttons` | not measured again | 41,104 bytes |
+| `bench`, with all drivers | not measured again | 64,048 bytes |
 
 Now the code follows the constants directly, in the same page of flash. The
 [linker script](../ports/esp32/runtime/auris-sections.x) gives the code the address that fits its place
@@ -69,8 +72,10 @@ This ran in the emulator: `kernel-test`, `start-test`, `crash-test`, `flash-test
 reads the whole page through both addresses and compares it with flash. It also passed there with 80 KB more
 constants and code, so that the shared page is not the first one. Programs whose constants end 8 or 4 bytes
 before a page, or 36 or 44 bytes behind its start, started there too, and so did one with 200 KB more
-constants, 90 KB more code and 90 KB more data. **A page that is mapped twice has not been seen on the
-ESP32.** This makes 100 starts in a row there:
+constants, 90 KB more code and 90 KB more data.
+
+**On the ESP32** it works too: `start-test` passed with that check in all four layouts, and `hello` started
+100 times in a row in Micro, in [these results](../benchmarks/lite-and-nano-esp32.txt). This makes the 100 starts:
 
 ```bash
 scripts/run.sh hello 10 "running for 1" && scripts/board.sh bash -c 'for n in $(seq 100); do
@@ -133,8 +138,8 @@ Nano has one slot, and everything else is in the first 64 KiB:
 - **Two crash records** instead of four or 16, and two sectors for settings.
 - **No radio**, as in Lite.
 
-The code for trials is not in a Nano program: `hello` takes 36,416 bytes, and 40,992 bytes for Micro. The
-bootloader takes 22,656 bytes, and 25,168 bytes for Micro and Lite.
+The code for trials is not in a Nano program: `hello` takes 36,416 bytes, and 41,024 bytes for Micro. The
+bootloader takes 22,608 bytes, and 25,184 bytes for Micro and Lite.
 
 ### How a build gets its layout
 
@@ -191,7 +196,8 @@ written.
 
 **L3. Lite keeps settings and takes signed updates by cable.** This uses the storage and the update
 of phase 4. Done when: the power-cut tests of phase 4 pass in the Lite layout. They do, on the computer.
-The tests on the ESP32 are still to come.
+Still missing: the tests on the ESP32, and the transfer over the cable, which phase 4 does not have yet.
+Until then, only `ota-test` updates a program, with a copy of its own image.
 
 **N1. Smaller programs.** Remove the filler. Done when: `hello` takes less than 50 KiB, and starts
 100 times in a row on the ESP32. This helps Micro and Lite too.
@@ -206,11 +212,15 @@ it goes in after the flash driver.
 
 ## What L3 showed
 
-**On the computer**, with simulated flash and the power cut at every write and erase:
+This is about the settings and the part on the device that takes an update. No update came over a cable.
 
-- An update, at points 1 to 9 and 11, in the layouts of Micro and of both sizes of Lite. After each start,
-  the settings, crash records, factory data and bootloader are still as before.
-- The storage, in the settings of all four layouts, also while a full bank is rewritten.
+**On the computer**, with simulated flash and cuts of the power:
+
+- An update, cut at every write and erase, at points 1 to 9 and 11, in the layouts of Micro and of both
+  sizes of Lite. After each start, the settings, crash records, factory data and bootloader are still
+  as before.
+- The storage, in the settings of all four layouts, cut at every write and erase of each fifth change and
+  of every rewrite of a full bank. Only in a small layout for tests is every change cut.
 - The change of settings after an update, point 10, in the three layouts with two slots.
 
 **In the emulator**, in all four layouts, without a failure:
@@ -226,7 +236,13 @@ it goes in after the flash driver.
 | `crash-test` | 3 passed, 2 skipped | the same | the same | the same |
 
 The skipped tests cannot work there. The six of `kernel-test` are accepted, and the others are not: they need the
-board. `board-test`, `bus-test` and `chip-test` do not work in the emulator, because it does not act on the pins.
+board.
+
+Three tests fail in the emulator, and only their result on the board counts. `board-test` and `bus-test` fail
+on pins, buttons, the I2C bus and the ADC. `chip-test` fails on pins, but also on timers, alarms, the check that
+interrupts and switches change no register, the factory address and the noise of the ADC. All three failed there
+in the same way before this step. Why the checks of registers fail there is not known. On the ESP32 they passed.
+
 In each run, nothing behind the profile was written.
 
 **Sizes** of the programs in flash, in bytes:

@@ -17,6 +17,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store and the tests of power cuts are partly done, on `phase/4-ota-core` |
 | M5 to M10 | none | Not started |
+| Nano and Lite | 4 of 6 | Both run on the ESP32. Settings and the update core for them ran only on the computer and in the emulator |
 
 **Next: K-02**, the 24-hour run. The decision in 0.6 was
 go and the chip basics are done, so the radio work in M2 can start too.
@@ -293,7 +294,27 @@ After v0.1. It needs Wi-Fi from M9.
 
 These are O6 to O10.
 
+## Nano and Lite, beside Micro
+
+Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
+[proposal](../proposals/nano-and-lite.md#steps). The results are in
+[one file](../benchmarks/lite-and-nano-esp32.txt).
+
+- [x] **L1** One layout for each profile.
+  Proof: `ports/esp32/chip/src/layout.rs` is the only place with addresses, and its tests hold the places of all four layouts.
+- [x] **L2** Lite runs, in 1 MiB and in 512 KiB.
+  Proof on the ESP32: `kernel-test`, `start-test`, `crash-test` and `board-test` pass in both sizes, an update that hangs goes back, and the flash behind the profile is unchanged.
+- [ ] **L3** Lite keeps settings and takes signed updates by cable. *Partly done.*
+  Works on the computer and in the emulator: the settings, and the part on the device that checks and writes a signed update.
+  Missing: both on the ESP32 in Lite, and the transfer over the cable, see [M4](#m4-auris-ota-core-over-serial).
+- [x] **N1** Smaller programs, without filler.
+  Proof on the ESP32: `hello` takes about 40 KiB instead of 81, and in Micro it started 100 times in a row.
+- [x] **N2** Nano runs, with one slot.
+  Proof on the ESP32: the four tests of L2 pass. A write that was cut never starts, and the next `auris flash` repairs the board. The cut was a killed `auris flash`. Nobody has pulled the cable yet.
+  Not covered: the settings of Nano came later and ran only on the computer and in the emulator.
+- [ ] **N3** Preview: the install page and the site say that Nano and Lite work, and what they lack. Not decided yet.
+
 ## After v0.1
 
 M9 and M10 above. Each of these gets a PRD of its own: a RISC-V board, a public registry, free thread movement,
-a mobile SDK, and the other profiles.
+a mobile SDK, and the profiles Micro Plus and Edge.
