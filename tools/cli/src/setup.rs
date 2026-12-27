@@ -250,12 +250,12 @@ fn install(part: &Part, computer: &str, home: &Path) -> Result<(), Failure> {
             let mut rustup = Command::new(file);
             rustup.args(["-y", "--no-modify-path", "--profile", "minimal"]);
             rustup.args(["--default-toolchain", "none"]);
-            finish("rustup-init", &mut rustup)
+            finish("rustup-init", &mut rustup, "")
         }
         "Rust" => {
             let mut rustup = toolchain::rustup();
             rustup.args(["toolchain", "install", part.version, "--no-self-update"]);
-            finish("rustup", rustup.args(["--profile", "minimal"]))
+            finish("rustup", rustup.args(["--profile", "minimal"]), "")
         }
         "ESP32 compiler" => install_compiler(home),
         "espup" => install_tool(home, part.name, &Download::new("ESPUP", computer)),
@@ -287,7 +287,9 @@ fn install_compiler(home: &Path) -> Result<(), Failure> {
     let folders = folders.into_iter().chain(env::split_paths(&path));
     let path = env::join_paths(folders)
         .map_err(|e| Failure::failed(format!("cannot add Cargo's folder to PATH: {e}")))?;
-    finish("espup", espup.env("PATH", path))
+    // Everybody behind one internet address shares this limit, such as in an office.
+    let hint = ". If that is about a rate limit, GitHub takes no more requests from your internet address for up to an hour. Wait, or set GITHUB_TOKEN";
+    finish("espup", espup.env("PATH", path), hint)
 }
 
 /// The one that this command installed, or else one in PATH, if it is the right version.
@@ -310,7 +312,8 @@ fn espup(home: &Path) -> Option<PathBuf> {
 }
 
 /// Runs an installer. What it prints goes to the error output, so that JSON stays alone.
-fn finish(name: &str, command: &mut Command) -> Result<(), Failure> {
+/// `hint` follows the message if it fails.
+fn finish(name: &str, command: &mut Command, hint: &str) -> Result<(), Failure> {
     let status = command
         .stdin(Stdio::null())
         .stdout(io::stderr())
@@ -320,7 +323,7 @@ fn finish(name: &str, command: &mut Command) -> Result<(), Failure> {
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "{name} failed. Its message is above"
+        "{name} failed. Its message is above{hint}"
     )))
 }
 
@@ -446,7 +449,7 @@ fn install_tool(home: &Path, name: &str, download: &Download) -> Result<(), Fail
         } else {
             unpack.arg("-xf").arg(&file).arg("-C").arg(&new);
         }
-        finish("unpacking", &mut unpack)?;
+        finish("unpacking", &mut unpack, "")?;
         allow_running(&program)?;
     } else {
         rename(&file, &program)?;

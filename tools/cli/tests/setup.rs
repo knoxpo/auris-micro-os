@@ -163,8 +163,19 @@ fn it_installs_what_is_missing_and_then_nothing() {
 fn a_problem_stops_it() {
     let test = Test::new("problem");
     fs::write(test.folder.join("broken"), "").unwrap();
-    let message = "espup failed. Its message is above. Run `auris setup` again to go on";
-    assert_ends(&test.run(&["--yes"]), 1, "", message);
+    let output = test.run(&["--yes"]);
+    assert_ends(
+        &output,
+        1,
+        "",
+        "espup failed. Its message is above. If that is about a rate limit",
+    );
+    assert_ends(
+        &output,
+        1,
+        "",
+        "set GITHUB_TOKEN. Run `auris setup` again to go on",
+    );
     fs::remove_file(test.folder.join("broken")).unwrap();
 
     // Not the file that the checksum belongs to.
