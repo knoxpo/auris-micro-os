@@ -150,10 +150,13 @@ q quit   ? keys   Space pause   / search   r restart   s save
   are read, and written again by the command. All other codes and control characters are dropped, and
   broken UTF-8 is shown as �. The plain output still passes everything on, as before.
 - The terminal is given back after `q`, Ctrl-C, an error, a panic, SIGTERM, SIGHUP and SIGQUIT, and
-  while Ctrl-Z stops the command. What the board sends meanwhile can get lost.
-- The package crossterm reads the keys, because Windows does that in another way than the other
-  systems. The drawing is our own. A library for whole screens would be more code than the few rows
-  need.
+  while Ctrl-Z stops the command. What the board sends meanwhile can get lost. Closing the window
+  ends the command.
+- `--save` tries to create its file before the port is opened and before `flash` writes anything.
+- The keys are read by our own code on macOS and Linux, because the package crossterm waits for the
+  rest of an unfinished key without a limit, and never ends when the terminal is closed. On Windows
+  crossterm reads them. The drawing is our own. A library for whole screens would be more code than
+  the few rows need.
 
 ## What `setup` installs
 
@@ -277,9 +280,10 @@ once. A command built as a pretend release made a project and built it, with a t
 in place of GitHub.
 
 The full screen of `monitor` was tried in pseudo terminals on a Mac, with another one in place of the
-board: the keys, a board that is unplugged and comes back, several sizes, every way to end it, and
-Ctrl-Z in a shell. It was not run with the board. The stand-in has no reset line, so the restart with
-`r` and `flash --monitor --screen` were not tried at all.
+board: the keys, a board that is unplugged and comes back, several sizes, every way to end it, a
+closed window, and Ctrl-Z, `bg`, `fg` and `kill` in a shell. It was not run with the board. The
+stand-in has no reset line, so the restart with `r` and `flash --monitor --screen` were not tried at
+all.
 
 Not tried: a whole `setup` on a computer without the tools, completion in fish and PowerShell,
 fetching Auris from GitHub, `doctor` with a board of an older revision or with less flash, pulling

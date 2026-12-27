@@ -12,7 +12,8 @@ use std::{
     path::Path,
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
-        Mutex,
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, RecvTimeoutError, channel},
     },
     thread,
@@ -107,6 +108,8 @@ impl Board {
 /// A program in a terminal of its own.
 pub struct Terminal {
     keyboard: File,
+    /// Nobody reads the output any more.
+    closed: Arc<AtomicBool>,
     child: Child,
     output: Receiver<Vec<u8>>,
     pub screen: Screen,
@@ -149,9 +152,23 @@ impl Terminal {
         drop((command, theirs, making));
         let mut reader = ours.try_clone().unwrap();
         let (sender, output) = channel();
+        let closed = Arc::new(AtomicBool::new(false));
+        let is_closed = closed.clone();
         thread::spawn(move || {
             let mut bytes = [0; 4096];
-            while let Ok(count @ 1..) = reader.read(&mut bytes) {
+            while !is_closed.load(Ordering::Relaxed) {
+                let mut file = libc::pollfd {
+                    fd: reader.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: the file is open, and the call only changes `file`.
+                if unsafe { libc::poll(&mut file, 1, 50) } == 0 {
+                    continue;
+                }
+                let Ok(count @ 1..) = reader.read(&mut bytes) else {
+                    break;
+                };
                 if sender.send(bytes[..count].to_vec()).is_err() {
                     break;
                 }
@@ -159,6 +176,7 @@ impl Terminal {
         });
         Self {
             keyboard: ours,
+            closed,
             child,
             output,
             screen: Screen::new(rows.into(), columns.into()),
@@ -180,9 +198,13 @@ impl Terminal {
 
     /// Types this, and waits until the screen stays the same.
     pub fn press(&mut self, keys: &str) {
+        self.press_bytes(keys.as_bytes());
+    }
+
+    pub fn press_bytes(&mut self, keys: &[u8]) {
         // Until the program reads single keys, Ctrl-C would go to the terminal instead.
         thread::sleep(Duration::from_millis(60));
-        self.keyboard.write_all(keys.as_bytes()).unwrap();
+        self.keyboard.write_all(keys).unwrap();
         while let Ok(bytes) = self.output.recv_timeout(Duration::from_millis(150)) {
             self.screen.show(&bytes);
         }
@@ -207,6 +229,31 @@ impl Terminal {
             }
         }
         self.child.wait().unwrap()
+    }
+
+    /// Closes the window, and returns how the program ended.
+    #[track_caller]
+    pub fn close(self) -> ExitStatus {
+        let Self {
+            keyboard,
+            closed,
+            mut child,
+            output,
+            ..
+        } = self;
+        closed.store(true, Ordering::Relaxed);
+        // The other thread has the terminal open until it ends.
+        while output.recv().is_ok() {}
+        drop(keyboard);
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end {
+            if let Some(status) = child.try_wait().unwrap() {
+                return status;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        child.kill().unwrap();
+        panic!("it goes on without a terminal");
     }
 
     pub fn resize(&mut self, rows: u16, columns: u16) {

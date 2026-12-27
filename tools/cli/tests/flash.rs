@@ -334,6 +334,9 @@ fn wrong_usage() {
         (&["--port", "--no-build"], "--port needs a value"),
         (&["--no-build", "--no-build"], "--no-build is there twice"),
         (&["--seconds", "3"], "need --monitor"),
+        (&["--until", "x"], "need --monitor"),
+        (&["--screen"], "need --monitor"),
+        (&["--save", "x"], "need --monitor"),
         (
             &["--monitor", "--seconds", "soon"],
             "--seconds soon is not a number",

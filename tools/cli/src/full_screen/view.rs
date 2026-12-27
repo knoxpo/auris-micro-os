@@ -10,24 +10,28 @@ use super::log::{Line, Log, MEMORY, Style, width};
 const MESSAGE: Duration = Duration::from_secs(5);
 /// The two lines at the bottom.
 const BELOW: usize = 2;
+/// The lines above and below the help.
+const BORDER: usize = 2;
 
 const RED: u8 = 1;
 const GREEN: u8 = 2;
 const YELLOW: u8 = 3;
 
+/// Short enough for the smallest window.
 const KEYS: &[(&str, &str)] = &[
     ("Up Down  k j", "one line back or on"),
     ("PgUp PgDn  b", "one page back or on"),
     ("Home  g", "the oldest line"),
-    ("End  G  f", "the newest line, and follow"),
-    ("Space  p", "pause. The output is still collected"),
-    ("/", "search. Capital letters count if you type one"),
-    ("n  N", "next and previous line with the text"),
+    ("End  G  f", "follow the newest line"),
+    ("Space  p", "pause, but collect"),
+    ("/", "search"),
+    ("n  N", "next, previous match"),
     ("Esc", "end the search"),
     ("r", "restart the board"),
-    ("s", "save everything so far to a new file"),
+    ("s", "save all to a new file"),
     ("?  h", "these keys"),
-    ("Ctrl-Z", "back to the shell. `fg` returns"),
+    #[cfg(unix)]
+    ("Ctrl-Z", "shell. `fg` returns"),
     ("q  Ctrl-C", "quit"),
 ];
 
@@ -89,7 +93,8 @@ pub struct View {
     search: Option<Search>,
     /// The search as it is typed.
     input: Option<String>,
-    help: bool,
+    /// The first key in the list of keys, while that is open.
+    help: Option<usize>,
     message: Option<(String, Duration)>,
 }
 
@@ -107,7 +112,7 @@ impl View {
             paused: None,
             search: None,
             input: None,
-            help: false,
+            help: None,
             message: None,
         }
     }
@@ -140,7 +145,7 @@ impl View {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
                 KeyCode::Char('c') => return Action::Quit,
-                KeyCode::Char('z') => return Action::Stop,
+                KeyCode::Char('z') if cfg!(unix) => return Action::Stop,
                 KeyCode::Char('l') => return Action::DrawAgain,
                 KeyCode::Char('u') if self.input.is_some() => self.input = Some(String::new()),
                 _ => {}
@@ -163,8 +168,13 @@ impl View {
             }
             return Action::None;
         }
-        if mem::take(&mut self.help) && key.code != KeyCode::Char('q') {
-            // Any key closes it.
+        if let Some(first) = self.help {
+            self.help = match key.code {
+                KeyCode::Char('q') => return Action::Quit,
+                KeyCode::Up | KeyCode::Char('k') => Some(first.saturating_sub(1)),
+                KeyCode::Down | KeyCode::Char('j') => Some(self.last_help().min(first + 1)),
+                _ => None,
+            };
             return Action::None;
         }
         let page = self.height().saturating_sub(1).max(1);
@@ -188,7 +198,7 @@ impl View {
             KeyCode::Char('n') => self.next_match(true),
             KeyCode::Char('N') => self.next_match(false),
             KeyCode::Esc => self.search = None,
-            KeyCode::Char('?' | 'h') => self.help = true,
+            KeyCode::Char('?' | 'h') => self.help = Some(0),
             _ => {}
         }
         Action::None
@@ -383,8 +393,8 @@ impl View {
             rows.push(dim(text));
         }
         rows.resize(self.height(), Row::new());
-        if self.help {
-            self.draw_help(&mut rows);
+        if let Some(first) = self.help {
+            self.draw_help(&mut rows, first.min(self.last_help()));
         }
         rows.push(self.draw_status());
         rows.push(self.draw_last());
@@ -419,13 +429,19 @@ impl View {
         row
     }
 
-    fn draw_help(&self, rows: &mut [Row]) {
+    /// The first key when the last one is at the bottom of the help.
+    fn last_help(&self) -> usize {
+        KEYS.len()
+            .saturating_sub(self.height().saturating_sub(BORDER))
+    }
+
+    fn draw_help(&self, rows: &mut [Row], first: usize) {
         let names = KEYS.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
         let about = KEYS.iter().map(|(_, about)| about.len()).max().unwrap_or(0);
         let inside = names + about + 4;
         let line = "─".repeat(inside);
         let mut help = vec![format!("╭{line}╮")];
-        for (name, about) in KEYS {
+        for (name, about) in KEYS[first..].iter().take(rows.len().saturating_sub(BORDER)) {
             let text = format!(" {name:<names$}  {about}");
             help.push(format!("│{text:<inside$}│"));
         }
@@ -458,10 +474,7 @@ impl View {
                 seconds / 60 % 60,
                 seconds % 60
             ),
-            match self.log.received {
-                1 => "1 line".into(),
-                count => format!("{count} lines"),
-            },
+            lines(self.log.received),
         ];
         if let Some(file) = &self.recording {
             parts.push(format!("saves to {file}"));
@@ -515,6 +528,12 @@ impl View {
             let text = format!("/{text}");
             return vec![(Style::default(), text), (cursor, " ".into())];
         }
+        if self.help.is_some() {
+            return dim(match self.last_help() {
+                0 => "Any key closes this",
+                _ => "Up Down more keys   Others close this",
+            });
+        }
         let message = self.message.as_ref().filter(|(_, end)| self.now < *end);
         if let Some((message, _)) = message {
             let bold = Style {
@@ -531,8 +550,8 @@ impl View {
                 search.found.partition_point(|line| *line <= current)
             });
             return dim(&format!(
-                "{place} of {} lines with {:?}   n next   N previous   Esc end",
-                search.found.len(),
+                "{place} of {} with {:?}   n next   N previous   Esc end",
+                lines(search.found.len() as u64),
                 search.text
             ));
         }
@@ -563,6 +582,13 @@ fn style_of(line: &Line, byte: usize) -> Style {
         };
     }
     line.style_at(byte)
+}
+
+pub fn lines(count: u64) -> String {
+    match count {
+        1 => "1 line".into(),
+        _ => format!("{count} lines"),
+    }
 }
 
 fn dim(text: &str) -> Row {
@@ -821,7 +847,8 @@ mod tests {
         let control = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
         press(&mut view, "/");
         assert_eq!(view.key(control('c')), Action::Quit);
-        assert_eq!(view.key(control('z')), Action::Stop);
+        let stops = view.key(control('z')) == Action::Stop;
+        assert_eq!(stops, cfg!(unix), "only a Unix shell can continue it");
         press(&mut view, "\x1b?");
         let text = shown(&view).join("\n");
         for (name, about) in KEYS {
@@ -829,6 +856,28 @@ mod tests {
         }
         assert_eq!(press(&mut view, "r"), Action::None, "it closes the help");
         assert_eq!(press(&mut view, "r"), Action::Restart);
+    }
+
+    #[test]
+    fn the_smallest_window_shows_every_key() {
+        let mut view = view(8, 40, "a\n");
+        press(&mut view, "?");
+        assert_eq!(shown(&view)[7], "Up Down more keys   Others close this");
+        let mut text = String::new();
+        for _ in KEYS {
+            text += &shown(&view).join("\n");
+            press(&mut view, "↓");
+        }
+        for (name, about) in KEYS {
+            let row = format!("│ {name:<12}  {about:<22} │");
+            assert!(text.contains(&row), "{row} is not in\n{text}");
+        }
+        let last = shown(&view);
+        press(&mut view, "↓↓↑");
+        assert_ne!(shown(&view), last, "it goes back at once");
+        press(&mut view, " ");
+        assert_status(&view, "following");
+        assert_eq!(output(&view)[0], "a");
     }
 
     #[test]
@@ -859,7 +908,7 @@ mod tests {
     fn it_fits_every_window() {
         let mut view = view(24, 80, &"日本 text \u{1b}[31mred\n".repeat(50));
         press(&mut view, "/red\r");
-        for help in [false, true] {
+        for help in [None, Some(0), Some(KEYS.len())] {
             view.help = help;
             for rows in 0..30 {
                 for columns in 0..70 {

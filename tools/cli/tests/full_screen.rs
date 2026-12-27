@@ -112,7 +112,7 @@ fn it_shows_scrolls_searches_and_pauses() {
     run.press("/BOOT");
     assert_shown(&run, &["/BOOT"]);
     run.press("\x7f\x7f\x7f\x7fboot\r");
-    assert_shown(&run, &["I (12) boot: ready", "1 of 1 lines with \"boot\""]);
+    assert_shown(&run, &["I (12) boot: ready", "1 of 1 line with \"boot\""]);
     run.press("G/line 1\r");
     assert_shown(&run, &["11 of 11 lines with \"line 1\"", "line 19"]);
     run.press("N");
@@ -146,15 +146,27 @@ fn help_and_a_new_size() {
     run.press("?");
     assert_shown(
         &run,
-        &["restart the board", "next and previous line", "Ctrl-C"],
+        &["restart the board", "next, previous match", "Ctrl-C"],
     );
     println!("{}", run.screen.text());
     run.press("?");
-    assert_eq!(run.screen.count("next and previous line"), 0);
+    assert_eq!(run.screen.count("next, previous match"), 0);
     for (rows, columns) in [(8, 30), (2, 10), (1, 1), (30, 100)] {
         run.resize(rows, columns);
         run.press("");
     }
+    assert_shown(&run, &["line 12\n", "line 39\n", "following"]);
+    // The terminal may have cut the rows meanwhile.
+    let cleared = |run: &Terminal| {
+        String::from_utf8_lossy(&run.screen.raw)
+            .matches("\x1b[2J")
+            .count()
+    };
+    let before = cleared(&run);
+    run.resize(10, 40);
+    run.resize(30, 100);
+    run.press("");
+    assert!(cleared(&run) > before);
     assert_shown(&run, &["line 12\n", "line 39\n", "following"]);
     run.press(CTRL_C);
     assert_eq!(run.end(), Some(0));
@@ -259,6 +271,34 @@ fn the_terminal_is_given_back_after_every_end() {
 }
 
 #[test]
+fn a_closed_window_ends_it() {
+    let mut test = Test::new("closed");
+    let mut run = test.start(&["--save", "all.log"]);
+    test.print("one\nhalf");
+    run.wait_for("half");
+    assert_eq!(run.close().signal(), Some(libc::SIGHUP));
+    assert_eq!(test.file("all.log"), "one\nhalf\n");
+}
+
+#[test]
+fn an_unfinished_key_stops_nothing() {
+    let mut test = Test::new("unfinished");
+    // Alt-[ and Alt-O send this, and the last one is half a character.
+    for key in [&b"\x1b["[..], b"\x1bO", b"\xc3"] {
+        let mut run = test.start(&[]);
+        run.press_bytes(key);
+        test.print("two\n");
+        run.wait_for("two");
+        run.press(" ");
+        assert_shown(&run, &["paused"]);
+        run.press_bytes(key);
+        run.signal(libc::SIGTERM);
+        assert_eq!(run.status().signal(), Some(libc::SIGTERM));
+        assert_given_back(&run);
+    }
+}
+
+#[test]
 fn limits_end_it_with_the_same_codes() {
     let mut test = Test::new("limits");
     let mut run = test.start(&["--until", "done", "--seconds", "20"]);
@@ -268,7 +308,7 @@ fn limits_end_it_with_the_same_codes() {
     assert_given_back(&run);
     for (args, key, message) in [
         (&["--until=done", "--seconds=1"][..], "", "before the end"),
-        (&["--until=done"], "q", "before Ctrl-C"),
+        (&["--until=done"], "q", "before you quit"),
     ] {
         let mut run = test.start(args);
         run.press(key);
@@ -306,9 +346,24 @@ fn ctrl_z_goes_back_to_the_shell() {
         run.wait_for(&format!("back {i}"));
         assert!(run.screen.is_full());
     }
+    // In the background it stays stopped, and goes on when it has the terminal.
+    run.press(CTRL_Z);
+    run.press(&format!("bg{ENTER}"));
+    run.press(&format!("echo in the background{ENTER}"));
+    assert_shown(&run, &["\nin the background\n"]);
+    run.press(&format!("fg{ENTER}"));
+    run.wait_for("following");
+    assert_shown(&run, &["back 1"]);
     run.press("q");
     run.press(&format!("echo code $?{ENTER}"));
     run.wait_for("code 0");
+
+    run.press(&line);
+    run.wait_for("following");
+    run.press(CTRL_Z);
+    run.press(&format!("kill %1{ENTER}"));
+    run.press(&format!("jobs; echo left: $(jobs).{ENTER}"));
+    run.wait_for("left: .");
     run.press(&format!("exit{ENTER}"));
     assert_eq!(run.end(), Some(0));
 
@@ -343,6 +398,22 @@ fn output_goes_to_a_file() {
     for name in ["all.log", "auris-monitor-1.log", "auris-monitor-2.log"] {
         assert_eq!(test.file(name), "red\nend\n");
     }
+
+    // One line, and a folder that cannot be written.
+    let mut run = test.start(&[]);
+    test.print("one\n");
+    run.wait_for("one");
+    run.press("s");
+    assert_shown(&run, &["Saved 1 line to auris-monitor-3.log"]);
+    run.press("q");
+    assert_eq!(run.end(), Some(0));
+    assert_shown(&run, &["with 1 line\n"]);
+    // Found out before the port is opened, which says so in another way.
+    let mut command = auris(&test.folder);
+    command.args(["monitor", "--port", "none", "--save", "new/"]);
+    let mut run = Terminal::start(command, 24, 200);
+    assert_eq!(run.end(), Some(1));
+    assert_shown(&run, &["cannot write the output to new/"]);
 
     // Plain output can be saved too. An old file stays, and nothing starts.
     let mut run = Terminal::start(test.command(&["--save", "all.log"]), 24, 200);

@@ -1,7 +1,7 @@
 //! Writes the output to a file, as plain text without colours.
 
 use std::{
-    fs::File,
+    fs::{self, File},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
 };
@@ -19,7 +19,6 @@ pub struct Recorder {
 
 impl Recorder {
     pub fn new(path: &Path) -> Result<Self, Failure> {
-        check(path)?;
         let file = File::create_new(path).map_err(|e| failed(path, &e))?;
         Ok(Self {
             path: path.to_owned(),
@@ -50,7 +49,8 @@ impl Recorder {
     }
 }
 
-/// Before anything else happens, so that nobody loses an old file or finds out too late.
+/// Before anything else happens, so that nobody loses an old file or finds out too late. It leaves
+/// no file, because the command may still fail before there is any output.
 pub fn check(path: &Path) -> Result<(), Failure> {
     if path.symlink_metadata().is_ok() {
         return Err(Failure::usage(format!(
@@ -65,7 +65,9 @@ pub fn check(path: &Path) -> Result<(), Failure> {
             path.display()
         )));
     }
-    Ok(())
+    // Only an attempt shows whether the folder can be written.
+    let attempt = File::create_new(path).and_then(|_| fs::remove_file(path));
+    attempt.map_err(|e| failed(path, &e))
 }
 
 fn failed(path: &Path, e: &io::Error) -> Failure {

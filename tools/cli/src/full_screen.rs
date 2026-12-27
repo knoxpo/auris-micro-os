@@ -1,6 +1,8 @@
 //! The full screen of `auris monitor --screen`. It draws every row itself, from text that `log`
 //! has made harmless, and gives the terminal back however the command ends.
 
+#[cfg(unix)]
+mod keys;
 mod log;
 mod save;
 #[cfg(unix)]
@@ -28,7 +30,6 @@ use std::{
 use console::Term;
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
-    event::{self, Event, KeyEventKind},
     queue,
     terminal::{
         Clear, ClearType, DisableLineWrap, EnableLineWrap, EnterAlternateScreen,
@@ -43,8 +44,12 @@ use crate::{
     serial::{self, Serial},
     ui,
 };
+#[cfg(unix)]
+use keys::Keys;
 use log::Style;
-use view::{Action, Connection, Row, View};
+#[cfg(windows)]
+use signals::Keys;
+use view::{Action, Connection, Row, View, lines};
 
 /// The smallest window that it starts in.
 const ROWS: u16 = 8;
@@ -79,7 +84,7 @@ fn show(
     port: &Path,
     serial: Serial,
     until: &mut Until,
-    mut end: Option<Instant>,
+    end: Option<Instant>,
     mut recorder: Option<Recorder>,
 ) -> Result<End, Failure> {
     let start = Instant::now();
@@ -87,49 +92,19 @@ fn show(
     view.recording = recorder.as_ref().map(|r| r.path.display().to_string());
     let mut board = Board::new(port, serial);
     let mut cannot_save = None;
-    let mut screen = Screen::open()?;
-    let interrupted = loop {
-        if STOP.load(Ordering::Relaxed) || signals::ended() {
-            break true;
-        }
-        if end.is_some_and(|end| Instant::now() >= end) {
-            break false;
-        }
-        if signals::stopped() {
-            screen.stop()?;
-        } else if signals::continued() {
-            screen.open_again()?;
-        }
-        view.now = start.elapsed();
-        let found = until.found;
-        board.read(&mut view, until);
-        if until.found && !found {
-            end = until.end(end);
-        }
-        view.update();
-        if let Some(Err(problem)) = recorder.as_mut().map(|r| r.write(&view.log)) {
-            (recorder, view.recording) = (None, None);
-            view.log.note(problem.message());
-            cannot_save = Some(problem);
-        }
-        #[cfg(debug_assertions)]
-        if view.log.received > 0 && std::env::var_os("AURIS_TEST_PANIC").is_some() {
-            panic!("a test asked for this");
-        }
-        screen.draw(&mut view)?;
-        match key(&mut view)? {
-            Action::None => {}
-            Action::Quit => break true,
-            Action::Restart => board.restart(&mut view),
-            Action::Save => save_all(&mut view),
-            Action::Stop => screen.stop()?,
-            Action::DrawAgain => screen.open_again()?,
-        }
-    };
-    drop(screen);
+    let watched = watch(
+        &mut view,
+        &mut board,
+        until,
+        end,
+        &mut recorder,
+        &mut cannot_save,
+    );
+    // What has arrived is worth keeping, also after an error.
     if let Some(recorder) = recorder {
         recorder.finish(&view.log)?;
     }
+    let interrupted = watched?;
     match (cannot_save, board.problem) {
         (Some(problem), _) => Err(problem),
         (None, Some(problem)) if !until.found => Err(problem),
@@ -137,43 +112,87 @@ fn show(
             interrupted,
             silent: !board.heard,
             text: format!(
-                "Ended after {} with {} lines",
+                "Ended after {} with {}",
                 ui::duration(start.elapsed()),
-                view.log.received
+                lines(view.log.received)
             ),
         }),
     }
 }
 
+/// Has the screen until the end, and returns whether a person or a signal ended it.
+fn watch(
+    view: &mut View,
+    board: &mut Board,
+    until: &mut Until,
+    mut end: Option<Instant>,
+    recorder: &mut Option<Recorder>,
+    cannot_save: &mut Option<Failure>,
+) -> Result<bool, Failure> {
+    let start = Instant::now();
+    let mut screen = Screen::open()?;
+    let mut keys = Keys::new();
+    loop {
+        if STOP.load(Ordering::Relaxed) || signals::ended() {
+            return Ok(true);
+        }
+        if end.is_some_and(|end| Instant::now() >= end) {
+            return Ok(false);
+        }
+        if signals::stopped() {
+            screen.stop()?;
+            continue;
+        }
+        if signals::continued() {
+            screen.open_again()?;
+            continue;
+        }
+        view.now = start.elapsed();
+        let found = until.found;
+        board.read(view, until);
+        if until.found && !found {
+            end = until.end(end);
+        }
+        view.update();
+        if let Some(Err(problem)) = recorder.as_mut().map(|r| r.write(&view.log)) {
+            (*recorder, view.recording) = (None, None);
+            view.log.note(problem.message());
+            *cannot_save = Some(problem);
+        }
+        #[cfg(debug_assertions)]
+        if view.log.received > 0 && std::env::var_os("AURIS_TEST_PANIC").is_some() {
+            panic!("a test asked for this");
+        }
+        screen.draw(view)?;
+        match key(&mut keys, view)? {
+            Action::None => {}
+            Action::Quit => return Ok(true),
+            Action::Restart => board.restart(view),
+            Action::Save => save_all(view),
+            Action::Stop => screen.stop()?,
+            Action::DrawAgain => screen.open_again()?,
+        }
+    }
+}
+
 /// Waits a moment for keys, and stops at the first one that asks for something.
-fn key(view: &mut View) -> Result<Action, Failure> {
+fn key(keys: &mut Keys, view: &mut View) -> Result<Action, Failure> {
     let failed = |e| Failure::failed(format!("cannot read the keyboard: {e}"));
     let mut wait = PAUSE;
-    while event::poll(wait).or_else(ignore_signal).map_err(failed)? {
+    while let Some(key) = keys.next(wait).map_err(failed)? {
         wait = Duration::ZERO;
-        if let Event::Key(key) = event::read().map_err(failed)?
-            && key.kind != KeyEventKind::Release
-        {
-            let action = view.key(key);
-            if action != Action::None {
-                return Ok(action);
-            }
+        let action = view.key(key);
+        if action != Action::None {
+            return Ok(action);
         }
     }
     Ok(Action::None)
 }
 
-fn ignore_signal(e: io::Error) -> io::Result<bool> {
-    match e.kind() {
-        io::ErrorKind::Interrupted => Ok(false),
-        _ => Err(e),
-    }
-}
-
 fn save_all(view: &mut View) {
-    let count = view.log.end() - view.log.first();
+    let count = lines(view.log.end() - view.log.first());
     view.say(match save::all(&view.log, Path::new(".")) {
-        Ok(name) => format!("Saved {count} lines to {name}"),
+        Ok(name) => format!("Saved {count} to {name}"),
         Err(e) => format!("Cannot save the output in this folder: {e}"),
     });
 }
@@ -298,15 +317,24 @@ impl Screen {
         Ok(screen)
     }
 
+    /// Takes nothing if the command has to end. In the background, this stops it until the shell
+    /// gives it the terminal, and then the call has to be repeated.
     fn take(&mut self) -> Result<(), Failure> {
-        OPEN.store(true, Ordering::Relaxed);
         self.rows.clear();
-        enable_raw_mode()
-            .and_then(|()| {
-                let mut out = io::stdout();
-                queue!(out, EnterAlternateScreen, DisableLineWrap, Hide)?;
-                out.flush()
-            })
+        loop {
+            if STOP.load(Ordering::Relaxed) || signals::ended() {
+                return Ok(());
+            }
+            match enable_raw_mode() {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                result => break result.map_err(|e| failed(&e))?,
+            }
+        }
+        signals::continued();
+        OPEN.store(true, Ordering::Relaxed);
+        let mut out = io::stdout();
+        queue!(out, EnterAlternateScreen, DisableLineWrap, Hide)
+            .and_then(|()| out.flush())
             .map_err(|e| failed(&e))
     }
 
@@ -319,14 +347,13 @@ impl Screen {
     fn stop(&mut self) -> Result<(), Failure> {
         give_back();
         signals::stop();
-        signals::continued();
         self.take()
     }
 
     fn draw(&mut self, view: &mut View) -> Result<(), Failure> {
         let size = Term::stdout().size();
         let mut out = Vec::new();
-        if size != self.size || self.rows.is_empty() {
+        if signals::resized() || size != self.size || self.rows.is_empty() {
             self.size = size;
             self.rows.clear();
             queue!(out, Clear(ClearType::All)).map_err(|e| failed(&e))?;
@@ -368,7 +395,7 @@ fn give_back() {
     let mut out = io::stdout();
     let _ = queue!(out, Show, EnableLineWrap, LeaveAlternateScreen);
     let _ = out.flush();
-    let _ = disable_raw_mode();
+    signals::in_background(|| _ = disable_raw_mode());
 }
 
 fn failed(e: &io::Error) -> Failure {

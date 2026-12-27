@@ -121,7 +121,11 @@ pub fn show(port: &Path, reset: bool, settings: &Settings, json: bool) -> Result
     match &settings.text {
         Some(text) if !until.found => Err(Failure::failed(format!(
             "the output did not contain {text:?} before {}",
-            if interrupted { "Ctrl-C" } else { "the end" }
+            match interrupted {
+                false => "the end",
+                true if STOP.load(Ordering::Relaxed) => "Ctrl-C",
+                true => "you quit",
+            }
         ))),
         _ if json => Ok(object(&[
             ("ok", "true".into()),
