@@ -30,8 +30,11 @@ export function DocsNav() {
   );
 }
 
-/** The full lockup, never below the 160 px in width that the brand guide asks for. */
-export function Logo({ className = 'w-40' }: { className?: string }) {
+/**
+ * The full lockup. In the header it is 120 px wide by choice of the project owner, below the 160 px
+ * that the brand guide asks for. Everywhere else it keeps to the guide.
+ */
+export function Logo({ className = 'w-30' }: { className?: string }) {
   return (
     <span className="au-logo">
       <img src={light} alt="Auris Micro OS" className={`${className} dark:hidden`} />
