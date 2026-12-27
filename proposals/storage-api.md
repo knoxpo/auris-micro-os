@@ -2,7 +2,7 @@
 
 Status: third draft, 27 December 2026, after three independent checks. Step 1 is built,
 except for the measurement of the longest erase. Its [format](../docs/storage-format.md) is simpler
-than planned below: one log, without a tree. Agreed: a file system of our own, the style of the
+than planned below: one log, without a tree, for volumes of up to 512 blocks. Agreed: a file system of our own, the style of the
 program code and of the project file, and encryption that is off unless chosen.
 
 A program should use storage as on a normal operating system: open something by name, read, write,
@@ -219,11 +219,13 @@ without a general heap, because a heap can run out while a device works.
 | Settings store | about 9.3 KiB, with `migrate` | Measured in `storage-test` |
 | Disk and volumes | 1.5 to 2.5 KiB | Estimate |
 | Files | 7 to 14 KiB | Estimate |
+| Files with everything in the table of calls, as built in step 1 | 11.4 KiB, or 5.4 KiB only to read | Measured with `scripts/fs_size.sh`, without a driver |
 | Lock of the kernel, if nothing else uses it | about 2.7 KiB | Measured in `bench` |
 | Encryption | 2 to 3 KiB with Bluetooth in the program, else 7 to 8.5 KiB | Partly measured |
 
 **Small is a rule, not a wish.** Disk, volumes and files with everything in the table above have a
-goal of 8 KiB, and a hard limit of 16 KiB. The goal may be too low: the trial shows it. Each
+goal of 8 KiB, and a hard limit of 16 KiB. Step 1 showed that the goal is too low for all of these
+calls: leaving out single promises saves little, and most of the code is the log itself. Each
 group of calls costs nothing if a program does not use it. The size of each is measured on every
 change, and if the limit does not hold, features go before anything else is built.
 

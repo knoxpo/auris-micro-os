@@ -1,7 +1,8 @@
 # The format of a storage volume
 
 This is version 1 of what `crates/fs` writes to a disk. It is exact enough to write another
-reader. All numbers are little endian. "Must" is for writers. A reader refuses what breaks it.
+reader. All numbers are little endian. "Must" is for writers. "What a reader checks" says which of
+these rules a reader can rely on.
 
 Tested on a computer only, with a simulated disk that loses its power. Nothing of it has run on the
 ESP32 yet.
@@ -25,8 +26,11 @@ find a name. "Large disks" below says what has to come for more.
 |---|---|
 | Unit, `U` | The largest of 256, the write unit and the read unit of the disk. A power of two. This code can do 256, and 512 with the feature `large-units` |
 | Block | The erase unit of the disk, but at least two units. A power of two, at most 2 MiB |
-| Blocks | 8 to 1,024. Bytes behind the last whole block are not used |
-| Marks | Used if the disk has to erase before it writes, and can write 4 bytes alone. Flash: yes, and the RAM disk of `crates/fs`, which keeps the rules of flash. Cards: no |
+| Blocks | At least 8. This code can do up to 512, and answers `TooLarge` to more. Bytes behind the last whole block are not used |
+| Marks | Used if the disk has to erase before it writes. Flash: yes, and the RAM disk of `crates/fs`, which keeps the rules of flash. Cards: no |
+
+A disk that erases must be able to write 4 bytes alone, because of the marks. Flash that can only be
+written in larger pieces is refused with `Unsupported`: a cut there could not be repaired.
 
 Units count from 0 at the start of the volume, through all blocks.
 
@@ -58,10 +62,13 @@ The content of a log unit:
 |---|---|
 | 0 to `C` - 2, or to `C` - 4 in the last unit of a block | Records |
 | `C` - 3 and `C` - 2, only in the last unit of a block | Link: the number of the next block. `FFFF`: there is none, and the log must move before the next change |
-| `C` - 1 | 1 if a change ends with this unit, else 0. A reader takes all but 0 as 1 |
+| `C` - 1 | Bit 0: a change ends with this unit. Bit 1: this is the first unit of a log. The other bits are 0 |
 
 A record may go on in the next unit, at any byte. After the last record of a change, the rest of the
 unit is zero. So where a record would start, a zero byte means: go on in the next unit.
+
+Bit 1 is there because the end of a file lies in a record as it is. At the start of a block it could
+look like the start of a log. No record reaches byte `C` - 1, so no content can set the bit.
 
 ### The head
 
@@ -74,7 +81,7 @@ The first 32 bytes of the first unit of a log:
 | 5 | Unit, as a power of two |
 | 6 | Block, as a power of two |
 | 7 | 1 if marks are used, else 0 |
-| 8 to 11 | Number of this log. From 1 to `FFFEFFFF`. The higher number is the newer log |
+| 8 to 11 | Number of this log. From 1 to `FFFEFFFF`. The higher number is the newer log. At the end, each change that needs a new log fails with `Full`, and only a new `format` starts from 1 again. Normal use never gets there |
 | 12 to 15 | Number of blocks |
 | 16 and 17 | Abilities that a reader may ignore |
 | 18 and 19 | Abilities that allow only reading, if the reader does not know them |
@@ -84,7 +91,14 @@ The first 32 bytes of the first unit of a log:
 | 24 to 31 | Zero |
 
 Version 1 knows no abilities. All are 0. A reader looks at the head in this order: version and bytes
-20 and 21, then cipher and length, then sizes, then bytes 18 and 19.
+20 and 21, then cipher and length, then sizes, then bytes 18 and 19. A longer head without a cipher
+is `Unsupported`.
+
+**In every version, also with a cipher,** the first unit of a log has bit 1 in byte `C` - 1 and the
+plain CRC at `U` - 8, with `C` = `U` - 8, and the number of the log as its tag. Without that, a
+version 1 reader takes the volume for damaged, and not for a newer or an encrypted one.
+
+A writer sets the bits of abilities that it does not know to 0 when it moves the log.
 
 ### A record
 
@@ -101,18 +115,20 @@ Version 1 knows no abilities. All are 0. A reader looks at the head in this orde
 - **Name:** 1 to 64 bytes of UTF-8, without `/`, and not `.` or `..`. Capital letters count. Two
   things in one folder must not have the same name.
 - **Extents:** where the whole units of the file are, each 4 bytes: first block, number of blocks.
-  At most 32. A file has size / `C` whole units, rounded down. They fill the blocks in order. The
+  At most 32: more need a mark in bytes 20 and 21, because this version answers `Damaged`. A file has size / `C` whole units, rounded down. They fill the blocks in order. The
   extents have exactly as many blocks as that needs.
 - **Tail:** the last size modulo `C` bytes of the file, in the record itself. So a file below `C`
   bytes takes no block.
 - **Removed:** has only its number. The rest is 0.
-- Kinds from `80` on are for later. A reader skips them, and they are lost when the log moves.
-  A reader refuses all other kinds.
+- Kinds from `80` on are for later. A reader skips them, whatever number they have. Such a record
+  never replaces a file for it, but counts as one of the 64 records below. They are lost when the
+  log moves. A reader refuses all other kinds.
 
 A record replaces all earlier ones with the same number. The records that count when the log ends are
 the content of the volume. Each block belongs to one file or to the log, never to two.
 
-A log must not have more than 64 records after its first change. The first change can hold any number.
+A log must not have more than 64 records after its first change. The first change can hold any number,
+but each file or folder only once.
 
 ## How a change becomes valid
 
@@ -137,8 +153,8 @@ more block but is already twice as long as after its last move.
 
 ## Reading a volume
 
-1. Look at the first unit of each block. A log starts there if it has `AUFS`, a good CRC with its own
-   number as tag, and a number below `FFFF0000`.
+1. Look at the first unit of each block. A log starts there if it has `AUFS`, bit 1 in byte `C` - 1,
+   a good CRC with its own number as tag, and a number below `FFFF0000`.
 2. Take the highest number. Look at the head.
 3. Read its units in order. Stop at the first one that is not good.
    - It has its mark: the volume was whole and is **damaged**. Stop with an error. Never go back to an
@@ -155,6 +171,20 @@ If there is no log at all: everything `FF` is a **blank** disk. It is also blank
 unit has something in it, and that is the start of a `format` that was cut. All else is unknown.
 Nothing is ever formatted without being asked.
 
+### What a reader checks
+
+`crates/fs` checks each unit that it reads, the head, the kinds of records, the length of names, the
+extents, that no block is used twice, and the number of records after the first change. It does not
+check these rules, and only a volume that somebody made can break them:
+
+- Names with `/`, `.` or `..`, that are not UTF-8, or that come twice in a folder. The list shows
+  them.
+- A folder that does not exist. What is in it cannot be found, and keeps its room.
+- A number that comes twice in the first change. So a folder can be inside itself, and a program that
+  walks through all folders has to stop when a number comes twice.
+
+`tools/volume` refuses such names and numbers.
+
 ## After a power cut
 
 Cells that were cut can read differently each time. So a writer must do this at the start, before
@@ -163,18 +193,29 @@ anything else:
 - A log unit without a complete mark, that counts, is written again with the same content, and gets
   its mark again.
 - A half written unit behind the end is overwritten with zeros.
-- All other logs are made useless, as after a move.
+- All other logs are made useless, as after a move. Also a first unit that is only half written: it
+  may read as good at another time, and would have the number that the next log gets. A writer finds
+  it by its first 4 bytes, which have a 1 wherever `AUFS` has one, in a block that is not in use.
 - Nothing is added to the old log or to a block of a file that an earlier start was filling. The log
   moves, and the last block of the file is copied.
 
 If one of these fails, the volume can only be read.
 
-After an ordinary end, mounting writes nothing.
+After an ordinary end, mounting writes nothing. There is one exception: a free block with the rest of
+an old file that starts like such a unit, with `FFFFFFFF` for example. Its first unit is overwritten
+once.
+
+A cut leaves the old or the new state. One case goes back further than that: the power goes after a
+new log is complete and before the old one is useless, **and** the first unit of the new log is
+damaged at the same time. Then the old log counts, without an error, and the last change is lost.
 
 ## What the disk has to do
 
 - `write` only sets bits to 0 on a disk that erases. Overwriting with zeros is always possible.
-- After `erase`, nothing of the old content can be read, also on disks that can write without it.
+- After `erase`, nothing of the old content can be read, also on disks that can write without it. On
+  a disk that erases, this writer looks at the block afterwards, and leaves it out if it is not blank.
+- On a disk without marks, a unit that was cut has to read the same each time, or give an error. Cards
+  write whole sectors with a check of their own, so this fits them. It was not tested with a card.
 - After `sync`, everything before it is kept. Before it, writes may reach the disk in any order.
 - The smallest write is at most a unit.
 
@@ -188,16 +229,24 @@ Only its place is fixed. Version 1 writes no encrypted volume, and answers `Encr
 - The head gets longer: 16 bytes for a random number of the volume, and 52 for the key slot. This
   slot holds the random key of the volume, locked with the key of the program. So 100 bytes in all.
 - Each unit has 16 bytes of proof in place of the 4 of the CRC, so `C` is 12 smaller. The mark stays.
-- Each extent has 8 bytes of proof behind it, so 12 in all. With it, a single older block is refused.
-  This is one proof for each extent, not for each unit.
+  The first unit of a log keeps its CRC too, and has the proof in front of byte `C` - 1. So a reader
+  without the cipher knows what it is.
+- Each extent has a birth number behind it: 8 random bytes, so 12 in all. The proof of each unit of a
+  file also covers this number, the number of the file and the number of the unit. So each unit can
+  be checked alone, and an old one from an earlier life of the block is refused.
+- For that, a block must never come back to an extent with an old birth number. So when the last block
+  of an extent is taken away, nothing is added to this extent any more. The next block starts a new
+  one, with a new number.
 - The head stays readable. Names, contents and exact sizes are inside.
+- Making the newest units of the log blank gives an older state, as a cut does. So the number that a
+  mount returns has to count each change, and not only the logs.
 
-How the proof of an extent is calculated is not decided yet. It has to work without reading the
-whole extent for each small read. That may still change this part.
+This is a plan. Nothing of it is built or tested. A first trial of the cipher has to confirm it before
+a device keeps encrypted data.
 
 ## Large disks, later
 
-Up to 1,024 blocks, a map of all blocks fits in 128 bytes of RAM. For more, these have to come, as new
+Up to 512 blocks, a map of all blocks fits in 64 bytes of RAM. For more, these have to come, as new
 kinds of records with a mark that old readers refuse:
 
 - Numbers of 32 bits for blocks and files, and of 64 bits for sizes.
@@ -205,16 +254,31 @@ kinds of records with a mark that old readers refuse:
 - A map of the free blocks on the disk.
 - A known place that says where the log is, so that a mount does not look at each block.
 - Extents outside the record, for files in many pieces.
+- Another tag for units of files: `FFFF0000` + the number has no room for 32 bits. And the number of a
+  unit in the CRC has 32 bits, which ends at 1 TiB with units of 256.
+- A link with more than 16 bits.
+
+So a volume for large disks is a new kind of volume. An old reader refuses it, and cannot read a part.
 
 ## Limits of version 1
 
 | | |
 |---|---|
-| Volume | 8 to 1,024 blocks. With the 4 KiB blocks of flash: 32 KiB to 4 MiB |
+| Volume | 8 to 512 blocks. With the 4 KiB blocks of flash: 32 KiB to 2 MiB |
 | Files and folders | Numbers up to 65,535. In practice a few hundred, because each call reads the log |
+| Lists | Each entry reads the log twice. On the simulated disk, with files of 100 bytes: 8,009 reads of 256 bytes to list 100 files, and 31,046 for 200 |
 | Name | 64 bytes. Folders in folders: no limit |
-| Pieces of a file | 32. In a volume with many holes, `Full` can come before the room is used up |
+| Pieces of a file | 32. In a volume with many holes, `Full` can come before the room is used up. See below |
 | Size of a file | Below 4 GiB, so the volume decides |
+
+**A file that grows over many starts** gets a new piece at each start that adds more than a block,
+because the last block is copied. On a simulated disk of 2 MiB, a file that got 5,000 bytes after each
+start was `Full` after 32 starts, at 160,000 bytes. With 300 bytes each, it was 424 starts and 127,200
+bytes. A `copy` to a new name and a `rename` back put it in one piece again. A writer could do that by
+itself, without a change of the format. This one does not yet.
+
+A unit of 512 bytes is only known from the disk. If a reader takes a volume with such units for one
+with 256, it answers `Damaged`.
 
 Damage in the log, while a mark says it was whole, makes the whole volume `Damaged`. There is only one
 copy of the log. Damage in a file is found when that part is read. It does not hurt the others.
