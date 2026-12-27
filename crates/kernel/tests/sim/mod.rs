@@ -142,6 +142,11 @@ fn auris_port_alarm(at: u64) {
 }
 
 #[unsafe(no_mangle)]
+fn auris_port_highest_bit(bits: u32) -> u32 {
+    bits.ilog2()
+}
+
+#[unsafe(no_mangle)]
 fn auris_port_idle() {
     let alarm = ALARM.load(SeqCst);
     if alarm == u64::MAX {

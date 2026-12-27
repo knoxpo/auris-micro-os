@@ -176,6 +176,14 @@ impl ThreadId {
         with(|core| core.exists(self).then(|| core.level(self)))
     }
 
+    /// Whether the thread waits for something, instead of running or being ready to.
+    pub fn is_blocked(self) -> bool {
+        with(|core| {
+            let slot = &core.slots[self.index as usize];
+            core.exists(self) && matches!(slot.state, State::Blocked { .. })
+        })
+    }
+
     pub fn set_priority(self, _cx: &ThreadCx, priority: Priority) {
         act(|core| {
             if core.exists(self) {
@@ -394,9 +402,14 @@ pub fn stack_check() -> Option<&'static str> {
     with(|core| {
         let id = core.current()?;
         let slot = &core.slots[id.index as usize];
-        let guard = slot.stack_bottom as *const [u32; GUARD / 4];
-        // SAFETY: the bottom of a stack that is at least 1024 bytes and aligned to 16.
-        let intact = unsafe { guard.read_volatile() } == [u32::from_ne_bytes([FILL; 4]); GUARD / 4];
-        (!intact).then_some(slot.name)
+        let guard = slot.stack_bottom as *const u32;
+        let intact = u32::from_ne_bytes([FILL; 4]);
+        // Word by word, because comparing arrays calls `memcmp`, which took 2 us in the ESP32's ROM.
+        let changed = (0..GUARD / 4).fold(0, |changed, i| {
+            // SAFETY: the bottom of a stack that is at least 1024 bytes and aligned to 16. Nothing
+            // writes there meanwhile, because interrupts are masked.
+            changed | unsafe { guard.add(i).read() } ^ intact
+        });
+        (changed != 0).then_some(slot.name)
     })
 }
