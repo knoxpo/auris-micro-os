@@ -1,0 +1,147 @@
+//! The target files: what a module has, and the faults of its chip.
+
+use crate::{
+    Problem,
+    toml::{File, Section},
+};
+
+#[derive(Debug)]
+pub struct Target {
+    pub id: String,
+    pub chip: String,
+    pub minimum_revision: String,
+    /// As in the file, such as 4MB.
+    pub flash_size: String,
+    pub flash_kib: u32,
+    pub pins: Pins,
+    pub buses: Vec<BusPort>,
+}
+
+/// GPIO numbers.
+#[derive(Debug)]
+pub struct Pins {
+    pub available: Vec<u8>,
+    pub input_only: Vec<u8>,
+    pub flash: Vec<u8>,
+    pub console: Vec<u8>,
+    pub adc1: Vec<u8>,
+    pub adc2: Vec<u8>,
+    pub adc_glitch: Vec<u8>,
+    /// First and last pin of each group in which only one pin can use edge interrupts.
+    pub edge_groups: Vec<[u8; 2]>,
+    /// With what the pin decides at a reset.
+    pub strapping: Vec<(u8, String)>,
+}
+
+/// A part of the chip that drives a bus.
+#[derive(Debug)]
+pub struct BusPort {
+    pub name: String,
+    pub kind: String,
+    pub min_frequency_hz: u32,
+    pub max_frequency_hz: u32,
+}
+
+/// Reads a size such as 4MB or 512KB.
+pub fn flash_kib(size: &str) -> Option<u32> {
+    let (number, unit) = size.split_at_checked(size.len().checked_sub(2)?)?;
+    let unit = match unit {
+        "KB" => 1,
+        "MB" => 1024,
+        _ => return None,
+    };
+    number.parse::<u32>().ok()?.checked_mul(unit)
+}
+
+impl Target {
+    pub fn read(id: &str, text: &str) -> Result<Self, Problem> {
+        let file = File::parse(&format!("targets/{id}.toml"), text.to_owned())?;
+        let root = file.root();
+        root.only(&["schema", "target", "pins", "buses"])?;
+        let target = root.table("target")?;
+        target.only(&[
+            "name",
+            "chip",
+            "minimum_revision",
+            "flash_size",
+            "crystal_mhz",
+            "cores",
+        ])?;
+        target.text("name")?;
+        target.number("crystal_mhz", 1..=1000)?;
+        target.number("cores", 1..=16)?;
+        let flash_size = target.text("flash_size")?;
+        let flash_kib = flash_kib(flash_size).ok_or_else(|| {
+            let text = format!("flash_size is {flash_size}. Write it like 4MB or 512KB");
+            target.problem("flash_size", None, text)
+        })?;
+        Ok(Self {
+            id: id.into(),
+            chip: target.text("chip")?.into(),
+            minimum_revision: target.text("minimum_revision")?.into(),
+            flash_size: flash_size.into(),
+            flash_kib,
+            pins: pins(&root.table("pins")?)?,
+            buses: buses(&root.table("buses")?)?,
+        })
+    }
+}
+
+fn pins(section: &Section) -> Result<Pins, Problem> {
+    section.only(&[
+        "available",
+        "input_only",
+        "flash",
+        "console",
+        "adc1",
+        "adc2",
+        "adc_glitch",
+        "edge_groups",
+        "strapping",
+    ])?;
+    let available = section.pins("available")?;
+    let known = |pin: &u8| available.contains(pin);
+    let some = |key: &str| {
+        let pins = section.pins(key)?;
+        match pins.iter().find(|pin| !known(pin)) {
+            None => Ok(pins),
+            Some(pin) => {
+                let text = format!("{key} has GPIO{pin}, which is not in available");
+                Err(section.problem(key, None, text))
+            }
+        }
+    };
+    let table = section.table("strapping")?;
+    let strapping = table.keys().map(|key| match key.parse() {
+        Ok(pin) if known(&pin) => Ok((pin, table.text(key)?.to_owned())),
+        _ => {
+            let text = format!("strapping has {key}, which is not in available");
+            Err(table.problem(key, None, text))
+        }
+    });
+    Ok(Pins {
+        input_only: some("input_only")?,
+        flash: some("flash")?,
+        console: some("console")?,
+        adc1: some("adc1")?,
+        adc2: some("adc2")?,
+        adc_glitch: some("adc_glitch")?,
+        edge_groups: section.pin_ranges("edge_groups")?,
+        strapping: strapping.collect::<Result<_, _>>()?,
+        available,
+    })
+}
+
+fn buses(section: &Section) -> Result<Vec<BusPort>, Problem> {
+    let bus = |name: &str| {
+        let bus = section.table(name)?;
+        bus.only(&["type", "min_frequency_hz", "max_frequency_hz"])?;
+        Ok(BusPort {
+            name: name.into(),
+            kind: bus.text("type")?.into(),
+            min_frequency_hz: bus.number("min_frequency_hz", 1..=u32::MAX)?,
+            max_frequency_hz: bus.number("max_frequency_hz", 1..=u32::MAX)?,
+        })
+    };
+    section.keys().map(bus).collect()
+}

@@ -1,0 +1,14 @@
+# The battery needs the ADC, which disturbs GPIO39.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.start]
+driver = "auris-gpio-button"
+bind = { input = 39 }  # warned: HW-102
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }

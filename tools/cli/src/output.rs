@@ -10,8 +10,11 @@ const FAILED: u8 = 1;
 const WRONG_USAGE: u8 = 2;
 /// The board was not found or does not answer.
 const NO_DEVICE: u8 = 3;
-/// The program is too big.
+/// The program does not fit into the flash or memory it may use.
 const OVER_BUDGET: u8 = 4;
+/// What a shell reports when Ctrl-C ends a program.
+const INTERRUPTED: u8 = 130;
+pub const CANCELLED: &str = "Cancelled. Nothing was changed";
 
 #[derive(Clone, Debug)]
 pub struct Failure {
@@ -54,13 +57,16 @@ impl Failure {
         }
     }
 
-    pub fn message(&self) -> &str {
-        &self.message
+    /// A person ended a question. The question has already said so.
+    pub fn cancelled() -> Self {
+        Self {
+            code: INTERRUPTED,
+            ..Self::usage(CANCELLED)
+        }
     }
 
-    /// For a wrong value that is in a file and not on the command line.
-    pub fn in_file(self, file: &str) -> Self {
-        Self::failed(format!("{file}: {}", self.message))
+    pub fn message(&self) -> &str {
+        &self.message
     }
 
     pub fn with_list(self, list: String) -> Self {
@@ -68,6 +74,19 @@ impl Failure {
             list: Some(list),
             ..self
         }
+    }
+
+    /// Says what to do next.
+    pub fn with_hint(self, hint: &str) -> Self {
+        Self {
+            message: format!("{}. {hint}", self.message),
+            ..self
+        }
+    }
+
+    pub fn with_field(mut self, name: &'static str, value: String) -> Self {
+        self.fields.push((name, value));
+        self
     }
 
     pub fn with_fields(self, fields: Vec<(&'static str, String)>) -> Self {
@@ -89,11 +108,12 @@ impl Failure {
             ];
             fields.extend(self.fields);
             print(&object(&fields));
-        } else {
+        } else if self.code != INTERRUPTED {
             if let Some(list) = self.list {
                 print_error(&list);
             }
-            print_error(&format!("error: {}", self.message));
+            let error = console::style("error:").for_stderr().red().bold();
+            print_error(&format!("{error} {}", self.message));
         }
         ExitCode::from(self.code)
     }

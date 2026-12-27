@@ -5,6 +5,7 @@ use core::{fmt::Write, panic::PanicInfo, ptr};
 use auris_chip_esp32::{
     console::Console,
     flash::{FlashError, RomFlash},
+    pin,
     reset::{self, Reset},
     watchdog,
 };
@@ -63,10 +64,11 @@ fn running() -> Name {
     }
 }
 
-/// What a panic handler must do: prints the reason, leaves a record and resets.
+/// What a panic handler must do: switches the outputs off, prints the reason, leaves a record and resets.
 pub fn on_panic(info: &PanicInfo) -> ! {
     // SAFETY: masks everything, for good. A second panic in here ends in the watchdog.
     unsafe { core::arch::asm!("rsil {0}, 5", out(reg) _) };
+    pin::outputs_off();
     watchdog::start(2);
     let mut message = Text::EMPTY;
     if let Some(at) = info.location() {

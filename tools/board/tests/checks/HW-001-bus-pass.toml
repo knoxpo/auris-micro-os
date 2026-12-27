@@ -1,0 +1,12 @@
+# Pins that can drive both lines of a bus.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 32, scl = 33 }
+frequency_hz = 100000
+pull_up_ohms = 4700

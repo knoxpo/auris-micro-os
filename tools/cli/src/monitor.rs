@@ -2,41 +2,42 @@
 //! the one of scripts/serial_log.py, because macOS and the board depend on it.
 
 use std::{
-    fs::{File, OpenOptions},
-    io::{self, Read, Write},
-    os::{
-        fd::AsRawFd,
-        unix::fs::{FileTypeExt, OpenOptionsExt},
-    },
-    path::Path,
+    io::{self, Write},
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     thread::sleep,
     time::{Duration, Instant},
 };
 
 use crate::{
-    options::Options,
-    output::{Failure, object, string},
+    commands::Options,
+    full_screen::{self, Log, Recorder},
+    output::{self, Failure, object, string},
     port,
+    serial::{self, Serial},
 };
 
-const BAUD: libc::speed_t = libc::B115200;
 /// How often to look for new data. The system keeps far more than arrives in that time.
 const PAUSE: Duration = Duration::from_millis(10);
 /// The rest of the line after the text that ends it.
 const AFTER_TEXT: Duration = Duration::from_millis(300);
 
 /// Set by Ctrl-C.
-static STOP: AtomicBool = AtomicBool::new(false);
+pub static STOP: AtomicBool = AtomicBool::new(false);
 
-/// When to stop. Without any, only Ctrl-C does.
+/// Memory for lines that go to a file. They leave it at once.
+const FOR_FILE: usize = 1 << 20;
+
+/// How to show the output, and when to stop. Without a limit, only Ctrl-C does.
 #[derive(Debug)]
-pub struct Limits {
+pub struct Settings {
     time: Option<Duration>,
     text: Option<String>,
+    full_screen: bool,
+    save: Option<PathBuf>,
 }
 
-pub fn limits(options: &Options) -> Result<Limits, Failure> {
+pub fn settings(options: &Options) -> Result<Settings, Failure> {
     let time = options.value("--seconds").map(|value| {
         let seconds = value.parse().ok().filter(|s| *s > 0.0);
         seconds
@@ -45,64 +46,71 @@ pub fn limits(options: &Options) -> Result<Limits, Failure> {
             .filter(|time| *time < Duration::from_secs(1 << 32))
             .ok_or_else(|| Failure::usage(format!("--seconds {value} is not a number above 0")))
     });
-    Ok(Limits {
-        time: time.transpose()?,
+    let time = time.transpose()?;
+    let save = options.value("--save").map(PathBuf::from);
+    if let Some(file) = &save {
+        full_screen::check(file)?;
+    }
+    Ok(Settings {
+        time,
         text: options.value("--until").map(str::to_owned),
+        full_screen: options.has("--screen"),
+        save,
     })
 }
 
 /// Returns what to print at the end.
-pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let options = Options::parse(
-        "monitor",
-        args,
-        &["--port", "--seconds", "--until"],
-        &["--no-reset"],
-    )?;
-    let limits = limits(&options)?;
-    let port = port::choose(options.value("--port"))?;
-    show(&port, !options.has("--no-reset"), &limits, json)
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
+    let settings = settings(options)?;
+    let port = match options.value("--port") {
+        None => port::ask(),
+        port => port::choose(port),
+    }?;
+    show(&port, !options.has("--no-reset"), &settings, json)
+}
+
+/// What the end of the output depends on.
+pub struct End {
+    /// A person ended it.
+    pub interrupted: bool,
+    /// Nothing ever arrived.
+    pub silent: bool,
+    /// What to print.
+    pub text: String,
 }
 
 /// Shows the output until a limit or Ctrl-C.
-pub fn show(port: &Path, reset: bool, limits: &Limits, json: bool) -> Result<String, Failure> {
+pub fn show(port: &Path, reset: bool, settings: &Settings, json: bool) -> Result<String, Failure> {
+    let full_screen = settings.full_screen && full_screen::fits();
+    if settings.full_screen && !full_screen && !json {
+        output::print_error(
+            "This is plain output, because --screen needs a person at a terminal with 40 columns and 8 rows",
+        );
+    }
     port::check_free(port)?;
-    let handler = stop as extern "C" fn(libc::c_int);
-    // SAFETY: the handler only stores a flag, which is allowed at any moment.
-    unsafe { libc::signal(libc::SIGINT, handler as libc::sighandler_t) };
+    serial::on_ctrl_c(&STOP);
     let failed = |e: io::Error| lost(port, &e);
 
     let mut serial = Serial::open(port)?;
-    serial.discard_until_quiet().map_err(failed)?;
+    discard_until_quiet(&mut serial).map_err(failed)?;
     if reset {
         serial.reset().map_err(failed)?;
     } else {
         serial.release().map_err(failed)?;
     }
-    let mut screen = Screen::new(json, limits.text.as_deref());
-    let mut end = limits.time.map(|time| Instant::now() + time);
-    let mut silent = true;
-    let mut bytes = [0; 4096];
-    while !STOP.load(Ordering::Relaxed) && end.is_none_or(|end| Instant::now() < end) {
-        let count = serial.read(&mut bytes).map_err(failed)?;
-        if count == 0 {
-            sleep(PAUSE);
-            continue;
-        }
-        silent = false;
-        let found = screen.found;
-        if screen.show(&bytes[..count]).is_err() {
-            // Nobody reads it any more, as in `auris monitor | head`.
-            break;
-        }
-        if screen.found && !found {
-            let soon = Instant::now() + AFTER_TEXT;
-            end = Some(end.map_or(soon, |end| end.min(soon)));
-        }
-    }
-    let _ = screen.finish();
+    let recorder = settings.save.as_deref().map(Recorder::new).transpose()?;
+    let mut until = Until::new(settings.text.as_deref());
+    let end = settings.time.map(|time| Instant::now() + time);
+    let End {
+        interrupted,
+        silent,
+        text: shown,
+    } = if full_screen {
+        full_screen::run(port, serial, &mut until, end, recorder)?
+    } else {
+        show_plain(port, serial, &mut until, end, recorder, json)?
+    };
 
-    let interrupted = STOP.load(Ordering::Relaxed);
     if reset && silent && !interrupted {
         // The chip itself prints a few lines at every start.
         return Err(Failure::device(format!(
@@ -110,25 +118,79 @@ pub fn show(port: &Path, reset: bool, limits: &Limits, json: bool) -> Result<Str
             port.display()
         )));
     }
-    match &limits.text {
-        Some(text) if !screen.found => Err(Failure::failed(format!(
+    match &settings.text {
+        Some(text) if !until.found => Err(Failure::failed(format!(
             "the output did not contain {text:?} before {}",
-            if interrupted { "Ctrl-C" } else { "the end" }
+            match interrupted {
+                false => "the end",
+                true if STOP.load(Ordering::Relaxed) => "Ctrl-C",
+                true => "you quit",
+            }
         ))),
         _ if json => Ok(object(&[
             ("ok", "true".into()),
             ("port", string(&port.display().to_string())),
         ])),
-        _ => Ok(String::new()),
+        _ => Ok(shown),
     }
 }
 
-extern "C" fn stop(_: libc::c_int) {
-    STOP.store(true, Ordering::Relaxed);
+/// Prints everything as it comes.
+fn show_plain(
+    port: &Path,
+    mut serial: Serial,
+    until: &mut Until,
+    mut end: Option<Instant>,
+    mut recorder: Option<Recorder>,
+    json: bool,
+) -> Result<End, Failure> {
+    let mut screen = Screen::new(json);
+    let mut log = Log::new(FOR_FILE);
+    let mut silent = true;
+    let mut bytes = [0; 4096];
+    while !STOP.load(Ordering::Relaxed) && end.is_none_or(|end| Instant::now() < end) {
+        let count = match serial.read(&mut bytes) {
+            Ok(count) => count,
+            Err(e) => {
+                // What has arrived is worth keeping.
+                if let Some(recorder) = recorder {
+                    recorder.finish(&log)?;
+                }
+                return Err(lost(port, &e));
+            }
+        };
+        if count == 0 {
+            sleep(PAUSE);
+            continue;
+        }
+        silent = false;
+        let found = until.found;
+        until.look(&bytes[..count]);
+        if let Some(recorder) = &mut recorder {
+            log.add(&bytes[..count]);
+            recorder.write(&log)?;
+        }
+        if screen.show(&bytes[..count]).is_err() {
+            // Nobody reads it any more, as in `auris monitor | head`.
+            break;
+        }
+        if until.found && !found {
+            end = until.end(end);
+        }
+    }
+    let _ = screen.finish();
+    if let Some(recorder) = recorder {
+        recorder.finish(&log)?;
+    }
+    Ok(End {
+        interrupted: STOP.load(Ordering::Relaxed),
+        silent,
+        text: String::new(),
+    })
 }
 
-fn lost(port: &Path, e: &io::Error) -> Failure {
-    if e.raw_os_error() == Some(libc::ENOTTY) {
+pub fn lost(port: &Path, e: &io::Error) -> Failure {
+    if serial::has_no_lines(e) {
         return Failure::device(format!(
             "{} has no reset line, so it cannot restart a board. Add --no-reset",
             port.display()
@@ -140,151 +202,72 @@ fn lost(port: &Path, e: &io::Error) -> Failure {
     ))
 }
 
-struct Serial(File);
-
-impl Serial {
-    fn open(port: &Path) -> Result<Self, Failure> {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
-            .open(port)
-            .map_err(|e| match e.raw_os_error() {
-                Some(libc::EBUSY) => port::in_use(port, "another program"),
-                _ => Failure::device(format!("cannot open {}: {e}", port.display())),
-            })?;
-        let is_device = file
-            .metadata()
-            .is_ok_and(|m| m.file_type().is_char_device());
-        let serial = Self(file);
-        if !is_device {
-            return Err(not_serial(port));
-        }
-        serial.set_up().map_err(|_| not_serial(port))?;
-        Ok(serial)
-    }
-
-    /// 115200 baud, 8 bits, and nothing that changes the data.
-    fn set_up(&self) -> io::Result<()> {
-        let fd = self.0.as_raw_fd();
-        // SAFETY: a termios is plain numbers, and the calls get an open file and a termios
-        // that lives as long as they run.
-        unsafe {
-            let mut settings: libc::termios = std::mem::zeroed();
-            check(libc::tcgetattr(fd, &mut settings))?;
-            settings.c_iflag = 0;
-            settings.c_oflag = 0;
-            settings.c_lflag = 0;
-            // Without HUPCL, so that closing the port does not move the reset lines.
-            settings.c_cflag = libc::CS8 | libc::CREAD | libc::CLOCAL;
-            // No data is an error then, and 0 bytes mean that the port is gone.
-            settings.c_cc[libc::VMIN] = 1;
-            settings.c_cc[libc::VTIME] = 0;
-            check(libc::cfsetspeed(&mut settings, BAUD))?;
-            check(libc::tcsetattr(fd, libc::TCSANOW, &settings))?;
-            // Other programs that open the port now get an error.
-            check(libc::ioctl(fd, libc::TIOCEXCL as libc::c_ulong))
+/// Soon after another program has used the port, macOS delivers the same few bytes many
+/// times over, which looks like a board that keeps resetting. New data from the chip ends
+/// that, so the chip must run meanwhile. One that never stops printing is cut off.
+fn discard_until_quiet(serial: &mut Serial) -> io::Result<()> {
+    let end = Instant::now() + Duration::from_secs(3);
+    let mut last = Instant::now();
+    let mut bytes = [0; 4096];
+    while last.elapsed() < Duration::from_millis(300) && Instant::now() < end {
+        match serial.read(&mut bytes)? {
+            0 => sleep(PAUSE),
+            _ => last = Instant::now(),
         }
     }
-
-    /// Opening the port turned both lines on, which the board ignores. RTS on with DTR off
-    /// holds the chip in reset. DTR on with RTS off selects download mode at the next reset.
-    fn reset(&self) -> io::Result<()> {
-        self.turn_off(libc::TIOCM_DTR)?;
-        sleep(Duration::from_millis(100));
-        // What the chip printed before. SAFETY: the file is open.
-        check(unsafe { libc::tcflush(self.0.as_raw_fd(), libc::TCIFLUSH) })?;
-        self.turn_off(libc::TIOCM_RTS)
-    }
-
-    /// Turns both lines off without a reset, which needs RTS first.
-    fn release(&self) -> io::Result<()> {
-        for line in [libc::TIOCM_RTS, libc::TIOCM_DTR] {
-            match self.turn_off(line) {
-                // A port without such lines, such as the one of an emulator.
-                Err(e) if e.raw_os_error() == Some(libc::ENOTTY) => {}
-                result => result?,
-            }
-        }
-        Ok(())
-    }
-
-    /// Soon after another program has used the port, macOS delivers the same few bytes many
-    /// times over, which looks like a board that keeps resetting. New data from the chip ends
-    /// that, so the chip must run meanwhile. One that never stops printing is cut off.
-    fn discard_until_quiet(&mut self) -> io::Result<()> {
-        let end = Instant::now() + Duration::from_secs(3);
-        let mut last = Instant::now();
-        let mut bytes = [0; 4096];
-        while last.elapsed() < Duration::from_millis(300) && Instant::now() < end {
-            match self.read(&mut bytes)? {
-                0 => sleep(PAUSE),
-                _ => last = Instant::now(),
-            }
-        }
-        Ok(())
-    }
-
-    fn turn_off(&self, line: libc::c_int) -> io::Result<()> {
-        // SAFETY: the file is open, and the call only reads `line`.
-        check(unsafe { libc::ioctl(self.0.as_raw_fd(), libc::TIOCMBIC, &line) })
-    }
-
-    /// Returns 0 if there is no new data.
-    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        match self.0.read(bytes) {
-            Ok(0) => Err(io::ErrorKind::NotConnected.into()),
-            Err(e)
-                if [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted].contains(&e.kind()) =>
-            {
-                Ok(0)
-            }
-            result => result,
-        }
-    }
+    Ok(())
 }
 
-fn check(result: libc::c_int) -> io::Result<()> {
-    match result {
-        -1 => Err(io::Error::last_os_error()),
-        _ => Ok(()),
-    }
-}
-
-fn not_serial(port: &Path) -> Failure {
-    Failure::device(format!("{} is not a serial port", port.display()))
-}
-
-/// Prints the output of the board, and looks for the text that ends it.
-struct Screen<'a> {
-    json: bool,
-    until: Option<&'a [u8]>,
-    found: bool,
-    /// The end of what was shown, to find a text that arrives in two pieces.
+/// Looks for the text that ends the output.
+pub struct Until<'a> {
+    text: Option<&'a [u8]>,
+    pub found: bool,
+    /// The end of what has arrived, to find a text that arrives in two pieces.
     tail: Vec<u8>,
+}
+
+impl<'a> Until<'a> {
+    fn new(text: Option<&'a str>) -> Self {
+        Self {
+            text: text.map(str::as_bytes),
+            found: false,
+            tail: Vec::new(),
+        }
+    }
+
+    pub fn look(&mut self, bytes: &[u8]) {
+        if let Some(text) = self.text.filter(|_| !self.found) {
+            self.tail.extend(bytes.iter().filter(|b| **b != b'\r'));
+            self.found = self.tail.windows(text.len()).any(|part| part == text);
+            let old = self.tail.len().saturating_sub(text.len() - 1);
+            self.tail.drain(..old);
+        }
+    }
+
+    /// When to stop after the text was found.
+    pub fn end(&self, end: Option<Instant>) -> Option<Instant> {
+        let soon = Instant::now() + AFTER_TEXT;
+        Some(end.map_or(soon, |end| end.min(soon)))
+    }
+}
+
+/// Prints the output of the board.
+struct Screen {
+    json: bool,
     /// For JSON, the line so far.
     line: Vec<u8>,
 }
 
-impl<'a> Screen<'a> {
-    fn new(json: bool, until: Option<&'a str>) -> Self {
+impl Screen {
+    fn new(json: bool) -> Self {
         Self {
             json,
-            until: until.map(str::as_bytes),
-            found: false,
-            tail: Vec::new(),
             line: Vec::new(),
         }
     }
 
     fn show(&mut self, bytes: &[u8]) -> io::Result<()> {
         let bytes: Vec<u8> = bytes.iter().copied().filter(|b| *b != b'\r').collect();
-        if let Some(until) = self.until.filter(|_| !self.found) {
-            self.tail.extend(&bytes);
-            self.found = self.tail.windows(until.len()).any(|part| part == until);
-            let old = self.tail.len().saturating_sub(until.len() - 1);
-            self.tail.drain(..old);
-        }
         if !self.json {
             // As it comes, because a character can arrive in two pieces.
             let mut out = io::stdout().lock();

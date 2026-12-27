@@ -1,0 +1,10 @@
+# GPIO34 to 39 cannot drive a light.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 34 }  # refused: HW-001

@@ -1,0 +1,10 @@
+# No driver has this name.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.light]
+driver = "auris-gpio-laser"  # refused: HW-008
+bind = { output = 23 }

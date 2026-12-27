@@ -1,0 +1,17 @@
+[package]
+name = "auris-board"
+description = "Reads and checks the board and target files, and makes the board module. Runs on the host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+toml_edit.workspace = true
+
+[dev-dependencies]
+auris-chip-esp32.workspace = true

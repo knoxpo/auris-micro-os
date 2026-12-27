@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     output::{self, Failure},
-    port, toolchain,
+    port, toolchain, ui,
 };
 
 /// The USB link sometimes breaks.
@@ -17,27 +17,33 @@ const BAUD: &str = "460800";
 
 /// Runs an espflash command that contacts the board. `args` starts with its name, and `after`
 /// says whether the board restarts at the end. `lost` makes the message for a board that does
-/// not answer, from what espflash said. Files in `args` need their whole path.
+/// not answer, from what espflash said. `doing` is for the spinner. Files in `args` need their
+/// whole path.
 pub fn run(
     port: &Path,
     after: &str,
     args: &[&OsStr],
+    doing: &str,
     lost: impl Fn(&str) -> String,
 ) -> Result<Output, Failure> {
+    let espflash = toolchain::check_espflash()?;
     let mut problem = String::new();
     for attempt in 1..=TRIES {
-        let mut command = Command::new("espflash");
+        let mut command = Command::new(espflash);
         // It also reads settings from the folder it runs in. There are none in this one.
         command.current_dir("/");
         command.args(&args[..1]);
         command.args(["--skip-update-check", "--non-interactive"]);
         command.args(["--chip", "esp32", "--baud", BAUD, "--after", after]);
         command.arg("--port").arg(port);
+        let busy = ui::Busy::new(doing);
         let output = command
             .args(&args[1..])
             .stdin(Stdio::null())
             .output()
             .map_err(|e| toolchain::no_start("espflash", &e))?;
+        // Gone before any message.
+        drop(busy);
         if output.status.success() {
             return Ok(output);
         }
@@ -48,8 +54,12 @@ pub fn run(
                 port.display()
             )));
         }
-        // Another program opened the port after the check, or there is no `lsof`.
-        if problem.contains("Device or resource busy") {
+        if cfg!(target_os = "linux") && problem.contains("Permission denied") {
+            return Err(port::not_allowed(port));
+        }
+        // Another program opened the port after the check, or there is no `lsof`. The second
+        // text is from Windows.
+        if problem.contains("Device or resource busy") || problem.contains("Access is denied") {
             return Err(port::in_use(port, "another program"));
         }
         output::print_error(&format!("try {attempt} of {TRIES} failed: {problem}"));

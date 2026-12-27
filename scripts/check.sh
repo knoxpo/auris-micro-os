@@ -1,5 +1,6 @@
 #!/bin/bash
-# Tests on the host, builds for RISC-V and the ESP32, and builds a new project, side by side.
+# Tests on the host, builds for RISC-V and the ESP32, builds a new project, compiles the `auris`
+# command for other systems, and tests the installers with stand-ins, side by side.
 # Never touches a board.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -11,15 +12,38 @@ host() {
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
     cargo test --locked --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
+    # The part of the bench without a chip. Its program does not build here.
+    rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
+    target/host/bench-states &&
+    release_mode &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py
 }
+# The `auris` command as a release: it names its version of Auris, and nothing of this computer.
+release_mode() {
+  local work=target/release-mode auris=$PWD/target/release-mode/debug/auris
+  AURIS_RELEASE=0.0.0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=symbols \
+    RUSTFLAGS="--remap-path-prefix=$PWD=auris --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$(rustc --print sysroot)=rust" \
+    cargo build --locked -p auris-cli --target-dir "$work" || return
+  [ "$("$auris" --version)" = "auris 0.0.0" ] || { echo "wrong version"; return 1; }
+  if LC_ALL=C grep -aoF -m1 -e "$PWD" -e "$HOME" "$auris"; then echo "it has a path of this computer"; return 1; fi
+  rm -rf "$work/device"
+  (cd "$work" && "$auris" new device --profile micro --target esp32-wroom-32) || return
+  grep -F 'auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.0.0", ' "$work/device/Cargo.toml" ||
+    { echo "wrong dependency"; return 1; }
+  if (cd "$work" && "$auris" new other --profile micro --target esp32-wroom-32 --os-path /); then
+    echo "a release took --os-path"
+    return 1
+  fi
+}
 riscv() {
-  cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash --target "$RISCV_TARGET" --target-dir target/riscv
+  cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash \
+    -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
+    --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
   # Every crate in the workspace, except the tools for this computer.
-  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli \
+  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     refuses_unoptimised &&
     scripts/own_code.sh
@@ -36,10 +60,25 @@ refuses_unoptimised() {
   fi
 }
 
+# The `auris` command for Windows and Linux. This only compiles it: nobody has run it there yet.
+hosts() {
+  local triple
+  for triple in x86_64-pc-windows-msvc x86_64-unknown-linux-musl; do
+    RUSTFLAGS=-Dwarnings cargo +esp check --locked -p auris-cli --tests -Zbuild-std \
+      --target "$triple" --target-dir target/hosts || return
+  done
+}
+
+installers() {
+  scripts/install_test.sh && /usr/bin/python3 -I scripts/release_test.py
+}
+
 host >target/logs/host.log 2>&1 & host_pid=$!
 riscv >target/logs/riscv.log 2>&1 & riscv_pid=$!
 esp32 >target/logs/esp32.log 2>&1 & esp32_pid=$!
 scripts/project_test.sh >target/logs/project.log 2>&1 & project_pid=$!
+hosts >target/logs/hosts.log 2>&1 & hosts_pid=$!
+installers >target/logs/installers.log 2>&1 & installers_pid=$!
 
 status=0
 report() {
@@ -49,4 +88,6 @@ report host "$host_pid"
 report riscv "$riscv_pid"
 report esp32 "$esp32_pid"
 report project "$project_pid"
+report hosts "$hosts_pid"
+report installers "$installers_pid"
 exit $status

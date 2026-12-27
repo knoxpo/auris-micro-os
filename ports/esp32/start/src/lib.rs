@@ -16,6 +16,39 @@ use auris_kernel_esp32::{crash, flash::WindowedFlash};
 pub use auris_runtime_esp32::print;
 use auris_runtime_esp32::println;
 
+/// What the board module is made of.
+pub mod wiring {
+    use auris_chip_esp32::i2c::{Bus, Config};
+    pub use auris_chip_esp32::{
+        i2c::Error as I2cError,
+        pin::{Input, Output, Pin, Pull},
+        wiring::pin,
+    };
+    pub use auris_kernel_esp32::{
+        adc::{AnalogError, AnalogPin},
+        i2c::{I2cBus, ThreadBus},
+    };
+
+    /// `number` is that of the chip's I2C controller.
+    ///
+    /// # Panics
+    /// If there is no such controller, or as [`I2cBus::new`] does.
+    pub const fn i2c_bus(number: u8, sda: Pin, scl: Pin, frequency_hz: u32) -> I2cBus {
+        let bus = match number {
+            0 => Bus::Zero,
+            1 => Bus::One,
+            _ => panic!("the chip has no such bus"),
+        };
+        I2cBus::new(bus, scl, sda, Config::new(frequency_hz))
+    }
+
+    /// Swapped lines would look like a missing device, so the compiler checks them.
+    const _: () = {
+        let (clock, data) = i2c_bus(0, pin(21), pin(22), 100_000).__lines();
+        assert!(data.number() == 21 && clock.number() == 22);
+    };
+}
+
 auris_runtime_esp32::entry!(main);
 
 /// How long a program must run before it counts as working.

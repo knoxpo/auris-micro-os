@@ -1,0 +1,28 @@
+# The same address, but on two buses.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+pull_up_ohms = 4700
+
+[buses.i2c1]
+type = "i2c"
+bind = { sda = 18, scl = 19 }
+frequency_hz = 400000
+pull_up_ohms = 4700
+
+[devices.left]
+driver = "auris-vl53l0x"
+bind = { bus = "i2c0" }
+address = 0x29
+
+[devices.right]
+driver = "auris-vl53l0x"
+bind = { bus = "i2c1" }
+address = 0x29

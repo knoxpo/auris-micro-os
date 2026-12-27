@@ -1,0 +1,12 @@
+# At 400 kHz, 10 kOhm lets the lines rise too slowly.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 400000
+pull_up_ohms = 10000  # refused: HW-009
