@@ -1,0 +1,40 @@
+The Bluetooth example compared with 0.5, roadmap item 2.5. Built on 27 December 2026.
+settings build: fa7c9ffdc383, example `bluetooth`, built alone, opt-level s for all but the kernel (3)
+settings compiler: rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0), core and alloc built too
+settings packages: trouble-host 0.7.0, bt-hci 0.9.0, embassy-executor 0.10.0, esp-wifi-sys-esp32 0.4.0
+settings image: espflash 4.7.0, dio, 40 MHz, 4 MB, as in 0.5
+settings compared with: `example-pairing` at s, in radio-size-a2a81739bc1e.txt
+NOT RUN ON A BOARD. These are sizes from the build. No phone has seen or used the device yet
+
+SIZES in bytes
+                               0.5      now
+image                       466512   400304  455.6 and 390.9 KiB. The budget is 504 KiB
+code and constants in flash 405861   336644  text and rodata
+instruction RAM              51224    55684
+main data RAM, static       104616    50892  of 131072. 0.5 has its heap of 73728 in here
+upper data RAM                   0    49152  of 98768. The radio's heap
+heap                         73728    49152
+for more static data or heap 26456   129796  what is left. In 0.5, the main stack was in there too
+at opt-level z              473456   417616  the image. Larger in both, so it stays at s
+
+The two programs do not do the same. Both advertise, pair with LE Secure Connections and notify. 0.5
+also prints more through a logger, asks for the signal strength and bonds in RAM. This one counts
+and reports.
+
+WHERE THE STATIC DATA IS
+stacks                       29696  main 16384, radio library 5120, interrupts 4096, start and idle 2048 each
+Bluetooth host               11508  its state 7408, and 4100 for 16 packets
+heap of the radio            49152  the controller has 64 KiB more, outside of all these numbers
+host and heap together       60660  59.2 KiB, of the 80 KiB that the PRD allows for the two
+
+IN THE EMULATOR, not hardware
+result async-test: ok
+result timers: at most 5 and 5 us late
+result interrupts: a task ran at most 3 us after the handler woke it
+result two hosts connected and paired twice in 1006 ms, of which 400 ms are waits of the test
+result stack of main: 10220 of 16384, with both hosts and their cryptography in one thread
+result callback-test: ok, 55 callbacks
+The `bluetooth` example starts there and stops at the radio, which the emulator does not have.
+
+NOT MEASURED
+Heap and stack use with the radio on and a phone connected. The example prints both every minute.

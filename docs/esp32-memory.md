@@ -28,6 +28,20 @@ little with each build.
   the cache of the second core, and our bootloader runs there. It is free only while the second
   core is off.
 
+## With the radio
+
+`ports/esp32/radio` uses the 64 KiB of the controller, and 48 KiB of the upper data RAM as a heap
+of its own. The linker script keeps everything else out of both. The closed libraries also take 36 KiB of
+instruction RAM. [Sizes](../benchmarks/radio-start-374ca4e9c3f8.txt) of a first program with it.
+On the board, that program used at most 11,344 bytes of the heap and 1,632 of the 5,120 bytes of the
+library's stack, while advertising and listening, [without a connection](../benchmarks/radio-start-cee4c15a6961.txt).
+
+The [`bluetooth` example](../benchmarks/bluetooth-fa7c9ffdc383.txt) also has the host. Its static data takes 50,892 bytes
+of the main data RAM, among them 29,696 for all stacks and 11,508 for the host. These numbers are
+from the build. What a connection needs is not measured yet.
+
+The controller also has first values at `3FFAE6E0` to `3FFAFF10`, in the gap below its region.
+
 ## In the PRD's gaps, not tested
 
 - `3FFAE000` to `3FFB0000` and `3FFE0000` to `3FFE7E30` hold the ROM's data and its stacks for

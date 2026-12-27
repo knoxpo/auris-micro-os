@@ -121,8 +121,8 @@ fn compile(
             cargo.args(["--config", &format!("profile.release.{setting}")]);
         }
     })?;
-    let radio = |p: &Value| packages::is_radio_driver(p, &system.folder);
-    check_espressif(&packages.espressif(root, &built.for_chip, radio))?;
+    let driver = |p: &Value| packages::is_radio_driver(p, &system.folder);
+    check_espressif(&packages.espressif(root, &built.for_chip, driver))?;
 
     ui::step(2, 3, "the bootloader");
     let bootloader = build_bootloader(&toolchain, &system, layout, &out)?;
@@ -335,7 +335,7 @@ fn program_of(package: &Value) -> Result<&str, Failure> {
     }
 }
 
-/// `found` is everything outside the radio driver.
+/// `found` leaves out what the radio driver may use.
 fn check_espressif(found: &[Espressif]) -> Result<(), Failure> {
     if found.is_empty() {
         return Ok(());
@@ -345,7 +345,7 @@ fn check_espressif(found: &[Espressif]) -> Result<(), Failure> {
         .map(|e| format!("{} (used by {})", e.name, e.used_by))
         .collect();
     Err(Failure::failed(format!(
-        "the program contains Espressif packages outside the radio driver: {}. Remove them from the dependencies",
+        "the program contains Espressif packages that are not allowed: {}. Remove them from the dependencies",
         list.join(", ")
     )))
 }

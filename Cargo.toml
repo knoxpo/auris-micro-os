@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "drivers/*", "ports/*/*", "tools/*", "examples/*/*"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.
-default-members = ["crates/*", "drivers/*", "ports/esp32/chip", "tools/*"]
+default-members = ["crates/*", "drivers/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -17,6 +17,8 @@ publish = false
 # The one package that programs use.
 auris = { path = "crates/auris" }
 # The operating system. Runs on any processor that has a port.
+auris-async = { path = "crates/async" }
+auris-bluetooth = { path = "crates/bluetooth" }
 auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
@@ -34,6 +36,7 @@ auris-vl53l0x = { path = "drivers/vl53l0x" }
 # The ESP32 port.
 auris-chip-esp32 = { path = "ports/esp32/chip" }
 auris-kernel-esp32 = { path = "ports/esp32/kernel" }
+auris-radio-esp32 = { path = "ports/esp32/radio" }
 auris-runtime-esp32 = { path = "ports/esp32/runtime" }
 auris-start-esp32 = { path = "ports/esp32/start" }
 
@@ -74,6 +77,23 @@ windows-sys = { version = "=0.101.0", features = [
 # Finds the command that was meant when one is mistyped.
 strsim = "=0.11.1"
 toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
+
+# The async layer: Embassy's executor and time, on our kernel. The state is what `auris_port_enter`
+# returns.
+critical-section = { version = "=1.2.0", features = ["restore-state-usize"] }
+embassy-executor = "=0.10.0"
+embassy-futures = "=0.1.2"
+embassy-sync = "=0.8.0"
+embassy-time = "=0.5.2"
+embassy-time-driver = { version = "=0.2.3", features = ["tick-hz-1_000_000"] }
+embassy-time-queue-utils = "=0.3.2"
+# The Bluetooth host, and what it shares with the radio driver. Pairing is on, and old-style pairing
+# is off. No program uses "central", but this version does not build with pairing and without it.
+bt-hci = "=0.9.0"
+embedded-io = "=0.7.1"
+heapless = "=0.9.4"
+static_cell = "=2.1.1"
+trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "default-packet-pool-mtu-255", "derive", "gatt", "peripheral", "security"] }
 
 [profile.release]
 debug = 2

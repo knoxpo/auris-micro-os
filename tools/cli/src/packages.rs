@@ -1,5 +1,5 @@
 //! Reads `cargo metadata`: the project's own package, the Auris that it uses, and Espressif
-//! packages, which only the radio driver may bring.
+//! packages, of which only the radio driver may bring one.
 
 use std::{
     collections::HashSet,
@@ -14,6 +14,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version until the first release.
 const UNRELEASED: &str = "0.0.0";
 const RADIO_DRIVER: &str = "auris-radio-esp32";
+/// The closed radio libraries, and all that the radio driver may use from Espressif.
+const RADIO_LIBRARIES: &str = "esp-wifi-sys-esp32";
 
 pub struct Packages<'a> {
     metadata: &'a Value,
@@ -192,8 +194,9 @@ impl<'a> Packages<'a> {
         found
     }
 
-    /// The Espressif packages in a program, without what they need themselves. Looks only
-    /// at packages in `for_chip`, and does not look behind those that `skip` names.
+    /// The Espressif packages in a program, without what they need themselves. Leaves out the
+    /// radio libraries if they come from the package that `is_driver` names. Looks only at
+    /// packages in `for_chip`.
     ///
     /// `for_chip` holds the packages that Cargo compiled for the chip in this very build and
     /// hands to the linker. The metadata alone would not do: it also lists packages that are
@@ -204,7 +207,7 @@ impl<'a> Packages<'a> {
         &self,
         root: &Value,
         for_chip: &HashSet<String>,
-        skip: impl Fn(&Value) -> bool,
+        is_driver: impl Fn(&Value) -> bool,
     ) -> Vec<Espressif> {
         let mut found = Vec::new();
         let mut seen = HashSet::new();
@@ -218,10 +221,11 @@ impl<'a> Packages<'a> {
                 // Not the ones for tests and build scripts only.
                 let normal = list(dependency, "dep_kinds").any(|kind| kind["kind"].is_null());
                 let Some(next) = self.by_id(id) else { continue };
-                if !normal || !for_chip.contains(id) || skip(next) {
+                if !normal || !for_chip.contains(id) {
                     continue;
                 }
-                if is_espressif(next) {
+                let allowed = text(next, "name") == RADIO_LIBRARIES && is_driver(package);
+                if is_espressif(next) && !allowed {
                     found.push(Espressif {
                         name: text(next, "name").into(),
                         used_by: text(package, "name").into(),
@@ -323,7 +327,8 @@ mod tests {
     }
 
     /// device -> auris -> esp-hal -> esp32
-    ///        -> auris-radio-esp32 -> esp-radio -> esp-hal
+    ///        -> auris-radio-esp32 -> esp-wifi-sys-esp32 -> esp-config
+    ///                             -> esp-radio -> esp-hal
     ///        -> driver -> esp-println (Espressif, by its repository)
     ///        -> tests -> esp-sync (only for tests)
     fn metadata() -> Value {
@@ -344,6 +349,8 @@ mod tests {
                 package("tests", "/home", None),
                 package("esp-hal", "/registry", hal),
                 package("esp-radio", "/registry", hal),
+                package("esp-config", "/registry", hal),
+                package("esp-wifi-sys-esp32", "/registry", hal),
                 package("printing", "/registry", hal),
                 package("esp-sync", "/registry", None),
                 package("esp32", "/registry", None),
@@ -356,7 +363,11 @@ mod tests {
                     ("tests", Some("dev")),
                 ]),
                 node("auris", &[("esp-hal", None), ("esp-sync", Some("build"))]),
-                node("auris-radio-esp32", &[("esp-radio", None)]),
+                node("auris-radio-esp32", &[
+                    ("esp-wifi-sys-esp32", None),
+                    ("esp-radio", None),
+                ]),
+                node("esp-wifi-sys-esp32", &[("esp-config", None)]),
                 node("driver", &[("printing", None)]),
                 node("tests", &[("esp-sync", None)]),
                 node("esp-hal", &[("esp32", None)]),
@@ -365,35 +376,50 @@ mod tests {
         })
     }
 
-    fn found(for_chip: &str, skip: impl Fn(&Value, &Path) -> bool) -> Vec<String> {
+    fn found(for_chip: &str, os: &str) -> Vec<String> {
         let metadata = metadata();
         let packages = Packages::new(&metadata);
         let for_chip = for_chip.split(' ').map(str::to_owned).collect();
         let root = packages.root().unwrap();
         packages
-            .espressif(root, &for_chip, |p| skip(p, Path::new("/os")))
+            .espressif(root, &for_chip, |p| is_radio_driver(p, Path::new(os)))
             .into_iter()
             .map(|e| format!("{} from {}", e.name, e.used_by))
             .collect()
     }
 
-    const ALL: &str =
-        "device auris auris-radio-esp32 driver tests esp-hal esp-radio printing esp-sync esp32";
+    const WITH_RADIO: &str = "device auris-radio-esp32 esp-wifi-sys-esp32";
 
     #[test]
-    fn espressif_packages_are_found_outside_the_radio_driver() {
-        let all = found(ALL, is_radio_driver);
-        assert_eq!(all, ["esp-hal from auris", "printing from driver"]);
+    fn espressif_packages_are_found() {
+        let all = "auris driver tests esp-hal esp-radio esp-config printing esp-sync esp32";
+        assert_eq!(
+            found(&format!("{WITH_RADIO} {all}"), "/os"),
+            [
+                "esp-config from esp-wifi-sys-esp32",
+                "esp-hal from auris",
+                "esp-radio from auris-radio-esp32",
+                "printing from driver"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_radio_driver_may_use_the_radio_libraries() {
+        assert_eq!(found(WITH_RADIO, "/os"), [""; 0]);
+        // The same name is not enough: this driver is not part of the Auris in use.
+        assert_eq!(
+            found(WITH_RADIO, "/other"),
+            ["esp-wifi-sys-esp32 from auris-radio-esp32"]
+        );
     }
 
     #[test]
     fn packages_that_were_not_compiled_for_the_chip_do_not_count() {
         assert_eq!(
-            found("device auris esp-hal driver", is_radio_driver),
+            found("device auris esp-hal driver", "/os"),
             ["esp-hal from auris"]
         );
-        let radio_only = "device auris-radio-esp32 esp-hal esp-radio esp32";
-        assert_eq!(found(radio_only, is_radio_driver), [""; 0]);
     }
 
     #[test]
@@ -428,12 +454,6 @@ mod tests {
         );
         assert!(!found[1].auris && found[1].used_by.is_empty());
         assert_eq!(found[1].crate_names, ["logic", "my_device"]);
-    }
-
-    #[test]
-    fn a_package_with_the_name_of_the_radio_driver_is_not_enough() {
-        let fake = package(RADIO_DRIVER, "/home", None);
-        assert!(!is_radio_driver(&fake, Path::new("/os")));
     }
 
     #[test]

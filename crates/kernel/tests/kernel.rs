@@ -28,7 +28,7 @@ type Scenario = fn(&ThreadCx);
 #[test]
 fn kernel() {
     sim::boot(|cx| {
-        let scenarios: [(&str, Scenario); 26] = [
+        let scenarios: [(&str, Scenario); 27] = [
             ("names_for_crash_records", names_for_crash_records),
             ("priorities", priorities),
             ("sleep", sleep),
@@ -59,6 +59,7 @@ fn kernel() {
             ("stack_guard", stack_guard),
             ("masked_threads_switch_later", masked_threads_switch_later),
             ("notifications", notifications),
+            ("notifications_from_anywhere", notifications_from_anywhere),
             ("slots_are_reused", slots_are_reused),
             ("flash_windows", flash_windows),
         ];
@@ -424,6 +425,28 @@ fn flags(cx: &ThreadCx) {
     F.clear(3);
     assert_eq!(F.get(), 4);
     assert_eq!(F.wait(cx, Wait::Any(3), after(cx, 1)), Err(TimedOut));
+}
+
+fn notifications_from_anywhere(cx: &ThreadCx) {
+    let t = spawn("notified", 5, |cx| {
+        for _ in 0..3 {
+            log(cx.wait_notification(Deadline::NEVER).unwrap().to_string());
+        }
+    });
+    t.notify_from_anywhere(1);
+    log("thread");
+    sim::masked(|| {
+        t.notify_from_anywhere(2);
+        log("masked");
+    });
+    interrupt(|_| {
+        t.notify_from_anywhere(4);
+        log("handler");
+    });
+    cx.sleep(ms(1));
+    // Ended by now, so nothing happens.
+    t.notify_from_anywhere(8);
+    assert_eq!(take(), "1 thread masked 2 handler 4");
 }
 
 fn notifications(cx: &ThreadCx) {
