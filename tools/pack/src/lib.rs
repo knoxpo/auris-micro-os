@@ -648,6 +648,26 @@ mod tests {
         }
     }
 
+    /// The tools refuse to make a record for such a program, but the bootloader must not rely on it.
+    #[test]
+    fn a_program_that_cannot_be_loaded_never_starts() {
+        for layout in &ALL {
+            // Data for the memory of the bootloader itself.
+            let mut wrong = program();
+            wrong[24..28].copy_from_slice(&0x3FFF_0000u32.to_le_bytes());
+            assert!(record(layout, "app.bin", wrong.clone(), "1.2.3").is_err());
+            let right = ImageRecord {
+                target: layout.boot.target,
+                length: wrong.len() as u32,
+                version: [1, 2, 3],
+                sha256: Sha256::digest(&wrong).into(),
+            };
+            let flash = flash_image(layout, &[1; 16], &wrong, &right.to_bytes()).unwrap();
+            let error = FlashFile::padded(layout, flash).reset().err().unwrap();
+            assert_eq!(error.to_string(), "NothingToStart", "{}", layout.name);
+        }
+    }
+
     #[test]
     fn a_slot_holds_its_limit_and_not_one_word_more() {
         for layout in &ALL {

@@ -239,6 +239,33 @@ fn wrong_target_damage_and_bad_lengths_are_refused() {
     }
 }
 
+/// The first word of a record is always the same, so a program could count it as its own last one
+/// and still have the right hash.
+#[test]
+fn an_image_that_reaches_into_its_record_is_refused() {
+    let one = Layout {
+        slot_b: None,
+        ..LAYOUT
+    };
+    for (extra, starts) in [(0, true), (4, false)] {
+        let mut f = Sim::new();
+        let length = LAYOUT.max_image() + extra;
+        let mut whole = vec![1; LAYOUT.max_image() as usize];
+        f.program(LAYOUT.slot_a, &whole).unwrap();
+        whole.extend(&record(1, 7).to_bytes()[..extra as usize]);
+        let image = ImageRecord {
+            length,
+            sha256: Sha256::digest(&whole).into(),
+            ..record(1, 7)
+        };
+        f.program(LAYOUT.image_record(Slot::A), &image.to_bytes())
+            .unwrap();
+        for layout in [&LAYOUT, &one] {
+            assert_eq!(choose(&mut f, layout).is_ok(), starts, "{extra}");
+        }
+    }
+}
+
 /// A whole update, starting from `f`: write, select, restart, confirm.
 fn update(f: &mut Sim, slot: Slot, version: u16) -> Result<(), Error<PowerCut>> {
     f.write_image(slot, version)?;
