@@ -5,14 +5,6 @@
 - [Quick start](/docs/quick-start.md): From the repository to a program of your own that prints a line every second on the ESP32.
 - [How it works](/docs/how-it-works.md): The way from power-on to your threads, and the ideas that the system is built on.
 - [Where the project stands](/docs/status.md): Which parts are finished, on which branch they are, and what is still open.
-- [Threads and the ready queue](/docs/kernel/threads.md): How to declare threads, how the kernel chooses the one that runs, and what a thread can ask for.
-- [Time and deadlines](/docs/kernel/time.md): Instants, durations and deadlines in microseconds, and how to sleep without drifting.
-- [Primitives](/docs/kernel/primitives.md): Semaphores, mutexes, queues, event flags and notifications, and which one to use.
-- [Interrupts](/docs/kernel/interrupts.md): Why a blocking call in an interrupt does not compile, and how a handler wakes a thread.
-- [Flash windows](/docs/kernel/flash-windows.md): Why the system stands still while flash is written, and how the kernel makes that visible.
-- [Crash records](/docs/kernel/crash-records.md): What a panic, a stack overflow or a hang leaves behind, and how the next start keeps it.
-- [Trace](/docs/kernel/trace.md): Record what the scheduler does, event by event.
-- [Measured speed and memory](/docs/kernel/performance.md): Measured times and memory of the kernel on the ESP32, with the targets and the settings.
 - [The auris package](/docs/sdk/package.md): The one package that a program needs, what is in it, and what it does for you.
 - [Hello, line by line](/docs/sdk/hello.md): The smallest complete program, line by line.
 - [When a program fails](/docs/sdk/failures.md): What the system does after a panic, an exception, a stack overflow or a hang.
@@ -32,6 +24,16 @@
 - [Branches](/docs/contributing/branches.md): How work gets into main, and the rules that go with it.
 - [Sharing the test board](/docs/contributing/test-board.md): There is one test board. A lock lets people and agents take turns.
 - [Scripts and tests](/docs/contributing/scripts.md): The scripts for checks, board tests, benchmarks and the emulator.
+- [Auris Kernel](/docs/kernel.md): What the kernel is, what it takes care of, and how it relates to the rest of Auris.
+- [Threads and the ready queue](/docs/kernel/threads.md): How to declare threads, how the kernel chooses the one that runs, and what a thread can ask for.
+- [Time and deadlines](/docs/kernel/time.md): Instants, durations and deadlines in microseconds, and how to sleep without drifting.
+- [Primitives](/docs/kernel/primitives.md): Semaphores, mutexes, queues, event flags and notifications, and which one to use.
+- [Interrupts](/docs/kernel/interrupts.md): Why a blocking call in an interrupt does not compile, and how a handler wakes a thread.
+- [Crash records](/docs/kernel/crash-records.md): What a panic, a stack overflow or a hang leaves behind, and how the next start keeps it.
+- [Trace](/docs/kernel/trace.md): Record what the scheduler does, event by event.
+- [Measured speed and memory](/docs/kernel/performance.md): Measured times and memory of the kernel on the ESP32, with the targets and the settings.
+- [Ports](/docs/kernel/ports.md): The functions that a chip has to provide, and the calls that it makes in return.
+- [Flash windows](/docs/kernel/flash-windows.md): Why the system stands still while flash is written, and how the kernel makes that visible.
 - [The auris command](/docs/cli.md): What the auris command does, how to build it, and what all its commands share.
 - [A project and its files](/docs/cli/first-project.md): What auris new puts into a project, and which files you change.
 - [auris setup](/docs/cli/setup.md): Install the ESP32 compiler and the tools that auris needs, after it has shown what is missing.

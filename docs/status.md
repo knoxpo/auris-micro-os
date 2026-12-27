@@ -31,7 +31,7 @@ The stress test found no fault in a run of 1,800 seconds. The 24-hour run that t
 
 ## What does not exist yet
 
-- **Radio connections.** No phone can connect to a device with Auris.
+- **Radio connections in your program.** An iPhone has paired with the `bluetooth` example and stayed connected for an hour. The `auris` package has no Bluetooth yet.
 - **Updates from a phone or a network.** Images are written over serial.
 - **The second core.** Auris uses one core of the ESP32.
 - **Releases.** Projects need a local copy of the repository. An install script and an npm package are written and tested, but nothing is published.

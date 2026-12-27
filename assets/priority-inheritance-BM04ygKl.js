@@ -1,0 +1,1 @@
+export{t as default}from"./priority-inheritance-B0dp2wTS.js";

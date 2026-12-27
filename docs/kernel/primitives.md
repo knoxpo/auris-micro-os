@@ -38,6 +38,8 @@ static LEVEL: Mutex<u32> = Mutex::new(0);
 
 **Priority inheritance.** While a more urgent thread waits for a mutex, its holder runs at the priority of that thread. So a thread in between cannot hold up the urgent one. This also works along a chain, when the holder itself waits for another mutex.
 
+Interactive on the website: Change the work of the sensor, with and without inheritance, to see how long the pump waits for a mutex that a less urgent thread holds.
+
 Three threads and one mutex:
 
 1. **low locks the mutex**: Priority 5
@@ -94,5 +96,7 @@ An interrupt handler must not wait, so it has calls of its own. They take an `&I
 | `Queue` | `try_send`, `try_receive` |
 | `EventFlags` | `set_from_isr` |
 | `ThreadId` | `notify_from_isr` |
+
+Code that does not know whether it runs in a thread or in a handler can use `notify_from_anywhere`. It takes no proof of either.
 
 A mutex has none, because an interrupt cannot wait for its holder.

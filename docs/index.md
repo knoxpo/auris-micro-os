@@ -34,7 +34,7 @@ None of that is the product, and every product needs it. If each team builds it 
 | Survive a bad update | A new version gets [one trial](/docs/ota/trial.md). If it fails, the last good one comes back | Works over serial. The transfer by radio is planned |
 | Say what went wrong | A [crash record](/docs/kernel/crash-records.md) survives the reset | Works |
 | Fit | One image with only what the program asks for, and a build that [refuses](/docs/cli/build.md#if-the-program-is-too-big) what is too big | Works. Optional services are planned |
-| Move to the next chip | The kernel reaches the chip only through [one small interface](/docs/how-it-works.md#ports) | Works for the ESP32. The kernel also builds for RISC-V |
+| Move to the next chip | The kernel reaches the chip only through [one small interface](/docs/kernel/ports.md) | Works for the ESP32. The kernel also builds for RISC-V |
 | Be pleasant to use | [One command](/docs/cli.md) creates, builds, writes and watches a project | Works on Apple silicon Macs. On Linux and Windows, [not with a board yet](/docs/status.md#computers) |
 
 ## When it is not for you yet
@@ -43,7 +43,7 @@ There is no release. Projects work with a local copy of [the repository](https:/
 
 ## What it has today
 
-- **A kernel** with preemptive [threads](/docs/kernel/threads.md) of fixed priority. It never allocates memory and has no periodic tick.
+- **[A kernel](/docs/kernel.md)** with preemptive [threads](/docs/kernel/threads.md) of fixed priority. It never allocates memory and has no periodic tick.
 - **[Primitives](/docs/kernel/primitives.md)** for threads and interrupts to work together: semaphores, mutexes with priority inheritance, queues, event flags and notifications.
 - **A bootloader** with two slots. A new version gets [one trial](/docs/ota/trial.md), and the last good one comes back if it fails.
 - **[Crash records](/docs/kernel/crash-records.md)** that survive a reset and say which thread failed, and why.
