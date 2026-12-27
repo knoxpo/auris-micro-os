@@ -27,7 +27,10 @@ use output::{Failure, object, string};
 
 /// Set by scripts/release.py. Any other build is one from source, which works only with the copy
 /// of the repository that it came from.
-pub const IS_RELEASE: bool = option_env!("AURIS_RELEASE").is_some();
+pub const IS_RELEASE: bool = match option_env!("AURIS_RELEASE") {
+    Some(version) => !version.is_empty(),
+    None => false,
+};
 
 fn main() -> ExitCode {
     let words: Vec<_> = env::args_os()

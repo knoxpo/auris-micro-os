@@ -1,7 +1,7 @@
 //! Every command with its options. Reading arguments, help, completion and suggestions all come
 //! from this one table.
 
-use crate::{build, completion, doctor, flash, monitor, new, output::Failure, setup};
+use crate::{IS_RELEASE, build, completion, doctor, flash, monitor, new, output::Failure, setup};
 
 pub struct Command {
     pub name: &'static str,
@@ -66,10 +66,18 @@ pub const COMMANDS: &[Command] = &[
             flag(
                 "--os-path",
                 "<DIR>",
-                "the copy of the Auris repository that this command was built from.\nNeeded until the first release",
+                if IS_RELEASE {
+                    "not for a release, which gets its own version of Auris by itself"
+                } else {
+                    "the copy of the Auris repository that this command was built from.\nNeeded until the first release"
+                },
             ),
         ],
-        example: "auris new device --profile micro --board esp32-devkit-v1 --os-path ../auris-micro-os",
+        example: if IS_RELEASE {
+            "auris new device --profile micro --board esp32-devkit-v1"
+        } else {
+            "auris new device --profile micro --board esp32-devkit-v1 --os-path ../auris-micro-os"
+        },
         run: new::run,
     },
     Command {

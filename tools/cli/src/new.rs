@@ -8,13 +8,19 @@ use std::{
 use auris_board::{PROFILES, TARGETS};
 
 use crate::{
+    IS_RELEASE,
     commands::{Options, did_you_mean},
     output::{Failure, array, object, print_error, string},
     prompt, ui,
 };
 
-/// The repository that this command was built from.
-pub const BUILT_FROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+/// The repository that this command was built from. A release works without it, and must not hold
+/// a path of the computer that built it.
+pub const BUILT_FROM: Option<&str> = if IS_RELEASE {
+    None
+} else {
+    Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+};
 
 const REPOSITORY: &str = "https://github.com/knoxpo/auris-micro-os";
 
@@ -71,13 +77,16 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     if !(ask && no_module) {
         choose_target(TARGETS, target.as_deref(), board.as_deref())?;
     }
-    let auris = auris_package(options.value("--os-path"), ask)?;
+    let auris = auris_folder(options.value("--os-path"), ask)?;
     if let Some(name) = &name {
         check_free(name)?;
     }
 
-    let asked =
-        ask && (name.is_none() || profile.is_none() || no_module || !options.has("--os-path"));
+    let asked = ask
+        && (name.is_none()
+            || profile.is_none()
+            || no_module
+            || (auris.is_some() && !options.has("--os-path")));
     let name = name.map_or_else(ask_name, Ok)?;
     let profile = profile.map_or_else(ask_profile, Ok)?;
     let (target, board) = if no_module {
@@ -90,12 +99,11 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         Some(board) => ["--board", board],
         None => ["--target", target],
     };
-    let again = [
-        &["new", &name, "--profile", &profile][..],
-        &module,
-        &["--os-path", &auris],
-    ];
-    let again = again.concat();
+    let mut again = vec!["new", &name, "--profile", &profile];
+    again.extend(module);
+    if let Some(path) = &auris {
+        again.extend(["--os-path", path]);
+    }
 
     let folder = Path::new(&name);
     let (board, board_file) = match &board {
@@ -114,7 +122,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let manifest = MANIFEST
         .replace("{name}", &name)
         .replace("{chip}", chip)
-        .replace("{auris_path}", &string(&format!("{auris}/crates/auris")));
+        .replace("{auris}", &dependency(auris.as_deref()));
     let files: [File; 9] = [
         ("Cargo.toml".into(), manifest),
         ("Cargo.lock".into(), LOCKFILE.into()),
@@ -381,18 +389,36 @@ fn value(file: &'static str, key: &str) -> &'static str {
         .map_or("", |(_, value)| value.trim_matches('"'))
 }
 
-/// The folder of the Auris repository. Only one can work, so a person at a terminal does not have
-/// to name it.
-fn auris_package(os_path: Option<&str>, ask: bool) -> Result<String, Failure> {
+/// Where Cargo gets Auris: from a local copy, or else from the release of this command.
+fn dependency(path: Option<&str>) -> String {
+    match path {
+        Some(path) => format!("path = {}", string(&format!("{path}/crates/auris"))),
+        None => format!(
+            "git = \"{REPOSITORY}\", tag = \"v{}\"",
+            env!("CARGO_PKG_VERSION")
+        ),
+    }
+}
+
+/// The folder of the Auris repository, or nothing for a release. Only one can work, so a person
+/// at a terminal does not have to name it.
+fn auris_folder(os_path: Option<&str>, ask: bool) -> Result<Option<String>, Failure> {
+    let Some(built_from) = BUILT_FROM.map(Path::new) else {
+        return match os_path {
+            None => Ok(None),
+            Some(path) => Err(Failure::usage(format!(
+                "this command is a release, and works only with its own version of Auris. For the copy in {path}, run `cargo build -p auris-cli` there and use the command from its target folder"
+            ))),
+        };
+    };
     let folder = match os_path {
         Some(os_path) => {
             let given = Path::new(os_path)
                 .canonicalize()
                 .map_err(|e| Failure::usage(format!("cannot open --os-path {os_path}: {e}")))?;
-            same_checkout(&given, Path::new(BUILT_FROM))?
+            same_checkout(&given, built_from)?
         }
-        None if ask => own_checkout(Path::new(BUILT_FROM))?,
-        // The first release writes its tag here instead.
+        None if ask => own_checkout(built_from)?,
         None => {
             return Err(Failure::usage(
                 "Auris has no release yet, so a project needs a local copy of it. Add --os-path with the folder of the Auris repository that this command was built from",
@@ -400,7 +426,7 @@ fn auris_package(os_path: Option<&str>, ask: bool) -> Result<String, Failure> {
         }
     };
     match folder.to_str() {
-        Some(path) => Ok(path.to_owned()),
+        Some(path) => Ok(Some(path.to_owned())),
         None => Err(Failure::usage(
             "the path of the Auris repository is not valid UTF-8 text. Move it to another folder",
         )),
@@ -506,7 +532,7 @@ mod tests {
     #[test]
     fn every_target_and_board_file_is_known_and_complete() {
         let names = |folder: &str| {
-            let mut names: Vec<_> = fs::read_dir(Path::new(BUILT_FROM).join(folder))
+            let mut names: Vec<_> = fs::read_dir(Path::new(BUILT_FROM.unwrap()).join(folder))
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name().into_string().unwrap())
                 .filter(|name| !name.starts_with('.'))
@@ -544,11 +570,12 @@ mod tests {
 
     #[test]
     fn another_checkout_is_refused() {
-        let ours = Path::new(BUILT_FROM).canonicalize().unwrap();
-        assert_eq!(same_checkout(&ours, Path::new(BUILT_FROM)).unwrap(), ours);
+        let built_from = Path::new(BUILT_FROM.unwrap());
+        let ours = built_from.canonicalize().unwrap();
+        assert_eq!(same_checkout(&ours, built_from).unwrap(), ours);
         assert!(message(same_checkout(Path::new("/"), &ours)).contains("was built from"));
         assert!(message(same_checkout(&ours, Path::new("/no/such"))).contains("is gone"));
-        assert_eq!(own_checkout(Path::new(BUILT_FROM)).unwrap(), ours);
+        assert_eq!(own_checkout(built_from).unwrap(), ours);
         assert!(message(own_checkout(Path::new("/no/such"))).contains("Get the repository from"));
     }
 

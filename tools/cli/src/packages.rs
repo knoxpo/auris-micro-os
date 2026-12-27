@@ -104,7 +104,7 @@ impl<'a> Packages<'a> {
         let folder = folder.unwrap_or(Path::new("")).to_owned();
         let local = auris["source"].is_null();
         if local {
-            same_folder(&folder, Path::new(BUILT_FROM))?;
+            same_folder(&folder, BUILT_FROM.map(Path::new))?;
         } else {
             same_release(text(auris, "source"), text(auris, "version"), VERSION)?;
         }
@@ -265,14 +265,18 @@ fn is_espressif(package: &Value) -> bool {
     }
 }
 
-/// Every version is 0.0.0 until the first release, so only the folder can tell.
-fn same_folder(used: &Path, built_from: &Path) -> Result<(), Failure> {
+/// Only a command that was built from this folder is sure to fit it.
+fn same_folder(used: &Path, built_from: Option<&Path>) -> Result<(), Failure> {
     let real = |path: &Path| path.canonicalize().ok();
-    if real(used).is_some() && real(used) == real(built_from) {
+    if real(used).is_some() && real(used) == built_from.and_then(real) {
         return Ok(());
     }
+    let origin = match built_from {
+        Some(_) => "was built from another folder",
+        None => "is a release, which works only with its own version of Auris",
+    };
     Err(Failure::failed(format!(
-        "the project uses Auris from {0}, but this command was built from another folder. Run `cargo build -p auris-cli` in {0} and use the command from there",
+        "the project uses Auris from {0}, but this command {origin}. Run `cargo build -p auris-cli` in {0} and use the command from there",
         used.display()
     )))
 }
@@ -476,9 +480,9 @@ mod tests {
 
     #[test]
     fn a_local_auris_has_to_be_the_one_this_command_was_built_from() {
-        let ours = Path::new(BUILT_FROM);
-        assert!(same_folder(&ours.canonicalize().unwrap(), ours).is_ok());
-        assert!(same_folder(Path::new("/"), ours).is_err());
-        assert!(same_folder(Path::new("/no/such"), Path::new("/no/such")).is_err());
+        let ours = Path::new(BUILT_FROM.unwrap());
+        assert!(same_folder(&ours.canonicalize().unwrap(), Some(ours)).is_ok());
+        assert!(same_folder(Path::new("/"), Some(ours)).is_err());
+        assert!(same_folder(Path::new("/no/such"), Some(Path::new("/no/such"))).is_err());
     }
 }
