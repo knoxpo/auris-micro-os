@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 3 of 6 | 2.1, 2.2 and 2.4 are done. The Bluetooth controller starts on the ESP32, and our host talks to it. What is left needs a phone |
+| M2 Radio contract | 4 of 6 | 2.1 to 2.4 are done. A Mac paired with the ESP32, and stayed connected for an hour. What is left needs a phone |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -32,8 +32,7 @@ A branch is created when its work starts. How branches work is described in
 |---|---|---|
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
 | M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, which has `feature/i2c-adc` in it | `phase/3-boards-and-sdk` |
-| 2.3 Radio start-up | `feature/radio-copy`, merged. What is left needs a phone | `phase/2-radio-contract` |
-| 2.3 callback tests, 2.4 and 2.5 | `feature/bluetooth-host`. What is left needs a phone | `phase/2-radio-contract` |
+| 2.0 and 2.5 | `feature/bluetooth-host`, merged. What is left needs a phone | `phase/2-radio-contract` |
 
 ## M0 Facts
 
@@ -138,23 +137,22 @@ and the copy keeps their licence texts.
   Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
   Proof: `ports/esp32/radio` builds for Bluetooth on our chip layer, runtime and kernel. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no `esp-hal`, and refused it when it was added on purpose. Its [list](../ports/esp32/radio/ORIGIN.md) names what is left from Espressif, and what is not clear about the licences. [Sizes](../benchmarks/radio-start-374ca4e9c3f8.txt) next to those of 0.5.
   This item says only that it builds. What it does on the ESP32 is in 2.3.
-- [ ] **2.3 Radio start-up.** *Partly done.*
+- [x] **2.3 Radio start-up.**
   Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
   Works on the ESP32, at the same commit as in 2.1: `radio-start` ended with ok, in [the result](../benchmarks/radio-start-cee4c15a6961.txt). The controller ran after 226 ms, answered 10 commands, and heard 124 advertisements with its own advertising switched on. It reused calibration data that the start before had stored. The library called 33 of its 61 callbacks, and the 28 others are listed.
   With the newest kernel, at commit b8c55b3: `radio-start` passed again. After its stored calibration was erased, it measured a new one and started in 245 ms, and the next start reused that and took 223 ms. Also, `callback-test` passed at commit a599c13. It checks 55 of the 61 callbacks, and `radio-start` checks `patch_apply`. The [list](../ports/esp32/radio/CALLBACKS.md) has all 61, with the 28 that were never called.
-  Missing:
-  - The callbacks during a connection. The list covers only the start, advertising and listening. The `bluetooth` example prints each new one.
-  - Another device that sees its advertisements. The controller only accepted the commands for them.
+  During a connection of an hour, and while pairing, the library called none that it had not called in its first second, in [the result](../benchmarks/bluetooth-hour-2bf284e.txt). In that test a Mac saw the advertisements and connected.
 - [x] **2.4 Packet path.**
   Done when: the Bluetooth host resets the controller and reads its version.
   Built: `auris-async` runs Embassy's executor in a kernel thread, `auris-bluetooth` connects the TrouBLE host to the radio driver, and the `bluetooth` example prints the version. Flow control lets the controller send at most 8 packets of data that the host has not read. The host's random numbers come from `random::fill`.
   Tested on this computer and in the emulator: two of the real hosts connect, pair and exchange data through this code, without a radio. There, 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait.
   Proof on the ESP32, at commit b8c55b3: `async-test` ended with ok, and `bluetooth` reset the controller, read its version, Bluetooth 4.2, and started to advertise as Auris. So the closed controller accepts the flow control.
-- [ ] **2.5 First connection.** *Prepared.*
+- [ ] **2.5 First connection.** *Partly done.*
   Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
   Built: the `bluetooth` example, a device named Auris that a phone can pair with. It counts connection time, lost connections and memory. Keys are not stored, and anyone near can pair at any time, so it is only for this test.
-  Size: 390.9 KiB, 64.7 KiB less than in 0.5, in [the comparison](../benchmarks/bluetooth-fa7c9ffdc383.txt). Memory during a connection is not measured.
-  Missing: everything with a phone.
+  Size: 390.9 KiB, 64.7 KiB less than in 0.5, in [the comparison](../benchmarks/bluetooth-fa7c9ffdc383.txt).
+  With a Mac in place of a phone, on 27 December 2026 at commit 2bf284e: it saw the device and paired, and a later connection, which did not pair, held for 3,600 seconds without a loss. The radio's heap reached 11,328 bytes and did not grow. [The result](../benchmarks/bluetooth-hour-2bf284e.txt).
+  Missing: a phone, and the memory of the image from 0.5 to compare with. Also not tried: sending numbers every second for an hour, because the Mac did not subscribe.
 
 ## M3 to M10
 

@@ -1,0 +1,18 @@
+One connection for an hour, roadmap item 2.5. Measured on 27 December 2026 on the ESP32.
+settings build: 2bf284e, example `bluetooth`
+settings other side: a MacBook with an M1 Max and the app Bluetooth Inspector. NOT A PHONE
+
+connection  lasted   paired  ended by
+1           39 s     no      the Mac
+2           95 s     yes     the Mac
+3           3600 s   no      nobody, the test stopped after an hour
+
+lost connections             0
+failed pairings              0
+callbacks that were not called in the first second  0
+radio heap in use            11216 bytes, at most 11328 of 49152. The same from minute 1 to 60
+stack of main                at most 12352 of 16384 bytes. 9180 before the pairing
+stack of btController        at most 1632 of 5120 bytes
+
+Not covered: a phone, a full hour of a paired connection, and numbers sent every second, because
+the Mac did not subscribe to them.
