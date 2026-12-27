@@ -44,14 +44,20 @@ export PATH="$HOME/.cargo/bin:$PATH"
 scripts/check.sh
 ```
 
-This runs the tests on your computer, builds for RISC-V and the ESP32, and creates and builds a project outside the repository. It never touches a board. It ends with one line for each part:
+This runs the tests on your computer, builds for RISC-V and the ESP32, creates and builds a project outside the repository, compiles the `auris` command for Linux and Windows, and tests the install scripts. It never touches a board. It ends with one line for each part:
 
 ```text
 ok    host
 ok    riscv
 ok    esp32
 ok    project
+ok    hosts
+ok    installers
 ```
+
+## Linux and Windows
+
+`scripts/setup.sh` is only for the Mac. On Linux and on Windows x64, install Rust, build the [`auris` command](cli/index.md#build-it), and let [`auris setup`](cli/setup.md) install the rest. This works on GitHub's computers, but nobody has used a board there yet.
 
 ## The emulator, if you want it
 

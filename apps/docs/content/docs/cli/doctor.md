@@ -10,7 +10,7 @@ code: [tools/cli/src/doctor.rs, tools/cli/src/toolchain.rs]
 auris doctor
 ```
 
-Checks the programs that Auris needs. Every problem comes with its fix. It installs and changes nothing, and works outside a project too.
+Checks the programs that Auris needs. Every problem comes with its fix. It installs and changes nothing, and works outside a project too. [`auris setup`](setup.md) installs what is missing.
 
 ```text
 ok       rustup
@@ -18,6 +18,7 @@ ok       Rust              1.100.1
 ok       ESP32 compiler    1.100.0.0
 ok       ESP32 linker
 ok       espflash          4.7.0
+ok       C linker
 ok       project settings  profile micro, target esp32-wroom-32
 ok       Auris source
 ok       Auris release     local copy in /Users/you/auris-micro-os
@@ -27,7 +28,7 @@ No problems found
 
 | Check | Looks at |
 |---|---|
-| rustup, Rust, ESP32 compiler, ESP32 linker, espflash | That each is there, and the exact version of Rust, the compiler and espflash |
+| rustup, Rust, ESP32 compiler, ESP32 linker, espflash, C linker | That each is there, and the exact version of Rust, the compiler and espflash |
 | project settings | `auris.toml` and the board file. Only inside a project |
 | Auris source | Whether Cargo gets the Auris that the project names. This can use the network. Only inside a project |
 | Auris release | Whether this command fits that Auris. Only inside a project |

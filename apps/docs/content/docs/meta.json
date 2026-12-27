@@ -33,7 +33,8 @@
             "sdk/package",
             "sdk/hello",
             "sdk/failures",
-            "sdk/board-module"
+            "sdk/board-module",
+            "sdk/devices"
           ]
         },
         {
@@ -90,6 +91,7 @@
         {
           "title": "Commands",
           "pages": [
+            "cli/setup",
             "cli/new",
             "cli/build",
             "cli/flash",

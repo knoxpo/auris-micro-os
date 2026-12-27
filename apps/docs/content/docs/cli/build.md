@@ -21,9 +21,11 @@ Built device 0.1.0
   profile     micro
   target      esp32-wroom-32
   program     81 of 704 KiB
-  bootloader  23 KiB
+  bootloader  23 of 48 KiB
   for flash   target/auris/flash.bin
 ```
+
+After this, it prints the [build report](build-report.md): what takes flash and memory, and why it is there.
 
 | Option | Meaning |
 |---|---|
@@ -34,8 +36,12 @@ Built device 0.1.0
 # Reads the project | auris.toml, the board file and what Cargo knows
 # Compiles the program | With the ESP32 compiler and linker, which it finds by itself
 # Refuses Espressif packages | An Auris program holds none
+# Checks the wiring
+- [Board checks](../boards/checks.md): A mistake in the board file stops the build.
 # Compiles the bootloader | From the same copy of Auris
-# Checks the sizes | 704 KiB for the program and 48 KiB for the bootloader
+# Checks the sizes and the content
+- [Budgets](build-report.md#budgets): The limits for flash and memory.
+- [Optional code](optional-code.md): Code for the radio, the ADC, updates or the battery that nobody asked for.
 # * Writes flash.bin | The first 1 MiB of flash, checked with the bootloader's own code
 ```
 
@@ -43,12 +49,8 @@ Built device 0.1.0
 
 The build ends with exit code 4 and says by how much. It leaves no `flash.bin`, so an older program cannot be taken for the new one.
 
-This is about flash. If a program needs too much memory, the linker reports it, and the exit code is 1.
+The same happens if it needs too much memory. The [budgets](build-report.md#budgets) list all limits.
 
 ## The first build
 
 Do the first build without `--locked`. It adds the project itself to `Cargo.lock` and drops the packages that it does not use. The versions stay the same. Later builds can use `--locked`.
-
-## What is in the program
-
-On the branch `phase/3-boards-and-sdk`, `auris build` also prints a [report](build-report.md) of what takes flash and memory.

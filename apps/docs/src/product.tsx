@@ -54,7 +54,7 @@ export function Section({
   );
 }
 
-/** The address is the one in scripts/install.sh on the branch phase/3-boards-and-sdk. */
+/** The address is the one in scripts/install.sh. */
 const command =
   'curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/latest/download/install.sh | sh';
 

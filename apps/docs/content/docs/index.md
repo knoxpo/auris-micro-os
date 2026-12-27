@@ -41,7 +41,7 @@ None of that is the product, and every product needs it. If each team builds it 
 | Say what went wrong | A [crash record](kernel/crash-records.md) survives the reset | Works |
 | Fit | One image with only what the program asks for, and a build that [refuses](cli/build.md#if-the-program-is-too-big) what is too big | Works. Optional services are planned |
 | Move to the next chip | The kernel reaches the chip only through [one small interface](how-it-works.md#ports) | Works for the ESP32. The kernel also builds for RISC-V |
-| Be pleasant to use | [One command](cli/index.md) creates, builds, writes and watches a project | Works on Apple silicon Macs |
+| Be pleasant to use | [One command](cli/index.md) creates, builds, writes and watches a project | Works on Apple silicon Macs. On Linux and Windows, [not with a board yet](status.md#computers) |
 
 ## When it is not for you yet
 
@@ -53,6 +53,7 @@ There is no release. Projects work with a local copy of [the repository](https:/
 - **[Primitives](kernel/primitives.md)** for threads and interrupts to work together: semaphores, mutexes with priority inheritance, queues, event flags and notifications.
 - **A bootloader** with two slots. A new version gets [one trial](ota/trial.md), and the last good one comes back if it fails.
 - **[Crash records](kernel/crash-records.md)** that survive a reset and say which thread failed, and why.
+- **[Board files](boards/board-files.md)** that say what is wired to which pin. The build checks them, and your program names a [device](sdk/devices.md), never a pin.
 - **One package for programs**, [`auris`](sdk/package.md), and the [`auris` command](cli/index.md), which creates, builds and flashes a project.
 
 No Auris program links a package from Espressif. A script checks that for the bootloader and for every example.
@@ -61,7 +62,7 @@ No Auris program links a package from Espressif. A script checks that for the bo
 
 Each layer reaches what is below it through a small interface, a bridge. That is why another chip changes neither the kernel nor your program.
 
-Drivers for connected parts, such as buttons and sensors, lie beside the kernel. They reach the chip through the common traits of `embedded-hal`, so they work without knowing the chip. These drivers are in development.
+Drivers for connected parts, such as buttons and sensors, lie beside the kernel. They reach the chip through the common traits of `embedded-hal`, so they work without knowing the chip. The [drivers](sdk/devices.md) pass their tests with simulated parts, and have not been tried with real ones yet.
 
 ::demo system-layers Choose a layer to see its parts, what works today, and where its bridge leads. Or choose what happens, and go through it step by step.
 

@@ -1,6 +1,6 @@
 ---
 description: Why a build fails when code for the radio, the ADC, updates or the battery comes in unasked.
-branch: phase/3-boards-and-sdk
+branch: main
 code:
   - docs/build-report.md
   - tools/cli/src/extras.rs
@@ -30,7 +30,7 @@ It looks for words in the names of all packages. Inside Auris, it also looks at 
 
 The packages `trouble-host` and `esp-phy` count as radio too, by their full names.
 
-A package counts as soon as it is compiled, even if the linker drops it.
+A package counts as soon as it is compiled, even if the linker drops it. Only Auris's own [drivers](../boards/board-files.md#drivers) are compiled for every program, so they count when their code is in it.
 
 ## What it does not find
 
@@ -43,4 +43,4 @@ Every program can confirm itself to the bootloader after a trial, and store a cr
 
 The `buttons` example is a program with two buttons. A test builds it as a project and compares every package and every Auris file in it with a list. None of the four is in it.
 
-This branch has no real code for any of the four yet. That the build refuses such code was tested with stand-in packages.
+The ADC code of Auris is found too, in a project that has a voltage in its board file. There is no real code for the other three yet. That the build refuses such code was tested with stand-in packages.

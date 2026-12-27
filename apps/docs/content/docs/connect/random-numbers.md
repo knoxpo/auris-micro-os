@@ -1,6 +1,6 @@
 ---
 description: Random numbers that are refused when no noise source is on.
-branch: phase/2-radio-contract
+branch: main
 code: [ports/esp32/chip/src/random.rs]
 ---
 
@@ -40,7 +40,7 @@ drop(source);
 
 `AdcNoise` lets ADC2 measure the chip's own reference again and again. When it is dropped, the settings of the ADC from before come back, and I2S0 is off. Pins 36 and 39 can see a short pulse when it starts. A number takes about 64 µs this way.
 
-It has to be dropped before the radio starts, because the radio needs the ADC too.
+`start` gives `None` if a source is already on, or if the ADC measures a voltage for the program. `AdcNoise` has to be dropped before the radio starts, because the radio needs the ADC too.
 
 ## What it can and cannot know
 

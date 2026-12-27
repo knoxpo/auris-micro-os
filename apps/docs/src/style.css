@@ -3885,7 +3885,7 @@ button.au-part:hover,
   stroke: color-mix(in oklab, var(--color-fd-muted-foreground) 70%, transparent);
   stroke-dasharray: 3 3;
 }
-.au-slab .tile[data-state="branch"] {
+.au-slab .tile[data-state="simulated"] {
   stroke: var(--color-fd-primary);
   stroke-dasharray: none;
 }

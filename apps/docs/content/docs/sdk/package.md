@@ -24,6 +24,8 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](../kernel/time.md) |
 | `Semaphore`, `Mutex`, `RecursiveMutex`, `Queue`, `EventFlags`, `Wait` | [Primitives](../kernel/primitives.md) |
+| `board!`, `wiring` | [The board module](board-module.md) and the types of its [devices](devices.md) |
+| `embedded_hal` | The common traits for pins and buses, for drivers that you bring |
 | `info`, `ThreadInfo` | What a thread is doing, and how much stack it has used |
 | `spawn_raw`, `IsrCx`, `MAX_THREADS`, `MAX_APP_THREADS`, `SLICE` | For special cases |
 | `Full`, `NoRoom`, `MutexGuard` | What some calls return |
@@ -48,4 +50,4 @@ The package brings a panic handler too. See [what happens when a program fails](
 
 ## What it does not have yet
 
-The package gives programs in `main` no pins, no interrupt handlers of their own, no flash and no radio. Pins come with the [board module](board-module.md).
+The package gives programs no interrupt handlers of their own, no flash and no radio. It gives them devices, and [no pins by their number](board-module.md#no-pins-by-number).

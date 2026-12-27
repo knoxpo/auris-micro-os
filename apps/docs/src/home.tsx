@@ -192,7 +192,7 @@ export function Home() {
             text={
               <>
                 Watch a project from its first command to its first signal, with a button and a lamp.
-                The drivers are still in development.{' '}
+                The drivers pass their tests with simulated parts, and not with real ones yet.{' '}
                 <Link to="/cli">Try the command yourself</Link>
               </>
             }

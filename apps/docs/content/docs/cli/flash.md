@@ -15,7 +15,7 @@ Builds the project, writes the program and the bootloader to the board, and rest
 | Option | Meaning |
 |---|---|
 | `--port <PORT>` | The [serial port](index.md#which-port) of the board |
-| `--monitor` | Shows the output afterwards, as [`auris monitor`](monitor.md) does. Takes `--seconds` and `--until` too |
+| `--monitor` | Shows the output afterwards, as [`auris monitor`](monitor.md) does. Takes `--seconds`, `--until`, `--screen` and `--save` too |
 | `--no-build` | Writes the result of the last build |
 | `--dry-run` | Builds, then shows what would be written and what stays. Does not open the port, and does not go with `--monitor` |
 | `--locked` | As for [`auris build`](build.md) |

@@ -32,6 +32,8 @@ In a folder outside the repository:
 $AURIS/target/debug/auris new device --profile micro --target esp32-wroom-32 --os-path $AURIS
 ```
 
+With `new` alone, it asks for the name, the profile and the board.
+
 The [new project](cli/new.md) holds this program:
 
 ```rust
@@ -79,5 +81,6 @@ $AURIS/target/debug/auris doctor
 ## Next
 
 - [Hello, line by line](sdk/hello.md)
+- [Board files](boards/board-files.md) and [devices](sdk/devices.md), to connect a button or a light
 - [Threads](kernel/threads.md) and [primitives](kernel/primitives.md)
 - [What happens when a program fails](sdk/failures.md)

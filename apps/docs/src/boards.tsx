@@ -37,7 +37,7 @@ export const ways: Array<{
   },
   {
     name: 'Your own board',
-    state: 'In development',
+    state: 'Works today',
     title: 'Describe the wiring',
     text: 'Your board has a chip that Auris knows, with your own parts around it. A board file says what is on which pin, and the build checks it.',
     url: '/docs/boards/board-files',

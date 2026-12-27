@@ -1,6 +1,6 @@
 /*
  * The two files that the scene on the home page writes. This project was created with `auris new`
- * and built with `auris build`, both from commit e02babc of the branch phase/3-boards-and-sdk.
+ * and built with `auris build`, both from commit e02babc.
  */
 
 /** What `auris new` writes for this board. */

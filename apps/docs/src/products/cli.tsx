@@ -70,6 +70,7 @@ const codes = [
   ['2', 'Wrong usage'],
   ['3', 'The board was not found or does not answer'],
   ['4', 'Too big for its place'],
+  ['130', 'You cancelled a question'],
 ];
 
 export default function Cli() {
@@ -93,13 +94,18 @@ export default function Cli() {
         <Points
           points={[
             {
+              title: <code>auris setup</code>,
+              text: 'Shows which tools are missing and how big they are, and installs them if you say yes.',
+              url: '/docs/cli/setup',
+            },
+            {
               title: <code>auris new</code>,
               text: 'A project that builds, with its settings, a board file and a first thread that prints.',
               url: '/docs/cli/new',
             },
             {
               title: <code>auris build</code>,
-              text: 'Compiles your program and its bootloader, and checks both, without a board.',
+              text: 'Compiles and checks your program, and reports what takes flash and memory, and why.',
               url: '/docs/cli/build',
             },
             {
@@ -117,18 +123,18 @@ export default function Cli() {
               text: 'Checks your tools and your project. If something is missing, it says how to fix it.',
               url: '/docs/cli/doctor',
             },
-            {
-              title: 'The build report',
-              text: 'Every stack, every package and the largest functions, with what they take.',
-              url: '/docs/cli/build-report',
-            },
           ]}
         />
       </Section>
 
       <Section
         title="Too big is an error, not a surprise"
-        text="Every build is measured against the room on the device. Drag the program past its limit and see what happens."
+        text={
+          <>
+            Every build is measured against the room on the device. Drag the program past its limit and see
+            what happens. <Link to="/docs/cli/build-report">About the build report</Link>
+          </>
+        }
       >
         <Budget />
       </Section>
@@ -157,13 +163,14 @@ export default function Cli() {
 
       <Today
         works={[
-          'new, build, flash, monitor and doctor',
+          'setup, new, build, flash, monitor and doctor',
+          'The menu, the questions, completion, the full screen and the build report',
           'Macs with Apple silicon, and the first board, an ESP32',
-          'On the branch phase/3-boards-and-sdk, not in main yet: the menu, the questions, completion, setup, the full screen and the build report',
+          'On Linux and Windows x64: setup, new, build and doctor, on GitHub’s computers',
         ]}
         planned={[
-          'An installer. You build the command from the repository',
-          'Linux, Windows and Macs with Intel',
+          'A release. The installer is written, but you build the command from the repository',
+          'A board on Linux or Windows',
           'Writing to slot B, and updates by radio',
         ]}
       />

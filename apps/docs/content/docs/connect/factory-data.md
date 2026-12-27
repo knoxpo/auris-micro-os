@@ -1,6 +1,6 @@
 ---
 description: Read the address, the Bluetooth fuse and the ADC calibration that the factory wrote into the chip.
-branch: phase/2-radio-contract
+branch: main
 code: [ports/esp32/chip/src/efuse.rs]
 ---
 

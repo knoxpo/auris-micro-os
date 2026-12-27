@@ -7,18 +7,26 @@ code: [tools/cli/src/new.rs, tools/cli/src/main.rs]
 # auris new
 
 ```bash
-auris new <name> --profile <ID> --target <ID> --os-path <DIR>
+auris new
 ```
 
-Creates a project in a new folder with this name. It checks everything first, so a command that fails writes nothing. The [files](first-project.md) are described on their own page.
+Creates a project in a new folder. In a terminal, it asks for whatever is missing: the name, the profile and the board. At the end, it shows the same command without questions, such as:
+
+```bash
+auris new device --profile micro --board esp32-devkit-v1 --os-path <the repository>
+```
+
+It checks everything first, so a command that fails writes nothing. The [files](first-project.md) are described on their own page.
 
 | Option | Meaning |
 |---|---|
-| `--profile <ID>` | The budget for the flash. Only `micro` works. In a terminal, `auris new` asks if you leave it out |
+| `--profile <ID>` | The budget for the flash. Only `micro` works |
 | `--target <ID>` | The chip or module, such as `esp32-wroom-32` |
-| `--board <ID>` | A known board, such as `esp32-devkit-v1`. Selects the target as well |
+| `--board <ID>` | A [known board](../boards/index.md#boards), such as `esp32-devkit-v1`. Selects the target as well |
 | `--os-path <DIR>` | The copy of the repository that this command was built from. Needed until the first release |
 | `--json` | Prints the result as JSON, and never asks |
+
+In a script, nothing is asked. A missing name, profile or target then ends with exit code 2, and so does a missing `--os-path`.
 
 ## Names
 

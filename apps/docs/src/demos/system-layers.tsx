@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { GAP, offsets, progress, stretch } from '../chip';
 import { bundle } from '../lanes';
 
-type State = 'works' | 'branch' | 'started' | 'planned';
+type State = 'works' | 'simulated' | 'started' | 'planned';
 interface Layer {
   id: string;
   name: string;
@@ -27,7 +27,7 @@ const layers: Layer[] = [
     name: 'Your program',
     text: 'The logic of your product: threads, and what they do.',
     url: '/docs/sdk/hello',
-    parts: [['Threads', 'works'], ['app!', 'works'], ['Board file', 'branch']],
+    parts: [['Threads', 'works'], ['app!', 'works'], ['Board file', 'works']],
     bridge: 'One dependency. A program names auris, and nothing below it.',
   },
   {
@@ -43,7 +43,7 @@ const layers: Layer[] = [
     name: 'The auris package',
     text: 'Everything that a program may use, in one place. A new chip changes nothing here.',
     url: '/docs/sdk/package',
-    parts: [['app!', 'works'], ['println!', 'works'], ['Board module', 'branch']],
+    parts: [['app!', 'works'], ['println!', 'works'], ['Board module', 'works']],
     bridge: 'The same types. auris passes on the threads and primitives of the kernel.',
     to: 'kernel',
   },
@@ -51,13 +51,13 @@ const layers: Layer[] = [
     id: 'drivers',
     name: 'Device drivers',
     text: 'The parts that you connect, such as a button, a light or a sensor. A driver names no chip and no pin. The board file says how the part is wired.',
-    url: '/docs/boards/board-files',
+    url: '/docs/sdk/devices',
     parts: [
-      ['Button', 'started'],
-      ['Light', 'started'],
-      ['Indicator', 'started'],
-      ['Distance sensor', 'started'],
-      ['Voltage', 'started'],
+      ['Button', 'simulated'],
+      ['Light', 'simulated'],
+      ['Indicator', 'simulated'],
+      ['Distance sensor', 'simulated'],
+      ['Voltage', 'simulated'],
     ],
     bridge: 'For pins and buses, the common Rust traits of embedded-hal. This bridge goes past the kernel, to the drivers of the chip.',
     to: 'chip',
@@ -105,7 +105,7 @@ const layers: Layer[] = [
 ];
 const stateNames: Record<State, string> = {
   works: 'Works',
-  branch: 'On a phase branch',
+  simulated: 'Tested without real parts',
   started: 'In development',
   planned: 'Planned',
 };

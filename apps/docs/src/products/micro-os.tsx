@@ -355,13 +355,14 @@ export default function MicroOs() {
         works={[
           'The first port, for one core of the ESP32, revision 3.0 or newer',
           'Threads, time, primitives, interrupts and crash records',
+          'Board files, and a program that names devices instead of pins',
           'A bootloader with two slots and a way back',
           'The Micro variant',
         ]}
         planned={[
           'A release. Projects use a local copy of the repository',
           'The 24-hour stress run. The longest so far took 30 minutes and found no fault',
-          'Finished drivers for sensors, I2C and the ADC',
+          'Drivers with real parts. Buttons, lights, a distance and a voltage are tested with simulated ones',
           'The second core, ports for other chips, and the other four variants',
         ]}
       />

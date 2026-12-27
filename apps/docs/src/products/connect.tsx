@@ -499,7 +499,7 @@ export default function Connect() {
           'The factory address and the calibration of the chip',
           'Random numbers that are refused without a noise source',
           'The radio driver compiles for Auris. What it does on the board is still being shown',
-          'All of it is on the branch phase/2-radio-contract, not in main yet',
+          'The radio driver is on the branch phase/2-radio-contract, not in main yet',
         ]}
         planned={[
           'Any connection to a phone, and pairing',
