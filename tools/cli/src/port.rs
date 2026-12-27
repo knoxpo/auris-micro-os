@@ -1,15 +1,20 @@
 //! Finds the board's serial port, and makes sure that no other program uses it.
 
 use std::{
-    env, fs,
+    env,
     path::{Path, PathBuf},
     process::Command,
 };
 
 use crate::{output::Failure, prompt};
 
-/// The names that macOS gives to USB adapters.
-const ADAPTERS: [&str; 3] = ["cu.usbserial", "cu.wchusbserial", "cu.SLAB_USBtoUART"];
+/// How the names of USB adapters start on macOS and Linux.
+#[cfg(unix)]
+const ADAPTERS: &[&str] = if cfg!(target_os = "macos") {
+    &["cu.usbserial", "cu.wchusbserial", "cu.SLAB_USBtoUART"]
+} else {
+    &["ttyUSB", "ttyACM"]
+};
 
 /// The port in --port or AURIS_PORT, or else the only USB adapter.
 pub fn choose(option: Option<&str>) -> Result<PathBuf, Failure> {
@@ -17,7 +22,11 @@ pub fn choose(option: Option<&str>) -> Result<PathBuf, Failure> {
     let Some(port) = option.map(PathBuf::from).or(variable.map(PathBuf::from)) else {
         return only(adapters());
     };
-    if port.exists() {
+    // Windows keeps the names of ports in no folder.
+    if cfg!(windows) && adapters().contains(&port) {
+        return Ok(port);
+    }
+    if cfg!(unix) && port.exists() {
         // Other programs do not run in this folder.
         return std::path::absolute(&port)
             .map_err(|e| Failure::failed(format!("cannot use {}: {e}", port.display())));
@@ -61,6 +70,7 @@ pub fn ask() -> Result<PathBuf, Failure> {
 }
 
 /// In tests, another folder takes the place of /dev, so that they never find a real board.
+#[cfg(unix)]
 fn device_folder() -> PathBuf {
     #[cfg(debug_assertions)]
     if let Some(folder) = env::var_os("AURIS_TEST_DEV") {
@@ -69,8 +79,30 @@ fn device_folder() -> PathBuf {
     "/dev".into()
 }
 
+/// Windows lists its ports in the registry. The names there do not tell a USB adapter from
+/// another port.
+#[cfg(windows)]
 pub fn adapters() -> Vec<PathBuf> {
-    let mut found: Vec<_> = fs::read_dir(device_folder())
+    let mut reg = Command::new("reg");
+    reg.args(["query", r"HKLM\HARDWARE\DEVICEMAP\SERIALCOMM"]);
+    let output = reg.output().map(|output| output.stdout);
+    ports_in(&String::from_utf8_lossy(&output.unwrap_or_default()))
+}
+
+/// Reads lines such as `    \Device\Silabser0    REG_SZ    COM3`.
+#[cfg(any(windows, test))]
+fn ports_in(registry: &str) -> Vec<PathBuf> {
+    let ports = registry
+        .lines()
+        .filter_map(|line| line.split_once("REG_SZ"));
+    let mut found: Vec<_> = ports.map(|(_, port)| PathBuf::from(port.trim())).collect();
+    found.sort();
+    found
+}
+
+#[cfg(unix)]
+pub fn adapters() -> Vec<PathBuf> {
+    let mut found: Vec<_> = std::fs::read_dir(device_folder())
         .into_iter()
         .flatten()
         .flatten()
@@ -81,6 +113,7 @@ pub fn adapters() -> Vec<PathBuf> {
     found
 }
 
+#[cfg(unix)]
 fn is_adapter(name: &str) -> bool {
     ADAPTERS.iter().any(|start| name.starts_with(start))
 }
@@ -139,6 +172,18 @@ fn user(output: &str) -> Option<String> {
     ))
 }
 
+pub fn not_serial(port: &Path) -> Failure {
+    Failure::device(format!("{} is not a serial port", port.display()))
+}
+
+/// On Linux, only some users may open a serial port.
+pub fn not_allowed(port: &Path) -> Failure {
+    Failure::device(format!(
+        "you may not open {}. Add yourself to its group, such as with `sudo usermod -aG dialout $USER`, and log in again. `ls -l {0}` shows the group",
+        port.display()
+    ))
+}
+
 pub fn in_use(port: &Path, user: &str) -> Failure {
     Failure::failed(format!(
         "{} is in use by {user}. Close that program and try again",
@@ -165,6 +210,14 @@ mod tests {
         assert!(error.contains("code: 3"), "{error}");
     }
 
+    #[test]
+    fn windows_ports_come_from_the_registry() {
+        let text = "\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM\r\n    \\Device\\Silabser0    REG_SZ    COM5\r\n    \\Device\\Serial0    REG_SZ    COM1\r\n\r\n";
+        assert_eq!(ports_in(text), ["COM1", "COM5"].map(PathBuf::from));
+        assert!(ports_in("").is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn only_usb_adapters_count() {
         assert!(is_adapter("cu.usbserial-0001") && is_adapter("cu.SLAB_USBtoUART"));

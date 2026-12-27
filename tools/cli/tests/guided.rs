@@ -9,7 +9,7 @@ use std::{
     process::Command,
 };
 
-use common::{CTRL_C, DOWN, ENTER, ESC, Screen, Terminal, UP, auris};
+use common::{BOARD_1, BOARD_2, CTRL_C, DOWN, ENTER, ESC, Screen, Terminal, UP, auris};
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const MENU: &str = "What do you want to do?";
@@ -243,7 +243,7 @@ fn new_checks_what_is_there_before_the_first_question() {
 #[test]
 fn a_port_is_chosen_from_several() {
     let folder = project("ports");
-    for name in ["cu.usbserial-1", "cu.usbserial-2", "cu.other"] {
+    for name in [BOARD_1, BOARD_2, "cu.other"] {
         fs::write(folder.join("dev").join(name), "").unwrap();
     }
     for args in [&["monitor"][..], &["flash"], &["flash", "--no-build"]] {
@@ -264,12 +264,12 @@ fn a_port_is_chosen_from_several() {
     assert_eq!(ask.end(), Some(3));
     let text = ask.screen.text();
     assert!(
-        text.contains("cu.usbserial-2 is not a serial port"),
+        text.contains(&format!("{BOARD_2} is not a serial port")),
         "{text}"
     );
 
     // An answer that is already there is not asked for.
-    let port = folder.join("dev/cu.usbserial-1");
+    let port = folder.join("dev").join(BOARD_1);
     let mut given = command(&folder, &["monitor"]);
     given.env("AURIS_PORT", &port);
     let option = command(&folder, &["monitor", "--port", port.to_str().unwrap()]);
@@ -288,16 +288,16 @@ fn a_board_can_be_connected_while_it_asks() {
     ask.wait_for("No board found. Connect it");
     ask.press(ENTER);
     assert_eq!(ask.screen.count("No board found"), 2, "it looked again");
-    fs::write(folder.join("dev/cu.usbserial-1"), "").unwrap();
+    fs::write(folder.join("dev").join(BOARD_1), "").unwrap();
     ask.press(ENTER);
     assert_eq!(ask.end(), Some(3));
     let text = ask.screen.text();
     assert!(
-        text.contains("cu.usbserial-1 is not a serial port"),
+        text.contains(&format!("{BOARD_1} is not a serial port")),
         "{text}"
     );
 
-    fs::remove_file(folder.join("dev/cu.usbserial-1")).unwrap();
+    fs::remove_file(folder.join("dev").join(BOARD_1)).unwrap();
     let mut ask = terminal(command(&folder, &["flash"]));
     ask.wait_for("No board found. Connect it");
     ask.press(DOWN);
@@ -309,8 +309,8 @@ fn a_board_can_be_connected_while_it_asks() {
 #[test]
 fn it_does_not_ask_when_nobody_can_answer() {
     let folder = project("quiet");
-    fs::write(folder.join("dev/cu.usbserial-1"), "").unwrap();
-    fs::write(folder.join("dev/cu.usbserial-2"), "").unwrap();
+    fs::write(folder.join("dev").join(BOARD_1), "").unwrap();
+    fs::write(folder.join("dev").join(BOARD_2), "").unwrap();
     let quiet = |screen: &Screen| assert!(!screen.text().contains('◆'), "{}", screen.text());
     for (args, message) in [
         (&[][..], "a command is missing"),

@@ -54,8 +54,12 @@ pub fn run(
                 port.display()
             )));
         }
-        // Another program opened the port after the check, or there is no `lsof`.
-        if problem.contains("Device or resource busy") {
+        if cfg!(target_os = "linux") && problem.contains("Permission denied") {
+            return Err(port::not_allowed(port));
+        }
+        // Another program opened the port after the check, or there is no `lsof`. The second
+        // text is from Windows.
+        if problem.contains("Device or resource busy") || problem.contains("Access is denied") {
             return Err(port::in_use(port, "another program"));
         }
         output::print_error(&format!("try {attempt} of {TRIES} failed: {problem}"));

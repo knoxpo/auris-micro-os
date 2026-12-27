@@ -17,6 +17,7 @@ mod program;
 mod project;
 mod prompt;
 mod report;
+mod serial;
 mod setup;
 mod toolchain;
 mod ui;

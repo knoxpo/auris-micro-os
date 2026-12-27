@@ -199,7 +199,7 @@ impl Toolchain {
         input: &str,
         mut each: impl FnMut(&str),
     ) -> Result<(), Failure> {
-        let mut command = Command::new(self.folder.join(format!("xtensa-esp32-elf-{tool}")));
+        let mut command = Command::new(self.folder.join(exe(&format!("xtensa-esp32-elf-{tool}"))));
         // This one takes addresses as arguments, so the program needs an option.
         command
             .args(args)
@@ -472,7 +472,7 @@ fn linker_folder(sysroot: &Path) -> Result<PathBuf, Failure> {
         .flatten()
         .flatten()
         .map(|entry| entry.path().join("xtensa-esp-elf/bin"))
-        .filter(|folder| folder.join(LINKER).is_file())
+        .filter(|folder| folder.join(exe(LINKER)).is_file())
         .collect();
     // The newest, if an update left an old one behind.
     folders.sort();

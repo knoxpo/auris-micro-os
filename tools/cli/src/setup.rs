@@ -482,12 +482,6 @@ fn allow_running(file: &Path) -> Result<(), Failure> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread,
-    };
-
     use super::*;
 
     const COMPUTERS: [&str; 4] = [
@@ -496,6 +490,38 @@ mod tests {
         "aarch64-unknown-linux-gnu",
         "x86_64-pc-windows-msvc",
     ];
+
+    #[test]
+    fn every_computer_has_every_file() {
+        assert_eq!(computer("macos", "aarch64").ok(), Some(COMPUTERS[0]));
+        assert!(computer("macos", "x86_64").is_err());
+        assert!(computer("windows", "aarch64").is_err());
+        for computer in COMPUTERS {
+            for key in ["RUSTUP", "ESPUP", "ESPFLASH"] {
+                let file = Download::new(key, computer);
+                assert_eq!(file.sha256.len(), 64, "{key} {computer}");
+                let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+                assert!(file.sha256.chars().all(hex));
+                assert!(file.address.contains(computer) && file.address.contains(file.version));
+            }
+        }
+        for key in ["RUST_VERSION", "XTENSA_VERSION"] {
+            assert!(version(key).starts_with("1."));
+        }
+    }
+}
+
+/// Installs from a server on this computer, into a folder for the test.
+#[cfg(all(test, unix))]
+mod downloads {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+    };
+
+    use super::*;
+
     /// Prints a word when it runs.
     const PROGRAM: &[u8] = b"#!/bin/sh\necho works\n";
 
@@ -557,26 +583,6 @@ mod tests {
     }
 
     #[test]
-    fn every_computer_has_every_file() {
-        assert_eq!(computer("macos", "aarch64").ok(), Some(COMPUTERS[0]));
-        assert!(computer("macos", "x86_64").is_err());
-        assert!(computer("windows", "aarch64").is_err());
-        for computer in COMPUTERS {
-            for key in ["RUSTUP", "ESPUP", "ESPFLASH"] {
-                let file = Download::new(key, computer);
-                assert_eq!(file.sha256.len(), 64, "{key} {computer}");
-                let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
-                assert!(file.sha256.chars().all(hex));
-                assert!(file.address.contains(computer) && file.address.contains(file.version));
-            }
-        }
-        for key in ["RUST_VERSION", "XTENSA_VERSION"] {
-            assert!(version(key).starts_with("1."));
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn a_tool_appears_only_when_it_is_right() {
         let home = home("tool");
         let file = download(serve(Some(PROGRAM.into())), "espup-x", PROGRAM);
@@ -604,7 +610,6 @@ mod tests {
         fs::remove_dir_all(&home).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn it_goes_on_after_an_interruption() {
         let home = home("again");

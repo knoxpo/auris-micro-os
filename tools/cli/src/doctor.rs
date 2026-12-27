@@ -343,7 +343,7 @@ fn without_secrets(text: &str) -> String {
 
 fn hide_secrets(address: &str) -> String {
     // A path, which is no address.
-    if address.starts_with('/') {
+    if address.starts_with('/') || Path::new(address).is_absolute() {
         return address.to_owned();
     }
     let scheme = address

@@ -426,10 +426,18 @@ fn auris_folder(os_path: Option<&str>, ask: bool) -> Result<Option<String>, Fail
         }
     };
     match folder.to_str() {
-        Some(path) => Ok(Some(path.to_owned())),
+        Some(path) => Ok(Some(without_prefix(path).to_owned())),
         None => Err(Failure::usage(
             "the path of the Auris repository is not valid UTF-8 text. Move it to another folder",
         )),
+    }
+}
+
+/// Windows puts `\\?\` before a path that it has looked up, which Cargo does not take.
+fn without_prefix(path: &str) -> &str {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => rest,
+        _ => path,
     }
 }
 

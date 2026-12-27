@@ -308,8 +308,8 @@ impl Debug {
             return;
         };
         let text = || match value.split_once("): ") {
-            Some((_, text)) if value.starts_with("(indirect") => text.trim().to_owned(),
-            _ => value.trim().to_owned(),
+            Some((_, text)) if value.starts_with("(indirect") => slashes(text.trim()),
+            _ => slashes(value.trim()),
         };
         match key.split_whitespace().nth(1) {
             Some("DW_AT_name") => self.entry.name = text(),
@@ -335,7 +335,8 @@ impl Debug {
                 let Some((root, unit)) = entry.name.split_once("/@/") else {
                     return;
                 };
-                let root = if root.starts_with('/') {
+                let is_absolute = root.starts_with('/') || root.as_bytes().get(1) == Some(&b':');
+                let root = if is_absolute {
                     root.to_owned()
                 } else {
                     format!("{}/{root}", entry.folder)
@@ -377,6 +378,7 @@ impl Debug {
 
     /// The crate of a source file, and the file inside it.
     fn source(&self, file: &str) -> Option<(String, String)> {
+        let file = slashes(file);
         // Code that belongs to no line has the name of its unit: auris_boot.892136f5ce514fb3-cgu.0
         if let Some((name, _)) = file.split_once('.').filter(|(_, r)| r.contains("-cgu.")) {
             return Some((name.into(), String::new()));
@@ -388,6 +390,11 @@ impl Debug {
         let (_, name, rest) = inside.max_by_key(|(length, ..)| *length)?;
         Some((name.clone(), rest.into()))
     }
+}
+
+/// A path as it looks on macOS and Linux. Windows has paths such as `C:\cargo\src/lib.rs`.
+fn slashes(path: &str) -> String {
+    path.replace('\\', "/")
 }
 
 #[cfg(test)]
@@ -495,6 +502,9 @@ Idx Name           Size      VMA       LMA       File off  Algn  Flags
  <0><60>: Abbrev Number: 1 (DW_TAG_compile_unit)
     <61>   DW_AT_name        : (indirect string, offset: 0x365): /cargo/deps/chip-0.0.0/src/lib.rs/@/chip.9d9cbd250a2046ee-cgu.0
     <62>   DW_AT_comp_dir    : (indirect string, offset: 0x3c3): /cargo/deps/chip-0.0.0
+ <0><70>: Abbrev Number: 1 (DW_TAG_compile_unit)
+    <71>   DW_AT_name        : (indirect string, offset: 0x365): C:\\cargo\\boot\\src\\lib.rs/@/boot.9d9cbd250a2046ee-cgu.0
+    <72>   DW_AT_comp_dir    : (indirect string, offset: 0x3c3): C:\\cargo\\boot
 ";
         let mut debug = Debug::default();
         text.lines().for_each(|line| debug.line(line));
@@ -508,6 +518,7 @@ Idx Name           Size      VMA       LMA       File off  Algn  Flags
             ),
             ("chip.9d9cbd250a2046ee-cgu.0", Some(("chip", ""))),
             ("/cargo/deps/chip-0.0.0-other/src/lib.rs", None),
+            (r"C:\cargo\boot\src/a.rs", Some(("boot", "a.rs"))),
             ("??", None),
         ] {
             let expected = expected.map(|(a, b)| (a.to_owned(), b.to_owned()));

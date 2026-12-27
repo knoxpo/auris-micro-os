@@ -43,6 +43,12 @@ console = "=0.16.8"
 serde_json = "=1.0.157"
 # Settings and control lines of a serial port, which Rust's own library does not cover.
 libc = "=0.2.192"
+# The same for Windows, from Microsoft.
+windows-sys = { version = "=0.101.0", features = [
+    "Win32_Devices_Communication",
+    "Win32_Foundation",
+    "Win32_System_Console",
+] }
 # Finds the command that was meant when one is mistyped.
 strsim = "=0.11.1"
 toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }

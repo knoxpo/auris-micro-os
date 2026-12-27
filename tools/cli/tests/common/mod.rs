@@ -42,6 +42,18 @@ pub fn auris(folder: &Path) -> Command {
     command
 }
 
+/// Names that this system gives to USB adapters.
+pub const BOARD_1: &str = if cfg!(target_os = "macos") {
+    "cu.usbserial-1"
+} else {
+    "ttyUSB1"
+};
+pub const BOARD_2: &str = if cfg!(target_os = "macos") {
+    "cu.usbserial-2"
+} else {
+    "ttyUSB2"
+};
+
 pub const UP: &str = "\x1b[A";
 pub const DOWN: &str = "\x1b[B";
 pub const ENTER: &str = "\r";
@@ -82,7 +94,7 @@ impl Terminal {
         unsafe {
             command.pre_exec(|| {
                 libc::setsid();
-                libc::ioctl(0, libc::TIOCSCTTY as libc::c_ulong, 0);
+                libc::ioctl(0, libc::TIOCSCTTY as _, 0);
                 Ok(())
             })
         };

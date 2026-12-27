@@ -6,7 +6,7 @@ mod common;
 
 use std::{fs, os::unix::fs::symlink, path::PathBuf, process::Command};
 
-use common::{Terminal, auris};
+use common::{BOARD_1, BOARD_2, Terminal, auris};
 
 /// A folder with two boards in `dev`, and `auris` in `my bin`.
 fn folder(test: &str) -> PathBuf {
@@ -14,7 +14,7 @@ fn folder(test: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(folder.join("my bin")).unwrap();
     fs::create_dir(folder.join("dev")).unwrap();
-    for name in ["cu.usbserial-1", "cu.usbserial-2"] {
+    for name in [BOARD_1, BOARD_2] {
         fs::write(folder.join("dev").join(name), "").unwrap();
     }
     symlink(env!("CARGO_BIN_EXE_auris"), folder.join("my bin/auris")).unwrap();
@@ -39,9 +39,8 @@ fn shell(folder: &PathBuf, program: &str) -> Command {
 #[test]
 fn bash_completes() {
     let folder = folder("bash");
-    let port = folder.join("dev/cu.usbserial-");
-    let port = port.display();
-    let ports = format!("{port}1 {port}2");
+    let port = |name| folder.join("dev").join(name).display().to_string();
+    let ports = format!("{} {}", port(BOARD_1), port(BOARD_2));
     for (line, expected) in [
         ("auris fl", "flash"),
         ("auris flash --dr", "--dry-run"),
@@ -89,7 +88,7 @@ fn zsh_completes_when_its_settings_read_the_script() {
     zsh.press("\x15auris mo\t");
     zsh.wait_for("auris monitor");
     zsh.press("--port=\t\t");
-    zsh.wait_for("cu.usbserial-2");
+    zsh.wait_for(BOARD_2);
     zsh.press("\x15auris \t\t");
     zsh.wait_for("Compile and check the program, without a board");
     zsh.press("\x15exit\r");
