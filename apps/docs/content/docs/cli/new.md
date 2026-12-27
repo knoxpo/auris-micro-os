@@ -20,7 +20,8 @@ It checks everything first, so a command that fails writes nothing. The [files](
 
 | Option | Meaning |
 |---|---|
-| `--profile <ID>` | The budget for the flash. Only `micro` works |
+| `--profile <ID>` | The budget for the flash. `nano`, `lite` and `micro` work |
+| `--flash-size <SIZE>` | For `lite`: `1MB` or `512KB`. Without it, the largest that the target has. The others have one size |
 | `--target <ID>` | The chip or module, such as `esp32-wroom-32` |
 | `--board <ID>` | A [known board](../boards/index.md#boards), such as `esp32-devkit-v1`. Selects the target as well |
 | `--os-path <DIR>` | The copy of the repository that this command was built from. Needed until the first release |
@@ -36,8 +37,8 @@ A name starts with a letter from a to z, and has only a to z, 0 to 9, `-` and `_
 
 ```text
 Profiles, with their planned budget for the whole flash:
-  1  nano        32-256 KiB      planned
-  2  lite        512 KiB-1 MiB   planned
+  1  nano        256 KiB
+  2  lite        512 KiB-1 MiB
   3  micro       2 MiB
   4  micro-plus  4-16 MiB        planned
   5  edge        32 MiB or more  planned

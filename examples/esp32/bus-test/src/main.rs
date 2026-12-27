@@ -2,7 +2,7 @@
 //!
 //! `scripts/run.sh bus-test 60 "bus tests done"`
 //!
-//! It erases 4 KiB of reserved flash at 0x019000, which nothing uses.
+//! It erases 4 KiB of flash that is for tests: reserved in Micro, the first of the settings in Lite and Nano.
 //!
 //! The chip's own pulls play everything that is not there. With the pull-up, a line is free. With
 //! the pull-down it stays low when the driver lets go, as if a device held it. `pretend.rs` makes

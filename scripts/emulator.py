@@ -1,10 +1,12 @@
 """Runs a flash image in Espressif's emulator and prints its serial output.
-Arguments: emulator, image, seconds at most, stop text.
+Arguments: emulator, image, size of the profile, seconds at most, stop text.
+The 4 MiB of flash behind the profile hold a pattern, and it fails if any of that has changed.
 With a stop text, it fails if that never came or if a test failed. Skipped tests are counted."""
 import os, re, select, subprocess, sys, tempfile, time
 
-qemu, image, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])
-stop = sys.argv[4].encode() if len(sys.argv) > 4 else None
+qemu, image, size, seconds = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4])
+stop = sys.argv[5].encode() if len(sys.argv) > 5 else None
+unused = b"\x55" * ((4 << 20) - size)
 
 # The emulated chip has empty eFuses and would be revision 0.0. This file makes it 3.1.
 # It has nothing to do with the eFuses of a real chip.
@@ -17,7 +19,7 @@ with tempfile.TemporaryDirectory() as folder:
     with open(image, "rb") as f:
         flash = f.read()
     with open(flash_file, "wb") as f:
-        f.write(flash.ljust(4 << 20, b"\xff"))
+        f.write(flash.ljust(size, b"\xff") + unused)
     with open(fuse_file, "wb") as f:
         f.write(fuses)
     # Every instruction takes 4 ns, as if none ever waited. So a run does not depend on how busy
@@ -48,12 +50,18 @@ with tempfile.TemporaryDirectory() as folder:
     finally:
         emulator.kill()
         emulator.wait()
+    with open(flash_file, "rb") as f:
+        f.seek(size)
+        outside_kept = f.read() == unused
 
 count = {name: len(re.findall(rb"^%s " % name, seen, re.MULTILINE))
          for name in (b"pass", b"FAIL", b"skip")}
 print(f"\nemulator, not hardware: {count[b'pass']} passed, {count[b'FAIL']} failed, "
       f"{count[b'skip']} skipped")
+if not outside_kept:
+    print(f"FAIL something behind the first {size // 1024} KiB of flash was written")
 if stop:
     if stop not in seen:
         print(f"FAIL the text \"{stop.decode()}\" never came")
-    sys.exit(1 if stop not in seen or count[b"FAIL"] or b"done, FAILED" in seen else 0)
+    sys.exit(1 if not outside_kept or stop not in seen or count[b"FAIL"] or b"done, FAILED" in seen else 0)
+sys.exit(0 if outside_kept else 1)

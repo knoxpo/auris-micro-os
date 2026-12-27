@@ -12,8 +12,8 @@ MEMORY
   upper     (RW) : ORIGIN = 0x3FFE7E30, LENGTH = 0x181D0
   /* Keeps its content through a reset, but not without power. */
   rtc_slow  (RW) : ORIGIN = 0x50000000, LENGTH = 8K
-  /* The program file has 32 bytes of headers in front of the first segment, and flash is
-     mapped in whole pages, so both start 32 bytes into a page. */
+  /* The program file has 32 bytes of headers in front of the constants, and flash is mapped in
+     whole pages, so they start 32 bytes into a page. auris-sections.x says where code starts. */
   constants (R)  : ORIGIN = 0x3F400020, LENGTH = 4M - 0x20
-  code      (RX) : ORIGIN = 0x400D0020, LENGTH = 3264K - 0x20
+  code      (RX) : ORIGIN = 0x400D0000, LENGTH = 3264K
 }

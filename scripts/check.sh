@@ -45,8 +45,24 @@ esp32() {
   # Every crate in the workspace, except the tools for this computer.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+    small &&
     refuses_unoptimised &&
     scripts/own_code.sh
+}
+# The bootloader and the tests that run on the board, in both layouts of Lite and in
+# Nano. Each has to fit.
+small() {
+  local AURIS_PROFILE test built=target/esp32/xtensa-esp32-none-elf/release
+  for AURIS_PROFILE in lite-1m lite-512k nano; do
+    export AURIS_PROFILE
+    choose_layout || return
+    for test in kernel-test start-test crash-test board-test flash-test; do
+      cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
+        --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
+        scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-$test" 0.0.1 \
+          "target/flash/$AURIS_PROFILE-$test" || return
+    done
+  done
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {

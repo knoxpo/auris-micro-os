@@ -34,7 +34,7 @@ A watchdog resets the chip unless the program shows in time that it still works.
 - Bootloader: The ROM loads it
 ```
 
-After the trial, no watchdog runs in a program that uses the `auris` package.
+After the trial, no watchdog runs in a program that uses the `auris` package. The profile `nano` has no trial, so there it stops as soon as the program starts.
 
 ## Functions
 

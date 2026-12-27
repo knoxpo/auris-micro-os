@@ -12,6 +12,31 @@ for file in "$HOME/export-esp.sh" "$AURIS_TOOLS/export-esp.sh"; do
   if [ -f "$file" ]; then . "$file"; fi
 done
 
+# Sets `layout` to $AURIS_PROFILE: nano, lite-1m, lite-512k or micro. Without it, it is micro. Also sets
+# `layout_args`, which goes to Cargo without quotes and is empty for micro. The feature of the chip package
+# reaches every program that is built together with the bootloader.
+choose_layout() {
+  layout=${AURIS_PROFILE:-micro}
+  case $layout in
+    micro) layout_args= ;;
+    nano | lite-1m | lite-512k) layout_args="--features auris-chip-esp32/$layout" ;;
+    *)
+      echo "AURIS_PROFILE is $layout, but has to be nano, lite-1m, lite-512k or micro" >&2
+      return 2
+      ;;
+  esac
+}
+
+# Runs auris-pack from the root of the repository.
+pack() { cargo run --quiet --locked --target-dir target/host -p auris-pack -- "$@"; }
+
+# Prints one number of the chosen layout, such as `slot_b`.
+of_layout() {
+  local facts
+  facts=$(pack show "$layout") || return
+  awk -v name="$1" '$1 == name { print $2 }' <<<"$facts"
+}
+
 # Sets `port` to $PORT, or to the only USB serial adapter there is.
 find_port() {
   port=${PORT:-}

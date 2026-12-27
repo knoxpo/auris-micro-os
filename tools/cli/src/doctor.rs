@@ -145,7 +145,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let mut target = Target::read(id, file).ok();
     if let Some(folder) = project::folder(&here) {
         let project = report.add(SETTINGS, project::find(&here), |p| {
-            format!("profile {}, target {}", p.files.profile.id, p.target())
+            format!("profile {}, target {}", p.files.profile_name(), p.target())
         });
         target = project.map(|p| p.files.target);
         if compiler {

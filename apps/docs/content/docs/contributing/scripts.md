@@ -44,13 +44,25 @@ The test commands fail if the board reports a failure. Some tests also erase fla
 | Test | Erases |
 |---|---|
 | `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
-| `kernel-test`, `bus-test` | 4 KiB at `0x019000`, which is reserved |
+| `kernel-test`, `bus-test`, `chip-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |
-| `chip-test` | The last 4 KiB, at `0x3FF000` |
 | `flash-test` | All of slot B |
 | `ota-test` | All of slot B. Below 1 MiB, it also writes slot A, the slot choice, the progress of updates and the reserved 4 KiB at `0x019000` |
 
 `ota-test` leaves the board with slot B selected and confirmed. The next `run.sh` or `auris flash` starts from slot A again. After its end, it runs again only when it is written again.
+
+`AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before a command uses the flash layout of [Lite](../boards/profiles.md#lite) or [Nano](../boards/profiles.md#nano), and nothing behind it:
+
+```bash
+AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
+```
+
+| What is different | Lite | Nano |
+|---|---|---|
+| The 4 KiB for `kernel-test`, `bus-test`, `chip-test` and `ota-test` | The first 4 KiB of the settings | The same |
+| `flash-test` | As above | Erases the settings, and leaves out what needs more than two sectors |
+| `storage-test` | As above | No pairing keys. It checks that they are refused |
+| `ota-test` | As above | Does not build, because there is one slot |
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did not reach the computer, the result is inconclusive, and the run has to be repeated.
 
@@ -61,7 +73,7 @@ scripts/setup.sh emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"
 ```
 
-A test that cannot work there prints `skip` with the reason, and never counts as passed. A result from the emulator says nothing about the hardware.
+A test that cannot work there prints `skip` with the reason, and never counts as passed. The script also fails if a program writes behind the flash of its profile. A result from the emulator says nothing about the hardware.
 
 ## These pages
 

@@ -10,19 +10,19 @@ interface Region {
   text: string;
 }
 
-/* Flash: `LAYOUT` in ports/esp32/chip, `WRITTEN` and `KEPT` in tools/pack, and `AREA` in
-   ports/esp32/kernel/src/crash.rs. Memory: auris-memory.x and docs/esp32-memory.md. */
+/* Flash: `MICRO` in ports/esp32/chip/src/layout.rs, `written` and `kept` in tools/pack, and `AREA`
+   in ports/esp32/kernel/src/crash.rs. Memory: auris-memory.x and docs/esp32-memory.md. */
 const maps: Record<'flash' | 'memory', Region[]> = {
   flash: [
     { name: 'Reserved', start: 0, end: 0x1000, kind: 'chip', text: 'The chip looks for the bootloader behind it. auris flash does not write here.' },
     { name: 'Bootloader', start: 0x1000, end: 0x1_0000, kind: 'system', text: 'Checks the slots and starts one of them. The build allows it 48 KiB.' },
     { name: 'Slot choice', start: 0x1_0000, end: 0x1_2000, kind: 'system', text: 'Two sectors, used in turn, that say which slot was selected last.' },
-    { name: 'Calibration and factory data', start: 0x1_2000, end: 0x2_0000, kind: 'free', text: 'Kept for radio calibration and factory data. auris flash leaves it alone.' },
+    { name: 'Calibration and factory data', start: 0x1_2000, end: 0x2_0000, kind: 'free', text: 'Kept for radio calibration, factory data and the progress of an update. 4 KiB at 0x019000 are for tests, and the rest is reserved. auris flash leaves it alone.' },
     { name: 'Slot A', start: 0x2_0000, end: 0x10_0000, kind: 'program', text: 'A program, up to 704 KiB. The last sector holds its length, version and SHA-256.' },
     { name: 'Slot B', start: 0x10_0000, end: 0x1E_0000, kind: 'program', text: 'The same for a second version.' },
-    { name: 'Settings', start: 0x1E_0000, end: 0x1F_0000, kind: 'free', text: 'Set aside for settings. Nothing in Auris uses it yet, but kernel-test erases its first 4 KiB.' },
+    { name: 'Settings', start: 0x1E_0000, end: 0x1F_0000, kind: 'free', text: 'Set aside for settings and pairing keys. Only storage-test uses it yet.' },
     { name: 'Crash records', start: 0x1F_0000, end: 0x20_0000, kind: 'system', text: '16 sectors with one record each. The newest replaces the oldest.' },
-    { name: 'Rest', start: 0x20_0000, end: 0x40_0000, kind: 'free', text: 'Not used. chip-test erases the last 4 KiB.' },
+    { name: 'Rest', start: 0x20_0000, end: 0x40_0000, kind: 'free', text: 'Not used.' },
   ],
   memory: [
     { name: "ROM's data", start: 0x3ffa_e000, end: 0x3ffb_0000, kind: 'chip', text: 'Data of the ROM.' },

@@ -276,7 +276,7 @@ pub unsafe fn cache_on() {
 pub fn running_slot() -> Option<Slot> {
     // SAFETY: reading the page table changes nothing. Entry 0 is address 0x3F400000.
     let flash = unsafe { reg::read(PAGE_TABLE) } * PAGE;
-    Slot::ALL.into_iter().find(|&slot| {
+    LAYOUT.slots().iter().copied().find(|&slot| {
         let start = LAYOUT.slot(slot);
         (start..start + LAYOUT.slot_size).contains(&flash)
     })

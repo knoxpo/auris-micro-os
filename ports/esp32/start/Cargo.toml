@@ -9,6 +9,9 @@ publish.workspace = true
 
 [features]
 panic-handler = []
+nano = ["auris-chip-esp32/nano"]
+lite-512k = ["auris-chip-esp32/lite-512k"]
+lite-1m = ["auris-chip-esp32/lite-1m"]
 
 [lib]
 test = false

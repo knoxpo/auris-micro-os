@@ -7,7 +7,8 @@
 //! bootloader goes back. Wrong updates are refused on the way.
 //!
 //! It erases the other slot, then the one it was started from, the slot choice, the progress of
-//! updates and the reserved test sector, which holds how far the test is. At its end, both slots
+//! updates and the test sector, which holds how far the test is. In Lite, that is the first sector of
+//! the settings. It does not build for Nano, which has one slot. At its end, both slots
 //! hold this program, and the confirmed one starts. It runs again only after it is written again.
 //! Cutting the power is not part of it.
 #![no_std]
@@ -19,10 +20,10 @@ use core::{
 };
 
 use auris_boot::{
-    Error as BootError, Flash, ImageRecord, RangeError, RegionError, RegionFlash, Slot,
+    Error as BootError, Flash, ImageRecord, RangeError, Region, RegionError, RegionFlash, Slot,
 };
 use auris_chip_esp32::{
-    BOOTLOADER, CRASH_AND_LOGS, LAYOUT, SETTINGS, TEST_SECTOR, UPDATE_PROGRESS,
+    BOOTLOADER, CRASH_AND_LOGS, FLASH, LAYOUT, SETTINGS, TEST_SECTOR,
     console::Console,
     flash::{FlashError, RomFlash, running_slot},
     reset::{self, Reset},
@@ -51,6 +52,10 @@ const WRONG_TEST_KEY: &[u8; 32] = b"another auris ota-test key, same";
 const KEY_ID: u32 = 1;
 
 const SECTOR: u32 = LAYOUT.sector_size;
+// Two slots and a place for the progress, or no build.
+const NO_UPDATES: &str = "this layout has one slot, so a program there cannot update itself";
+const SLOT_CHOICE: Region = FLASH.slot_choice().expect(NO_UPDATES);
+const UPDATE_PROGRESS: Region = FLASH.update_progress.expect(NO_UPDATES);
 /// The bytes of an image come in parts of this size, as from a link.
 const PART: usize = 1024;
 /// Where the first try stops. Progress was saved at 64 KiB.
@@ -180,7 +185,7 @@ fn step(cx: &ThreadCx, place: &mut impl Flash<Error = Problem>, number: usize) -
     let keys = [(KEY_ID, public(TEST_KEY))];
     let device = Device {
         layout: LAYOUT,
-        progress: UPDATE_PROGRESS,
+        progress: Some(UPDATE_PROGRESS),
         running,
         product: "ota-test",
         board_revision: 1,
@@ -508,12 +513,10 @@ impl Here<'_> {
     /// last sector of the other slot.
     fn fingerprint(&self, flash: &mut impl Flash<Error = Problem>) -> Outcome<[u8; 32]> {
         let mut hash = Sha256::new();
-        let [first, second] = LAYOUT.selection;
         let other = self.device.running.other();
         let spare = LAYOUT.slot(other);
         for (start, length) in [
-            (first, SECTOR),
-            (second, SECTOR),
+            (SLOT_CHOICE.start, SLOT_CHOICE.size()),
             (UPDATE_PROGRESS.start, UPDATE_PROGRESS.size()),
             (spare, SECTOR),
             (LAYOUT.image_record(other), SECTOR),

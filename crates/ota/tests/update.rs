@@ -3,7 +3,7 @@
 mod common;
 
 use auris_boot::{Error as BootError, Flash, Reason, Slot};
-use auris_ota::{Boards, Error, Manifest, NotReady, Refusal, SAVE_EVERY};
+use auris_ota::{Boards, Device, Error, Manifest, NotReady, Refusal, SAVE_EVERY};
 use common::*;
 
 fn signed(manifest: &Manifest) -> Release {
@@ -147,7 +147,7 @@ fn untouched(f: &Sim, running: Slot) -> Vec<u8> {
     let mut data = f.data.clone();
     let other = LAYOUT.slot(running.other());
     for part in [
-        LAYOUT.selection[0]..LAYOUT.selection[1] + SECTOR as u32,
+        CHOICE.start..CHOICE.end,
         PROGRESS.start..PROGRESS.end,
         other..other + LAYOUT.slot_size,
     ] {
@@ -375,8 +375,50 @@ fn an_update_from_slot_b_with_nothing_selected_waits_for_its_selection() {
             .is_some()
     );
     assert_eq!(boot(&mut f).0, 1);
-    let erased = read::<4>(&mut f, LAYOUT.selection[1]);
+    let erased = read::<4>(&mut f, CHOICE.start + SECTOR as u32);
     assert_eq!(erased, [0xFF; 4]);
-    f.erase_sector(LAYOUT.selection[1]).unwrap();
+    f.erase_sector(CHOICE.start + SECTOR as u32).unwrap();
     install_and_confirm(&mut f, Slot::B, &r).unwrap();
+}
+
+/// Nano has one slot. A program there that tries an update gets a no before anything is even read.
+#[test]
+fn a_device_with_one_slot_takes_no_update() {
+    let nano = auris_chip_esp32::layout::NANO;
+    let r = release(2);
+    for (layout, progress) in [
+        (nano.boot, nano.update_progress),
+        (nano.boot, Some(PROGRESS)),
+        (LAYOUT, None),
+    ] {
+        let mut f = from_cable();
+        let before = f.data.clone();
+        for running in Slot::ALL {
+            let device = Device {
+                layout,
+                progress,
+                ..device(running)
+            };
+            let result = device.begin(&mut f, &r.manifest, &r.signature, |_| {
+                panic!("asked although there can be no update")
+            });
+            assert_eq!(
+                result.err(),
+                Some(Error::Refused(Refusal::NoUpdates)),
+                "{running:?}"
+            );
+        }
+        // Its limited flash is closed too.
+        let device = Device {
+            layout,
+            progress,
+            ..device(Slot::A)
+        };
+        let mut limited = device.limit(&mut f, || ());
+        for at in (0..before.len() as u32).step_by(SECTOR) {
+            assert!(limited.erase_sector(at).is_err());
+            assert!(limited.program(at, &[0; 4]).is_err());
+        }
+        assert!(f.log.is_empty() && f.data == before);
+    }
 }

@@ -9,7 +9,7 @@ Each fact has one place:
 |---|---|
 | `targets/<id>.toml` | What the module has: pins, buses, flash, and the faults of its chip |
 | The board file | The wiring, and the target that it is for |
-| `auris.toml` | The profile, and which board file the project uses |
+| `auris.toml` | The profile, its flash size if it has several, and which board file the project uses |
 
 ```toml
 schema = 1                      # version of this format
@@ -203,6 +203,11 @@ are first used.
 | `auris-i2c-device`, for any other, with a driver from the program | `bus` | `address`, required, `0x08` to `0x77` | `I2cDevice` |
 
 ## Checks
+
+`auris board check` runs these checks without a compiler and without a board, and
+`auris board check <file>` checks one board file, also outside a project. `auris explain HW-001` prints
+the long version of a code. `auris inspect pins` shows which pins are free, and `auris board init`
+starts another board file.
 
 A message looks like this:
 `boards/device.toml:10: HW-001: output of light has to drive GPIO34, which is only an input, so use

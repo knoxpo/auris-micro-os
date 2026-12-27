@@ -3,7 +3,8 @@
 //! `scripts/run.sh flash-test 180 "flash tests done"`
 //!
 //! It erases the whole slot that is not running twice, its first sectors more often, and leaves
-//! it empty.
+//! it empty. In Nano there is no such slot. It uses the settings instead, and leaves out what needs
+//! more than their two sectors.
 #![no_std]
 #![no_main]
 
@@ -18,7 +19,7 @@ use auris_boot::{
     Region, RegionError, RegionFlash,
 };
 use auris_chip_esp32::{
-    BOOTLOADER, LAYOUT,
+    BOOTLOADER, FLASH, LAYOUT, SETTINGS,
     flash::{FlashError, RomFlash, running_slot},
     reset, watchdog,
 };
@@ -38,7 +39,12 @@ fn panic(info: &PanicInfo) -> ! {
 const SECTOR: u32 = LAYOUT.sector_size;
 const PAGE: usize = 256;
 const PAGES: usize = SECTOR as usize / PAGE;
-const SECTORS: usize = (LAYOUT.slot_size / SECTOR) as usize;
+const TWO_SLOTS: bool = LAYOUT.slot_b.is_some();
+/// How many sectors there are to erase and write.
+const SECTORS: usize = match TWO_SLOTS {
+    true => (LAYOUT.slot_size / SECTOR) as usize,
+    false => (SETTINGS.size() / SECTOR) as usize,
+};
 
 static FAILED: AtomicU32 = AtomicU32::new(0);
 
@@ -85,14 +91,22 @@ fn main() -> ! {
 
 fn test(cx: ThreadCx) -> ! {
     if let Some(running) = running_slot() {
-        let spare = LAYOUT.slot_region(running.other());
+        let spare = match TWO_SLOTS {
+            true => LAYOUT.slot_region(running.other()),
+            false => SETTINGS,
+        };
         println!("slot {running:?} runs, so this uses {spare:x?}");
         // SAFETY: nothing else uses flash commands, the second core is stopped, and the windows
         // keep other threads and handlers in flash waiting.
         let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
         refusals(&mut flash, spare, LAYOUT.slot(running));
-        contents(&mut flash, spare);
-        other_threads(&cx, &mut flash, spare);
+        if TWO_SLOTS {
+            contents(&mut flash, spare);
+            other_threads(&cx, &mut flash, spare);
+        } else {
+            println!("left out: borders of sectors, and other threads during an update.");
+            println!("They need a second slot, and this layout has one");
+        }
         times(&cx, &mut flash, spare);
     } else {
         check(false, "started from a slot");
@@ -114,7 +128,7 @@ fn refusals(flash: &mut WindowedFlash, spare: Region, running: u32) {
     let mut refused = true;
     for offset in [
         BOOTLOADER.start,
-        LAYOUT.selection[0],
+        LAYOUT.slot_b.map_or(BOOTLOADER.end - 4, |b| b.selection[0]),
         running,
         spare.start - 4,
         spare.end - 4,
@@ -131,7 +145,8 @@ fn refusals(flash: &mut WindowedFlash, spare: Region, running: u32) {
     let size = unsafe { RomFlash::new() }.size();
     println!("the flash chip has {} KiB", size / 1024);
     let outside = Err(FlashError::Refused(Outside));
-    let mut refused = size >= 2 * 1024 * 1024 && size.is_multiple_of(SECTOR);
+    // The bootloader has set it, so that nothing behind the profile can be reached.
+    let mut refused = size == FLASH.visible;
     for offset in [size - 4, size, u32::MAX - 3] {
         refused &= flash.program(offset, &ones) == outside;
         refused &= flash.read(offset, &mut bytes) == outside;
@@ -227,7 +242,7 @@ fn other_threads(cx: &ThreadCx, flash: &mut WindowedFlash, spare: Region) {
 /// How long the last flash window was, in microseconds. This is how long threads stand still.
 static LAST: AtomicU32 = AtomicU32::new(0);
 
-/// Writes and erases every sector of the slot once.
+/// Writes and erases every sector of `spare` once.
 fn times(cx: &ThreadCx, flash: &mut WindowedFlash, spare: Region) {
     let mut erases = [0; SECTORS];
     let mut writes = [0; SECTORS * PAGES];
@@ -261,7 +276,7 @@ fn times(cx: &ThreadCx, flash: &mut WindowedFlash, spare: Region) {
         }
     }
     on_flash_window(cx, None);
-    check(right, "every sector of the slot keeps data and erases");
+    check(right, "every sector keeps data and erases");
 
     let shortest = show("erase 4 KiB", &mut erases);
     show("program 256 bytes", &mut writes);

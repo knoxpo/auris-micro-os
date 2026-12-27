@@ -41,9 +41,9 @@ pub fn has_no_lines(e: &io::Error) -> bool {
     e.raw_os_error() == Some(libc::ENOTTY)
 }
 
-pub struct Serial(File);
+pub struct Port(File);
 
-impl Serial {
+impl Port {
     pub fn open(port: &Path) -> Result<Self, Failure> {
         let file = OpenOptions::new()
             .read(true)

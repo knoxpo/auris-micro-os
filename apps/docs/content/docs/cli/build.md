@@ -42,7 +42,7 @@ After this, it prints the [build report](build-report.md): what takes flash and 
 # Checks the sizes and the content
 - [Budgets](build-report.md#budgets): The limits for flash and memory.
 - [Optional code](optional-code.md): Code for the radio, the ADC, updates or the battery that nobody asked for.
-# * Writes flash.bin | The first 1 MiB of flash, checked with the bootloader's own code
+# * Writes flash.bin | The start of flash with both, checked with the bootloader's own code
 ```
 
 ## If the program is too big

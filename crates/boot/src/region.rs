@@ -76,19 +76,27 @@ impl<'a, F: Flash, P: FnMut()> RegionFlash<'a, F, P> {
 
 impl<'a, F: Flash, P: FnMut()> RegionFlash<'a, F, P, 4> {
     /// What an update may change: the slot that is not `running`, the slot choice and
-    /// `progress`. The running slot can only be read.
+    /// `progress`. The running slot can only be read. A device that has only one slot, or no place for
+    /// the progress, cannot update itself, so there nothing can be written.
     pub fn for_update(
         flash: &'a mut F,
         layout: &Layout,
         running: Slot,
-        progress: Region,
+        progress: Option<Region>,
         pause: P,
     ) -> Self {
         let sector = |start| Region::new(start, start + layout.sector_size);
-        let [first, second] = layout.selection.map(sector);
+        let regions = match (&layout.slot_b, progress) {
+            (Some(slot_b), Some(progress)) => {
+                let [first, second] = slot_b.selection.map(sector);
+                [layout.slot_region(running.other()), progress, first, second]
+            }
+            // Nothing fits into these.
+            _ => [Region { start: 0, end: 0 }; 4],
+        };
         Self {
             flash,
-            regions: [layout.slot_region(running.other()), progress, first, second],
+            regions,
             read_only: Some(layout.slot_region(running)),
             sector_size: layout.sector_size,
             pause,
