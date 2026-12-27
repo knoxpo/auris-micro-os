@@ -19,6 +19,7 @@ auris = { path = "crates/auris" }
 # The operating system. Runs on any processor that has a port.
 auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
+auris-fs = { path = "crates/fs" }
 auris-kernel = { path = "crates/kernel" }
 auris-macros = { path = "crates/macros" }
 # Drivers of components. They know no chip, no pin and no kernel.

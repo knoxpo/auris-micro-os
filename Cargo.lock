@@ -80,6 +80,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-fs"
+version = "0.0.0"
+
+[[package]]
 name = "auris-gpio-button"
 version = "0.0.0"
 dependencies = [
@@ -397,6 +401,14 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-fs-size"
+version = "0.0.0"
+dependencies = [
+ "auris",
+ "auris-fs",
 ]
 
 [[package]]
