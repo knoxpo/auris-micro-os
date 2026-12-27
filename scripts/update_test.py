@@ -21,14 +21,21 @@ class Board:
         run("monitor", "--seconds", "1")
 
     def wait_for(self, sent):
-        # One KiB takes 95 to 125 ms, which is calculated, so this stops between 64 and 100 KiB.
-        time.sleep(1 + sent / 9216)
+        # One KiB takes 95 to 125 ms, which is calculated. The check of the offer takes 1.2 s, and the
+        # program says no for 1.5 s. So this stops between 64 and 100 KiB.
+        time.sleep(3.7 + sent / 9216)
 
     def free(self):
         pass
 
+    def held_back(self, seconds):
+        """Whether the restart waited for ten seconds. Without that, the rest of the transfer, the
+        restart and the trial take at most 16 s."""
+        return seconds > 20
+
     def end(self):
-        return True
+        """Nobody has looked at the rest of flash."""
+        return None
 
 
 class Emulator:
@@ -85,6 +92,13 @@ class Emulator:
         import termios
         fcntl.ioctl(self.other_end, termios.TIOCNXCL)
 
+    def held_back(self, _):
+        """The program prints five lines each second, also while it does not agree to the restart."""
+        with open(f"{work}/emulator.log", "rb") as f:
+            after = f.read().rpartition(b"update test: no restart for 10 s")[2]
+        wait, restart, _ = after.partition(b"restarting with the new version")
+        return bool(restart) and wait.count(b"the first program runs") > 40
+
     def end(self):
         self.chip.kill()
         self.chip.wait()
@@ -137,6 +151,9 @@ try:
     install("a release with the wrong key is refused", "wrong-key", 1, "does not know the key")
     install("a release for another product is refused", "wrong-product", 1, "this release is for other")
 
+    busy = "a program that is busy refuses"
+    install(busy, "0.0.2", 1, "it is busy")
+
     # The device saves how far it is at each 64 KiB.
     process = command("ota", "install", f"{work}/0.0.2.ota")
     device.wait_for(72 * 1024)
@@ -146,11 +163,14 @@ try:
     check("Ctrl-C stops it after 64 KiB", sent and int(sent[1]) >= 64, out)
     device.restart()
     runs("first")
+    install(busy, "0.0.2", 1, "it is busy")
     begin = time.monotonic()
     status, out = run("ota", "install", f"{work}/0.0.2.ota", "--json")
     result = json.loads(out.strip().splitlines()[-1])
     good = status == 0 and result["version"] == "0.0.2" and result["continued_at"] == 65536
-    check(f"after a restart it goes on at 64 KiB, and 0.0.2 is installed ({time.monotonic() - begin:.1f} s)", good, out)
+    seconds = time.monotonic() - begin
+    check(f"after a restart it goes on at 64 KiB, and 0.0.2 is installed ({seconds:.1f} s)", good, out)
+    check("the restart waited until the program agreed", device.held_back(seconds), out)
 
     runs("second")
     install("the same version is refused", "0.0.2", 1, "it runs this version already")
@@ -161,6 +181,9 @@ try:
     runs("second")
 finally:
     kept = device.end()
-check("nothing behind the profile was written", kept, "")
+if kept is None:
+    print("skip  nothing behind the profile was written: only the emulator shows that")
+else:
+    check("nothing behind the profile was written", kept, "")
 print(f"{device.name}: update tests done, {'FAILED' if failed else 'all passed'}")
 sys.exit(1 if failed else 0)

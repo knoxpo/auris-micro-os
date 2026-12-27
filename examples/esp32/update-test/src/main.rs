@@ -3,9 +3,11 @@
 #![no_std]
 #![no_main]
 
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 use auris::{
     Duration, MAX_THREADS, Priority, Stack, Thread, ThreadCx, info, println,
-    update::{self, Product},
+    update::{self, NotReady, Product},
 };
 
 const PRODUCT: Product = Product {
@@ -30,7 +32,39 @@ static TEXT: Thread = Thread::new("text", Priority::new(1), &TEXT_STACK, text);
 auris::app!(UPDATES, TEXT);
 
 fn updates(cx: ThreadCx) -> ! {
-    update::over_cable(cx, &PRODUCT, || Ok(()))
+    update::over_cable(cx, &PRODUCT, ready)
+}
+
+/// Milliseconds since the start.
+static NOW: AtomicU32 = AtomicU32::new(0);
+
+/// The first version says no at the first offer, three times during the transfer, and for ten seconds
+/// before the restart. That comes 1.5 s after the last part, so it is the first question that comes
+/// more than one second after a yes.
+fn ready() -> Result<(), NotReady> {
+    static QUESTIONS: AtomicU32 = AtomicU32::new(0);
+    /// 0 after a no.
+    static LAST_YES: AtomicU32 = AtomicU32::new(0);
+    static NOT_BEFORE: AtomicU32 = AtomicU32::new(0);
+    if NAME != "first" {
+        return Ok(());
+    }
+    let now = NOW.load(Relaxed);
+    let last_yes = LAST_YES.swap(0, Relaxed);
+    match QUESTIONS.fetch_add(1, Relaxed) {
+        0 => return Err(NotReady::Busy),
+        20..23 => return Err(NotReady::OutputActive),
+        23.. if last_yes != 0 && now - last_yes > 1000 => {
+            println!("update test: no restart for 10 s");
+            NOT_BEFORE.store(now + 10_000, Relaxed);
+        }
+        _ => {}
+    }
+    if now < NOT_BEFORE.load(Relaxed) {
+        return Err(NotReady::Busy);
+    }
+    LAST_YES.store(now, Relaxed);
+    Ok(())
 }
 
 /// Never sleeps, so updates have to work beside a program that is always busy. It is also what the
@@ -39,6 +73,7 @@ fn text(cx: ThreadCx) -> ! {
     let mut next = cx.now();
     let mut stack_used = 0;
     loop {
+        NOW.store((cx.now().as_micros() / 1000) as u32, Relaxed);
         if cx.now() < next {
             work();
             continue;
