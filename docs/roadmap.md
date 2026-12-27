@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 4 of 6 | 2.1 to 2.4 are done. A Mac paired with the ESP32, and stayed connected for an hour. What is left needs a phone |
+| M2 Radio contract | 5 of 6 | 2.0 to 2.4 are done. A Mac paired with the ESP32, and stayed connected for an hour. What is left needs a phone |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -32,7 +32,7 @@ A branch is created when its work starts. How branches work is described in
 |---|---|---|
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
 | M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, which has `feature/i2c-adc` in it | `phase/3-boards-and-sdk` |
-| 2.0 and 2.5 | `feature/bluetooth-host`, merged. What is left needs a phone | `phase/2-radio-contract` |
+| 2.5 | `feature/bluetooth-host`, merged. What is left needs a phone | `phase/2-radio-contract` |
 
 ## M0 Facts
 
@@ -127,7 +127,8 @@ our own hardware layer, so an Auris image still never holds `esp-hal`. `esp-phy`
 for the radio's analog part, is treated the same way. Both are published under MIT or Apache-2.0,
 and the copy keeps their licence texts.
 
-- [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
+- [x] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
+  Proof: an iPhone did all three on 27 December 2026. The heap reached 15,884 bytes, in [the result](../benchmarks/bluetooth-reference-iphone.txt).
 - [x] **2.1 eFuse and random numbers.**
   Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
   Works: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
@@ -152,7 +153,8 @@ and the copy keeps their licence texts.
   Built: the `bluetooth` example, a device named Auris that a phone can pair with. It counts connection time, lost connections and memory. Keys are not stored, and anyone near can pair at any time, so it is only for this test.
   Size: 390.9 KiB, 64.7 KiB less than in 0.5, in [the comparison](../benchmarks/bluetooth-fa7c9ffdc383.txt).
   With a Mac in place of a phone, on 27 December 2026 at commit 2bf284e: it saw the device and paired, and a later connection, which did not pair, held for 3,600 seconds without a loss. The radio's heap reached 11,328 bytes and did not grow. [The result](../benchmarks/bluetooth-hour-2bf284e.txt).
-  Missing: a phone, and the memory of the image from 0.5 to compare with. Also not tried: sending numbers every second for an hour, because the Mac did not subscribe.
+  The image from 0.5 reached 15,884 bytes with an iPhone, in [its result](../benchmarks/bluetooth-reference-iphone.txt). The two programs differ, so that is a rough comparison.
+  Missing: a phone. Also not tried: sending numbers every second for an hour, because the Mac did not subscribe.
 
 ## M3 to M10
 
