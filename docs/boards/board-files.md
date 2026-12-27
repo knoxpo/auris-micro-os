@@ -1,7 +1,5 @@
 # Board files
 
-> The code on this page is finished on the branch phase/3-boards-and-sdk, and is not in main yet.
-
 A board file says what is wired to which pin. The build [checks it](/auris-micro-os/docs/boards/checks.md) and turns it into [a module](/auris-micro-os/docs/sdk/board-module.md) for the program.
 
 Each fact has one place:
@@ -19,7 +17,7 @@ From a file to a device in your program:
 3. **It checks every pin and bus**
    - [Checks](/auris-micro-os/docs/boards/checks.md): A mistake stops the build, with the file, the line and the reason.
 4. **It writes a Rust module**
-   - [The board module](/auris-micro-os/docs/sdk/board-module.md): One field for each device.
+   - [The board module](/auris-micro-os/docs/sdk/board-module.md): One field for each device, with its driver.
 5. **Your program names the device**: board.light, and never GPIO23
 
 ## An example
@@ -35,10 +33,17 @@ target = "esp32-wroom-32"
 type = "i2c"
 bind = { sda = 21, scl = 22 }
 frequency_hz = 100000
+pull_up_ohms = 4700             # the resistors from each line to 3.3 V
 
 [devices.light]                 # any name in small letters
 driver = "auris-gpio-led"
 bind = { output = 23 }
+
+[devices.bell]
+driver = "auris-gpio-button"
+bind = { input = 32 }           # the button is between this pin and ground
+active_low = true
+pull = "up"
 
 [devices.distance]
 driver = "auris-vl53l0x"
@@ -50,21 +55,56 @@ address = 0x29
 
 ## Drivers
 
-**The drivers with these names are in development.** For now, a name only says what a device needs, and the module hands out exactly that.
-
 | Driver | `bind` | Settings | Type in the module |
 |---|---|---|---|
-| `auris-gpio-button` | `input` | `active_low`, `pull`, `debounce_ms`, `wake`, `edge_interrupt` | `Button` |
-| `auris-gpio-led` | `output` | `active_low` | `Switch` |
-| `auris-mock-indicator` | `output` | `active_low` | `Switch` |
-| `auris-vl53l0x` | `bus` | `address`, required | `I2cDevice` |
-| `auris-adc-voltage` | `input` | | `AnalogInput` |
+| `auris-gpio-button` | `input` | `active_low`, `pull`, `debounce_ms`, `long_press_ms`, `wake`, `edge_interrupt` | [`Button`](/auris-micro-os/docs/sdk/devices.md#buttons) |
+| `auris-gpio-led` | `output` | `active_low` | [`Light`](/auris-micro-os/docs/sdk/devices.md#lights) |
+| `auris-mock-indicator` | `output` | `active_low` | [`Indicator`](/auris-micro-os/docs/sdk/devices.md#lights) |
+| `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | [`DistanceSensor`](/auris-micro-os/docs/sdk/devices.md#a-distance) |
+| `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | [`VoltageInput`](/auris-micro-os/docs/sdk/devices.md#a-voltage) |
+| `auris-i2c-device`, for any other device | `bus` | `address`, required, `0x08` to `0x77` | [`I2cDevice`](/auris-micro-os/docs/sdk/devices.md#any-other-device-on-a-bus) |
 
 - `pull` is `"up"`, `"down"` or `"none"`. Without it, there is none.
 - `debounce_ms` is 50 if it is not there, and at most 1000.
-- `address` is from `0x08` to `0x77`.
-- A bus needs `frequency_hz`, from 10,000 to 400,000.
+- `long_press_ms` is 1000 if it is not there, and at most 60,000. With 0, there is no long press.
+- `wake` and `edge_interrupt` are read and checked, but nothing uses them yet.
+- A bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
 - The other settings are `false` if they are not there.
+
+Each driver is a package in [`drivers/`](https://github.com/knoxpo/auris-micro-os/blob/main/drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0. Every program compiles all of them, and the linker keeps those that the board file names.
+
+**No driver has been tried with a real part yet.** [Devices](/auris-micro-os/docs/sdk/devices.md) says what was tested.
+
+## A voltage
+
+A voltage above about 2.2 V needs two resistors:
+
+```toml
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }
+upper_ohms = 100000             # from the voltage to the pin
+lower_ohms = 100000             # from the pin to ground
+calibration = "boards/calibration.toml"     # optional
+```
+
+**The pin must never get more than 3.3 V.** With two resistors of 100 kOhm, 4.2 V become 2.1 V. Put 100 nF from the pin to ground, because such large resistors charge the ADC slowly.
+
+Resistors and ADC can both be several percent off. To correct that for one board, leave out `calibration`, apply two voltages that are far apart, and write down what the program reports and what a multimeter shows:
+
+```toml
+schema = 1
+
+[low]
+reported_mv = 3012
+measured_mv = 3050
+
+[high]
+reported_mv = 4118
+measured_mv = 4180
+```
+
+These numbers belong to one board, so another one needs its own file.
 
 ## Who checks
 

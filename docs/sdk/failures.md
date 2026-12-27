@@ -10,6 +10,8 @@ A program that fails does not stay broken: the device resets, keeps a record, an
 | The main stack or the interrupt stack overflows | At once, by a watchpoint of the processor | As for a panic |
 | The whole system hangs during the first five seconds | By the [watchdog](/auris-micro-os/docs/boards/espressif/esp32-devkit-v1/watchdog.md) | Reset, and a record at the next start |
 
+After a panic or an exception, the system switches all [lights and indicators](/auris-micro-os/docs/sdk/devices.md#lights) off before it does anything else. When a program hangs, they stay as they are.
+
 The [crash record](/auris-micro-os/docs/kernel/crash-records.md) says which thread was running. The next start prints it.
 
 ## After an update

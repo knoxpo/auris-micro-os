@@ -17,6 +17,7 @@
 - [Hello, line by line](/auris-micro-os/docs/sdk/hello.md): The smallest complete program, line by line.
 - [When a program fails](/auris-micro-os/docs/sdk/failures.md): What the system does after a panic, an exception, a stack overflow or a hang.
 - [The board module](/auris-micro-os/docs/sdk/board-module.md): Use devices by their name instead of pin numbers, with a module made from the board file.
+- [Devices](/auris-micro-os/docs/sdk/devices.md): Buttons, lights, a distance, a voltage and any other I2C device, with the drivers that Auris brings.
 - [Targets and boards](/auris-micro-os/docs/boards.md): The difference between a target, a board and a profile, and which ones exist.
 - [Profiles](/auris-micro-os/docs/boards/profiles.md): Five planned budgets for the flash, one family, and the one that works today.
 - [Board files](/auris-micro-os/docs/boards/board-files.md): Describe what is wired to which pin, in a file that the build checks.
@@ -33,6 +34,7 @@
 - [Scripts and tests](/auris-micro-os/docs/contributing/scripts.md): The scripts for checks, board tests, benchmarks and the emulator.
 - [The auris command](/auris-micro-os/docs/cli.md): What the auris command does, how to build it, and what all its commands share.
 - [A project and its files](/auris-micro-os/docs/cli/first-project.md): What auris new puts into a project, and which files you change.
+- [auris setup](/auris-micro-os/docs/cli/setup.md): Install the ESP32 compiler and the tools that auris needs, after it has shown what is missing.
 - [auris new](/auris-micro-os/docs/cli/new.md): Create a project for a target or a known board.
 - [auris build](/auris-micro-os/docs/cli/build.md): Compile the program and its bootloader, check both, and make one file for the flash.
 - [auris flash](/auris-micro-os/docs/cli/flash.md): Write a program to the board, see what is replaced, and what stays.

@@ -7,8 +7,8 @@ Auris Connect is the part of Auris for connections to phones and other devices, 
 | What | Where |
 |---|---|
 | [The size test](/auris-micro-os/docs/connect/size-test.md) of a Bluetooth program, and the decision to go on | `main` |
-| [Factory data](/auris-micro-os/docs/connect/factory-data.md): the address of the device and the ADC calibration | `phase/2-radio-contract` |
-| [Random numbers](/auris-micro-os/docs/connect/random-numbers.md) that are refused when they would not be random | `phase/2-radio-contract` |
+| [Factory data](/auris-micro-os/docs/connect/factory-data.md): the address of the device and the ADC calibration | `main` |
+| [Random numbers](/auris-micro-os/docs/connect/random-numbers.md) that are refused when they would not be random | `main` |
 | [The radio copy](/auris-micro-os/docs/connect/radio-copy.md): Espressif's driver on Auris' own hardware layer | `phase/2-radio-contract` |
 
 The [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md) lists what comes next.

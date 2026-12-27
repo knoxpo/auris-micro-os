@@ -4,11 +4,13 @@
 
 | Command | What it does |
 |---|---|
+| [`auris setup`](/auris-micro-os/docs/cli/setup.md) | Installs the compiler and tools for the ESP32 |
 | [`auris new`](/auris-micro-os/docs/cli/new.md) | Creates a project |
 | [`auris build`](/auris-micro-os/docs/cli/build.md) | Compiles the program and its bootloader, and checks both |
 | [`auris flash`](/auris-micro-os/docs/cli/flash.md) | Builds, writes to the board and restarts it |
 | [`auris monitor`](/auris-micro-os/docs/cli/monitor.md) | Restarts the board and shows its output |
 | [`auris doctor`](/auris-micro-os/docs/cli/doctor.md) | Checks the tools, the project and, if you want, the board |
+| `auris completion` | Prints the script for [the Tab key](#the-tab-key) |
 
 From an idea to a running board. Choose a state to see the commands:
 
@@ -27,10 +29,8 @@ From an idea to a running board. Choose a state to see the commands:
 
 ## Try it here
 
-This is the new, guided version of the command. It is on the branch `phase/3-boards-and-sdk`, and not in `main` yet. The rest of this page describes `main`.
-
 - Start typing, and a list shows what fits. In a real shell, the Tab key brings it.
-- Type `auris` alone to choose from a list.
+- Type `auris` alone to choose from a list of what you can do in this folder.
 - Type `auris new`, and it asks for whatever is missing.
 
 Interactive on the website: The auris command, emulated in the browser, with a board that is emulated too. Its help, completions and messages come from the real command. Write a program to the board, then make it panic or hang.
@@ -45,23 +45,36 @@ cargo build -p auris-cli
 
 The result is `target/debug/auris`. After an update of the repository, build it again. These pages write `auris` for the full path.
 
-`auris --help` lists all options.
+`auris --help` lists the commands, and `auris flash --help` explains one.
+
+## The Tab key
+
+`auris completion` prints a script that completes commands, options and ports. It works once `auris` is in your PATH. For zsh, add this line to `~/.zshrc`:
+
+```bash
+eval "$(auris completion zsh)"
+```
+
+It knows bash, fish and PowerShell too, and `auris completion --help` shows the line for each.
 
 ## For scripts
 
 With `--json`, every command prints its result as JSON and never asks a question. `monitor` prints one object for each line of output, and one at the end.
 
+These also stop all questions: `--no-input`, `AURIS_NO_INPUT=1`, `CI=1`, and output that goes to a file or a pipe. A missing answer then ends with exit code 2 and says what is missing.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | Success |
 | 1 | Failed |
-| 2 | Wrong usage |
+| 2 | Wrong usage, or an answer is missing |
 | 3 | The board was not found or does not answer |
-| 4 | The program or the bootloader is too big for its place in flash |
+| 4 | A [budget](/auris-micro-os/docs/cli/build-report.md#budgets) for flash or memory is exceeded |
+| 130 | You cancelled a question |
 
 ## Which port
 
-If exactly one USB serial adapter is connected, `auris` uses it. If there are several, choose one:
+If exactly one USB serial adapter is connected, `auris` uses it. If there are several, it asks. In a script, choose one:
 
 ```bash
 auris flash --port /dev/cu.usbserial-0001

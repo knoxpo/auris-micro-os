@@ -1,7 +1,5 @@
 # Factory data
 
-> The code on this page is finished on the branch phase/2-radio-contract, and is not in main yet.
-
 The factory writes some facts into the fuses of each ESP32. `auris_chip_esp32::efuse` reads them. It never burns a fuse, and it does not read the blocks that can hold keys.
 
 | Function | Gives |

@@ -1,7 +1,5 @@
 # Optional code
 
-> The code on this page is finished on the branch phase/3-boards-and-sdk, and is not in main yet.
-
 A program holds code for four things only if the project asks for it: the **radio**, the **ADC**, **updates** and the **battery**. Otherwise `auris build` fails with exit code 1 and names the package.
 
 ## How a project asks
@@ -22,7 +20,7 @@ It looks for words in the names of all packages. Inside Auris, it also looks at 
 
 The packages `trouble-host` and `esp-phy` count as radio too, by their full names.
 
-A package counts as soon as it is compiled, even if the linker drops it.
+A package counts as soon as it is compiled, even if the linker drops it. Only Auris's own [drivers](/auris-micro-os/docs/boards/board-files.md#drivers) are compiled for every program, so they count when their code is in it.
 
 ## What it does not find
 
@@ -35,4 +33,4 @@ Every program can confirm itself to the bootloader after a trial, and store a cr
 
 The `buttons` example is a program with two buttons. A test builds it as a project and compares every package and every Auris file in it with a list. None of the four is in it.
 
-This branch has no real code for any of the four yet. That the build refuses such code was tested with stand-in packages.
+The ADC code of Auris is found too, in a project that has a voltage in its board file. There is no real code for the other three yet. That the build refuses such code was tested with stand-in packages.

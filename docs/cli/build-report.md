@@ -1,7 +1,5 @@
 # Build report
 
-> The code on this page is finished on the branch phase/3-boards-and-sdk, and is not in main yet.
-
 `auris build` measures the finished program and reports what it takes, what is in it and why. With `--json`, the report is in the field `report`. The same JSON is in `target/auris/report.json`. `auris flash` shows only the first lines.
 
 ## Budgets
@@ -12,10 +10,10 @@
 | Bootloader | 48 KiB |
 | Main data RAM: data and thread stacks | 120 KiB. The region has 128 KiB, and the main stack needs at least 8 KiB |
 | Upper data RAM: large buffers | 98,768 bytes |
-| Instruction RAM | 127 KiB |
+| Instruction RAM | 127 KiB, after 1 KiB for the vectors |
 | RTC memory | 8 KiB |
 
-If one is exceeded, the build ends with exit code 4 and leaves no `flash.bin`. For a program or bootloader that is too big, the report still comes and shows the largest parts. If a memory region overflows, there is only a message, because the linker makes no program that could be measured.
+If one is exceeded, the build ends with exit code 4 and leaves no `flash.bin`. For a program or bootloader that is too big, the report still comes and shows the largest parts. If a memory region overflows, there is only a message, because the linker makes no program that could be measured. In JSON, that message is in `over_budget`.
 
 The parts of a program in flash start on pages of 64 KiB, so a small program has a lot of padding. New code fills that first, and only then the size grows.
 

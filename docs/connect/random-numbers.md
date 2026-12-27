@@ -1,7 +1,5 @@
 # Random numbers
 
-> The code on this page is finished on the branch phase/2-radio-contract, and is not in main yet.
-
 The ESP32 always gives numbers that look random. They only are while a noise source feeds the generator: the radio, or the ADC. Without one, somebody else could work them out. For a key, that would be fatal.
 
 So `auris_chip_esp32::random` refuses to give numbers then.
@@ -36,7 +34,7 @@ drop(source);
 
 `AdcNoise` lets ADC2 measure the chip's own reference again and again. When it is dropped, the settings of the ADC from before come back, and I2S0 is off. Pins 36 and 39 can see a short pulse when it starts. A number takes about 64 µs this way.
 
-It has to be dropped before the radio starts, because the radio needs the ADC too.
+`start` gives `None` if a source is already on, or if the ADC measures a voltage for the program. `AdcNoise` has to be dropped before the radio starts, because the radio needs the ADC too.
 
 ## What it can and cannot know
 

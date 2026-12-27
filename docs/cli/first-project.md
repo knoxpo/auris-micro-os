@@ -1,6 +1,12 @@
 # A project and its files
 
 ```bash
+auris new
+```
+
+In a terminal, this asks for the name, the profile and the board. The same without questions:
+
+```bash
 auris new device --profile micro --target esp32-wroom-32 --os-path <the repository>
 ```
 
@@ -16,7 +22,7 @@ Next: cd device && auris build
 |---|---|
 | `src/main.rs` | Your program. At first, [hello](/auris-micro-os/docs/sdk/hello.md) |
 | `auris.toml` | The profile, and which board file to use |
-| `boards/device.toml` | The board: its name and target |
+| `boards/device.toml` | The [board file](/auris-micro-os/docs/boards/board-files.md): its name and target, and later your wiring. With `--board`, it has the name of that board |
 | `Cargo.toml` | The dependency on `auris`, and the settings of the compiler |
 | `Cargo.lock` | The exact versions that Auris was tested with |
 | `build.rs` | Tells the linker which script to use |
@@ -24,7 +30,7 @@ Next: cd device && auris build
 | `rust-toolchain.toml` | Selects Espressif's Rust compiler |
 | `.gitignore` | Leaves out `target` |
 
-You change `src/main.rs`, and `Cargo.toml` when you add a package. Commit all of them, `Cargo.lock` too.
+You change `src/main.rs`, the board file when you connect something, and `Cargo.toml` when you add a package. Commit all of them, `Cargo.lock` too.
 
 ## The daily round
 

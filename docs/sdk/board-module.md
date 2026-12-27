@@ -1,17 +1,13 @@
 # The board module
 
-> The code on this page is finished on the branch phase/3-boards-and-sdk, and is not in main yet.
-
 `auris::board!()` turns the [board file](/auris-micro-os/docs/boards/board-files.md) of a project into a Rust module. The program then names a device, never a pin.
 
 ```rust
-use auris::embedded_hal::digital::OutputPin;
-
 auris::board!();
 
 fn ring(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only this thread takes the board");
-    let _ = board.light.output.set_high();
+    board.light.set(true);
     // ...
 }
 ```
@@ -23,29 +19,27 @@ fn ring(cx: ThreadCx) -> ! {
 
 ## The types
 
-They are in `auris::wiring`. The pins have the traits of `embedded-hal` 1.0, which `auris` passes on as `auris::embedded_hal`.
+Each device comes with the driver that the board file names. The types are in `auris::wiring`.
 
-| Type | Fields |
+| Type | What it does |
 |---|---|
-| `Button` | `input`, `active_low`, `debounce_ms`, `wake`, `edge_interrupt` |
-| `Switch`, something that is on or off | `output`, `active_low` |
-| `I2cBus` | `number`, `sda`, `scl`, `frequency_hz` |
-| `I2cDevice` | `address` |
-| `AnalogInput` | `input` |
+| `Button` | Reports when it is pressed, held for long, and let go |
+| `Light` | On or off |
+| `Indicator` | A light that stands for a pump or a valve on a test bench |
+| `DistanceSensor` | Measures how far away something is |
+| `VoltageInput` | Measures a voltage |
+| `I2cDevice` | Any other device on a bus, with a driver from your program |
 
-## The program acts on the settings
+[Devices](/auris-micro-os/docs/sdk/devices.md) shows how to use each of them.
 
-There are no finished drivers yet, so the module hands out pins and settings, and the program does the rest. For a button that means reading `active_low` and waiting for the contacts to settle:
+## Threads and devices
 
-```rust
-fn is_pressed(button: &mut Button) -> bool {
-    let Ok(high) = button.input.is_high();
-    high != button.active_low
-}
-```
+A thread owns the device and passes its `&cx`, so that other threads run while the driver waits. A device can also be sent to another thread, through a [queue](/auris-micro-os/docs/kernel/primitives.md).
 
-The `buttons` example does this for two buttons. It looks at them every 50 ms, which is longer than contacts bounce, and does not use `debounce_ms`.
+## No pins by number
 
-The pins of buses and analog inputs are not set up. A program can only ask for their number.
+`auris` gives a program no pin by its number. The exceptions are the names in `auris::wiring` that start with two underscores. The macro needs them, and programs must not use them.
 
-The test on the ESP32 ran with nothing wired to the pins.
+## What was tested
+
+`board-test` uses the bus, the analog input and the drivers through the module. It passes on the ESP32, with nothing wired to the pins.

@@ -5,7 +5,7 @@
 | Command | What it does |
 |---|---|
 | `scripts/setup.sh` | [Installs the tools](/auris-micro-os/docs/installation.md) |
-| `scripts/check.sh` | Tests on this computer, builds for every target, and builds a new project |
+| `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, compiles the `auris` command for other systems, and tests the installers |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package. Part of `check.sh` |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
 
@@ -19,6 +19,10 @@ These overwrite the first 1 MiB of the flash.
 | `scripts/run.sh kernel-test 60 "kernel tests done"` | Tests the kernel |
 | `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
+| `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
+| `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](/auris-micro-os/docs/sdk/board-module.md), with nothing wired to the board |
+| `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
+| `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](https://github.com/knoxpo/auris-micro-os/blob/main/docs/bench.md), which needs its parts |
 | `scripts/benchmark.sh` | [Measures the kernel](/auris-micro-os/docs/kernel/performance.md) and stores the result |
 | `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
 
@@ -26,7 +30,7 @@ The test commands fail if the board reports a failure. Some tests also erase fla
 
 | Test | Erases |
 |---|---|
-| `kernel-test` | 4 KiB at `0x1E0000` |
+| `kernel-test`, `bus-test` | 4 KiB at `0x1E0000` |
 | `crash-test` | The crash records from `0x1F0000` |
 | `chip-test` | The last 4 KiB, at `0x3FF000` |
 
