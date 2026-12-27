@@ -67,7 +67,7 @@ const layers: Layer[] = [
     id: 'kernel',
     name: 'Kernel',
     text: 'Decides which thread runs, and wakes those that wait. It knows no chip and allocates no memory.',
-    url: '/docs/kernel/threads',
+    url: '/docs/kernel',
     parts: [['Threads', 'works'], ['Time', 'works'], ['Primitives', 'works'], ['Trace', 'works']],
     bridge: 'The port interface: a short list of functions, such as read the clock, set the alarm and switch. This is the only way from the kernel to a chip.',
   },

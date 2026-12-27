@@ -8,6 +8,7 @@ import { docsDir } from './paths';
  * Only a person starts this. It touches no other branch, and no file outside dist/.
  */
 const branch = 'gh-pages';
+const domain = 'auris.knoxpo.com';
 const dist = join(docsDir, 'dist');
 const index = join(await mkdtemp(join(tmpdir(), 'auris-pages-')), 'index');
 
@@ -23,9 +24,11 @@ function run(cmd: string[], env: Record<string, string> = {}, show = false) {
 }
 
 if (run(['git', 'status', '--porcelain', '.'])) throw new Error('Commit the changes first');
-run([process.execPath, 'scripts/task.ts', 'check'], { DOCS_BASE: '/auris-micro-os/' }, true);
+run([process.execPath, 'scripts/task.ts', 'check'], { DOCS_BASE: '/' }, true);
 // Without this file, GitHub Pages leaves out names that begin with an underscore.
 await writeFile(join(dist, '.nojekyll'), '');
+// Each publish replaces the whole branch. Without this file, GitHub Pages forgets the domain.
+await writeFile(join(dist, 'CNAME'), `${domain}\n`);
 
 const source = run(['git', 'rev-parse', '--short', 'HEAD']);
 const from = run(['git', 'ls-remote', 'origin', `refs/heads/${branch}`]).split('\t')[0];

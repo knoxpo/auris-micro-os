@@ -28,10 +28,10 @@ export function DocsNav() {
 }
 
 /**
- * The full lockup. In the header it is 120 px wide by choice of the project owner, below the 160 px
+ * The full lockup. In the header it is 88 px wide by choice of the project owner, below the 160 px
  * that the brand guide asks for. Everywhere else it keeps to the guide.
  */
-export function Logo({ className = 'w-30' }: { className?: string }) {
+export function Logo({ className = 'w-22' }: { className?: string }) {
   return (
     <span className="au-logo">
       <img src={light} alt="Auris Micro OS" className={`${className} dark:hidden`} />
@@ -55,7 +55,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
   [
     'System',
     [
-      ['Kernel', '/docs/kernel/threads'],
+      ['Kernel', '/docs/kernel'],
       ['SDK', '/docs/sdk/package'],
       ['Boards', '/docs/boards'],
       ['Profiles', '/docs/boards/profiles'],

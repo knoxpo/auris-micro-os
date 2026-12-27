@@ -44,6 +44,8 @@ static LEVEL: Mutex<u32> = Mutex::new(0);
 
 **Priority inheritance.** While a more urgent thread waits for a mutex, its holder runs at the priority of that thread. So a thread in between cannot hold up the urgent one. This also works along a chain, when the holder itself waits for another mutex.
 
+::demo priority-inheritance Change the work of the sensor, with and without inheritance, to see how long the pump waits for a mutex that a less urgent thread holds.
+
 ```steps Three threads and one mutex
 # low locks the mutex | Priority 5
 # high wants it and has to wait | Priority 20
@@ -101,6 +103,6 @@ An interrupt handler must not wait, so it has calls of its own. They take an `&I
 | `EventFlags` | `set_from_isr` |
 | `ThreadId` | `notify_from_isr` |
 
-`ThreadId` also has `notify_from_anywhere`, in the package `auris-kernel`. It is for code that does not know whether a thread or a handler calls it, such as the waker of an [async task](async-tasks.md).
+Code that does not know whether it runs in a thread or in a handler can use `notify_from_anywhere`. It takes no proof of either. The waker of an [async task](async-tasks.md) does. In the package `auris-kernel`, `ThreadId` has it.
 
 A mutex has none, because an interrupt cannot wait for its holder.

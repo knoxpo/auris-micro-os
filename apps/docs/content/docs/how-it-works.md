@@ -72,6 +72,4 @@ The packages of the port use some of the lower ones directly too. The map leaves
 
 ## Ports
 
-A port defines the functions that [`crates/kernel/src/port.rs`](../../../../crates/kernel/src/port.rs) lists. In return, it calls `on_switch` when it switches threads and `on_alarm` from its timer interrupt.
-
-The ESP32 is the only port. The kernel, async tasks, the Bluetooth package, the boot logic and the crash records also build for RISC-V without a change, and `scripts/check.sh` tests that they do. No RISC-V chip runs them yet.
+A port connects the kernel to a chip with twelve functions. The ESP32 is the only one so far. [Ports](kernel/ports.md) lists the functions, and says what the kernel expects of each.

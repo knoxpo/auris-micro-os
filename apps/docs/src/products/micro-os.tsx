@@ -261,7 +261,12 @@ export default function MicroOs() {
 
       <Section
         title="The work below your product"
-        text="Every device needs these, and none of them is what you sell. So they are done once, here, and tested hard."
+        text={
+          <>
+            Every device needs these, and none of them is what you sell. So they are done once, here, and
+            tested hard. <Link to="/kernel">Meet the kernel below it all</Link>
+          </>
+        }
       >
         <Points
           points={[
@@ -293,7 +298,7 @@ export default function MicroOs() {
             {
               title: 'Ready for the next chip',
               text: 'The kernel reaches the chip through one small interface. It already builds for RISC-V.',
-              url: '/docs/how-it-works',
+              url: '/docs/kernel/ports',
             },
           ]}
         />

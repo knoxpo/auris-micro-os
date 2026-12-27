@@ -13,6 +13,92 @@ export const budgets = [
  */
 export const snippets = {
   program: { language: 'rust', code: program },
+  semaphore: {
+    language: 'rust',
+    code: `static READY: Semaphore = Semaphore::new(0);
+
+fn sensor(cx: ThreadCx) -> ! {
+    loop {
+        cx.sleep(Duration::from_millis(100));
+        READY.release(&cx);
+    }
+}
+
+fn screen(cx: ThreadCx) -> ! {
+    loop {
+        let _ = READY.acquire(&cx, Deadline::NEVER);
+        println!("a new value");
+    }
+}`,
+  },
+  mutex: {
+    language: 'rust',
+    code: `static LEVEL: Mutex<u32> = Mutex::new(0);
+
+fn refill(cx: &ThreadCx) -> Result<(), TimedOut> {
+    let mut level = LEVEL.lock(cx, Deadline::NEVER)?;
+    *level += 1;
+    Ok(())
+} // unlocked here`,
+  },
+  queue: {
+    language: 'rust',
+    code: `static SAMPLES: Queue<u16, 8> = Queue::new();
+
+fn store(cx: &ThreadCx, sample: u16) {
+    if let Err(Full(lost)) = SAMPLES.send(cx, sample, Deadline::NOW) {
+        println!("no room for {lost}");
+    }
+}
+
+fn next(cx: &ThreadCx) -> Result<u16, TimedOut> {
+    SAMPLES.receive(cx, Deadline::NEVER)
+}`,
+  },
+  flags: {
+    language: 'rust',
+    code: `const WATER: u32 = 1 << 0;
+const POWER: u32 = 1 << 1;
+static STATE: EventFlags = EventFlags::new();
+
+fn water_is_there(cx: &ThreadCx) {
+    STATE.set(cx, WATER);
+}
+
+fn ready(cx: &ThreadCx) -> Result<u32, TimedOut> {
+    STATE.wait(cx, Wait::All(WATER | POWER), Deadline::NEVER)
+}`,
+  },
+  notification: {
+    language: 'rust',
+    code: `const STOP: u32 = 1 << 0;
+
+fn stop(cx: &ThreadCx, pump: ThreadId) {
+    pump.notify(cx, STOP);
+}
+
+fn pump(cx: ThreadCx) -> ! {
+    loop {
+        if let Ok(bits) = cx.wait_notification(Deadline::NEVER) {
+            println!("got {bits:#b}");
+        }
+    }
+}`,
+  },
+  handlerRefused: {
+    language: 'rust',
+    code: `fn handler(cx: &IsrCx) {
+    READY.acquire(cx, Deadline::NEVER);
+    // expected \`&ThreadCx\`, found \`&IsrCx\`
+}`,
+  },
+  handler: {
+    language: 'rust',
+    code: `fn handler(cx: &IsrCx) {
+    READY.release_from_isr(cx);
+    // wakes the thread, and never waits
+}`,
+  },
   boardFile: { language: 'toml', code: boardFile },
   lampProgram: { language: 'rust', code: lampProgram },
   report: {
