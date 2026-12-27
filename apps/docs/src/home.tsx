@@ -3,7 +3,7 @@ import { type ReactNode, useRef } from 'react';
 import { Link } from 'react-router';
 import { BoardLanes } from './board-lanes';
 import { Boards } from './boards';
-import CliEmulator from './demos/cli-emulator';
+import { CliScene } from './cli-scene';
 import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
 import { ModuleMark } from './marks';
@@ -183,10 +183,16 @@ export function Home() {
           </Section>
 
           <Section
-            title="Try the command line"
-            text="No board needed. Start typing and the list shows what fits, or type auris alone and choose. Then write a program to the emulated board, and make it crash."
+            title="From an idea to a running device"
+            text={
+              <>
+                Watch a project from its first command to its first signal, with a button and a lamp.
+                The drivers are still in development.{' '}
+                <Link to="/cli">Try the command yourself</Link>
+              </>
+            }
           >
-            <CliEmulator />
+            <CliScene />
           </Section>
 
           <Section

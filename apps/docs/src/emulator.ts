@@ -284,15 +284,18 @@ function create(args: string[], shell: Shell): Answer {
 
 const check = (name: string, message = '') => `ok       ${name.padEnd(17)} ${message}`.trimEnd();
 
-/** The steps and the box of a build. The times are those of one real build. */
-const built = (name: string): Line[] => [
+/** What one real build reported: the size of the program in KiB, and two times in seconds. */
+const hello = { program: 81, seconds: ['13.90', '11.19'] };
+
+/** The steps and the box of a build. */
+export const built = (name: string, { program, seconds } = hello): Line[] => [
   line('Step 1 of 3  the program', 'step'),
-  line(`   Compiling ${name} v0.1.0 (~/${name})\n    Finished \`release\` profile [optimized + debuginfo] target(s) in 13.90s`, 'dim'),
+  line(`   Compiling ${name} v0.1.0 (~/${name})\n    Finished \`release\` profile [optimized + debuginfo] target(s) in ${seconds[0]}s`, 'dim'),
   line('Step 2 of 3  the bootloader', 'step'),
-  line('   Compiling auris-bootloader-esp32 v0.0.0\n    Finished `release` profile [optimized + debuginfo] target(s) in 11.19s', 'dim'),
+  line(`   Compiling auris-bootloader-esp32 v0.0.0\n    Finished \`release\` profile [optimized + debuginfo] target(s) in ${seconds[1]}s`, 'dim'),
   line('Step 3 of 3  checks and flash.bin', 'step'),
   line(
-    `Built ${name} 0.1.0\n  profile     micro\n  target      ${TARGET}\n  program     81 of 704 KiB\n  bootloader  23 of 48 KiB\n  for flash   target/auris/flash.bin`,
+    `Built ${name} 0.1.0\n  profile     micro\n  target      ${TARGET}\n  program     ${program} of 704 KiB\n  bootloader  23 of 48 KiB\n  for flash   target/auris/flash.bin`,
     'box',
   ),
 ];

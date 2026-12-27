@@ -1,5 +1,6 @@
 import data from './cli-data.json';
 import { program } from './emulator';
+import { boardFile, lampProgram } from './scene-files';
 
 /** The budgets of a new project, as the real command reported them. */
 export const budgets = [
@@ -12,6 +13,8 @@ export const budgets = [
  */
 export const snippets = {
   program: { language: 'rust', code: program },
+  boardFile: { language: 'toml', code: boardFile },
+  lampProgram: { language: 'rust', code: lampProgram },
   report: {
     language: 'json',
     code: JSON.stringify(

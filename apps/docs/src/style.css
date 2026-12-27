@@ -3457,6 +3457,192 @@ button.au-part:hover,
   background: #b0b1ff;
 }
 
+/* The scene on the home page. Its size stays the same from start to end. */
+.au-terminal-bar button {
+  margin-inline-start: 0.75rem;
+  padding: 0.1875rem;
+  border-radius: 0.25rem;
+  color: #f8f7f3;
+  vertical-align: -0.25rem;
+}
+.au-terminal-bar button:hover {
+  background: #272b3a;
+}
+.au-terminal-bar svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+.au-play .au-screen {
+  overflow: hidden;
+}
+.au-play-item {
+  display: flex;
+  gap: 0.75rem;
+  padding-block: 0.0625rem;
+  color: #8b8fa5;
+}
+.au-play-item > :nth-child(2) {
+  flex: none;
+}
+.au-play-item[data-chosen] {
+  color: #f8f7f3;
+}
+.au-play-item[data-chosen] > :first-child {
+  color: #88d1aa;
+}
+.au-play-cursor {
+  display: inline-block;
+  width: 0.5rem;
+  height: 1rem;
+  background: #b0b1ff;
+  vertical-align: -0.1875rem;
+}
+.au-edit {
+  counter-reset: line;
+}
+.au-edit li {
+  display: flex;
+  min-height: 1.6em;
+  counter-increment: line;
+  white-space: pre;
+}
+.au-edit li::before {
+  content: counter(line);
+  flex: none;
+  width: 1.5rem;
+  margin-inline-end: 1rem;
+  color: #6f748c;
+  text-align: end;
+}
+.au-edit span {
+  color: var(--shiki-dark);
+}
+.au-edit [data-now] > span {
+  width: var(--typed);
+  overflow: hidden;
+  border-inline-end: 2px solid #b0b1ff;
+}
+.au-play-steps {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.375rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid #272b3a;
+  color: #8b8fa5;
+  font: 500 0.75rem var(--font-sans);
+}
+.au-play-steps li {
+  padding-top: 0.5rem;
+  border-top: 2px solid #343849;
+}
+.au-play-steps li[data-state] {
+  border-color: #7475d6;
+}
+.au-play-steps li[data-state="done"] {
+  color: #b8bbcb;
+}
+.au-play-steps li[data-state="now"] {
+  border-color: #b0b1ff;
+  color: #f8f7f3;
+}
+.au-bench {
+  width: 100%;
+  max-width: 17rem;
+  margin-inline: auto;
+}
+.au-bench :is(.line, .case, .cap, .lamp) {
+  fill: none;
+  stroke: var(--color-fd-muted-foreground);
+  stroke-width: 2;
+  transition: stroke 120ms, fill 120ms;
+}
+.au-bench text {
+  fill: var(--color-fd-muted-foreground);
+  font: 500 11px var(--font-mono);
+  text-anchor: middle;
+}
+.au-bench :is(.line, .part) {
+  opacity: 0.35;
+  stroke-dasharray: 3 4;
+  transition: opacity 400ms;
+}
+.au-bench text {
+  stroke: none;
+}
+.au-bench[data-wired] :is(.line, .part) {
+  opacity: 1;
+  stroke-dasharray: none;
+}
+.au-bench .chip {
+  fill: #1b1e2b;
+}
+.au-bench .pins {
+  fill: #c9a45c;
+}
+.au-bench .core {
+  fill: #3a3e52;
+  transition: fill 200ms;
+}
+.au-bench[data-board="resets"] .core {
+  fill: #b0b1ff;
+}
+.au-bench[data-board="runs"] .core {
+  fill: #88d1aa;
+}
+.au-bench .glow {
+  fill: #f2be7d;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.au-bench[data-pressed] .glow {
+  opacity: 0.3;
+}
+.au-bench[data-pressed] :is(.line, .case) {
+  stroke: var(--color-fd-primary);
+}
+.au-bench[data-pressed] .cap {
+  fill: var(--color-fd-primary);
+  stroke: var(--color-fd-primary);
+}
+.au-bench[data-pressed] .lamp {
+  fill: #f2be7d;
+  stroke: #f2be7d;
+}
+.au-play-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+.au-play-state::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--color-fd-muted-foreground);
+}
+.au-play-state[data-board="runs"]::before {
+  background: #4fae7f;
+}
+.au-play-state[data-board="resets"]::before {
+  background: var(--auris-brand);
+}
+.au-play-text {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-height: 6.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-fd-border);
+}
+@media (max-width: 40rem) {
+  .au-play-steps {
+    gap: 0.25rem;
+    padding-inline: 0.75rem;
+    font-size: 0.6875rem;
+  }
+}
+
 /* ---- the layers ---- */
 .au-layers {
   display: grid;
