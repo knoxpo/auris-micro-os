@@ -13,8 +13,8 @@ host() {
     cargo test --locked --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
     # The update core once more in both layouts of Lite. The first run has that of Micro.
-    cargo test --locked -p auris-ota --features auris-chip-esp32/lite-1m --target-dir target/host &&
-    cargo test --locked -p auris-ota --features auris-chip-esp32/lite-512k --target-dir target/host &&
+    cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
+    cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
     # The part of the bench without a chip. Its program does not build here.
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
@@ -42,7 +42,7 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
-    -p auris-ota -p auris-signature -p auris-storage \
+    -p auris-ota -p auris-ota-link -p auris-signature -p auris-storage \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
@@ -55,14 +55,15 @@ esp32() {
     scripts/own_code.sh
 }
 # The bootloader and the tests that run on the board, in both layouts of Lite and in
-# Nano. Each has to fit. `ota-test` needs a second slot, so for Nano its build has to stop.
+# Nano. Each has to fit. `ota-test` and `update-test` need a second slot, so for Nano their
+# builds have to stop.
 small() {
   local AURIS_PROFILE test tests out built=target/esp32/xtensa-esp32-none-elf/release
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
     tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test"
-    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test"
+    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test"
     for test in $tests; do
       cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
         --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
@@ -70,13 +71,15 @@ small() {
           "target/flash/$AURIS_PROFILE-$test" || return
     done
   done
-  out=$(cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-    --target-dir target/esp32 -p example-esp32-ota-test --features auris-chip-esp32/nano 2>&1)
-  if [ $? -eq 0 ] || ! grep -qF "a program there cannot update itself" <<<"$out"; then
-    echo "$out"
-    echo "a build of ota-test for Nano did not stop with its message"
-    return 1
-  fi
+  for test in ota-test update-test; do
+    out=$(cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
+      --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args 2>&1)
+    if [ $? -eq 0 ] || ! grep -qF "a program there cannot update itself" <<<"$out"; then
+      echo "$out"
+      echo "a build of $test for Nano did not stop with its message"
+      return 1
+    fi
+  done
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {

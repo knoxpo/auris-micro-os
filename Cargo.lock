@@ -109,17 +109,22 @@ version = "0.0.0"
 dependencies = [
  "auris-board",
  "auris-boot",
+ "auris-chip-esp32",
+ "auris-ota",
+ "auris-ota-link",
  "auris-pack",
  "cliclack",
  "console",
  "crossterm",
  "libc",
+ "p256",
  "serde_json",
  "sha2 0.11.3",
  "strsim",
  "toml_edit",
  "unicode-width",
  "windows-sys 0.101.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -186,6 +191,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-ota-link"
+version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-ota",
+ "p256",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "auris-pack"
 version = "0.0.0"
 dependencies = [
@@ -233,6 +249,8 @@ dependencies = [
  "auris-crash",
  "auris-kernel",
  "auris-kernel-esp32",
+ "auris-ota",
+ "auris-ota-link",
  "auris-runtime-esp32",
 ]
 
@@ -978,6 +996,13 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-update-test"
+version = "0.0.0"
+dependencies = [
+ "auris",
 ]
 
 [[package]]

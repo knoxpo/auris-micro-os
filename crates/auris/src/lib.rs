@@ -57,6 +57,29 @@ pub use embedded_hal;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
 
+/// Takes signed updates, with the feature `update`. A program without it holds none of this code.
+///
+/// It needs a thread of its own:
+///
+/// ```ignore
+/// use auris::update::{self, Product};
+///
+/// const PRODUCT: Product = Product {
+///     name: env!("CARGO_PKG_NAME"),
+///     board_revision: 1,
+///     epoch: 0,
+///     keys: &[(1, *include_bytes!("../lamp.pub"))],
+/// };
+/// static UPDATE_STACK: Stack<{ update::STACK }> = Stack::new();
+/// static UPDATES: Thread = Thread::new("updates", Priority::new(3), &UPDATE_STACK, updates);
+///
+/// fn updates(cx: ThreadCx) -> ! {
+///     update::over_cable(cx, &PRODUCT, || Ok(()))
+/// }
+/// ```
+#[cfg(all(feature = "update", feature = "esp32", target_arch = "xtensa"))]
+pub use auris_start_esp32::update;
+
 #[cfg(all(target_os = "none", not(feature = "esp32")))]
 compile_error!("choose the chip as a feature of the auris package, such as features = [\"esp32\"]");
 

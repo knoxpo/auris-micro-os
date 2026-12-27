@@ -69,6 +69,24 @@ impl Serial {
         Ok(count)
     }
 
+    /// Hands all of it to the system.
+    pub fn write(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        let mut last = Instant::now();
+        while !bytes.is_empty() {
+            match self.port.write(bytes)? {
+                0 if last.elapsed() > Duration::from_secs(5) => {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                0 => sleep(Duration::from_millis(1)),
+                count => {
+                    bytes = &bytes[count..];
+                    last = Instant::now();
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// macOS can deliver old bytes many times over, also after the reset, until the chip sends
     /// new ones. So only what follows the banner of the new start counts. A chip that prints no
     /// banner is shown as it is.

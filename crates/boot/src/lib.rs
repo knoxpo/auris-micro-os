@@ -340,6 +340,16 @@ pub fn confirm<F: Flash>(
     }
 }
 
+/// Whether the running slot still has to confirm that it works.
+pub fn on_trial<F: Flash>(flash: &mut F, layout: &Layout, running: Slot) -> Result<bool, F::Error> {
+    let Some(slot_b) = &layout.slot_b else {
+        return Ok(false);
+    };
+    let current = selections(flash, slot_b)?;
+    let newest = current.iter().flatten().find(|(_, s)| !s.rejected);
+    Ok(newest.is_some_and(|(_, s)| s.slot == running && !s.confirmed))
+}
+
 /// Returns the slot's image record if the image is complete, intact, for this target and
 /// one that the port can load.
 pub fn check_image<F: Flash>(

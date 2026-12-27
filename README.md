@@ -42,6 +42,7 @@ scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, a
 scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
 scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
 scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
+scripts/update_test.sh board                          # sign updates and send them over the cable with `auris ota`
 scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
 scripts/run.sh async-test 60 "async-test: ok"         # test async tasks, and the Bluetooth host without the radio
 scripts/run.sh radio-start 60 "radio-start: ok"       # start the Bluetooth controller
@@ -51,13 +52,15 @@ scripts/stress.sh minute                              # stress the kernel for a 
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
 scripts/setup.sh emulator                             # optional: get Espressif's emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
+scripts/update_test.sh emulator                       # the updates over the cable, there
 ```
 
 The test commands fail if the board reports a failure, or if the program crashes or restarts without
 a plan. Some tests also erase flash above the first 1 MiB: `flash-test` and `ota-test` all of slot
 B, `storage-test` the settings and pairing keys, 64 KiB from `0x1E0000`, and `crash-test` the crash
 records from `0x1F0000`. `kernel-test`, `bus-test`, `chip-test` and `ota-test` use 4 KiB at
-`0x019000`, which is reserved. `ota-test` ends in slot B. The next `run.sh` or `auris flash` starts
+`0x019000`, which is reserved. `update_test.sh` erases both slots, the slot choice and the progress
+of updates, and ends in slot B. `ota-test` ends in slot B. The next `run.sh` or `auris flash` starts
 from slot A again.
 
 `AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before `scripts/run.sh` or `scripts/emulator.sh` runs

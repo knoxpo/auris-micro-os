@@ -1,0 +1,298 @@
+//! `auris ota`: makes the keys, signs a release, and brings it to a device over the cable.
+
+mod key;
+mod link;
+mod release;
+
+use std::{fs, path::PathBuf, time::Instant};
+
+use auris_ota::{Boards, MAX_MANIFEST, Manifest};
+use auris_ota_link::State;
+
+use crate::{
+    build,
+    commands::Options,
+    monitor,
+    output::{Failure, object, string},
+    port, project, serial, ui,
+};
+use key::PrivateKey;
+use link::Link;
+use release::Release;
+
+/// The settings that this version of Auris writes, and the place of each part in flash. A device
+/// refuses other numbers.
+const SETTINGS: u32 = 1;
+const FLASH_LAYOUT: u32 = 1;
+
+/// `auris ota key`
+pub fn key(options: &Options, json: bool) -> Result<String, Failure> {
+    let here = project::here()?;
+    let folder = project::folder(&here);
+    let name = match (&options.word, folder) {
+        (Some(name), _) => name.clone(),
+        (None, Some(folder)) => project::name(folder),
+        (None, None) => {
+            return Err(Failure::usage(
+                "a name for the key is missing, such as `auris ota key lamp`. In a project it is the name of that",
+            ));
+        }
+    };
+    key::check_name(&name)?;
+    let private = match options.value("--file") {
+        Some(file) => PathBuf::from(file),
+        None => key::default_file(&name)?,
+    };
+    let public = folder.unwrap_or(&here).join(format!("{name}.pub"));
+    let again = options.has("--public");
+    let key = if again {
+        if options.has("--id") {
+            return Err(Failure::usage(
+                "--id is only for a new key. This one has its ID",
+            ));
+        }
+        PrivateKey::read(&private)?
+    } else {
+        // Before anything is made.
+        key::check_new(&public)?;
+        PrivateKey::create(&private, number(options, "--id")?.unwrap_or(1))?
+    };
+    key::write_public(&public, &key.public())?;
+
+    let shown = public.strip_prefix(&here).unwrap_or(&public).display();
+    if json {
+        return Ok(object(&[
+            ("ok", "true".into()),
+            ("id", key.id.to_string()),
+            ("private_key", string(&private.display().to_string())),
+            ("public_key", string(&public.display().to_string())),
+        ]));
+    }
+    let first = if again {
+        format!("Wrote the public half of key {} once more", key.id)
+    } else {
+        format!("Made key {} for {name}", key.id)
+    };
+    let text = format!(
+        "{first}\n  private  {}\n  public   {shown}",
+        private.display()
+    );
+    Ok(format!(
+        "{}\n\nThe private key is not encrypted. Whoever has that file can sign updates for your devices, and\nwithout it nobody can. Keep a copy in a safe place, and never put it into Git.\nThe public key belongs into the program, among the `keys` of its `update::Product`:\n\n  ({}, *include_bytes!(\"../{name}.pub\"))",
+        ui::result(&text),
+        key.id
+    ))
+}
+
+/// `auris ota sign`
+pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
+    let here = project::here()?;
+    let file = options.value("--file").map(PathBuf::from);
+    if file.is_some() && (options.has("--no-build") || options.has("--locked")) {
+        return Err(Failure::usage(
+            "--file is a finished build, so it does not go together with --no-build and --locked",
+        ));
+    }
+    let project = match &file {
+        Some(_) => project::folder(&here).map(project::name),
+        None => Some(project::name(project::need_folder(&here)?)),
+    };
+    let product = options.value("--product").map(str::to_owned).or(project);
+    let product = product.ok_or_else(|| {
+        Failure::usage("--product is missing. Give the name that the program has for itself")
+    })?;
+    let boards = boards(options.value("--boards").unwrap_or("1"))?;
+    let epoch = number(options, "--epoch")?.unwrap_or(0);
+    let sequence = number(options, "--sequence")?.unwrap_or(0);
+    // Before the build, which takes longer than finding out that there is no key.
+    let key = PrivateKey::read(&match options.value("--key") {
+        Some(file) => PathBuf::from(file),
+        None => {
+            key::check_name(&product)?;
+            key::default_file(&product)?
+        }
+    })?;
+
+    let (flash, folder) = match file {
+        Some(file) => {
+            let flash = fs::read(&file)
+                .map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))?;
+            let folder = file.parent().map(PathBuf::from).unwrap_or_default();
+            (flash, folder)
+        }
+        None => {
+            let locked = options.has("--locked");
+            let image = if options.has("--no-build") {
+                build::existing(locked)?
+            } else {
+                build::build(locked, false)?.0
+            };
+            (image.flash, image.folder)
+        }
+    };
+    let (layout, record, image) = release::image_in(&flash)?;
+    let build: String = record.sha256[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let manifest = Manifest {
+        product: &product,
+        boards,
+        target: record.target,
+        size: record.length,
+        sha256: record.sha256,
+        version: record.version,
+        epoch,
+        oldest_bootloader: 0,
+        settings: SETTINGS,
+        flash_layout: FLASH_LAYOUT,
+        release: sequence,
+        build: &build,
+        key: key.id,
+    };
+    let mut buffer = [0; MAX_MANIFEST];
+    let bytes = manifest.encode(&mut buffer).ok_or_else(|| {
+        Failure::usage(format!(
+            "the product {product:?} does not fit. Use 1 to 32 visible ASCII characters"
+        ))
+    })?;
+    let release = Release {
+        signature: key.sign(bytes),
+        manifest: bytes,
+        image,
+    };
+    let version = release::version(record.version);
+    let out = match options.value("--out") {
+        Some(out) => PathBuf::from(out),
+        None => folder.join(format!("{product}-{version}.ota")),
+    };
+    release::write(&out, &release)?;
+    if json {
+        return Ok(object(&[
+            ("ok", "true".into()),
+            ("file", string(&out.display().to_string())),
+            ("product", string(&product)),
+            ("version", string(&version)),
+            ("layout", string(layout.name)),
+            ("key", key.id.to_string()),
+            ("build", string(&build)),
+            ("image_bytes", image.len().to_string()),
+        ]));
+    }
+    let boards: Vec<_> = manifest
+        .boards
+        .as_slice()
+        .iter()
+        .map(u16::to_string)
+        .collect();
+    let shown = out.strip_prefix(&here).unwrap_or(&out).display();
+    Ok(ui::result(&format!(
+        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  release  {shown}",
+        key.id,
+        layout.name,
+        boards.join(", "),
+        image.len().div_ceil(1024),
+    )))
+}
+
+/// `auris ota install`
+pub fn install(options: &Options, json: bool) -> Result<String, Failure> {
+    let file = options.word.as_ref().map(PathBuf::from).ok_or_else(|| {
+        Failure::usage(
+            "the release is missing, such as `auris ota install lamp-1.2.0.ota`. `auris ota sign` makes it",
+        )
+    })?;
+    let bytes = fs::read(&file)
+        .map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))?;
+    let release = Release::read(&bytes).map_err(|problem| {
+        Failure::failed(format!(
+            "{} {problem}. Make it again with `auris ota sign`",
+            file.display()
+        ))
+    })?;
+    // `read` has checked it.
+    let manifest = Manifest::decode(release.manifest).expect("it was read before");
+    let version = release::version(manifest.version);
+
+    let port = match options.value("--port") {
+        None => port::ask()?,
+        port => port::choose(port)?,
+    };
+    port::check_free(&port)?;
+    serial::on_ctrl_c(&monitor::STOP);
+    let begin = Instant::now();
+    ui::step(1, 3, "asking the device");
+    let mut link = Link::open(&port)?;
+    let before = link.first_status()?;
+    if before.product != manifest.product {
+        return Err(Failure::failed(format!(
+            "the device on {} is {}, but this release is for {}",
+            port.display(),
+            before.product,
+            manifest.product
+        )));
+    }
+    let old = release::version(before.version);
+    // The last try may have been stopped right before its end.
+    let is_there = before.version == manifest.version && before.state == State::OnTrial;
+    let mut from = 0;
+    if !is_there {
+        ui::step(
+            2,
+            3,
+            &format!("sending {version} to {}, which runs {old}", before.product),
+        );
+        from = link.send(&release, &old)?;
+        ui::took("Sent", begin.elapsed());
+    }
+    ui::step(
+        3,
+        3,
+        "the restart, and five seconds in which it has to prove itself",
+    );
+    link.result(manifest.version, before.version)?;
+
+    if json {
+        return Ok(object(&[
+            ("ok", "true".into()),
+            ("port", string(&port.display().to_string())),
+            ("product", string(manifest.product)),
+            ("version", string(&version)),
+            ("version_before", string(&old)),
+            ("continued_at", from.to_string()),
+            ("image_bytes", manifest.size.to_string()),
+        ]));
+    }
+    let before = if is_there {
+        "it was there already, and has proved itself now".into()
+    } else {
+        format!("in place of {old}, in {}", ui::duration(begin.elapsed()))
+    };
+    Ok(ui::result(&format!(
+        "Installed {} {version} on {}\n  {before}",
+        manifest.product,
+        port.display()
+    )))
+}
+
+fn number(options: &Options, name: &str) -> Result<Option<u32>, Failure> {
+    let read = |value: &str| {
+        value.parse().map_err(|_| {
+            Failure::usage(format!(
+                "{name} {value} is not a number from 0 to {}",
+                u32::MAX
+            ))
+        })
+    };
+    options.value(name).map(read).transpose()
+}
+
+fn boards(list: &str) -> Result<Boards, Failure> {
+    let numbers: Result<Vec<u16>, _> = list.split(',').map(str::parse::<u16>).collect();
+    let boards = numbers.ok().and_then(|numbers| Boards::new(&numbers));
+    boards.ok_or_else(|| {
+        Failure::usage(format!(
+            "--boards {list} does not fit. Give up to 8 board revisions, the lowest first, such as 1,2"
+        ))
+    })
+}

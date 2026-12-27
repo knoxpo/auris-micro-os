@@ -1,0 +1,146 @@
+---
+description: How a program takes signed updates over the USB cable, and the messages on the line.
+branch: phase/4-ota-core
+code:
+  - crates/ota-link/src/frame.rs
+  - crates/ota-link/src/message.rs
+  - crates/ota-link/src/service.rs
+  - ports/esp32/start/src/update.rs
+  - examples/esp32/update-test/src/main.rs
+  - scripts/update_test.sh
+---
+
+# Updates over the cable
+
+A program can take a signed update over the serial line, while it runs and prints. [`auris ota install`](../cli/ota.md#auris-ota-install) sends it.
+
+**It has not run on the ESP32 yet.** [What was tested](#what-is-tested) says where it ran.
+
+## Add it to a program
+
+Make a key with [`auris ota key`](../cli/ota.md#auris-ota-key), and turn on the feature `update` of `auris` in `Cargo.toml`. Then give updates a thread:
+
+```rust
+use auris::update::{self, Product};
+
+const PRODUCT: Product = Product {
+    name: env!("CARGO_PKG_NAME"),
+    board_revision: 1,
+    epoch: 0,
+    keys: &[(1, *include_bytes!("../lamp.pub"))],
+};
+static UPDATE_STACK: Stack<{ update::STACK }> = Stack::new();
+static UPDATES: Thread = Thread::new("updates", Priority::new(3), &UPDATE_STACK, updates);
+
+fn updates(cx: ThreadCx) -> ! {
+    update::over_cable(cx, &PRODUCT, || Ok(()))
+}
+```
+
+Add `UPDATES` to `auris::app!`. Write this first version with `auris flash`. All later ones can come as updates.
+
+The last argument decides whether the device may update now. Return `Err(NotReady::Busy)`, `Power` or `OutputActive`, and the device refuses. It is asked before flash is changed, and again before the restart, which waits until the answer is `Ok`.
+
+- The thread takes **all serial input**. The program cannot read any itself.
+- A thread that is more urgent must not work for longer than 80 ms without a pause. Otherwise input gets lost, and the transfer takes longer.
+- With `nano`, the build stops, because Nano has one slot.
+
+In the test program, all of this takes about 66 KB of flash and 17.5 KB of memory, 16 KiB of it for the stack. The thread used up to 7,420 bytes of the stack in the emulator. A program without the feature stays the same to the byte.
+
+## What the device does
+
+```steps From the offer to the new version
+# Offer | The manifest and its signature
+- [Checks](updates.md): Signature, product, board, size and version. Flash is not erased before all of them pass
+# * Parts | At most 1 KiB each, in order
+- Progress: Saved every 64 KiB
+# Finish | The device reads the whole image back and compares its SHA-256
+# Restart | 1.5 seconds later, if the program agrees
+- [Trial](trial.md): The new version has to run for five seconds, or the old one comes back
+```
+
+The transfer needs no trust in the cable. Whatever arrives, only an image that a known key has signed is ever selected.
+
+## The messages
+
+The computer asks, and the device answers. If no reply comes, the computer sends the same request again. Each request says what it is about, so the device can get it twice, late or not at all. A part that is not the next one is not written, and the reply names the one that is.
+
+| Kind | Request | Holds |
+|---|---|---|
+| 1 | Hello | Nothing |
+| 2 | Offer | The signature, 64 bytes. Then the manifest, up to 256 bytes |
+| 3 | Part | Release, 4 bytes. Offset, 4 bytes. Then 1 to 4096 bytes of the image |
+| 4 | Finish | Release, 4 bytes |
+
+| Kind | Reply | Holds |
+|---|---|---|
+| 129 | Status | The running version, 3 times 2 bytes. Its state, 1 byte. Then the product, up to 32 visible ASCII characters |
+| 130 | Ready | Release, 4 bytes. Offset of the next part, 4 bytes. The largest part that the device takes, 2 bytes |
+| 131 | Done | Release, 4 bytes. The new version starts at the next restart |
+| 132 | Refused | The reason, 1 byte |
+
+Numbers have the lowest byte first. *Release* is the CRC-32 of the manifest. It protects nothing, and only keeps late parts of one release out of another. The state is 0 for a confirmed version, 1 for one on trial, and 2 when the restart is about to come.
+
+| Reason | Meaning | Reason | Meaning |
+|---|---|---|---|
+| 1 | No second slot | 11 | Needs a newer bootloader |
+| 2 | Manifest not readable | 12 | Another flash layout |
+| 3 | Unknown key or wrong signature | 13 | The program is busy |
+| 4 | Another product | 14 | Too little power |
+| 5 | Another board revision | 15 | An output is on |
+| 6 | Another profile, flash size or chip | 16 | The running version is on trial |
+| 7 | Too large | 17 | Flash failed |
+| 8 | The same version | 18 | Wrong length of a part |
+| 9 | An older version | 19 | The image is not the signed one |
+| 10 | An older security epoch | 20 | No such offer, for example after a restart |
+
+After a restart of the device, a part gets reason 20. The computer then offers the release again, and the reply says where to go on.
+
+## The frames
+
+The messages share the line with the text of the program. Each one is in a frame:
+
+| Bytes | Holds |
+|---|---|
+| 0 | The version of this format, 1 |
+| 1 | The kind of message |
+| 2 to 3 | A number that the computer chooses. The reply repeats it |
+| from 4 | The message |
+| last 4 | CRC-32 of all bytes before |
+
+These bytes are encoded with COBS, which leaves no zero byte in them, and stand between two zero bytes. Text holds no zero bytes, so it is never part of a frame. Whatever is between two zero bytes counts only with the right version, length and checksum. Everything else is ignored.
+
+The receiver has one buffer of fixed size, and what does not fit is dropped up to the next zero byte. It allocates nothing, and never waits for the rest of a frame.
+
+The messages know nothing about the frames. A transport that keeps messages apart by itself, such as Bluetooth, can carry the same ones without them.
+
+## Why no byte is lost
+
+While flash is erased, no thread runs. Received bytes then have to wait.
+
+| | |
+|---|---|
+| One byte at 115200 baud | 0.087 ms |
+| The longest erase that we measured on the ESP32 | 23.8 ms, or 275 bytes |
+| Room in the driver | 1024 bytes, or 89 ms, and 64 more in the chip |
+
+The interrupt for input is in RAM and goes on during an erase. So even a computer that sends without a pause stays within the room, as long as the thread reads again within 89 ms. `chip-test` showed the driver's part on the ESP32: 65,536 bytes at full speed during 40 erases, and none was lost.
+
+The protocol does not need that much. The computer waits for the reply to each part, and the device replies after it has written it. So nothing arrives during an erase, except a request that is sent twice. If a byte is lost all the same, the checksum is wrong, and the part is sent again.
+
+A part of 1024 bytes takes 91 ms on the line and up to 33.5 ms in flash. That makes at least 105 ms for each KiB, so 100 KiB take 11 to 13 seconds. This is a calculation, not a measurement.
+
+## What is tested
+
+On the computer, the real `auris` command sends releases over a pseudo terminal to the real service, with simulated flash in the layout of `micro`:
+
+- Frames are lost, damaged, doubled and cut, with text between them.
+- The transfer breaks at every part and goes on.
+- The device restarts in the middle, and the cable goes away.
+- These are refused: a wrong key, another product, an older version, a damaged file, and an image that is too large.
+
+The tests of the messages, the frames and the service also run in the layouts of both sizes of `lite`.
+
+In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
+
+Not tested yet: anything of it on the ESP32, and on Windows or Linux as the computer.

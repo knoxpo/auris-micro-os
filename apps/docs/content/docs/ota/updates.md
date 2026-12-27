@@ -12,7 +12,7 @@ code:
 
 # Take an update
 
-The package `auris-ota` takes an update in parts and writes it to the slot that does not run. It does not care how the parts arrive. **No transfer exists yet**, and the `auris` package does not offer updates to a program yet.
+The package `auris-ota` takes an update in parts and writes it to the slot that does not run. It does not care how the parts arrive. [Updates over the cable](cable.md) are the one way that exists, and a program that uses them needs nothing from this page.
 
 A test, `ota-test`, updates itself with a copy of its own image. It passes on the ESP32 with the profile `micro`.
 
@@ -53,7 +53,7 @@ let verifier = Keys(KEYS);
 
 An unknown ID, a key that is not a point on the curve and a wrong signature are all refused in the same way. With an empty list, every update is refused.
 
-The mathematics comes from the packages `p256` and `ecdsa` of RustCrypto. Only a program that uses `auris-ota` or `auris-signature` gets the signature check. `hello` holds none of it. Pairing over Bluetooth also uses `p256`. The command that makes keys and signs a release does not exist yet.
+The mathematics comes from the packages `p256` and `ecdsa` of RustCrypto. Only a program that uses `auris-ota` or `auris-signature` gets the signature check. `hello` holds none of it. Pairing over Bluetooth also uses `p256`. [`auris ota`](../cli/ota.md) makes keys and signs releases.
 
 ## Limited flash
 

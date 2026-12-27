@@ -250,6 +250,11 @@ impl Update {
         self.written
     }
 
+    /// Whether this update began with exactly this manifest.
+    pub fn is_of(&self, manifest: &[u8]) -> bool {
+        self.manifest == <[u8; 32]>::from(Sha256::digest(manifest))
+    }
+
     /// Goes on from saved progress, if it is of this manifest and the slot still holds it.
     fn resume<F: Flash>(&mut self, flash: &mut F, saved: &Record) -> Result<(), F::Error> {
         if saved.manifest != self.manifest || saved.written > self.image.length {

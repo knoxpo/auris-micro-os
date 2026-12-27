@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::reg;
+use crate::{cpu, reg};
 
 /// The send buffer at its second address. Writes through the usual one can get lost.
 const FIFO: usize = 0x6000_0000;
@@ -31,13 +31,17 @@ impl Console {
         (unsafe { reg::read(STATUS) } >> 16) & 0xFF
     }
 
-    /// Sends these bytes as they are. Returns when all of them are in the send buffer.
-    pub fn send(bytes: &[u8]) {
-        for &byte in bytes {
-            while Self::waiting() >= 126 {}
-            // SAFETY: there is room in the send buffer.
-            unsafe { reg::write(FIFO, u32::from(byte)) };
-        }
+    /// Puts these bytes into the send buffer, if there is room for all of them. No text of another
+    /// thread or an interrupt gets between them. At most 126 bytes.
+    pub fn send_together(bytes: &[u8]) -> bool {
+        cpu::masked(|| {
+            let fits = Self::waiting() as usize + bytes.len() <= 126;
+            for &byte in bytes.iter().filter(|_| fits) {
+                // SAFETY: there is room in the send buffer.
+                unsafe { reg::write(FIFO, u32::from(byte)) };
+            }
+            fits
+        })
     }
 
     /// Waits until everything has left the buffer, plus the byte being sent.
@@ -50,7 +54,11 @@ impl Console {
 
 impl fmt::Write for Console {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        Self::send(s.as_bytes());
+        for byte in s.bytes() {
+            while Self::waiting() >= 126 {}
+            // SAFETY: there is room in the send buffer.
+            unsafe { reg::write(FIFO, u32::from(byte)) };
+        }
         Ok(())
     }
 }
