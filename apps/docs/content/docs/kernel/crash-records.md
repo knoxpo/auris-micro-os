@@ -15,7 +15,7 @@ When a program crashes, the device resets and starts again. A crash record tells
 | `uptime_us` | How long the program had run. After a hang, the last sign of life of the supervisor, or 0 without one |
 | `thread` | The name of the thread, up to 16 bytes. For a self-test, the name of the check |
 | `message` | File, line and text of the panic, up to 120 bytes |
-| `address` | What the program read, wrote or jumped to, after a processor exception that has such an address |
+| `address` | The instruction that failed, after a processor exception. If it used a memory address that is not allowed, that one is in the message |
 | `build` | The first 8 bytes of the program's SHA-256, as [`auris build`](../cli/build.md) shows them |
 | `stack` | The most that this thread ever used of its stack |
 | `fullest` | The same for the thread that has the least room left |
@@ -25,6 +25,10 @@ A record holds no memory of the program, so no key gets there by itself. The tex
 After a hang, nobody could look at the stacks, so that record has neither them nor an address. Records of older versions of Auris stay readable, without the new fields.
 
 Processor exceptions and overrun stacks end in a panic, so they leave a record too.
+
+Only the first crash counts. The marks of the stacks come last, because they need the kernel's own data. If that is damaged, the record stays as it was and has no marks.
+
+A panic before the program has looked at the last crash has no thread and no build ID, because the ones that are still there belong to the program before. A hang in that short time, right after the bootloader, still gets the thread and the build ID of the program before.
 
 ## Two steps
 
@@ -68,5 +72,9 @@ On the ESP32, the records are in the 64 KiB from `0x1F0000`. There are 16 sector
 Each record has a checksum. A power cut while one is stored can lose that record and the oldest ones, but never the newest one before it. A sector that does not keep the data is skipped.
 
 [`auris inspect crashes`](../cli/crashes.md) shows them on the computer, and `auris::crash_record(&cx, 0)` returns the latest one to the program.
+
+## What it costs
+
+The records are in every program with the `auris` package. The address, the build ID, the marks of the stacks and the function that reads records made `hello` larger by 664 bytes of flash in `micro`, 588 in `lite` and 828 in `nano`, and by 64 bytes of data RAM.
 
 The new fields and the records of the supervisor have run only in the emulator, not on the ESP32 yet.

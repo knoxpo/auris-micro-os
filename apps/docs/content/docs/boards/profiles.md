@@ -84,7 +84,7 @@ Know what it lacks before you choose it:
 
 - **No second slot.** A new program replaces the old one. If the cable comes off in between, the board starts nothing until the next [`auris flash`](../cli/flash.md).
 - **No [trial](../ota/trial.md).** A new version that does not work stays.
-- **No watchdog of the system once the program runs.** If it hangs, nothing restarts it.
+- **No watchdog of the system once the program runs,** unless the program has a [supervisor](../sdk/supervisor.md). Without one, nothing restarts it if it hangs.
 - **No updates by the program itself.** `auris-ota` refuses each one before it reads or writes flash. Use a cable.
 - **Less room for settings**, about 3 KiB, and none for pairing keys.
 - **Two crash records**, and no radio data.

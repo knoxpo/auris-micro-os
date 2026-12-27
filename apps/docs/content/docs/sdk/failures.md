@@ -32,7 +32,7 @@ For the first five seconds, a new version is [on trial](../ota/trial.md). If it 
 
 A program written with [`auris flash`](../cli/flash.md) has no trial. If it fails, it simply starts again.
 
-After the five seconds, the version has confirmed itself. If it fails later, the same version starts again.
+After the five seconds, the version has confirmed itself. With a [supervisor](supervisor.md), it does that only once its self-test passes, within 60 seconds. If it fails later, the same version starts again.
 
 ## What is not noticed without a supervisor
 

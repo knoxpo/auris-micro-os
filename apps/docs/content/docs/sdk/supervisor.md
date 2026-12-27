@@ -30,6 +30,8 @@ fn sensor(cx: ThreadCx) -> ! {
 
 Call `check_in` once in the loop of the thread, and never from another thread. The limit is 10 ms to one hour, counted from the start for the first time. Leave room for threads that are more urgent.
 
+If anything in the program writes to flash, also settings or an update, stay well above 0.4 seconds. One erase can take that long, and no thread runs in that time. So a shorter limit can reset a device that works.
+
 No thread is started again alone. Threads share memory, and nobody knows what the broken one left there.
 
 ## What it notices
@@ -52,7 +54,9 @@ A new version is [on trial](../ota/trial.md) after an update. With a supervisor,
 - every thread has checked in, and none is late
 - every check of `self_test` returns `true`
 
-If that does not happen within 60 seconds, the device leaves a record with the name of the check and resets, and the bootloader goes back to the version before. A check has to answer at once, because the most urgent thread asks it every 100 ms. So let a thread do the work and store the result, and let the check read it.
+If that does not happen within 60 seconds, the device leaves a record with the name of the check and resets, and the bootloader goes back to the version before. A check has to answer at once, because the most urgent thread asks it every 100 ms. So let a thread do the work and store the result, and let the check read it. The checks run on the stack of the supervisor, and only about 1.5 KB of that is free.
+
+If flash does not take the confirmation, the supervisor tries again until the 60 seconds are over. Then the record names `confirmation`. Only the tests on the computer cover that.
 
 A device that is not on trial never runs the checks.
 
@@ -70,10 +74,10 @@ for record in (0..).map_while(|n| auris::crash_record(&cx, n)) {
 
 Measured with `hello` and one thread that checks in:
 
-| Profile | Flash | RAM |
-|---|---|---|
-| `micro`, `lite` | 440 bytes | 1,048 bytes |
-| `nano` | 1,520 bytes | 3,100 bytes |
+| Profile | Flash | Data RAM | Instruction RAM |
+|---|---|---|---|
+| `micro`, `lite` | 216 bytes less | 1,048 bytes | 168 bytes |
+| `nano` | 1,136 bytes | 3,100 bytes | 312 bytes |
 
 In `micro` and `lite`, it takes the place of the thread that ends the trial, so only the difference counts. Its stack is 3 KiB. In the emulator, it used 1,552 bytes of that.
 

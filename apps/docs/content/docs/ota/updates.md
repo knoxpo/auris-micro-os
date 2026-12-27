@@ -79,6 +79,8 @@ let device = Device { epoch, /* ... */ };
 
 Call it at each start. It raises the number only if the running version is confirmed, so while a version is on trial, the one before it stays welcome. Tests on the computer cut the power at every write and erase, together with the confirmation. The number never goes down, and never goes up before the confirmation. If the power goes between the two, the next start makes up for it.
 
+The store keeps 64 bytes for this number that no other value can take, so it has room also when the program has filled the store. An error means that flash does not work, or that another version of Auris wrote the settings. Then the device takes no update until the settings are repaired, for example over the cable.
+
 **This stops accidents, and nobody who has the board in hand.** The number lies in ordinary flash, and with a cable everybody can erase it or write any old program. Clearing all settings removes it too, until the next start.
 
 It has run in the emulator, not on the ESP32 yet.
