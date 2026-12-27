@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
+import { products } from './products';
 
 export const repository = 'https://github.com/knoxpo/auris-micro-os';
 
@@ -16,6 +17,7 @@ export function Logo({ className = 'w-40' }: { className?: string }) {
 }
 
 const columns: Array<[title: string, links: Array<[label: string, url: string]>]> = [
+  ['Products', products.map(({ name, url }) => [name, url])],
   [
     'Start',
     [
@@ -37,30 +39,22 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     ],
   ],
   [
-    'Tools',
-    [
-      ['CLI', '/docs/cli'],
-      ['Auris Connect', '/docs/connect'],
-      ['Auris OTA', '/docs/ota'],
-      ['llms.txt', `${import.meta.env.BASE_URL}llms.txt`],
-    ],
-  ],
-  [
     'Project',
     [
       ['GitHub', repository],
       ['Roadmap', `${repository}/blob/main/docs/roadmap.md`],
       ['Contributing', '/docs/contributing/branches'],
+      ['llms.txt', `${import.meta.env.BASE_URL}llms.txt`],
       ['Knoxpo', 'https://knoxpo.com'],
     ],
   ],
 ];
 
 function FooterLink({ url, children }: { url: string; children: ReactNode }) {
-  return url.startsWith('/docs') ? <Link to={url}>{children}</Link> : <a href={url}>{children}</a>;
+  return url.startsWith('/') && !url.endsWith('.txt') ? <Link to={url}>{children}</Link> : <a href={url}>{children}</a>;
 }
 
-/** The foot of the home page: where everything is. */
+/** The foot of the home page and the product pages: where everything is. */
 export function Footer() {
   return (
     <footer className="au-footer">

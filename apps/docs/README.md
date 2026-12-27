@@ -82,6 +82,13 @@ page holds only that.
 Ideas for later: priority inheritance, the build report, a checker for board files, and a decoder for
 crash records. Joinbud itself can be used once its packages are published.
 
+## Product pages
+
+`/micro-os`, `/cli`, `/connect` and `/ota` present one product each and lead to its documentation.
+They are in `src/products/`, their names and addresses in `src/products.ts`, and the parts that they
+share in `src/product.tsx`. Each ends with what works today and what does not, so update that list
+when an item is finished. `src/site.test.ts` checks their links.
+
 ## Brand and home page
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change

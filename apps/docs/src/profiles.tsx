@@ -28,7 +28,7 @@ const purposes = {
 };
 
 /** The five profiles, with the names, colours and flash budgets of the brand kit. */
-const profiles = (Object.keys(pictures) as Array<keyof typeof pictures>).map((id) => ({
+export const profiles = (Object.keys(pictures) as Array<keyof typeof pictures>).map((id) => ({
   id,
   ...pictures[id],
   name: tokens.profiles[id].name,

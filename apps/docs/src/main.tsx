@@ -35,6 +35,10 @@ import {
 } from 'react-router';
 import { Illustration } from './blocks';
 import { Home } from './home';
+import Cli from './products/cli';
+import Connect from './products/connect';
+import MicroOs from './products/micro-os';
+import Ota from './products/ota';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
 import { withIcons } from './marks';
@@ -237,9 +241,16 @@ function App({ data }: { data: Data }) {
   return (
     <RootProvider search={{ SearchDialog: SearchDialogWithData }}>
       {/* A new page starts at the top, and Back returns to where the reader was. */}
-      <ScrollRestoration />
+      {/* Every first page of a visit has the key `default`, so those go by their address. */}
+      <ScrollRestoration
+        getKey={({ key, pathname }) => (key === 'default' ? pathname : key)}
+      />
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/micro-os" element={<MicroOs />} />
+        <Route path="/cli" element={<Cli />} />
+        <Route path="/connect" element={<Connect />} />
+        <Route path="/ota" element={<Ota />} />
         <Route path="*" element={<Documentation data={data} />} />
       </Routes>
     </RootProvider>

@@ -1078,7 +1078,7 @@ button.au-part:hover,
 .au-footer .au-copyright {
   margin-top: 3.5rem;
 }
-:is(.au-hero, .au-sections, .au-footer) :is(a, button):focus-visible {
+:is(.au-hero, .au-product, .au-sections, .au-footer) :is(a, button):focus-visible {
   outline: 3px solid var(--color-fd-primary);
   outline-offset: 3px;
 }
@@ -1089,6 +1089,840 @@ button.au-part:hover,
   .au-cursor,
   .au-diagram .wire.light {
     animation: none;
+  }
+}
+
+/* ---- the product pages ---- */
+.au-product {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-fd-border);
+}
+.au-traces {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--color-fd-primary);
+  opacity: 0.2;
+  mask-image: linear-gradient(100deg, transparent 20%, #000 75%);
+}
+.au-traces path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.au-traces circle {
+  fill: var(--color-fd-background);
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.au-product > .au-wide {
+  position: relative;
+  display: grid;
+  align-items: center;
+  gap: 3rem;
+  padding-block: clamp(3rem, 7vw, 6rem);
+}
+@media (min-width: 64rem) {
+  .au-product:not([data-wide]) > .au-wide {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 4rem;
+  }
+}
+.au-product-text {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 36rem;
+}
+.au-product-name {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  font: 600 1.125rem var(--font-display);
+}
+.au-product h1 {
+  font-size: clamp(2.5rem, 5.4vw, 3.75rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.au-product-text > p:not(.au-product-name) {
+  color: var(--color-fd-muted-foreground);
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+.au-panels[data-count="2"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+:is(.au-product, .au-sections) .faint {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
+}
+
+/* Midnight in both themes, as the pictures of the modules. */
+.au-dark {
+  min-width: 0;
+  padding: 1.25rem 1.5rem 1.5rem;
+  border: 1px solid #343849;
+  border-radius: var(--auris-radius-panel);
+  background: #12141d;
+  color: #f8f7f3;
+  line-height: 1.55;
+}
+:is(.au-product, .au-sections) .au-dark .faint {
+  color: #9a9eb3;
+}
+.au-dark .au-button[data-primary] {
+  flex: none;
+  gap: 0.5rem;
+  background: #b0b1ff;
+  color: #12141d;
+}
+.au-dark .au-button[data-primary]:hover {
+  background: #c6c7ff;
+}
+.au-dark .au-button svg {
+  width: 1.125rem;
+}
+:is(.au-product, .au-sections) .au-dark :is(a, button, input):focus-visible {
+  outline-color: #b0b1ff;
+}
+.au-dark-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2rem;
+  margin-bottom: 1.25rem;
+  color: #b8bbcb;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-dark-title button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid #343849;
+  border-radius: 0.5rem;
+}
+.au-dark-title svg {
+  width: 0.875rem;
+}
+.au-dark input[type="range"] {
+  display: block;
+  width: 100%;
+  height: 1.5rem;
+  accent-color: #b0b1ff;
+  cursor: pointer;
+}
+
+.au-scheduler {
+  display: grid;
+}
+.au-scheduler > svg {
+  width: 100%;
+  overflow: visible;
+}
+.au-scheduler svg text {
+  fill: #b8bbcb;
+  font: 500 13px var(--font-mono);
+}
+.au-scheduler svg .faint {
+  fill: #9a9eb3;
+  font-size: 12px;
+}
+.au-scheduler svg [data-now] text:first-child {
+  fill: #fff;
+  font-weight: 700;
+}
+.au-scheduler svg rect {
+  fill: #7475d6;
+}
+.au-scheduler svg [data-thread="pump"] rect {
+  fill: #c6c7ff;
+}
+.au-scheduler svg [data-thread="log"] rect {
+  fill: #474a86;
+}
+.au-scheduler svg g rect.rail {
+  fill: #1b1e2b;
+}
+.au-scheduler .press {
+  stroke: #f2be7d;
+  stroke-width: 1.5;
+  stroke-dasharray: 3 4;
+}
+.au-scheduler-act,
+.au-plug-act {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1rem 1.25rem;
+  min-height: 4.5rem;
+  margin-top: 1.25rem;
+  font-size: 0.9375rem;
+}
+.au-scheduler > .faint {
+  margin-top: 0.75rem;
+}
+@media (max-width: 40rem) {
+  .au-dark {
+    padding: 1rem 1.125rem 1.25rem;
+  }
+  .au-scheduler-act,
+  .au-plug-act {
+    grid-template-columns: 1fr;
+    align-content: start;
+    min-height: 8rem;
+  }
+}
+
+/* The five variants. */
+.au-variants {
+  overflow: hidden;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+}
+.au-variant {
+  display: grid;
+  align-items: center;
+  gap: 1.5rem 2.5rem;
+  padding: clamp(1.5rem, 4vw, 3rem);
+  border-bottom: 1px solid var(--color-fd-border);
+  background: linear-gradient(120deg, color-mix(in oklab, var(--au-mark) 16%, transparent), transparent 60%);
+}
+.au-variant img {
+  width: 13.5rem;
+  max-width: none;
+}
+.au-variant-flash {
+  color: var(--au-mark-text);
+  font: 700 clamp(1.5rem, 3vw, 2.125rem) / 1.2 var(--font-display);
+  letter-spacing: -0.03em;
+}
+.au-variant-purpose {
+  font: 600 1.25rem / 1.3 var(--font-display);
+}
+.au-variant .faint {
+  margin-top: 0.375rem;
+}
+@media (min-width: 56rem) {
+  .au-variant {
+    grid-template-columns: 1fr 1fr 1fr;
+    min-height: 13rem;
+  }
+}
+.au-ruler {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 0.75rem 0.25rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+.au-ruler button {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: start;
+}
+.au-ruler button::before {
+  content: "";
+  width: 100%;
+  height: 2.75rem;
+  border: 2px solid var(--au-mark);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--au-mark) 18%, transparent);
+  transition: background-color 150ms;
+}
+.au-ruler button:hover::before {
+  background: color-mix(in oklab, var(--au-mark) 40%, transparent);
+}
+.au-ruler button[aria-pressed="true"]::before {
+  background: var(--au-mark);
+}
+.au-ruler button[aria-pressed="true"] {
+  color: var(--au-mark-text);
+}
+.au-ruler-mark {
+  padding: 0.5rem 0 0 0.375rem;
+  border-inline-start: 1px solid var(--color-fd-border);
+  color: var(--color-fd-muted-foreground);
+  font: 0.75rem var(--font-mono);
+}
+@media (max-width: 40rem) {
+  .au-ruler {
+    grid-template-columns: 1fr;
+  }
+  .au-ruler > * {
+    grid-column: 1 !important;
+  }
+  .au-ruler button {
+    grid-template-columns: 1.25rem 1fr;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.25rem;
+  }
+  .au-ruler button::before {
+    height: 1.25rem;
+    border-radius: 0.375rem;
+  }
+  .au-ruler-mark {
+    display: none;
+  }
+}
+
+.au-points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+.au-points a {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0.625rem;
+  height: 100%;
+  padding: 1.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+  transition: border-color 200ms;
+}
+.au-points a:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-points a:hover .au-more svg {
+  translate: 0.25rem 0;
+}
+.au-points h3 {
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.au-points h3 code {
+  color: var(--color-fd-primary);
+  font: 600 1.0625rem var(--font-mono);
+  letter-spacing: 0;
+}
+.au-points p {
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.55;
+}
+
+.au-code {
+  display: grid;
+  align-items: center;
+  gap: 2rem 3rem;
+}
+@media (min-width: 60rem) {
+  .au-code {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}
+.au-code pre {
+  overflow-x: auto;
+  font: 0.8125rem / 1.65 var(--font-mono);
+}
+.au-code ol {
+  display: grid;
+  gap: 1.25rem;
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.6;
+}
+.au-code ol strong {
+  color: var(--color-fd-foreground);
+}
+.au-codes > div {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--color-fd-border);
+}
+.au-codes > div:first-child {
+  border-top: 0;
+}
+.au-codes dt {
+  color: var(--color-fd-primary);
+  font: 600 1rem var(--font-mono);
+}
+.au-codes dd {
+  color: var(--color-fd-muted-foreground);
+}
+
+.au-state h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.au-state ul {
+  display: grid;
+  gap: 0.875rem;
+  margin-top: 1.25rem;
+}
+.au-state li {
+  display: grid;
+  grid-template-columns: 1.125rem 1fr;
+  gap: 0.75rem;
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.5;
+}
+.au-state li svg {
+  width: 1rem;
+  margin-top: 0.1875rem;
+}
+.au-state[data-on] li {
+  color: var(--color-fd-foreground);
+}
+.au-state[data-on] svg {
+  color: var(--color-fd-primary);
+}
+
+.au-others {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+  margin-top: -3rem;
+}
+.au-others a {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.125rem 1.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  transition: border-color 200ms;
+}
+.au-others a:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-others strong {
+  display: block;
+  color: var(--color-fd-foreground);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.au-others a > svg {
+  flex: none;
+  width: 1rem;
+  margin-inline-start: auto;
+}
+
+/* The program that grows. */
+.au-budget {
+  display: grid;
+  gap: 2rem 3rem;
+}
+@media (min-width: 60rem) {
+  .au-budget {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}
+.au-budget label {
+  color: #b8bbcb;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-budget-size {
+  margin-block: 0.75rem 1.25rem;
+  font: 700 clamp(2.5rem, 6vw, 4rem) / 1 var(--font-display);
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.au-budget-size span {
+  color: #9a9eb3;
+  font-size: 1.125rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.au-budget-bar {
+  position: relative;
+  display: block;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--color-fd-secondary);
+}
+.au-budget-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--auris-brand);
+}
+.au-budget .au-dark .au-budget-bar {
+  height: 1.5rem;
+  margin-bottom: 0.75rem;
+  border-radius: 0.375rem;
+  background: #1b1e2b;
+}
+.au-budget-bar > i {
+  position: absolute;
+  inset-block: -0.375rem;
+  width: 2px;
+  background: #f8f7f3;
+}
+.au-budget[data-over] .au-dark .au-budget-bar > span {
+  background: #ffa2af;
+}
+.au-budget-result {
+  min-height: 3rem;
+  margin-top: 1rem;
+  color: #b8bbcb;
+}
+.au-budget-result strong {
+  color: #88d1aa;
+}
+.au-budget[data-over] .au-budget-result strong {
+  color: #ffa2af;
+}
+.au-budget dl {
+  display: grid;
+  align-content: space-between;
+  gap: 1rem;
+}
+.au-budget dl > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+.au-budget dt {
+  font-weight: 600;
+}
+.au-budget dd span {
+  color: var(--color-fd-muted-foreground);
+}
+.au-budget dl .au-budget-bar {
+  grid-column: 1 / -1;
+}
+
+/* The way to the phone. */
+.au-route ol {
+  display: grid;
+}
+.au-route li {
+  position: relative;
+  padding-inline-start: 2rem;
+}
+.au-route li::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 0.25rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid #6f748c;
+  border-radius: 0.25rem;
+  background: #12141d;
+  translate: 0 -50%;
+}
+/* The path to the next stop. It is lit as far as the work is done. */
+.au-route li:not(.au-route-end)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc(0.6875rem - 1px);
+  height: 100%;
+  border-inline-start: 2px dashed #4a4e6b;
+}
+.au-route li:is([data-state="Works"], [data-state="Builds"])::before {
+  border-color: #b0b1ff;
+  background: #b0b1ff;
+}
+.au-route li:is([data-state="Works"], [data-state="Builds"])::after {
+  border-color: #b0b1ff;
+  border-style: solid;
+}
+.au-route li[data-state="Partly"]::before {
+  border-color: #b0b1ff;
+  background: linear-gradient(#12141d 50%, #b0b1ff 50%);
+}
+.au-route button,
+.au-route-end {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2.75rem;
+}
+.au-route button {
+  justify-content: space-between;
+  gap: 1rem;
+  padding-inline: 0.875rem;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  text-align: start;
+}
+.au-route button > :last-child {
+  color: #9a9eb3;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-route li:is([data-state="Works"], [data-state="Builds"], [data-state="Partly"]) button > :last-child {
+  color: #b0b1ff;
+}
+.au-route button:hover {
+  background: #1b1e2b;
+}
+.au-route button[aria-pressed="true"] {
+  background: #26284a;
+}
+.au-route-end {
+  gap: 0.5rem;
+  padding-inline-start: 2.875rem !important;
+  color: #9a9eb3;
+}
+.au-route-end svg {
+  width: 1.125rem;
+}
+.au-route > p[role="status"] {
+  min-height: 6rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #272b3a;
+  color: #b8bbcb;
+}
+.au-route > p strong {
+  color: #f8f7f3;
+}
+.au-route > p a {
+  color: #b0b1ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.au-key-maker {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 56rem) {
+  .au-key-maker {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.au-key-maker fieldset {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+.au-key-maker legend {
+  margin-bottom: 0.625rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-key-maker label {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.au-key-maker label:has(:checked) {
+  border-color: var(--color-fd-primary);
+}
+.au-key-maker label strong {
+  display: block;
+  color: var(--color-fd-foreground);
+}
+.au-key-maker input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--color-fd-primary);
+}
+.au-key-maker .au-dark {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.25rem;
+  min-height: 14rem;
+}
+.au-key-maker [role="status"] {
+  color: #b8bbcb;
+}
+.au-key-maker [role="status"] strong {
+  display: block;
+  margin-bottom: 0.5rem;
+  color: #88d1aa;
+  font: 600 1.0625rem / 1.6 var(--font-mono);
+}
+.au-key-maker [data-refused] strong {
+  color: #ffa2af;
+}
+
+.au-room {
+  display: grid;
+  gap: 1rem;
+}
+.au-room > p:first-child {
+  color: var(--color-fd-muted-foreground);
+  font-size: 1.0625rem;
+}
+.au-room strong {
+  color: var(--color-fd-foreground);
+  font: 700 clamp(2.25rem, 5vw, 3.25rem) / 1 var(--font-display);
+  letter-spacing: -0.04em;
+}
+.au-room > div {
+  display: flex;
+  overflow: hidden;
+  height: 4rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+}
+.au-room > div span {
+  display: grid;
+  align-items: center;
+  padding-inline: 1rem;
+  overflow: hidden;
+  background: var(--auris-action);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.au-room > div span + span {
+  background: #3d3f87;
+}
+.au-room .faint {
+  max-width: 44rem;
+}
+
+/* The update, and the plug. */
+.au-plug-slots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+.au-plug-slots > div {
+  position: relative;
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: 1rem 1.125rem 1.5rem;
+  overflow: hidden;
+  border: 1.5px solid #343849;
+  border-radius: var(--auris-radius-control);
+  background: #1b1e2b;
+}
+.au-plug-slots > div[data-on] {
+  border-color: #b0b1ff;
+  background: #26284a;
+}
+.au-plug-slots strong {
+  font: 600 1.25rem var(--font-display);
+}
+.au-plug-slots span {
+  color: #b8bbcb;
+  font-size: 0.875rem;
+}
+.au-plug-slots em {
+  color: #9a9eb3;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-plug-slots [data-on] em {
+  color: #b0b1ff;
+}
+.au-plug-slots i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 0.375rem;
+  background: #7475d6;
+}
+.au-plug > label {
+  color: #b8bbcb;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-plug > input {
+  margin-top: 0.375rem;
+}
+.au-plug ol {
+  display: flex;
+  margin-top: 0.375rem;
+  color: #9a9eb3;
+  font: 500 0.75rem var(--font-mono);
+}
+.au-plug li {
+  overflow: hidden;
+  padding: 0.375rem 0 0 0.375rem;
+  border-inline-start: 1px solid #343849;
+}
+.au-plug li[data-on] {
+  color: #f8f7f3;
+}
+/* No room for all four names on a phone, so only the present one is shown. */
+@media (max-width: 40rem) {
+  .au-plug li {
+    overflow: visible;
+    min-height: 1.5rem;
+    font-size: 0;
+    white-space: nowrap;
+  }
+  .au-plug li[data-on] {
+    font-size: 0.75rem;
+  }
+  .au-plug li:last-child {
+    display: flex;
+    justify-content: flex-end;
+  }
+}
+.au-plug[data-cut] {
+  border-color: #f2be7d;
+}
+.au-plug-act {
+  min-height: 5.5rem;
+}
+.au-demo {
+  margin: 0;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  container-type: inline-size;
+}
+
+.au-flash-map {
+  display: flex;
+  gap: 0.375rem;
+}
+.au-flash-map > div {
+  flex: 1 1 0;
+  display: grid;
+  align-content: space-between;
+  min-width: 0;
+  min-height: 8rem;
+  padding: 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  line-height: 1.3;
+}
+.au-flash-map > div[data-slot] {
+  border-color: transparent;
+  background: var(--auris-action);
+  color: #fff;
+}
+.au-flash-map span {
+  font: 0.8125rem var(--font-mono);
+}
+@media (max-width: 56rem) {
+  .au-flash-map {
+    flex-direction: column;
+  }
+  .au-flash-map > div {
+    flex: none;
+    grid-template-columns: 1fr auto;
+    align-content: center;
+    min-height: 3.25rem;
+  }
+  .au-flash-map > div[data-slot] {
+    min-height: 6rem;
   }
 }
 

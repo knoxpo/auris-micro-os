@@ -1,35 +1,13 @@
-import { HomeLayout } from 'fumadocs-ui/layouts/home';
-import { ArrowRight, Check, Copy } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import CliEmulator from './demos/cli-emulator';
 import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
 import { ModuleMark } from './marks';
+import { Command, Section, SiteLayout } from './product';
 import { ProfilePanel } from './profiles';
-import { Footer, Logo, repository } from './site';
-
-function Section({
-  id,
-  title,
-  text,
-  children,
-}: {
-  id?: string;
-  title: string;
-  text: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section id={id} className="au-section">
-      <header>
-        <h2>{title}</h2>
-        <p>{text}</p>
-      </header>
-      {children}
-    </section>
-  );
-}
+import { repository } from './site';
 
 function Module({
   name,
@@ -154,39 +132,9 @@ const numbers = [
   ['3.3 KiB', 'of memory for the kernel, without stacks'],
 ];
 
-const command = 'git clone https://github.com/knoxpo/auris-micro-os.git';
-
-function Command() {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard.writeText(command);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
-  };
-  return (
-    <button type="button" className="au-command" onClick={copy} aria-label={`Copy: ${command}`}>
-      <span aria-hidden="true">$</span>
-      <code>{command}</code>
-      {copied ? <Check /> : <Copy />}
-    </button>
-  );
-}
-
 export function Home() {
-  useEffect(() => {
-    document.title = 'Auris Micro OS: build closer to hardware';
-  }, []);
   return (
-    <HomeLayout
-      nav={{ title: <Logo />, url: '/' }}
-      links={[
-        { text: 'Docs', url: '/docs' },
-        { text: 'CLI', url: '/docs/cli' },
-        { text: 'Profiles', url: '/docs/boards/profiles' },
-        { text: 'Status', url: '/docs/status' },
-      ]}
-      githubUrl={repository}
-    >
+    <SiteLayout title="Auris Micro OS: build closer to hardware">
       <Hero />
 
       <div className="au-wide au-sections">
@@ -197,7 +145,7 @@ export function Home() {
           <div className="au-modules">
             <Module
               name="Auris Micro OS"
-              url="/docs"
+              url="/micro-os"
               title="The most urgent thread always runs"
               text="Threads with fixed priorities, and everything they need to work together, in a kernel that never allocates memory."
             >
@@ -205,7 +153,7 @@ export function Home() {
             </Module>
             <Module
               name="CLI"
-              url="/docs/cli"
+              url="/cli"
               title="One command from idea to board"
               text="Create a project, build it, write it to the board and watch it run. If something is missing, auris doctor says how to fix it."
             >
@@ -213,7 +161,7 @@ export function Home() {
             </Module>
             <Module
               name="Auris OTA"
-              url="/docs/ota"
+              url="/ota"
               title="A new version has to prove itself"
               text="Two slots, and one trial for each update. If it fails, the last good version comes back."
             >
@@ -221,7 +169,7 @@ export function Home() {
             </Module>
             <Module
               name="Auris Connect"
-              url="/docs/connect"
+              url="/connect"
               title="Next: talk to a phone"
               text="The groundwork for Bluetooth is there. Connections do not work yet."
               note="In development"
@@ -270,7 +218,7 @@ export function Home() {
           text={
             <>
               A profile is a planned budget for the whole flash. Micro comes first, and the others are
-              on the roadmap. <Link to="/docs/boards/profiles">About profiles</Link>
+              on the roadmap. <Link to="/micro-os#family">See the family</Link>
             </>
           }
         >
@@ -291,7 +239,6 @@ export function Home() {
           </div>
         </section>
       </div>
-      <Footer />
-    </HomeLayout>
+    </SiteLayout>
   );
 }
