@@ -19,9 +19,9 @@ use std::{
 
 use auris_boot::{
     Flash, Layout, Slot, check_image, crc32,
-    recovery::{MAX_REPLY, MAX_REQUEST, PART, Recovery, Reply, Request},
+    recovery::{MAX_REPLY, MAX_REQUEST, PART, Reason, Recovery, Reply, Request},
 };
-use auris_ota_link::{Receiver, encode, room};
+use auris_ota_link::{Receiver, Writer, encode, room};
 use auris_pack::{
     FlashLayout,
     layout::{ALL, MICRO, NANO},
@@ -151,14 +151,31 @@ enum Fate {
     Damaged,
     /// It arrives, but the reply is damaged.
     NoReply,
+    /// It arrives, but a late reply to the one before comes first.
+    Late,
     /// The device loses its power in place of it.
     Restart,
+    /// The device has restarted just before, and hears it.
+    Fresh,
+    /// The device says that this is not the program.
+    Refused,
     /// The cable is gone from here on.
     Gone,
 }
 use Fate::*;
 
 type Fates = fn(usize) -> Fate;
+
+/// Stops the command if it takes this for the answer.
+const LATE: Reply = Reply::Refused(Reason::Flash);
+
+fn framed(reply: &Reply, number: u16) -> Vec<u8> {
+    let mut buffer = [0; room(MAX_REPLY)];
+    let write = |to: &mut Writer| reply.write(&mut |bytes| to.put(bytes));
+    encode(&mut buffer, reply.kind(), number, write)
+        .unwrap()
+        .to_vec()
+}
 
 /// Plays the bootloader until the test is over. `fates` says what happens to each request, counted
 /// from 0. Returns the flash.
@@ -210,16 +227,21 @@ fn play(mut chip: File, layout: Layout, mut flash: Sim, fates: Fates, over: &Ato
                     count -= 1;
                     continue;
                 }
+                Fresh => recovery = Recovery::new(&layout, NUMBER),
+                Late => chip
+                    .write_all(&framed(&LATE, frame.number.wrapping_sub(1)))
+                    .unwrap(),
+                Refused => {
+                    let reply = Reply::Refused(Reason::WrongImage);
+                    chip.write_all(&framed(&reply, frame.number)).unwrap();
+                    continue;
+                }
                 Arrives | NoReply => {}
             }
             let Some(reply) = recovery.answer(&mut flash, frame.kind, frame.message) else {
                 continue;
             };
-            let mut buffer = [0; room(MAX_REPLY)];
-            let sent = encode(&mut buffer, reply.kind(), frame.number, |to| {
-                reply.write(&mut |bytes| to.put(bytes))
-            });
-            let mut sent = sent.unwrap().to_vec();
+            let mut sent = framed(&reply, frame.number);
             if fate == NoReply {
                 let middle = sent.len() / 2;
                 sent[middle] ^= 1;
@@ -279,7 +301,12 @@ fn a_program_gets_into_slot_a_in_every_profile() {
     for layout in &ALL {
         let folder = project(layout.name, layout);
         let (output, mut flash) = recover(&folder, layout, Sim::new(), |_| Arrives);
-        assert_recovered(&output, &mut flash, layout, "22 of 22 KiB");
+        assert_recovered(
+            &output,
+            &mut flash,
+            layout,
+            "sent     22 KiB, for a program of 22 KiB",
+        );
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(text.contains("checks no signature"), "{text}");
     }
@@ -293,7 +320,12 @@ fn damaged_requests_and_replies_are_sent_again() {
         6 | 20 => NoReply,
         _ => Arrives,
     });
-    assert_recovered(&output, &mut flash, &MICRO, "22 of 22 KiB");
+    assert_recovered(
+        &output,
+        &mut flash,
+        &MICRO,
+        "sent     22 KiB, for a program of 22 KiB",
+    );
 }
 
 #[test]
@@ -303,9 +335,87 @@ fn it_goes_on_after_restarts_of_the_device() {
         9 | 30 => Restart,
         _ => Arrives,
     });
-    // Nothing of a finished sector is sent twice.
-    assert_recovered(&output, &mut flash, &MICRO, " of 22 KiB");
+    // Each time, one KiB of a sector was there, and is sent again. Nothing of a finished sector is.
+    assert_recovered(
+        &output,
+        &mut flash,
+        &MICRO,
+        "sent     24 KiB, for a program of 22 KiB",
+    );
     assert!(flash.changes < 45, "{} changes", flash.changes);
+}
+
+/// More often than it may restart without getting any further.
+#[test]
+fn restarts_do_not_add_up_while_it_gets_further() {
+    let folder = project("many", &MICRO);
+    let (output, mut flash) = recover(&folder, &MICRO, Sim::new(), |count| match count {
+        // After each sector, and in the middle of the last one.
+        7 | 15 | 24 | 34 | 45 | 54 | 64 => Fresh,
+        _ => Arrives,
+    });
+    assert_recovered(&output, &mut flash, &MICRO, "for a program of 22 KiB");
+}
+
+#[test]
+fn a_device_that_restarts_for_ever_is_reported() {
+    let folder = project("for-ever", &MICRO);
+    let (output, mut flash) = recover(&folder, &MICRO, Sim::new(), |count| match count {
+        0..9 => Arrives,
+        _ => Fresh,
+    });
+    assert_fails(
+        &output,
+        3,
+        &["restarts again and again", "goes on where it stopped"],
+    );
+    let image = check_image(&mut flash, &MICRO.boot, Slot::A).unwrap();
+    assert!(image.is_none());
+}
+
+#[test]
+fn an_answer_may_come_only_at_the_third_try() {
+    let folder = project("third", &MICRO);
+    let (output, mut flash) = recover(&folder, &MICRO, Sim::new(), |count| match count {
+        5 | 6 => Damaged,
+        _ => Arrives,
+    });
+    let sent = "sent     22 KiB, for a program of 22 KiB";
+    assert_recovered(&output, &mut flash, &MICRO, sent);
+}
+
+#[test]
+fn a_late_reply_to_an_earlier_request_does_not_count() {
+    let folder = project("late", &MICRO);
+    let (output, mut flash) = recover(&folder, &MICRO, Sim::new(), |_| Late);
+    let sent = "sent     22 KiB, for a program of 22 KiB";
+    assert_recovered(&output, &mut flash, &MICRO, sent);
+}
+
+/// Hello, begin, five whole sectors of five requests each, and three for the last one.
+const FINISH: usize = 1 + 1 + 5 * 5 + 3;
+
+#[test]
+fn a_wrong_program_is_reported() {
+    let folder = project("wrong", &MICRO);
+    let (output, _) = recover(&folder, &MICRO, Sim::new(), |count| match count {
+        FINISH => Refused,
+        _ => Arrives,
+    });
+    assert_fails(&output, 1, &["not the program that was sent"]);
+}
+
+#[test]
+fn a_lost_last_reply_is_reported_as_such() {
+    let folder = project("last", &MICRO);
+    let (output, mut flash) = recover(&folder, &MICRO, Sim::new(), |count| match count {
+        0..FINISH => Arrives,
+        FINISH => NoReply,
+        _ => Gone,
+    });
+    assert_fails(&output, 3, &["its last answer is missing", "auris monitor"]);
+    let image = check_image(&mut flash, &MICRO.boot, Slot::A).unwrap();
+    assert!(image.is_some(), "the program is there");
 }
 
 #[test]
@@ -324,7 +434,12 @@ fn the_same_command_goes_on_after_the_cable_was_gone() {
     let image = check_image(&mut flash, &MICRO.boot, Slot::A).unwrap();
     assert!(image.is_none(), "half a program must not start");
     let (output, mut flash) = recover(&folder, &MICRO, flash, |_| Arrives);
-    assert_recovered(&output, &mut flash, &MICRO, "14 of 22 KiB");
+    assert_recovered(
+        &output,
+        &mut flash,
+        &MICRO,
+        "sent     14 KiB, for a program of 22 KiB",
+    );
 }
 
 #[test]
@@ -367,7 +482,7 @@ fn noise_on_the_line_does_nothing() {
         data: &[0x3C; PART],
     };
     let mut buffer = [0; room(MAX_REQUEST)];
-    let write = |to: &mut auris_ota_link::Writer| part.write(&mut |bytes| to.put(bytes));
+    let write = |to: &mut Writer| part.write(&mut |bytes| to.put(bytes));
     let sent = encode(&mut buffer, part.kind(), 1, write).unwrap().to_vec();
     for bit in 0..sent.len() * 8 {
         let mut damaged = sent.clone();

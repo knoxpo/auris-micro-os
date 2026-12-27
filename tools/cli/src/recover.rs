@@ -80,7 +80,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         ]));
     }
     Ok(ui::result(&format!(
-        "Recovered the device on {} with {name} {version}\n  sent     {} of {} KiB, the rest was there\n  checked  against damage. The bootloader checks no signature\n  starts   now. See it with `auris monitor`",
+        "Recovered the device on {} with {name} {version}\n  sent     {} KiB, for a program of {} KiB\n  checked  against damage. The bootloader checks no signature\n  starts   now. See it with `auris monitor`",
         port.display(),
         sent.div_ceil(1024),
         program.len().div_ceil(1024),
@@ -149,7 +149,8 @@ impl Line {
         )))
     }
 
-    /// Sends what is not there yet, and returns how many bytes that were.
+    /// Sends what is not there yet, and returns how many bytes that were. After a restart in the
+    /// middle of a sector, its bytes go out again and count again.
     fn send(&mut self, record: &ImageRecord, program: &[u8]) -> Result<usize, Failure> {
         let progress = ui::Progress::new(program.len() as u64);
         let (mut sent, mut best, mut restarts) = (0, 0, 0);
