@@ -22,14 +22,19 @@ use super::release::{self, Release};
 const SECTOR: usize = 4096;
 /// How often to look for a reply.
 const PAUSE: Duration = Duration::from_millis(2);
-/// How often each request is sent, and how long to wait for its reply. The device needs up to 0.3 s
-/// for an offer, 0.04 s for a part, and one second for the check of the largest image.
+/// How often each request is sent, and how long to wait for its reply. The device needs 1.3 s for an
+/// offer, one second more if it goes on with the largest image, and 0.04 s for a part. A finish also
+/// takes up to one second. It is asked for again soon, because the device restarts 1.5 s after it.
 const HELLO: (u32, Duration) = (6, Duration::from_millis(1000));
-const OFFER: (u32, Duration) = (4, Duration::from_millis(3000));
+const OFFER: (u32, Duration) = (4, Duration::from_millis(4000));
 const PART: (u32, Duration) = (8, Duration::from_millis(1500));
-const FINISH: (u32, Duration) = (4, Duration::from_millis(5000));
+const FINISH: (u32, Duration) = (15, Duration::from_millis(1000));
 /// How often a device may stay where it is or go back, before it gets any further.
 const NO_PROGRESS: u32 = 5;
+/// How long a program may say in the middle of a transfer that it is not ready, and how often it is
+/// asked.
+const NOT_READY: Duration = Duration::from_secs(30);
+const ASK_AGAIN: Duration = Duration::from_millis(500);
 /// For the restart, the start and the trial, which take about 10 s.
 const RESULT: Duration = Duration::from_secs(45);
 
@@ -82,6 +87,9 @@ impl Link {
 
     /// Sends everything that the device does not have yet, and returns where it went on. `old` is
     /// the version that it runs.
+    ///
+    /// The reply to the finish can get lost right before the restart. Then the release is offered
+    /// again, and a device that runs it says so.
     pub fn send(&mut self, release: &Release, old: &str) -> Result<u32, Failure> {
         let (id, size) = (release_id(release.manifest), release.image.len());
         let offer = Request::Offer {
@@ -93,6 +101,8 @@ impl Link {
         let mut tries = 0;
         let mut request = offer;
         let (mut best, mut last) = (0, 0);
+        let mut finished = false;
+        let mut not_ready = None;
         loop {
             let times = match request {
                 Request::Part { .. } => PART,
@@ -100,7 +110,27 @@ impl Link {
                 _ => OFFER,
             };
             let answer = self.ask(&request, times);
-            let answer = answer.map_err(|failure| self.stopped(failure, best, size, old))?;
+            let with_hint = |failure: Failure| {
+                failure.with_hint(&if finished {
+                    MAY_HAVE_IT.into()
+                } else {
+                    stopped(best, size, old)
+                })
+            };
+            let answer = answer.map_err(with_hint)?;
+            if let Some(Answer::Refused(
+                reason @ (Reason::Busy | Reason::Power | Reason::OutputActive),
+            )) = answer
+                && first.is_some()
+            {
+                let since = *not_ready.get_or_insert_with(Instant::now);
+                if since.elapsed() > NOT_READY {
+                    return Err(with_hint(refused(reason)));
+                }
+                sleep(ASK_AGAIN);
+                continue;
+            }
+            not_ready = None;
             let (next, part) = match answer {
                 Some(Answer::Done) => return Ok(first.unwrap_or(0)),
                 Some(Answer::Ready { next, part }) if next as usize <= size && part > 0 => {
@@ -112,14 +142,21 @@ impl Link {
                     request = offer;
                     continue;
                 }
+                Some(Answer::Refused(Reason::SameVersion | Reason::OnTrial)) if finished => {
+                    return Ok(first.unwrap_or(0));
+                }
                 Some(Answer::Refused(reason)) => return Err(refused(reason)),
                 Some(_) => return Err(self.strange()),
+                None if matches!(request, Request::Finish { .. }) => {
+                    request = offer;
+                    continue;
+                }
                 None => {
                     let failure = Failure::device(format!(
                         "the device on {} does not answer any more",
                         self.port.display()
                     ));
-                    return Err(self.stopped(failure, best, size, old));
+                    return Err(with_hint(failure));
                 }
             };
             first.get_or_insert(next as u32);
@@ -135,6 +172,7 @@ impl Link {
             }
             best = best.max(next);
             progress.show(next as u64);
+            finished = next == size;
             request = if next == size {
                 Request::Finish { release: id }
             } else {
@@ -150,20 +188,20 @@ impl Link {
     }
 
     /// Waits until the new version has proved itself.
-    pub fn result(&mut self, new: [u16; 3], old: [u16; 3]) -> Result<(), Failure> {
+    pub fn result(&mut self, new: [u16; 3]) -> Result<(), Failure> {
         let _busy = ui::Busy::new("Waiting for the new version");
         let end = Instant::now() + RESULT;
         let mut last = None;
         while Instant::now() < end {
-            let answer = self.ask(&Request::Hello, (1, HELLO.1))?;
-            if let Some(Answer::Status(status)) = answer {
+            let answer = self.ask(&Request::Hello, (1, HELLO.1));
+            if let Some(Answer::Status(status)) = answer.map_err(|e| e.with_hint(HAS_IT))? {
                 match status.state {
                     State::Good if status.version == new => return Ok(()),
-                    State::Good if status.version == old => {
+                    State::Good => {
                         return Err(Failure::failed(format!(
                             "{} did not start, or did not run for five seconds. The device went back to {}",
                             release::version(new),
-                            release::version(old)
+                            release::version(status.version)
                         )));
                     }
                     state => last = Some(state),
@@ -222,21 +260,25 @@ impl Link {
         Ok(None)
     }
 
-    /// The transfer broke. What the device has of it stays there.
-    fn stopped(&self, failure: Failure, sent: usize, size: usize, old: &str) -> Failure {
-        failure.with_hint(&format!(
-            "{} of {} KiB were sent, and the device still runs {old}. Run the same command again, and it goes on",
-            sent / 1024,
-            size.div_ceil(1024)
-        ))
-    }
-
     fn strange(&self) -> Failure {
         Failure::device(format!(
             "the device on {} answers in a way that this version of `auris` does not know",
             self.port.display()
         ))
     }
+}
+
+/// For a break after the finish was sent, and for one while the device restarts.
+const MAY_HAVE_IT: &str = "Everything was sent, so the device may have the new version already, and then restarts with it by itself. Run the same command again to see";
+const HAS_IT: &str = "The device has the new version, and starts it by itself. If that does not run for five seconds, the old one comes back";
+
+/// The transfer broke. What the device has of it stays there.
+fn stopped(sent: usize, size: usize, old: &str) -> String {
+    format!(
+        "{} of {} KiB were sent, and the device still runs {old}. Run the same command again, and it goes on",
+        sent / 1024,
+        size.div_ceil(1024)
+    )
 }
 
 /// Only what is about the same release counts.
@@ -297,4 +339,38 @@ fn refused(reason: Reason) -> Failure {
         Reason::NoOffer => "it forgets the release each time",
     };
     Failure::failed(format!("the device refused the release: {why}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reply_about_another_release_does_not_count() {
+        let part = |release| Request::Part {
+            release,
+            offset: 0,
+            data: &[1],
+        };
+        let ready = Reply::Ready {
+            release: 7,
+            next: 0,
+            part: 1024,
+        };
+        let done = Reply::Done { release: 7 };
+        for reply in [ready, done] {
+            assert!(fits(&part(7), reply).is_some());
+            assert!(fits(&Request::Finish { release: 7 }, reply).is_some());
+            assert!(fits(&part(8), reply).is_none());
+            assert!(fits(&Request::Finish { release: 8 }, reply).is_none());
+            assert!(fits(&Request::Hello, reply).is_none());
+        }
+        let status = Reply::Status {
+            version: [1, 0, 0],
+            state: State::Good,
+            product: "lamp",
+        };
+        assert!(fits(&Request::Hello, status).is_some());
+        assert!(fits(&part(7), status).is_none());
+    }
 }

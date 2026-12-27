@@ -25,7 +25,7 @@ use std::{
 
 use auris_boot::Slot;
 use auris_ota::{Device, Keys, MAX_MANIFEST, NotReady};
-use auris_ota_link::Service;
+use auris_ota_link::{Receiver, Reply, Service, encode};
 use common::{Board, MAKING, auris};
 use device::{FLASH, LAYOUT, PROGRESS, SIZE, Sim};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
@@ -46,6 +46,8 @@ enum Fate {
     Short,
     /// It comes only after the next one.
     Late,
+    /// It comes once more, right before the next one.
+    Again,
 }
 use Fate::*;
 
@@ -56,6 +58,11 @@ struct Chip {
     slot: Slot,
     service: Service,
     ready: Result<(), NotReady>,
+    /// The program never agrees to the restart.
+    stays: bool,
+    fault: Option<Fault>,
+    /// All frames that came.
+    seen: Vec<Vec<u8>>,
     /// How many frames came and went.
     requests: usize,
     replies: usize,
@@ -68,9 +75,22 @@ struct Chip {
     resets: usize,
     /// This version crashes in its trial.
     broken: Option<u16>,
+    /// How long that takes, and the whole trial.
+    crash_after: Duration,
+    trial: Duration,
     selected: Option<Instant>,
     started: Instant,
     late: Option<Vec<u8>>,
+    again: Option<Vec<u8>>,
+}
+
+/// A device that never gets any further.
+#[derive(Clone, Copy)]
+enum Fault {
+    /// It drops each part, and asks for the first one again.
+    Stuck,
+    /// It does not know the release at each part.
+    Forgets,
 }
 
 impl Chip {
@@ -80,6 +100,9 @@ impl Chip {
             slot: Slot::A,
             service: Service::new(),
             ready: Ok(()),
+            stays: false,
+            fault: None,
+            seen: Vec::new(),
             requests: 0,
             cut_at: usize::MAX,
             replies: 0,
@@ -88,9 +111,12 @@ impl Chip {
             resets_at: Vec::new(),
             resets: 0,
             broken: None,
+            crash_after: Duration::from_millis(100),
+            trial: Duration::from_millis(300),
             selected: None,
             started: Instant::now(),
             late: None,
+            again: None,
         }
     }
 
@@ -109,19 +135,20 @@ impl Chip {
         record.unwrap().version[1]
     }
 
-    /// What the program does beside updates. A trial takes 0.3 s here.
+    /// What the program does beside updates.
     fn live(&mut self) {
         let trial = auris_boot::on_trial(&mut self.flash, &LAYOUT, self.slot).unwrap();
         let ran = self.started.elapsed();
         let version = self.version();
-        if trial && self.broken == Some(version) && ran > Duration::from_millis(100) {
+        if trial && self.broken == Some(version) && ran > self.crash_after {
             self.reset();
-        } else if trial && ran > Duration::from_millis(300) {
+        } else if trial && ran > self.trial {
             auris_boot::confirm(&mut self.flash, &LAYOUT, self.slot).unwrap();
         }
         if self.service.is_selected() {
             let selected = *self.selected.get_or_insert_with(Instant::now);
-            if selected.elapsed() > Duration::from_millis(100) && self.ready.is_ok() {
+            if selected.elapsed() > Duration::from_millis(100) && self.ready.is_ok() && !self.stays
+            {
                 self.reset();
             }
         }
@@ -131,12 +158,20 @@ impl Chip {
     fn take(&mut self, frame: &[u8]) -> Vec<u8> {
         let number = self.requests;
         self.requests += 1;
+        self.seen.push(frame.to_vec());
         if number >= self.cut_at {
             return Vec::new();
         }
         if self.resets_at.contains(&number) {
             self.reset();
             return b"ets Jul 29 2019\r\nstarting\n".to_vec();
+        }
+        if frame.len() > 1000 {
+            match self.fault {
+                Some(Fault::Stuck) => return stay(frame),
+                Some(Fault::Forgets) => self.service = Service::new(),
+                None => {}
+            }
         }
         let mut arrives = bend(frame, (self.to_device)(number), &mut self.late);
         arrives.splice(..0, *b"typed text\r");
@@ -168,6 +203,10 @@ impl Chip {
                 let fate = (self.to_computer)(self.replies);
                 self.replies += 1;
                 out.extend(b"the program prints this\n");
+                out.extend(self.again.take().unwrap_or_default());
+                if fate == Again {
+                    self.again = Some(reply.clone());
+                }
                 out.extend(bend(&reply, fate, &mut None));
                 out.extend(b"and this");
             }
@@ -176,10 +215,29 @@ impl Chip {
     }
 }
 
+/// Answers a part as if it had not come.
+fn stay(part: &[u8]) -> Vec<u8> {
+    let mut receiver = Receiver::<1100>::new();
+    let frame = part.iter().find_map(|&byte| {
+        let frame = receiver.take(byte)?;
+        Some((frame.number, frame.message.to_vec()))
+    });
+    let (number, message) = frame.unwrap();
+    let reply = Reply::Ready {
+        release: u32::from_le_bytes(message[..4].try_into().unwrap()),
+        next: 0,
+        part: 1024,
+    };
+    let mut buffer = [0; 64];
+    encode(&mut buffer, reply.kind(), number, |to| reply.write(to))
+        .unwrap()
+        .to_vec()
+}
+
 fn bend(frame: &[u8], fate: Fate, late: &mut Option<Vec<u8>>) -> Vec<u8> {
     let half = frame.len() / 2;
     let mut out = match fate {
-        Arrives => frame.to_vec(),
+        Arrives | Again => frame.to_vec(),
         Lost => Vec::new(),
         Damaged => {
             let mut bytes = frame.to_vec();
@@ -428,7 +486,7 @@ fn a_bad_line_only_takes_longer() {
             |_| Arrives,
             |n| {
                 if n % 29 == 1 {
-                    // A reply cannot be late: the next one comes only after another request.
+                    // See the next test for a late reply.
                     FAULTS[n / 29 % 5]
                 } else {
                     Arrives
@@ -444,6 +502,121 @@ fn a_bad_line_only_takes_longer() {
         });
         assert_ends(&device.install("2.ota"), 0, "Installed lamp 0.2.0");
         assert_eq!(device.chip().version(), 2);
+    }
+}
+
+/// Each reply comes twice, and the second time only with the next one. The number tells them apart, so
+/// nothing is sent again.
+#[test]
+fn an_old_reply_does_not_count() {
+    let device = Running::new(Chip {
+        to_computer: |_| Again,
+        ..first()
+    });
+    assert_ends(&device.install("2.ota"), 0, "Installed lamp 0.2.0");
+    let mut seen = device.chip().seen.clone();
+    seen.retain(|frame| frame.len() > 15);
+    // All parts, the last of which is short, and the offer. The finish and hello are shorter.
+    assert_eq!(seen.len(), PARTS + 1);
+}
+
+/// Otherwise a reply to an earlier `auris` could pass for one to this.
+#[test]
+fn numbers_do_not_start_the_same() {
+    let device = Running::new(first());
+    for _ in 0..2 {
+        assert_ends(&device.install("1.ota"), 1, "it runs this version already");
+    }
+    let mut hellos = device.chip().seen.clone();
+    hellos.retain(|frame| frame.len() < 14);
+    assert_eq!(hellos.len(), 2);
+    assert_ne!(hellos[0], hellos[1]);
+}
+
+/// Nobody says any more that the finish worked, because the device has restarted.
+#[test]
+fn a_lost_reply_to_the_finish_is_no_failure() {
+    for (trial, broken, code, message) in [
+        // It has confirmed itself when it is asked again, or it is still on trial.
+        (300, None, 0, "Installed lamp 0.2.0"),
+        (4000, None, 0, "Installed lamp 0.2.0"),
+        // It went back before. The release is there, so it is only selected once more.
+        (300, Some(2), 1, "The device went back to 0.1.0"),
+    ] {
+        let device = Running::new(Chip {
+            to_computer: |n| if n == PARTS + 2 { Lost } else { Arrives },
+            trial: Duration::from_millis(trial),
+            broken,
+            ..first()
+        });
+        assert_ends(&device.install("2.ota"), code, message);
+        let new = if broken.is_some() { 1 } else { 2 };
+        assert_eq!(device.chip().version(), new);
+    }
+}
+
+/// After the finish, nobody may say that the old version still runs.
+#[test]
+fn a_break_after_the_finish_does_not_promise_the_old_version() {
+    let device = Running::new(Chip {
+        to_device: |n| if n < PARTS + 2 { Arrives } else { Lost },
+        ..first()
+    });
+    let child = device.start("2.ota");
+    device.wait_for(PARTS + 3);
+    drop(device.unplug());
+    let output = child.wait_with_output().unwrap();
+    assert_ends(&output, 3, "the device may have the new version already");
+    assert!(!text(&output).contains("still runs"), "{output:?}");
+}
+
+#[test]
+fn a_program_that_is_not_ready_stops_the_transfer_for_a_while() {
+    let device = Running::new(first());
+    let child = device.start("2.ota");
+    device.wait_for(30);
+    device.chip().ready = Err(NotReady::OutputActive);
+    let writes = device.chip().flash.log.len();
+    sleep(Duration::from_millis(1500));
+    assert_eq!(device.chip().flash.log.len(), writes);
+    assert_eq!(device.chip().version(), 1);
+    device.chip().ready = Ok(());
+    let output = child.wait_with_output().unwrap();
+    assert_ends(&output, 0, "Installed lamp 0.2.0");
+
+    // For ever.
+    let child = device.start("3.ota");
+    let now = device.chip().requests;
+    device.wait_for(now + 80);
+    device.chip().ready = Err(NotReady::Power);
+    let output = child.wait_with_output().unwrap();
+    assert_ends(&output, 1, "it has too little power");
+    assert_ends(&output, 1, "KiB were sent, and the device still runs 0.2.0");
+}
+
+#[test]
+fn a_program_that_never_agrees_to_the_restart_is_named() {
+    let device = Running::new(Chip {
+        stays: true,
+        ..first()
+    });
+    let output = device.install("2.ota");
+    assert_ends(&output, 3, "but has not restarted yet");
+    assert_eq!(device.chip().version(), 1);
+}
+
+#[test]
+fn a_device_that_gets_no_further_is_given_up() {
+    for (fault, code, message) in [
+        (Fault::Stuck, 3, "answers in a way that this version"),
+        (Fault::Forgets, 1, "it forgets the release each time"),
+    ] {
+        let device = Running::new(Chip {
+            fault: Some(fault),
+            ..first()
+        });
+        assert_ends(&device.install("2.ota"), code, message);
+        assert!(device.chip().requests < 20);
     }
 }
 
@@ -562,6 +735,25 @@ fn ctrl_c_says_how_to_go_on() {
     );
     assert!(terminal.screen.cursor_shown);
     assert_ends(&device.install("2.ota"), 0, "Installed");
+
+    // While it waits for the restart, the new version is there.
+    device.chip().stays = true;
+    device.board.unlock();
+    let command = in_folder(&["ota", "install", "3.ota", "--port", &device.board.name]);
+    let mut terminal = common::Terminal::start(command, 24, 200);
+    let end = Instant::now() + Duration::from_secs(60);
+    while !device.chip().service.is_selected() {
+        assert!(Instant::now() < end);
+        sleep(Duration::from_millis(1));
+    }
+    sleep(Duration::from_millis(500));
+    terminal.press(common::CTRL_C);
+    assert_eq!(terminal.end(), Some(1));
+    let text = terminal.screen.text();
+    assert!(
+        text.contains("The device has the new version, and starts it by itself"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -669,6 +861,29 @@ fn a_version_that_fails_its_trial_goes_back() {
     assert_eq!(device.chip().version(), 1);
     // A working one can follow.
     assert_ends(&device.install("4.ota"), 0, "Installed lamp 0.4.0");
+}
+
+/// The first `auris` was stopped after the finish, and the next one comes during the trial.
+#[test]
+fn a_trial_that_was_on_already_can_fail_too() {
+    let device = Running::new(Chip {
+        broken: Some(2),
+        crash_after: Duration::from_secs(5),
+        trial: Duration::from_secs(60),
+        ..first()
+    });
+    let mut child = device.start("2.ota");
+    let end = Instant::now() + Duration::from_secs(60);
+    while device.chip().version() != 2 {
+        assert!(Instant::now() < end);
+        sleep(Duration::from_millis(1));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let begin = Instant::now();
+    let output = device.install("2.ota");
+    assert_ends(&output, 1, "The device went back to 0.1.0");
+    assert!(begin.elapsed() < Duration::from_secs(30));
 }
 
 #[test]

@@ -250,7 +250,7 @@ pub fn install(options: &Options, json: bool) -> Result<String, Failure> {
         3,
         "the restart, and five seconds in which it has to prove itself",
     );
-    link.result(manifest.version, before.version)?;
+    link.result(manifest.version)?;
 
     if json {
         return Ok(object(&[
