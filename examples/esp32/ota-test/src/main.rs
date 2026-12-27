@@ -101,8 +101,9 @@ fn main() -> ! {
 fn run(cx: ThreadCx) -> ! {
     // SAFETY: nothing else uses flash commands, and the windows mask the interrupts.
     let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
+    let new = just_written(&mut flash);
     let mut place = RegionFlash::new(&mut flash, TEST_SECTOR, SECTOR, || ());
-    match next_start(&mut place) {
+    match new.and_then(|new| next_start(&mut place, new)) {
         Ok(None) => println!("ota-test ended before. Write it again to repeat it"),
         Ok(Some(number)) => {
             let goes_on = step(&cx, &mut place, number).unwrap_or_else(|e| {
@@ -120,13 +121,32 @@ fn run(cx: ThreadCx) -> ! {
     }
 }
 
-/// Counts this start. None if the test has ended before.
-fn next_start(place: &mut impl Flash<Error = Problem>) -> Result<Option<usize>, Problem> {
-    if is_set(place, DONE)? {
+/// Whether no slot was ever chosen, as after writing the test. In Lite, the test sector is part of
+/// the settings, so writing the test does not empty it.
+fn just_written(flash: &mut impl Flash<Error = FlashError>) -> Result<bool, Problem> {
+    let mut sector = SLOT_CHOICE.start;
+    while sector < SLOT_CHOICE.end {
+        let mut bytes = [0; 32];
+        flash.read(sector, &mut bytes)?;
+        if bytes != [0xFF; 32] {
+            return Ok(false);
+        }
+        sector += SECTOR;
+    }
+    Ok(true)
+}
+
+/// Counts this start. None if the test has ended before, and was not written again since.
+fn next_start(
+    place: &mut impl Flash<Error = Problem>,
+    new: bool,
+) -> Result<Option<usize>, Problem> {
+    let power_on = reset::reason() == Reset::PowerOn;
+    if is_set(place, DONE)? && !(new && power_on) {
         return Ok(None);
     }
     // Also after a power cut in the middle of the test, which then begins again from here.
-    if reset::reason() == Reset::PowerOn {
+    if power_on {
         place.erase_sector(TEST_SECTOR.start)?;
     }
     for number in 0..MAX_STARTS {
