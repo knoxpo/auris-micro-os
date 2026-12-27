@@ -41,7 +41,8 @@ release_mode() {
   fi
 }
 riscv() {
-  cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash -p auris-ota -p auris-signature -p auris-storage \
+  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
+    -p auris-ota -p auris-signature -p auris-storage \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }

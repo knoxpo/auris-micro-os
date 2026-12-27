@@ -1,0 +1,235 @@
+//! The transport against a link that only writes down what it gets.
+
+extern crate std;
+
+use std::{
+    collections::VecDeque,
+    future::Future,
+    pin::pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    },
+    vec,
+    vec::Vec,
+};
+
+use bt_hci::{
+    cmd::{
+        controller_baseband::{HostBufferSize, Reset},
+        le::LeRand,
+    },
+    data::{AclBroadcastFlag, AclPacket, AclPacketBoundary},
+    param::ConnHandle,
+};
+
+use super::*;
+
+#[derive(Default)]
+struct Wires {
+    incoming: RefCell<VecDeque<Vec<u8>>>,
+    sent: RefCell<Vec<Vec<u8>>>,
+    busy: Cell<bool>,
+    no_random: Cell<bool>,
+}
+
+impl Link for &Wires {
+    type Packet = Vec<u8>;
+    fn poll_receive(&self, _: &mut Context) -> Poll<Vec<u8>> {
+        match self.incoming.borrow_mut().pop_front() {
+            Some(packet) => Poll::Ready(packet),
+            None => Poll::Pending,
+        }
+    }
+    fn poll_send(&self, _: &mut Context, packet: &[u8]) -> Poll<Result<(), Refused>> {
+        if self.busy.get() {
+            return Poll::Pending;
+        }
+        self.sent.borrow_mut().push(packet.into());
+        Poll::Ready(Ok(()))
+    }
+    fn fill_random(&self, bytes: &mut [u8]) -> Result<(), Refused> {
+        if self.no_random.get() {
+            return Err(Refused);
+        }
+        bytes.copy_from_slice(b"surprise");
+        Ok(())
+    }
+}
+
+impl Wires {
+    fn arrives(&self, packet: &[u8]) {
+        self.incoming.borrow_mut().push_back(packet.into());
+    }
+    fn sent(&self) -> Vec<Vec<u8>> {
+        self.sent.take()
+    }
+}
+
+/// Polls twice, because the transport once gives way to other tasks.
+fn poll<T>(future: impl Future<Output = T>) -> Option<T> {
+    let mut future = pin!(future);
+    let mut cx = Context::from_waker(Waker::noop());
+    match future.as_mut().poll(&mut cx) {
+        Poll::Pending => match future.poll(&mut cx) {
+            Poll::Ready(value) => Some(value),
+            Poll::Pending => None,
+        },
+        Poll::Ready(value) => Some(value),
+    }
+}
+
+/// The next packet for the host, without its type. `None` if it has to wait.
+fn read(hci: &Hci<&Wires>) -> Option<Result<Vec<u8>, Error>> {
+    let mut rx = [0; 259];
+    let result = poll(hci.read(&mut rx))?.map(|_| ());
+    Some(result.map(|()| {
+        let length = if rx[0] == DATA {
+            5 + rx[3] as usize
+        } else {
+            3 + rx[2] as usize
+        };
+        rx[..length].into()
+    }))
+}
+
+fn write(hci: &Hci<&Wires>, packet: &impl HostToControllerPacket) {
+    assert_eq!(poll(hci.write(packet)), Some(Ok(())));
+}
+
+const BUFFER_SIZE_DONE: [u8; 7] = [4, 0x0E, 4, 5, 0x33, 0x0C, 0];
+const LIMIT_DONE: [u8; 7] = [4, 0x0E, 4, 5, 0x31, 0x0C, 0];
+const LIMIT: [u8; 5] = [1, 0x31, 0x0C, 1, 1];
+
+#[test]
+fn the_buffers_are_ours_and_the_limit_is_on_before_the_host_goes_on() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    write(&hci, &HostBufferSize::new(255, 0, 1, 0));
+    assert_eq!(
+        wires.sent(),
+        [[1, 0x33, 0x0C, 7, 251, 0, 0, 8, 0, 0, 0].to_vec()]
+    );
+    wires.arrives(&BUFFER_SIZE_DONE);
+    // Gives up while the driver is busy, and goes on with the same step.
+    wires.busy.set(true);
+    assert_eq!(read(&hci), None);
+    wires.busy.set(false);
+    assert_eq!(read(&hci), None);
+    assert_eq!(wires.sent(), [LIMIT]);
+    wires.arrives(&LIMIT_DONE);
+    // To the host, this is the answer to its own command.
+    assert_eq!(read(&hci), Some(Ok(BUFFER_SIZE_DONE.into())));
+}
+
+#[test]
+fn a_controller_without_the_limit_is_an_error() {
+    for packet in [
+        [4, 0x0E, 4, 1, 0x33, 0x0C, 0x12],
+        [4, 0x0E, 4, 1, 0x31, 0x0C, 0x12],
+        [4, 0x0F, 4, 0x12, 1, 0x31, 0x0C],
+    ] {
+        let wires = Wires::default();
+        wires.arrives(&packet);
+        assert_eq!(read(&Hci::new(&wires)), Some(Err(Error::FlowControl(0x12))));
+    }
+}
+
+#[test]
+fn each_packet_is_paid_for_after_the_host_has_used_it() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    // Connection 0x123, with flags above it.
+    let data = [2, 0x23, 0x21, 2, 0, 7, 8];
+    wires.arrives(&data);
+    wires.arrives(&data);
+    assert_eq!(read(&hci), Some(Ok(data.into())));
+    assert_eq!(wires.sent(), Vec::<Vec<u8>>::new());
+    wires.busy.set(true);
+    assert_eq!(read(&hci), None);
+    wires.busy.set(false);
+    let paid = vec![1, 0x35, 0x0C, 5, 1, 0x23, 0x01, 1, 0];
+    assert_eq!(read(&hci), Some(Ok(data.into())));
+    assert_eq!(wires.sent(), core::slice::from_ref(&paid));
+    // An answer to that would confuse the host.
+    wires.arrives(&[4, 0x0E, 4, 5, 0x35, 0x0C, 2]);
+    assert_eq!(read(&hci), None);
+    assert_eq!(wires.sent(), [paid]);
+    assert_eq!(hci.credits_refused(), 1);
+}
+
+#[test]
+fn random_numbers_come_from_the_link() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    write(&hci, &LeRand::new());
+    let answer = [&[4, 0x0E, 12, 1, 0x18, 0x20, 0], &b"surprise"[..]].concat();
+    assert_eq!(read(&hci), Some(Ok(answer)));
+    assert_eq!(read(&hci), None);
+    wires.no_random.set(true);
+    write(&hci, &LeRand::new());
+    let answer = [&[4, 0x0E, 12, 1, 0x18, 0x20, 3][..], &[0; 8]].concat();
+    assert_eq!(read(&hci), Some(Ok(answer)));
+    assert_eq!(wires.sent(), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_question_for_a_random_number_wakes_the_reader() {
+    struct Woken(AtomicBool);
+    impl std::task::Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, SeqCst);
+        }
+    }
+    let wires = Wires::default();
+    let hci = &Hci::new(&wires);
+    let woken = Arc::new(Woken(AtomicBool::new(false)));
+    let mut rx = [0; 259];
+    let mut reading = pin!(hci.read(&mut rx));
+    let waker = woken.clone().into();
+    let mut cx = Context::from_waker(&waker);
+    assert!(reading.as_mut().poll(&mut cx).is_pending());
+    assert!(!woken.0.load(SeqCst));
+    write(hci, &LeRand::new());
+    assert!(woken.0.load(SeqCst));
+    assert!(reading.poll(&mut cx).is_ready());
+}
+
+#[test]
+fn everything_else_passes_unchanged() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    let data = [7; 251];
+    let handle = ConnHandle::new(1);
+    write(
+        &hci,
+        &AclPacket::new(
+            handle,
+            AclPacketBoundary::FirstNonFlushable,
+            AclBroadcastFlag::PointToPoint,
+            &data,
+        ),
+    );
+    write(&hci, &Reset::new());
+    let sent = wires.sent();
+    assert_eq!(sent[0], [&[2, 1, 0, 251, 0], &data[..]].concat());
+    assert_eq!(sent[1], [1, 3, 0x0C, 0]);
+    // The longest event there is.
+    let event = [&[4, 0xFF, 255], &[9; 255][..]].concat();
+    wires.arrives(&event);
+    assert_eq!(read(&hci), Some(Ok(event)));
+    wires.arrives(&[4, 0xFF, 255, 0]);
+    assert_eq!(read(&hci), Some(Err(Error::Packet)));
+}
+
+#[test]
+fn a_reset_forgets_what_was_left_to_do() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    wires.arrives(&[2, 1, 0, 0, 0]);
+    assert!(read(&hci).is_some());
+    write(&hci, &LeRand::new());
+    write(&hci, &Reset::new());
+    assert_eq!(read(&hci), None);
+    assert_eq!(wires.sent(), [[1, 3, 0x0C, 0]]);
+}

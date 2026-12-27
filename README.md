@@ -12,8 +12,8 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, boot logic, updates, settings, crash records |
-| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. Radio is not implemented yet |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, crash records |
+| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. An iPhone has paired with the Bluetooth example, and stayed connected for an hour |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
@@ -42,6 +42,10 @@ scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, a
 scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
 scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
 scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
+scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
+scripts/run.sh async-test 60 "async-test: ok"         # test async tasks, and the Bluetooth host without the radio
+scripts/run.sh radio-start 60 "radio-start: ok"       # start the Bluetooth controller
+scripts/run.sh bluetooth 7200 "bluetooth: ok"         # a device for a phone; ends after 1 hour of one connection
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time

@@ -1,0 +1,16 @@
+One connection for an hour with a phone, roadmap item 2.5. Measured on 27 December 2026 on the ESP32.
+settings build: 227fd1c, example `bluetooth`. The program is the one of 2bf284e, only texts changed
+settings other side: an iPhone with nRF Connect
+
+connection  lasted   paired                ended by
+1           53 s     no, pairing failed    the other side. Not known which device: a Mac was also near
+2           3600 s   yes, Encrypted        nobody, the test stopped after an hour
+
+lost connections             0
+numbers sent                 3459, one each second after the iPhone subscribed
+radio heap in use            11216 bytes, at most 11328 of 49152. The same from the pairing to the end
+stack of main                at most 12352 of 16384 bytes
+stack of btController        at most 1632 of 5120 bytes
+
+The image from 0.5 reached 15884 bytes of heap with the same iPhone, in
+bluetooth-reference-iphone.txt. The two programs are not the same, so this is a rough comparison.

@@ -2,9 +2,9 @@
 //!
 //! The 40 MHz crystal drives a PLL, and the processor runs from that. The PLL also gives the
 //! peripheral clock, always 80 MHz, and the radio needs both later. So call [`set`] at start,
-//! before anything uses a peripheral, and leave the speed alone while a radio is on.
+//! before anything uses a peripheral. Once the radio is on, [`set`] refuses.
 
-use crate::{console::Console, cpu, reg};
+use crate::{console::Console, cpu, radio, reg};
 
 /// The peripheral clock after [`set`].
 pub const PERIPHERAL_HZ: u32 = 80_000_000;
@@ -64,6 +64,9 @@ struct Settings {
 
 /// Runs the processor from the PLL and sets the serial port for the new peripheral clock.
 /// Time stands still for a moment, so start `timer` afterwards.
+///
+/// # Panics
+/// If the radio is on, which needs the clocks to stay as they are.
 pub fn set(speed: Speed) {
     let settings = match speed {
         Speed::Mhz160 => Settings {
@@ -83,9 +86,13 @@ pub fn set(speed: Speed) {
     };
     // The byte that is being sent would change its speed halfway.
     Console::flush();
-    // SAFETY: `switch` runs from RAM, and nothing else runs meanwhile. The settings are the ones
-    // that this chip needs with a 40 MHz crystal.
-    cpu::masked(|| unsafe { switch(&settings) });
+    cpu::masked(|| {
+        // In here, so that no other thread can switch the radio on in between.
+        assert!(!radio::is_on(), "the radio needs the clock as it is");
+        // SAFETY: `switch` runs from RAM, and nothing else runs meanwhile. The settings are the
+        // ones that this chip needs with a 40 MHz crystal.
+        unsafe { switch(&settings) }
+    });
     Console::set_clock(PERIPHERAL_HZ);
 }
 

@@ -13,14 +13,13 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 1 of 6 | 2.1 is done. The rest of the phase is on `phase/2-radio-contract` |
+| M2 Radio contract | 6 of 6 | An iPhone paired with the ESP32, and stayed connected for an hour |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store and the tests of power cuts are partly done, on `phase/4-ota-core` |
 | M5 to M10 | none | Not started |
-| Nano and Lite | 4 of 6 | Both run on the ESP32. Settings and the update core for them ran only on the computer and in the emulator |
+| Nano and Lite | 4 of 6 | Both run on the ESP32, with settings in both and signed updates in Lite. Sending an update over the cable is missing |
 
-**Next: K-02**, the 24-hour run. The decision in 0.6 was
-go and the chip basics are done, so the radio work in M2 can start too.
+**Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
 
 An item is ticked only when its "done when" was met by a test that was seen to pass. The tick
 is set in the same commit as the work.
@@ -55,7 +54,7 @@ A branch is created when its work starts. How branches work is described in
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
 - [x] **0.5 Radio size test.**
   Done when: the size and memory of Espressif's Bluetooth example, with pairing on, are reported at `s` and `z`. Throwaway code.
-  Proof: 455.6 KiB at `s` and 462.4 KiB at `z`, started and advertising on the ESP32, in [the result](../benchmarks/radio-size-a2a81739bc1e.txt). No phone has connected yet.
+  Proof: 455.6 KiB at `s` and 462.4 KiB at `z`, started and advertising on the ESP32, in [the result](../benchmarks/radio-size-a2a81739bc1e.txt). An iPhone connected to it later, in 2.0.
 - [x] **0.6 Go or no-go.**
   Done when: one page gives the numbers and the decision. Up to 504 KiB: go. Up to 568 KiB: go, with a plan for the difference. Above that: stop.
   Proof: decided as go, in [go-or-no-go.md](go-or-no-go.md).
@@ -128,16 +127,34 @@ our own hardware layer, so an Auris image still never holds `esp-hal`. `esp-phy`
 for the radio's analog part, is treated the same way. Both are published under MIT or Apache-2.0,
 and the copy keeps their licence texts.
 
-- [ ] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
+- [x] **2.0 Reference.** Done when: a phone sees, connects to and pairs with the image from 0.5, and the memory it uses during that is written down.
+  Proof: an iPhone did all three on 27 December 2026. The heap reached 15,884 bytes, in [the result](../benchmarks/bluetooth-reference-iphone.txt).
 - [x] **2.1 eFuse and random numbers.**
   Done when: the device address matches what espflash reports, and the driver says whether its noise source is on.
   Works: `efuse` and `random` in `ports/esp32/chip`. They read the address with its checksum, the Bluetooth fuse and the ADC calibration, and refuse random numbers unless the ADC's noise source or the radio is on. Host tests cover the decoding.
   Proof on the ESP32, at commit `cee4c15` by the times of the logs, which do not name it: `chip-test` printed the same factory address as `espflash board-info`. It also shows that the driver says "off" without a noise source and "ADC" with it, and that it refuses random numbers without one, also once somebody else takes the ADC.
   Not covered: no board test asks yet whether the driver says "radio" while the radio is on. Nothing here can tell real noise from numbers that only look random.
-- [ ] **2.2 Copy without `esp-hal`.** Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
-- [ ] **2.3 Radio start-up.** Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
-- [ ] **2.4 Packet path.** Done when: the Bluetooth host resets the controller and reads its version.
-- [ ] **2.5 First connection.** Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
+- [x] **2.2 Copy without `esp-hal`.**
+  Done when: our copies of `esp-radio` and `esp-phy` build for Bluetooth on our own hardware layer and kernel, `scripts/own_code.sh` finds no `esp-hal`, and every other Espressif package that is left is listed with its reason.
+  Proof: `ports/esp32/radio` builds for Bluetooth on our chip layer, runtime and kernel. `scripts/own_code.sh`, part of `scripts/check.sh`, finds no `esp-hal`, and refused it when it was added on purpose. Its [list](../ports/esp32/radio/ORIGIN.md) names what is left from Espressif, and what is not clear about the licences. [Sizes](../benchmarks/radio-start-374ca4e9c3f8.txt) next to those of 0.5.
+  This item says only that it builds. What it does on the ESP32 is in 2.3.
+- [x] **2.3 Radio start-up.**
+  Done when: the library starts, calibration data is stored and reused, and each callback that the library calls for Bluetooth has a test on hardware. Callbacks that it never calls are listed.
+  Works on the ESP32, at the same commit as in 2.1: `radio-start` ended with ok, in [the result](../benchmarks/radio-start-cee4c15a6961.txt). The controller ran after 226 ms, answered 10 commands, and heard 124 advertisements with its own advertising switched on. It reused calibration data that the start before had stored. The library called 33 of its 61 callbacks, and the 28 others are listed.
+  With the newest kernel, at commit b8c55b3: `radio-start` passed again. After its stored calibration was erased, it measured a new one and started in 245 ms, and the next start reused that and took 223 ms. Also, `callback-test` passed at commit a599c13. It checks 55 of the 61 callbacks, and `radio-start` checks `patch_apply`. The [list](../ports/esp32/radio/CALLBACKS.md) has all 61, with the 28 that were never called.
+  During a connection of an hour, and while pairing, the library called none that it had not called in its first second, in [the result](../benchmarks/bluetooth-hour-2bf284e.txt). In that test a Mac saw the advertisements and connected.
+- [x] **2.4 Packet path.**
+  Done when: the Bluetooth host resets the controller and reads its version.
+  Built: `auris-async` runs Embassy's executor in a kernel thread, `auris-bluetooth` connects the TrouBLE host to the radio driver, and the `bluetooth` example prints the version. Flow control lets the controller send at most 8 packets of data that the host has not read. The host's random numbers come from `random::fill`.
+  Tested on this computer and in the emulator: two of the real hosts connect, pair and exchange data through this code, without a radio. There, 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait.
+  Proof on the ESP32, at commit b8c55b3: `async-test` ended with ok, and `bluetooth` reset the controller, read its version, Bluetooth 4.2, and started to advertise as Auris. So the closed controller accepts the flow control.
+- [x] **2.5 First connection.**
+  Done when: a phone sees the device, and one connection holds for 1 hour. Size and memory are compared with 0.5.
+  Built: the `bluetooth` example, a device named Auris that a phone can pair with. It counts connection time, lost connections and memory. Keys are not stored, and anyone near can pair at any time, so it is only for this test.
+  Size: 390.9 KiB, 64.7 KiB less than in 0.5, in [the comparison](../benchmarks/bluetooth-fa7c9ffdc383.txt).
+  With a Mac in place of a phone, on 27 December 2026 at commit 2bf284e: it saw the device and paired, and a later connection, which did not pair, held for 3,600 seconds without a loss. The radio's heap reached 11,328 bytes and did not grow. [The result](../benchmarks/bluetooth-hour-2bf284e.txt).
+  The image from 0.5 reached 15,884 bytes with an iPhone, in [its result](../benchmarks/bluetooth-reference-iphone.txt). The two programs differ, so that is a rough comparison.
+  With an iPhone, on the same day at commit 227fd1c: it paired, and that connection held for 3,600 seconds without a loss, with 3,459 numbers sent. The heap again reached 11,328 bytes. [The result](../benchmarks/bluetooth-hour-iphone-227fd1c.txt). One attempt before it failed to pair and was ended after 53 seconds, and it is not known by which device.
 
 ## M3 to M10
 

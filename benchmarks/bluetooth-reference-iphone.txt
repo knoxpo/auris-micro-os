@@ -1,0 +1,19 @@
+The image from 0.5 with an iPhone, roadmap item 2.0. Measured on 27 December 2026 on the ESP32.
+settings image: spikes/radio-size with pairing, Espressif's esp-radio and the host TrouBLE
+settings other side: an iPhone with nRF Connect. The signal was weak, -82 to -99 dBm
+
+connection  paired                 ended by
+1           no                     the iPhone
+2           yes, Encrypted, bonded nobody yet when the log was saved
+
+numbers sent in both connections   119
+heap, of 73728 bytes               in use   most so far
+before the radio                        0          0
+radio started                       15776      15776
+advertising                         15808      15824
+first connection closed             15808      15844
+paired                              15816      15884
+
+To compare: `bluetooth`, with our own start-up of the radio, used 11216 bytes and at most 11328
+of its 49152, in bluetooth-hour-2bf284e.txt. That was with a Mac, not with this iPhone. The two
+programs are not the same, and their heaps do not hold the same things, so this is a rough comparison.

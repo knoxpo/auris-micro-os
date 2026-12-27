@@ -223,8 +223,29 @@ mkdir -p "$work/esp-hal/src"
 printf '[package]\nname = "esp-hal"\nversion = "1.3.0"\nedition = "2024"\n' >"$work/esp-hal/Cargo.toml"
 echo '#![no_std]' >"$work/esp-hal/src/lib.rs"
 sed "s|^auris = .*|&\nesp-hal = { path = \"$work/esp-hal\" }|" "$work/Cargo.toml" >Cargo.toml
-refuses 1 "outside the radio driver: esp-hal (used by device)"
+refuses 1 "that are not allowed: esp-hal (used by device)"
+# With the radio driver, its closed libraries are allowed, but only the driver may use them.
+sed "s|^auris = .*|&\nauris-radio-esp32 = { path = \"$repo/ports/esp32/radio\" }\nauris-chip-esp32 = { path = \"$repo/ports/esp32/chip\" }|" "$work/Cargo.toml" >Cargo.toml
+# The program has to start the radio, or the linker would leave the libraries out.
+cp build.rs "$work/build.rs"
+sed 's|^\(.*\)-Tauris-kernel.x\(.*\)|&\n\1-Tauris-radio.x\2|' "$work/build.rs" >build.rs
+cat >>src/main.rs <<'END'
+fn radio(cx: &ThreadCx) {
+    // SAFETY: this program never runs.
+    let mut flash = unsafe { auris_chip_esp32::flash::RomFlash::new() };
+    let started = auris_radio_esp32::Radio::start(cx, &mut flash);
+    println!("{:?}", started.map(|(_, calibration)| calibration));
+}
+END
+sed 's/let mut next = /radio(\&cx);\n    &/' src/main.rs >"$work/radio.rs"
+cp "$work/radio.rs" src/main.rs
+auris build
+sed "s|^auris-radio-esp32 = .*|&\nesp-wifi-sys-esp32 = { version = \"0.4\", features = [\"bt\"] }|" Cargo.toml >"$work/radio.toml"
+cp "$work/radio.toml" Cargo.toml
+refuses 1 "that are not allowed: esp-wifi-sys-esp32 (used by device)"
 cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
+cp "$work/build.rs" build.rs
 
 echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 refuses 1 "error[E0308]: mismatched types"

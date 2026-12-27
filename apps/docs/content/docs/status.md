@@ -6,13 +6,13 @@ code: [docs/roadmap.md, docs/branches.md]
 
 # Where the project stands
 
-The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 27 December 2026.
+The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 28 December 2026.
 
 | Phase | State | Where |
 |---|---|---|
 | M0 Facts | Done, 6 of 6 items | `main` |
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
-| M2 Radio contract | 3 of 6 items done | `phase/2-radio-contract`. One of them is in `main` too |
+| M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 10 items done, the other 4 partly | `main` |
 | M4 Auris OTA core | 1 of 12 items done, 4 partly | `phase/4-ota-core` |
 | M5 to M10 | Not started | |
@@ -38,7 +38,7 @@ The stress test found no fault in a run of 1,800 seconds. The 24-hour run that t
 
 ## What does not exist yet
 
-- **Radio connections.** No phone can connect to a device with Auris.
+- **Radio connections in your program.** An iPhone has paired with the `bluetooth` example and stayed connected for an hour. The `auris` package has no Bluetooth yet.
 - **Updates from a phone or a network.** Images are written over serial.
 - **The second core.** Auris uses one core of the ESP32.
 - **Releases.** Projects need a local copy of the repository. An install script and an npm package are written and tested, but nothing is published.
