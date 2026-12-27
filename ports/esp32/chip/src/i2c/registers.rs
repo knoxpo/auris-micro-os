@@ -296,6 +296,33 @@ impl<W> I2c<W> {
     }
 }
 
+impl I2c<()> {
+    /// The transaction of `embedded-hal`, with `wait` only for this one.
+    pub fn transaction_with(
+        &mut self,
+        address: u8,
+        operations: &mut [Operation<'_>],
+        wait: &mut impl Wait,
+    ) -> Result<(), Error> {
+        run(&mut self.master, address, operations, wait)
+    }
+}
+
+/// A whole transfer that blocks.
+fn run(
+    master: &mut Master<Registers>,
+    address: u8,
+    operations: &mut [Operation<'_>],
+    wait: &mut impl Wait,
+) -> Result<(), Error> {
+    let bus = master.hardware.bus;
+    let mut transfer = master.begin(address, operations)?;
+    while let Progress::Until(until) = transfer.advance()? {
+        wait.wait(bus, until);
+    }
+    Ok(())
+}
+
 impl<W> Drop for I2c<W> {
     fn drop(&mut self) {
         let registers = &mut self.master.hardware;
@@ -316,12 +343,7 @@ impl<W> ErrorType for I2c<W> {
 
 impl<W: Wait> embedded_hal::i2c::I2c for I2c<W> {
     fn transaction(&mut self, address: u8, operations: &mut [Operation<'_>]) -> Result<(), Error> {
-        let bus = self.master.hardware.bus;
-        let mut transfer = self.master.begin(address, operations)?;
-        while let Progress::Until(until) = transfer.advance()? {
-            self.wait.wait(bus, until);
-        }
-        Ok(())
+        run(&mut self.master, address, operations, &mut self.wait)
     }
 }
 

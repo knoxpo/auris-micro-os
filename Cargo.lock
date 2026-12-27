@@ -76,6 +76,7 @@ dependencies = [
  "auris-crash",
  "auris-kernel",
  "auris-runtime-esp32",
+ "embedded-hal",
 ]
 
 [[package]]
@@ -206,13 +207,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "example-esp32-buttons"
-version = "0.0.0"
-dependencies = [
- "auris",
-]
-
-[[package]]
 name = "example-esp32-bus-test"
 version = "0.0.0"
 dependencies = [
@@ -223,6 +217,13 @@ dependencies = [
  "auris-runtime-esp32",
  "embedded-hal",
  "embedded-hal-async",
+]
+
+[[package]]
+name = "example-esp32-buttons"
+version = "0.0.0"
+dependencies = [
+ "auris",
 ]
 
 [[package]]

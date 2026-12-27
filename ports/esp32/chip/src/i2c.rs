@@ -15,6 +15,8 @@
 //! The chip's own pull-ups are always on. They are about 45 kOhm, which is too weak for real wires
 //! and devices: those need resistors of a few kOhm.
 
+use core::ops::RangeInclusive;
+
 use embedded_hal::i2c::{ErrorKind, NoAcknowledgeSource};
 
 #[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
@@ -37,21 +39,31 @@ pub enum Bus {
     One = 1,
 }
 
+/// What [`Config::frequency_hz`] can be.
+pub const FREQUENCIES_HZ: RangeInclusive<u32> = 10_000..=400_000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
-    /// 10,000 to 400,000. The bus is never faster than this.
+    /// One of [`FREQUENCIES_HZ`]. The bus is never faster than this.
     pub frequency_hz: u32,
     /// How long a device may hold the clock low at a time. At most about 13,000, because the
     /// controller cannot count further.
     pub stretch_us: u32,
 }
 
-impl Default for Config {
-    fn default() -> Self {
+impl Config {
+    /// With 10 ms for a device that holds the clock.
+    pub const fn new(frequency_hz: u32) -> Self {
         Self {
-            frequency_hz: 100_000,
+            frequency_hz,
             stretch_us: 10_000,
         }
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self::new(100_000)
     }
 }
 

@@ -1,6 +1,6 @@
 //! What the controller must count for a frequency, in cycles of the 80 MHz peripheral clock.
 
-use super::{Config, ConfigError};
+use super::{Config, ConfigError, FREQUENCIES_HZ};
 
 const CLOCK_HZ: u32 = 80_000_000;
 /// Shorter pulses on the lines are ignored: 7 cycles, 88 ns. The most that the controller can do.
@@ -37,7 +37,7 @@ impl Timing {
             frequency_hz,
             stretch_us,
         } = config;
-        if !(10_000..=400_000).contains(&frequency_hz) {
+        if !FREQUENCIES_HZ.contains(&frequency_hz) {
             return Err(ConfigError::Frequency);
         }
         let period = CLOCK_HZ.div_ceil(frequency_hz);

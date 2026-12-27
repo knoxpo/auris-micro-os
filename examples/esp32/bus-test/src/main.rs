@@ -32,6 +32,7 @@ mod analog;
 mod device;
 mod lines;
 mod pretend;
+mod shared;
 mod trace;
 mod window;
 
@@ -63,6 +64,14 @@ fn panic(info: &PanicInfo) -> ! {
 
 static TEST_STACK: Stack<8192> = Stack::new();
 static TEST: Thread = Thread::new("test", Priority::new(10), &TEST_STACK, test);
+/// Gets the bus as soon as it is free, also between two transfers of the test.
+static PARTNER_STACK: Stack<4096> = Stack::new();
+static PARTNER: Thread = Thread::new(
+    "partner",
+    Priority::new(11),
+    &PARTNER_STACK,
+    shared::partner,
+);
 static OTHER_STACK: Stack<2048> = Stack::new();
 static OTHER: Thread = Thread::new("other", Priority::new(2), &OTHER_STACK, other);
 
@@ -79,7 +88,7 @@ fn main() -> ! {
     // The bootloader's watchdog gives a program 9 seconds.
     watchdog::stop();
     println!("\nbus test");
-    static THREADS: [&Thread; 2] = [&TEST, &OTHER];
+    static THREADS: [&Thread; 3] = [&TEST, &PARTNER, &OTHER];
     start(&THREADS)
 }
 
@@ -91,6 +100,7 @@ fn test(cx: ThreadCx) -> ! {
     window::run(&cx);
     analog::run();
     trace::run();
+    shared::run(&cx);
     match FAILED.load(Relaxed) {
         0 => println!("bus tests done, all passed"),
         failed => println!("bus tests done, {failed} FAILED"),

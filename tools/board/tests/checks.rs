@@ -1,14 +1,14 @@
 //! Every check of a board file has one example that passes and one that does not, in
-//! tests/checks. The line at fault carries a comment such as `# refused: HW-001`.
+//! tests/checks. Some have more, with a word after the code, such as HW-001-bus. The line at fault carries a comment such as `# refused: HW-001`.
 
 use std::{collections::BTreeSet, fs, path::Path};
 
 use auris_board::{Project, Refused, SETTINGS, TARGETS, lines, read_with};
-use auris_chip_esp32::pin::Pin;
+use auris_chip_esp32::{adc, i2c::FREQUENCIES_HZ, pin::Pin};
 
-const CODES: [&str; 10] = [
-    "HW-001", "HW-002", "HW-003", "HW-004", "HW-005", "HW-006", "HW-007", "HW-008", "HW-101",
-    "HW-102",
+const CODES: [&str; 12] = [
+    "HW-001", "HW-002", "HW-003", "HW-004", "HW-005", "HW-006", "HW-007", "HW-008", "HW-009",
+    "HW-101", "HW-102", "HW-103",
 ];
 const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
 const BOARD: &str = "schema = 1\n[board]\nname = \"x\"\ntarget = \"esp32-wroom-32\"\n";
@@ -29,22 +29,40 @@ fn example(name: &str) -> Option<String> {
 
 #[test]
 fn every_check_has_a_passing_and_a_failing_example() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/checks");
+    let files = fs::read_dir(folder).unwrap().map(|file| {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        let name = name.strip_suffix(".toml").unwrap();
+        let pair = name
+            .strip_suffix("-pass")
+            .or(name.strip_suffix("-fail"))
+            .unwrap();
+        pair.to_owned()
+    });
+    let pairs: BTreeSet<_> = files.collect();
     for code in CODES {
-        let pass = example(&format!("{code}-pass.toml")).expect(code);
+        assert!(pairs.contains(code), "{code} has no example");
+    }
+    for pair in &pairs {
+        let code = CODES
+            .into_iter()
+            .find(|&code| pair.starts_with(code))
+            .expect(pair);
+        let pass = example(&format!("{pair}-pass.toml")).expect(pair);
         let project =
-            read(APP, &pass, TARGETS).unwrap_or_else(|r| panic!("{code}: {}", lines(&r.problems)));
-        assert_eq!(lines(&project.warnings), "", "{code}");
+            read(APP, &pass, TARGETS).unwrap_or_else(|r| panic!("{pair}: {}", lines(&r.problems)));
+        assert_eq!(lines(&project.warnings), "", "{pair}");
 
-        let fail = example(&format!("{code}-fail.toml")).expect(code);
+        let fail = example(&format!("{pair}-fail.toml")).expect(pair);
         let (mark, found) = match read(APP, &fail, TARGETS) {
             Ok(project) => ("# warned: ", project.warnings),
             Err(refused) => ("# refused: ", refused.problems),
         };
         let [problem] = &found[..] else {
-            panic!("{code}: {}", lines(&found));
+            panic!("{pair}: {}", lines(&found));
         };
         let mark = format!("{mark}{code}");
-        let line = 1 + fail.lines().position(|l| l.ends_with(&mark)).expect(code);
+        let line = 1 + fail.lines().position(|l| l.ends_with(&mark)).expect(pair);
         assert_eq!((problem.code, problem.line), (Some(code), Some(line)));
         println!("{problem}");
     }
@@ -174,6 +192,22 @@ fn wrong_board_files_are_refused() {
         (
             "I2CSENSORbind = { bus = \"i2c0\" }\naddress = 0x78",
             ":12: address in [devices.level] has to be",
+        ),
+        (
+            "I2CSENSORbind = { bus = \"i2c0\" }\naddress = 0x2a",
+            ":12: HW-008: auris-vl53l0x works only with the address 0x29, but level has 0x2a",
+        ),
+        (
+            "I2Cpull_up_ohms = 999",
+            ":9: HW-009: 999 ohm is so low that a device may not be able to pull the line down",
+        ),
+        (
+            "I2Cpull_up_ohms = 23501",
+            ":9: HW-009: 23501 ohm is so high that the line rises too slowly for i2c0 at 100000 Hz. Use 1000 to 23500 ohm",
+        ),
+        (
+            "I2Cpull_up_ohms = true",
+            ":9: pull_up_ohms in [buses.i2c0] has to be a number",
         ),
         (
             "[devices.led]\nbind = { output = 4 }",
@@ -324,6 +358,21 @@ fn the_target_file_and_the_chip_code_agree_on_pins() {
     let chip: BTreeSet<_> = (0..=255).filter_map(Pin::new).map(Pin::number).collect();
     let module: BTreeSet<_> = pins.available.iter().copied().collect();
     assert_eq!(chip.difference(&module).collect::<Vec<_>>(), [&37, &38]);
+}
+
+/// The drivers refuse other pins and frequencies when the program runs, which is too late.
+#[test]
+fn the_target_file_and_the_drivers_agree_on_buses_and_the_adc() {
+    let target = read(APP, BOARD, TARGETS).unwrap().target;
+    for &pin in &target.pins.available {
+        let on_adc1 = adc::channel(pin).is_some();
+        assert_eq!(on_adc1, target.pins.adc1.contains(&pin), "GPIO{pin}");
+    }
+    assert_eq!(target.buses.len(), 2);
+    for bus in &target.buses {
+        let range = bus.min_frequency_hz..=bus.max_frequency_hz;
+        assert_eq!(range, FREQUENCIES_HZ, "{}", bus.name);
+    }
 }
 
 /// A pin that is missing in one of these lists would switch off a check for it, so they are

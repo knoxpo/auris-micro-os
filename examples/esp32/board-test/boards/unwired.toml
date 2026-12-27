@@ -1,4 +1,5 @@
-# For a bare development board: nothing has to be connected to these pins, and nothing is.
+# For a bare development board: nothing has to be connected to these pins, and nothing is. So the
+# warning about the resistors of the bus is right.
 schema = 1
 
 [board]
@@ -37,6 +38,12 @@ debounce_ms = 20
 driver = "auris-vl53l0x"
 bind = { bus = "i2c0" }
 address = 0x29
+
+# Shares the bus.
+[devices.clock]
+driver = "auris-i2c-device"
+bind = { bus = "i2c0" }
+address = 0x68
 
 [devices.battery]
 driver = "auris-adc-voltage"

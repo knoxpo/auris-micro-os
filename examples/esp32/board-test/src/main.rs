@@ -1,15 +1,18 @@
 //! Tests the board module that is made from boards/unwired.toml. Needs nothing connected to the
-//! pins in that file.
+//! pins in that file. So it does not show that devices on the bus work, or that a voltage is right.
 //!
 //! `scripts/run.sh board-test 10 "board tests done"`
 #![no_std]
 #![no_main]
 
 use auris::{
-    Duration, Priority, Stack, Thread, ThreadCx,
-    embedded_hal::digital::{InputPin, OutputPin},
+    Deadline, Duration, Priority, Queue, Stack, Thread, ThreadCx,
+    embedded_hal::{
+        digital::{InputPin, OutputPin},
+        i2c::{Error, ErrorKind, I2c, NoAcknowledgeSource::Address},
+    },
     println,
-    wiring::{Button, Switch},
+    wiring::{AnalogError, Button, I2cDevice, Switch},
 };
 use auris_chip_esp32::pin::Pin;
 
@@ -18,7 +21,34 @@ auris::board!();
 static STACK: Stack<4096> = Stack::new();
 static TEST: Thread = Thread::new("test", Priority::new(5), &STACK, test);
 
-auris::app!(TEST);
+/// Has the second device on the bus. More urgent, so that it comes in between.
+static OTHER_STACK: Stack<4096> = Stack::new();
+static OTHER: Thread = Thread::new("other", Priority::new(6), &OTHER_STACK, other);
+static DEVICE: Queue<I2cDevice, 1> = Queue::new();
+static ANSWERS: Queue<u32, 1> = Queue::new();
+
+auris::app!(TEST, OTHER);
+
+const TRIES: u32 = 200;
+
+/// How many of the tries said, as they should, that no such device is there.
+fn missing(cx: &ThreadCx, device: &I2cDevice) -> u32 {
+    let mut i2c = device.bus.in_thread(cx);
+    let mut missing = 0;
+    for _ in 0..TRIES {
+        let result = i2c.write(device.address, &[0]);
+        let kind = result.map_err(|error| error.kind());
+        missing += u32::from(kind == Err(ErrorKind::NoAcknowledge(Address)));
+    }
+    missing
+}
+
+fn other(cx: ThreadCx) -> ! {
+    let device = DEVICE.receive(&cx, Deadline::NEVER);
+    let found = device.map_or(0, |device| missing(&cx, &device));
+    let _ = ANSWERS.send(&cx, found, Deadline::NEVER);
+    cx.exit()
+}
 
 /// What is really on the pin. A program has no other way to know its number.
 fn level(pin: u8) -> bool {
@@ -65,12 +95,24 @@ fn test(cx: ThreadCx) -> ! {
         "settings of the buttons",
     );
     check(
-        board.i2c0.sda.number() == 21
-            && board.i2c0.scl.number() == 22
-            && board.i2c0.frequency_hz == 100_000
-            && board.level.address == 0x29
-            && board.battery.input.number() == 34,
-        "bus, sensor and battery",
+        board.level.address == 0x29 && board.clock.address == 0x68,
+        "addresses of the devices on the bus",
+    );
+    let sent = DEVICE.send(&cx, board.clock, Deadline::NOW).is_ok();
+    let mine = missing(&cx, &board.level);
+    let end = Deadline::at(cx.now() + Duration::from_millis(5000));
+    let others = ANSWERS.receive(&cx, end);
+    println!("no device in {mine} and {others:?} of {TRIES} tries");
+    check(
+        sent && mine == TRIES && others == Ok(TRIES),
+        "two threads on one bus, and nobody answers",
+    );
+    // Nothing decides the voltage of an open pin, but there has to be a reading.
+    let voltage = board.battery.input.millivolts(&cx);
+    println!("open pin of the battery: {voltage:?} mV");
+    check(
+        !matches!(voltage, Err(AnalogError::InUse | AnalogError::NoResult)),
+        "the ADC reads the pin of the battery",
     );
     match failed {
         0 => println!("board tests done, all passed"),

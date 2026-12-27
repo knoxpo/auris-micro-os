@@ -32,7 +32,7 @@ A branch is created when its work starts. How branches work is described in
 |---|---|---|
 | 0.2 Setup on a clean computer | `feature/clean-setup` | `phase/0-facts` |
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
-| M3 I2C and ADC drivers | `feature/i2c-adc` | `phase/3-boards-and-sdk` |
+| M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, which has `feature/i2c-adc` in it | `phase/3-boards-and-sdk` |
 
 ## M0 Facts
 
@@ -150,16 +150,17 @@ the same work as an item from the PRD, the two are joined then.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
 - [ ] I2C and ADC drivers. *Partly done.*
   Works on the host: whole I2C transfers on a simulated bus, with chunks, clock stretching, refused bytes, stuck lines and dropped transfers, and the ADC's calibration.
+  In programs: the board module hands out buses and voltages, and devices in several threads can share a bus. The ADC driver and the noise source of the random numbers cannot use the ADC at the same time. All of this builds, but only the board checks and the claim on the ADC have tests that ran, on the host.
   Works on the ESP32, with nothing wired to it: the ADC, and I2C with a device that the same chip pretends, blocking, async, asleep, and with a clock that is held.
   Did not work on the ESP32: 8 checks of `bus-test`, all for one reason. If nobody answers to an address, the driver said `Refused` instead of `NoDevice`. Most likely the controller reports a missing answer to the last byte before a pause only in the next step. The driver now expects that. The simulated bus was changed to behave so, and then the old driver gave the same wrong error there. That shows that the idea fits, not that the chip does it.
-  Missing: `bus-test` on the ESP32 with this correction. It also prints a trace of the controller, which shows whether that is the reason, whether the status bit that tells the two errors apart can be trusted, and why 10,000 Hz was measured as 10,101. If the report could also come between the pause and the next step, the driver would clear it unseen, and a write that nobody accepted would look good. If the trace shows that the bit can be trusted, the driver should end the transfer by it, already in the pause. After that, a real I2C device with its own pull-up resistors at 100 and 400 kHz, known voltages for the ADC, and pin 36 or 39 held high while the ADC starts.
+  Missing: `bus-test`, `board-test` and `chip-test` on the ESP32, with this correction and with the shared bus. `bus-test` also prints a trace of the controller, which shows whether that is the reason, whether the status bit that tells the two errors apart can be trusted, and why 10,000 Hz was measured as 10,101. If the report could also come between the pause and the next step, the driver would clear it unseen, and a write that nobody accepted would look good. If the trace shows that the bit can be trusted, the driver should end the transfer by it, already in the pause. After that, a real I2C device with its own pull-up resistors at 100 and 400 kHz, known voltages for the ADC, and pin 36 or 39 held high while the ADC starts.
 - [x] Board file format and its checks
   Done when: the build reads the board and target files, and refuses a wrong one with its file, line and reason.
   Proof: `tools/board`, whose tests run in `scripts/check.sh`. `auris build` and plain Cargo refuse the same files. The [format](board-files.md) has a version, and its page lists what cannot be checked yet.
 - [x] Generated board module
   Done when: a program names devices and not pins, and `board-test` passes on the ESP32.
   Proof on the ESP32: `board-test` passed on 27 December 2026, at commit `423bdd6`, with nothing wired to the pins. `auris::board!` makes the module, and a program outside this repository compiles with it.
-  Not covered: the module gives out pins and settings until there are drivers. For the bus, the sensor and the analog input, the test only compares numbers.
+  Not covered: the bus and the analog input work through the module only since a later commit, and `board-test` has not run on the ESP32 with it. Of the devices themselves, the module still gives out only pins and settings.
 - [ ] Test bench drivers
 - [x] Build report
   Done when: `auris build` shows image size, each memory region with stacks and heap, the largest parts, what is in the image and why, and what is left out, as text and as stable JSON, and ends with exit code 4 when a budget is exceeded.
@@ -170,10 +171,10 @@ the same work as an item from the PRD, the two are joined then.
   Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
 - [ ] **H-01** All bench devices work through the generated board module
 - [x] **H-02** Every board check has one passing and one failing example.
-  Proof: HW-001 to HW-008, HW-101 and HW-102 in `tools/board/tests/checks`, run by `scripts/check.sh`.
+  Proof: HW-001 to HW-009 and HW-101 to HW-103 in `tools/board/tests/checks`, run by `scripts/check.sh`.
 - [x] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code.
   Proof: `scripts/project_test.sh` builds the `buttons` example as a project. Its report finds none of the four, and every package and Auris file in it is on [a list](../scripts/buttons_only.py). With four stand-in packages for such code, the build and the list both refuse it. `auris build` makes [this check](build-report.md#optional-code) for every project.
-  Not covered: this branch has no real code for any of the four yet. In throwaway merges, the check also found the ADC code of `feature/i2c-adc` and the radio code of `feature/radio-copy`. It goes by names, so new code needs a name that says what it is.
+  The ADC code of Auris is found too, in a project that has a voltage in its board file. Not covered: there is no real code for the other three here yet. In a throwaway merge, the check also found the radio code of `feature/radio-copy`. It goes by names, so new code needs a name that says what it is.
 
 ### M4 Auris OTA core, over serial
 

@@ -143,7 +143,7 @@ sed -i.bak 's/light/lamp/' boards/device.toml
 refuses 1 "no field \`light\` on type"
 # A program cannot drive a pin that belongs to a driver.
 echo 'pub fn raw(battery: auris::wiring::AnalogInput) { battery.input.output(true) }' >>src/main.rs
-refuses 1 "no method named \`output\` found for struct \`WiredPin\`"
+refuses 1 "no method named \`output\` found for struct \`AnalogPin\`"
 sed -i.bak '$d' src/main.rs
 sed -i.bak 's/lamp/light/; s/23/34/' boards/device.toml
 refuses 1 "boards/device.toml:10: HW-001: output of light has to drive GPIO34"
@@ -151,6 +151,50 @@ if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong board"; f
 grep -qF "boards/device.toml:10: HW-001: output of light has to drive GPIO34" <<<"$out" ||
   { echo "$out"; fail "wrong message from Cargo"; }
 rm boards/device.toml.bak src/main.rs.bak
+cp "$work/board.toml" boards/device.toml
+cp "$work/main.rs" src/main.rs
+
+# Two devices on one bus and a voltage, named only through the board module.
+cat >>boards/device.toml <<'END'
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+pull_up_ohms = 4700
+[devices.level]
+driver = "auris-vl53l0x"
+bind = { bus = "i2c0" }
+address = 0x29
+[devices.clock]
+driver = "auris-i2c-device"
+bind = { bus = "i2c0" }
+address = 0x68
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }
+END
+cat >>src/main.rs <<'END'
+auris::board!();
+#[used]
+static MEASURE: fn(&ThreadCx) -> Option<u16> = |cx| {
+    use auris::embedded_hal::i2c::I2c;
+    let mut board = board::Board::take()?;
+    let (mut one, mut two) = (board.level.bus.in_thread(cx), board.clock.bus.in_thread(cx));
+    one.write(board.level.address, &[0]).ok()?;
+    two.write(board.clock.address, &[0]).ok()?;
+    board.battery.input.millivolts(cx).ok()
+};
+END
+auris build
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+adc = next(c for c in report["optional_code"] if c["name"] == "ADC")
+assert adc["compiled"] and adc["asked_by"] == ["the device battery"], adc
+files = {p["name"]: p["files"] for p in report["packages"]}["auris-kernel-esp32"]
+assert "adc.rs" in files and "i2c.rs" in files, files
+END
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 

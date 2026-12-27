@@ -1,6 +1,7 @@
 //! What each driver needs from the board. The drivers themselves do not exist yet. Until then
-//! the board module hands out what would be passed to them. Once drivers are packages, this
-//! comes from the metadata of the package.
+//! the board module hands out what would be passed to them. `auris-i2c-device` stays like that: it is
+//! for any device whose driver the program brings. Once drivers are packages, this comes from the
+//! metadata of the package.
 
 pub struct Driver {
     pub name: &'static str,
@@ -32,7 +33,10 @@ pub enum Setting {
         max: u32,
     },
     /// 7 bits, without the addresses that I2C reserves. Has to be there.
-    I2cAddress,
+    I2cAddress {
+        /// The one address that works, if there is only one.
+        only: Option<u32>,
+    },
 }
 
 /// Of `Bind::Input`, beside the settings of the driver.
@@ -82,7 +86,15 @@ pub const DRIVERS: &[Driver] = &[
         chips: ESP32,
         kind: "I2cDevice",
         bind: ("bus", Bind::Bus("i2c")),
-        settings: &[(ADDRESS, Setting::I2cAddress)],
+        // After power-on it always answers here, and no driver changes that.
+        settings: &[(ADDRESS, Setting::I2cAddress { only: Some(0x29) })],
+    },
+    Driver {
+        name: "auris-i2c-device",
+        chips: ESP32,
+        kind: "I2cDevice",
+        bind: ("bus", Bind::Bus("i2c")),
+        settings: &[(ADDRESS, Setting::I2cAddress { only: None })],
     },
     Driver {
         name: "auris-adc-voltage",
