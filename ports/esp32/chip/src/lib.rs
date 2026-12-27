@@ -51,6 +51,9 @@ pub const LAYOUT: Layout = Layout {
     target: TARGET,
 };
 
+/// Where an update saves its progress: nine sectors that nothing else uses.
+pub const UPDATE_PROGRESS: core::ops::Range<u32> = 0x1_7000..0x2_0000;
+
 #[cfg(target_arch = "xtensa")]
 pub mod reg {
     /// # Safety
