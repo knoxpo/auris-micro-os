@@ -1,0 +1,45 @@
+Our own copy of esp-radio, roadmap item 2.2. Measured on 27 December 2026.
+Built from commit 374ca4e9c3f8. NOTHING OF THIS HAS RUN ON A BOARD.
+
+HOW
+Image: scripts/flash_file.sh, so espflash 4.7.0 save-image, dio, 40 MHz, 4 MB. Memory: the
+sections of the program. Compiler 1.100.0.0, level s, the kernel at level 3.
+
+SIZES in bytes, KiB for the image
+iram = instruction RAM without the vectors. data and bss = static main data RAM.
+upper = static upper data RAM, here the heap of the radio.
+program              image    KiB     text   rodata     iram     data      bss    upper
+hello                81808   79.9    16192     7172    14668     4736    12496        0
+radio-start         192272  187.8   115416    17800    54156     3764    27316    49152
+
+From the result of 0.5 (radio-size-a2a81739bc1e.txt), at s
+no-radio            100272   97.9    34653    15684    11192     3052     4128        0
+example             351456  343.2   235533    55816    51224     8780    92804        0
+example-pairing     466512  455.6   343389    62472    51224     9316    95300        0
+
+WHAT CAN BE COMPARED
+The images of 0.5 hold a Bluetooth host and services, and the last one pairing and cryptography.
+radio-start holds no host, which comes with item 2.4. So its smaller size is not a saving yet.
+hello and radio-start differ by 107.9 KiB: the closed libraries, our driver and the test itself.
+
+CLOSED LIBRARIES in radio-start, from the link map: 120 KiB, as in 0.5
+             text   rodata     iram     data      bss
+btdm_app    48951      645    22738     1021     2694
+phy         27074     2401    14373       38      638
+rtc          1756        0        0        0        0
+printf       4257       80        0        0        0
+coexist         0        0        0        0        0
+
+MEMORY of radio-start
+main data RAM, static    31080 of 131072, with 21504 bytes of stacks, 5120 of them for the library
+upper data RAM           49152 of 98768, all of it the heap of the radio
+instruction RAM          55180 of 131072, with the vectors
+Bluetooth controller     65536, below the main data RAM and not in the lines above
+In 0.5 the heap was 73728 bytes for the controller and the host together. It used 15824 bytes
+while advertising. How much ours uses can only be read on the board; radio-start prints it.
+
+IN THE EMULATOR, which has no radio and never counts as a board
+As built, radio-start stops with an error at the first radio register: "clock". In a changed copy
+without that check, the library got memory, a semaphore, a queue and its thread from our kernel,
+waited in the queue, and got its first message. Its next step was a Bluetooth register, which the
+emulator does not have. The calibration stops at its first radio register in the same way.

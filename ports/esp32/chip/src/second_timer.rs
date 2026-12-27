@@ -46,15 +46,18 @@ pub fn now() -> u64 {
 }
 
 /// Raises `Source::SECOND_TIMER` once at this time, or at once if it has passed. Replaces the
-/// alarm before, and clears its interrupt.
+/// alarm before, and clears its interrupt. `u64::MAX` means never: the chip itself would take it for
+/// a time that has just passed, and interrupt without end. The emulator does not show that.
 pub fn set_alarm(at: u64) {
     // SAFETY: only this module uses the timer. The alarm is off while its two halves do not
     // match.
     cpu::masked(|| unsafe {
         reg::write(CONFIG, RUNNING);
         reg::write(INT_CLEAR, INTERRUPT);
-        reg::write(ALARM_LOW, at as u32);
-        reg::write(ALARM_HIGH, (at >> 32) as u32);
-        reg::write(CONFIG, RUNNING | ALARM);
+        if at != u64::MAX {
+            reg::write(ALARM_LOW, at as u32);
+            reg::write(ALARM_HIGH, (at >> 32) as u32);
+            reg::write(CONFIG, RUNNING | ALARM);
+        }
     });
 }

@@ -24,6 +24,35 @@ pub fn masked<R>(work: impl FnOnce() -> R) -> R {
     result
 }
 
+/// Masks level 1 to 3, as the kernel's critical sections do, for code that cannot pass a closure.
+/// Returns the state for [`restore`].
+#[inline(always)]
+pub fn mask() -> u32 {
+    let state: u32;
+    // SAFETY: as in `masked`.
+    unsafe { asm!("rsil {0}, 3", out(reg) state) };
+    state
+}
+
+/// Ends [`mask`].
+///
+/// # Safety
+/// `state` must come from the `mask` that this one ends, in the same thread or handler.
+#[inline(always)]
+pub unsafe fn restore(state: u32) {
+    // SAFETY: promised by the caller.
+    unsafe { asm!("wsr.ps {0}", "rsync", in(reg) state) };
+}
+
+/// The highest interrupt level that cannot interrupt this code. 0 in a thread that masks nothing.
+#[inline(always)]
+pub fn level() -> u32 {
+    let state: u32;
+    // SAFETY: only reads the register.
+    unsafe { asm!("rsr.ps {0}", out(reg) state) };
+    state & 0xF
+}
+
 /// Waits at least this many cycles, up to about half of what the counter holds.
 #[inline(always)]
 pub(crate) fn wait(cycle_count: u32) {

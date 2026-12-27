@@ -3,6 +3,7 @@
 # its output. Erases the slot choice, so the bootloader falls back to slot A every time.
 # Usage: run.sh <example> <seconds to listen> [stop text]
 # For example: run.sh kernel-test 30 "kernel tests done"
+# The first line it prints itself is the commit, for the log.
 # PORT chooses the board if there are several.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,10 +15,12 @@ cd "$(dirname "$0")/.."
 package=example-esp32-$1
 find_port
 out=target/flash/run
+build=$(git describe --always --dirty --abbrev=12)
 cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
   --target-dir target/esp32 -p auris-bootloader-esp32 -p "$package"
 built=target/esp32/xtensa-esp32-none-elf/release
 scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/$package" 0.0.1 "$out"
+echo "$1, build $build"
 # Nobody else gets the board between writing and listening.
 # Reset noise is not valid text, so keep only printable characters.
 scripts/board.sh bash -c 'scripts/flash.sh 0 "$1" && scripts/listen.sh "${@:2}"' "run.sh $1" \
