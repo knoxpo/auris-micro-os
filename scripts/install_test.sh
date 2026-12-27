@@ -327,13 +327,14 @@ test_zsh() {
     [ "$found" = "1 $folder/bin:/usr/bin:/bin" ] || fail "zsh has: $found"
   fi
   # Uninstall leaves the files of others.
-  mkdir -p "$folder/tools/espup-1" "$folder/bin"
-  touch "$folder/export-esp.sh" "$folder/mine" "$folder/bin/mine" "$folder/shell.mine"
+  mkdir -p "$folder/tools/espup-1" "$folder/tools/espflash-1" "$folder/tools/.download-1" "$folder/tools/cli"
+  touch "$folder/tools/cli/mine" "$folder/export-esp.sh" "$folder/mine" "$folder/bin/mine" "$folder/shell.mine"
   install 0 --uninstall
   says "rustup toolchain uninstall esp"
   says "holds other files"
   [ "$(cat "$home/.zshrc")" = mine=1 ] && [ -L "$home/.zshrc" ] || fail "wrong .zshrc"
-  [ "$(cd "$folder" && find . -type f | sort | tr '\n' ' ')" = "./bin/mine ./mine ./shell.mine " ] || fail "wrong files left"
+  [ "$(cd "$folder" && find . -type f | sort | tr '\n' ' ')" = "./bin/mine ./mine ./shell.mine ./tools/cli/mine " ] || fail "wrong files left"
+  [ "$(ls -A "$folder/tools")" = cli ] || fail "tools of auris are left"
   install 0 --uninstall
 }
 
@@ -349,6 +350,12 @@ test_folders() {
   lines "$home/zsh/.zshrc" 1
   install 0 --uninstall
   [ ! -e "$folder" ] && [ ! -s "$home/zsh/.zshrc" ] || fail "something is left"
+  # A folder that never was one of Auris, such as a copy of the repository, keeps all it has.
+  mkdir -p "$home/code/tools/cli" "$home/code/bin"
+  touch "$home/code/tools/cli/main.rs" "$home/code/bin/mine"
+  more=(AURIS_HOME="$home/code")
+  install 0 --uninstall
+  [ -e "$home/code/tools/cli/main.rs" ] && [ -e "$home/code/bin/mine" ] || fail "it removed foreign files"
   # Folders that are not only for Auris.
   ln -s "$home" "$work/link to home"
   for bad in "" / // "$home" "$home/" "$home/." "$work/link to home" "$home/a/.." auris "$home/a:b"; do
@@ -395,6 +402,16 @@ test_fish() {
   version=0.2.0
   install 0
   grep -q "completion of 0.2.0 for fish" "$conf" || fail "old completion"
+  # Another folder does not take over the file of this one, whatever the shell.
+  cp "$conf" "$work/conf"
+  more+=(AURIS_HOME="$home/other")
+  install 0 --modify-path
+  says "not from this installation"
+  login=/bin/zsh
+  install 0 --no-modify-path
+  install 0 --uninstall
+  cmp "$conf" "$work/conf" || fail "it changed the fish file of another installation"
+  login=/usr/local/bin/fish more=(XDG_CONFIG_HOME="$home/config")
   install 0 --uninstall
   [ ! -e "$conf" ] || fail "the fish file is left"
   echo mine >"$conf"
@@ -431,6 +448,23 @@ test_terminal() {
   lines "$home/.zshrc" 1
   install 0
   silent "Add it now?"
+
+  # Nobody is asked in an automatic run, or if what they would agree to goes to a file.
+  fresh quiet
+  answer='\n'
+  for more in CI=true AURIS_NO_INPUT=1; do
+    install 0
+    says "line: "
+    silent "Add it now?"
+    [ ! -e "$home/.zshrc" ] || fail "it wrote .zshrc"
+  done
+  more=()
+  local shell=(/bin/sh -c '"$@" >"$HOME/log"' - "${shell[@]}")
+  install 0
+  [ -z "$out" ] && grep -q "Your files were not changed" "$home/log" || fail "it asked: $out"
+  shell=("${shell[@]:4}") more=(CI=false AURIS_NO_INPUT=0)
+  install 0
+  says "Added."
 }
 
 # Another auris in PATH. And one that is in PATH already is not asked about.
@@ -441,6 +475,12 @@ test_path() {
   tools=$work/npm
   install 0
   says "another auris comes first in PATH: $work/npm/auris"
+  # Both are in PATH, and the other one is first.
+  tools=$work/npm:$folder/bin
+  install 0
+  says "It is the one that starts"
+  says "/.auris/bin/auris' setup"
+  silent "comes first."
   tools=$folder/bin answer='\n'
   install 0
   silent "Add it now?"

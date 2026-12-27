@@ -23,6 +23,7 @@ Installs the auris command, or updates it.
 
 AURIS_VERSION   the same as --version
 AURIS_HOME      the folder for everything, by default ~/.auris. Keep it set if you change it
+AURIS_NO_INPUT  if it is 1, never ask. CI=1 does the same
 AURIS_BASE_URL  for tests: load the files of AURIS_VERSION from this address
 END
 }
@@ -208,7 +209,11 @@ write_fish_file() {
   } >"$work/shell"
   mkdir -p "${fish_file%/*}" && cp "$work/shell" "$fish_file"
 }
-is_our_fish_file() { head -n 1 "$fish_file" 2>/dev/null | grep -qF "$mark"; }
+# Whether this installer wrote it, for this folder and not for another AURIS_HOME.
+is_our_fish_file() {
+  head -n 1 "$fish_file" 2>/dev/null | grep -qF "$mark" &&
+    grep -qF -- "contains -- $(fish_quote "$home/bin") " "$fish_file"
+}
 
 shell_line() {
   loaded=$(quote "$home/shell.$1")
@@ -220,6 +225,15 @@ has_line() { LC_ALL=C grep -qxF -- "$2" "$1" 2>/dev/null; }
 add_line() {
   if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then printf '\n' >>"$1" || return; fi
   printf '%s\n' "$2" >>"$1"
+}
+
+# Whether somebody is there to answer. The file and the line they agree to are on the normal output,
+# so that has to be a terminal too. The variables mean the same as for `auris`.
+can_ask() {
+  for value in "${CI:-}" "${AURIS_NO_INPUT:-}"; do
+    case $value in '' | 0 | false) ;; *) return 1 ;; esac
+  done
+  [ -t 1 ] && (: </dev/tty >/dev/tty) 2>/dev/null
 }
 
 # Asks on the terminal, because the normal input is this script. Enter means yes.
@@ -282,10 +296,10 @@ set_path() {
   say "  file: $file"
   say "  line: $line"
   if [ "$shell" = fish ] && [ -e "$file" ]; then
-    say "The installer did not write that file, so it stays as it is. Add the line yourself."
+    say "That file is not from this installation, so it stays as it is. Add the line yourself."
     return
   fi
-  if [ -z "$modify" ] && [ -z "$in_path" ] && (: </dev/tty >/dev/tty) 2>/dev/null; then
+  if [ -z "$modify" ] && [ -z "$in_path" ] && can_ask; then
     if ask "Add it now?"; then modify=yes; fi
   fi
   if [ "$modify" != yes ]; then
@@ -306,7 +320,14 @@ next_steps() {
   if [ -n "$other" ] && [ "$other" != "$home/bin/auris" ]; then
     say ""
     say "Note: another auris comes first in PATH: $other"
-    [ -z "$ready" ] || say "In a new terminal, the one in $home/bin comes first."
+    if [ -n "$in_path" ]; then
+      say "It is the one that starts. Remove it, or put $home/bin before it in PATH."
+      # So the next steps need the whole path.
+      in_path=
+      ready=
+    elif [ -n "$ready" ]; then
+      say "In a new terminal, the one in $home/bin comes first."
+    fi
   fi
   if [ -n "${AURIS_HOME:-}" ]; then
     say ""
@@ -346,8 +367,7 @@ uninstall() {
       remove_line "$file" "$line"
     done
   done
-  # Only if it is for this folder.
-  if is_our_fish_file && grep -qF -- "$(fish_quote "$home/bin")" "$fish_file"; then
+  if is_our_fish_file; then
     rm -f "$fish_file"
     say "Removed $fish_file"
   fi
@@ -355,11 +375,13 @@ uninstall() {
     say "There is no $home, so nothing else to remove."
     return
   fi
-  # `tools` holds what `auris setup` loaded, and export-esp its settings. All other files stay.
-  rm -rf "${home:?}/tools" || fail "could not remove $home/tools"
+  # What `auris setup` loaded into `tools`, and its settings in export-esp. All other files stay.
+  rm -rf "${home:?}"/tools/espup-* "${home:?}"/tools/espflash-* "${home:?}"/tools/.download-* ||
+    fail "could not remove everything in $home/tools"
   rm -f "${home:?}/bin/auris" "${home:?}"/bin/.auris-new-* "${home:?}/shell.zsh" "${home:?}/shell.bash" \
     "${home:?}/export-esp.sh" "${home:?}/export-esp.ps1" || fail "could not remove everything in $home"
   rmdir "${home:?}/bin" 2>/dev/null || true
+  rmdir "${home:?}/tools" 2>/dev/null || true
   if rmdir "${home:?}" 2>/dev/null; then
     say "Removed Auris and $home"
   else

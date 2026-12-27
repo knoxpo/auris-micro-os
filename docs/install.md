@@ -71,14 +71,15 @@ set, because `auris setup`, updates and uninstalling need it.
 |---|---|---|
 | `bin/auris`, `bin\auris.exe` | Install script | The command. npm keeps its own copy elsewhere |
 | `shell.zsh`, `shell.bash` | Install script | PATH and completion for your shell |
-| `tools/`, `export-esp.sh`, `export-esp.ps1` | `auris setup` | Programs that write to the board, and settings of the compiler |
+| `tools/espup-<version>`, `tools/espflash-<version>`, `export-esp.sh`, `export-esp.ps1` | `auris setup` | Programs that write to the board, and settings of the compiler |
 
 rustup, Rust and the ESP32 compiler are in rustup's own folders, `~/.rustup` and `~/.cargo`.
 
 ## PATH and completion
 
-The script shows the file and the line, and asks before it changes anything. Without a terminal it
-changes nothing and prints the line.
+The script shows the file and the line, and asks before it changes anything. Without a terminal, with
+its output in a file, or with `CI=1` or `AURIS_NO_INPUT=1`, it asks nothing, changes no file of your
+shell and prints the line.
 
 | Shell | File |
 |---|---|
@@ -105,8 +106,8 @@ auris new       # creates a project
 To update, run the install script again, or `npm install -g @knoxpo/auris@latest`.
 
 To uninstall, run the script with `--uninstall`, or on Windows with `$env:AURIS_UNINSTALL = '1'`. It
-removes the paths in the table above and its own line, and no file of yours. With npm, it is
-`npm uninstall -g @knoxpo/auris`, which leaves what `auris setup` put into `~/.auris`.
+removes the paths in the table above and its own line. Everything else stays, also in `tools`. With
+npm, it is `npm uninstall -g @knoxpo/auris`, which leaves what `auris setup` put into `~/.auris`.
 
 Rust and the ESP32 compiler stay, because other projects may use them. To remove the compiler:
 `rustup toolchain uninstall esp`.
@@ -128,7 +129,9 @@ There has been none yet. The repository also has no licence yet, and the script 
 publish without one.
 
 1. `. scripts/env.sh`, then `python3 -I scripts/release.py version 0.1.0`. It changes `Cargo.toml` and
-   `Cargo.lock`. Commit, and merge into `main`.
+   `Cargo.lock`. For the first release, also change the texts that say there is none: this page, both
+   READMEs and the first lines of both install scripts. Publishing refuses to run before that. Commit,
+   and merge into `main`.
 2. Start the workflow [Release](../.github/workflows/release.yml) on `main` by hand, without `publish`.
    It builds the command on each system, installs it there, and shows what is still in the way.
 3. Put the tag `v0.1.0` on that commit, and start the workflow on the tag, with `publish`.

@@ -8,6 +8,7 @@
 #   $env:AURIS_VERSION = '0.1.0'     this release instead of the latest one
 #   $env:AURIS_HOME = 'D:\auris'     the folder for everything, by default .auris in your home folder
 #   $env:AURIS_MODIFY_PATH = '1'     add it to your PATH without asking. '0': do not
+#   $env:AURIS_NO_INPUT = '1'        never ask. $env:CI = '1' does the same
 #   $env:AURIS_UNINSTALL = '1'       remove the command and what `auris setup` put beside it
 #   $env:AURIS_BASE_URL              for tests: load the files of AURIS_VERSION from this address
 #
@@ -85,15 +86,21 @@
 
     if ($env:AURIS_UNINSTALL -eq '1') {
         Set-UserPath $bin $false
-        # `tools` holds what `auris setup` loaded, and export-esp its settings. All other files stay.
-        foreach ($path in 'bin\auris.exe', 'tools', 'export-esp.sh', 'export-esp.ps1', 'shell.zsh', 'shell.bash') {
+        # What `auris setup` loaded into `tools`, and its settings in export-esp. All other files stay.
+        foreach ($path in 'bin\auris.exe', 'export-esp.sh', 'export-esp.ps1', 'shell.zsh', 'shell.bash') {
             $path = Join-Path $auris $path
-            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+        }
+        $tools = Join-Path $auris 'tools'
+        if (Test-Path -LiteralPath $tools) {
+            Get-ChildItem -LiteralPath $tools -Force |
+                Where-Object { $_.Name -like 'espup-*' -or $_.Name -like 'espflash-*' -or $_.Name -like '.download-*' } |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
         }
         if (Test-Path -LiteralPath $bin) {
             Get-ChildItem -LiteralPath $bin -Filter 'auris-old-*.exe' | Remove-Item -Force
         }
-        foreach ($folder in $bin, $auris) {
+        foreach ($folder in $bin, $tools, $auris) {
             if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $folder -Force)) {
                 Remove-Item -LiteralPath $folder
             }
@@ -197,7 +204,9 @@
         $answer = $env:AURIS_MODIFY_PATH
         if ($answer -ne '1' -and $answer -ne '0') {
             $answer = '0'
-            if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+            # The same rule as for `auris`: nobody is asked if one of these is set.
+            $quiet = @($env:CI, $env:AURIS_NO_INPUT) | Where-Object { $_ -and $_ -ne '0' -and $_ -ne 'false' }
+            if (-not $quiet -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
                 # Fails in a PowerShell that was started without questions. Then nothing is changed.
                 try { if ((Read-Host "Add $bin to your PATH? [Y/n]") -match '^\s*(y|yes)?\s*$') { $answer = '1' } } catch { }
             }

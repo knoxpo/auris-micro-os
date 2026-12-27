@@ -114,7 +114,13 @@ jobs:
           Assert 'a wrong checksum is refused' ($message -like '*checksum is wrong*')
           Assert 'and changes nothing' ((& "$bin\auris.exe" --version) -eq "auris $env:AURIS_VERSION")
 
+          New-Item -ItemType Directory "$env:AURIS_HOME\tools\espup-1", "$env:AURIS_HOME\tools\.download-1", "$env:AURIS_HOME\tools\mine" | Out-Null
+          Set-Content "$env:AURIS_HOME\tools\mine\file" 'mine'
           $env:AURIS_UNINSTALL = '1'
+          $installer | Invoke-Expression
+          Assert 'a file of somebody else stays' (Test-Path "$env:AURIS_HOME\tools\mine\file")
+          Assert 'and nothing of auris' (-not (Test-Path "$env:AURIS_HOME\tools\*-1") -and -not (Test-Path $bin))
+          Remove-Item -Recurse "$env:AURIS_HOME\tools\mine"
           $installer | Invoke-Expression
           Assert 'PATH is as before' ((Get-RawPath) -ceq $mine)
           Assert 'the folder is gone' (-not (Test-Path $env:AURIS_HOME))
