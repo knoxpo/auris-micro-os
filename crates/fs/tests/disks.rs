@@ -2,7 +2,7 @@
 
 mod sim;
 
-use auris_fs::{DiskError, Error, Fs, Open};
+use auris_fs::{Error, Fs, Open};
 use sim::{Damage, Rng, Sim, check_space, tree};
 
 fn new(blocks: usize, block: usize) -> (Fs, Sim) {
@@ -146,7 +146,7 @@ fn a_disk_can_disappear() {
         }
         let closed = fs.close(&mut disk, file);
         if disk.is_off {
-            assert!(result == Err(Error::Disk(DiskError::Gone)) || closed.is_err());
+            assert!(result == Err(Error::DiskGone) || closed.is_err());
             assert_eq!(fs.size(&mut disk, "none").is_err(), true);
             assert!(fs.put(&mut disk, "b", b"1").is_err());
         }

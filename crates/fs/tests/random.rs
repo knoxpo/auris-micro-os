@@ -110,10 +110,10 @@ fn change(rng: &mut Rng, fs: &mut Fs, disk: &mut Sim, old: &Tree) -> (Tree, Resu
     };
     match result {
         Ok(()) => assert!(expected, "a call worked that should not"),
-        Err(Error::Full | Error::Disk(_)) => {}
+        Err(e) if e == Error::Full || e.is_disk() => {}
         Err(e) => assert!(!expected, "{e:?}"),
     }
-    if result == Ok(()) || expected && matches!(result, Err(Error::Disk(_))) {
+    if result == Ok(()) || expected && result.is_err_and(Error::is_disk) {
         (new, result)
     } else {
         (old.clone(), result)

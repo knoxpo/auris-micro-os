@@ -32,9 +32,10 @@ pub struct DiskInfo {
 
 /// One type for all disks, so that the file system is in a program only once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
 pub enum DiskError {
     /// The position is behind the end.
-    Outside,
+    Outside = 1,
     /// The position or the length does not fit the units.
     Misaligned,
     /// The disk did not keep what was written.
@@ -42,12 +43,19 @@ pub enum DiskError {
     /// The device was removed.
     Gone,
     /// Anything else that the driver reports.
-    Device,
+    Failed,
 }
 
 impl From<DiskError> for Error {
     fn from(error: DiskError) -> Self {
-        Self::Disk(error)
+        // The numbers are the same, so this takes no code.
+        match error {
+            DiskError::Outside => Self::DiskOutside,
+            DiskError::Misaligned => Self::DiskMisaligned,
+            DiskError::NotKept => Self::DiskNotKept,
+            DiskError::Gone => Self::DiskGone,
+            DiskError::Failed => Self::DiskFailed,
+        }
     }
 }
 

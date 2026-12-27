@@ -2,7 +2,7 @@
 //! each change valid. When it is long, what still counts moves to a new one.
 
 use crate::unit::{EMPTY_UNIT, MAX_BLOCKS, Map, NONE, Unit, copy, word};
-use crate::{DiskError, Error, File, Fs, MAX_CHANGES, MAX_EXTENTS, MAX_NAME, Result, Volume};
+use crate::{Error, File, Fs, MAX_CHANGES, MAX_EXTENTS, MAX_NAME, Result, Volume};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"AUFS");
 const VERSION: u8 = 1;
@@ -645,7 +645,7 @@ impl Volume<'_> {
             self.fs.new = self.fs.units.first_of(block);
             match self.erase(self.fs.new) {
                 // Worn out. It stays in the map until the next start.
-                Err(Error::Disk(DiskError::NotKept)) => {}
+                Err(Error::DiskNotKept) => {}
                 result => return result,
             }
         }
@@ -756,7 +756,7 @@ impl Volume<'_> {
         self.fs.settled = false;
         // Also after an error, the end of the log may point to a new block.
         self.fs.log.map.add_new(&self.fs.used, &before);
-        while let Err(Error::Full | Error::Disk(DiskError::NotKept)) = result {
+        while let Err(Error::Full | Error::DiskNotKept) = result {
             let old = self.fs.log.first;
             before = self.fs.used;
             result = self.write_log(true, file, removed);

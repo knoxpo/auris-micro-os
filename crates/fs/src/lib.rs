@@ -48,7 +48,14 @@ const MAX_EXTENTS: usize = 32;
 const MAX_CHANGES: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)] // A whole register, and never 0, makes much smaller code.
 pub enum Error {
+    /// The disk reports [`DiskError::Outside`], and so on.
+    DiskOutside = DiskError::Outside as u32,
+    DiskMisaligned = DiskError::Misaligned as u32,
+    DiskNotKept = DiskError::NotKept as u32,
+    DiskGone = DiskError::Gone as u32,
+    DiskFailed = DiskError::Failed as u32,
     /// There is no file or folder with this name.
     NotFound,
     /// Something with this name is there already.
@@ -89,7 +96,13 @@ pub enum Error {
     TooSmall,
     /// The disk has more than [`MAX_BLOCKS`] blocks.
     TooLarge,
-    Disk(DiskError),
+}
+
+impl Error {
+    /// Whether this comes from the disk itself.
+    pub fn is_disk(self) -> bool {
+        self as u32 <= Self::DiskFailed as u32
+    }
 }
 
 pub type Result<T, E = Error> = core::result::Result<T, E>;
@@ -437,8 +450,9 @@ impl Volume<'_> {
     fn format(&mut self) -> Result<()> {
         // A log that is there must not win against the new one.
         match self.start(true) {
-            Err(Error::Disk(e)) => return Err(e.into()),
-            Err(e @ (Error::TooSmall | Error::TooLarge)) => return Err(e),
+            Err(e) if e.is_disk() || matches!(e, Error::TooSmall | Error::TooLarge) => {
+                return Err(e);
+            }
             _ => {}
         }
         let newest = self.fs.newest;
@@ -666,7 +680,7 @@ impl Volume<'_> {
                 self.fs.writer.unit = file.unit;
                 match self.store(self.fs.units.first_of(old) + unit, tag) {
                     // Worn out. It stays in the map, and another block takes over.
-                    Err(Error::Disk(DiskError::NotKept)) => {}
+                    Err(Error::DiskNotKept) => {}
                     result => {
                         file.units += 1;
                         file.fill = 0;
@@ -681,7 +695,7 @@ impl Volume<'_> {
                 self.load(self.fs.units.first_of(old) + n, tag)?;
                 self.fs.writer.unit = self.fs.units.buf;
                 match self.store(new + n, tag) {
-                    Err(Error::Disk(DiskError::NotKept)) => file.fresh = false,
+                    Err(Error::DiskNotKept) => file.fresh = false,
                     result => result?,
                 }
             }
@@ -705,7 +719,7 @@ impl Volume<'_> {
         if file.changed
             && let Err(e) = self.save(file)
         {
-            if let Error::Disk(_) = e {
+            if e.is_disk() {
                 // Perhaps it is valid after all, so its blocks stay as they are.
                 file.extents = Extents::EMPTY;
             }
@@ -721,16 +735,19 @@ impl Volume<'_> {
             self.sync(file)?;
         }
         self.fs.check_open(file, file.writes)?;
+        self.end(file);
+        Ok(())
+    }
+
+    /// Notes that a file is not open any more, and whether its last block can take more.
+    fn end(&mut self, file: &File) {
         if let Some(slot) = self.fs.slots.get_mut(file.slot) {
             slot.is_open = false;
-            if file.writes {
-                slot.next = 0;
-            }
+            slot.next = 0;
             if file.fresh {
                 slot.next = file.extents.last().wrapping_add(1);
             }
         }
-        Ok(())
     }
 
     fn forget(&mut self, file: &mut File) -> Result<()> {
@@ -738,9 +755,8 @@ impl Volume<'_> {
             return Ok(());
         }
         file.mount = self.fs.mounts.wrapping_sub(1);
-        if let Some(slot) = self.fs.slots.get_mut(file.slot) {
-            *slot = Slot::EMPTY;
-        }
+        file.fresh &= !file.writes;
+        self.end(file);
         if file.writes {
             // The blocks that only this file knows are free again.
             let mut own = Map::EMPTY;

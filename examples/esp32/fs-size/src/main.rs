@@ -3,12 +3,20 @@
 #![no_std]
 #![no_main]
 
+#[cfg(feature = "read")]
+use core::sync::atomic::AtomicU8;
+
 use auris::{Priority, Stack, Thread, ThreadCx, println};
 
 static STACK: Stack<4096> = Stack::new();
 static SIZE: Thread = Thread::new("size", Priority::new(5), &STACK, size);
 
 auris::app!(SIZE);
+
+#[cfg(feature = "read")]
+static FS_STATE: [AtomicU8; size_of::<auris_fs::Fs>()] = [const { AtomicU8::new(0) }; _];
+#[cfg(feature = "read")]
+static FS_FILE: [AtomicU8; size_of::<auris_fs::File>()] = [const { AtomicU8::new(0) }; _];
 
 /// Keeps these functions in the program.
 macro_rules! keep {
@@ -23,9 +31,16 @@ fn size(cx: ThreadCx) -> ! {
     #[cfg(feature = "read")]
     {
         use auris_fs::Fs;
-        calls += keep!(Fs::mount_read_only, Fs::open, Fs::read, Fs::seek, Fs::discard, Fs::get);
-        println!("fs-size: a volume takes {} bytes of RAM", size_of::<Fs>());
-        println!("fs-size: an open file takes {}", size_of::<auris_fs::File>());
+        calls += keep!(
+            Fs::mount_read_only,
+            Fs::open,
+            Fs::read,
+            Fs::seek,
+            Fs::discard,
+            Fs::get
+        );
+        // Their sizes show how much RAM a volume and an open file take.
+        core::hint::black_box((&FS_STATE, &FS_FILE));
     }
     #[cfg(feature = "write")]
     {
