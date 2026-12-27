@@ -240,21 +240,14 @@ pub fn keep<F: Flash>(
     running: Slot,
 ) -> Result<(), Error<F::Error>> {
     let current = selections(flash, layout)?;
-    let mut usable = current.iter().flatten().filter(|(_, s)| !s.rejected);
-    match usable.next() {
+    match current.iter().flatten().find(|(_, s)| !s.rejected) {
         Some((_, s)) if s.slot == running && s.confirmed => return Ok(()),
         Some((_, s)) if s.slot == running => return Err(Error::NotConfirmed),
         _ => {}
     }
-    // Overwrite the newest record if the one before it already starts `running`, else the
-    // oldest or an empty one.
-    let newest = current[0].map(|(offset, _)| offset);
-    let good_before = usable
-        .next()
-        .is_some_and(|(_, s)| s.slot == running && s.confirmed);
-    let offset = match newest {
-        Some(newest) if good_before => newest,
-        Some(newest) if newest == layout.selection[0] => layout.selection[1],
+    // Overwrite the older record, or an empty one.
+    let offset = match current[0] {
+        Some((newest, _)) if newest == layout.selection[0] => layout.selection[1],
         _ => layout.selection[0],
     };
     let selection = Selection {
