@@ -3,7 +3,7 @@
 
 use crate::{
     IS_RELEASE, build, completion, doctor, explain, flash, inspect, monitor, new, ota,
-    output::Failure, setup, wiring,
+    output::Failure, recover, setup, wiring,
 };
 
 pub struct Command {
@@ -63,7 +63,7 @@ const SAVE: Flag = flag(
 pub const GROUPS: [(&str, &str); 3] = [
     ("board", "Check a board file, or start a new one"),
     ("inspect", "Show the pins or the memory of a project"),
-    ("ota", "Sign an update, and send it to a device that runs"),
+    ("ota", "Sign an update and send it, or recover a device"),
 ];
 
 pub const COMMANDS: &[Command] = &[
@@ -300,6 +300,22 @@ the new one does not run for five seconds. After a break, the same command goes 
         options: &[PORT],
         example: "auris ota install target/auris/device-0.2.0.ota",
         run: ota::install,
+    },
+    Command {
+        name: "ota recover",
+        about: "Send a program to a device that has none it can start",
+        word: "",
+        details: "\
+Builds, and sends the program to a bootloader that found no good one and waits. The bootloader
+writes only slot A, checks the SHA-256, and starts the program. It cannot check who made it, so
+anybody with the cable can do this. After a break, the same command goes on where it stopped.",
+        options: &[
+            PORT,
+            flag("--no-build", "", "send the result of the last build"),
+            LOCKED,
+        ],
+        example: "auris ota recover",
+        run: recover::run,
     },
     Command {
         name: "explain",

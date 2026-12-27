@@ -20,6 +20,7 @@ mod port;
 mod program;
 mod project;
 mod prompt;
+mod recover;
 mod report;
 mod serial;
 mod setup;
