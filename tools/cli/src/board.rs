@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     output::{self, Failure},
-    port, toolchain,
+    port, toolchain, ui,
 };
 
 /// The USB link sometimes breaks.
@@ -17,11 +17,13 @@ const BAUD: &str = "460800";
 
 /// Runs an espflash command that contacts the board. `args` starts with its name, and `after`
 /// says whether the board restarts at the end. `lost` makes the message for a board that does
-/// not answer, from what espflash said. Files in `args` need their whole path.
+/// not answer, from what espflash said. `doing` is for the spinner. Files in `args` need their
+/// whole path.
 pub fn run(
     port: &Path,
     after: &str,
     args: &[&OsStr],
+    doing: &str,
     lost: impl Fn(&str) -> String,
 ) -> Result<Output, Failure> {
     let mut problem = String::new();
@@ -33,11 +35,14 @@ pub fn run(
         command.args(["--skip-update-check", "--non-interactive"]);
         command.args(["--chip", "esp32", "--baud", BAUD, "--after", after]);
         command.arg("--port").arg(port);
+        let busy = ui::Busy::new(doing);
         let output = command
             .args(&args[1..])
             .stdin(Stdio::null())
             .output()
             .map_err(|e| toolchain::no_start("espflash", &e))?;
+        // Gone before any message.
+        drop(busy);
         if output.status.success() {
             return Ok(output);
         }

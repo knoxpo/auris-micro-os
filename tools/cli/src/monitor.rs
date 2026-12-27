@@ -54,7 +54,10 @@ pub fn limits(options: &Options) -> Result<Limits, Failure> {
 /// Returns what to print at the end.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let limits = limits(options)?;
-    let port = port::choose(options.value("--port"))?;
+    let port = match options.value("--port") {
+        None => port::ask(),
+        port => port::choose(port),
+    }?;
     show(&port, !options.has("--no-reset"), &limits, json)
 }
 

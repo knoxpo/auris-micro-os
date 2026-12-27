@@ -1,12 +1,15 @@
 //! `auris monitor` on a pseudo-terminal in place of a board. That has no reset lines, so the
 //! restart itself is tested only on a board.
+#![cfg(unix)]
+
+mod common;
 
 use std::{
     fs::File,
     io::Write,
     os::fd::{FromRawFd, OwnedFd},
     path::Path,
-    process::{Child, Command, Output, Stdio},
+    process::{Child, Output, Stdio},
     sync::Mutex,
     thread::sleep,
     time::{Duration, Instant},
@@ -49,7 +52,7 @@ impl Board {
     /// Starts the command, and waits until it has thrown away old data.
     fn monitor(&self, args: &[&str]) -> Child {
         let making = MAKING.lock();
-        let child = Command::new(env!("CARGO_BIN_EXE_auris"))
+        let child = common::auris(Path::new("/"))
             // Without lsof, which would find this test.
             .env("PATH", "")
             .args(["monitor", "--port", &self.name])
@@ -143,7 +146,7 @@ fn an_unplugged_board_is_reported() {
 #[test]
 fn it_needs_a_serial_port() {
     let run = |port: &str, args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
+        let mut command = common::auris(Path::new("/"));
         command.env("PATH", "").args(["monitor", "--port", port]);
         command.args(args).output().unwrap()
     };

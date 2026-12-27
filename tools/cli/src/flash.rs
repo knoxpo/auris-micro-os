@@ -1,7 +1,7 @@
 //! `auris flash`: writes a build to the board with espflash, and restarts the board only when
 //! everything is in place.
 
-use std::{ffi::OsStr, path::Path};
+use std::{ffi::OsStr, path::Path, time::Instant};
 
 use auris_pack::{KEPT, Region, WRITTEN};
 
@@ -11,7 +11,7 @@ use crate::{
     commands::Options,
     monitor,
     output::{self, Failure, array, object, string},
-    port, project, toolchain,
+    port, project, toolchain, ui,
 };
 
 /// Returns what to print.
@@ -27,7 +27,10 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         ));
     }
     project::find(&project::here()?)?;
-    let port = port::choose(options.value("--port"));
+    let port = match options.value("--port") {
+        None if !dry_run => port::ask(),
+        port => port::choose(port),
+    };
     if !dry_run {
         // Before the build, which takes longer than finding this out.
         port::check_free(port.as_ref().map_err(Failure::clone)?)?;
@@ -39,7 +42,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     } else {
         let (image, text, _) = build::build(locked, false)?;
         if !json {
-            output::print(&text);
+            output::print(&ui::result(&text));
         }
         image
     };
@@ -78,7 +81,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
                 problem.message()
             ),
         };
-        format!("{first}\n{}\nKept\n{}", lines(&WRITTEN), lines(&KEPT))
+        let text = format!("{first}\n{}\nKept\n{}", lines(&WRITTEN), lines(&KEPT));
+        ui::result(&text)
     };
     match port {
         Ok(port) if options.has("--monitor") => {
@@ -115,6 +119,7 @@ fn write_all(image: &Image, port: &Path) -> Result<(), Failure> {
     toolchain::check_espflash()?;
     // Someone may have opened it during the build.
     port::check_free(port)?;
+    let begin = Instant::now();
     for (i, region) in WRITTEN.into_iter().enumerate() {
         let end = region.end.map_or(image.flash.len(), |end| end as usize);
         let file = image.folder.join(format!("write-{}.bin", i + 1));
@@ -123,18 +128,15 @@ fn write_all(image: &Image, port: &Path) -> Result<(), Failure> {
         // must not start.
         let last = i + 1 == WRITTEN.len();
         let after = if last { "hard-reset" } else { "no-reset" };
-        output::print_error(&format!(
-            "Writing {} of {}: {}",
-            i + 1,
-            WRITTEN.len(),
-            region.name
-        ));
-        write(port, region.start, &file, after)?;
+        let doing = format!("Writing {} of {}: {}", i + 1, WRITTEN.len(), region.name);
+        output::print_error(&doing);
+        write(port, region.start, &file, after, &doing)?;
     }
+    ui::took("Written", begin.elapsed());
     Ok(())
 }
 
-fn write(port: &Path, start: u32, file: &Path, after: &str) -> Result<(), Failure> {
+fn write(port: &Path, start: u32, file: &Path, after: &str, doing: &str) -> Result<(), Failure> {
     let start = format!("{start:#x}");
     board::run(
         port,
@@ -144,6 +146,7 @@ fn write(port: &Path, start: u32, file: &Path, after: &str) -> Result<(), Failur
             OsStr::new(&start),
             file.as_os_str(),
         ],
+        doing,
         |problem| {
             format!(
                 "cannot write to the board on {}: {problem}. The program on it may be incomplete. Check the cable, hold the board's BOOT button if it has one, and run `auris flash` again",

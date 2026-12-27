@@ -1,9 +1,12 @@
 //! Runs the `auris` command as a person or a script would.
+#![cfg(unix)]
+
+mod common;
 
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Output,
 };
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -23,8 +26,7 @@ fn auris(folder: &Path, words: &str) -> Output {
 }
 
 fn auris_args(folder: &Path, args: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
-    command.current_dir(folder).args(args).output().unwrap()
+    common::auris(folder).args(args).output().unwrap()
 }
 
 /// With everything right except `words`.
@@ -416,8 +418,7 @@ fn output_that_nobody_reads_changes_nothing() {
         let (stdout_reader, stdout) = std::io::pipe().unwrap();
         let (stderr_reader, stderr) = std::io::pipe().unwrap();
         drop((stdout_reader, stderr_reader));
-        let status = Command::new(env!("CARGO_BIN_EXE_auris"))
-            .current_dir(&folder)
+        let status = common::auris(&folder)
             .args(["new", "device", "--profile", "micro", "--target", target])
             .args(["--os-path", REPOSITORY])
             .stdout(stdout)
@@ -426,66 +427,5 @@ fn output_that_nobody_reads_changes_nothing() {
             .unwrap();
         assert_eq!(status.code(), Some(code), "{target}");
     }
-    assert!(folder.join("device/src/main.rs").exists());
-}
-
-/// Runs the command in a terminal, types the answer, and returns the exit code and the screen.
-fn in_terminal(folder: &Path, words: &str, answer: &str) -> (Option<i32>, String) {
-    const TERMINAL: &str = r#"
-import os, pty, sys
-child, terminal = pty.fork()
-if child == 0:
-    os.execv(sys.argv[2], sys.argv[2:])
-screen, typed = b"", False
-while True:
-    try:
-        part = os.read(terminal, 4096)
-    except OSError:
-        break
-    if not part:
-        break
-    screen += part
-    if b"number or name: " in screen and not typed:
-        os.write(terminal, sys.argv[1].encode() + b"\n")
-        typed = True
-sys.stdout.write(screen.decode())
-sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
-"#;
-    let output = Command::new("/usr/bin/python3")
-        .current_dir(folder)
-        .args(["-I", "-c", TERMINAL, answer, env!("CARGO_BIN_EXE_auris")])
-        .args(["new", "--os-path", REPOSITORY])
-        .args(words.split_whitespace())
-        .output()
-        .unwrap();
-    (output.status.code(), stdout(&output).to_owned())
-}
-
-#[test]
-fn it_asks_only_in_a_terminal() {
-    let folder = empty("terminal");
-    let question = "number or name: ";
-    let words = format!("device --target {TARGET}");
-
-    let (code, screen) = in_terminal(&folder, &words, "1");
-    assert_eq!(code, Some(2), "{screen}");
-    assert!(screen.contains("nano is planned"), "{screen}");
-    // Never with --json, and not when the command cannot work anyway.
-    for words in [
-        "device --json --target esp32-wroom-32",
-        "device --target esp8266",
-    ] {
-        let (code, screen) = in_terminal(&folder, words, "3");
-        assert_eq!(code, Some(2), "{screen}");
-        assert!(!screen.contains(question), "{screen}");
-    }
-    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
-
-    let (code, screen) = in_terminal(&folder, &words, "3");
-    assert_eq!(code, Some(0), "{screen}");
-    assert!(
-        screen.contains(question) && screen.contains("Created device"),
-        "{screen}"
-    );
     assert!(folder.join("device/src/main.rs").exists());
 }

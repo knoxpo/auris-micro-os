@@ -6,6 +6,7 @@ mod commands;
 mod doctor;
 mod extras;
 mod flash;
+mod menu;
 mod monitor;
 mod new;
 mod output;
@@ -13,12 +14,13 @@ mod packages;
 mod port;
 mod program;
 mod project;
+mod prompt;
 mod report;
 mod toolchain;
+mod ui;
 
 use std::{env, process::ExitCode};
 
-use commands::Options;
 use output::{Failure, object, string};
 
 /// Set by scripts/release.py. Any other build is one from source, which works only with the copy
@@ -28,9 +30,15 @@ pub const RELEASE: bool = option_env!("AURIS_RELEASE").is_some();
 fn main() -> ExitCode {
     // Read first, so that it works in any place and wrong usage is reported as JSON too.
     let json = env::args_os().any(|arg| arg == "--json");
+    if json {
+        ui::turn_off();
+    }
+    if json || env::args_os().any(|arg| arg == "--no-input") {
+        prompt::turn_off();
+    }
     let args = env::args_os()
         .skip(1)
-        .filter(|arg| arg != "--json")
+        .filter(|arg| arg != "--json" && arg != "--no-input")
         .map(|arg| arg.into_string())
         .collect::<Result<Vec<_>, _>>();
     let result = match &args {
@@ -53,7 +61,10 @@ fn main() -> ExitCode {
 
 /// Returns what to print.
 fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let Some((name, rest)) = args.split_first() else {
+    let Some(name) = args.first() else {
+        if prompt::allowed() {
+            return menu::run();
+        }
         return Err(
             Failure::usage("a command is missing, such as `auris new`. See auris --help")
                 .with_list(format!("The commands are:\n{}", commands::list())),
@@ -66,8 +77,7 @@ fn run(args: &[String], json: bool) -> Result<String, Failure> {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         return Ok(command.map_or_else(|_| commands::overview(), |c| c.help()));
     }
-    let command = command?;
-    (command.run)(&Options::parse(command, rest)?, json)
+    commands::run(args, json)
 }
 
 fn version(json: bool) -> String {

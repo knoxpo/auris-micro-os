@@ -12,6 +12,9 @@ const WRONG_USAGE: u8 = 2;
 const NO_DEVICE: u8 = 3;
 /// The program does not fit into the flash or memory it may use.
 const OVER_BUDGET: u8 = 4;
+/// What a shell reports when Ctrl-C ends a program.
+const INTERRUPTED: u8 = 130;
+pub const CANCELLED: &str = "Cancelled. Nothing was changed";
 
 #[derive(Clone, Debug)]
 pub struct Failure {
@@ -54,6 +57,14 @@ impl Failure {
         }
     }
 
+    /// A person ended a question. The question has already said so.
+    pub fn cancelled() -> Self {
+        Self {
+            code: INTERRUPTED,
+            ..Self::usage(CANCELLED)
+        }
+    }
+
     pub fn message(&self) -> &str {
         &self.message
     }
@@ -89,11 +100,12 @@ impl Failure {
             ];
             fields.extend(self.fields);
             print(&object(&fields));
-        } else {
+        } else if self.code != INTERRUPTED {
             if let Some(list) = self.list {
                 print_error(&list);
             }
-            print_error(&format!("error: {}", self.message));
+            let error = console::style("error:").for_stderr().red().bold();
+            print_error(&format!("{error} {}", self.message));
         }
         ExitCode::from(self.code)
     }

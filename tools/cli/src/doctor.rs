@@ -225,7 +225,7 @@ fn check_board(report: &mut Report, port: &str, target: &Target) {
             "Reading the board on {}. This restarts it",
             port.display()
         ));
-        let output = board::run(&port, "hard-reset", &[OsStr::new("board-info")], |problem| {
+        let output = board::run(&port, "hard-reset", &[OsStr::new("board-info")], "Reading the board", |problem| {
             format!(
                 "the board on {} does not answer: {problem}. Check the cable, hold the board's BOOT button if it has one, and try again",
                 port.display()

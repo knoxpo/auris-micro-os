@@ -1,11 +1,14 @@
 //! What `auris doctor` says when something is missing. It gets stand-ins for the programs, so
 //! that each can be taken away. scripts/project_test.sh runs it with the real ones.
+#![cfg(unix)]
+
+mod common;
 
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Output,
 };
 
 use serde_json::Value;
@@ -92,8 +95,7 @@ impl Test {
 
     /// Runs `doctor` in this folder of the test, with these changes to the environment.
     fn run(&self, folder: &str, args: &[&str], changes: &[(&str, &str)]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
-        command.current_dir(self.folder.join(folder));
+        let mut command = common::auris(&self.folder.join(folder));
         command.env("PATH", self.folder.join("bin"));
         // `doctor` has to set this itself.
         command.env_remove("RUSTUP_AUTO_INSTALL");

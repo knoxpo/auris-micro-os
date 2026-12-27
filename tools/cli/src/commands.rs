@@ -209,6 +209,13 @@ pub fn find(name: &str) -> Result<&'static Command, Failure> {
     })
 }
 
+/// Runs the command that these arguments start with, and returns what to print.
+pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
+    let (name, rest) = args.split_first().expect("it starts with a command");
+    let command = find(name)?;
+    (command.run)(&Options::parse(command, rest)?, json)
+}
+
 /// The commands with what they do, one on each line.
 pub fn list() -> String {
     let rows: Vec<_> = COMMANDS

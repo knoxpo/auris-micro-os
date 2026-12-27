@@ -6,7 +6,7 @@ use std::{
     process::Command,
 };
 
-use crate::output::Failure;
+use crate::{output::Failure, prompt};
 
 /// The names that macOS gives to USB adapters.
 const ADAPTERS: [&str; 3] = ["cu.usbserial", "cu.wchusbserial", "cu.SLAB_USBtoUART"];
@@ -29,8 +29,48 @@ pub fn choose(option: Option<&str>) -> Result<PathBuf, Failure> {
     )))
 }
 
+/// The same without --port, but a person at a terminal can choose from several adapters, or
+/// connect the board now. Reads only names, and opens no port.
+pub fn ask() -> Result<PathBuf, Failure> {
+    let given = env::var_os("AURIS_PORT").is_some_and(|port| !port.is_empty());
+    if given || !prompt::allowed() {
+        return choose(None);
+    }
+    loop {
+        let found = adapters();
+        if found.len() == 1 {
+            return only(found);
+        }
+        if found.is_empty() {
+            let answers = [
+                (true, "Look again".into(), "after connecting it".into()),
+                (false, "Stop".into(), String::new()),
+            ];
+            let question = "No board found. Connect it, with a cable that carries data";
+            if !prompt::select(question, &answers, None)? {
+                return only(found);
+            }
+            continue;
+        }
+        let ports: Vec<_> = found
+            .iter()
+            .map(|port| (port.clone(), port.display().to_string(), String::new()))
+            .collect();
+        return prompt::select("Which port is the board on?", &ports, None);
+    }
+}
+
+/// In tests, another folder takes the place of /dev, so that they never find a real board.
+fn device_folder() -> PathBuf {
+    #[cfg(debug_assertions)]
+    if let Some(folder) = env::var_os("AURIS_TEST_DEV") {
+        return folder.into();
+    }
+    "/dev".into()
+}
+
 pub fn adapters() -> Vec<PathBuf> {
-    let mut found: Vec<_> = fs::read_dir("/dev")
+    let mut found: Vec<_> = fs::read_dir(device_folder())
         .into_iter()
         .flatten()
         .flatten()

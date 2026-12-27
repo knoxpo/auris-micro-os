@@ -3,6 +3,7 @@
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 use auris_boot::{Slot, crc32};
@@ -17,6 +18,7 @@ use crate::{
     project::{self, Project, problems_json},
     report::{Budget, Report},
     toolchain::Toolchain,
+    ui,
 };
 
 /// The largest program for the profile micro. A slot could hold more, but the rest is
@@ -45,7 +47,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     Ok(if json {
         text
     } else {
-        format!("{text}\n\n{}", report.text())
+        format!("{}\n\n{}", ui::result(&text), report.text())
     })
 }
 
@@ -57,7 +59,11 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String, Report), Failur
         project.show_warnings();
     }
     let warnings = problems_json(&project.files.warnings);
-    compile(&here, &project, locked, json).map_err(|f| f.with_field("warnings", warnings))
+    let start = Instant::now();
+    let built = compile(&here, &project, locked, json);
+    let built = built.map_err(|f| f.with_field("warnings", warnings))?;
+    ui::took("Built", start.elapsed());
+    Ok(built)
 }
 
 fn compile(
@@ -69,6 +75,7 @@ fn compile(
     let flash_size = &project.files.target.flash_size;
     let toolchain = Toolchain::find()?;
 
+    ui::step(1, 3, "the program");
     let metadata = toolchain.metadata(&project.folder, locked)?;
     let packages = Packages::new(&metadata);
     let out = packages.target_folder().join("auris");
@@ -95,7 +102,9 @@ fn compile(
     let radio = |p: &Value| packages::is_radio_driver(p, &system.folder);
     check_espressif(&packages.espressif(root, &built.for_chip, radio))?;
 
+    ui::step(2, 3, "the bootloader");
     let bootloader = build_bootloader(&toolchain, &system, &out)?;
+    ui::step(3, 3, "checks and flash.bin");
     let boot = toolchain.save_image(&bootloader, flash_size, &out.join("bootloader.bin"))?;
     let app_file = out.join("app.bin");
     let app = toolchain.save_image(&built.program, flash_size, &app_file)?;

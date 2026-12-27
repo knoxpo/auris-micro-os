@@ -1,6 +1,9 @@
 //! What `auris flash` does with the board. It gets stand-ins for the compiler and for
 //! espflash, so these tests need neither the ESP32 toolchain nor a board.
 //! scripts/project_test.sh writes a real build to a stand-in.
+#![cfg(unix)]
+
+mod common;
 
 use std::{
     fs::{self, File},
@@ -102,8 +105,7 @@ impl Test {
 
     /// `flash` with these arguments. Never finds a real board: the port is always given.
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
-        command.current_dir(&self.folder);
+        let mut command = common::auris(&self.folder);
         command.env("PATH", self.folder.join("bin"));
         command.env("AURIS_PORT", self.folder.join("port"));
         // Another program's variable.
