@@ -182,7 +182,12 @@ mod tests {
             // The ROM looks for the bootloader there.
             assert_eq!(parts[0].start, 0x1000);
             assert_eq!(parts.last().unwrap().end, layout.size, "{}", layout.name);
-            assert!(layout.size <= layout.visible);
+            // Micro says more, for the reason above. The others cannot reach anything behind them.
+            if layout.name == "micro" {
+                assert_eq!(layout.visible, 2 * layout.size);
+            } else {
+                assert_eq!(layout.visible, layout.size, "{}", layout.name);
+            }
         }
     }
 
