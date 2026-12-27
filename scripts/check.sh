@@ -56,7 +56,7 @@ esp32() {
 }
 # The bootloader and the tests that run on the board, in both layouts of Lite and in
 # Nano. Each has to fit. `ota-test` and `trial-test` need a second slot, so for Nano the build of
-# `ota-test` has to stop.
+# these has to stop.
 small() {
   local AURIS_PROFILE test tests out built=target/esp32/xtensa-esp32-none-elf/release
   for AURIS_PROFILE in lite-1m lite-512k nano; do
@@ -71,11 +71,17 @@ small() {
           "target/flash/$AURIS_PROFILE-$test" || return
     done
   done
+  stops_for_nano ota-test "a program there cannot update itself" &&
+    stops_for_nano trial-test "this layout has one slot, so there is no trial"
+}
+# Usage: stops_for_nano <example> <message>
+stops_for_nano() {
+  local out
   out=$(cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-    --target-dir target/esp32 -p example-esp32-ota-test --features auris-chip-esp32/nano 2>&1)
-  if [ $? -eq 0 ] || ! grep -qF "a program there cannot update itself" <<<"$out"; then
+    --target-dir target/esp32 -p "example-esp32-$1" --features auris-chip-esp32/nano 2>&1)
+  if [ $? -eq 0 ] || ! grep -qF "$2" <<<"$out"; then
     echo "$out"
-    echo "a build of ota-test for Nano did not stop with its message"
+    echo "a build of $1 for Nano did not stop with its message"
     return 1
   fi
 }
