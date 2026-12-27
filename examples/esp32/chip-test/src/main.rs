@@ -1,4 +1,5 @@
-//! Tests the chip basics: clock, flash, timer, interrupts, thread switch, pins and serial input.
+//! Tests the chip basics: clock, flash, timer, interrupts, thread switch, pins, factory data,
+//! random numbers and serial input.
 //!
 //! `scripts/run.sh chip-test 30 "chip tests done"` runs what the board can do alone. That does not
 //! show how fast the processor really is.
@@ -18,6 +19,7 @@ use auris_chip_esp32::{LAYOUT, cpu, flash::RomFlash, interrupt::Source, reset, t
 use auris_runtime_esp32::{interrupt, interrupt::Level, println};
 
 mod asm;
+mod facts;
 mod host;
 mod pins;
 mod switch;
@@ -55,6 +57,7 @@ fn main() -> ! {
     flash();
     switch::run();
     pins::run();
+    facts::run();
     // Until here, the bootloader's watchdog ends a test that hangs. The host takes longer.
     watchdog::stop();
     host::run();

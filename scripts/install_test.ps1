@@ -1,0 +1,62 @@
+# Tests install.ps1 with the files that scripts/release.py has packed: install, install again, update
+# a command that runs, refuse a damaged file, and uninstall. Uses no network.
+#
+# It replaces the PATH of the user who runs it. So it is only for a temporary computer.
+$ErrorActionPreference = 'Stop'
+if (-not $env:RUNNER_TEMP) { throw 'install_test.ps1 changes your PATH, so it only runs on GitHub' }
+
+function Assert([string]$what, [bool]$ok) { if ($ok) { "ok    $what" } else { throw "FAILED: $what" } }
+$files = 'target\release-files\github'
+$server = Start-Process python -PassThru -WindowStyle Hidden -ArgumentList `
+  '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', $files
+$env:AURIS_BASE_URL = 'http://127.0.0.1:8123'
+foreach ($try in 1..50) {
+  try { Invoke-WebRequest -UseBasicParsing "$env:AURIS_BASE_URL/SHA256SUMS" | Out-Null; break } catch { Start-Sleep -Milliseconds 200 }
+}
+$env:AURIS_VERSION = (Get-Item "$files\auris-*.zip").Name.Split('-')[1]
+$env:AURIS_HOME = "$env:RUNNER_TEMP\my auris"
+$bin = "$env:AURIS_HOME\bin"
+$installer = Get-Content -Raw scripts\install.ps1
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+function Get-RawPath { $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+$mine = '%USERPROFILE%\mine;C:\other'
+$key.SetValue('Path', $mine, 'ExpandString')
+
+$env:AURIS_MODIFY_PATH = '0'
+$installer | Invoke-Expression
+Assert 'the version' ((& "$bin\auris.exe" --version) -eq "auris $env:AURIS_VERSION")
+Assert 'PATH is untouched with 0' ((Get-RawPath) -ceq $mine)
+$env:AURIS_MODIFY_PATH = '1'
+$installer | Invoke-Expression
+$installer | Invoke-Expression
+Assert 'PATH has it once, and its variables' ((Get-RawPath) -ceq "$bin;$mine")
+Assert 'PATH keeps its kind' ($key.GetValueKind('Path') -eq 'ExpandString')
+
+# Any program that keeps running can stand in for the old command.
+Copy-Item -Force $env:ComSpec "$bin\auris.exe"
+$running = Start-Process "$bin\auris.exe" -PassThru -WindowStyle Hidden -ArgumentList '/c', 'ping -n 120 127.0.0.1'
+Start-Sleep 1
+Assert 'the old command runs' (-not $running.HasExited)
+$installer | Invoke-Expression
+Assert 'updated while it runs' ((& "$bin\auris.exe" --version) -eq "auris $env:AURIS_VERSION")
+Stop-Process -Id $running.Id
+$running.WaitForExit()
+
+$sums = Get-Content -Raw "$files\SHA256SUMS"
+($sums -replace '(?m)^[0-9a-f]{64}', ('0' * 64)) | Set-Content -NoNewline "$files\SHA256SUMS"
+$message = ''
+try { $installer | Invoke-Expression } catch { $message = "$_" }
+Assert 'a wrong checksum is refused' ($message -like '*checksum is wrong*')
+Assert 'and changes nothing' ((& "$bin\auris.exe" --version) -eq "auris $env:AURIS_VERSION")
+
+New-Item -ItemType Directory "$env:AURIS_HOME\tools\espup-1", "$env:AURIS_HOME\tools\.download-1", "$env:AURIS_HOME\tools\mine" | Out-Null
+Set-Content "$env:AURIS_HOME\tools\mine\file" 'mine'
+$env:AURIS_UNINSTALL = '1'
+$installer | Invoke-Expression
+Assert 'a file of somebody else stays' (Test-Path "$env:AURIS_HOME\tools\mine\file")
+Assert 'and nothing of auris' (-not (Test-Path "$env:AURIS_HOME\tools\*-1") -and -not (Test-Path $bin))
+Remove-Item -Recurse "$env:AURIS_HOME\tools\mine"
+$installer | Invoke-Expression
+Assert 'PATH is as before' ((Get-RawPath) -ceq $mine)
+Assert 'the folder is gone' (-not (Test-Path $env:AURIS_HOME))
+Stop-Process -Id $server.Id

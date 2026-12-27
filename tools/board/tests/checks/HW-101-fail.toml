@@ -1,0 +1,10 @@
+# Something that pulls GPIO12 up keeps this module from starting.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 12 }  # warned: HW-101

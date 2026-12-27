@@ -1,0 +1,10 @@
+# GPIO33 is on ADC1, which works beside the radio.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 33 }

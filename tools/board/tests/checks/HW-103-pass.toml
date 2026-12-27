@@ -1,0 +1,12 @@
+# Many sensor modules bring resistors of 10 kOhm, which is enough for 100 kHz.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+pull_up_ohms = 10000

@@ -1,0 +1,10 @@
+# GPIO25 is on ADC2, which Auris leaves to the radio.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 25 }  # refused: HW-005

@@ -1,7 +1,7 @@
 # Proposal: command line and workspace
 
-Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor` and `doctor` work, for
-projects made with `--os-path`. The first release is still to come.
+Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor` and `setup` work,
+for projects that use a local copy of this repository. The first release is still to come.
 
 ## Decided
 
@@ -12,8 +12,8 @@ projects made with `--os-path`. The first release is still to come.
 - The word after `auris new` is the project's name. `auris new device` creates a folder called
   `device`, and any other name works too.
 - Projects depend on one package, `auris`. It does not show the chip's code, so a change there
-  does not change anyone's program. For now a program can run threads and print, but `auris` does
-  not offer pins yet.
+  does not change anyone's program. A program can run threads, print, and use what the
+  [board file](../docs/board-files.md) names.
 - The repository was private at first and became public on 26 December 2026. Its licence is
   MIT or Apache-2.0, at the choice of the user, decided on 27 December 2026.
 - Steps 1 to 3 below start now, beside the radio work. Steps 4 to 6 follow the go or no-go
@@ -27,8 +27,8 @@ auris build
 auris flash --monitor
 ```
 
-Without `--profile` it lists the five profiles to pick from. In a script, where
-nobody can pick, it prints the list and ends with exit code 2 (wrong usage).
+In a terminal, `auris` alone shows a list of what makes sense in this folder, and `auris new` asks
+for what is missing. [Below](#with-and-without-questions) is how that works.
 
 ## Profiles
 
@@ -67,7 +67,7 @@ The rules:
 In this repository:
 
 ```
-targets/esp32-wroom-32.toml           name, chip, minimum_revision, flash_size, crystal_mhz, cores
+targets/esp32-wroom-32.toml           name, chip, minimum_revision, flash_size, crystal_mhz, cores, pins, buses
 boards/esp32-devkit-v1/board.toml     name, target = "esp32-wroom-32", usb_serial
 ```
 
@@ -80,7 +80,7 @@ boards/esp32-devkit-v1/board.toml     name, target = "esp32-wroom-32", usb_seria
 | `Cargo.toml` | Name, version, release tag of the operating system, and the optimisation settings |
 | `Cargo.lock` | The package versions that the release was tested with |
 | `auris.toml` | Format version, profile and board |
-| `boards/<name>.toml` | Target, and later the wiring |
+| `boards/<name>.toml` | Target and wiring, in [this format](../docs/board-files.md) |
 | `build.rs`, `.cargo/config.toml`, `rust-toolchain.toml` | Linker flags, chip and compiler |
 | `src/main.rs` | A small program that prints a line every second |
 | `.gitignore` | `/target` |
@@ -92,13 +92,111 @@ Each fact is stored once, so name and version leave the `[app]` table in PRD 8.1
 four programs there now are chip tests, and never become templates. `scripts/check.sh` creates
 a project and builds it, so the template cannot break unnoticed.
 
+## With and without questions
+
+- Everything that is asked can also be given as an option. After the questions of `new`, and after
+  a choice in the list, the command that does the same without questions is shown.
+- `new` asks for the name, the profile and the board. What is already there is checked before the
+  first question. All five profiles are in the list, and choosing a planned one explains that it
+  does not work yet and asks again.
+- `flash` and `monitor` ask only if there are several adapters, or none. Then you can connect the
+  board and let it look again. They ask before the build, and only look at names until then.
+  `flash --dry-run` never asks.
+- `setup` asks once, after it has shown everything.
+- Nobody is asked with `--json`, `--no-input`, `AURIS_NO_INPUT` or `CI` (unless they are empty, `0`
+  or `false`), with `TERM=dumb`, or if the input, the output or the error output is not a terminal. A missing
+  answer then ends with exit code 2 and names the option.
+- Ctrl-C or Esc in a question ends with exit code 130, and nothing has changed. Ctrl-C in
+  `monitor` still ends with 0.
+- Colours, boxes, steps and the spinner are only for a terminal. `NO_COLOR` turns the colours off.
+  A pipe gets the plain text.
+- A mistyped command, option, profile, target, board or shell gets a hint, such as "Did you mean
+  build?". Nothing is guessed and run.
+- `auris completion bash`, `zsh`, `fish` or `powershell` prints a script for the Tab key. It asks
+  the command itself what fits, so it knows every option and the connected ports.
+- Commands, options, help, hints and completion come from one table, `tools/cli/src/commands.rs`.
+
+## The full screen of `monitor`
+
+`auris monitor --screen`, or `auris flash --monitor --screen`:
+
+```
+hello, running for 26 s
+hello, running for 27 s
+E (27823) wifi: no answer from the router
+hello, running for 28 s
+ connected │ following │ 0:00:28 │ 32 lines │ /dev/cu.usbserial-1
+q quit   ? keys   Space pause   / search   r restart   s save
+```
+
+- It has to be asked for. Without `--screen`, everything stays as it was: the output stays in the
+  terminal after the end and can be selected there, and scripts see no difference. The list of
+  `auris` alone offers both.
+- With `--json`, `--no-input`, `AURIS_NO_INPUT`, `CI` or `TERM=dumb`, if the input, the output or the
+  error output is not a terminal, or in a window with less than 40 columns or 8 rows, `--screen`
+  gives the plain output. It says so on the error output, except with `--json`.
+- It follows the newest line until somebody scrolls. A pause keeps the screen as it is, while the
+  output is still collected. A search looks at finished lines, and ignores capital letters unless
+  one is typed.
+- If the adapter is gone, it waits and connects again by itself, without a restart of the board.
+  Lines between `---` say when that happened. If it is still gone at the end, the exit code is 3, as
+  without `--screen`. The other exit codes are the same too. It knows the adapter by the name of its
+  port, so one that comes back with another name is not found.
+- `s` writes everything that is still in memory to a new file `auris-monitor-1.log` in this folder.
+  `--save` writes each line when it is complete, from the start. No file is ever replaced.
+- It keeps up to 32 MiB of lines in memory, and then drops the oldest. A line over 16 KiB goes on in
+  the next one.
+- Nothing that the board sends reaches the terminal as it is. The 16 plain colours, bold and faint
+  are read, and written again by the command. All other codes and control characters are dropped, and
+  broken UTF-8 is shown as �. The plain output still passes everything on, as before.
+- The terminal is given back after `q`, Ctrl-C, an error, a panic, SIGTERM, SIGHUP and SIGQUIT, and
+  while Ctrl-Z stops the command. What the board sends meanwhile can get lost. Closing the window
+  ends the command.
+- `--save` tries to create its file before the port is opened and before `flash` writes anything.
+- The keys are read by our own code on macOS and Linux, because the package crossterm waits for the
+  rest of an unfinished key without a limit, and never ends when the terminal is closed. On Windows
+  crossterm reads them. The drawing is our own. A library for whole screens would be more code than
+  the few rows need.
+
+## What `setup` installs
+
+| Part | Where | Checked with |
+|---|---|---|
+| rustup, only if there is none | Cargo's folder | SHA-256 |
+| Rust for this computer, only for a command built from source | rustup's folder | rustup |
+| espup, only to install the compiler | `~/.auris/tools` | SHA-256 |
+| Espressif's Rust compiler, linker and libclang, as the toolchain `esp` | rustup's folder | only HTTPS, by espup |
+| espflash | `~/.auris/tools` | SHA-256 |
+
+- `AURIS_HOME` names another folder than `~/.auris`. What is already in PATH in the right version
+  is used, and not installed again.
+- It first shows each part with version, size, address and folder. Without `--yes` and without a
+  terminal it stops there, with exit code 2. `--dry-run` always stops there.
+- It needs no password and changes no settings of a shell. On Windows, espup changes PATH.
+- Another version of the toolchain `esp` gets replaced. It says so before.
+- Apple's command line tools, a C compiler on Linux, or the build tools of Visual Studio have to be
+  there already. If not, it names the command that installs them.
+- A tool appears in its folder only when it is complete and its checksum was right, so it is safe to
+  run it again after a problem. In the end it runs the checks of `doctor`.
+- Espressif has no compiler for Intel Macs, and no tools are chosen yet for Windows on ARM.
+- All versions and checksums are in `scripts/versions.env`. `scripts/setup.sh` gets rustup and Rust
+  with everything for work on Auris itself, and then runs `auris setup --yes`.
+
+## A release
+
+`AURIS_RELEASE` in the environment of the build makes the command a release. Then `new` writes
+`git = "https://github.com/knoxpo/auris-micro-os", tag = "v<version>"`, there is no question about a
+copy, and `--os-path` and projects with a local copy are refused with the way to build them. A
+command from any other build works only with the copy that it was built from. `auris --version` says
+which of the two it is.
+
 ## How the commands behave
 
-- **`build`** compiles the program, and the bootloader from the same release. It then checks
-  the images with the code that the bootloader itself uses. An image over 704 KiB fails with
-  exit code 4. One with more constant data than the chip can address, about 4 MiB, already
-  fails in the linker, so it ends like any other compile error, with exit code 1. Espressif
-  code outside the radio driver fails with exit code 1. The result is `target/auris/flash.bin`,
+- **`build`** first checks the settings, the board file and the target, and shows warnings. With
+  `--json` they are in `warnings` and `problems`. Then it compiles the program, and the bootloader from the same release. It then checks
+  the images with the code that the bootloader itself uses. An image over 704 KiB or a
+  full memory region fails with exit code 4. Every build has a [report](../docs/build-report.md).
+  Espressif code outside the radio driver fails with exit code 1. The result is `target/auris/flash.bin`,
   the first 1 MiB of flash. Compiler settings in the developer's environment reach the program,
   but not the bootloader.
 - **`flash`** builds first. It writes slot A, then the bootloader and an empty slot choice, and
@@ -112,13 +210,15 @@ a project and builds it, so the template cannot break unnoticed.
   `scripts/serial_log.py` for macOS. `--no-reset` leaves the program running, but still drops
   what arrives in the first 0.3 to 3 seconds. Ctrl-C ends it with exit code 0. With `--seconds`
   it stops after a time, and with `--until` at a text. It ends with exit code 1 if that text
-  never came, also after Ctrl-C.
+  never came, also after Ctrl-C. `--save` also writes the output to a new file, as text without
+  colours and control characters. `--screen` shows it on [a full screen](#the-full-screen-of-monitor).
 - The port comes from `--port`, then `AURIS_PORT`, and otherwise it is the only USB serial
-  adapter. Several adapters end with exit code 2, because the command needs a choice. None, or
+  adapter. In a script, several adapters end with exit code 2, because the command needs a choice.
+  None, or
   a board that does not answer, ends with exit code 3. A port that another program uses is
   refused with exit code 1, and the message names the program.
 - **`doctor`** checks rustup, both compilers, the linker and espflash, with their exact
-  versions. Inside a project it also checks the settings, whether Cargo can get the project's
+  versions, and the C linker of this computer. Inside a project it also checks the settings, whether Cargo can get the project's
   Auris, and whether this command belongs to it. Every problem comes with its fix, and what
   depends on it is skipped. It installs nothing and changes no file of the project, but Cargo
   may load missing packages into its own cache. What is in that cache already counts as
@@ -128,7 +228,7 @@ a project and builds it, so the template cannot break unnoticed.
   against the project's target, or `esp32-wroom-32` outside a project. `AURIS_PORT` is not
   enough. It ends with exit code 1 if a check failed, and 3 if the board does not answer.
 - All of them have `--json` and the exit codes of PRD section 11. For `monitor`, that is one
-  JSON object per line of output. Only `new` asks questions, and only in a terminal.
+  JSON object per line of output.
 - The command line and the project must use the same release, by its tag. If not, it stops and
   prints the command that installs the right one, or the tag to set.
 - Images contain no paths from the developer's computer.
@@ -173,9 +273,27 @@ next `flash` repaired it each time. `monitor` and `scripts/serial_log.py` showed
 `doctor` passed with the real programs and the real board. With a rustup without toolchains, an
 Auris folder that is gone, and a GitHub address that does not exist, it named the problem.
 
-Not tried: fetching Auris from GitHub, `doctor` with a board of an older revision or with less
-flash, pulling the cable during a write, several boards at once, Linux and Windows.
-`scripts/setup.sh` has not yet installed espflash on a computer without it.
+The questions, the list, `setup` and completion were tried in pseudo terminals of several sizes,
+with stand-ins for the board and for the programs that `setup` runs, on a Mac. Completion was tried
+in Bash 3.2 and zsh. The files that `setup` downloads itself were downloaded, compared and started
+once. A command built as a pretend release made a project and built it, with a tag in a local copy
+in place of GitHub.
+
+The full screen of `monitor` was tried in pseudo terminals on a Mac, with another one in place of the
+board: the keys, a board that is unplugged and comes back, several sizes, every way to end it, a
+closed window, and Ctrl-Z, `bg`, `fg` and `kill` in a shell. On the ESP32,
+`flash --monitor --screen --save` wrote a program, showed it, restarted the board with `r`, searched,
+paused, and saved the output. The key that saves and a real adapter that is unplugged were not tried
+there.
+
+A whole `setup`, `new`, `build` and `doctor` ran on temporary computers of GitHub: Linux on x64 and
+arm64, and Windows on x64. On a Mac without the tools, `setup` and the build of this repository ran.
+
+Not tried: completion in fish and PowerShell,
+fetching Auris from GitHub, `doctor` with a board of an older revision or with less flash, pulling
+the cable during a write, several boards at once, any board on Windows or Linux, and `flash`,
+`monitor` and the questions on Windows. `scripts/check.sh` only compiles the command for those two. The
+setup test, which is started by hand, runs it there.
 
 ## Later
 

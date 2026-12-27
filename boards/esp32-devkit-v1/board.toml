@@ -1,3 +1,5 @@
+schema = 1
+
 [board]
 name = "ESP32 DevKit V1"
 target = "esp32-wroom-32"

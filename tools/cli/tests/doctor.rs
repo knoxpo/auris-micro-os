@@ -1,11 +1,14 @@
 //! What `auris doctor` says when something is missing. It gets stand-ins for the programs, so
 //! that each can be taken away. scripts/project_test.sh runs it with the real ones.
+#![cfg(unix)]
+
+mod common;
 
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Output,
 };
 
 use serde_json::Value;
@@ -47,7 +50,7 @@ impl Test {
     fn new(name: &str) -> Self {
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("doctor-{name}"));
         let _ = fs::remove_dir_all(&folder);
-        for (name, text) in [("rustup", RUSTUP), ("espflash", ESPFLASH)] {
+        for (name, text) in [("rustup", RUSTUP), ("espflash", ESPFLASH), ("cc", "")] {
             let here = folder.display();
             let file = format!("bin/{name}");
             write(
@@ -70,7 +73,7 @@ impl Test {
             ),
             (
                 "device/boards/device.toml",
-                "[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
+                "schema = 1\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
             ),
         ] {
             write(&test.folder.join(file), text);
@@ -92,8 +95,7 @@ impl Test {
 
     /// Runs `doctor` in this folder of the test, with these changes to the environment.
     fn run(&self, folder: &str, args: &[&str], changes: &[(&str, &str)]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
-        command.current_dir(self.folder.join(folder));
+        let mut command = common::auris(&self.folder.join(folder));
         command.env("PATH", self.folder.join("bin"));
         // `doctor` has to set this itself.
         command.env_remove("RUSTUP_AUTO_INSTALL");
@@ -173,7 +175,7 @@ fn each_missing_or_wrong_program_is_named() {
             ("FAKE_HOST", NOT_INSTALLED),
             "Rust",
             &[][..],
-            "Rust for this computer does not run: error: toolchain is not installed. Run scripts/setup.sh in",
+            "Rust for this computer does not run: error: toolchain is not installed. Run `auris setup`",
         ),
         (
             ("FAKE_HOST", old),
@@ -185,7 +187,7 @@ fn each_missing_or_wrong_program_is_named() {
             ("FAKE_ESP", NOT_INSTALLED),
             "ESP32 compiler",
             after_compiler,
-            "for the ESP32 does not run: error: toolchain is not installed. Run scripts/setup.sh in",
+            "for the ESP32 does not run: error: toolchain is not installed. Run `auris setup`",
         ),
         (
             ("FAKE_ESP", old),
@@ -197,7 +199,7 @@ fn each_missing_or_wrong_program_is_named() {
             ("FAKE_VERSION", "4.7.1"),
             "espflash",
             &[],
-            "needs espflash 4.7.0, but the one in PATH says: espflash 4.7.1. Run scripts/setup.sh",
+            "needs espflash 4.7.0, but the one in PATH says: espflash 4.7.1. Run `auris setup`",
         ),
     ] {
         let output = test.run("device", &[], &[changes]);
@@ -213,7 +215,7 @@ fn each_missing_or_wrong_program_is_named() {
     test.remove("bin/espflash");
     test.remove("bin/rustup");
     let output = test.run("", &[&test.port()], &[]);
-    let message = "rustup is not installed, or its folder is not in PATH. Run scripts/setup.sh";
+    let message = "rustup is not installed, or its folder is not in PATH. Run `auris setup`";
     assert_fails(
         &output,
         1,
@@ -249,7 +251,7 @@ fn problems_in_the_project_are_named() {
     let test = Test::new("project");
     write(&test.folder.join("device/auris.toml"), "schema = 2\n");
     let output = test.run("device", &[&test.port()], &[]);
-    let message = "auris.toml has schema = 2, but this command knows only 1";
+    let message = "auris.toml:1: this file has schema = 2, but this version of Auris knows only 1";
     assert_fails(&output, 1, &["project settings"], &["board"], message);
     assert_eq!(test.contacts(), 0);
 }
@@ -335,7 +337,7 @@ fn json_and_wrong_usage() {
     };
     let good = json(&test.run("device", &["--json"], &[]), 0);
     assert_eq!(good["ok"], true);
-    assert_eq!(good["checks"].as_array().unwrap().len(), 8);
+    assert_eq!(good["checks"].as_array().unwrap().len(), 9);
     assert!(good["adapters"].is_array());
     let bad = json(&test.run("", &["--json"], &[("FAKE_VERSION", "4.6.0")]), 1);
     assert_eq!((&bad["ok"], &bad["exit_code"]), (&false.into(), &1.into()));

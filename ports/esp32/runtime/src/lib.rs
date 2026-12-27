@@ -36,7 +36,7 @@ use core::{arch::asm, fmt, panic::PanicInfo};
 use auris_chip_esp32::{
     clock::{self, Speed},
     console::Console,
-    reset, timer, watchdog,
+    pin, reset, timer, watchdog,
 };
 use fault::{GUARD, Guarded};
 
@@ -122,10 +122,11 @@ fn forbid_empty_addresses() {
     }
 }
 
-/// What a panic handler can do: prints the reason and resets the chip.
+/// What a panic handler can do: switches the outputs off, prints the reason and resets the chip.
 pub fn on_panic(info: &PanicInfo) -> ! {
     // SAFETY: masks all interrupts, for good.
     unsafe { asm!("rsil {0}, 5", out(reg) _) };
+    pin::outputs_off();
     // In case the message never gets out.
     watchdog::start(2);
     match info.location() {

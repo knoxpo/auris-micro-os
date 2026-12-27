@@ -1,0 +1,124 @@
+/// Everything that is connected to the chip. Made from "board.toml".
+#[allow(dead_code)]
+pub struct Board {
+    /// SDA on GPIO21, SCL on GPIO22 (line 10).
+    pub i2c0: ::auris::wiring::I2cBus,
+    /// SDA on GPIO19, SCL on GPIO18 (line 57).
+    pub i2c1: ::auris::wiring::I2cBus,
+    /// For auris-gpio-led, on GPIO23 (line 15).
+    pub light: ::auris::wiring::Light,
+    /// For auris-mock-indicator, on GPIO25 (line 19).
+    pub pump: ::auris::wiring::Indicator,
+    /// For auris-gpio-button, on GPIO32 (line 24).
+    pub start: ::auris::wiring::Button,
+    /// For auris-gpio-button, on GPIO33 (line 32).
+    pub stop: ::auris::wiring::Button,
+    /// For auris-vl53l0x, on i2c0 (line 38).
+    pub level: ::auris::wiring::DistanceSensor,
+    /// For auris-i2c-device, on i2c0 (line 44).
+    pub clock: ::auris::wiring::I2cDevice,
+    /// For auris-adc-voltage, on GPIO34 (line 49).
+    pub battery: ::auris::wiring::VoltageInput,
+    /// For auris-gpio-button, on GPIO35 (line 62).
+    pub door: ::auris::wiring::Button,
+}
+
+impl Board {
+    /// Sets up the pins, with every output switched off, and hands out the board. Only the first
+    /// call gets it. The pins of buses and analog inputs are set up when they are first used.
+    pub fn take() -> ::core::option::Option<Self> {
+        static TAKEN: ::core::sync::atomic::AtomicBool =
+            ::core::sync::atomic::AtomicBool::new(false);
+        if TAKEN.swap(true, ::core::sync::atomic::Ordering::AcqRel) {
+            return ::core::option::Option::None;
+        }
+        let i2c0 = const {
+            let (sda, scl) = (::auris::wiring::__pin(21), ::auris::wiring::__pin(22));
+            ::auris::wiring::__i2c_bus(0, sda, scl, 100000)
+        };
+        let i2c1 = const {
+            let (sda, scl) = (::auris::wiring::__pin(19), ::auris::wiring::__pin(18));
+            ::auris::wiring::__i2c_bus(1, sda, scl, 400000)
+        };
+        ::core::option::Option::Some(Self {
+            i2c0,
+            i2c1,
+            light: ::auris::wiring::Light::new(
+                // output
+                ::auris::wiring::Output::new(const { ::auris::wiring::__pin(23) }, false),
+                // active_low
+                false,
+            ),
+            pump: ::auris::wiring::Indicator::new(
+                // output
+                ::auris::wiring::Output::new(const { ::auris::wiring::__pin(25) }, true),
+                // active_low
+                true,
+            ),
+            start: ::auris::wiring::Button::new(
+                // input
+                ::auris::wiring::Input::new(const { ::auris::wiring::__pin(32) }, ::auris::wiring::Pull::Up),
+                // active_low
+                true,
+                // debounce_ms
+                50,
+                // long_press_ms
+                300,
+                // wake
+                false,
+                // edge_interrupt
+                true,
+            ),
+            stop: ::auris::wiring::Button::new(
+                // input
+                ::auris::wiring::Input::new(const { ::auris::wiring::__pin(33) }, ::auris::wiring::Pull::Down),
+                // active_low
+                false,
+                // debounce_ms
+                20,
+                // long_press_ms
+                1000,
+                // wake
+                false,
+                // edge_interrupt
+                false,
+            ),
+            level: ::auris::wiring::DistanceSensor::new(
+                // bus
+                i2c0,
+                // address
+                0x29,
+            ),
+            clock: ::auris::wiring::I2cDevice::new(
+                // bus
+                i2c0,
+                // address
+                0x68,
+            ),
+            battery: ::auris::wiring::VoltageInput::new(
+                // input
+                const { ::auris::wiring::AnalogPin::new(::auris::wiring::__pin(34)) },
+                // upper_ohms
+                100000,
+                // lower_ohms
+                47000,
+                // calibration
+                ::core::option::Option::Some([(1000, 1050), (4000, 4100)]),
+            ),
+            door: ::auris::wiring::Button::new(
+                // input
+                ::auris::wiring::Input::new(const { ::auris::wiring::__pin(35) }, ::auris::wiring::Pull::None),
+                // active_low
+                false,
+                // debounce_ms
+                50,
+                // long_press_ms
+                1000,
+                // wake
+                true,
+                // edge_interrupt
+                false,
+            ),
+        })
+    }
+}

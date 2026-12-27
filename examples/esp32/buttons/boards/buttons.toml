@@ -1,0 +1,19 @@
+# Two buttons between their pin and ground, and nothing else.
+schema = 1
+
+[board]
+name = "Two buttons"
+target = "esp32-wroom-32"
+test_only = true
+
+[devices.start]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+active_low = true
+pull = "up"
+
+[devices.stop]
+driver = "auris-gpio-button"
+bind = { input = 33 }
+active_low = true
+pull = "up"

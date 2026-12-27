@@ -1,0 +1,179 @@
+//! Reads the settings of a project, its board file and the target file, refuses wrong ones, and
+//! makes the board module. `auris build` and the `auris::board!` macro both use this, so they
+//! cannot disagree. The format is described in docs/board-files.md.
+
+mod check;
+mod drivers;
+mod module;
+mod profile;
+mod target;
+mod toml;
+
+use std::{cell::RefCell, fmt, fs, path::Path};
+
+pub use check::{Board, Device};
+pub use profile::{PROFILES, Profile, profile};
+pub use target::{Target, flash_kib};
+use toml::File;
+
+pub const SETTINGS: &str = "auris.toml";
+
+/// ID and file.
+pub const TARGETS: &[(&str, &str)] = &[(
+    "esp32-wroom-32",
+    include_str!("../../../targets/esp32-wroom-32.toml"),
+)];
+
+/// Words that Rust keeps for itself.
+#[rustfmt::skip]
+pub const KEYWORDS: &[&str] = &[
+    "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
+    "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
+    "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub",
+    "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type",
+    "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
+];
+
+/// Whether this is a package of Auris that drives a device. Every program compiles all of them, and
+/// the linker keeps those that the board file names.
+pub fn is_driver(package: &str) -> bool {
+    drivers::DRIVERS.iter().any(|d| d.name == package)
+}
+
+/// Planned. Their names are known, so that the message can say that they do not work yet.
+const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power"];
+
+/// What is wrong, or only worth a warning, and where.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub file: String,
+    pub line: Option<usize>,
+    /// Such as HW-001. Faults in the format itself have none.
+    pub code: Option<&'static str>,
+    /// The reason and the fix.
+    pub text: String,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}:", self.file)?;
+        if let Some(line) = self.line {
+            write!(f, "{line}:")?;
+        }
+        if let Some(code) = self.code {
+            write!(f, " {code}:")?;
+        }
+        write!(f, " {}", self.text)
+    }
+}
+
+/// One line for each.
+pub fn lines(problems: &[Problem]) -> String {
+    let lines: Vec<_> = problems.iter().map(Problem::to_string).collect();
+    lines.join("\n")
+}
+
+/// Why a project cannot be used. The warnings are there too, so that nobody finds them only after
+/// the problems are gone.
+#[derive(Debug)]
+pub struct Refused {
+    pub problems: Vec<Problem>,
+    pub warnings: Vec<Problem>,
+}
+
+/// The files of a project that passed every check.
+#[derive(Debug)]
+pub struct Project {
+    pub profile: &'static Profile,
+    /// The paths of all files that were read, as in the settings.
+    pub files: Vec<String>,
+    /// Path of the board file, as in the settings.
+    pub board_file: String,
+    pub board: Board,
+    pub target: Target,
+    pub warnings: Vec<Problem>,
+}
+
+impl Project {
+    /// The board module as Rust code.
+    pub fn module(&self) -> String {
+        module::code(&self.board, &self.board_file)
+    }
+}
+
+/// Reads and checks the project in this folder.
+pub fn read(folder: &Path) -> Result<Project, Refused> {
+    let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
+    read_with(open, TARGETS)
+}
+
+/// As [`read`], with another source of files and other targets.
+pub fn read_with(
+    open: impl Fn(&str) -> Result<String, String>,
+    targets: &[(&str, &str)],
+) -> Result<Project, Refused> {
+    let files = RefCell::new(Vec::new());
+    let open = |file: &str| {
+        files.borrow_mut().push(file.to_owned());
+        open(file)
+    };
+    let one = |problem| Refused {
+        problems: vec![problem],
+        warnings: Vec::new(),
+    };
+    let settings = File::open(SETTINGS, open).map_err(one)?;
+    let root = settings.root();
+    root.only(&["schema", "app", "services"]).map_err(one)?;
+    let app = root.table("app").map_err(one)?;
+    app.only(&["profile", "board"]).map_err(one)?;
+    let id = app.text("profile").map_err(one)?;
+    let profile = profile(id).map_err(|text| one(app.problem("profile", None, text)))?;
+
+    let mut problems = Vec::new();
+    if root.has("services") {
+        let services = root.table("services").map_err(one)?;
+        services.only(SERVICES).map_err(one)?;
+        problems.extend(services.keys().map(|name| {
+            let text = format!("the service {name} is planned and does not work yet. Remove it");
+            services.problem(name, None, text)
+        }));
+    }
+
+    let board_file = app.text("board").map_err(one)?;
+    let file = File::open(board_file, open).map_err(one)?;
+    file.root()
+        .only(&["schema", "board", "buses", "devices"])
+        .map_err(one)?;
+    let board = file.root().table("board").map_err(one)?;
+    let id = board.text("target").map_err(one)?;
+    let Some((id, text)) = targets.iter().find(|(known, _)| *known == id) else {
+        let known: Vec<_> = targets.iter().map(|t| t.0).collect();
+        let text = format!(
+            "there is no target {id}. The targets are: {}",
+            known.join(", ")
+        );
+        return Err(one(board.problem("target", None, text)));
+    };
+    let target = Target::read(id, text).map_err(one)?;
+    if target.flash_kib < profile.flash_kib {
+        let text = format!(
+            "the profile {} needs {} KiB of flash, but {id} has {} KiB. Choose a smaller profile or another target",
+            profile.id, profile.flash_kib, target.flash_kib
+        );
+        problems.push(app.problem("profile", Some("HW-008"), text));
+    }
+
+    let mut warnings = Vec::new();
+    let board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    match board {
+        Some(board) if problems.is_empty() => Ok(Project {
+            profile,
+            files: files.take(),
+            board_file: board_file.to_owned(),
+            board,
+            target,
+            warnings,
+        }),
+        _ => Err(Refused { problems, warnings }),
+    }
+}

@@ -1,18 +1,24 @@
 //! `auris doctor`: checks everything that the other commands need, and says how to fix what is
 //! wrong. The rules themselves are in the modules that `build` and `flash` use.
 
-use std::{env, ffi::OsStr, fs, path::Path, process};
+use std::{
+    env,
+    ffi::OsStr,
+    fs, io,
+    path::{Path, PathBuf},
+    process,
+};
 
+use auris_board::{TARGETS, Target, flash_kib};
 use serde_json::Value;
 
 use crate::{
-    board,
-    new::{self, TARGETS},
-    options::Options,
+    IS_RELEASE, board,
+    commands::Options,
     output::{self, Failure, array, object, string},
     packages::Packages,
     port, project,
-    toolchain::{self, ESPFLASH_VERSION, RUST_VERSION, XTENSA_VERSION},
+    toolchain::{self, version},
 };
 
 const RUSTUP: &str = "rustup";
@@ -32,6 +38,25 @@ struct Report {
 }
 
 impl Report {
+    fn new(json: bool) -> Self {
+        Self {
+            json,
+            checks: Vec::new(),
+            failed: Vec::new(),
+            no_board: false,
+        }
+    }
+
+    fn failure(self) -> Failure {
+        let message = format!("problems found with: {}", self.failed.join(", "));
+        let failure = if self.no_board {
+            Failure::device(message)
+        } else {
+            Failure::failed(message)
+        };
+        failure.with_field("checks", array(self.checks))
+    }
+
     fn line(&mut self, state: &str, name: &'static str, message: &str) {
         let message = without_secrets(message);
         if !self.json {
@@ -70,25 +95,20 @@ impl Report {
     }
 }
 
-/// Returns what to print at the end.
-pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
-    let options = Options::parse("doctor", args, &["--port"], &[])?;
-    let here = project::here()?;
-    let mut report = Report {
-        json,
-        checks: Vec::new(),
-        failed: Vec::new(),
-        no_board: false,
-    };
-
+/// Checks the programs, and returns whether the compiler and espflash are fine.
+fn check_computer(report: &mut Report) -> (bool, bool) {
     let rustup = report.add(RUSTUP, toolchain::check_rustup(), |_| String::new());
     let compiler = if rustup.is_some() {
-        let rust = toolchain::check_host_rust();
-        report.add("Rust", rust, |_| RUST_VERSION.into());
+        if !IS_RELEASE {
+            let rust = toolchain::check_host_rust();
+            report.add("Rust", rust, |_| version("RUST_VERSION").into());
+        }
         let compiler = toolchain::check_compiler();
-        report.add(COMPILER, compiler, |_| XTENSA_VERSION.into())
+        report.add(COMPILER, compiler, |_| version("XTENSA_VERSION").into())
     } else {
-        report.skip("Rust", RUSTUP);
+        if !IS_RELEASE {
+            report.skip("Rust", RUSTUP);
+        }
         report.skip(COMPILER, RUSTUP);
         None
     };
@@ -99,16 +119,36 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         None => report.skip("ESP32 linker", COMPILER),
     }
     let espflash = toolchain::check_espflash();
-    let espflash = report.add(ESPFLASH, espflash, |_| ESPFLASH_VERSION.into());
+    let espflash = report.add(ESPFLASH, espflash, |_| version("ESPFLASH_VERSION").into());
+    report.add("C linker", toolchain::check_c_linker(), |_| String::new());
+    (compiler.is_some(), espflash.is_some())
+}
+
+/// Checks only the programs.
+pub fn after_setup(json: bool) -> Result<(), Failure> {
+    let mut report = Report::new(json);
+    check_computer(&mut report);
+    if report.failed.is_empty() {
+        return Ok(());
+    }
+    Err(report.failure())
+}
+
+/// Returns what to print at the end.
+pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
+    let here = project::here()?;
+    let mut report = Report::new(json);
+    let (compiler, espflash) = check_computer(&mut report);
 
     // Outside a project, the board is compared with the only target there is.
-    let mut target = TARGETS.first().map(|t| t.0);
+    let (id, file) = TARGETS[0];
+    let mut target = Target::read(id, file).ok();
     if let Some(folder) = project::folder(&here) {
         let project = report.add(SETTINGS, project::find(&here), |p| {
-            format!("profile {}, target {}", p.profile, p.target)
+            format!("profile {}, target {}", p.files.profile.id, p.target())
         });
-        target = project.map(|p| p.target);
-        if compiler.is_some() {
+        target = project.map(|p| p.files.target);
+        if compiler {
             check_auris(&mut report, folder);
         } else {
             report.skip(SOURCE, COMPILER);
@@ -118,9 +158,9 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
 
     if let Some(port) = options.value("--port") {
         match (espflash, target) {
-            (None, _) => report.skip(BOARD, ESPFLASH),
+            (false, _) => report.skip(BOARD, ESPFLASH),
             (_, None) => report.skip(BOARD, SETTINGS),
-            (_, Some(target)) => check_board(&mut report, port, target),
+            (_, Some(target)) => check_board(&mut report, port, &target),
         }
     }
 
@@ -134,22 +174,20 @@ pub fn run(args: &[String], json: bool) -> Result<String, Failure> {
         output::print(&format!("USB adapters: {}{hint}", port::list(&adapters)));
     }
     let ports = adapters.iter().map(|p| string(&p.display().to_string()));
-    let mut fields = vec![("checks", array(report.checks)), ("adapters", array(ports))];
+    let ports = ("adapters", array(ports));
     if report.failed.is_empty() {
-        fields.insert(0, ("ok", "true".into()));
+        let fields = [
+            ("ok", "true".into()),
+            ("checks", array(report.checks)),
+            ports,
+        ];
         return Ok(if json {
             object(&fields)
         } else {
             "No problems found".into()
         });
     }
-    let message = format!("problems found with: {}", report.failed.join(", "));
-    let failure = if report.no_board {
-        Failure::device(message)
-    } else {
-        Failure::failed(message)
-    };
-    Err(failure.with_fields(fields))
+    Err(report.failure().with_field(ports.0, ports.1))
 }
 
 /// Whether Cargo gets the Auris that the project names, and whether this command fits it.
@@ -171,9 +209,7 @@ fn check_auris(report: &mut Report, folder: &Path) {
 }
 
 fn read_project(folder: &Path) -> Result<Value, Failure> {
-    let copy = env::temp_dir().join(format!("auris-doctor-{}", process::id()));
-    fs::create_dir_all(&copy)
-        .map_err(|e| Failure::failed(format!("cannot create {}: {e}", copy.display())))?;
+    let copy = new_folder(&env::temp_dir())?;
     let metadata = toolchain::quiet_metadata(folder, &copy);
     let _ = fs::remove_dir_all(&copy);
     metadata?.map_err(|said| {
@@ -186,6 +222,27 @@ fn read_project(folder: &Path) -> Result<Value, Failure> {
             format!("Cargo cannot read the project: {reason}. Correct this and try again")
         })
     })
+}
+
+/// A new folder that only this user can read. Everyone can write to the folder for temporary files
+/// on some systems, so one that is there already can hold a trap, such as a link.
+fn new_folder(parent: &Path) -> Result<PathBuf, Failure> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let mut number = 0;
+    loop {
+        let folder = parent.join(format!("auris-doctor-{}-{number}", process::id()));
+        match builder.create(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && number < 100 => number += 1,
+            Err(e) => {
+                let folder = folder.display();
+                return Err(Failure::failed(format!("cannot create {folder}: {e}")));
+            }
+        }
+    }
 }
 
 /// The lines that matter in an error of Cargo: the first line of the error and of every
@@ -218,14 +275,14 @@ fn cargo_reason(said: &str) -> String {
     parts.join(": ")
 }
 
-fn check_board(report: &mut Report, port: &str, target: &str) {
+fn check_board(report: &mut Report, port: &str, target: &Target) {
     let answer = port::choose(Some(port)).and_then(|port| {
         port::check_free(&port)?;
         output::print_error(&format!(
             "Reading the board on {}. This restarts it",
             port.display()
         ));
-        let output = board::run(&port, "hard-reset", &[OsStr::new("board-info")], |problem| {
+        let output = board::run(&port, "hard-reset", &[OsStr::new("board-info")], "Reading the board", |problem| {
             format!(
                 "the board on {} does not answer: {problem}. Check the cable, hold the board's BOOT button if it has one, and try again",
                 port.display()
@@ -241,13 +298,13 @@ fn check_board(report: &mut Report, port: &str, target: &str) {
     }) else {
         return;
     };
-    let file = new::find(TARGETS, target).unwrap_or_default();
-    let minimum = new::value(file, "minimum_revision");
+    let minimum = &target.minimum_revision;
+    let needed = &target.flash_size;
+    let target = &target.id;
     let revision = check_revision(&info, minimum, target);
     report.add("chip revision", revision, |found| {
         format!("{found}, and {target} needs {minimum} or newer")
     });
-    let needed = new::value(file, "flash_size");
     let size = check_flash_size(&info, needed, target);
     report.add("flash size", size, |found| {
         format!("{found}, and {target} needs {needed}")
@@ -277,19 +334,10 @@ fn check_revision<'a>(info: &'a str, minimum: &str, target: &str) -> Result<&'a 
 
 /// Finds `Flash size:        4MB`.
 fn check_flash_size<'a>(info: &'a str, needed: &str, target: &str) -> Result<&'a str, Failure> {
-    let kib = |text: &str| {
-        let (number, unit) = text.split_at_checked(text.len().checked_sub(2)?)?;
-        let unit = match unit {
-            "KB" => 1,
-            "MB" => 1024,
-            _ => return None,
-        };
-        number.parse::<u32>().ok()?.checked_mul(unit)
-    };
     let line = info.lines().find_map(|l| l.strip_prefix("Flash size:"));
     let found = line
         .map(str::trim)
-        .and_then(|size| Some((size, kib(size)?)));
+        .and_then(|size| Some((size, flash_kib(size)?)));
     match found {
         Some(_) if info.contains("Could not detect flash size") => Err(Failure::failed(
             "espflash cannot tell the size of the flash. Try again. If that does not help, the flash chip may be damaged or unknown",
@@ -297,7 +345,7 @@ fn check_flash_size<'a>(info: &'a str, needed: &str, target: &str) -> Result<&'a
         None => Err(Failure::failed(
             "espflash did not say how big the flash is. Try again",
         )),
-        Some((found, size)) if Some(size) >= kib(needed) => Ok(found),
+        Some((found, size)) if Some(size) >= flash_kib(needed) => Ok(found),
         Some((found, _)) => Err(Failure::failed(format!(
             "the board has {found} of flash, but {target} needs {needed}. Use a board with a real {target}, or another target"
         ))),
@@ -320,7 +368,7 @@ fn without_secrets(text: &str) -> String {
 
 fn hide_secrets(address: &str) -> String {
     // A path, which is no address.
-    if address.starts_with('/') {
+    if address.starts_with('/') || Path::new(address).is_absolute() {
         return address.to_owned();
     }
     let scheme = address
@@ -365,6 +413,25 @@ mod tests {
 
     /// From espflash 4.7.0.
     const INFO: &str = "Chip type:         esp32 (revision v3.1)\nCrystal frequency: 40 MHz\nFlash size:        4MB\nFeatures:          WiFi, BT\n";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_somebody_else_made_is_not_used() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let parent = env::temp_dir().join(format!("auris-test-doctor-{}", process::id()));
+        fs::create_dir(&parent).unwrap();
+        fs::write(parent.join("mine"), "as before").unwrap();
+        let trap = parent.join(format!("auris-doctor-{}-0", process::id()));
+        fs::create_dir(&trap).unwrap();
+        symlink(parent.join("mine"), trap.join("Cargo.lock")).unwrap();
+        let folder = new_folder(&parent).unwrap();
+        let mode = fs::metadata(&folder).unwrap().permissions().mode();
+        let is_empty = fs::read_dir(&folder).unwrap().next().is_none();
+        fs::remove_dir_all(&parent).unwrap();
+        assert!(folder != trap && is_empty);
+        assert_eq!(mode & 0o777, 0o700);
+    }
 
     #[test]
     fn revision_and_flash_size_have_a_minimum() {

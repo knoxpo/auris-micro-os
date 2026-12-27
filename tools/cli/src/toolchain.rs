@@ -6,21 +6,29 @@ use std::{
     collections::HashSet,
     env,
     ffi::OsString,
-    fs, io,
+    fs,
+    io::{self, BufRead, BufReader, IsTerminal, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::OnceLock,
+    thread,
 };
 
 use serde_json::Value;
 
-use crate::output::{Failure, string};
+use crate::output::{Failure, array, object, print_error, string};
 
-/// The same as in scripts/env.sh, for scripts/setup.sh to install. A test compares them.
-pub const XTENSA_VERSION: &str = "1.100.0.0";
-pub const RUST_VERSION: &str = "1.100.1";
-pub const ESPFLASH_VERSION: &str = "4.7.0";
+/// scripts/setup.sh uses the same versions.
+const VERSIONS: &str = include_str!("../../../scripts/versions.env");
 pub const TRIPLE: &str = "xtensa-esp32-none-elf";
 const LINKER: &str = "xtensa-esp32-elf-gcc";
+/// Names in the linker script, and for people.
+pub const REGIONS: [(&str, &str); 4] = [
+    ("main_data", "main data RAM"),
+    ("upper", "upper data RAM"),
+    ("iram", "instruction RAM"),
+    ("rtc_slow", "RTC memory"),
+];
 const METADATA: [&str; 4] = [
     "metadata",
     "--format-version=1",
@@ -28,11 +36,65 @@ const METADATA: [&str; 4] = [
     TRIPLE,
 ];
 const ESP_COMPILER: &str = "the Rust compiler for the ESP32";
-const INSTALL: &str = "Run scripts/setup.sh in the Auris repository, which installs it";
+const INSTALL: &str = "Run `auris setup`, which installs it";
+
+/// A version or checksum in scripts/versions.env. A test asks for all of them.
+pub fn version(key: &str) -> &'static str {
+    VERSIONS
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(known, _)| *known == key)
+        .map(|(_, value)| value)
+        .unwrap_or_else(|| panic!("scripts/versions.env has no {key}"))
+}
+
+pub fn home() -> Result<PathBuf, Failure> {
+    env::home_dir()
+        .filter(|home| !home.as_os_str().is_empty())
+        .ok_or_else(|| Failure::failed("cannot find your home folder. Set HOME"))
+}
+
+/// Where Auris keeps its own tools.
+pub fn auris_home() -> Result<PathBuf, Failure> {
+    folder_from("AURIS_HOME", ".auris")
+}
+
+/// Where rustup is, even if PATH does not have it yet.
+pub fn cargo_home() -> Result<PathBuf, Failure> {
+    folder_from("CARGO_HOME", ".cargo")
+}
+
+fn folder_from(variable: &str, default: &str) -> Result<PathBuf, Failure> {
+    let folder = match env::var_os(variable).filter(|folder| !folder.is_empty()) {
+        Some(folder) => PathBuf::from(folder),
+        None => home()?.join(default),
+    };
+    std::path::absolute(&folder)
+        .map_err(|e| Failure::failed(format!("cannot use {}: {e}", folder.display())))
+}
+
+pub fn tool_folder(auris_home: &Path, name: &str, version: &str) -> PathBuf {
+    auris_home.join("tools").join(format!("{name}-{version}"))
+}
+
+/// The file name of a program on this computer.
+pub fn exe(name: &str) -> String {
+    format!("{name}{}", env::consts::EXE_SUFFIX)
+}
+
+pub fn in_path(name: &str) -> Option<PathBuf> {
+    let folders = env::var_os("PATH")?;
+    let files = env::split_paths(&folders).map(|folder| folder.join(exe(name)));
+    let file = files.into_iter().find(|file| file.is_file())?;
+    // Some programs run in another folder.
+    std::path::absolute(file).ok()
+}
 
 pub struct Toolchain {
     /// With the linker first.
     path: OsString,
+    /// Holds the linker.
+    folder: PathBuf,
 }
 
 /// What Cargo made.
@@ -47,11 +109,13 @@ impl Toolchain {
         check_compiler()?;
         let folder = find_linker()?;
         let search = env::var_os("PATH").unwrap_or_default();
-        let folders = [folder].into_iter().chain(env::split_paths(&search));
+        let folders = [folder.clone()]
+            .into_iter()
+            .chain(env::split_paths(&search));
         let path = env::join_paths(folders)
             .map_err(|e| Failure::failed(format!("cannot add the linker to PATH: {e}")))?;
         check_espflash()?;
-        Ok(Self { path })
+        Ok(Self { path, folder })
     }
 
     fn cargo(&self, folder: &Path) -> Command {
@@ -90,16 +154,80 @@ impl Toolchain {
     ) -> Result<Built, Failure> {
         let mut command = self.cargo(folder);
         command.args(["build", "--release", "--target", TRIPLE, "--bin", program]);
-        command.arg("--message-format=json-render-diagnostics");
+        // The messages come here first, to find out whether the program is too big.
+        command.arg(if io::stderr().is_terminal() {
+            "--message-format=json-diagnostic-rendered-ansi"
+        } else {
+            "--message-format=json"
+        });
         change(&mut command);
-        let output = command.output().map_err(|e| no_start("rustup", &e))?;
-        if !output.status.success() {
-            return Err(Failure::failed(format!(
-                "{program} does not compile. The message of Cargo is above"
-            )));
+        command.stdout(Stdio::piped());
+        let mut child = command.spawn().map_err(|e| no_start("rustup", &e))?;
+        let mut messages = Vec::new();
+        let mut shown = String::new();
+        for line in BufReader::new(child.stdout.take().expect("is piped")).lines() {
+            let line = line.map_err(|e| Failure::failed(format!("cannot read from Cargo: {e}")))?;
+            // Anything else is what a build script or macro has printed.
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if let Some(text) = message["message"]["rendered"].as_str() {
+                print_error(text.trim_end());
+                shown += text;
+            }
+            messages.push(message);
         }
-        read_messages(&output.stdout)
+        let status = child.wait().map_err(|e| no_start("rustup", &e))?;
+        if !status.success() {
+            return Err(too_big(program, &shown).unwrap_or_else(|| {
+                Failure::failed(format!(
+                    "{program} does not compile. The message of Cargo is above"
+                ))
+            }));
+        }
+        read_messages(&messages)
             .ok_or_else(|| Failure::failed(format!("Cargo made no program {program}")))
+    }
+
+    /// Runs one of the tools beside the linker, such as `nm`, on a program, and hands over each
+    /// line that it prints.
+    pub fn inspect(
+        &self,
+        tool: &str,
+        args: &[&str],
+        program: &Path,
+        input: &str,
+        mut each: impl FnMut(&str),
+    ) -> Result<(), Failure> {
+        let mut command = Command::new(self.folder.join(exe(&format!("xtensa-esp32-elf-{tool}"))));
+        // This one takes addresses as arguments, so the program needs an option.
+        command
+            .args(args)
+            .args((tool == "addr2line").then_some("-e"));
+        command.arg(program).env("LC_ALL", "C");
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.spawn().map_err(|e| no_start(tool, &e))?;
+        let mut stdin = child.stdin.take().expect("is piped");
+        let stdout = child.stdout.take().expect("is piped");
+        let read = thread::scope(|scope| {
+            // Beside the reading, because neither side can hold everything. A tool that stops
+            // early says so with its exit code.
+            scope.spawn(move || drop(stdin.write_all(input.as_bytes())));
+            let mut lines = BufReader::new(stdout).split(b'\n');
+            lines.try_for_each(|line| {
+                each(&String::from_utf8_lossy(&line?));
+                Ok::<_, io::Error>(())
+            })
+        });
+        let status = child.wait();
+        match (read, status) {
+            (Ok(()), Ok(status)) if status.success() => Ok(()),
+            (read, _) => Err(Failure::failed(format!(
+                "{tool} cannot read {}{}",
+                program.display(),
+                read.err().map(|e| format!(": {e}")).unwrap_or_default()
+            ))),
+        }
     }
 
     /// Turns a compiled program into the format that the chip loads.
@@ -109,7 +237,7 @@ impl Toolchain {
         flash_size: &str,
         out: &Path,
     ) -> Result<Vec<u8>, Failure> {
-        let mut command = Command::new("espflash");
+        let mut command = Command::new(check_espflash()?);
         // It also reads settings from the folder it runs in. There are none in this one.
         command.current_dir(out.parent().unwrap_or(Path::new(".")));
         command.args(["save-image", "--skip-update-check", "--chip", "esp32"]);
@@ -182,22 +310,24 @@ pub fn check_rustup() -> Result<(), Failure> {
 
 /// The Rust for this computer, which builds the `auris` command.
 pub fn check_host_rust() -> Result<(), Failure> {
-    let version = ask_rustc(RUST_VERSION, "Rust for this computer", "--version")?;
-    if version.starts_with(&format!("rustc {RUST_VERSION} ")) {
+    let needed = version("RUST_VERSION");
+    let version = ask_rustc(needed, "Rust for this computer", "--version")?;
+    if version.starts_with(&format!("rustc {needed} ")) {
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "Auris needs Rust {RUST_VERSION} for this computer, but rustup gives: {version}. {INSTALL}"
+        "Auris needs Rust {needed} for this computer, but rustup gives: {version}. {INSTALL}"
     )))
 }
 
 pub fn check_compiler() -> Result<(), Failure> {
+    let needed = version("XTENSA_VERSION");
     let version = ask_rustc("esp", ESP_COMPILER, "--version")?;
-    if version.contains(&format!("({XTENSA_VERSION})")) {
+    if version.contains(&format!("({needed})")) {
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "Auris needs version {XTENSA_VERSION} of {ESP_COMPILER}, but the `esp` toolchain is: {version}. {INSTALL}"
+        "Auris needs version {needed} of {ESP_COMPILER}, but the `esp` toolchain is: {version}. {INSTALL}"
     )))
 }
 
@@ -210,25 +340,98 @@ pub fn find_linker() -> Result<PathBuf, Failure> {
     )?))
 }
 
-/// What espflash writes and says can change between versions, so take only the tested one.
-pub fn check_espflash() -> Result<(), Failure> {
-    let output = Command::new("espflash")
-        .arg("--version")
-        .output()
-        .map_err(|e| no_start("espflash", &e))?;
-    let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if version == format!("espflash {ESPFLASH_VERSION}") {
-        return Ok(());
+/// Whether there is a toolchain of this name, of any version.
+pub fn has_esp() -> bool {
+    let output = rustup().args(["toolchain", "list"]).output();
+    output.is_ok_and(|output| {
+        let list = String::from_utf8_lossy(&output.stdout).into_owned();
+        list.lines()
+            .any(|line| line.split(' ').next() == Some("esp"))
+    })
+}
+
+/// Returns espflash: the one in PATH, or else the one that `auris setup` installed. What it
+/// writes and says can change between versions, so take only the tested one.
+pub fn check_espflash() -> Result<&'static Path, Failure> {
+    static FOUND: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(found) = FOUND.get() {
+        return Ok(found);
     }
-    Err(Failure::failed(format!(
-        "Auris needs espflash {ESPFLASH_VERSION}, but the one in PATH says: {version}. {INSTALL}"
-    )))
+    let needed = version("ESPFLASH_VERSION");
+    let own = tool_folder(&auris_home()?, "espflash", needed).join(exe("espflash"));
+    let in_path = in_path("espflash");
+    let mut problem = None;
+    for program in in_path.into_iter().chain(own.is_file().then_some(own)) {
+        // One that is wrong or cannot start must not hide the next one.
+        let found = match Command::new(&program).arg("--version").output() {
+            Ok(output) => {
+                let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                if version == format!("espflash {needed}") {
+                    return Ok(FOUND.get_or_init(|| program));
+                }
+                Failure::failed(format!(
+                    "Auris needs espflash {needed}, but the one in PATH says: {version}. {INSTALL}"
+                ))
+            }
+            Err(e) => no_start("espflash", &e),
+        };
+        problem.get_or_insert(found);
+    }
+    Err(problem.unwrap_or_else(|| no_start("espflash", &io::ErrorKind::NotFound.into())))
+}
+
+/// Cargo links build scripts and macros for this computer with it. Only the system's own
+/// installer brings it.
+pub fn check_c_linker() -> Result<(), Failure> {
+    let (found, message) = if cfg!(target_os = "macos") {
+        // `cc` itself would open a window that asks to install it.
+        let found = succeeds(Command::new("/usr/bin/xcode-select").arg("-p"));
+        (
+            found,
+            "Apple's command line tools are missing. Run `xcode-select --install`",
+        )
+    } else if cfg!(windows) {
+        (
+            has_visual_studio(),
+            "the C++ build tools of Visual Studio are missing. Run `winget install Microsoft.VisualStudio.2022.BuildTools --override \"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\"`",
+        )
+    } else {
+        let found = succeeds(Command::new("cc").arg("--version"));
+        (
+            found,
+            "a C compiler is missing. Install one, such as with `sudo apt install gcc`",
+        )
+    };
+    found.then_some(()).ok_or_else(|| Failure::failed(message))
+}
+
+fn succeeds(command: &mut Command) -> bool {
+    command.output().is_ok_and(|output| output.status.success())
+}
+
+/// Asks the program that every installer of Visual Studio leaves in this place.
+fn has_visual_studio() -> bool {
+    let programs = env::var_os("ProgramFiles(x86)").unwrap_or_default();
+    let ask = Path::new(&programs).join("Microsoft Visual Studio/Installer/vswhere.exe");
+    let mut command = Command::new(ask);
+    command.args(["-latest", "-products", "*", "-property", "installationPath"]);
+    command.args([
+        "-requires",
+        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+    ]);
+    let output = command.output();
+    output.is_ok_and(|output| !output.stdout.trim_ascii().is_empty())
 }
 
 /// Every call of rustup goes through here, because even `rustup --version` installs the
 /// toolchain that a rust-toolchain.toml names.
-fn rustup() -> Command {
-    let mut command = Command::new("rustup");
+pub fn rustup() -> Command {
+    let in_cargo = || {
+        let file = cargo_home().ok()?.join("bin").join(exe("rustup"));
+        file.is_file().then_some(file)
+    };
+    let program = in_path("rustup").or_else(in_cargo);
+    let mut command = Command::new(program.unwrap_or_else(|| "rustup".into()));
     command.env("RUSTUP_AUTO_INSTALL", "0");
     command
 }
@@ -261,15 +464,17 @@ fn first_line(output: &[u8]) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
 }
 
-/// The installer puts the linker inside the toolchain, in a folder named after its version.
+/// The installer puts the linker inside the toolchain, in a folder named after its version. On
+/// Windows it leaves that folder out.
 fn linker_folder(sysroot: &Path) -> Result<PathBuf, Failure> {
     let versions = sysroot.join("xtensa-esp-elf");
     let mut folders: Vec<_> = fs::read_dir(&versions)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|entry| entry.path().join("xtensa-esp-elf/bin"))
-        .filter(|folder| folder.join(LINKER).is_file())
+        .map(|entry| entry.path().join("xtensa-esp-elf").join("bin"))
+        .chain([versions.join("bin")])
+        .filter(|folder| folder.join(exe(LINKER)).is_file())
         .collect();
     // The newest, if an update left an old one behind.
     folders.sort();
@@ -290,13 +495,52 @@ pub fn no_start(program: &str, error: &io::Error) -> Failure {
     })
 }
 
-fn read_messages(messages: &[u8]) -> Option<Built> {
-    let mut for_chip = HashSet::new();
-    let mut program = None;
-    for line in messages.split(|b| *b == b'\n') {
-        let Ok(message) = serde_json::from_slice::<Value>(line) else {
+/// If the linker found no room for a program, says where. It stops then, so there is no program to
+/// measure.
+fn too_big(program: &str, messages: &str) -> Option<Failure> {
+    let mut over = Vec::new();
+    // region `iram' overflowed by 4 bytes
+    for rest in messages.split("region `").skip(1) {
+        let Some((name, rest)) = rest.split_once("' overflowed by ") else {
             continue;
         };
+        let known = REGIONS.iter().find(|(known, _)| *known == name);
+        let bytes = rest.split(' ').next().and_then(|n| n.parse::<usize>().ok());
+        over.push((known.map_or(name, |(_, name)| name), bytes));
+    }
+    // From the linker script.
+    if messages.contains("of the main data RAM is left for the stack") {
+        over.push(("main data RAM", None));
+    }
+    if over.is_empty() {
+        return None;
+    }
+    let list: Vec<_> = over
+        .iter()
+        .map(|(name, bytes)| match bytes {
+            Some(bytes) => format!("{name} is {bytes} bytes over its limit"),
+            None => format!("{name} has less than 8 KiB left for the main stack"),
+        })
+        .collect();
+    let json = over.iter().map(|(name, bytes)| {
+        object(&[
+            ("name", string(name)),
+            ("bytes_over", bytes.map_or("null".into(), |n| n.to_string())),
+        ])
+    });
+    Some(
+        Failure::budget(format!(
+            "{program} does not fit: {}. Make stacks, buffers or code in RAM smaller",
+            list.join(", ")
+        ))
+        .with_field("over_budget", array(json)),
+    )
+}
+
+fn read_messages(messages: &[Value]) -> Option<Built> {
+    let mut for_chip = HashSet::new();
+    let mut program = None;
+    for message in messages {
         let files = message["filenames"].as_array().into_iter().flatten();
         // Build scripts and macros run on this computer, so they are in another folder.
         let on_chip = files
@@ -320,11 +564,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_versions_are_the_ones_that_setup_installs() {
-        let scripts = include_str!("../../../scripts/env.sh");
-        assert!(scripts.contains(&format!("\nXTENSA_VERSION={XTENSA_VERSION}\n")));
-        assert!(scripts.contains(&format!("\nRUST_VERSION={RUST_VERSION}\n")));
-        assert!(scripts.contains(&format!("\nESPFLASH_VERSION={ESPFLASH_VERSION}\n")));
+    fn the_linker_is_found_as_on_every_system() {
+        let sysroot = env::temp_dir().join(format!("auris-test-linker-{}", std::process::id()));
+        let versions = sysroot.join("xtensa-esp-elf");
+        let mut found = Vec::new();
+        for folder in [
+            "bin",
+            "esp-1/xtensa-esp-elf/bin",
+            "esp-2/xtensa-esp-elf/bin",
+        ] {
+            let folder = versions.join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            found.push(linker_folder(&sysroot).ok());
+            fs::write(folder.join(exe(LINKER)), "").unwrap();
+            found.push(linker_folder(&sysroot).ok());
+        }
+        fs::remove_dir_all(&sysroot).unwrap();
+        let windows = Some(versions.join("bin"));
+        let first = Some(versions.join("esp-1").join("xtensa-esp-elf").join("bin"));
+        let second = Some(versions.join("esp-2").join("xtensa-esp-elf").join("bin"));
+        assert_eq!(
+            found,
+            [None, windows.clone(), windows, first.clone(), first, second]
+        );
     }
 
     #[test]
@@ -344,11 +606,28 @@ mod tests {
             ),
             line("device", device, &format!("{device:?}")),
             r#"{"reason":"build-finished","success":true}"#.into(),
-        ];
-        let built = read_messages(messages.join("\n").as_bytes()).unwrap();
+        ]
+        .map(|line: String| serde_json::from_str(&line).unwrap());
+        let built = read_messages(&messages).unwrap();
         assert_eq!(built.program, Path::new(device));
         let expected = ["hal", "device"].map(str::to_owned);
         assert_eq!(built.for_chip, HashSet::from(expected));
-        assert!(read_messages(messages[1].as_bytes()).is_none());
+        assert!(read_messages(&messages[1..2]).is_none());
+    }
+
+    #[test]
+    fn a_region_without_room_is_over_budget() {
+        let text =
+            "ld: address 0x3ffe0004 of device section `.bss' is not within region `main_data'
+ld: region `iram' overflowed by 4 bytes
+ld: region `code' overflowed by 12 bytes
+ld: less than 8 KiB of the main data RAM is left for the stack";
+        let error = format!("{:?}", too_big("device", text).unwrap());
+        assert!(error.contains("code: 4"), "{error}");
+        assert!(
+            error.contains("device does not fit: instruction RAM is 4 bytes over its limit, code is 12 bytes over its limit, main data RAM has less than 8 KiB left for the main stack."),
+            "{error}"
+        );
+        assert!(too_big("device", "error: mismatched types").is_none());
     }
 }

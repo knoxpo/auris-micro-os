@@ -1,0 +1,16 @@
+# Both are in the group of GPIO32 to 39.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.start]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+edge_interrupt = true
+
+[devices.stop]
+driver = "auris-gpio-button"
+bind = { input = 33 }
+edge_interrupt = true  # refused: HW-006
