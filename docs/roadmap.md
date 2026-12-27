@@ -52,7 +52,7 @@ A branch is created when its work starts. How branches work is described in
   Proof on the ESP32: good images confirmed from slot A and slot B, an image with one flipped bit refused, and a hanging update rolled back.
 - [x] **0.5 Radio size test.**
   Done when: the size and memory of Espressif's Bluetooth example, with pairing on, are reported at `s` and `z`. Throwaway code.
-  Proof: 455.6 KiB at `s` and 462.4 KiB at `z`, started and advertising on the ESP32, in [the result](../benchmarks/radio-size-a2a81739bc1e.txt). No phone has connected yet.
+  Proof: 455.6 KiB at `s` and 462.4 KiB at `z`, started and advertising on the ESP32, in [the result](../benchmarks/radio-size-a2a81739bc1e.txt). An iPhone connected to it later, in 2.0.
 - [x] **0.6 Go or no-go.**
   Done when: one page gives the numbers and the decision. Up to 504 KiB: go. Up to 568 KiB: go, with a plan for the difference. Above that: stop.
   Proof: decided as go, in [go-or-no-go.md](go-or-no-go.md).
