@@ -93,6 +93,8 @@ impl Terminal {
         // that Ctrl-C acts on.
         unsafe {
             command.pre_exec(|| {
+                // scripts/check.sh runs the tests in the background, where Ctrl-C is ignored.
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
                 libc::setsid();
                 libc::ioctl(0, libc::TIOCSCTTY as _, 0);
                 Ok(())
