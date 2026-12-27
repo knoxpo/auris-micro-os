@@ -1,0 +1,76 @@
+---
+description: How a program checks a signed update, writes it to the other slot, and goes on after a break.
+branch: phase/4-ota-core
+code:
+  - crates/ota/src/lib.rs
+  - crates/ota/src/keys.rs
+  - crates/ota/src/manifest.rs
+  - crates/ota/src/progress.rs
+  - crates/boot/src/region.rs
+  - examples/esp32/ota-test/src/main.rs
+---
+
+# Take an update
+
+The package `auris-ota` takes an update in parts and writes it to the slot that does not run. It does not care how the parts arrive. **No transfer exists yet**, and the `auris` package does not offer updates to a program yet.
+
+A test, `ota-test`, updates itself with a copy of its own image. It passes in the emulator. It has not run on the ESP32 yet.
+
+```steps From a signed manifest to a new version
+# The program calls begin | With the manifest and its signature. Nothing is written before every check has passed
+- Signature: ECDSA P-256, by a key that the device knows
+- Fit: Product, board revision, target, size, bootloader and flash layout
+- Version: Newer than the running one
+# * It calls write for each part | In order, at most one sector of 4 KiB at a time
+- Progress: Saved every 64 KiB
+# It calls finish | Reads the whole image back, compares its SHA-256, and selects the slot
+# The device restarts
+- [The trial](trial.md): The new version has to confirm that it works
+```
+
+## Keys
+
+The device holds only public keys, in a list in the program. Each has an ID, and the manifest names the one that signed it.
+
+```rust
+use auris_ota::{Keys, PUBLIC_KEY_LEN};
+
+const KEYS: &[(u32, [u8; PUBLIC_KEY_LEN])] = &[(1, RELEASE_KEY)];
+let verifier = Keys(KEYS);
+```
+
+An unknown ID, a key that is not a point on the curve and a wrong signature are all refused in the same way. With an empty list, every update is refused.
+
+The mathematics comes from the packages `p256` and `ecdsa` of RustCrypto. A program without `auris-ota` holds none of it. The command that makes keys and signs a release does not exist yet.
+
+## Limited flash
+
+`Device::limit` gives a view of flash for the update:
+
+| Part of flash | Read | Write and erase |
+|---|---|---|
+| The slot that does not run | Yes | Yes |
+| The two sectors of the slot choice | Yes | Yes |
+| The progress of the update | Yes | Yes |
+| The running slot | Yes | **Never** |
+| Everything else | No | No |
+
+It reads back what it writes. Use it for all calls, also to confirm the new version after the restart:
+
+```rust
+let mut flash = device.limit(&mut windowed, || cx.sleep(Duration::from_millis(20)));
+let mut update = device.begin(&mut flash, manifest, &signature, |_| Ok(()))?;
+update.write(&mut flash, update.written(), part)?;
+```
+
+The last argument of `limit` runs after each sector, as in [flash windows](../kernel/flash-windows.md#write-from-a-thread).
+
+## After a break
+
+Call `begin` again with the same manifest, and go on at `written()`. What is already in the slot is read back and compared first. Another manifest starts from zero, and so does a slot that no longer holds what was written.
+
+## What is tested
+
+Tests on the computer cut the power at every write and erase of an update, on simulated flash. They use the limited view. One of them does it with the real signature check.
+
+`ota-test` restarts the chip in the middle of an update, lets one version confirm itself and another one not. It also shows that these are refused: a changed manifest, a wrong key, an unknown key ID, an older version, a changed byte in the image, and a write to the running slot. The emulator writes flash at once, so it says nothing about the times. Nobody has cut the real power yet.
