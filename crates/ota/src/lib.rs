@@ -16,6 +16,7 @@
 //!   only way.
 //! - **Versions only go up.** The version that runs is refused, and so is every older one.
 //!   A newer version that failed its trial may be sent again.
+//! - **The security epoch only goes up too**, if the program keeps it with [`epoch`].
 //! - **After a break**, call `begin` again with the same manifest and go on at
 //!   [`Update::written`]. What is already in the slot is read back and compared first. If the
 //!   manifest differs in any byte, or the slot does not match, the update starts from zero.
@@ -26,6 +27,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod epoch;
 mod keys;
 mod manifest;
 mod progress;
@@ -62,7 +64,7 @@ pub struct Device<'a, V> {
     pub running: Slot,
     pub product: &'a str,
     pub board_revision: u16,
-    /// The highest security epoch that this device has confirmed.
+    /// The highest security epoch that this device has confirmed, as [`epoch::raise`] returns it.
     pub epoch: u32,
     pub bootloader: u32,
     pub flash_layout: u32,
