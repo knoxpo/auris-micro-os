@@ -193,7 +193,7 @@ the same work as an item from the PRD, the two are joined then.
 
 - [ ] Own flash driver
   Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and a test shows that none overlap. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
-  Still open: `flash-test` on the ESP32. It also measures the longest erase, which PRD 12.3 needs. The emulator erases at once, so it cannot tell.
+  Still open: `flash-test` on the ESP32. It also measures the longest erase, which PRD 12.3 needs. The emulator erases at once, so it cannot tell. It also loses an alarm whose time has already passed, so some builds of `flash-test` stand still there in the middle.
 - [ ] Signing
 - [ ] Update sequence
 - [ ] Storage
