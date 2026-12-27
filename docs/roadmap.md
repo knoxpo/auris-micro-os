@@ -7,13 +7,13 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 ## Where we are now
 
-*Updated 27 December 2026.*
+*Updated 28 December 2026.*
 
 | Phase | Items done | State |
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 6 of 6 | An iPhone paired with the ESP32, and stayed connected for an hour |
+| M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 to M10 | none | Not started |
 
@@ -29,8 +29,8 @@ A branch is created when its work starts. How branches work is described in
 
 | Item | Branch | Merges into |
 |---|---|---|
-| K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
-| M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, which has `feature/i2c-adc` in it | `phase/3-boards-and-sdk` |
+| K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel`, in `main` |
+| M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, merged. The tests with real parts are still to come | `phase/3-boards-and-sdk`, in `main` |
 
 ## M0 Facts
 
@@ -204,7 +204,7 @@ the same work as an item from the PRD, the two are joined then.
   Proof: HW-001 to HW-009 and HW-101 to HW-103 in `tools/board/tests/checks`, run by `scripts/check.sh`.
 - [x] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code.
   Proof: `scripts/project_test.sh` builds the `buttons` example as a project. Its report finds none of the four, and every package and Auris file in it is on [a list](../scripts/buttons_only.py). With four stand-in packages for such code, the build and the list both refuse it. `auris build` makes [this check](build-report.md#optional-code) for every project.
-  The ADC code of Auris is found too, in a project that has a voltage in its board file. Not covered: there is no real code for the other three here yet. In a throwaway merge, the check also found the radio code of `feature/radio-copy`. It goes by names, so new code needs a name that says what it is.
+  The ADC code of Auris is found too, in a project that has a voltage in its board file. Not covered: there is no real code for updates and the battery yet. In a throwaway merge before M2 was done, the check also found the radio code, which is in `main` now. It goes by names, so new code needs a name that says what it is.
 
 ### M4 Auris OTA core, over serial
 

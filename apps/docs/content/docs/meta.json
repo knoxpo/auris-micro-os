@@ -2,7 +2,7 @@
   "modules": [
     {
       "title": "Auris Micro OS",
-      "description": "The kernel, the package for programs, boards and the ESP32",
+      "description": "The system: the package for programs, boards and the ESP32",
       "sections": [
         {
           "title": "Getting started",
@@ -12,19 +12,6 @@
             "quick-start",
             "how-it-works",
             "status"
-          ]
-        },
-        {
-          "title": "Kernel",
-          "pages": [
-            "kernel/threads",
-            "kernel/time",
-            "kernel/primitives",
-            "kernel/interrupts",
-            "kernel/flash-windows",
-            "kernel/crash-records",
-            "kernel/trace",
-            "kernel/performance"
           ]
         },
         {
@@ -78,6 +65,48 @@
       ]
     },
     {
+      "title": "Auris Kernel",
+      "description": "Threads, time, and ways to work together",
+      "sections": [
+        {
+          "title": "Getting started",
+          "pages": [
+            "kernel/index"
+          ]
+        },
+        {
+          "title": "Threads and time",
+          "pages": [
+            "kernel/threads",
+            "kernel/time"
+          ]
+        },
+        {
+          "title": "Working together",
+          "pages": [
+            "kernel/primitives",
+            "kernel/interrupts",
+            "kernel/async-tasks"
+          ]
+        },
+        {
+          "title": "Looking inside",
+          "pages": [
+            "kernel/crash-records",
+            "kernel/trace",
+            "kernel/performance"
+          ]
+        },
+        {
+          "title": "The chip below",
+          "pages": [
+            "kernel/ports",
+            "kernel/flash-windows"
+          ]
+        }
+      ]
+    },
+    {
       "title": "CLI",
       "description": "Create, build and flash projects, and watch their output",
       "sections": [
@@ -110,20 +139,23 @@
     },
     {
       "title": "Auris Connect",
-      "description": "The groundwork for Bluetooth. No connection works yet",
+      "description": "An example pairs with a phone. Not in the auris package yet",
       "sections": [
         {
           "title": "Getting started",
           "pages": [
-            "connect/index"
+            "connect/index",
+            "connect/first-connection"
           ]
         },
         {
           "title": "Radio",
           "pages": [
+            "connect/host",
+            "connect/radio-copy",
             "connect/factory-data",
             "connect/random-numbers",
-            "connect/radio-copy",
+            "connect/measured",
             "connect/size-test"
           ]
         }

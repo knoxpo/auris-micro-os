@@ -17,7 +17,7 @@ code:
 |---|---|
 | `scripts/setup.sh` | [Installs the tools](../installation.md) |
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, compiles the `auris` command for other systems, and tests the installers |
-| `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package. Part of `check.sh` |
+| `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](../connect/radio-copy.md). Part of `check.sh` |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
 
 ## On the board
@@ -34,6 +34,10 @@ These overwrite the first 1 MiB of the flash.
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
+| `scripts/run.sh callback-test 30 "callback-test: ok"` | Tests what the radio driver does for the closed library |
+| `scripts/run.sh async-test 60 "async-test: ok"` | Tests [async tasks](../kernel/async-tasks.md), and the Bluetooth host without the radio |
+| `scripts/run.sh radio-start 60 "radio-start: ok"` | Starts the Bluetooth controller |
+| `scripts/run.sh bluetooth 7200 "bluetooth: ok"` | A device for [a phone](../connect/first-connection.md). Ends after an hour of one connection |
 | `scripts/benchmark.sh` | [Measures the kernel](../kernel/performance.md) and stores the result |
 | `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
 
