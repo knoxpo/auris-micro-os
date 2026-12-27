@@ -6,11 +6,8 @@ import { products } from './products';
 
 export const repository = 'https://github.com/knoxpo/auris-micro-os';
 
-/** The menu at the top of every page. */
-export const menu = [
-  ...products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url })),
-  { text: 'Docs', url: '/docs' },
-];
+/** The menu at the top of every page. Each of these pages leads to its part of the docs. */
+export const menu = products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url }));
 
 /** What follows the logo in the docs: a badge that says where the reader is, and the menu. */
 export function DocsNav() {

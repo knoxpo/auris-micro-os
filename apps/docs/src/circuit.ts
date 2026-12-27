@@ -23,6 +23,9 @@ export const WIRE_PITCH = 0.158;
 export const FLASH = { x: 6.9, z: 0, width: 2.3, depth: 3 };
 export const CRYSTAL = { x: -1.4, z: -5.9, width: 1.9, depth: 1.1 };
 
+/** The first contacts of the front side. Their lanes leave the board, and go on down the page. */
+export const OUTLETS = 4;
+
 export const leadAt = (index: number) => (index - (LEADS - 1) / 2) * LEAD_PITCH;
 export const wireAt = (index: number) => (index - (WIRES - 1) / 2) * WIRE_PITCH;
 
@@ -122,7 +125,7 @@ function cut(points: Point[], size: number): Point[] {
 export function boardPaths(size: number, anisotropy: number) {
   const sheet = new Sheet(size, BOARD, '#000');
   const random = randomness(7);
-  const width = 0.085;
+  const width = 0.07;
   const edge = PACKAGE + 0.1;
 
   // Right: eight paths to the flash. Four go straight to it, and four around it.
@@ -158,7 +161,9 @@ export function boardPaths(size: number, anisotropy: number) {
     const from = leadAt(index);
     const spread = index - (LEADS - 1) / 2;
     const turn = 4.3 + Math.abs(spread) * 0.23;
-    const to = from + Math.sign(spread) * (0.6 + Math.abs(spread) * 0.24);
+    // Beside the lanes that leave the board, the others go straight, so that none crosses them.
+    const straight = side === 'bottom' && spread < 0;
+    const to = straight ? from : from + Math.sign(spread) * (0.6 + Math.abs(spread) * 0.24);
     const end = 8.2 + random() * 4.4;
     const flat: Point[] = cut([[from, edge], [from, turn], [to, turn + Math.abs(to - from)], [to, end]], 0.16);
     const place = ([along, out]: Point): Point =>
@@ -170,13 +175,15 @@ export function boardPaths(size: number, anisotropy: number) {
   };
   for (let i = 0; i < LEADS; i++) {
     leave('left', i);
-    leave('bottom', i);
+    if (i >= OUTLETS) leave('bottom', i);
     if (![2, 3, 4, 5, 6, 7].includes(i)) leave('top', i);
     if (i < 3 || i > 12) leave('right', i);
   }
   for (let i = 0; i < 90; i++) {
     const angle = random() * Math.PI * 2;
     const away = 5.2 + random() * 7;
+    // Not under the lanes that leave the board.
+    if (angle > 1.7 && angle < 2.5) continue;
     via(sheet, [Math.cos(angle) * away, Math.sin(angle) * away], 0.06);
   }
   return sheet.texture(anisotropy, false);

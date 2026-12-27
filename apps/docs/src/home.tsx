@@ -1,11 +1,12 @@
 import { ArrowRight } from 'lucide-react';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { BoardLanes } from './board-lanes';
 import { Boards } from './boards';
 import { CliScene } from './cli-scene';
 import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
+import type { Outlets } from './lanes';
 import { ModuleMark } from './marks';
 import { Command, Section, SiteLayout } from './product';
 import { ProfilePanel } from './profiles';
@@ -135,10 +136,11 @@ const numbers = [
 
 export function Home() {
   const board = useRef<HTMLDivElement>(null);
+  const [outlets] = useState<Outlets>(() => ({ rest: null, now: [] }));
   return (
     <SiteLayout title="Auris Micro OS: build closer to hardware">
       <div ref={board} className="au-board">
-        <Hero />
+        <Hero outlets={outlets} />
 
         <div className="au-wide au-sections">
           <Section
@@ -238,8 +240,11 @@ export function Home() {
 
           <section className="au-closing">
             <h2>Start with one thread.</h2>
-            <p>Three steps take you from the repository to a program on your board.</p>
+            <p>One line will install the auris command on macOS and Linux.</p>
             <Command />
+            <p className="au-closing-note">
+              It works from the first release on. Until then, the quick start begins with the repository.
+            </p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link to="/docs/quick-start" className="au-button" data-primary>
                 Quick start
@@ -250,7 +255,7 @@ export function Home() {
             </div>
           </section>
         </div>
-        <BoardLanes root={board} />
+        <BoardLanes root={board} outlets={outlets} />
       </div>
     </SiteLayout>
   );

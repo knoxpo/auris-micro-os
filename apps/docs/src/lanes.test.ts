@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bundle, draw, type Point, route } from './lanes';
+import { bundle, draw, out, type Point, route } from './lanes';
 
 /** Whether an upright piece of one lane and a level piece of the other meet. */
 function cross(a: Point[], b: Point[]) {
@@ -37,4 +37,8 @@ test('corners are cut, and a straight lane stays straight', () => {
   expect(draw([[0, 0], [0, 50], [50, 50]], 10)).toBe('M0 0L0 40L10 50L50 50');
   // A short step to the side keeps its angle.
   expect(draw([[0, 0], [0, 50], [8, 50], [8, 90]], 10)).toBe('M0 0L0 46L4 50L4 50L8 54L8 90');
+});
+
+test('a lane follows the angle of the board until it turns down', () => {
+  expect(out([[10, 20], [20, 40]], 40)).toEqual([[10, 20], [40, 80]]);
 });

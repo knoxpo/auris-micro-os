@@ -41,6 +41,24 @@ export function route({ from, to, corridor, leave, enter, pitch }: Way): Point[]
   });
 }
 
+/** Where a pin of the circuit is in the picture, and a second point on the way out of it. */
+export type Outlet = [pin: Point, beyond: Point];
+
+/** What the circuit and the lanes below it share. */
+export interface Outlets {
+  /** With the circuit at rest: the lanes are laid out for this. Null without a circuit. */
+  rest: Outlet[] | null;
+  /** As it is drawn now. It tilts a little with the pointer. */
+  now: Outlet[];
+  /** Called after each change of the above. */
+  changed?: () => void;
+}
+
+/** From a pin along the angle of the board, to where the lane turns down at `x`. */
+export function out([[px, py], [bx, by]]: Outlet, x: number): Point[] {
+  return [[px, py], [x, py + ((by - py) * (x - px)) / (bx - px)]];
+}
+
 /** The path through the points, with its corners cut at 45 degrees. */
 export function draw(points: Point[], size: number): string {
   const far = ([x, y]: Point, [ox, oy]: Point) => Math.hypot(ox - x, oy - y);

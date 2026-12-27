@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
+import type { Outlets } from './lanes';
 import type { Scene } from './processor';
 
 const watchTheme = (changed: () => void) => {
@@ -10,7 +11,8 @@ const watchTheme = (changed: () => void) => {
 const useDark = () =>
   useSyncExternalStore(watchTheme, () => document.documentElement.classList.contains('dark'));
 
-export function Hero() {
+/** The first section. `outlets` learns where the lanes leave the circuit. */
+export function Hero({ outlets }: { outlets: Outlets }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const gap = useRef<HTMLDivElement>(null);
   const [scene, setScene] = useState<Scene | null>(null);
@@ -25,7 +27,7 @@ export function Hero() {
       .then(({ createProcessor }) => {
         if (gone || !canvas.current || !gap.current) return;
         const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        made = createProcessor(canvas.current, gap.current, still);
+        made = createProcessor(canvas.current, gap.current, still, outlets);
         setScene(made);
       })
       .catch(() => setFailed(true));
@@ -33,7 +35,7 @@ export function Hero() {
       gone = true;
       made?.dispose();
     };
-  }, []);
+  }, [outlets]);
   useEffect(() => scene?.colour('#7475d6', dark), [scene, dark]);
 
   return (

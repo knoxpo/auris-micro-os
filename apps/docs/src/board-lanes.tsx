@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import { bundle, draw, type Point, route } from './lanes';
+import { bundle, draw, type Outlet, type Outlets, out, type Point, route } from './lanes';
 
 /** One lane, and the stretch of the page over which the light runs along it. */
 interface Lane {
@@ -8,8 +8,10 @@ interface Lane {
   to: number;
   /** A bridge of the layers: it has its own drawing, so only the light is added. */
   bridge?: boolean;
-  /** It comes out of the circuit at the top, and fades in there. */
+  /** It comes out of the circuit at the top. Without a circuit, it fades in there. */
   first?: boolean;
+  /** It begins at this pin of the circuit, and turns down at `x`. `points` are the rest of it. */
+  pin?: { index: number; x: number; points: Point[] };
 }
 interface Plan {
   lanes: Lane[];
@@ -21,6 +23,8 @@ interface Plan {
   width: number;
   height: number;
   start: number;
+  /** The left edge of the picture of the circuit. */
+  picture: number;
 }
 
 /** The lanes come up where the circuit fades out. */
@@ -28,7 +32,13 @@ const FADE = 72;
 /** Below this width the headings leave no room beside them, and two lanes run along the edge. */
 const WIDE = 896;
 
-function plan(root: HTMLElement): Plan | null {
+/** The path of a lane that begins at a pin. */
+const fromPin = ({ x, points }: NonNullable<Lane['pin']>, [pin, beyond]: Outlet, left: number, size: number) =>
+  draw([...out([[pin[0] + left, pin[1]], [beyond[0] + left, beyond[1]]], x), ...points], size);
+
+const cornerOf = (width: number) => (width >= WIDE ? 12 : 8);
+
+function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const origin = root.getBoundingClientRect();
   const box = (element: Element) => {
     const { left, right, top, bottom, width } = element.getBoundingClientRect();
@@ -68,8 +78,18 @@ function plan(root: HTMLElement): Plan | null {
   const height = origin.height;
   const wide = width >= WIDE;
   const count = wide ? 4 : 2;
-  const pitch = wide ? 8 : 6;
-  const corridor = wide ? modules[0].left + (modules[1].right - modules[0].left) * 0.8 : width - 10;
+  const pitch = wide ? 9 : 7;
+  const picture = one('.au-scene')?.left ?? 0;
+  // The lanes turn down one after the other, the first one right below the last pin.
+  const outlets = circuit?.slice(0, count);
+  const below = outlets && outlets[count - 1][0][0] + picture + ((count - 1) / 2) * pitch;
+  const beside = wide && modules[0].left + (modules[1].right - modules[0].left) * 0.5 < (below ?? 0) - 60;
+  // Straight down the page from the circuit, if it stands beside the text and not below it.
+  const corridor = !wide
+    ? width - 10
+    : below && beside && getComputedStyle(root.querySelector('.au-gap') ?? root).display === 'none'
+      ? Math.min(below, modules[1].right - 48)
+      : modules[0].left + (modules[1].right - modules[0].left) * 0.8;
   /** Where lanes meet a panel that they do not spread over. */
   const port = wide ? corridor : closing.right - 48;
 
@@ -84,9 +104,13 @@ function plan(root: HTMLElement): Plan | null {
     enter: number,
     { middle = corridor, first }: { middle?: number; first?: boolean } = {},
   ) => {
-    for (const points of route({ from, to, corridor: middle, leave, enter, pitch })) {
+    for (const [index, points] of route({ from, to, corridor: middle, leave, enter, pitch }).entries()) {
       const [start, end] = [points[0], points[points.length - 1]];
-      lanes.push({ path: draw(points, wide ? 12 : 8), from: start[1], to: end[1], first });
+      if (first && outlets) {
+        const pin = { index, x: start[0], points: points.slice(1) };
+        const path = fromPin(pin, outlets[index], picture, cornerOf(width));
+        lanes.push({ path, from: outlets[index][0][1], to: end[1], first, pin });
+      } else lanes.push({ path: draw(points, cornerOf(width)), from: start[1], to: end[1], first });
       if (!first) pins.push([start[0], leave]);
       pins.push([end[0], enter]);
     }
@@ -95,7 +119,7 @@ function plan(root: HTMLElement): Plan | null {
 
   // Out of the circuit, to the four parts.
   const start = hero.bottom - FADE;
-  const begin = row(bundle(wide ? corridor : width * 0.7, count, pitch), start);
+  const begin = row(bundle(below ?? (wide ? corridor : width * 0.7), count, pitch), start);
   const [micro, cli, ota, connect] = modules;
   const inTwo = (left: Box, y: number): Point[] => [
     ...row(bundle(left.left + (left.right - left.left) * 0.7, 2, pitch), y),
@@ -153,9 +177,9 @@ function plan(root: HTMLElement): Plan | null {
   // The choices of a board stand above their panel where there is no room beside it.
   const door = choice.top < boards.top - 4 ? choice.top : boards.top;
   // Where the text stands below the drawing, the lanes come out of the panel instead of crossing it.
-  const beside = text.top < lowest.bottom;
+  const open = text.top < lowest.bottom;
   link(
-    beside
+    open
       ? bundle(lowest.right, count, pitch).map((x) => [x, lowest.bottom - Math.abs(x - lowest.right) * 0.46])
       : row(bundle(port, count, pitch), layers.bottom),
     row(bundle(port, count, pitch), door),
@@ -193,19 +217,7 @@ function plan(root: HTMLElement): Plan | null {
     { middle: centre },
   );
   reach(closing);
-  // The footer comes right after the root, so its edge is the end of the drawing.
-  const footer = root.nextElementSibling;
-  const columns = footer ? [...footer.querySelectorAll('.au-footer-top > *')].map(box) : [];
-  const line = columns.filter((column) => Math.abs(column.top - columns[columns.length - 1].top) < 4);
-  const ends = wide && line.length > 1 ? line.map((column) => column.left + 22) : bundle(centre, count, pitch);
-  link(
-    row(bundle(centre, ends.length, pitch), closing.bottom),
-    row(ends, height),
-    closing.bottom,
-    height,
-    { middle: centre },
-  );
-  return { lanes, pins, landings, panels, width, height, start };
+  return { lanes, pins, landings, panels, width, height, start, picture };
 }
 
 /** The length of the bright end of the light. */
@@ -213,29 +225,39 @@ const HEAD = 90;
 
 /**
  * The lanes of the circuit at the top go on down the page: into each panel, through the layers and
- * to the footer. The light on them follows the scrolling, and rests when the page does.
+ * to the last one. The light on them follows the scrolling, and rests when the page does.
  */
-export function BoardLanes({ root }: { root: RefObject<HTMLElement | null> }) {
+export function BoardLanes({ root, outlets }: { root: RefObject<HTMLElement | null>; outlets: Outlets }) {
   const [drawn, setDrawn] = useState<Plan | null>(null);
   const group = useRef<SVGGElement>(null);
+  const follow = useRef<() => void>(undefined);
 
   useEffect(() => {
     const element = root.current;
     if (!element) return;
     let last = '';
+    let rest = outlets.rest;
     const measure = () => {
-      const next = plan(element);
+      rest = outlets.rest;
+      const next = plan(element, rest);
       const key = next ? JSON.stringify([next.lanes, next.pins]) : '';
       if (key === last) return;
       last = key;
       setDrawn(next);
     };
     measure();
+    outlets.changed = () => {
+      if (outlets.rest !== rest) measure();
+      follow.current?.();
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     for (const panel of element.querySelectorAll('.au-section > :last-child')) observer.observe(panel);
-    return () => observer.disconnect();
-  }, [root]);
+    return () => {
+      outlets.changed = undefined;
+      observer.disconnect();
+    };
+  }, [root, outlets]);
 
   useEffect(() => {
     const element = root.current;
@@ -244,6 +266,21 @@ export function BoardLanes({ root }: { root: RefObject<HTMLElement | null> }) {
       const [lit, head] = child.querySelectorAll<SVGPathElement>('[data-light]');
       return { ...drawn.lanes[i], lit, head, length: lit.getTotalLength(), shown: -1 };
     });
+    // The first lanes stay on their pins while the circuit tilts.
+    const pinned = [...group.current.children].flatMap((child, i) => {
+      const { pin } = drawn.lanes[i];
+      return pin ? [{ pin, paths: child.querySelectorAll('path'), shown: '' }] : [];
+    });
+    follow.current = () => {
+      for (const lane of pinned) {
+        const outlet = outlets.now[lane.pin.index];
+        const path = outlet && fromPin(lane.pin, outlet, drawn.picture, cornerOf(drawn.width));
+        if (!path || path === lane.shown) continue;
+        lane.shown = path;
+        for (const each of lane.paths) each.setAttribute('d', path);
+      }
+    };
+    follow.current();
     const show = (light: number) => {
       for (const lane of lanes) {
         const size = Math.min(HEAD, lane.length);
@@ -251,8 +288,9 @@ export function BoardLanes({ root }: { root: RefObject<HTMLElement | null> }) {
         const place = share * (lane.length + size);
         if (place === lane.shown) continue;
         lane.shown = place;
-        const rest = lane.length + 10;
-        const end = Math.min(place, lane.length);
+        // More than the length, which changes a little as the circuit tilts.
+        const rest = lane.length + 200;
+        const end = share === 1 && lane.pin ? lane.length + 100 : Math.min(place, lane.length);
         const back = Math.max(0, place - size);
         lane.lit.style.strokeDasharray = `${lane.bridge ? 0 : end} ${rest}`;
         lane.head.style.strokeDasharray = `0 ${back} ${Math.max(0, end - back)} ${rest}`;
@@ -290,12 +328,13 @@ export function BoardLanes({ root }: { root: RefObject<HTMLElement | null> }) {
     still.addEventListener('change', wake);
     return () => {
       cancelAnimationFrame(frame);
+      follow.current = undefined;
       removeEventListener('scroll', wake);
       removeEventListener('resize', wake);
       still.removeEventListener('change', wake);
       clear();
     };
-  }, [drawn, root]);
+  }, [drawn, root, outlets]);
 
   if (!drawn) return null;
   const { lanes, pins, landings, width, height, start } = drawn;
@@ -311,8 +350,8 @@ export function BoardLanes({ root }: { root: RefObject<HTMLElement | null> }) {
         </mask>
       </defs>
       <g ref={group}>
-        {lanes.map(({ path, bridge, first }, i) => (
-          <g key={i} mask={first ? 'url(#au-lane-mask)' : undefined}>
+        {lanes.map(({ path, bridge, first, pin }, i) => (
+          <g key={i} mask={first && !pin ? 'url(#au-lane-mask)' : undefined}>
             {!bridge && <path d={path} />}
             <path d={path} data-light="on" strokeDasharray="0 99999" />
             <path d={path} data-light="head" strokeDasharray="0 99999" />
@@ -320,7 +359,7 @@ export function BoardLanes({ root }: { root: RefObject<HTMLElement | null> }) {
         ))}
       </g>
       {pins.map(([x, y], i) => (
-        <rect key={i} className="pin" x={x - 2.5} y={y - 5} width="5" height="10" rx="1" />
+        <rect key={i} className="pin" x={x - 3} y={y - 5} width="6" height="10" rx="1" />
       ))}
       {landings.map(([x, y], i) => (
         <circle key={i} cx={x} cy={y} r="2.75" />

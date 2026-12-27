@@ -757,6 +757,13 @@ button.au-part:hover,
   }
 }
 
+/* Room for the lanes to turn below the circuit. */
+@media (min-width: 56rem) and (max-width: 63.999rem) {
+  .au-board .au-hero {
+    padding-bottom: 4rem;
+  }
+}
+
 /* The lanes of the circuit go on down the home page, from panel to panel. */
 .au-board {
   position: relative;
@@ -775,8 +782,9 @@ button.au-part:hover,
 }
 .au-board-lanes path {
   fill: none;
-  stroke: color-mix(in oklab, var(--auris-brand) 48%, var(--color-fd-background));
-  stroke-width: 2;
+  stroke: color-mix(in oklab, var(--auris-brand) 62%, var(--color-fd-background));
+  stroke-width: 3;
+  stroke-linejoin: round;
 }
 .au-board-lanes [data-light="on"] {
   stroke: var(--auris-brand);
@@ -1100,6 +1108,11 @@ button.au-part:hover,
 .au-closing > p {
   color: var(--color-fd-muted-foreground);
   font-size: 1.0625rem;
+}
+.au-closing > .au-closing-note {
+  max-width: 30rem;
+  margin-block: -0.75rem 0.5rem;
+  font-size: 0.875rem;
 }
 .au-command {
   display: flex;

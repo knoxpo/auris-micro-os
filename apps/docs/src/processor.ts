@@ -12,11 +12,13 @@ import {
   FLASH,
   LEADS,
   leadAt,
+  OUTLETS,
   PACKAGE,
   packagePaths,
   WIRES,
   wireAt,
 } from './circuit';
+import type { Outlet, Outlets } from './lanes';
 
 /*
  * The processor on the home page: silicon in its package, on a board with its flash. The parts
@@ -167,10 +169,11 @@ function frame(inner: number, width: number, height: number) {
 
 /**
  * Draws on `canvas` until `dispose`. If `gap` has a height, the processor goes there, and
- * otherwise to the right half. With `still`, nothing moves by itself.
+ * otherwise to the right half. With `still`, nothing moves by itself. `outlets` is told where the
+ * lanes that leave the board begin.
  * Throws if the browser has no WebGL.
  */
-export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, still: boolean): Scene {
+export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, still: boolean, outlets: Outlets): Scene {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -337,11 +340,27 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
     );
   };
 
+  const tilt = ({ x, y }: THREE.Vector2) => {
+    model.rotation.set(-y * 0.035, 0.62 + x * 0.06, 0);
+    model.updateMatrixWorld();
+  };
+  const rest = eased.clone();
+  const place = new THREE.Vector3();
+  /** Where the lanes that leave the board are on the canvas, in the pixels of the page. */
+  const findOutlets = () =>
+    Array.from({ length: OUTLETS }, (_, i) =>
+      [PACKAGE + 0.2, PACKAGE + 1.2].map((z) => {
+        place.set(leadAt(i), 0.01, z).applyMatrix4(model.matrixWorld).project(camera);
+        return [((place.x + 1) / 2) * canvas.clientWidth, ((1 - place.y) / 2) * canvas.clientHeight];
+      }) as Outlet,
+    );
+
   function draw(step: number) {
     shared.time.value += step;
     eased.lerp(wanted, still ? 1 : 1 - Math.exp(-step * 4));
-    model.rotation.set(-eased.y * 0.035, 0.62 + eased.x * 0.06, 0);
-    model.updateMatrixWorld();
+    tilt(eased);
+    outlets.now = findOutlets();
+    outlets.changed?.();
     ray.setFromCamera(eased, camera);
     if (ray.ray.intersectPlane(ground, hit)) {
       if (!still) shared.pointer.value.copy(hit);
@@ -371,6 +390,9 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
     camera.updateProjectionMatrix();
     glow.uniforms.ratio.value = camera.aspect;
     glow.uniforms.middle.value.set(middle[0], 1 - middle[1]);
+    camera.updateMatrixWorld();
+    tilt(rest);
+    outlets.rest = findOutlets();
     draw(0);
   };
 
@@ -421,6 +443,7 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
     },
     dispose() {
       cancelAnimationFrame(request);
+      outlets.rest = null;
       watch.disconnect();
       measure.disconnect();
       removeEventListener('pointermove', onMove);

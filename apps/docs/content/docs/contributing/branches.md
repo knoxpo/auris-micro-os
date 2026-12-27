@@ -16,7 +16,7 @@ code: [docs/branches.md, docs/roadmap.md]
 - One feature, one branch, one agent or developer. Features of a phase can run side by side, each in its own Git worktree.
 - A finished feature merges right away. Before that, it takes in the latest phase branch, and [`scripts/check.sh`](scripts.md) passes.
 - If a feature changes what runs on the board, its board tests pass too.
-- Merged branches stay. Only Nayan removes old ones.
+- Merged branches stay. Only the project owner removes old ones.
 
 The full rules are in [branches.md](../../../../../docs/branches.md).
 
