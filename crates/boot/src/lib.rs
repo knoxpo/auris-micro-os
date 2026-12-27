@@ -13,8 +13,10 @@
 #![forbid(unsafe_code)]
 
 mod record;
+mod region;
 
 pub use record::{IMAGE_RECORD_LEN, ImageRecord, SELECTION_RECORD_LEN, Selection, crc32};
+pub use region::{RangeError, Region, RegionError, RegionFlash};
 use sha2::{Digest, Sha256};
 
 /// Flash as the bootloader needs it. Offsets are from the start of flash.
@@ -69,6 +71,11 @@ pub struct Layout {
 impl Layout {
     pub fn slot(&self, slot: Slot) -> u32 {
         self.slots[slot.index()]
+    }
+
+    /// The whole slot with its image record. An update gets the one that does not run.
+    pub fn slot_region(&self, slot: Slot) -> Region {
+        Region::new(self.slot(slot), self.slot(slot) + self.slot_size)
     }
 
     /// The image record sits at the start of the slot's last sector.
