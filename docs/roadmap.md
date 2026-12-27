@@ -160,7 +160,9 @@ the same work as an item from the PRD, the two are joined then.
   Not covered: the bootloader's 48 KiB only have a test with numbers. If a memory region overflows, there is no report, only the message. Auris has no heap yet, so that number was seen only in a test with made-up data.
 - [ ] Core commands. *Partly done.* The [plan](../proposals/cli-and-workspace.md) is agreed.
   Works: `auris new`, `build`, `flash`, `monitor` and `doctor`. `auris` alone shows a list, `new` asks for what is missing, and the Tab key completes. `scripts/check.sh` creates a project outside this repository, builds it, writes it to a stand-in for the board and tests the refusals. On the ESP32, such a project printed every second, data at 0x13000 stayed, an interrupted write was repaired by the next one, and `monitor` gave the same output as `scripts/listen.sh` in 20 starts each. `doctor --port` found the right chip, revision and flash size, and tests take away each thing that it checks.
-  Missing: the others in PRD section 11. Until the first release, projects work only with a local copy of this repository.
+  Works too, on this Mac only: `scripts/install.sh` and the npm launcher, with files that `scripts/release.py` built and a server on the same computer. See [installing](install.md).
+  Not tried: `scripts/install.ps1` and the release workflow have never run, and nobody has started `auris` on Windows or Linux. Real npm was not used either.
+  Missing: a first release. Nothing is published, and there is no licence yet. Until then, projects work only with a local copy of this repository. The other commands in PRD section 11 are missing too.
 - [ ] **H-01** All bench devices work through the generated board module
 - [x] **H-02** Every board check has one passing and one failing example.
   Proof: HW-001 to HW-008, HW-101 and HW-102 in `tools/board/tests/checks`, run by `scripts/check.sh`.

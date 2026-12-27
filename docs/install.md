@@ -118,7 +118,8 @@ Rust and the ESP32 compiler stay, because other projects may use them. To remove
   help if somebody takes over the release itself.
 - The programs are not signed by Apple or Microsoft. macOS and Windows may warn about a file that you
   downloaded with a browser.
-- `install.sh` is tested on a Mac, with a stand-in for the command and a server on the same computer.
+- `install.sh` is tested on a Mac, with a stand-in for the command, once with the real one, and always
+  with a server on the same computer.
 - `install.ps1` has never run. The release workflow tests it on Windows, and that has not run either.
 - The npm launcher is tested with Bun on a Mac, and not yet with Node or npm.
 - The command has never been used on Windows or Linux with a board.

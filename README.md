@@ -18,7 +18,8 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
 | `examples/` | Example and test programs that run on a board |
-| `scripts/` | Setup, checks, benchmarks, and running an example |
+| `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
+| `npm/` | The npm package that starts `auris`. Not published |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `docs/` | The roadmap as a checklist, board files, the build report, how branches work, and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
@@ -57,8 +58,9 @@ cargo build -p auris-cli                              # here; makes target/debug
 cd device && <this folder>/target/debug/auris flash --monitor
 ```
 
-There is no release yet, so building it here is the only way to get the command.
-[Installing](docs/install.md) describes how that will change.
+There is no release yet, so building it here is the only way to get the command. An install script
+for macOS and Linux, one for Windows and an npm package are written for the first release, but nothing
+is published, and the one for Windows has never run. [Installing](docs/install.md) describes them.
 
 `auris` alone shows a list of what you can do in the folder. In a terminal it asks for what is
 missing, and then shows the same command without questions, such as
