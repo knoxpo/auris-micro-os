@@ -15,7 +15,9 @@ host() {
     /usr/bin/python3 -I scripts/stress_test.py
 }
 riscv() {
-  cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash --target "$RISCV_TARGET" --target-dir target/riscv
+  cargo build --locked --release -p auris-kernel -p auris-boot -p auris-crash \
+    -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
+    --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
   # Every crate in the workspace, except the tools for this computer.

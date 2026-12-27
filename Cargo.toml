@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "ports/*/*", "tools/*", "examples/*/*"]
+members = ["crates/*", "drivers/*", "ports/*/*", "tools/*", "examples/*/*"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.
-default-members = ["crates/*", "ports/esp32/chip", "tools/*"]
+default-members = ["crates/*", "drivers/*", "ports/esp32/chip", "tools/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -20,6 +20,12 @@ auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
 auris-macros = { path = "crates/macros" }
+# Drivers of components. They know no chip, no pin and no kernel.
+auris-adc-voltage = { path = "drivers/adc-voltage" }
+auris-gpio-button = { path = "drivers/gpio-button" }
+auris-gpio-led = { path = "drivers/gpio-led" }
+auris-mock-indicator = { path = "drivers/mock-indicator" }
+auris-vl53l0x = { path = "drivers/vl53l0x" }
 # The ESP32 port.
 auris-chip-esp32 = { path = "ports/esp32/chip" }
 auris-kernel-esp32 = { path = "ports/esp32/kernel" }

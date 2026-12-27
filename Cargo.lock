@@ -6,11 +6,20 @@ version = 4
 name = "auris"
 version = "0.0.0"
 dependencies = [
+ "auris-adc-voltage",
+ "auris-gpio-button",
+ "auris-gpio-led",
  "auris-kernel",
  "auris-macros",
+ "auris-mock-indicator",
  "auris-start-esp32",
+ "auris-vl53l0x",
  "embedded-hal",
 ]
+
+[[package]]
+name = "auris-adc-voltage"
+version = "0.0.0"
 
 [[package]]
 name = "auris-board"
@@ -64,6 +73,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-gpio-button"
+version = "0.0.0"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
+name = "auris-gpio-led"
+version = "0.0.0"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
 name = "auris-kernel"
 version = "0.0.0"
 
@@ -84,6 +107,14 @@ name = "auris-macros"
 version = "0.0.0"
 dependencies = [
  "auris-board",
+]
+
+[[package]]
+name = "auris-mock-indicator"
+version = "0.0.0"
+dependencies = [
+ "auris-gpio-led",
+ "embedded-hal",
 ]
 
 [[package]]
@@ -112,6 +143,13 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "auris-vl53l0x"
+version = "0.0.0"
+dependencies = [
+ "embedded-hal",
 ]
 
 [[package]]
