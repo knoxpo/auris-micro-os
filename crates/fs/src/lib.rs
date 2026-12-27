@@ -28,6 +28,8 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+use core::sync::atomic::{AtomicU32, Ordering};
+
 mod disk;
 mod log;
 mod unit;
@@ -36,7 +38,7 @@ pub use disk::{Disk, DiskError, DiskInfo, RamDisk};
 pub use unit::MAX_BLOCKS;
 
 use log::{Cursor, Extents, FILE, FOLDER, Log, Record, Writer};
-use unit::{DATA, EMPTY_UNIT, Map, NONE, Unit, Units, copy};
+use unit::{DATA, EMPTY_UNIT, Map, NONE, Unit, Units, copy, crc32};
 
 /// The longest name of a file or folder, in bytes.
 pub const MAX_NAME: usize = 64;
@@ -46,6 +48,9 @@ pub const MAX_OPEN: usize = 4;
 const MAX_EXTENTS: usize = 32;
 /// How many records a log gets before it moves.
 const MAX_CHANGES: usize = 64;
+
+/// How often any volume was mounted. So a file never fits another volume, or a later mount.
+static MOUNTS: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)] // A whole register, and never 0, makes much smaller code.
@@ -70,14 +75,15 @@ pub enum Error {
     Busy,
     /// [`MAX_OPEN`] files are open.
     TooManyOpen,
-    /// The file was opened for something else, an earlier call on it failed, or its volume was
-    /// mounted again.
+    /// The file was opened for something else, an earlier call on it failed, it belongs to
+    /// another volume, or its volume was mounted again. Or no volume is mounted.
     NotOpen,
     /// The position is behind the end of the file.
     Outside,
     /// The file does not fit the buffer.
     BufferTooSmall,
-    /// No room. With files in very many pieces, this can come before [`Fs::space`] is 0.
+    /// No room. A file can have 32 pieces, so in a volume with many holes this can come before
+    /// [`Fs::space`] is 0.
     Full,
     ReadOnly,
     /// The volume was whole once, and is not any more. Or a part of this file is not.
@@ -116,8 +122,8 @@ pub enum Open {
     Replace,
 }
 
-/// An open file. End it with [`Fs::close`] or [`Fs::discard`]. Otherwise it counts as open
-/// until the volume is mounted again.
+/// An open file. End it with [`Fs::close`] or [`Fs::discard`], also after an error in
+/// [`Fs::read`]. Otherwise it counts as open until the volume is mounted again.
 #[must_use = "a file stays open until `close` or `discard`"]
 pub struct File<'a> {
     name: &'a [u8],
@@ -178,6 +184,8 @@ impl<'a> File<'a> {
 struct Slot {
     id: u32,
     parent: u32,
+    /// The check of its name, which is enough to find the same one.
+    name: u32,
     is_open: bool,
     writes: bool,
     /// The block after the last one of the file, if that one can take more. Otherwise 0.
@@ -188,6 +196,7 @@ impl Slot {
     const EMPTY: Self = Self {
         id: 0,
         parent: 0,
+        name: 0,
         is_open: false,
         writes: false,
         next: 0,
@@ -199,6 +208,11 @@ impl Slot {
 pub struct Entry {
     name: [u8; MAX_NAME],
     length: usize,
+    /// No two files or folders of a volume have the same one. It stays until the file is
+    /// removed or replaced by another file. A volume that somebody made to do harm can have a
+    /// folder inside itself. Who walks through all folders of such a volume has to stop when a
+    /// number comes twice.
+    pub number: u32,
     pub is_folder: bool,
     pub size: u32,
 }
@@ -227,9 +241,8 @@ pub struct Fs {
     /// Whether the log on the disk is known to end where the state says. If not, it moves
     /// before anything else is written.
     settled: bool,
-    /// What a start found: a log that is damaged, and more than one log.
+    /// A start found a log that is damaged.
     broken: bool,
-    others: bool,
     /// The block after the one that was taken last, so that all get their turn.
     turn: u32,
     /// The first unit of that block.
@@ -237,7 +250,8 @@ pub struct Fs {
     /// The highest number of a log that was ever seen here.
     newest: u32,
     last_id: u32,
-    mounts: u32,
+    /// The number of this mount.
+    mount: u32,
     cursor: Cursor,
     slots: [Slot; MAX_OPEN],
     log: Log,
@@ -271,11 +285,10 @@ impl Fs {
             new: 0,
             newest: 0,
             last_id: 0,
-            mounts: 0,
+            mount: 0,
             read_only: true,
             settled: false,
             broken: false,
-            others: false,
             slots: [Slot::EMPTY; MAX_OPEN],
         }
     }
@@ -301,7 +314,13 @@ impl Fs {
         Ok(())
     }
 
-    /// The same, but never writes anything.
+    /// Whether nothing can be written: nothing is mounted, or only for reading, or the volume
+    /// asks for that, or a [`mount`](Self::mount) could not repair what a cut left.
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// The same as [`mount`](Self::mount), but never writes anything.
     pub fn mount_read_only(&mut self, disk: &mut dyn Disk) -> Result<()> {
         self.on(disk).start(true)
     }
@@ -393,6 +412,7 @@ impl Fs {
     }
 
     /// Prepares a list of what is directly in a folder. The path `""` is the volume itself.
+    /// Each entry reads the whole log twice, so a long list is slow.
     pub fn list(&mut self, disk: &mut dyn Disk, path: &str) -> Result<List> {
         self.on(disk).list(path)
     }
@@ -415,7 +435,7 @@ impl Fs {
     }
 
     fn check_open(&self, file: &File, writes: bool) -> Result<()> {
-        if file.mount != self.mounts || file.writes != writes {
+        if file.mount != self.mount || file.writes != writes {
             return Err(Error::NotOpen);
         }
         Ok(())
@@ -429,6 +449,16 @@ impl Fs {
         }
         Ok(())
     }
+
+    /// Whether another open file has this name. It may not be on the disk yet.
+    fn check_name(&self, file: &File) -> Result<()> {
+        let name = crc32(0, file.name);
+        let mut open = self.slots.iter().filter(|s| s.is_open && s.id != file.id);
+        if open.any(|s| s.name == name && s.parent == file.parent) {
+            return Err(Error::Busy);
+        }
+        Ok(())
+    }
 }
 
 impl Volume<'_> {
@@ -437,9 +467,8 @@ impl Volume<'_> {
         fs.log.clear();
         fs.used = Map::EMPTY;
         (fs.turn, fs.newest, fs.last_id) = (0, 0, 0);
-        fs.mounts = fs.mounts.wrapping_add(1);
-        (fs.read_only, fs.settled) = (true, false);
-        (fs.broken, fs.others) = (false, false);
+        fs.mount = MOUNTS.fetch_add(1, Ordering::Relaxed);
+        (fs.read_only, fs.settled, fs.broken) = (true, false, false);
         fs.slots = [Slot::EMPTY; MAX_OPEN];
         fs.units.start(&self.disk.info()?)?;
         // Nobody can take the blocks behind the end.
@@ -448,24 +477,30 @@ impl Volume<'_> {
     }
 
     fn format(&mut self) -> Result<()> {
-        // A log that is there must not win against the new one.
-        match self.start(true) {
-            Err(e) if e.is_disk() || matches!(e, Error::TooSmall | Error::TooLarge) => {
-                return Err(e);
-            }
-            _ => {}
-        }
-        let newest = self.fs.newest;
         self.reset()?;
-        (self.fs.newest, self.fs.read_only) = (newest, false);
+        // A log that is there must not win against the new one.
+        self.find_log(NONE)?;
+        self.fs.log.clear();
+        // Behind the last number comes the first.
+        self.fs.newest %= DATA - 1;
+        self.fs.read_only = false;
         self.commit(None, 0)?;
         self.retire_others()
     }
 
     // --- Names ---
 
+    /// Without this, a volume that cannot be read would look like an empty one.
+    fn check_mounted(&self) -> Result<()> {
+        if self.fs.log.is_empty() {
+            return Err(Error::NotOpen);
+        }
+        Ok(())
+    }
+
     /// Finds an entry in a folder by its name.
     fn find(&mut self, parent: u32, name: &[u8]) -> Result<bool> {
+        self.check_mounted()?;
         self.rewind();
         while self.next()? {
             let record = &self.fs.cursor.record;
@@ -532,6 +567,7 @@ impl Volume<'_> {
 
     /// Puts a file or folder on the disk under its name. A file replaces another file.
     fn save(&mut self, file: &File) -> Result<()> {
+        self.fs.check_name(file)?;
         let mut replaced = 0;
         if self.find(file.parent, file.name)? {
             let old = self.fs.cursor.record;
@@ -540,7 +576,6 @@ impl Volume<'_> {
                     return Err(Error::Exists);
                 }
                 replaced = old.id();
-                self.fs.check_closed(replaced)?;
             }
         }
         self.commit(Some(file), replaced)
@@ -576,6 +611,7 @@ impl Volume<'_> {
             }
         } else if file.writes {
             file.id = self.new_id()?;
+            self.fs.check_name(file)?;
         } else {
             return Err(Error::NotFound);
         }
@@ -602,11 +638,12 @@ impl Volume<'_> {
         *self.fs.slots.get_mut(slot).ok_or(Error::TooManyOpen)? = Slot {
             id: file.id,
             parent: file.parent,
+            name: crc32(0, file.name),
             is_open: true,
             writes: file.writes,
             next,
         };
-        (file.slot, file.mount) = (slot, self.fs.mounts);
+        (file.slot, file.mount) = (slot, self.fs.mount);
         Ok(())
     }
 
@@ -689,7 +726,7 @@ impl Volume<'_> {
                     }
                 }
             }
-            self.allocate(old.wrapping_add(1), self.fs.kept_back())?;
+            self.allocate(old.saturating_add(1), self.fs.kept_back())?;
             let new = self.fs.new;
             file.fresh = true;
             for n in 0..unit {
@@ -752,10 +789,10 @@ impl Volume<'_> {
     }
 
     fn forget(&mut self, file: &mut File) -> Result<()> {
-        if file.mount != self.fs.mounts {
+        if file.mount != self.fs.mount {
             return Ok(());
         }
-        file.mount = self.fs.mounts.wrapping_sub(1);
+        file.mount = NONE;
         file.fresh &= !file.writes;
         self.end(file);
         if file.writes {
@@ -854,6 +891,7 @@ impl Volume<'_> {
     }
 
     fn list(&mut self, path: &str) -> Result<List> {
+        self.check_mounted()?;
         let mut folder = 0;
         if !path.is_empty() {
             let record = self.look_up(path)?;
@@ -876,6 +914,7 @@ impl Volume<'_> {
         let mut entry = Entry {
             name: [0; MAX_NAME],
             length: record.name().min(MAX_NAME),
+            number: record.id(),
             is_folder: record.kind() == FOLDER,
             size: record.size(),
         };

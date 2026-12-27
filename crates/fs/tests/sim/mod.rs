@@ -40,15 +40,19 @@ pub enum Damage {
     Nearly,
     /// Only one bit in about 32 changed, and is unsure.
     Barely,
+    /// All of it, except for one single bit that is unsure. So a cut unit reads as good at one
+    /// time and as bad at another.
+    OneBit,
 }
 
-pub const DAMAGES: [Damage; 6] = [
+pub const DAMAGES: [Damage; 7] = [
     Damage::Nothing,
     Damage::All,
     Damage::Half,
     Damage::Unsure,
     Damage::Nearly,
     Damage::Barely,
+    Damage::OneBit,
 ];
 
 #[derive(Clone)]
@@ -67,9 +71,14 @@ pub struct Sim {
     pub worn: BTreeSet<usize>,
     /// Blocks where the driver itself notices that an erase does not work.
     pub refuses: BTreeSet<usize>,
-    /// The device keeps writes back until a sync, and a cut loses any of them.
+    /// Blocks where an erase leaves this many bytes as they were, and nobody notices.
+    pub lazy: BTreeMap<usize, usize>,
+    /// The driver reads back what it writes.
+    pub verifies: bool,
+    /// The device keeps writes and erases back until a sync, and a cut loses any of them.
     pub reorders: bool,
-    waiting: Vec<(usize, Vec<u8>)>,
+    /// Where, what, and whether it is an erase.
+    waiting: Vec<(usize, Vec<u8>, bool)>,
     pub operations: usize,
     pub reads: usize,
     pub erases: Vec<u32>,
@@ -99,6 +108,8 @@ impl Sim {
             is_off: false,
             worn: BTreeSet::new(),
             refuses: BTreeSet::new(),
+            lazy: BTreeMap::new(),
+            verifies: false,
             reorders: false,
             waiting: Vec::new(),
             operations: 0,
@@ -137,6 +148,13 @@ impl Sim {
 
     fn change(&mut self, at: usize, new: &[u8], damage: Option<Damage>) {
         let length = new.len();
+        // Counts down to the one bit that is unsure.
+        let mut one_bit = usize::MAX;
+        if damage == Some(Damage::OneBit) {
+            let bits = |(new, old): (&u8, &u8)| (new ^ old).count_ones() as usize;
+            let changing = new.iter().zip(&self.data[at..]).map(bits).sum::<usize>();
+            one_bit = self.rng.below(changing.max(1));
+        }
         for (i, &new) in new.iter().enumerate() {
             let old = self.data[at + i];
             let one = 1u8 << self.rng.below(8);
@@ -150,6 +168,13 @@ impl Sim {
                 Some(Damage::Unsure) => (0, 0xFF),
                 Some(Damage::Nearly) => (!few, few),
                 Some(Damage::Barely) => (0, few),
+                Some(Damage::OneBit) => {
+                    let bits = (0..8).map(|b| 1 << b).filter(|b| (new ^ old) & b != 0);
+                    let bits: Vec<u8> = bits.collect();
+                    let bit = bits.get(one_bit).copied().unwrap_or(0);
+                    one_bit = one_bit.wrapping_sub(bits.len());
+                    (!bit, bit)
+                }
             };
             let block = (at + i) / self.block();
             let stuck = u8::from(self.worn.contains(&block) && (at + i) % 16 == 5);
@@ -161,9 +186,37 @@ impl Sim {
     }
 
     fn power_off(&mut self) {
-        for (at, data) in std::mem::take(&mut self.waiting) {
+        for (at, data, erases) in std::mem::take(&mut self.waiting) {
             if self.rng.below(2) == 0 {
-                self.change(at, &data, None);
+                self.apply(at, data, erases);
+            }
+        }
+    }
+
+    /// Does what was kept back. The erase before a write may be lost.
+    fn apply(&mut self, at: usize, mut data: Vec<u8>, erases: bool) {
+        if self.info.erases && !erases {
+            for (new, old) in data.iter_mut().zip(&self.data[at..]) {
+                *new &= old;
+            }
+        }
+        self.change(at, &data, None);
+    }
+
+    /// What the device would answer now, without the bits that are not sure.
+    fn seen(&self, at: usize, length: usize) -> Vec<u8> {
+        let mut buf = self.data[at..at + length].to_vec();
+        self.add_waiting(at, &mut buf);
+        buf
+    }
+
+    fn add_waiting(&self, at: usize, buf: &mut [u8]) {
+        for (from, data, erases) in &self.waiting {
+            for (i, &d) in data.iter().enumerate() {
+                if let Some(b) = (from + i).checked_sub(at).and_then(|i| buf.get_mut(i)) {
+                    let keeps = self.info.erases && !erases;
+                    *b = if keeps { *b & d } else { d };
+                }
             }
         }
     }
@@ -188,13 +241,7 @@ impl Disk for Sim {
                 *b ^= self.rng.next() as u8 & unsure;
             }
         }
-        for (from, data) in &self.waiting {
-            for (i, &d) in data.iter().enumerate() {
-                if (at..end).contains(&(from + i)) {
-                    buf[from + i - at] = d;
-                }
-            }
-        }
+        self.add_waiting(at, buf);
         Ok(())
     }
 
@@ -205,10 +252,11 @@ impl Disk for Sim {
         assert!(at + data.len() <= self.data.len());
         let damage = self.count()?;
         if self.info.erases {
+            let seen = self.seen(at, data.len());
             for u in at / unit..(at + data.len()) / unit {
                 // Zeros can go over anything, and so can the same bytes.
                 let new = &data[u * unit - at..][..unit];
-                let old = &self.data[u * unit..][..unit];
+                let old = &seen[u * unit - at..][..unit];
                 let unsure = &self.unsure[u * unit..][..unit];
                 let is_same = (0..unit).all(|i| (new[i] ^ old[i]) & !unsure[i] == 0);
                 let is_zero = new.iter().all(|&b| b == 0);
@@ -218,16 +266,17 @@ impl Disk for Sim {
                 );
                 self.written[u] = true;
             }
-            let old = &self.data[at..at + data.len()];
             let worn = self.worn.contains(&(at / self.block()));
             assert!(
-                worn || data.iter().zip(old).all(|(new, old)| new & !old == 0),
+                worn || data.iter().zip(&seen).all(|(new, old)| new & !old == 0),
                 "a 0 cannot become a 1 at {at:#x}"
             );
         }
         if self.reorders {
-            for (i, data) in data.chunks(unit).enumerate() {
-                self.waiting.push((at + i * unit, data.to_vec()));
+            // In small parts, or as a whole, so that also the later one of two writes arrives.
+            let part = [unit, data.len()][self.rng.below(2)];
+            for (i, data) in data.chunks(part).enumerate() {
+                self.waiting.push((at + i * part, data.to_vec(), false));
             }
         } else {
             self.change(at, data, damage);
@@ -235,6 +284,9 @@ impl Disk for Sim {
         if damage.is_some() {
             self.power_off();
             return Err(DiskError::Gone);
+        }
+        if self.verifies && self.seen(at, data.len()) != data {
+            return Err(DiskError::NotKept);
         }
         Ok(())
     }
@@ -253,12 +305,26 @@ impl Disk for Sim {
         if self.refuses.contains(&(at / block)) {
             return Err(DiskError::NotKept);
         }
-        self.waiting
-            .retain(|(from, _)| !(at..at + length).contains(from));
+        // From here on, it works.
+        let kept = self.lazy.get(&(at / block)).map_or(0, |n| length.min(*n));
         let unit = self.info.write_unit as usize;
+        for u in at / unit..(at + kept) / unit {
+            // Nothing arrived there before, so it can be written.
+            let bytes = u * unit..(u + 1) * unit;
+            let is_sure = self.unsure[bytes.clone()].iter().all(|&b| b == 0);
+            if is_sure && self.data[bytes].iter().all(|&b| b == 0xFF) {
+                self.written[u] = false;
+            }
+        }
+        let (at, length) = (at + kept, length - kept);
         self.written[at / unit..(at + length) / unit].fill(false);
-        self.change(at, &vec![0xFF; length], damage);
+        if self.reorders {
+            self.waiting.push((at, vec![0xFF; length], true));
+        } else {
+            self.change(at, &vec![0xFF; length], damage);
+        }
         if damage.is_some() {
+            self.power_off();
             return Err(DiskError::Gone);
         }
         Ok(())
@@ -268,8 +334,8 @@ impl Disk for Sim {
         if self.is_off {
             return Err(DiskError::Gone);
         }
-        for (at, data) in std::mem::take(&mut self.waiting) {
-            self.change(at, &data, None);
+        for (at, data, erases) in std::mem::take(&mut self.waiting) {
+            self.apply(at, data, erases);
         }
         Ok(())
     }

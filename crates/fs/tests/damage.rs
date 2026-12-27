@@ -182,7 +182,9 @@ fn each_damaged_byte_is_noticed_or_does_not_matter() {
             if let Err(e) = fs.mount_read_only(&mut disk) {
                 // Without its first four bytes, nothing says that this is a volume.
                 let is_magic = (block, unit) == (units[0].0, 0) && at % UNIT < 4;
-                let expected = if is_magic {
+                // Bits that are 1 where 0 is right are what a cut leaves, so it still counts.
+                let is_lost = disk.data[at] & flip == 0;
+                let expected = if is_magic && is_lost {
                     Error::Unknown
                 } else {
                     Error::Damaged
@@ -324,6 +326,8 @@ fn abilities_of_later_versions() {
         (20, 1, Error::Unsupported),
         (21, 1, Error::Unsupported),
         (22, 1, Error::Encrypted),
+        // A longer head is not a cipher.
+        (23, 40, Error::Unsupported),
         (12, 15, Error::OtherSize),
     ] {
         let mut disk = with(at, value);
@@ -340,6 +344,90 @@ fn abilities_of_later_versions() {
     let mut disk = with(16, 1);
     fs.mount(&mut disk).unwrap();
     fs.remove(&mut disk, "c").unwrap();
+}
+
+/// The start of a volume, with one unit after the other. The first gets the bit that says so.
+fn image(units: &[Vec<u8>]) -> Sim {
+    let mut disk = Sim::new(16, 1024);
+    let mut head = b"AUFS".to_vec();
+    head.extend([1, 8, 10, 1, 1, 0, 0, 0, 16]);
+    head.resize(32, 0);
+    head[23] = 32;
+    for (n, records) in units.iter().enumerate() {
+        let part = &mut disk.data[n * UNIT..][..UNIT];
+        part.fill(0);
+        let from = if n == 0 { 32 } else { 0 };
+        part[..from].copy_from_slice(&head[..from]);
+        part[from..from + records.len()].copy_from_slice(records);
+        if n == 3 {
+            // No other block follows.
+            part[CONTENT - 3..].fill(0xFF);
+        }
+        part[CONTENT - 1] = if n == 0 { 3 } else { 1 };
+        seal(part, 1, 0, n);
+    }
+    disk
+}
+
+fn record(kind: u8, name: &str, id: u8, parent: u8, tail: &[u8]) -> Vec<u8> {
+    let length = (name.len() + tail.len()) as u8;
+    let mut record = vec![kind, name.len() as u8, id, 0, parent, 0, length, 0];
+    record.extend((tail.len() as u32).to_le_bytes());
+    record.extend(name.as_bytes());
+    record.extend(tail);
+    record
+}
+
+/// Records that a later version may add, and this one skips. They change nothing here, whatever
+/// number they have.
+#[test]
+fn records_of_later_versions() {
+    let photo = record(1, "photo", 1, 0, b"abc");
+    let expected: Tree = [("photo".into(), Some(b"abc".to_vec()))].into();
+    for id in [0, 1, 2] {
+        for kind in [0x80, 0xFF] {
+            let extra = record(kind, "", id, 0, b"note");
+            for units in [
+                vec![[photo.clone(), extra.clone()].concat()],
+                vec![photo.clone(), extra.clone()],
+                vec![extra.clone(), photo.clone(), extra.clone(), extra.clone()],
+            ] {
+                let mut disk = image(&units);
+                let mut fs = Fs::new();
+                fs.mount(&mut disk).unwrap();
+                assert_eq!(tree(&mut fs, &mut disk).unwrap(), expected);
+                // Also when the log moves, and after it.
+                let mut expected = expected.clone();
+                for name in ["a", "b", "c"] {
+                    fs.put(&mut disk, name, b"1").unwrap();
+                    expected.insert(name.into(), Some(b"1".to_vec()));
+                }
+                assert_eq!(tree(&mut fs, &mut disk).unwrap(), expected);
+                fs.mount(&mut disk).unwrap();
+                assert_eq!(tree(&mut fs, &mut disk).unwrap(), expected);
+            }
+        }
+    }
+    let mut disk = image(&[record(4, "", 1, 0, b"")]);
+    assert_eq!(Fs::new().mount(&mut disk), Err(Error::Unsupported));
+}
+
+/// A volume with a cipher, as the format plans it: only the first unit of a log has a check that
+/// this version knows.
+#[test]
+fn an_encrypted_volume_is_named_so() {
+    let mut rng = Rng(3);
+    let mut disk = image(&[rng.bytes(CONTENT - 33)]);
+    disk.data[22..24].copy_from_slice(&[1, 100]);
+    seal(&mut disk.data[..UNIT], 1, 0, 0);
+    for n in 1..8 {
+        let mut unit = rng.bytes(UNIT);
+        unit[UNIT - 4..].fill(0);
+        disk.data[n * UNIT..][..UNIT].copy_from_slice(&unit);
+    }
+    let before = disk.data.clone();
+    assert_eq!(Fs::new().mount(&mut disk), Err(Error::Encrypted));
+    assert_eq!(disk.data, before);
 }
 
 /// Numbers of a log that nobody reaches by normal use.
@@ -361,6 +449,16 @@ fn a_log_with_the_highest_numbers() {
         assert_eq!(fs.mount(&mut disk).is_ok(), is_good);
         if is_good {
             assert_eq!(tree(&mut fs, &mut disk).unwrap(), all);
+            // The log cannot move any more. That is an error, and harms nothing.
+            assert_eq!(fs.put(&mut disk, "c", b"1"), Err(Error::Full));
+            fs.mount(&mut disk).unwrap();
+            assert_eq!(tree(&mut fs, &mut disk).unwrap(), all);
+            // A new format starts to count again.
+            let mut disk = disk.clone();
+            fs.format(&mut disk).unwrap();
+            fs.put(&mut disk, "c", b"1").unwrap();
+            fs.mount(&mut disk).unwrap();
+            assert_eq!(tree(&mut fs, &mut disk).unwrap().len(), 1);
         }
         use_all(disk.data, 1024);
     }
@@ -372,7 +470,7 @@ fn a_mount_that_failed() {
     let (mut disk, _) = good();
     let mut fs = Fs::new();
     assert_eq!(fs.space(), 0);
-    assert_eq!(fs.size(&mut disk, "c"), Err(Error::NotFound));
+    assert_eq!(fs.size(&mut disk, "c"), Err(Error::NotOpen));
     fs.mount(&mut disk).unwrap();
     let file = fs.open(&mut disk, "c", Open::Append).unwrap();
     let (block, unit, _) = log_units(&disk.data)[1];
@@ -380,7 +478,7 @@ fn a_mount_that_failed() {
     assert_eq!(fs.mount(&mut disk), Err(Error::Damaged));
     assert_eq!(fs.space(), 0);
     assert_eq!(fs.close(&mut disk, file), Err(Error::NotOpen));
-    assert_eq!(fs.size(&mut disk, "c"), Err(Error::NotFound));
+    assert_eq!(fs.size(&mut disk, "c"), Err(Error::NotOpen));
     assert_eq!(fs.put(&mut disk, "c", b"1"), Err(Error::ReadOnly));
 }
 

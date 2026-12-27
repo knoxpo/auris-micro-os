@@ -9,8 +9,13 @@ const VERSION: u8 = 1;
 /// The part of a log's first unit that says what the volume is.
 const HEAD: usize = 32;
 /// At the end of a log unit's content: the number of the next block, only in the last unit of a
-/// block, and whether a change ends here.
+/// block, and a byte with these bits.
 const LINK: usize = 3;
+/// A change ends here.
+const ENDS: u8 = 1;
+/// This is the first unit of a log. No content of a file can say so, because records do not
+/// reach this place.
+const FIRST: u8 = 2;
 const NO_LINK: u32 = 0xFFFF;
 
 /// What a record says. Zero is only padding.
@@ -58,11 +63,13 @@ impl Log {
         (self.changes, self.map) = (0, Map::EMPTY);
     }
 
-    /// Notes that a file changed.
+    /// Whether there is none.
+    pub fn is_empty(&self) -> bool {
+        self.first == NONE
+    }
+
+    /// Notes that a file changed. 0 stands for a change that this version does not know.
     fn note(&mut self, id: u32) -> Result<()> {
-        if id == 0 {
-            return Ok(());
-        }
         let place = self.changed.get_mut(self.changes).ok_or(Error::Damaged)?;
         *place = id as u16;
         self.changes += 1;
@@ -110,8 +117,8 @@ pub struct Cursor {
     /// Where [`Volume::walk`] goes on. After a step to the next record, this is at its name.
     position: Position,
     left: usize,
-    /// Where the next record starts.
-    next: Position,
+    /// How long the current record is, from its name on.
+    length: usize,
     /// How many records came since the last move of the log.
     changes: usize,
 }
@@ -122,7 +129,7 @@ impl Cursor {
         name: Position::EMPTY,
         position: Position::EMPTY,
         left: 0,
-        next: Position::EMPTY,
+        length: 0,
         changes: 0,
     };
 }
@@ -198,9 +205,12 @@ impl Extents {
             *row += 1 << 16;
             return true;
         }
+        let Some(row) = self.rows.get_mut(self.count) else {
+            return false;
+        };
+        *row = block | 1 << 16;
         self.count += 1;
-        let row = self.last_row();
-        row.map(|row| *row = block | 1 << 16).is_some()
+        true
     }
 
     /// Takes the last block away.
@@ -234,10 +244,11 @@ impl Volume<'_> {
     // --- Reading ---
 
     /// Goes before the first record.
+    #[inline(never)] // Smaller.
     pub(crate) fn rewind(&mut self) {
         let cursor = &mut self.fs.cursor;
-        cursor.changes = 0;
-        cursor.next = Position {
+        (cursor.changes, cursor.length) = (0, 0);
+        cursor.name = Position {
             at: self.fs.log.first,
             byte: HEAD,
             units: 0,
@@ -311,7 +322,10 @@ impl Volume<'_> {
 
     /// Goes to the next record, whether it still counts or not.
     fn next_of_all(&mut self) -> Result<bool> {
-        self.fs.cursor.position = self.fs.cursor.next;
+        // Over the rest of the record before it.
+        self.fs.cursor.position = self.fs.cursor.name;
+        self.walk(self.fs.cursor.length, &mut [])?;
+        self.fs.cursor.length = 0;
         loop {
             if self.fs.cursor.position.units >= self.fs.log.units {
                 return Ok(false);
@@ -330,9 +344,7 @@ impl Volume<'_> {
             }
         }
         self.fs.cursor.name = self.fs.cursor.position;
-        self.walk(self.fs.cursor.record.length(), &mut [])?;
-        self.fs.cursor.next = self.fs.cursor.position;
-        self.fs.cursor.position = self.fs.cursor.name;
+        self.fs.cursor.length = self.fs.cursor.record.length();
         Ok(true)
     }
 
@@ -418,40 +430,46 @@ impl Volume<'_> {
 
     /// Finds the newest log with a number below `limit`. Its first unit is `NONE` if there is
     /// no such log.
-    fn find_log(&mut self, limit: u32) -> Result<()> {
+    pub(crate) fn find_log(&mut self, limit: u32) -> Result<()> {
         self.fs.log.clear();
         for block in 0..self.fs.units.blocks {
             let at = self.fs.units.first_of(block);
             let generation = self.look_at(at)?;
-            self.fs.others |= generation != 0 && self.fs.log.first != NONE;
             if generation > self.fs.log.generation && generation < limit {
                 (self.fs.log.first, self.fs.log.generation) = (at, generation);
             }
         }
+        self.fs.newest = self.fs.newest.max(self.fs.log.generation);
         Ok(())
     }
 
-    /// The number of the log that starts in this unit, or 0.
+    /// The number of the log that starts in this unit, or 0. It is `NONE` if this can be the
+    /// start of a log that a cut left half written: that may read as good at another time, and
+    /// would have the number that the next log gets.
     fn look_at(&mut self, at: u32) -> Result<u32> {
         self.raw(at)?;
         let units = &self.fs.units;
+        // A cut leaves ones where zeros should be, but not the other way round.
+        let magic = word(&units.buf, 0);
+        if !magic & MAGIC != 0 || units.is_blank() {
+            return Ok(0);
+        }
         let generation = word(&units.buf, 8);
+        let is_first = units.buf[units.content() - 1] & FIRST != 0;
         // The numbers from `DATA` on stand for files.
-        if word(&units.buf, 0) != MAGIC || generation >= DATA {
-            return Ok(0);
+        if magic == MAGIC && is_first && generation < DATA && units.is_good(at, generation) {
+            return Ok(generation);
         }
-        if !units.is_good(at, generation) {
-            self.fs.broken |= units.is_marked();
-            return Ok(0);
-        }
-        Ok(generation)
+        self.fs.broken |= units.is_marked();
+        Ok(NONE)
     }
 
-    /// Makes all other logs useless.
+    /// Makes all other logs useless, also those that are only half written. What is in use is
+    /// not looked at: a file can begin with anything.
     pub(crate) fn retire_others(&mut self) -> Result<()> {
         for block in 0..self.fs.units.blocks {
             let at = self.fs.units.first_of(block);
-            if at != self.fs.log.first && self.look_at(at)? != 0 {
+            if !self.fs.used.has(block) && self.look_at(at)? != 0 {
                 self.retire(at)?;
             }
         }
@@ -484,7 +502,7 @@ impl Volume<'_> {
                 self.rewrite(at)?;
                 self.mark(at)?;
             }
-            let ends = self.fs.units.buf[self.fs.units.content() - 1] != 0;
+            let ends = self.fs.units.buf[self.fs.units.content() - 1] & ENDS != 0;
             at = self.after(at);
             units += 1;
             if ends {
@@ -504,16 +522,20 @@ impl Volume<'_> {
         self.rewind();
         while self.next_of_all()? {
             let record = self.fs.cursor.record;
-            if record.kind() > REMOVED && record.kind() < OPTIONAL {
-                return Err(Error::Unsupported);
-            }
-            if self.fs.cursor.changes > self.fs.log.changes {
-                self.fs.log.note(record.id())?;
-            }
-            if record.id() == 0 {
+            let mut id = record.id();
+            if record.kind() > REMOVED {
+                if record.kind() < OPTIONAL {
+                    return Err(Error::Unsupported);
+                }
+                // It counts as a change, but of nothing that this version knows.
+                id = 0;
+            } else if id == 0 {
                 return Err(Error::Damaged);
             }
-            self.fs.last_id = self.fs.last_id.max(record.id());
+            if self.fs.cursor.changes > self.fs.log.changes {
+                self.fs.log.note(id)?;
+            }
+            self.fs.last_id = self.fs.last_id.max(id);
         }
         let mut used = self.fs.used;
         used.add_new(&self.fs.log.map, &Map::EMPTY);
@@ -545,7 +567,6 @@ impl Volume<'_> {
                 break;
             }
             limit = self.fs.log.generation;
-            self.fs.newest = self.fs.newest.max(limit);
             match self.load(self.fs.log.first, limit) {
                 // It was good a moment ago. So this is a log that was just being retired.
                 Err(Error::Damaged) => continue,
@@ -558,7 +579,12 @@ impl Volume<'_> {
                 return Err(Error::Unsupported);
             }
             if abilities != ours[5] {
-                return Err(Error::Encrypted);
+                let has_cipher = abilities >> 16 & 0xFF != 0;
+                return Err(if has_cipher {
+                    Error::Encrypted
+                } else {
+                    Error::Unsupported
+                });
             }
             if sizes != ours[1] || word(head, 12) != ours[3] {
                 return Err(Error::OtherSize);
@@ -583,9 +609,7 @@ impl Volume<'_> {
     /// After a cut, makes sure that the next start sees the same as this one. Without this, a
     /// change could come back after its blocks got other content.
     pub(crate) fn clean_up(&mut self) -> Result<()> {
-        if self.fs.others {
-            self.retire_others()?;
-        }
+        self.retire_others()?;
         if self.fs.log.torn != NONE {
             self.retire(self.fs.log.torn)?;
         }
@@ -596,7 +620,6 @@ impl Volume<'_> {
     fn is_new(&mut self) -> Result<bool> {
         for at in 0..self.fs.units.first_of(self.fs.units.blocks) {
             self.raw(at)?;
-            // A cut leaves ones where zeros should be, but not the other way round.
             let is_cut = at == 0 && !word(&self.fs.units.buf, 0) & MAGIC == 0;
             if !is_cut && !self.fs.units.is_blank() {
                 return Ok(false);
@@ -633,21 +656,11 @@ impl Volume<'_> {
             if self.fs.free() <= keep {
                 return Err(Error::Full);
             }
-            // Next to the rest of the file, or the next one in turn, or where most room is.
-            let (mut run, mut longest, mut block) = (0, 0, near);
-            if self.fs.used.has(block) {
-                block = self.fs.turn;
-            }
-            if self.fs.used.has(block) {
-                for b in 0..self.fs.units.blocks {
-                    run += 1;
-                    if self.fs.used.has(b) {
-                        run = 0;
-                    }
-                    if run > longest {
-                        (longest, block) = (run, b + 1 - run);
-                    }
-                }
+            // Next to the rest of the file, or the next one in turn.
+            let mut block = near;
+            while self.fs.used.has(block) {
+                block = self.fs.turn % MAX_BLOCKS as u32;
+                self.fs.turn = block + 1;
             }
             self.fs.used.set(block, true);
             self.fs.turn = block + 1;
@@ -694,7 +707,8 @@ impl Volume<'_> {
                 &link.to_le_bytes(),
             );
         }
-        self.fs.writer.unit[content - 1] = ends.into();
+        let first = if self.fs.writer.units == 0 { FIRST } else { 0 };
+        self.fs.writer.unit[content - 1] = first | if ends { ENDS } else { 0 };
         self.store(at, generation)?;
         self.mark(at)?;
         self.begin(next, self.fs.writer.units + 1);
@@ -778,9 +792,14 @@ impl Volume<'_> {
                 }
                 break;
             }
+            if !matches!(result, Err(Error::Full | Error::DiskNotKept)) {
+                // The disk failed. The new log may even be valid, so its blocks stay as they are
+                // until the next start.
+                break;
+            }
             // What was written of the new log points to blocks that others will use.
-            _ = self.retire_others();
             self.fs.used = before;
+            self.retire_others()?;
             if result == Err(Error::Full) {
                 break;
             }
@@ -801,7 +820,11 @@ impl Volume<'_> {
         let (mut at, mut units) = (log.end, log.units);
         self.fs.writer.generation = log.generation;
         if moves {
-            self.fs.newest = self.fs.newest.wrapping_add(1);
+            // No device gets there by itself. A new format starts again from 1.
+            if self.fs.newest >= DATA - 1 {
+                return Err(Error::Full);
+            }
+            self.fs.newest += 1;
             self.fs.writer.generation = self.fs.newest;
             self.allocate(NONE, 0)?;
             (at, units) = (self.fs.new, 0);
@@ -847,7 +870,11 @@ impl Volume<'_> {
             log.changes = 0;
             return Ok(());
         }
-        log.note(removed)?;
-        log.note(file.map_or(0, |f| f.id))
+        for id in [removed, file.map_or(0, |f| f.id)] {
+            if id != 0 {
+                log.note(id)?;
+            }
+        }
+        Ok(())
     }
 }

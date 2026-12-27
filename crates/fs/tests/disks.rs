@@ -75,6 +75,29 @@ fn a_full_volume_can_always_delete() {
     }
 }
 
+/// A file can only have 32 pieces. If a volume has more holes than that, a large file does not
+/// fit, and must not take the room with it.
+#[test]
+fn a_file_in_too_many_pieces() {
+    let (mut fs, mut disk) = new(100, 1024);
+    let mut files = 0;
+    while fs.put(&mut disk, &format!("{files}"), &[1; 992]).is_ok() {
+        files += 1;
+    }
+    for n in (0..files).step_by(2) {
+        fs.remove(&mut disk, &format!("{n}")).unwrap();
+    }
+    let room = fs.space();
+    let all = tree(&mut fs, &mut disk).unwrap();
+    for _ in 0..3 {
+        let result = fs.put(&mut disk, "large", &vec![1; room as usize]);
+        assert_eq!(result, Err(Error::Full));
+        assert_eq!(fs.space(), room);
+    }
+    assert_eq!(tree(&mut fs, &mut disk).unwrap(), all);
+    fs.put(&mut disk, "large", &vec![1; 25_000]).unwrap();
+}
+
 /// Adds short lines until the volume is full, as a program that records something would.
 #[test]
 fn a_file_that_grows_slowly_fills_the_volume() {
@@ -177,4 +200,26 @@ fn wear_is_spread_over_the_free_part() {
     println!("{syncs} syncs of 20 bytes: {sum} erases, {:?}", disk.erases);
     // 11 blocks are free for the log.
     assert!(most <= sum / 11 * 3 / 2);
+}
+
+/// The same for the blocks of files.
+#[test]
+fn wear_of_files_is_spread_too() {
+    let (mut fs, mut disk) = new(16, 1024);
+    for n in 0..5000 {
+        fs.put(&mut disk, "state", &[n as u8; 900]).unwrap();
+    }
+    let most = *disk.erases.iter().max().unwrap();
+    let sum: u32 = disk.erases.iter().sum();
+    println!("{sum} erases, {:?}", disk.erases);
+    assert!(most <= sum / 16 * 3 / 2);
+}
+
+/// Flash that can only be written in larger pieces has no place for the marks, without which a
+/// cut cannot be repaired.
+#[test]
+fn flash_with_large_write_units_is_refused() {
+    let mut disk = Sim::with(16, 2048, 256, true);
+    assert_eq!(Fs::new().format(&mut disk), Err(Error::Unsupported));
+    assert_eq!(Fs::new().mount(&mut disk), Err(Error::Unsupported));
 }

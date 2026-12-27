@@ -237,25 +237,38 @@ fn a_file_has_one_writer_or_several_readers() {
     assert_eq!(fs.close(d, file), Err(Error::NotOpen));
 }
 
+/// Also for a file that is not on the disk yet. Otherwise one of the two would lose its data.
 #[test]
-fn two_new_files_with_one_name_become_one() {
+fn a_new_file_has_one_writer_too() {
     let (mut fs, mut disk) = new(16, 1024);
     let d = &mut disk;
-    let mut one = fs.open(d, "a", Open::Append).unwrap();
-    let mut two = fs.open(d, "a", Open::Append).unwrap();
-    fs.write(d, &mut one, &[1; 1000]).unwrap();
-    fs.write(d, &mut two, &[2; 1000]).unwrap();
-    fs.close(d, one).unwrap();
-    fs.close(d, two).unwrap();
-    let all = tree(&mut fs, d).unwrap();
-    assert_eq!(all, tree_of(&[("a", Some(&[2; 1000]))]));
-    check_space(&fs, &d.info, &all);
-    // A folder that got the name stays.
-    let mut three = fs.open(d, "b", Open::Append).unwrap();
-    fs.write(d, &mut three, b"x").unwrap();
-    fs.create_dir(d, "b").unwrap();
-    assert_eq!(fs.close(d, three), Err(Error::Exists));
-    fs.put(d, "b/c", b"").unwrap();
+    fs.create_dir(d, "x").unwrap();
+    fs.put(d, "b", b"b").unwrap();
+    for how in [Open::Append, Open::Replace] {
+        let mut one = fs.open(d, "a", how).unwrap();
+        fs.write(d, &mut one, &[1; 1000]).unwrap();
+        // Its name is taken, for everything.
+        assert_eq!(fs.open(d, "a", Open::Append).err(), Some(Error::Busy));
+        assert_eq!(fs.put(d, "a", b"2"), Err(Error::Busy));
+        assert_eq!(fs.copy(d, "b", None, "a"), Err(Error::Busy));
+        assert_eq!(fs.rename(d, "b", "a"), Err(Error::Busy));
+        assert_eq!(fs.rename(d, "x", "a"), Err(Error::Busy));
+        assert_eq!(fs.create_dir(d, "a"), Err(Error::Busy));
+        assert_eq!(fs.get(d, "a", &mut []), Err(Error::NotFound));
+        // The same name somewhere else is free, and so are other names.
+        let two = fs.open(d, "x/a", Open::Append).unwrap();
+        fs.put(d, "c", b"").unwrap();
+        fs.sync(d, &mut one).unwrap();
+        assert_eq!(fs.put(d, "a", b"2"), Err(Error::Busy));
+        fs.close(d, one).unwrap();
+        fs.discard(d, two).unwrap();
+        fs.append(d, "a", &[2; 10]).unwrap();
+        let all = tree(&mut fs, d).unwrap();
+        assert_eq!(all["a"], Some([vec![1; 1000], vec![2; 10]].concat()));
+        assert!(!all.contains_key("x/a"));
+        check_space(&fs, &d.info, &all);
+        fs.remove(d, "a").unwrap();
+    }
 }
 
 #[test]
@@ -280,7 +293,10 @@ fn nothing_is_formatted_by_itself() {
     let mut fs = Fs::new();
     assert_eq!(fs.mount(&mut disk), Err(Error::Blank));
     assert_eq!(fs.put(&mut disk, "a", b""), Err(Error::ReadOnly));
-    assert_eq!(fs.get(&mut disk, "a", &mut []), Err(Error::NotFound));
+    // Not NotFound, which would mean that the volume was looked at.
+    assert_eq!(fs.get(&mut disk, "a", &mut []), Err(Error::NotOpen));
+    assert_eq!(fs.list(&mut disk, "").err(), Some(Error::NotOpen));
+    assert!(fs.is_read_only());
     disk.data[15000] = 0xFE;
     let before = disk.data.clone();
     assert_eq!(fs.mount(&mut disk), Err(Error::Unknown));
@@ -308,7 +324,9 @@ fn mounting_writes_nothing_after_a_good_end() {
         assert_eq!(fs.size(&mut disk, "a"), Ok(3000));
     }
     assert_eq!(disk.operations, before);
+    assert!(!fs.is_read_only());
     fs.mount_read_only(&mut disk).unwrap();
+    assert!(fs.is_read_only());
     assert_eq!(fs.put(&mut disk, "a", b""), Err(Error::ReadOnly));
 }
 

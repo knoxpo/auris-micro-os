@@ -12,7 +12,7 @@ const UNIT_MAX: usize = 512;
 const MARK: usize = 4;
 const TRAILER: usize = 4 + MARK;
 /// The most blocks that a volume can have in this version of the code.
-pub const MAX_BLOCKS: usize = 1024;
+pub const MAX_BLOCKS: usize = 512;
 /// The number of no block and of no unit.
 pub const NONE: u32 = u32::MAX;
 
@@ -69,7 +69,9 @@ impl Units {
         self.at = NONE;
         let needed = info.write_unit.max(info.read_unit).max(1 << UNIT_BITS);
         self.unit_bits = bits(needed);
-        if needed as usize > UNIT_MAX || needed != 1 << self.unit_bits {
+        // Where a cut can leave bits that are not sure, the marks are needed.
+        let no_marks = info.erases && info.write_unit > MARK as u32;
+        if needed as usize > UNIT_MAX || needed != 1 << self.unit_bits || no_marks {
             return Err(Error::Unsupported);
         }
         let block = info.erase_unit.max(2 * needed);
@@ -88,7 +90,7 @@ impl Units {
             return Err(Error::TooLarge);
         }
         self.blocks = blocks;
-        self.marks = info.erases && info.write_unit <= MARK as u32;
+        self.marks = info.erases;
         Ok(())
     }
 
@@ -135,7 +137,7 @@ impl Units {
     }
 
     fn position(&self, at: u32) -> u64 {
-        // At most 1,024 blocks of 2 MiB.
+        // At most 512 blocks of 2 MiB.
         (at << self.unit_bits()).into()
     }
 
@@ -160,7 +162,7 @@ impl Units {
     /// Whether the unit in `buf` was complete once. A cut may leave only a part of the mark,
     /// and a bit may turn with age, so most bits decide.
     pub fn is_marked(&self) -> bool {
-        self.marks && self.mark_word().count_zeros() >= 16
+        self.marks && ones(self.mark_word()) <= 16
     }
 
     pub fn is_blank(&self) -> bool {
@@ -238,17 +240,31 @@ impl Volume<'_> {
     pub(crate) fn retire(&mut self, at: u32) -> Result<()> {
         self.fs.units.at = NONE;
         self.fs.units.buf.fill(0);
-        self.rewrite(at)?;
+        match self.rewrite(at) {
+            // A few bits that stay as they are do not make it good again.
+            Err(Error::DiskNotKept) => {}
+            result => result?,
+        }
         self.sync_disk()
     }
 
-    /// Erases the block that starts with this unit.
+    /// Erases the block that starts with this unit. Then looks whether it is empty: something old
+    /// in it could look like damage later.
     pub(crate) fn erase(&mut self, at: u32) -> Result<()> {
         let units = &mut self.fs.units;
         units.at = NONE;
         self.disk
             .erase(units.position(at), 1 << units.block_bits())?;
-        self.sync_disk()
+        self.sync_disk()?;
+        for n in 0..self.fs.units.per_block() {
+            if self.fs.units.marks {
+                self.raw(at + n)?;
+                if !self.fs.units.is_blank() {
+                    return Err(Error::DiskNotKept);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn sync_disk(&mut self) -> Result<()> {
@@ -256,30 +272,27 @@ impl Volume<'_> {
     }
 }
 
-/// The usual CRC-32, four bits at a time.
-fn crc32(mut crc: u32, bytes: &[u8]) -> u32 {
-    const TABLE: [u32; 16] = {
-        let mut table = [0; 16];
-        let mut i = 0;
-        while i < 16 {
-            let mut crc = i as u32;
-            let mut bit = 0;
-            while bit < 4 {
-                crc = (crc >> 1) ^ ((crc & 1) * 0xEDB8_8320);
-                bit += 1;
-            }
-            table[i] = crc;
-            i += 1;
-        }
-        table
-    };
+/// The usual CRC-32. A table would be faster, and larger.
+pub fn crc32(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= u32::from(byte);
-        for _ in 0..2 {
-            crc = crc >> 4 ^ TABLE[crc as usize & 15];
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ ((crc & 1) * 0xEDB8_8320);
         }
     }
     crc
+}
+
+/// How many bits are set. The chip has no instruction for it, and this is smaller than what the
+/// compiler has.
+#[inline(never)]
+fn ones(mut word: u32) -> u32 {
+    let mut n = 0;
+    while word != 0 {
+        n += word & 1;
+        word >>= 1;
+    }
+    n
 }
 
 /// One bit for each block.
@@ -291,13 +304,14 @@ impl Map {
     pub const FULL: Self = Self([!0; MAX_BLOCKS / 32]);
 
     /// A block that is too far away counts as used.
+    #[inline(never)] // Smaller.
     pub fn has(&self, block: u32) -> bool {
         let word = self.0.get(block as usize / 32);
         word.is_none_or(|word| word >> (block % 32) & 1 != 0)
     }
 
     pub fn count(&self) -> u32 {
-        self.0.iter().map(|word| word.count_ones()).sum()
+        self.0.iter().map(|&word| ones(word)).sum()
     }
 
     pub fn set(&mut self, block: u32, on: bool) {

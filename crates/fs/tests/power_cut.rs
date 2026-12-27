@@ -201,24 +201,22 @@ fn a_volume_with_many_files_is_cut_too() {
 /// A device that keeps writes back until a sync, and then loses any of them.
 #[test]
 fn a_device_that_changes_the_order_is_cut_too() {
-    let units: &[usize] = if cfg!(feature = "large-units") {
-        &[256, 512]
+    let large = if cfg!(feature = "large-units") {
+        512
     } else {
-        &[4, 256]
+        256
     };
-    for &unit in units {
-        for erases in [true, false] {
-            for (what, step) in STEPS {
-                for seed in 0..4 {
-                    let mut disk = Sim::with(24, 2048, unit, erases);
-                    disk.reorders = true;
-                    if !erases {
-                        // Old content of a card.
-                        disk.data = Rng(seed).bytes(disk.data.len());
-                    }
-                    let before = prepared(disk, seed as usize);
-                    cut_everywhere(&before, step, false, &format!("{what}, unit {unit}"));
+    for (unit, erases) in [(4, true), (256, false), (large, false)] {
+        for (what, step) in STEPS {
+            for seed in 0..4 {
+                let mut disk = Sim::with(24, 2048, unit, erases);
+                disk.reorders = true;
+                if !erases {
+                    // Old content of a card.
+                    disk.data = Rng(seed).bytes(disk.data.len());
                 }
+                let before = prepared(disk, seed as usize);
+                cut_everywhere(&before, step, false, &format!("{what}, unit {unit}"));
             }
         }
     }

@@ -131,6 +131,8 @@ fn run(mut disk: Sim, seed: u64, rounds: usize) -> Outcome {
     let mut fs = Fs::new();
     fs.format(&mut disk).unwrap();
     let mut now = Tree::new();
+    // The blocks of a call that failed come back at the next start.
+    let mut has_all_room = disk.worn.is_empty();
     let mut done = Outcome {
         changes: 0,
         cuts: 0,
@@ -152,17 +154,41 @@ fn run(mut disk: Sim, seed: u64, rounds: usize) -> Outcome {
             now = new;
             if rng.below(20) == 0 {
                 fs.mount(&mut disk).unwrap();
+                has_all_room = disk.worn.is_empty();
             }
             if rng.below(4) == 0 {
                 let found = tree(&mut fs, &mut disk).unwrap();
                 assert_eq!(found, now, "seed {seed}, round {round}");
-                if disk.worn.is_empty() {
+                if has_all_room {
                     check_space(&fs, &disk.info, &now);
                 }
             }
             continue;
         }
         done.cuts += 1;
+        // Sometimes the device comes back while the program still runs. Its next change that
+        // works decides.
+        if rng.below(4) == 0 {
+            disk.restart();
+            has_all_room = false;
+            let found = tree(&mut fs, &mut disk).unwrap();
+            assert!(found == now || found == new, "seed {seed}, round {round}");
+            now = found;
+            let result = fs.put(&mut disk, "back", b"");
+            if result.is_ok() {
+                now.insert("back".into(), Some(vec![]));
+                let mut disk = disk.clone();
+                let mut fs = Fs::new();
+                fs.mount(&mut disk).unwrap();
+                let found = tree(&mut fs, &mut disk).unwrap();
+                assert_eq!(found, now, "seed {seed}, round {round}: back");
+                continue;
+            }
+            assert!(
+                result == Err(Error::Full) || !disk.worn.is_empty(),
+                "{result:?}"
+            );
+        }
         // Sometimes the next starts are cut as well.
         loop {
             disk.restart();
@@ -177,13 +203,14 @@ fn run(mut disk: Sim, seed: u64, rounds: usize) -> Outcome {
             }
         }
         disk.left = None;
+        has_all_room = disk.worn.is_empty();
         let found = tree(&mut fs, &mut disk).unwrap();
         assert!(
             found == now || found == new,
             "seed {seed}, round {round}: a mix"
         );
         now = found;
-        if disk.worn.is_empty() {
+        if has_all_room {
             check_space(&fs, &disk.info, &now);
         }
     }
@@ -226,7 +253,7 @@ fn random_calls_on_a_device_that_changes_the_order() {
         256
     };
     with_seeds(|more| {
-        for (seed, unit, erases) in [(11, unit, false), (12, 4, true), (13, unit, true)] {
+        for (seed, unit, erases) in [(11, unit, false), (12, 4, true), (13, 256, false)] {
             let mut disk = Sim::with(24, 2048, unit, erases);
             disk.reorders = true;
             run(disk, seed + more, ROUNDS);
@@ -234,14 +261,17 @@ fn random_calls_on_a_device_that_changes_the_order() {
     });
 }
 
-/// Blocks that lose a bit of each write, and blocks that cannot be erased.
+/// Blocks that lose a bit of each write, and blocks that cannot be erased. The driver notices
+/// all of it, or not.
 #[test]
 fn random_calls_with_worn_blocks() {
     with_seeds(|more| {
-        for (seed, blocks, block) in [(20, 40, 1024), (21, 16, 512), (22, 12, 4096)] {
+        for (seed, blocks, block) in [(20, 40, 1024), (21, 16, 512), (22, 13, 4096)] {
             let mut disk = Sim::new(blocks, block);
             disk.worn = [3, 4, 9, 17, 18].into();
             disk.refuses = [6, 25].into();
+            disk.lazy = [(7, 256), (10, 4096)].into();
+            disk.verifies = more % 2000 == 0;
             run(disk, seed + more, ROUNDS);
         }
     });
