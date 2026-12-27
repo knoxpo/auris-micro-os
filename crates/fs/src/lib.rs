@@ -25,17 +25,24 @@
 //!
 //! Every call gets the disk from outside. Always give the same disk to the same [`Fs`], and let
 //! only one thread at a time use it.
+//!
+//! A disk is a [`RamDisk`], a [`FlashDisk`], or what a driver brings. A [`Volume`] is a part of one,
+//! and a disk itself. So files, and raw access by position, work on all of them.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
 mod disk;
+mod flash;
 mod log;
 mod unit;
+mod volume;
 
 pub use disk::{Disk, DiskError, DiskInfo, RamDisk};
+pub use flash::FlashDisk;
 pub use unit::MAX_BLOCKS;
+pub use volume::Volume;
 
 use log::{Cursor, Extents, FILE, FOLDER, Log, Record, Writer};
 use unit::{DATA, EMPTY_UNIT, Map, NONE, Unit, Units, copy, crc32};
@@ -276,7 +283,7 @@ impl Default for Fs {
 }
 
 /// The state together with its disk, for the time of one call.
-struct Volume<'a> {
+struct Call<'a> {
     fs: &'a mut Fs,
     disk: &'a mut dyn Disk,
 }
@@ -303,8 +310,8 @@ impl Fs {
         }
     }
 
-    fn on<'a>(&'a mut self, disk: &'a mut dyn Disk) -> Volume<'a> {
-        Volume { fs: self, disk }
+    fn on<'a>(&'a mut self, disk: &'a mut dyn Disk) -> Call<'a> {
+        Call { fs: self, disk }
     }
 
     /// Makes an empty volume. Everything on the disk is lost, but not wiped.
@@ -403,7 +410,7 @@ impl Fs {
         other: Option<(&mut Fs, &mut dyn Disk)>,
         to: &str,
     ) -> Result<()> {
-        let mut other = other.map(|(fs, disk)| Volume { fs, disk });
+        let mut other = other.map(|(fs, disk)| Call { fs, disk });
         self.on(disk).copy(from, &mut other, to)
     }
 
@@ -471,7 +478,7 @@ impl Fs {
     }
 }
 
-impl Volume<'_> {
+impl Call<'_> {
     fn reset(&mut self) -> Result<()> {
         let fs = &mut *self.fs;
         fs.log.clear();
@@ -937,14 +944,14 @@ impl Volume<'_> {
     }
 
     /// The volume that a copy goes to.
-    fn target<'b>(&'b mut self, other: &'b mut Option<Volume>) -> Volume<'b> {
+    fn target<'b>(&'b mut self, other: &'b mut Option<Call>) -> Call<'b> {
         match other {
             Some(other) => other.fs.on(other.disk),
             None => self.fs.on(self.disk),
         }
     }
 
-    fn copy(&mut self, from: &str, other: &mut Option<Volume>, to: &str) -> Result<()> {
+    fn copy(&mut self, from: &str, other: &mut Option<Call>, to: &str) -> Result<()> {
         let (mut source, mut file) = (File::new(), File::new());
         self.open(&mut source, from, Open::Read)?;
         let mut result = self.target(other).open(&mut file, to, Open::Replace);

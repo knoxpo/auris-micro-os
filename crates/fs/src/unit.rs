@@ -1,7 +1,7 @@
 //! Units: the smallest pieces that are written, each with its own check. And which blocks are
 //! used. A unit has a number, counted from the start of the volume.
 
-use crate::{DiskError, DiskInfo, Error, Result, Volume};
+use crate::{Call, DiskError, DiskInfo, Error, Result};
 
 const UNIT_BITS: u32 = 8;
 #[cfg(not(feature = "large-units"))]
@@ -175,7 +175,7 @@ impl Units {
     }
 }
 
-impl Volume<'_> {
+impl Call<'_> {
     /// Reads a unit into `units.buf` without looking at its check.
     pub(crate) fn raw(&mut self, at: u32) -> Result<()> {
         let units = &mut self.fs.units;

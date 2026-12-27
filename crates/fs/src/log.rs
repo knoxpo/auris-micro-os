@@ -2,7 +2,7 @@
 //! each change valid. When it is long, what still counts moves to a new one.
 
 use crate::unit::{DATA, EMPTY_UNIT, MAX_BLOCKS, Map, NONE, Unit, copy, word};
-use crate::{Error, File, Fs, MANY_FREE, MAX_CHANGES, MAX_EXTENTS, MAX_NAME, Result, Volume};
+use crate::{Call, Error, File, Fs, MANY_FREE, MAX_CHANGES, MAX_EXTENTS, MAX_NAME, Result};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"AUFS");
 const VERSION: u8 = 1;
@@ -114,7 +114,7 @@ pub struct Cursor {
     /// The current record, and where its name is.
     pub record: Record,
     name: Position,
-    /// Where [`Volume::walk`] goes on. After a step to the next record, this is at its name.
+    /// Where [`Call::walk`] goes on. After a step to the next record, this is at its name.
     position: Position,
     left: usize,
     /// How long the current record is, from its name on.
@@ -240,7 +240,7 @@ impl Fs {
     }
 }
 
-impl Volume<'_> {
+impl Call<'_> {
     // --- Reading ---
 
     /// Goes before the first record.

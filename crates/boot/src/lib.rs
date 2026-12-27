@@ -38,6 +38,26 @@ pub trait Flash {
     }
 }
 
+impl<F: Flash + ?Sized> Flash for &mut F {
+    type Error = F::Error;
+
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), F::Error> {
+        (**self).read(offset, buf)
+    }
+
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), F::Error> {
+        (**self).program(offset, data)
+    }
+
+    fn erase_sector(&mut self, offset: u32) -> Result<(), F::Error> {
+        (**self).erase_sector(offset)
+    }
+
+    fn loadable(&mut self, offset: u32, length: u32) -> Result<bool, F::Error> {
+        (**self).loadable(offset, length)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     A,

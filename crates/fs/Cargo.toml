@@ -11,3 +11,9 @@ publish.workspace = true
 # Units of up to 512 bytes, for disks that cannot write less. Costs 512 bytes of RAM for each
 # volume and 256 for each open file.
 large-units = []
+
+[dependencies]
+auris-boot.workspace = true
+
+[dev-dependencies]
+auris-chip-esp32.workspace = true

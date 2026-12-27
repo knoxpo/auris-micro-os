@@ -332,8 +332,13 @@ fn mounting_writes_nothing_after_a_good_end() {
 
 #[test]
 fn a_disk_in_ram_keeps_the_rules_of_flash() {
-    let mut memory = [0xFF; 1024];
+    // Whatever was in the memory is gone.
+    let mut memory = [0x5A; 1024];
     let mut ram = RamDisk::new(&mut memory);
+    let mut buf = [0; 4];
+    assert_eq!(ram.read(1020, &mut buf), Ok(()));
+    assert_eq!(buf, [0xFF; 4]);
+    assert_eq!(ram.read(2, &mut buf), Err(DiskError::Misaligned));
     assert_eq!(ram.write(0, &[1; 5]), Err(DiskError::Misaligned));
     assert_eq!(ram.write(2, &[1; 4]), Err(DiskError::Misaligned));
     assert_eq!(ram.write(1024, &[1; 4]), Err(DiskError::Outside));
@@ -343,7 +348,6 @@ fn a_disk_in_ram_keeps_the_rules_of_flash() {
     assert_eq!(ram.erase(4, 512), Err(DiskError::Misaligned));
     assert_eq!(ram.erase(0, 512), Ok(()));
     assert_eq!(ram.write(4, &[2; 4]), Ok(()));
-    let mut buf = [0; 4];
     assert_eq!(ram.read(4, &mut buf), Ok(()));
     assert_eq!(buf, [2; 4]);
 }
