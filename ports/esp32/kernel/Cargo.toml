@@ -17,6 +17,7 @@ doctest = false
 [dependencies]
 auris-boot.workspace = true
 auris-crash.workspace = true
+auris-fs.workspace = true
 auris-kernel.workspace = true
 auris-chip-esp32.workspace = true
 auris-runtime-esp32.workspace = true

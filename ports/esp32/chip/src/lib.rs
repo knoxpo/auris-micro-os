@@ -69,6 +69,9 @@ pub const BOOTLOADER: Region = FLASH.bootloader;
 /// Settings, and pairing keys where there is room for them.
 pub const SETTINGS: Region = FLASH.settings;
 pub const CRASH_AND_LOGS: Region = FLASH.crash_and_logs;
+/// For files and raw data of the program. Only on a chip that is large enough, and not in each layout.
+/// `flash::volumes` in `auris-kernel-esp32` makes a disk of it.
+pub const VOLUMES: Option<Region> = FLASH.volumes;
 /// What a test may erase. Any other program must not.
 pub const TEST_SECTOR: Region = FLASH.test_sector();
 

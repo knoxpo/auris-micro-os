@@ -132,6 +132,10 @@ dependencies = [
 [[package]]
 name = "auris-fs"
 version = "0.0.0"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+]
 
 [[package]]
 name = "auris-gpio-button"
@@ -158,6 +162,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-fs",
  "auris-kernel",
  "auris-runtime-esp32",
  "embedded-hal 1.0.0",
@@ -905,7 +910,9 @@ name = "example-esp32-fs-size"
 version = "0.0.0"
 dependencies = [
  "auris",
+ "auris-chip-esp32",
  "auris-fs",
+ "auris-kernel-esp32",
 ]
 
 [[package]]

@@ -5,7 +5,7 @@
 
 use auris_boot::{Flash, RangeError, Region, Slot};
 
-use crate::{LAYOUT, image::PAGE, reg};
+use crate::{LAYOUT, image::PAGE, layout, reg};
 
 const CACHE_CONTROL: usize = 0x3FF0_0040;
 const CACHE_MASK: usize = 0x3FF0_0044;
@@ -13,6 +13,12 @@ const CACHE_STATE: usize = 0x3FF0_03F0;
 const CACHE_ENABLE: u32 = 1 << 3;
 /// The flash page behind each 64 KiB of address space, for core 0.
 const PAGE_TABLE: usize = 0x3FF1_0000;
+
+/// The controller that the ROM uses for commands to the flash chip: where a command starts, and the
+/// first word of the answer.
+const COMMAND: usize = 0x3FF4_2000;
+const ANSWER: usize = 0x3FF4_2080;
+const COMMAND_READ_ID: u32 = 1 << 28;
 
 // Entry points in the ESP32 ROM. They are fixed in silicon.
 const ROM_READ: usize = 0x4006_2ED8;
@@ -80,6 +86,13 @@ impl RomFlash {
                 0xFFFF,
             )
         })
+    }
+
+    /// How large the chip itself says that it is. The bootloader does not ask, so [`size`](Self::size)
+    /// can be more than there is.
+    pub fn chip_size(&mut self) -> Option<u32> {
+        // SAFETY: promised by `new`.
+        layout::chip_size(unsafe { id_uncached() })
     }
 
     /// The size that `configure` told the ROM. The bootloader does that before a program starts.
@@ -193,7 +206,7 @@ unsafe fn cache_restore(control: u32) {
     }
 }
 
-// These three stay separate and free of branches on data, so the compiler has no reason
+// These stay separate and free of branches on data, so the compiler has no reason
 // to put a table in flash. `build.rs` refuses a build without optimisation, which would call
 // into flash here.
 
@@ -206,6 +219,21 @@ unsafe extern "C" fn read_uncached(from: u32, to: *mut u32, length: i32) -> i32 
         let status = rom!(ROM_READ, RomRead)(from, to, length);
         cache_restore(control);
         status
+    }
+}
+
+#[inline(never)]
+#[unsafe(link_section = ".rwtext.auris.id")]
+unsafe extern "C" fn id_uncached() -> u32 {
+    // SAFETY: as in `read_uncached`. The command only reads, and its bit goes away when it is done. The
+    // chip is not busy, because each operation of the ROM waits until it has finished.
+    unsafe {
+        let control = cache_off();
+        reg::write(COMMAND, COMMAND_READ_ID);
+        while reg::read(COMMAND) != 0 {}
+        let id = reg::read(ANSWER);
+        cache_restore(control);
+        id
     }
 }
 

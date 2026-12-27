@@ -1,7 +1,11 @@
 //! Flash for threads, while the kernel runs.
 
 use auris_boot::Flash;
-use auris_chip_esp32::flash::{FlashError, RomFlash};
+use auris_chip_esp32::{
+    LAYOUT, VOLUMES,
+    flash::{FlashError, RomFlash},
+};
+use auris_fs::{DiskError, FlashDisk};
 use auris_kernel::{ThreadCx, flash_window};
 
 /// Splits the work into flash windows, one per page or sector, so that other threads and
@@ -20,6 +24,11 @@ impl<'a> WindowedFlash<'a> {
     /// thread runs in it, so several threads may each have one of these.
     pub fn new(cx: &'a ThreadCx, flash: RomFlash) -> Self {
         Self { cx, flash }
+    }
+
+    /// How large the chip itself says that it is.
+    pub fn chip_size(&mut self) -> Option<u32> {
+        flash_window(self.cx, || self.flash.chip_size())
     }
 }
 
@@ -50,4 +59,30 @@ impl Flash for WindowedFlash<'_> {
     fn erase_sector(&mut self, offset: u32) -> Result<(), FlashError> {
         flash_window(self.cx, || self.flash.erase_sector(offset))
     }
+}
+
+/// The disk for volumes in flash. It does not name the type of the flash: everything with the name of
+/// this package in it goes to instruction RAM, and a disk has no need for that.
+pub type VolumesDisk<'a, P> = FlashDisk<&'a mut (dyn Flash<Error = FlashError> + 'a), P>;
+
+/// The part of flash for volumes, as a disk. Nothing of the system is on it: not the bootloader, the
+/// slots and the slot choice, not settings, crash records or the progress of an update.
+///
+/// `Outside` if the layout has no such part, or if the chip is too small for it.
+///
+/// Several threads may each have one of these, for volumes that are apart, and use settings and
+/// updates at the same time: each window belongs to one of them. While a window is open, only
+/// interrupt handlers in RAM run. Between two windows, more urgent threads do. The others only run
+/// while `pause` sleeps, which comes after each sector that was erased or completed.
+pub fn volumes<'a, P: FnMut()>(
+    flash: &'a mut WindowedFlash,
+    pause: P,
+) -> Result<VolumesDisk<'a, P>, DiskError> {
+    let region = VOLUMES.ok_or(DiskError::Outside)?;
+    // Behind the end of a chip comes its start again, so this must be sure.
+    match flash.chip_size() {
+        Some(size) if size >= region.end => {}
+        _ => return Err(DiskError::Outside),
+    }
+    Ok(FlashDisk::new(flash, region, LAYOUT.sector_size, pause))
 }
