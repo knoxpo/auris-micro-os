@@ -161,8 +161,8 @@ impl Chip {
                 &device,
                 &mut self.flash,
                 || (),
-                |_| ready,
-                |bytes| reply = Some(bytes.to_vec()),
+                || ready,
+                |bytes, _| reply = Some(bytes.to_vec()),
             );
             if let Some(reply) = reply {
                 let fate = (self.to_computer)(self.replies);

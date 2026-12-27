@@ -46,14 +46,17 @@ const BUSY: Duration = Duration::from_millis(3);
 const IDLE: Duration = Duration::from_millis(40);
 /// Without any input for this long, nobody is sending.
 const QUIET: Duration = Duration::from_millis(1000);
+/// Before the reply to a signature check, which takes 0.16 s. So a flood of offers gets a small part
+/// of the time, and less urgent threads the rest.
+const AFTER_CHECK: Duration = Duration::from_millis(1000);
 /// So that the last reply gets out, and can be asked for once more.
 const BEFORE_RESTART: Duration = Duration::from_millis(1500);
 
 /// Waits for `auris ota install` on the other end of the cable, and restarts the device with the new
 /// version. That one has to run for five seconds, or the old one comes back.
 ///
-/// `ready` says whether the device may update now. It is asked before flash is changed for an
-/// update, and again before the restart, which waits until it agrees.
+/// `ready` says whether the device may update now. It is asked before each part is written, so it has
+/// to be quick, and again before the restart. Both wait until it agrees.
 ///
 /// The thread takes all serial input, so nothing else can read it. A thread that is more urgent and
 /// works for longer than 80 ms without a pause makes it miss some. Then the transfer takes longer.
@@ -82,16 +85,21 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
     let mut last_input = cx.now();
     let mut selected: Option<Instant> = None;
     loop {
-        while let Some(byte) = serial::read() {
+        let mut asked = false;
+        // After each request, the restart and less urgent threads get their turn.
+        while !asked && let Some(byte) = serial::read() {
             last_input = cx.now();
             // Lets less urgent threads run between two sectors.
             let pause = || cx.sleep(Duration::from_millis(2));
-            let send = |reply: &[u8]| {
-                while !Console::send_together(reply) {
-                    cx.sleep(Duration::from_millis(1));
+            let send = |reply: &[u8], checked| {
+                asked = true;
+                if checked {
+                    cx.sleep(AFTER_CHECK);
                 }
+                // At most 5 ms. With a sleep, a thread that always prints would fill the room again.
+                while !Console::send_together(reply) {}
             };
-            service.take(byte, &device, &mut flash, pause, |_| ready(), send);
+            service.take(byte, &device, &mut flash, pause, ready, send);
         }
         if !service.is_selected() {
             selected = None;

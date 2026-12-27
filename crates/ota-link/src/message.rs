@@ -134,6 +134,16 @@ impl Reason {
     ];
 }
 
+impl From<NotReady> for Reason {
+    fn from(why: NotReady) -> Self {
+        match why {
+            NotReady::Busy => Self::Busy,
+            NotReady::Power => Self::Power,
+            NotReady::OutputActive => Self::OutputActive,
+        }
+    }
+}
+
 impl<E> From<Error<E>> for Reason {
     fn from(error: Error<E>) -> Self {
         match error {
@@ -150,9 +160,7 @@ impl<E> From<Error<E>> for Reason {
                 Refusal::OlderEpoch => Self::OlderEpoch,
                 Refusal::Bootloader => Self::Bootloader,
                 Refusal::FlashLayout => Self::FlashLayout,
-                Refusal::NotReady(NotReady::Busy) => Self::Busy,
-                Refusal::NotReady(NotReady::Power) => Self::Power,
-                Refusal::NotReady(NotReady::OutputActive) => Self::OutputActive,
+                Refusal::NotReady(why) => why.into(),
             },
             Error::Boot(auris_boot::Error::NotConfirmed) => Self::OnTrial,
             Error::Boot(_) => Self::Flash,
