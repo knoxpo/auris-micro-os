@@ -12,7 +12,10 @@ use std::{
     process::{Command, Output},
 };
 
-use auris_pack::layout::MICRO;
+use auris_pack::{
+    FlashLayout,
+    layout::{ALL, LITE_1M, LITE_512K, MICRO},
+};
 
 /// Knows one project and compiles nothing.
 const RUSTUP: &str = r#"case "$*" in
@@ -55,6 +58,16 @@ fn program() -> Vec<u8> {
 impl Test {
     /// A project with a finished build, and an ordinary file as port.
     fn new(name: &str) -> Self {
+        Self::with(name, &MICRO)
+    }
+
+    fn with(name: &str, layout: &FlashLayout) -> Self {
+        // As in auris.toml, and as in flash.json.
+        let (settings, profile) = match layout.name {
+            "lite-1m" => ("lite\"\nflash_size = \"1MB", "lite with 1MB of flash"),
+            "lite-512k" => ("lite\"\nflash_size = \"512KB", "lite with 512KB of flash"),
+            _ => ("micro", "micro"),
+        };
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("flash-{name}"));
         let _ = fs::remove_dir_all(&folder);
         let linker = "sysroot/xtensa-esp-elf/1/xtensa-esp-elf/bin";
@@ -63,8 +76,8 @@ impl Test {
         }
         let test = Self {
             flash: {
-                let record = auris_pack::record(&MICRO, "app", program(), "0.1.0").unwrap();
-                auris_pack::flash_image(&MICRO, &[1; 64], &program(), &record).unwrap()
+                let record = auris_pack::record(layout, "app", program(), "0.1.0").unwrap();
+                auris_pack::flash_image(layout, &[1; 64], &program(), &record).unwrap()
             },
             folder,
         };
@@ -75,7 +88,9 @@ impl Test {
         test.write("port", "");
         test.write(
             "auris.toml",
-            "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n",
+            &format!(
+                "schema = 1\n[app]\nprofile = \"{settings}\"\nboard = \"boards/device.toml\"\n"
+            ),
         );
         test.write(
             "boards/device.toml",
@@ -86,7 +101,7 @@ impl Test {
             test.folder.display()
         ));
         test.write("target/auris/flash.json", &format!(
-            r#"{{"name":"device","version":"0.1.0","profile":"micro","target":"esp32-wroom-32","auris":"{system}","crc32":{}}}"#,
+            r#"{{"name":"device","version":"0.1.0","profile":"{profile}","target":"esp32-wroom-32","auris":"{system}","crc32":{}}}"#,
             auris_boot::crc32(&test.flash)
         ));
         fs::write(test.folder.join("target/auris/flash.bin"), &test.flash).unwrap();
@@ -169,6 +184,50 @@ fn the_program_comes_first_and_the_reset_last() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("Wrote device 0.1.0 to "), "{text}");
     assert!(text.contains("0x012000 to 0x020000  radio calibration and factory data"));
+}
+
+/// The two writes on a chip of 4 MiB that is full of old data, for every layout.
+#[test]
+fn nothing_beyond_the_profile_is_written() {
+    for (layout, order) in [
+        (MICRO, [PROGRAM, BOOTLOADER]),
+        (LITE_1M, ["0x10000 no-reset", BOOTLOADER]),
+        (LITE_512K, ["0x10000 no-reset", BOOTLOADER]),
+    ] {
+        let test = Test::with(&format!("layout-{}", layout.name), &layout);
+        let output = test.run(&["--no-build"]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(test.order(), order);
+        let mut written = vec![false; 4 << 20];
+        for (i, (start, ..)) in test.writes().iter().enumerate() {
+            let start = usize::from_str_radix(start.trim_start_matches("0x"), 16).unwrap();
+            let bytes = fs::read(test.folder.join(format!("written-{}", i + 1))).unwrap();
+            assert!(bytes == test.flash[start..][..bytes.len()]);
+            // espflash erases whole sectors, so a part of one would reach further.
+            assert_eq!((start % 4096, bytes.len() % 4096), (0, 0));
+            written[start..][..bytes.len()].fill(true);
+        }
+        let end = written.iter().rposition(|w| *w).unwrap() + 1;
+        assert_eq!(end as u32, layout.boot.slots[1], "{}", layout.name);
+        assert!(end as u32 <= layout.size);
+        let text = String::from_utf8(output.stdout).unwrap();
+        let beyond = format!("{:#08x} to end       not used by this profile", layout.size);
+        assert_eq!(text.contains(&beyond), layout.name != "micro", "{text}");
+    }
+}
+
+/// A build stays in the folder when the settings change. It must not get to the board then.
+#[test]
+fn a_build_for_another_layout_is_refused() {
+    for (layout, other) in ALL.iter().zip([MICRO, LITE_512K, LITE_1M]) {
+        let test = Test::with("other-layout", layout);
+        let settings = fs::read_to_string(test.folder.join("auris.toml")).unwrap();
+        let new = Test::with("other-layout", &other);
+        new.write("auris.toml", &settings);
+        let output = new.run(&["--no-build"]);
+        assert_fails(&output, 1, "other settings: profile was ");
+        assert!(new.writes().is_empty());
+    }
 }
 
 #[test]

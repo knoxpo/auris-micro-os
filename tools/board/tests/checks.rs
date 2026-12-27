@@ -393,6 +393,56 @@ fn services_are_refused() {
     }
 }
 
+/// A profile with one size does not need it, and one with two has no default that could surprise.
+#[test]
+fn a_flash_size_has_to_belong_to_the_profile() {
+    let with = |lines: &str| APP.replace("profile = \"micro\"", lines);
+    for (settings, name) in [
+        ("profile = \"micro\"", "micro"),
+        ("profile = \"micro\"\nflash_size = \"2MB\"", "micro"),
+        (
+            "profile = \"lite\"\nflash_size = \"1MB\"",
+            "lite with 1MB of flash",
+        ),
+        (
+            "profile = \"lite\"\nflash_size = \"512KB\"",
+            "lite with 512KB of flash",
+        ),
+    ] {
+        let project = read(&with(settings), BOARD, TARGETS).unwrap();
+        assert_eq!(project.profile_name(), name);
+    }
+    for (settings, message) in [
+        (
+            "profile = \"lite\"",
+            "auris.toml:3: the profile lite needs a flash_size, which is 1MB or 512KB",
+        ),
+        (
+            "profile = \"lite\"\nflash_size = \"2MB\"",
+            "auris.toml:4: the profile lite takes 1MB or 512KB of flash, not 2MB",
+        ),
+        (
+            "profile = \"lite\"\nflash_size = \"1024KB\"",
+            "auris.toml:4: the profile lite takes 1MB or 512KB of flash, not 1024KB",
+        ),
+        (
+            "profile = \"lite\"\nflash_size = 1",
+            "auris.toml:4: flash_size in [app] has to be text",
+        ),
+        (
+            "profile = \"micro\"\nflash_size = \"4MB\"",
+            "auris.toml:4: the profile micro takes 2MB of flash, not 4MB",
+        ),
+        (
+            "profile = \"nano\"\nflash_size = \"256KB\"",
+            "auris.toml:3: the profile nano is planned and does not work yet. Use lite or micro",
+        ),
+    ] {
+        let error = lines(&read(&with(settings), BOARD, TARGETS).unwrap_err().problems);
+        assert!(error.starts_with(message), "{error}");
+    }
+}
+
 /// HW-008 for the profile and the chip, which needs targets that do not exist.
 #[test]
 fn profile_target_and_driver_have_to_fit() {
@@ -403,6 +453,33 @@ fn profile_target_and_driver_have_to_fit() {
     assert!(error.starts_with(message), "{error}");
     let enough = text.replace("\"4MB\"", "\"2MB\"");
     assert!(read(APP, BOARD, &[(id, &enough)]).is_ok());
+
+    let lite = |size: &str| {
+        let line = format!("profile = \"lite\"\nflash_size = \"{size}\"");
+        APP.replace("profile = \"micro\"", &line)
+    };
+    assert_eq!(
+        read(&lite("1MB"), BOARD, &[(id, &small)])
+            .unwrap()
+            .flash_size
+            .layout,
+        "lite-1m"
+    );
+    let tiny = text.replace("\"4MB\"", "\"512KB\"");
+    let error = lines(
+        &read(&lite("1MB"), BOARD, &[(id, &tiny)])
+            .unwrap_err()
+            .problems,
+    );
+    let message = "auris.toml:4: HW-008: the profile lite needs 1024 KiB of flash, but esp32-wroom-32 has 512 KiB. Choose a smaller flash size or another target";
+    assert_eq!(error, message);
+    assert_eq!(
+        read(&lite("512KB"), BOARD, &[(id, &tiny)])
+            .unwrap()
+            .flash_size
+            .layout,
+        "lite-512k"
+    );
 
     let other = text.replace("chip = \"esp32\"", "chip = \"esp32c6\"");
     let board = example("HW-101-pass.toml").unwrap();

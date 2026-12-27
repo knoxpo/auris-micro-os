@@ -77,7 +77,7 @@ pub fn run() -> Result<String, Failure> {
         let name = style(project::name(folder)).for_stderr().bold();
         print_error(&match project::find(folder) {
             Ok(project) => {
-                let (profile, board) = (project.files.profile.id, &project.files.board_file);
+                let (profile, board) = (project.files.profile_name(), &project.files.board_file);
                 format!("Project {name}, profile {profile}, {board}")
             }
             Err(_) => format!(

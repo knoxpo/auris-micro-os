@@ -75,7 +75,12 @@ pub const COMMANDS: &[Command] = &[
             flag(
                 "--profile",
                 "<ID>",
-                "flash budget: micro. The other profiles are planned",
+                "flash budget: lite or micro. The other profiles are planned",
+            ),
+            flag(
+                "--flash-size",
+                "<SIZE>",
+                "for lite: 1MB or 512KB. Without it, 1MB if that fits",
             ),
             flag("--target", "<ID>", "chip or module, such as esp32-wroom-32"),
             flag(
@@ -106,8 +111,8 @@ pub const COMMANDS: &[Command] = &[
         word: "",
         details: "\
 Compiles the project in the current folder and its bootloader, checks them, and writes
-target/auris/flash.bin, which holds the first 1 MiB of flash. It reports how much flash and
-memory they take, what is in the program and why, and also writes that to
+target/auris/flash.bin, which holds the start of flash with both. It reports how much flash
+and memory they take, what is in the program and why, and also writes that to
 target/auris/report.json.",
         options: &[LOCKED],
         example: "auris build --locked",
@@ -119,7 +124,7 @@ target/auris/report.json.",
         word: "",
         details: "\
 Builds, writes the program and the bootloader to the board, and restarts it. Calibration,
-factory data and settings on the board stay.",
+factory data and settings on the board stay, if it had the same profile and size before.",
         options: &[
             PORT,
             flag("--no-build", "", "write the result of the last build"),

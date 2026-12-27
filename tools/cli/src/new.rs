@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use auris_board::{PROFILES, TARGETS};
+use auris_board::{FlashSize, PROFILES, Profile, TARGETS, flash_kib};
 
 use crate::{
     IS_RELEASE,
@@ -59,6 +59,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let ask = prompt::allowed();
     let given = |name: &str| options.value(name).map(str::to_owned);
     let (name, profile) = (options.word.clone(), given("--profile"));
+    let size = given("--flash-size");
     let (target, board) = (given("--target"), given("--board"));
     // Everything that is there is checked before the first question, so that nobody answers for
     // a command that cannot work.
@@ -71,12 +72,28 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         }
     }
     match &profile {
-        Some(id) => check_profile(id)?,
-        None if ask => {}
+        Some(id) => {
+            let profile = check_profile(id)?;
+            if size.is_some() {
+                profile.size(size.as_deref()).map_err(Failure::usage)?;
+            }
+        }
+        None if ask => {
+            if let Some(size) = &size
+                && !PROFILES
+                    .iter()
+                    .any(|p| p.sizes.iter().any(|s| s.id == size))
+            {
+                let message = format!("no profile takes {size} of flash");
+                return Err(Failure::usage(message));
+            }
+        }
         None => {
-            return Err(Failure::usage("--profile is missing. Use --profile micro")
-                .with_list(profile_list())
-                .with_fields(vec![("profiles", profiles_json())]));
+            return Err(Failure::usage(
+                "--profile is missing. Use --profile lite or --profile micro",
+            )
+            .with_list(profile_list())
+            .with_fields(vec![("profiles", profiles_json())]));
         }
     }
     let no_module = target.is_none() && board.is_none();
@@ -94,18 +111,31 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             || no_module
             || (auris.is_some() && !options.has("--os-path")));
     let name = name.map_or_else(ask_name, Ok)?;
-    let profile = profile.map_or_else(ask_profile, Ok)?;
+    let (profile, size) = match profile {
+        Some(id) => (check_profile(&id)?, size),
+        None => ask_profile(size)?,
+    };
     let (target, board) = if no_module {
         ask_module()?
     } else {
         (target, board)
     };
     let (target, chip) = choose_target(TARGETS, target.as_deref(), board.as_deref())?;
+    let flash = flash_kib(value(
+        find(TARGETS, target).unwrap_or_default(),
+        "flash_size",
+    ));
+    let size = choose_size(profile, size.as_deref(), target, flash.unwrap_or_default())?;
+    // A profile with one size does not need it in the settings.
+    let several = profile.sizes.len() > 1;
     let module = match &board {
         Some(board) => ["--board", board],
         None => ["--target", target],
     };
-    let mut again = vec!["new", &name, "--profile", &profile];
+    let mut again = vec!["new", &name, "--profile", profile.id];
+    if several {
+        again.extend(["--flash-size", size.id]);
+    }
     again.extend(module);
     if let Some(path) = &auris {
         again.extend(["--os-path", path]);
@@ -117,6 +147,10 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         None => (name.clone(), empty_board(&name, target)),
     };
     let board = format!("boards/{board}.toml");
+    let size_line = match several {
+        true => format!("flash_size = \"{}\"\n", size.id),
+        false => String::new(),
+    };
     let manifest = MANIFEST
         .replace("{name}", &name)
         .replace("{chip}", chip)
@@ -126,7 +160,10 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         ("Cargo.lock".into(), LOCKFILE.into()),
         (
             "auris.toml".into(),
-            format!("schema = 1\n\n[app]\nprofile = \"{profile}\"\nboard = \"{board}\"\n"),
+            format!(
+                "schema = 1\n\n[app]\nprofile = \"{}\"\n{size_line}board = \"{board}\"\n",
+                profile.id
+            ),
         ),
         (board.clone(), board_file),
         ("build.rs".into(), BUILD.into()),
@@ -141,14 +178,17 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         return Ok(object(&[
             ("ok", "true".into()),
             ("name", string(&name)),
-            ("profile", string(&profile)),
+            ("profile", string(profile.id)),
+            ("flash_size", string(size.id)),
             ("target", string(target)),
             ("board", string(&board)),
             ("files", array(files.iter().map(|(path, _)| string(path)))),
         ]));
     }
-    let text =
-        format!("Created {name}\n  profile  {profile}\n  target   {target}\n  board    {board}");
+    let text = format!(
+        "Created {name}\n  profile  {}\n  target   {target}\n  board    {board}",
+        profile.with_size(size)
+    );
     if !ui::is_shown() {
         return Ok(format!("{text}\nNext: cd {name} && auris build"));
     }
@@ -220,20 +260,39 @@ fn check_name(name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-fn check_profile(id: &str) -> Result<(), Failure> {
+fn check_profile(id: &str) -> Result<&'static Profile, Failure> {
     let hint = match PROFILES.iter().any(|p| p.id == id) {
         true => String::new(),
         false => did_you_mean(id, PROFILES.iter().map(|p| p.id)),
     };
     auris_board::profile(id)
-        .map(|_| ())
         .map_err(|e| Failure::usage(format!("{e}{}", hint.replacen(' ', ". ", 1))))
+}
+
+/// The size that was given, or the largest that the target has.
+fn choose_size(
+    profile: &'static Profile,
+    given: Option<&str>,
+    target: &str,
+    target_kib: u32,
+) -> Result<&'static FlashSize, Failure> {
+    let size = match given {
+        Some(_) => Some(profile.size(given).map_err(Failure::usage)?),
+        None => profile.sizes.iter().find(|s| s.kib <= target_kib),
+    };
+    size.filter(|s| s.kib <= target_kib).ok_or_else(|| {
+        let what = given.map_or("any size of it", |size| size);
+        Failure::usage(format!(
+            "the target {target} has {target_kib} KiB of flash, which is not enough for the profile {} with {what}",
+            profile.id
+        ))
+    })
 }
 
 fn profile_list() -> String {
     let mut list = String::from("Profiles, with their planned budget for the whole flash:");
     for (i, p) in PROFILES.iter().enumerate() {
-        let state = if p.works { "" } else { "planned" };
+        let state = if p.works() { "" } else { "planned" };
         let line = format!("\n  {}  {:<10}  {:<14}  {state}", i + 1, p.id, p.flash);
         list += line.trim_end();
     }
@@ -245,7 +304,8 @@ fn profiles_json() -> String {
         object(&[
             ("id", string(p.id)),
             ("flash", string(p.flash)),
-            ("available", p.works.to_string()),
+            ("flash_sizes", array(p.sizes.iter().map(|s| string(s.id)))),
+            ("available", p.works().to_string()),
         ])
     }))
 }
@@ -274,11 +334,12 @@ fn ask_name() -> Result<String, Failure> {
     })
 }
 
-fn ask_profile() -> Result<String, Failure> {
+/// Also asks for the size, if the profile has several and none was given.
+fn ask_profile(size: Option<String>) -> Result<(&'static Profile, Option<String>), Failure> {
     let items: Vec<_> = PROFILES
         .iter()
         .map(|p| {
-            let state = if p.works { "" } else { ", planned" };
+            let state = if p.works() { "" } else { ", planned" };
             (
                 p.id,
                 p.id.to_owned(),
@@ -286,13 +347,34 @@ fn ask_profile() -> Result<String, Failure> {
             )
         })
         .collect();
-    let works = PROFILES.iter().find(|p| p.works).map(|p| p.id);
+    // Most boards that work have enough for it.
+    let first = Some("micro");
     loop {
-        let id = prompt::select("How much flash may it take?", &items, works)?;
-        match check_profile(id) {
-            Ok(()) => return Ok(id.to_owned()),
-            Err(planned) => print_error(planned.message()),
+        let id = prompt::select("How much flash may it take?", &items, first)?;
+        let profile = match check_profile(id) {
+            Ok(profile) => profile,
+            Err(planned) => {
+                print_error(planned.message());
+                continue;
+            }
+        };
+        if size.is_some() {
+            match profile.size(size.as_deref()) {
+                Ok(_) => return Ok((profile, size)),
+                Err(e) => print_error(&e),
+            }
+            continue;
         }
+        if profile.sizes.len() == 1 {
+            return Ok((profile, None));
+        }
+        let sizes: Vec<_> = profile
+            .sizes
+            .iter()
+            .map(|s| (s.id, s.id.to_owned(), String::new()))
+            .collect();
+        let size = prompt::select("How large is that flash?", &sizes, None)?;
+        return Ok((profile, Some(size.to_owned())));
     }
 }
 
@@ -510,6 +592,38 @@ mod tests {
         let targets = [TARGETS[0], ("other", "")];
         let result = choose_target(&targets, Some("other"), Some("esp32-devkit-v1"));
         assert!(message(result).contains("has the target esp32-wroom-32, but --target says other"));
+    }
+
+    /// There is no smaller target so far.
+    #[test]
+    fn the_size_never_exceeds_the_target() {
+        let lite = auris_board::profile("lite").unwrap();
+        let size = |given, kib| choose_size(lite, given, "module", kib).map(|s| s.id);
+        for (given, kib, expected) in [
+            (None, 4096, "1MB"),
+            (None, 1024, "1MB"),
+            (None, 1023, "512KB"),
+            (None, 512, "512KB"),
+            (Some("512KB"), 4096, "512KB"),
+            (Some("1MB"), 1024, "1MB"),
+        ] {
+            assert_eq!(size(given, kib).ok(), Some(expected));
+        }
+        for (given, kib, expected) in [
+            (
+                None,
+                511,
+                "has 511 KiB of flash, which is not enough for the profile lite with any",
+            ),
+            (Some("1MB"), 512, "not enough for the profile lite with 1MB"),
+            (
+                Some("2MB"),
+                4096,
+                "the profile lite takes 1MB or 512KB of flash, not 2MB",
+            ),
+        ] {
+            assert!(message(size(given, kib)).contains(expected));
+        }
     }
 
     #[test]

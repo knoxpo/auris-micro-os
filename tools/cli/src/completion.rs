@@ -224,8 +224,13 @@ fn values(flag: &Flag) -> Vec<Candidate> {
     match flag.name {
         "--profile" => PROFILES
             .iter()
-            .filter(|p| p.works)
+            .filter(|p| p.works())
             .map(|p| (p.id.into(), format!("{} of flash", p.flash)))
+            .collect(),
+        "--flash-size" => PROFILES
+            .iter()
+            .flat_map(|p| p.sizes.iter().map(move |s| (p, s)))
+            .map(|(p, s)| (s.id.into(), format!("for {}", p.id)))
             .collect(),
         "--target" => new::targets(),
         "--board" => new::boards(),
@@ -269,9 +274,13 @@ mod tests {
         let of = |line: &str| names(line).join(" ");
         assert_eq!(of("f"), "flash");
         assert_eq!(of("--"), "--version --help");
-        assert_eq!(of("new device --profile "), "micro");
+        assert_eq!(of("new device --profile "), "lite micro");
         assert_eq!(of("new --profile=m"), "--profile=micro");
         assert_eq!(of("new --profile=x"), "");
+        assert_eq!(
+            of("new device --profile lite --flash-size "),
+            "1MB 512KB 2MB"
+        );
         assert_eq!(of("new --board "), "esp32-devkit-v1 esp32-bench");
         assert_eq!(
             of("new --board=esp32-devkit-v1 --b"),
