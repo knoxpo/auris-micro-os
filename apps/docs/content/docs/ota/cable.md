@@ -48,7 +48,7 @@ A no in the middle keeps what has arrived. `auris ota install` asks again for 30
 - A less urgent thread that prints without a pause should not stop the replies, but nobody has tried that on the ESP32.
 - With `nano`, the build stops, because Nano has one slot.
 
-In the test program, all of this takes about 66 KB of flash and 17.5 KB of memory, 16 KiB of it for the stack. The thread used up to 7,420 bytes of the stack in the emulator. A program without the feature stays the same to the byte.
+In the test program, all of this takes about 66 KB of flash and 17.5 KB of memory, 16 KiB of it for the stack. The thread used up to 7,196 bytes of the stack in the emulator. A program without the feature stays the same to the byte.
 
 ## What the device does
 
