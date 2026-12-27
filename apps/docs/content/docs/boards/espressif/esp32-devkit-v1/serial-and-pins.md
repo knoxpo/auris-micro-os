@@ -9,7 +9,7 @@ code:
 
 # Serial and pins
 
-These are parts of `auris-chip-esp32`, for the port and its tests. A program with the `auris` package prints with `println!`. In `main`, it has no access to pins yet. The [board module](../sdk/board-module.md) of phase 3 adds that.
+These are parts of `auris-chip-esp32`, for the port and its tests. A program with the `auris` package prints with `println!`. In `main`, it has no access to pins yet. The [board module](../../../sdk/board-module.md) of phase 3 adds that.
 
 ## Output
 

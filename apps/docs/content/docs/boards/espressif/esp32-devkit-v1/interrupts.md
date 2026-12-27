@@ -6,7 +6,7 @@ code: [ports/esp32/runtime/src/interrupt.rs, ports/esp32/chip/src/interrupt.rs]
 
 # Interrupts of the ESP32
 
-[Interrupts](../kernel/interrupts.md) explains how handlers and threads work together. This page is about the chip.
+[Interrupts](../../../kernel/interrupts.md) explains how handlers and threads work together. This page is about the chip.
 
 ## Levels
 
@@ -35,7 +35,7 @@ If all places of a level are taken, `connect` panics. Handlers of the same level
 - It runs on a stack that all handlers share. So a thread needs room for only one saved set of registers.
 - It has to clear the interrupt at its source, or it runs again and again.
 - Floating point is off. Using it raises an exception.
-- If its code is in flash, it waits while flash is written. See [flash windows](../kernel/flash-windows.md).
+- If its code is in flash, it waits while flash is written. See [flash windows](../../../kernel/flash-windows.md).
 
 ## Two ways to switch threads
 

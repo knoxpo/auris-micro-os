@@ -288,7 +288,7 @@ export default function MicroOs() {
             {
               title: 'Its own code, down to the chip',
               text: 'The kernel, the start-up and the bootloader link no package from the maker of the chip.',
-              url: '/docs/esp32/start-up',
+              url: '/docs/boards/espressif/esp32-devkit-v1/start-up',
             },
             {
               title: 'Ready for the next chip',

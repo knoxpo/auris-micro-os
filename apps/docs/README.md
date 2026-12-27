@@ -18,6 +18,11 @@ bun run check    # checks links, pages and types, and builds the site to dist/
 Pages are Markdown files in `content/docs`. [meta.json](content/docs/meta.json) lists them: modules,
 one per product, with sections, and the pages of each. A page that is not listed is an error.
 
+An entry of a section can also be a folder: `title`, `folder` and `pages`. Boards are sorted that way,
+by manufacturer and then by board, so another board gets a folder beside `esp32-devkit-v1`, and another
+manufacturer one beside `espressif`. Sections in `hidden` are not in the sidebar. The footer links to
+them, and the sidebar shows them while a reader is there.
+
 Each page starts like this:
 
 ```markdown

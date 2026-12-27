@@ -14,7 +14,7 @@ code:
 
 The crystal of 40 MHz drives a PLL, and the processor runs from that. `clock::set` takes `Speed::Mhz240` or `Speed::Mhz160`. The runtime sets 240 MHz at the start. The peripheral clock is 80 MHz in both cases.
 
-The clock was compared with that of a Mac, three times for 120 seconds. This is from [the result](../../../../../benchmarks/esp32-clock-f99c0e156719.txt):
+The clock was compared with that of a Mac, three times for 120 seconds. This is from [the result](../../../../../../../benchmarks/esp32-clock-f99c0e156719.txt):
 
 | Run | Difference from 240 MHz | Uncertainty |
 |---|---|---|
@@ -26,7 +26,7 @@ The uncertainty comes from the serial line between the two. The error of the Mac
 
 ## The clock of the system
 
-Timer 0 of timer group 0 is a 64-bit counter of microseconds with one alarm. The kernel gets its [time](../kernel/time.md) from it, and sets its alarm for the next deadline. It goes on while flash is written.
+Timer 0 of timer group 0 is a 64-bit counter of microseconds with one alarm. The kernel gets its [time](../../../kernel/time.md) from it, and sets its alarm for the next deadline. It goes on while flash is written.
 
 ## A second timer
 

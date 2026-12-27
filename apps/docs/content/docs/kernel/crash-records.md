@@ -30,7 +30,7 @@ Writing flash while the system is failing is not safe. So a crash writes only to
 # The next start stores the record in flash | And prints it
 ```
 
-A hang leads to a reset only while a [watchdog](../esp32/watchdog.md) runs. With the `auris` package, that is for the first five seconds. Nothing of the program could run any more then. The next start sees that the watchdog caused the reset and makes the record itself. The name of the running thread is still in RTC memory.
+A hang leads to a reset only while a [watchdog](../boards/espressif/esp32-devkit-v1/watchdog.md) runs. With the `auris` package, that is for the first five seconds. Nothing of the program could run any more then. The next start sees that the watchdog caused the reset and makes the record itself. The name of the running thread is still in RTC memory.
 
 ```states Where a record is
 # * No record @ 0,0 | The program runs

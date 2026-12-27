@@ -12,9 +12,9 @@ import { compared, programSize, variants } from './variants';
 
 test('every link of the home and product pages leads somewhere', async () => {
   const known = new Set<string>(['/', ...products.map(({ url }) => url)]);
-  for (const { sections } of meta.modules)
-    for (const { pages } of sections)
-      for (const page of pages) known.add(`/docs/${page}`.replace(/\/index$/, ''));
+  // Every address is in the list as text, however deep its folder is.
+  for (const [, page] of JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g))
+    known.add(`/docs/${page}`.replace(/\/index$/, ''));
   const links: string[] = [];
   for await (const file of new Glob('**/*.{ts,tsx}').scan(import.meta.dir)) {
     if (file.endsWith('.test.ts')) continue;

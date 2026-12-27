@@ -232,7 +232,7 @@ export default function Ota() {
         text={
           <>
             Both versions lie complete in the flash, so the old one is never touched while the new one is
-            written. <Link to="/docs/esp32/memory">The whole map</Link>
+            written. <Link to="/docs/boards/espressif/esp32-devkit-v1/memory">The whole map</Link>
           </>
         }
       >

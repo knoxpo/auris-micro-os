@@ -41,11 +41,11 @@ import MicroOs from './products/micro-os';
 import Ota from './products/ota';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
-import { withIcons } from './marks';
+import { type Aside, withIcons } from './marks';
 import { Copyright, DocsNav, Logo, menu, repository } from './site';
 import './style.css';
 
-type Data = SiteData<PageTree.Root>;
+type Data = SiteData<PageTree.Root> & { asides: Aside[] };
 
 /** The path that the site is served below, such as `/` or `/docs-site/`. */
 const base = import.meta.env.BASE_URL;
@@ -212,7 +212,8 @@ function Search({ data, ...props }: SharedProps & { data: Data }) {
 function Documentation({ data }: { data: Data }) {
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const page = data.pages.find((entry) => entry.url === pathname);
-  const tree = useMemo(() => withIcons(data.tree), [data.tree]);
+  const aside = data.asides.find(({ pages }) => pages.some(({ url }) => url === pathname));
+  const tree = useMemo(() => withIcons(data.tree, aside), [data.tree, aside]);
   return (
     <DocsLayout
       tree={tree}

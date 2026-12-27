@@ -18,7 +18,7 @@ A program that fails does not stay broken: the device resets, keeps a record, an
 | A processor exception, such as reading an address that is not allowed | At once | Registers on the serial port, then as for a panic |
 | A thread overruns its stack | At the next [switch](../kernel/threads.md#stacks) | As for a panic |
 | The main stack or the interrupt stack overflows | At once, by a watchpoint of the processor | As for a panic |
-| The whole system hangs during the first five seconds | By the [watchdog](../esp32/watchdog.md) | Reset, and a record at the next start |
+| The whole system hangs during the first five seconds | By the [watchdog](../boards/espressif/esp32-devkit-v1/watchdog.md) | Reset, and a record at the next start |
 
 The [crash record](../kernel/crash-records.md) says which thread was running. The next start prints it.
 

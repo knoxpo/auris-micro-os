@@ -17,7 +17,7 @@ The flash has two slots, A and B. Each can hold a whole program. So a new versio
 | Slot A | `0x020000` | 896 KiB |
 | Slot B | `0x100000` | 896 KiB |
 
-The build allows a program 704 KiB. The [memory map](../esp32/memory.md) shows the rest of the flash.
+The build allows a program 704 KiB. The [memory map](../boards/espressif/esp32-devkit-v1/memory.md) shows the rest of the flash.
 
 ## What the bootloader does
 

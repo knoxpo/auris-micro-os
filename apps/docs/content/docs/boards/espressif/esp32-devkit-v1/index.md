@@ -4,7 +4,7 @@ branch: main
 code: [boards/esp32-devkit-v1/board.toml, targets/esp32-wroom-32.toml, tools/cli/src/new.rs]
 ---
 
-# ESP32 DevKit V1
+# The DevKit V1 board
 
 This is the board that Auris is developed and tested on.
 

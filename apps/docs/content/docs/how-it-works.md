@@ -18,7 +18,7 @@ code:
 - [Slots](ota/slots.md): It checks the SHA-256 of the whole image before it starts it.
 - [Trial](ota/trial.md): A new version gets one start to show that it works.
 # The runtime | Sets up the processor
-- [Start-up](esp32/start-up.md): Stack, vectors, 240 MHz, and the clock in microseconds.
+- [Start-up](boards/espressif/esp32-devkit-v1/start-up.md): Stack, vectors, 240 MHz, and the clock in microseconds.
 # The start package | Prepares the system
 - [Crash records](kernel/crash-records.md): If the last run crashed, its record is printed and moved to flash.
 # * The kernel | Starts all threads that app! names

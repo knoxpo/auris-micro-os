@@ -22,7 +22,7 @@ export type GuideFile =
   | {
       type: 'meta';
       path: string;
-      data: { title?: string; description?: string; pages?: string[]; root?: boolean };
+      data: { title?: string; description?: string; pages?: string[]; root?: boolean; defaultOpen?: boolean };
     };
 
 /** The top of a page: what it describes, and where that code is. */
@@ -39,11 +39,40 @@ interface Source {
   section: string;
 }
 
+/** A page, or a folder that opens and closes in the sidebar. A folder holds the pages below its path. */
+type Entry = string | { title: string; folder: string; pages: Entry[] };
+
+interface Section {
+  title: string;
+  pages: Entry[];
+}
+
 interface Module {
   title: string;
   description: string;
-  sections: Array<{ title: string; pages: string[] }>;
+  sections: Section[];
+  /** Pages that have an address and are found by search, but are not in the sidebar. */
+  hidden?: Section[];
 }
+
+const pagesIn = (entries: Entry[]): string[] =>
+  entries.flatMap((entry) => (typeof entry === 'string' ? entry : pagesIn(entry.pages)));
+
+/** The `meta.json` of each folder in the sidebar. Fumadocs names the pages from their folder on. */
+const foldersIn = (entries: Entry[], module: string): GuideFile[] =>
+  entries.flatMap((entry) => {
+    if (typeof entry === 'string') return [];
+    const pages = entry.pages.map((inner) => {
+      const path = typeof inner === 'string' ? inner : inner.folder;
+      if (!path.startsWith(`${entry.folder}/`)) throw new Error(`${path} is not in ${entry.folder}`);
+      return path.slice(entry.folder.length + 1);
+    });
+    const { title, folder } = entry;
+    return [
+      { type: 'meta', path: `${module}/${folder}/meta.json`, data: { title, pages, defaultOpen: true } },
+      ...foldersIn(entry.pages, module),
+    ];
+  });
 
 const folderOf = (module: Module) => `(${module.title.toLowerCase().replaceAll(' ', '-')})`;
 
@@ -53,8 +82,8 @@ async function sources() {
     await readFile(join(content, 'meta.json'), 'utf8'),
   );
   const list = modules.flatMap((module) =>
-    module.sections.flatMap(({ title, pages }) =>
-      pages.map(
+    [...module.sections, ...(module.hidden ?? [])].flatMap(({ title, pages }) =>
+      pagesIn(pages).map(
         (slug): Source => ({
           path: join(content, `${slug}.md`),
           page: `${folderOf(module)}/${slug}.md`,
@@ -172,9 +201,15 @@ export async function guideFiles(): Promise<GuideFile[]> {
           title: module.title,
           description: module.description,
           root: true,
-          pages: module.sections.flatMap(({ title, pages }) => [`---${title}---`, ...pages]),
+          pages: module.sections.flatMap(({ title, pages }) => [
+            `---${title}---`,
+            ...pages.map((entry) => (typeof entry === 'string' ? entry : entry.folder)),
+          ]),
         },
       }),
+    ),
+    ...modules.flatMap((module) =>
+      module.sections.flatMap(({ pages }) => foldersIn(pages, folderOf(module))),
     ),
   ];
   for (const { path, page, section } of list) {
@@ -212,4 +247,19 @@ export async function guideFiles(): Promise<GuideFile[]> {
     });
   }
   return files;
+}
+
+/** The hidden sections, with the titles and addresses of their pages. */
+export async function asides(pages: Array<{ url: string; title: string }>) {
+  const { modules } = await sources();
+  return modules.flatMap((module, index) =>
+    (module.hidden ?? []).map(({ title, pages: entries }) => ({
+      module: index,
+      title,
+      pages: pagesIn(entries).map((slug) => {
+        const url = urlOf(`${slug}.md`);
+        return { url, title: pages.find((page) => page.url === url)?.title ?? slug };
+      }),
+    })),
+  );
 }

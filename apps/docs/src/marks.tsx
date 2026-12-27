@@ -7,7 +7,6 @@ import {
   Layers,
   Lightbulb,
   type LucideIcon,
-  Microchip,
   Package,
   Rocket,
   SquareTerminal,
@@ -67,7 +66,6 @@ const groups: Record<string, LucideIcon> = {
   Kernel: Layers,
   SDK: Package,
   Boards: CircuitBoard,
-  'ESP32 port': Microchip,
   Contributing: GitBranch,
   Commands: SquareTerminal,
   Reference: BookText,
@@ -98,16 +96,31 @@ function grouped(nodes: PageTree.Node[], module: string): PageTree.Node[] {
   return result;
 }
 
+/** Pages that are not in the sidebar, shown there as a last group while the reader is on one. */
+export interface Aside {
+  /** The module that lists them, by its place. */
+  module: number;
+  title: string;
+  pages: Array<{ title: string; url: string }>;
+}
+
 /** Give modules their marks and groups their icons. The tree comes from JSON, which has neither. */
-export function withIcons(tree: PageTree.Root): PageTree.Root {
+export function withIcons(tree: PageTree.Root, aside?: Aside): PageTree.Root {
+  const extra = (module: number): PageTree.Node[] =>
+    aside?.module === module
+      ? [
+          { type: 'separator', name: aside.title },
+          ...aside.pages.map(({ title, url }): PageTree.Item => ({ type: 'page', name: title, url })),
+        ]
+      : [];
   return {
     ...tree,
-    children: tree.children.map((node) =>
+    children: tree.children.map((node, i) =>
       node.type === 'folder' && typeof node.name === 'string'
         ? {
             ...node,
             icon: <ModuleMark name={node.name} />,
-            children: grouped(node.children, node.name),
+            children: grouped([...node.children, ...extra(i)], node.name),
           }
         : node,
     ),

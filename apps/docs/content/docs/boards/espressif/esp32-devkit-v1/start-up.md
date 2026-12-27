@@ -29,7 +29,7 @@ Null pointers raise an exception. Reading an empty address between `0x20000000` 
 
 ## Exceptions
 
-An exception prints its cause, the address and all registers, and then panics with the same message. So it also leaves a [crash record](../kernel/crash-records.md). An interrupt that is enabled without a handler is reported in the same way.
+An exception prints its cause, the address and all registers, and then panics with the same message. So it also leaves a [crash record](../../../kernel/crash-records.md). An interrupt that is enabled without a handler is reported in the same way.
 
 ## Which chip, and why it started
 
@@ -46,7 +46,7 @@ An exception prints its cause, the address and all registers, and then panics wi
 | `auris-runtime-esp32` | Start-up, exceptions, and the way in and out of interrupts |
 | `auris-kernel-esp32` | Connects the kernel to the chip, and keeps crash records |
 | `auris-start-esp32` | Starts a program that uses the `auris` package |
-| `auris-bootloader-esp32` | The [bootloader](../ota/slots.md) |
+| `auris-bootloader-esp32` | The [bootloader](../../../ota/slots.md) |
 
 A program with the `auris` package names none of them. The test programs in `examples/esp32` use them directly.
 

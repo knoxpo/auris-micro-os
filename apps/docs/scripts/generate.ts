@@ -4,7 +4,7 @@ import { Index } from 'flexsearch';
 import { loader, type StaticSource } from 'fumadocs-core/source';
 import { markdownPath, type Page } from '../src/model';
 import { snippets } from '../src/snippets';
-import { type GuideFile, guideFiles, type PageData } from './guides';
+import { type GuideFile, asides, guideFiles, type PageData } from './guides';
 import { highlightInner } from './highlight';
 import { docsDir } from './paths';
 
@@ -58,6 +58,7 @@ await writeFile(
     pages,
     search,
     tree: source.getPageTree(),
+    asides: await asides(entries),
     snippets: Object.fromEntries(
       Object.entries(snippets).map(([name, { code, language }]) => [
         name,

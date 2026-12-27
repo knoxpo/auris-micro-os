@@ -26,7 +26,7 @@ code:
 | `0x1F0000` | `0x200000` | Crash records |
 | `0x200000` | `0x400000` | Not used |
 
-A slot has 896 KiB. The build allows a program 704 KiB. The last sector of a slot holds the [image record](../ota/image-format.md).
+A slot has 896 KiB. The build allows a program 704 KiB. The last sector of a slot holds the [image record](../../../ota/image-format.md).
 
 ## Memory for programs
 
@@ -39,4 +39,4 @@ A slot has 896 KiB. The build allows a program 704 KiB. The last sector of a slo
 
 The 64 KiB from `3FFB0000` are kept free for the Bluetooth controller. A program without Bluetooth could have them, but the map does not give them out for now.
 
-The three large regions and the Bluetooth region were tested on the ESP32: every free word was written, read back, and tested again with every bit reversed. [The notes](../../../../../docs/esp32-memory.md) have the details, and list what was not tested.
+The three large regions and the Bluetooth region were tested on the ESP32: every free word was written, read back, and tested again with every bit reversed. [The notes](../../../../../../../docs/esp32-memory.md) have the details, and list what was not tested.

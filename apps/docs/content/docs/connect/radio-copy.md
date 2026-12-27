@@ -25,7 +25,7 @@ code:
 - Calibration: Keeps what the radio measured. This part is new.
 # Kernel and ESP32 port | Written for Auris, except the radio's power and clocks
 - [Threads and primitives](../kernel/primitives.md): In place of Espressif's scheduler.
-- [Interrupts](../esp32/interrupts.md): The libraries use lines that are kept for them.
+- [Interrupts](../boards/espressif/esp32-devkit-v1/interrupts.md): The libraries use lines that are kept for them.
 - [Random numbers](random-numbers.md): For the libraries too.
 ```
 

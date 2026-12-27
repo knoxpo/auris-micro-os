@@ -6,7 +6,13 @@
       "sections": [
         {
           "title": "Getting started",
-          "pages": ["index", "installation", "quick-start", "how-it-works", "status"]
+          "pages": [
+            "index",
+            "installation",
+            "quick-start",
+            "how-it-works",
+            "status"
+          ]
         },
         {
           "title": "Kernel",
@@ -23,7 +29,12 @@
         },
         {
           "title": "SDK",
-          "pages": ["sdk/package", "sdk/hello", "sdk/failures", "sdk/board-module"]
+          "pages": [
+            "sdk/package",
+            "sdk/hello",
+            "sdk/failures",
+            "sdk/board-module"
+          ]
         },
         {
           "title": "Boards",
@@ -32,23 +43,36 @@
             "boards/profiles",
             "boards/board-files",
             "boards/checks",
-            "boards/esp32-devkit-v1"
+            {
+              "title": "Espressif",
+              "folder": "boards/espressif",
+              "pages": [
+                {
+                  "title": "ESP32 DevKit V1",
+                  "folder": "boards/espressif/esp32-devkit-v1",
+                  "pages": [
+                    "boards/espressif/esp32-devkit-v1/index",
+                    "boards/espressif/esp32-devkit-v1/start-up",
+                    "boards/espressif/esp32-devkit-v1/clock-and-timers",
+                    "boards/espressif/esp32-devkit-v1/interrupts",
+                    "boards/espressif/esp32-devkit-v1/serial-and-pins",
+                    "boards/espressif/esp32-devkit-v1/watchdog",
+                    "boards/espressif/esp32-devkit-v1/memory"
+                  ]
+                }
+              ]
+            }
           ]
-        },
-        {
-          "title": "ESP32 port",
-          "pages": [
-            "esp32/start-up",
-            "esp32/clock-and-timers",
-            "esp32/interrupts",
-            "esp32/serial-and-pins",
-            "esp32/watchdog",
-            "esp32/memory"
-          ]
-        },
+        }
+      ],
+      "hidden": [
         {
           "title": "Contributing",
-          "pages": ["contributing/branches", "contributing/test-board", "contributing/scripts"]
+          "pages": [
+            "contributing/branches",
+            "contributing/test-board",
+            "contributing/scripts"
+          ]
         }
       ]
     },
@@ -56,19 +80,42 @@
       "title": "CLI",
       "description": "Create, build and flash projects, and watch their output",
       "sections": [
-        { "title": "Getting started", "pages": ["cli/index", "cli/first-project"] },
+        {
+          "title": "Getting started",
+          "pages": [
+            "cli/index",
+            "cli/first-project"
+          ]
+        },
         {
           "title": "Commands",
-          "pages": ["cli/new", "cli/build", "cli/flash", "cli/monitor", "cli/doctor"]
+          "pages": [
+            "cli/new",
+            "cli/build",
+            "cli/flash",
+            "cli/monitor",
+            "cli/doctor"
+          ]
         },
-        { "title": "Reference", "pages": ["cli/build-report", "cli/optional-code"] }
+        {
+          "title": "Reference",
+          "pages": [
+            "cli/build-report",
+            "cli/optional-code"
+          ]
+        }
       ]
     },
     {
       "title": "Auris Connect",
       "description": "The groundwork for Bluetooth. No connection works yet",
       "sections": [
-        { "title": "Getting started", "pages": ["connect/index"] },
+        {
+          "title": "Getting started",
+          "pages": [
+            "connect/index"
+          ]
+        },
         {
           "title": "Radio",
           "pages": [
@@ -84,8 +131,20 @@
       "title": "Auris OTA",
       "description": "Two slots, a trial for each new version, and the way back",
       "sections": [
-        { "title": "Getting started", "pages": ["ota/index"] },
-        { "title": "Concepts", "pages": ["ota/slots", "ota/trial", "ota/image-format"] }
+        {
+          "title": "Getting started",
+          "pages": [
+            "ota/index"
+          ]
+        },
+        {
+          "title": "Concepts",
+          "pages": [
+            "ota/slots",
+            "ota/trial",
+            "ota/image-format"
+          ]
+        }
       ]
     }
   ]
