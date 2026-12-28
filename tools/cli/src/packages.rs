@@ -121,6 +121,36 @@ impl<'a> Packages<'a> {
         })
     }
 
+    /// The Cargo.toml of every package in the program that says what it needs from Auris, and of the
+    /// project itself if it does. Leaves out packages for tests and build scripts only.
+    pub fn with_metadata(&self, root: &'a Value) -> Vec<&'a str> {
+        let mut found = Vec::new();
+        let mut seen = HashSet::from([text(root, "id")]);
+        let mut open = vec![root];
+        while let Some(package) = open.pop() {
+            if !package["metadata"]["auris"].is_null() {
+                found.push(text(package, "manifest_path"));
+            }
+            for id in self.dependencies(text(package, "id")) {
+                if seen.insert(id) {
+                    open.extend(self.by_id(id));
+                }
+            }
+        }
+        found.sort_unstable();
+        found
+    }
+
+    /// The IDs of what a package uses in the program itself.
+    fn dependencies(&self, id: &str) -> impl Iterator<Item = &'a str> {
+        let mut nodes = list(&self.metadata["resolve"], "nodes");
+        let node = nodes.find(|n| text(n, "id") == id);
+        let all = node.into_iter().flat_map(|n| list(n, "deps"));
+        // Not the ones for tests and build scripts only.
+        all.filter(|d| list(d, "dep_kinds").any(|kind| kind["kind"].is_null()))
+            .map(|d| text(d, "pkg"))
+    }
+
     /// What Cargo compiled for the chip, without Rust's own library.
     pub fn compiled(&self, for_chip: &HashSet<String>, system: &Path) -> Vec<Package> {
         let nodes = || {
@@ -213,15 +243,9 @@ impl<'a> Packages<'a> {
         let mut seen = HashSet::new();
         let mut open = vec![root];
         while let Some(package) = open.pop() {
-            let id = text(package, "id");
-            let nodes = list(&self.metadata["resolve"], "nodes");
-            let node = nodes.into_iter().find(|n| text(n, "id") == id);
-            for dependency in node.into_iter().flat_map(|n| list(n, "deps")) {
-                let id = text(dependency, "pkg");
-                // Not the ones for tests and build scripts only.
-                let normal = list(dependency, "dep_kinds").any(|kind| kind["kind"].is_null());
+            for id in self.dependencies(text(package, "id")) {
                 let Some(next) = self.by_id(id) else { continue };
-                if !normal || !for_chip.contains(id) {
+                if !for_chip.contains(id) {
                     continue;
                 }
                 let allowed = text(next, "name") == RADIO_LIBRARIES && is_driver(package);
@@ -419,6 +443,25 @@ mod tests {
         assert_eq!(
             found("device auris esp-hal driver", "/os"),
             ["esp-hal from auris"]
+        );
+    }
+
+    #[test]
+    fn only_packages_of_the_program_that_declare_something_are_checked() {
+        let mut metadata = metadata();
+        // device, auris-radio-esp32, driver, esp-sync, which is only for tests and build scripts.
+        for i in [0, 2, 3, 10] {
+            metadata["packages"][i]["metadata"] = json!({"auris": {"schema": 1}});
+        }
+        metadata["packages"][1]["metadata"] = json!({"other": {}});
+        let packages = Packages::new(&metadata);
+        assert_eq!(
+            packages.with_metadata(packages.root().unwrap()),
+            [
+                "/home/driver/Cargo.toml",
+                "/os/crates-not/device/Cargo.toml",
+                "/os/ports/esp32/auris-radio-esp32/Cargo.toml",
+            ]
         );
     }
 
