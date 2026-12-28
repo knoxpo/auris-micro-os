@@ -1,0 +1,82 @@
+//! What a command prints.
+
+use core::fmt;
+
+use auris_link::encode;
+
+use crate::message::{MAX_OUTPUT, REPLY, Reply};
+
+/// Sends one frame, or a piece of text that has room in the send buffer at once.
+pub type Send<'a> = &'a mut dyn FnMut(&[u8]);
+
+pub fn reply(reply: &Reply, number: u16, send: Send) {
+    let mut buffer = [0; REPLY];
+    if let Ok(bytes) = encode(&mut buffer, reply.kind(), number, |to| reply.write(to)) {
+        send(bytes);
+    }
+}
+
+/// Collects text, and sends it in pieces.
+pub struct Out<'a> {
+    send: Send<'a>,
+    /// The number of the command, if it came in a frame. Otherwise this is a terminal.
+    number: Option<u16>,
+    /// How much was sent, which starts again at 0 after 65,535.
+    sent: u16,
+    text: [u8; MAX_OUTPUT],
+    length: usize,
+}
+
+impl<'a> Out<'a> {
+    pub fn new(send: Send<'a>, number: Option<u16>) -> Self {
+        Self {
+            send,
+            number,
+            sent: 0,
+            text: [0; MAX_OUTPUT],
+            length: 0,
+        }
+    }
+
+    fn put(&mut self, byte: u8) {
+        if self.length == MAX_OUTPUT {
+            self.flush();
+        }
+        self.text[self.length] = byte;
+        self.length += 1;
+    }
+
+    fn flush(&mut self) {
+        let text = &self.text[..core::mem::take(&mut self.length)];
+        if text.is_empty() {
+            return;
+        }
+        match self.number {
+            Some(number) => {
+                let at = self.sent;
+                reply(&Reply::Output { at, text }, number, self.send);
+            }
+            None => (self.send)(text),
+        }
+        self.sent = self.sent.wrapping_add(text.len() as u16);
+    }
+
+    /// Sends the rest, and returns how much it was in all.
+    pub fn end(mut self) -> u16 {
+        self.flush();
+        self.sent
+    }
+}
+
+impl fmt::Write for Out<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for byte in text.bytes() {
+            // A terminal goes only down at a line feed.
+            if byte == b'\n' && self.number.is_none() {
+                self.put(b'\r');
+            }
+            self.put(byte);
+        }
+        Ok(())
+    }
+}

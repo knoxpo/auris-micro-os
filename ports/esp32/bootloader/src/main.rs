@@ -18,7 +18,7 @@ use auris_chip_esp32::{
     image::{self, HEADER_LEN, Header, Load, SEGMENT_HEADER_LEN},
     serial, watchdog,
 };
-use auris_ota_link::{Receiver, Writer, encode, room};
+use auris_link::{Receiver, Writer, encode, room};
 
 /// Goes up by one with each change of the bootloader that a program could need. The manifest of an
 /// update names the oldest one that will do.

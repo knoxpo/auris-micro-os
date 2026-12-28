@@ -17,4 +17,4 @@ signed-start = ["auris-chip-esp32/signed-start"]
 [dependencies]
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
-auris-ota-link.workspace = true
+auris-link.workspace = true

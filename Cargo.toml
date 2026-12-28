@@ -22,10 +22,12 @@ auris-bluetooth = { path = "crates/bluetooth" }
 auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
+auris-link = { path = "crates/link" }
 auris-macros = { path = "crates/macros" }
 auris-ota = { path = "crates/ota" }
 auris-ota-link = { path = "crates/ota-link" }
 auris-power = { path = "crates/power" }
+auris-shell = { path = "crates/shell" }
 auris-signature = { path = "crates/signature" }
 auris-storage = { path = "crates/storage" }
 auris-supervisor = { path = "crates/supervisor" }

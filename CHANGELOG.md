@@ -10,6 +10,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - `auris build` makes the same program from the same source and `Cargo.lock`, whatever folder it is in. [How this is checked](docs/same-image.md)
 - A package can say in its `Cargo.toml` what kind it is, which chips and profiles it supports, and what a driver needs. `auris build` refuses one that does not fit the project. See [packages](docs/packages.md).
+- `auris shell` types commands to the program that runs on the board, with history and Tab. `auris shell "threads"` runs one, for scripts. It says so if output got lost, or if nobody knows whether a command ran. A single command always ends, after 60 seconds at the latest. It was tried only with the emulator and a simulated board. See [auris shell](apps/docs/content/docs/cli/shell.md).
 - The build report lists the packages with C code. `auris build` refuses a package whose metadata does not say that it contains C, and says so if the C compiler is missing.
 
 ### Boards and drivers
@@ -21,6 +22,8 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - Decorators: `#[auris::main]` and `#[auris::thread]` above a function make it a thread, with its priority and its stack in the same line. `auris new` writes programs this way. `app!` stays, so programs that use it need no change. Programs with them [passed on the ESP32](benchmarks/decorators-esp32.txt). Completion in an editor was not tried yet. See [the auris package](apps/docs/content/docs/sdk/package.md#threads).
 - Async tasks with the feature `async` of the `auris` package: `#[auris::task]`, an async `#[auris::main]`, `run_tasks`, and the packages of Embassy in tested versions. `async-test`, which uses the decorators, passed on the ESP32 too. See [async tasks](apps/docs/content/docs/kernel/async-tasks.md).
+
+- A shell on the device, with the feature `shell`: `help`, `version`, `uptime`, `threads`, `crashes`, `restart` and `priority` answer over the cable while the program runs. It is open to whoever has the cable, so `auris ota sign` refuses a program that has it. `auris build` and `auris flash` name it, and warn if the program is signed for signed start. It works in the emulator and was not tried on the ESP32. A program cannot add commands of its own yet. See [the shell](apps/docs/content/docs/sdk/shell.md).
 
 ### System
 

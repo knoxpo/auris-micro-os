@@ -16,7 +16,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 7 of 13 | The flash driver, the supervisor, the update, the settings store, and recovery with U-04 are done. The signature check, the crash records, the tests of power cuts, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 6 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
-| M5 Packages and power | 3 of 9 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done |
+| M5 Packages and power | 3 of 9 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done, and so is a shell on the device |
 | M6 to M10 | none | Not started |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
@@ -313,9 +313,11 @@ the same work as an item from the PRD, the two are joined then.
   Works on the computer: `crates/power` has the rules, and its tests make up the time and the voltage. `tools/board/tests/power.rs` has each setting that is accepted and each that is refused. The [page](power.md) describes the service.
   Works in the emulator: the `power` example prints `mains` and yes when it is built for mains. Built for a battery it says no, because the emulator has no ADC and so there is no voltage.
   Missing: wake locks and `auris inspect power`. They keep a chip awake, and Auris has no sleep yet. A fuel gauge has no driver either, so no program can show a percentage.
-- [ ] Device shell. *Agreed, not started.*
+- [ ] Device shell. *Partly done.*
   The [proposal](../proposals/device-shell.md) describes commands on a running device, over the cable, with `auris shell` or any serial terminal. A release has it only by choice, and then with signed commands.
-  Missing: all of the building. It starts beside phase 4, on a branch that has merged `phase/4-ota-core`.
+  Works in the emulator, steps 1 and 2 of 7: one reader takes the cable and tells frames from text. A program can have `help`, `version`, `uptime`, `threads`, `crashes`, `restart` and `priority`, with `auris shell` and in any serial terminal, alone or beside updates. `scripts/shell_test.sh emulator` drives both with the real `auris` command and passes in all four profiles, and `scripts/update_test.sh emulator shell` passes in Micro. Without the feature `shell`, `hello` is the same to the byte as before.
+  Tests on the computer lose, damage, double and cut frames at every place, with text between them, also with the real `auris shell`, and each command runs once. Codes from the device that steer a terminal are dropped. `auris ota sign` refuses every program with a shell, until signing in exists. `auris build` and `auris flash` only warn of a signed one.
+  Missing: steps 1 and 2 on the ESP32, where the stack was not measured either, and nobody has seen the outputs go off before `restart`. `auris shell` on Windows and Linux only compiles. Commands of a program, release builds with signing in, pins, settings, and files. The build report does not name the shell yet.
 - [x] **D-01** One native driver and one C driver installed as packages and tested
   Proof: `scripts/package_test.sh board` makes a project outside this repository with a driver in Rust and one in C as packages, and passes on the ESP32, with [these results](../benchmarks/phase-5-esp32.txt). Each driver measures with a simulated sensor, and says on the real bus that nobody answers.
   Not covered: a real sensor of either kind. H-01 has the real parts.
@@ -326,7 +328,7 @@ the same work as an item from the PRD, the two are joined then.
   Missing: a real battery next to a multimeter, and the answer at both limits.
 - [ ] **R-01** The same source gives the same unsigned image on two computers
 
-  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench`, `bluetooth` and `c-driver-test`, which has C code, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and on the ESP32 a start of the changed `bluetooth`. The changed `hello`, `bench` and `c-driver-test` start there. The hashes were stored again after `phase/4-ota-core` was merged. Nothing built from the merged source has run on the ESP32 yet.
+  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench`, `bluetooth` and `c-driver-test`, which has C code, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and on the ESP32 a start of the changed `bluetooth`. The changed `hello`, `bench` and `c-driver-test` start there. The hashes were stored again after the device shell was merged.
 - [ ] **SH-01** The shell works on the board. No release has an open shell, and recorded, changed, repeated or foreign signatures run no command
 
 ### M6 Auris Connect, over Bluetooth

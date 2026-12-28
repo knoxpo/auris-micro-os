@@ -64,6 +64,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         }
         image
     };
+    image.warn_of_shell();
     // Nobody has to hear about a switch that they never used.
     let tell = options.has("--signed-start") || start_key::exists(&image.name);
     if let (Ok(port), false) = (&port, dry_run) {
@@ -91,6 +92,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
                 "signed_start",
                 signed_start.map_or("null".into(), |on| on.to_string()),
             ),
+            ("open_shell", image.has_shell().to_string()),
             ("dry_run", dry_run.to_string()),
             ("written", array(written.iter().map(region_json))),
             ("kept", array(kept.iter().map(region_json))),
@@ -119,8 +121,12 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             (Some(false), _) if tell => "\nSigned start is off".into(),
             _ => String::new(),
         };
+        let shell = match image.has_shell() {
+            true => "\nThe program has a shell that is open to whoever has the cable",
+            false => "",
+        };
         let text = format!(
-            "{first}\n{}\nKept\n{}{signed_start}",
+            "{first}\n{}\nKept\n{}{signed_start}{shell}",
             lines(&written),
             lines(&kept)
         );

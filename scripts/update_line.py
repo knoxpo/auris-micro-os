@@ -2,10 +2,11 @@
 update. So it can measure, flood the device, and reset it at a chosen moment. update_test.sh starts it.
 Arguments: load, resets or cuts, number of resets or cuts, auris, folder with the releases, and then either the port
 of the board, or the emulator and the size of the profile."""
-import json, os, random, re, statistics, subprocess, sys, tempfile, termios, threading, time, tty, zlib
+import json, os, random, re, statistics, subprocess, sys, tempfile, termios, threading, time, tty
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qemu, serial_port
+from frames import decode, encode
 
 mode, resets, auris, work = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 HELLO, OFFER, PART, FINISH = 1, 2, 3, 4
@@ -92,35 +93,6 @@ class Emulator:
         if self.chip:
             self.chip.kill()
             self.chip.wait()
-
-
-def encode(kind, number, message=b""):
-    content = bytes([1, kind]) + number.to_bytes(2, "little") + message
-    content += zlib.crc32(content).to_bytes(4, "little")
-    out = bytearray()
-    # Each block starts with the distance to the next zero, which is left out.
-    for block in content.split(b"\0"):
-        while len(block) >= 254:
-            out += b"\xff" + block[:254]
-            block = block[254:]
-        out += bytes([len(block) + 1]) + block
-    return b"\0" + bytes(out) + b"\0"
-
-
-def decode(data):
-    """Kind, number and message, or None for text and damaged frames."""
-    out, at = bytearray(), 0
-    while at < len(data):
-        distance = data[at]
-        out += data[at + 1:at + distance]
-        at += distance
-        if distance != 255 and at < len(data):
-            out.append(0)
-    if at != len(data) or len(out) < 8 or out[0] != 1:
-        return None
-    if zlib.crc32(out[:-4]) != int.from_bytes(out[-4:], "little"):
-        return None
-    return out[1], int.from_bytes(out[2:4], "little"), bytes(out[4:-4])
 
 
 class Line:

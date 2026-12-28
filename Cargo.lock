@@ -101,7 +101,7 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
- "auris-ota-link",
+ "auris-link",
 ]
 
 [[package]]
@@ -125,9 +125,11 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-link",
  "auris-ota",
  "auris-ota-link",
  "auris-pack",
+ "auris-shell",
  "cliclack",
  "console",
  "crossterm",
@@ -180,6 +182,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-link"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+]
+
+[[package]]
 name = "auris-macros"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -216,6 +225,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-kernel",
+ "auris-link",
  "auris-ota",
  "auris-storage",
  "auris-supervisor",
@@ -259,6 +269,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-shell"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-crash",
+ "auris-link",
+]
+
+[[package]]
 name = "auris-sht3x"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -283,9 +302,11 @@ dependencies = [
  "auris-crash",
  "auris-kernel",
  "auris-kernel-esp32",
+ "auris-link",
  "auris-ota",
  "auris-ota-link",
  "auris-runtime-esp32",
+ "auris-shell",
  "auris-supervisor",
 ]
 
@@ -1005,6 +1026,14 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-radio-esp32",
+]
+
+[[package]]
+name = "example-esp32-shell-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]

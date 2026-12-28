@@ -24,8 +24,9 @@ use std::{
 };
 
 use auris_boot::Slot;
+use auris_link::{Input, Reader};
 use auris_ota::{Device, Keys, MAX_MANIFEST, NotReady};
-use auris_ota_link::{Receiver, Reply, Service, encode};
+use auris_ota_link::{BUFFER, Receiver, Reply, Service, encode};
 use common::{Board, MAKING, auris};
 use device::{FLASH, LAYOUT, PROGRESS, SIZE, Sim};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
@@ -57,6 +58,7 @@ type Fates = fn(usize) -> Fate;
 struct Chip {
     flash: Sim,
     slot: Slot,
+    line: Reader<BUFFER>,
     service: Service,
     ready: Result<(), NotReady>,
     /// The program never agrees to the restart.
@@ -99,6 +101,7 @@ impl Chip {
         Self {
             flash,
             slot: Slot::A,
+            line: Reader::new(),
             service: Service::new(),
             ready: Ok(()),
             stays: false,
@@ -124,6 +127,7 @@ impl Chip {
     fn reset(&mut self) {
         let (_, choice) = device::boot(&mut self.flash);
         self.slot = choice.slot;
+        self.line = Reader::new();
         self.service = Service::new();
         self.selected = None;
         self.started = Instant::now();
@@ -190,10 +194,13 @@ impl Chip {
         };
         let mut out = Vec::new();
         for byte in arrives {
+            let Some(Input::Frame(frame)) = self.line.take(byte) else {
+                continue;
+            };
             let ready = self.ready;
             let mut reply = None;
             self.service.take(
-                byte,
+                &frame,
                 &device,
                 &mut self.flash,
                 || (),
@@ -989,6 +996,59 @@ fn no_private_key_goes_where_git_takes_it() {
     assert_ends(&run(&["lamp", "--file", "lamp.key"]), 0, "Made key 1");
 }
 
+/// Writes a file as `auris build` does, with this program in place of version 2.
+fn write_program(name: &str, program: &[u8]) {
+    let mut flash = flash_file(2);
+    let (at, record_at) = (LAYOUT.slot(Slot::A), LAYOUT.image_record(Slot::A));
+    flash[at as usize..][..program.len()].copy_from_slice(program);
+    let record = auris_boot::ImageRecord {
+        target: LAYOUT.target,
+        length: SIZE,
+        version: [0, 2, 0],
+        sha256: sha2::Sha256::digest(program).into(),
+    };
+    flash[record_at as usize..][..60].copy_from_slice(&record.to_bytes());
+    fs::write(folder().join(name), flash).unwrap();
+}
+
+/// No option helps, and nothing is written. Until a shell can ask for a key, no release has one.
+#[test]
+fn a_program_with_a_shell_is_never_signed() {
+    let folder = folder();
+    let run = |args: &[&str]| {
+        let _making = MAKING.lock();
+        in_folder(args).output().unwrap()
+    };
+    let mark = b"\x01AurisShell\x01";
+    let end = SIZE as usize - mark.len();
+    // Anywhere in the program, and with a kind of shell that does not exist yet.
+    for (at, kind) in [(0, 1), (1000, 1), (1001, 2), (end - 1, 0)] {
+        let mut program = device::image(2).to_vec();
+        program[at..at + mark.len()].copy_from_slice(mark);
+        program[at + mark.len()] = kind;
+        write_program("shell.bin", &program);
+        let sign = ["ota", "sign", "--product", "lamp", "--file", "shell.bin"];
+        for args in [
+            &["--out", "shell.ota"][..],
+            &["--out", "shell.ota", "--epoch", "0"],
+            &["--out", "shell.ota", "--epoch", "0", "--json"],
+            &["--epoch", "0"],
+        ] {
+            let output = run(&[&sign[..], args].concat());
+            assert_ends(&output, 1, "a shell that is open to whoever has the cable");
+        }
+        assert!(!folder.join("shell.ota").exists() && !folder.join("lamp-0.2.0.ota").exists());
+    }
+    // One byte of the mark is another one, so it is no mark.
+    let mut program = device::image(2).to_vec();
+    program[1000..1000 + mark.len()].copy_from_slice(mark);
+    program[1005] ^= 1;
+    write_program("shell.bin", &program);
+    let args = ["ota", "sign", "--product", "lamp", "--file", "shell.bin"];
+    let more = ["--out", "no-shell.ota", "--epoch", "0"];
+    assert_ends(&run(&[&args[..], &more].concat()), 0, "Signed lamp 0.2.0");
+}
+
 #[test]
 fn signing_is_exact_and_repeatable() {
     let release = |name: &str| fs::read(folder().join(name)).unwrap();
@@ -1029,17 +1089,7 @@ fn signing_is_exact_and_repeatable() {
             program[at..at + 12].copy_from_slice(b"\x01AurisEpoch\x01");
             program[at + 12..at + 16].copy_from_slice(&epoch.to_le_bytes());
         }
-        let mut flash = flash_file(2);
-        let (at, record_at) = (LAYOUT.slot(Slot::A), LAYOUT.image_record(Slot::A));
-        flash[at as usize..][..program.len()].copy_from_slice(&program);
-        let record = auris_boot::ImageRecord {
-            target: LAYOUT.target,
-            length: SIZE,
-            version: [0, 2, 0],
-            sha256: sha2::Sha256::digest(&program).into(),
-        };
-        flash[record_at as usize..][..60].copy_from_slice(&record.to_bytes());
-        fs::write(folder().join("epochs.bin"), flash).unwrap();
+        write_program("epochs.bin", &program);
     };
     let epoch_of = |args: &[&str]| {
         let args = [

@@ -58,6 +58,14 @@ fn prints() -> bool {
 
 #[auris::thread(priority = 3, stack = update::STACK)]
 fn updates(cx: ThreadCx) -> ! {
+    #[cfg(feature = "shell")]
+    {
+        const ACCESS: auris::shell::Access = auris::shell::Access {
+            product: PRODUCT.name,
+        };
+        update::with_shell(cx, &PRODUCT, ready, &ACCESS)
+    }
+    #[cfg(not(feature = "shell"))]
     update::over_cable(cx, &PRODUCT, ready)
 }
 

@@ -9,6 +9,7 @@ code:
   - scripts/emulator.sh
   - scripts/update_test.sh
   - scripts/update_line.py
+  - scripts/shell_test.sh
   - scripts/power_cuts.py
 ---
 
@@ -26,6 +27,9 @@ code:
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
 | `scripts/update_test.sh emulator signed-start` | [Sends updates](#updates-over-the-cable) to a program behind a bootloader with signed start on, in the emulator. The last one is not signed for the start and is refused there |
+| `scripts/update_test.sh emulator shell` | The same updates, but the first version has a [shell](../sdk/shell.md) in the thread of the updates. Before that, `auris ota sign` has to refuse it |
+| `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. It restarts the device, also while a version is on trial. It also prints what the shell takes |
+| `scripts/shell_test.sh size` | Only builds, and prints what the shell takes |
 
 ## On the board
 
@@ -52,6 +56,7 @@ code:
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
 | `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
 | `scripts/update_test.sh board cuts` | [Cuts the real power](#real-power-cuts), with a person who pulls the cable |
+| `scripts/shell_test.sh board`, `scripts/update_test.sh board shell` | The [shell](../sdk/shell.md), alone and beside updates. They need nobody at the board, and the last line says if all passed. The first one ends after at most 15 minutes. Both write the bootloader and slot A, and the second one also erases slot B and all settings. Nobody has run these on a board yet |
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |

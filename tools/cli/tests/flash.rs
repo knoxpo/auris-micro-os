@@ -191,15 +191,20 @@ fn signed_build(test: &mut Test, key: &Path, on: bool) -> Vec<u8> {
     }
     let app = key.sign_program(&MICRO, "app", &program(), "0.1.0");
     let app = app.unwrap();
-    let record = auris_pack::record(&MICRO, "app", app.clone(), "0.1.0").unwrap();
-    let flash = auris_pack::flash_image(&MICRO, &bootloader, &app, &record).unwrap();
+    put_build(test, &MICRO, &bootloader, &app);
+    bootloader
+}
+
+/// Puts these into the place of the last build.
+fn put_build(test: &mut Test, layout: &FlashLayout, bootloader: &[u8], app: &[u8]) {
+    let record = auris_pack::record(layout, "app", app.to_vec(), "0.1.0").unwrap();
+    let flash = auris_pack::flash_image(layout, bootloader, app, &record).unwrap();
     let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
     let crc = |flash: &[u8]| format!("\"crc32\":{}", auris_boot::crc32(flash));
     let note = note.replace(&crc(&test.flash), &crc(&flash));
     test.write("target/auris/flash.json", &note);
     fs::write(test.folder.join("target/auris/flash.bin"), &flash).unwrap();
     test.flash = flash;
-    bootloader
 }
 
 /// Lets `auris start-key` run in this project.
@@ -460,6 +465,48 @@ fn signed_start_goes_on_and_off_and_never_changes_unasked() {
     fs::rename(test.folder.join("away.pem"), &file).unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
     assert_fails(&test.run(&on), 1, "device.start.pem");
+}
+
+/// Nothing refuses such a program on its way over the cable, so the command has to say it.
+#[test]
+fn a_shell_is_named_and_a_signed_one_is_warned_of() {
+    const OPEN: &str = "a shell that is open to whoever has the cable";
+    let run = |test: &Test, args: &[&str]| {
+        let output = test.run(&[&["--no-build"], args].concat());
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        [output.stdout, output.stderr].map(|text| String::from_utf8(text).unwrap())
+    };
+    for (name, layout) in [("micro", &MICRO), ("nano", &NANO)] {
+        let mut test = Test::with(&format!("shell-{name}"), layout);
+        prepare_keys(&test);
+        let made = start_key(&test, "device");
+        let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
+        let file = PathBuf::from(made["private_key"].as_str().unwrap());
+        let key = Key::read(&file).unwrap();
+        let mut open = program();
+        open.extend(b"\x01AurisShell\x01\x01\0\0\0");
+        let signed = key
+            .sign_program(layout, "app", &program(), "0.1.0")
+            .unwrap();
+        let both = key.sign_program(layout, "app", &open, "0.1.0").unwrap();
+        for (app, has_shell, is_signed) in [
+            (program(), false, false),
+            (open, true, false),
+            (signed, false, true),
+            (both, true, true),
+        ] {
+            put_build(&mut test, layout, &[1; 64], &app);
+            let [text, errors] = run(&test, &["--signed-start", "off"]);
+            assert_eq!(text.contains(OPEN), has_shell, "{name}: {text}");
+            let warned = errors.contains("warning: this program is signed for the start");
+            assert_eq!(warned, has_shell && is_signed, "{name}: {errors}");
+            let [json, _] = run(&test, &["--signed-start", "off", "--json"]);
+            assert!(
+                json.contains(&format!("\"open_shell\":{has_shell}")),
+                "{json}"
+            );
+        }
+    }
 }
 
 /// A write that was stopped must not turn signed start off, or leave it off, without a word.

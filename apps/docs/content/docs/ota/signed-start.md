@@ -72,9 +72,10 @@ A signed program also starts on a device where signed start is off.
 - **Somebody with the cable.** The ROM of the chip takes any bootloader over it.
 - **A program that writes flash directly.** The updates, the settings and the crash records of Auris cannot reach the bootloader. But a program with `unsafe` code can write all of flash, so your own signed program has to be one that you trust.
 - **Somebody with wires on the flash chip.** The bootloader reads the program once to check it and again to start it. Whoever can swap or imitate the flash chip in between can start another program.
+- **The shell in your own program.** Whoever has the cable can use the [shell](../sdk/shell.md), also with signed start on. `auris build` and `auris flash` warn of a signed program that has one, but they do not refuse it. Only `auris ota sign` does. Nano has no updates, so there the warning is all.
 - **An older version that you have signed.** It still starts. Only updates look at the [security epoch](updates.md#the-security-epoch).
 
-Only the secure boot of the chip closes the first two. It is permanent, and Auris does not offer it. The third stays open even then, because it needs flash encryption, which is not planned for v0.1. [The plan](../../../../../proposals/secure-boot.md) says what is missing.
+Only the secure boot of the chip closes the first two. It is permanent, and Auris does not offer it. The third, wires on the flash chip, stays open even then, because it needs flash encryption, which is not planned for v0.1. [The plan](../../../../../proposals/secure-boot.md) says what is missing.
 
 ## The key
 

@@ -166,6 +166,32 @@ pub mod power;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
 
+/// Answers commands on the running device over the cable, with the feature `shell`. A program without it
+/// holds none of this code.
+///
+/// **It is open to whoever has the cable,** so it is only for development. `auris ota sign` refuses a
+/// program that uses it.
+///
+/// It needs a thread of its own:
+///
+/// ```ignore
+/// use auris::shell::{self, Access};
+///
+/// const ACCESS: Access = Access {
+///     product: env!("CARGO_PKG_NAME"),
+/// };
+///
+/// #[auris::thread(priority = 2, stack = shell::STACK)]
+/// fn console(cx: ThreadCx) -> ! {
+///     shell::over_cable(cx, &ACCESS)
+/// }
+/// ```
+///
+/// Together with updates, both use one thread, with `update::with_shell(cx, &PRODUCT, || Ok(()), &ACCESS)`
+/// and the stack of updates.
+#[cfg(all(feature = "shell", feature = "esp32", target_arch = "xtensa"))]
+pub use auris_start_esp32::shell;
+
 /// Takes signed updates, with the feature `update`. A program without it holds none of this code.
 ///
 /// It needs a thread of its own:

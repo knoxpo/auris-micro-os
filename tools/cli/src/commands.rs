@@ -3,7 +3,7 @@
 
 use crate::{
     IS_RELEASE, build, completion, crashes, doctor, explain, flash, inspect, monitor, new, ota,
-    output::Failure, recover, setup, start_key, wiring,
+    output::Failure, recover, setup, shell, start_key, wiring,
 };
 
 pub struct Command {
@@ -176,6 +176,20 @@ window, waits for a board that is unplugged, and connects again.",
         ],
         example: "auris monitor --until \"hello, running for\" --seconds 10",
         run: monitor::run,
+    },
+    Command {
+        name: "shell",
+        about: "Type commands to the program that runs on the board",
+        word: "<command>",
+        details: "\
+Asks the running device, without a restart: which threads there are, how much of their stacks
+they used, what the last crashes left. The program needs the feature `shell` of Auris.
+With <command>, in quotes if it has several words, it runs only that one. Then the exit code is
+0 if it worked, 1 if the device says no, 2 for a command or arguments that do not exist, and 3
+if no shell answers or nobody knows if the command ran.",
+        options: &[PORT],
+        example: "auris shell \"priority 1 5\"",
+        run: shell::run,
     },
     Command {
         name: "board check",

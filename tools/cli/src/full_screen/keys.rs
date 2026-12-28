@@ -90,6 +90,7 @@ fn first(bytes: &[u8]) -> Option<(usize, Option<KeyEvent>)> {
         ESC => return after_esc(bytes),
         b'\r' => KeyCode::Enter.into(),
         0x7F => KeyCode::Backspace.into(),
+        b'\t' => KeyCode::Tab.into(),
         byte @ 1..=26 => control((byte - 1 + b'a').into()),
         0..0x20 => return Some((1, None)),
         _ => {
@@ -126,8 +127,11 @@ fn after_esc(bytes: &[u8]) -> Option<(usize, Option<KeyEvent>)> {
         (0..0x20 | 0x7F.., _) => return Some((length - 1, None)),
         (b'A', _) => KeyCode::Up,
         (b'B', _) => KeyCode::Down,
+        (b'C', _) => KeyCode::Right,
+        (b'D', _) => KeyCode::Left,
         (b'H', _) | (b'~', b"1" | b"7") => KeyCode::Home,
         (b'F', _) | (b'~', b"4" | b"8") => KeyCode::End,
+        (b'~', b"3") => KeyCode::Delete,
         (b'~', b"5") => KeyCode::PageUp,
         (b'~', b"6") => KeyCode::PageDown,
         _ => return Some((length, None)),
@@ -151,7 +155,10 @@ mod tests {
 
     #[test]
     fn keys_are_read_from_their_codes() {
-        use KeyCode::{Backspace, Char, Down, End, Enter, Esc, Home, PageDown, PageUp, Up};
+        use KeyCode::{
+            Backspace, Char, Delete, Down, End, Enter, Esc, Home, Left, PageDown, PageUp, Right,
+            Tab, Up,
+        };
         for (bytes, expected) in [
             ("q/\r\x7f", &[Char('q'), Char('/'), Enter, Backspace][..]),
             (
@@ -162,8 +169,10 @@ mod tests {
             ("\x1b[F\x1b[4~\x1b[8~\x1bOF", &[End; 4]),
             ("\x1b[5~\x1b[6~", &[PageUp, PageDown]),
             ("日ä€", &[Char('日'), Char('ä'), Char('€')]),
-            // F5, Delete, and Alt with a key.
-            ("\x1b[15~\x1b[3~\x1bx", &[Char('x')]),
+            ("\x1b[C\x1b[D\x1bOC\x1bOD", &[Right, Left, Right, Left]),
+            ("\x1b[3~\t", &[Delete, Tab]),
+            // F5, and Alt with a key.
+            ("\x1b[15~\x1bx", &[Char('x')]),
             ("\x1b\x1b[A", &[Esc, Up]),
             // A key that was cut off, and the next one.
             ("\x1b[\x1b[A\x1bO\r", &[Up, Enter]),

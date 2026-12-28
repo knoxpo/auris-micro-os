@@ -6,8 +6,11 @@ use std::{
     time::Instant,
 };
 
-use auris_boot::{Slot, crc32};
-use auris_pack::{FlashFile, FlashLayout, signing::Key};
+use auris_boot::{ImageRecord, Slot, crc32};
+use auris_pack::{
+    FlashFile, FlashLayout,
+    signing::{self, Key},
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -47,11 +50,39 @@ impl Image {
     pub fn signed_start(&self) -> Option<[u8; 32]> {
         auris_pack::start_key(self.layout, &self.flash)
     }
+
+    /// Whether the program has a shell, which is open to whoever has the cable. There is no other kind yet.
+    pub fn has_shell(&self) -> bool {
+        auris_shell::is_in_image(&self.flash)
+    }
+
+    /// Whether the program is signed with a start key.
+    fn is_signed(&self) -> bool {
+        let boot = &self.layout.boot;
+        let program = || {
+            let record = self.flash.get(boot.image_record(Slot::A) as usize..)?;
+            let record = ImageRecord::from_bytes(record.first_chunk()?)?;
+            let start = boot.slot(Slot::A) as usize;
+            self.flash.get(start..start + record.length as usize)
+        };
+        program().and_then(signing::signed_by).is_some()
+    }
+
+    /// Who signs a program may think that it is closed. `auris ota sign` refuses it, but nothing refuses it
+    /// on the way over the cable.
+    pub fn warn_of_shell(&self) {
+        if self.has_shell() && (self.is_signed() || self.signed_start().is_some()) {
+            output::print_error(
+                "warning: this program is signed for the start, and has a shell that is open to whoever has the cable. Signed start does not close it. Before a device leaves your hands, build the program without the feature `shell` of `auris`, and without the thread for the shell",
+            );
+        }
+    }
 }
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
-    let (_, text, report) = build(options.has("--locked"), json, None)?;
+    let (image, text, report) = build(options.has("--locked"), json, None)?;
+    image.warn_of_shell();
     Ok(if json {
         text
     } else {
@@ -229,6 +260,7 @@ fn compile(
                 start_id.map_or("null".into(), |id| string(&start_key::short(&id))),
             ),
             ("signed_start", signed_start.to_string()),
+            ("open_shell", image.has_shell().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
             ("warnings", problems_json(&project.files.warnings)),
             ("report", report.json()),
@@ -237,7 +269,7 @@ fn compile(
     }
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
-        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}  for flash   {}",
+        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}{}  for flash   {}",
         project.files.profile_name(),
         project.target(),
         app.len().div_ceil(1024),
@@ -248,6 +280,10 @@ fn compile(
             "  signed      with start key {}\n",
             start_key::short(&id)
         )),
+        match image.has_shell() {
+            true => "  shell       open to whoever has the cable\n",
+            false => "",
+        },
         shown.display()
     );
     Ok((report, Ok((image, text))))

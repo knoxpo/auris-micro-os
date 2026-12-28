@@ -814,6 +814,41 @@ for option in "--signed-start on" ""; do
   { board_starts && grep -qF "slot A" "$work/start"; } || fail "the signed program does not start"
   LC_ALL=C grep -qaF startkey "$result/bootloader.bin" || fail "signed start is not on after: $option"
 done
+command cp -f "$work/board" "$work/kept"
+# A signed program with a shell is written, because development needs that, but not without a warning.
+# Without the shell, there is none.
+says_open="  shell       open to whoever has the cable"
+warns="warning: this program is signed for the start, and has a shell"
+auris build >"$work/text" 2>"$work/other"
+if grep -qF -e "$says_open" -e "$warns" "$work/text" "$work/other"; then fail "it names a shell that is not there"; fi
+cp Cargo.lock "$work/Cargo.lock"
+cp "$repo/Cargo.lock" Cargo.lock
+sed 's/"esp32"/"esp32", "shell"/' "$work/Cargo.toml" >Cargo.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+use auris::{Duration, ThreadCx, shell::{self, Access}};
+const ACCESS: Access = Access { product: "device" };
+#[auris::thread(priority = 2, stack = shell::STACK)]
+fn console(cx: ThreadCx) -> ! {
+    shell::over_cable(cx, &ACCESS)
+}
+#[auris::main(priority = 5, stack = 4096, threads = [console])]
+fn main(cx: ThreadCx) -> ! {
+    loop {
+        cx.sleep(Duration::from_millis(500));
+    }
+}
+END
+CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
+grep -qxF "$says_open" "$work/text" || { cat "$work/text"; fail "auris build does not name the shell"; }
+grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "no warning of the shell"; }
+fake=$work/bin: auris flash --no-build --signed-start off --port "$work/port" >"$work/text" 2>"$work/other"
+grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "auris flash does not warn of the shell"; }
+command cp -f "$work/kept" "$work/board"
+cp "$work/Cargo.lock" Cargo.lock
+cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
 # Another program on this board, without a signature: the bootloader has to refuse it.
 command cp -f "$work/board" "$work/kept"
 dd if="$work/unsigned.bin" of="$work/board" bs=4096 skip=32 seek=32 conv=notrunc 2>/dev/null

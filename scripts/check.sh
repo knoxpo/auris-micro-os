@@ -50,7 +50,7 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
-    -p auris-ota -p auris-ota-link -p auris-signature -p auris-storage -p auris-supervisor -p auris-power \
+    -p auris-link -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-storage -p auris-supervisor -p auris-power \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
@@ -58,6 +58,7 @@ esp32() {
   # Every crate in the workspace, except the tools for this computer.
   build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
     no_paths_in_examples &&
+    shell_leaves_its_mark &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
@@ -89,7 +90,7 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test"
     [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
@@ -125,6 +126,16 @@ no_paths_in_examples() {
     found=$(LC_ALL=C grep -cF -e "$PWD" -e "$HOME" "target/esp32/xtensa-esp32-none-elf/release/example-esp32-$name")
     [ "$found" = 0 ] || { echo "$name has a path of this computer"; return 1; }
   done
+}
+# `auris ota sign` refuses a program with a shell by this mark. A program that has no shell must not have the
+# mark, even if it is built together with one that turns the feature on.
+shell_leaves_its_mark() {
+  local built=target/esp32/xtensa-esp32-none-elf/release mark=$'\x01AurisShell\x01'
+  LC_ALL=C grep -qF "$mark" "$built/example-esp32-shell-test" || { echo "shell-test has no mark"; return 1; }
+  if LC_ALL=C grep -lF "$mark" "$built/example-esp32-hello" "$built/example-esp32-update-test"; then
+    echo "it has the mark of a shell, and no shell"
+    return 1
+  fi
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {

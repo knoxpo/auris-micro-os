@@ -6,6 +6,9 @@
 #   update_test.sh emulator signed-start
 #                               the same in the emulator with signed start on: the programs in the releases
 #                               are signed for it, and one that is not is refused at its start
+#   update_test.sh emulator shell
+#   update_test.sh board shell  the same, but the first version has a shell in the thread of the updates. The
+#                               releases have none, because `auris ota sign` refuses a program with a shell
 # Another word after that runs other tests, with update_line.py between `auris` and the device:
 #   load                        measures a transfer, sends one beside text without a pause, and floods the
 #                               device with requests
@@ -24,10 +27,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
 usage() {
-  echo "usage: update_test.sh emulator|board [load | resets [count] | cuts [count]], or update_test.sh emulator signed-start" >&2
+  echo "usage: update_test.sh emulator|board [load | resets [count] | cuts [count]], update_test.sh emulator signed-start, or update_test.sh emulator|board shell" >&2
   exit 2
 }
-[[ ${1:-} =~ ^(emulator|board)$ && ${2:-} =~ ^(load|resets|cuts|signed-start)?$ && ${3:-1} =~ ^[1-9][0-9]*$ && $# -le 3 ]] || usage
+[[ ${1:-} =~ ^(emulator|board)$ && ${2:-} =~ ^(load|resets|cuts|signed-start|shell)?$ && ${3:-1} =~ ^[1-9][0-9]*$ && $# -le 3 ]] || usage
 mode=${2:-}
 [ "$mode" != signed-start ] || [ "$1" = emulator ] || usage
 [ $# -lt 3 ] || [[ $mode =~ ^(resets|cuts)$ ]] || usage
@@ -72,9 +75,21 @@ if [ "$mode" = signed-start ]; then
   scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-update-test" 0.0.1 "$work/signed-start"
 fi
 case $mode in
-  "" | signed-start)
+  "" | signed-start | shell)
     build
     release 0.0.1
+    if [ "$mode" = shell ]; then
+      build shell
+      scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-update-test" 0.0.1 "$work/with-shell"
+      if out=$("$auris" ota sign --product update-test --file "$work/with-shell/all.img" \
+        --out "$work/with-shell.ota" --key "$work/keys/update-test.key" 2>&1) || ! grep -qF "has a shell" <<<"$out"; then
+        echo "$out"
+        echo "FAILED: a release with an open shell was not refused" >&2
+        exit 1
+      fi
+      # The device gets this one over the cable, as from `auris flash`.
+      cp "$work/with-shell/all.img" "$work/0.0.1/all.img"
+    fi
     build second
     release 0.0.2
     if [ "$mode" = signed-start ]; then
@@ -119,7 +134,7 @@ SLOT_A=$(of_layout slot_a)
 SLOT_B=$(of_layout slot_b)
 export SLOT_A SLOT_B
 test=(scripts/update_test.py)
-[[ $mode =~ ^(signed-start)?$ ]] || test=(scripts/update_line.py "$mode" "$resets")
+[[ $mode =~ ^(signed-start|shell)?$ ]] || test=(scripts/update_line.py "$mode" "$resets")
 if [ "$1" = emulator ]; then
   /usr/bin/python3 -I "${test[@]}" "$auris" "$work" "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$(of_layout size)"
 else

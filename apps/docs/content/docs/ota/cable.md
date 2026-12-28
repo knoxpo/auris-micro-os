@@ -2,7 +2,8 @@
 description: How a program takes signed updates over the USB cable, and the messages on the line.
 branch: main
 code:
-  - crates/ota-link/src/frame.rs
+  - crates/link/src/frame.rs
+  - crates/link/src/reader.rs
   - crates/ota-link/src/message.rs
   - crates/ota-link/src/service.rs
   - ports/esp32/start/src/update.rs
@@ -49,7 +50,7 @@ The last argument decides whether the device may update now. Return `Err(NotRead
 
 A no in the middle keeps what has arrived. `auris ota install` asks again for 30 seconds, then stops, and the same command goes on later. The restart waits for as long as the answer is no. An output that turns on right after a yes can still meet one erase, in which no thread runs for up to 23.8 ms.
 
-- The thread takes **all serial input**. The program cannot read any itself.
+- The thread takes **all serial input**. The program cannot read any itself. If another thread has the cable already, this one prints that and ends. For a [shell](../sdk/shell.md) beside updates, one thread does both.
 - A thread that is more urgent must not work for longer than 80 ms without a pause. Otherwise input gets lost, and the transfer takes longer.
 - A less urgent thread that prints without a pause does not stop the replies. On the ESP32, the transfer took 6 to 8% longer beside such a program.
 - With `nano`, the build stops, because Nano has one slot.

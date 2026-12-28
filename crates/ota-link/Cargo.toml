@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 auris-boot.workspace = true
+auris-link.workspace = true
 auris-ota.workspace = true
 
 [dev-dependencies]
