@@ -26,12 +26,18 @@
 //!   right code.
 //! - A proof that takes too long gives [`Refusal::NotProved`] at step 4 or 5, whichever comes first.
 //! - [`Refusal::NotAllowed`] at step 5 means that the proof was right, but that the device does not store this phone.
-//!   Either its Bluetooth address belongs to another known phone, or it wants the place of the owner, whose
-//!   Bluetooth keys were replaced with [`Proved::replace_bond`] during the proof, or the last free place is gone.
+//!   Either its Bluetooth address belongs to another known phone, or the last free place is gone.
+//! - [`Refusal::OwnersPlace`] at step 5 means the same, and the address is that of the owner. Mostly it comes at step 2,
+//!   before the person types, if the program passes on what Bluetooth knows about the address.
 //! - [`Refusal::Failed`] at step 5 means that the proof was right, but that flash reported an error while the phone
 //!   was stored. It has no role in this connection. As after a power cut, it may still be in flash.
 //!
-//! A phone that comes back needs none of that. It shows its stored key, with [`KnownProof`].
+//! **If the connection of the very first phone breaks after step 5 and before it hears the answer, the device has an owner
+//! that no app can use.** The app does not have the device ID yet, which the proof with its key needs, and the label code
+//! does not give the place again. Only a factory reset helps then. The same can follow [`Refusal::Failed`] at step 5.
+//!
+//! A phone that comes back needs none of that. It shows its stored key, with [`KnownProof`]. **Only that key keeps the
+//! role of the owner.** The label code makes an owner only if there is none.
 //!
 //! All times are in milliseconds since the start of the device. Use one [`Pairing`] beside the one
 //! [`Storage`], in the same thread.
@@ -95,10 +101,17 @@ pub enum Refusal {
     Blocked { wait_ms: u32 },
     /// Another phone is at its proof. After this time, its place is free at the latest.
     Busy { wait_ms: u32 },
-    /// The device knows [`PHONES`] phones already, or this phone is not the owner. Or it wants the place of the
-    /// owner with Bluetooth keys that came from [`Proved::replace_bond`]. Or its Bluetooth address belongs to another
-    /// known phone.
+    /// The device knows [`PHONES`] phones already, or this phone is not the owner. Or its Bluetooth address belongs to
+    /// another known phone, which is not the owner.
     NotAllowed,
+    /// The phone tried the label code, but its Bluetooth keys or its address are those in the record of the owner. Only
+    /// the phone key keeps that place. So the app proves that key, with [`KnownProof`]. **If it was the owner and has lost
+    /// the key, only a factory reset helps.** The record of the owner stays as it is.
+    ///
+    /// **It does not say that this phone was ever the owner.** A relay may have put the address of somebody else into that
+    /// record: [`Proved::replace_bond`]. If the phone of the owner still works, it gets new Bluetooth keys, and the
+    /// address is free again without a reset. The app should say both, and that a reset removes the owner.
+    OwnersPlace,
     /// The proof failed, for whatever reason, or it came too late.
     NotProved,
     /// Flash does not work, or what it holds is damaged, so the device cannot count tries or does not
@@ -131,8 +144,8 @@ impl Paired {
         self.role
     }
 
-    /// The phone whose place this one took. The device does not know it any more. **If it is still connected, end that
-    /// connection now**: its [`Proved`] stays as it was, also with the role of the owner.
+    /// The phone whose place this one took. It is always a user. The device does not know it any more. **If it is still
+    /// connected, end that connection now**: its [`Proved`] stays as it was.
     pub fn replaced(&self) -> Option<PhoneId> {
         self.replaced
     }
@@ -202,21 +215,26 @@ impl Pairing {
     /// Whether a phone may try the code now. Changes nothing, and counts nothing.
     ///
     /// `known` is the phone whose stored Bluetooth keys this connection uses, if there is one. That is the
-    /// one in [`read_phones`] at the place that `known` of `auris::bluetooth` names. If
-    /// its app was installed again, it keeps its place and its role. An address alone is not enough
-    /// for that, because anyone can claim one.
+    /// one in [`read_phones`] at the place that `known` of `auris::bluetooth` names. If the app of a
+    /// user was installed again, it keeps its place. An address alone is not enough
+    /// for that, because anyone can claim one. For the owner, this is [`Refusal::OwnersPlace`].
     ///
-    /// **Those Bluetooth keys are not always those of the person's own phone.** Somebody who relayed everything at its
-    /// first pairing has given the device his own. If he later knows the label code too, and pairing is open, he takes
-    /// the place and the role of that phone, also that of the owner. "Known weaknesses" in
-    /// proposals/connect-pairing.md has more. If the keys came from [`Proved::replace_bond`], they give nobody the place of the
-    /// owner. This, [`Pairing::start`] and [`Pairing::finish`] refuse that with [`Refusal::NotAllowed`].
-    /// [`Pairing::answer`] does not look at it, and gives no role.
+    /// `taken` is the place of a known phone that has the same address, if this connection does **not** use its keys. The
+    /// reason `Taken` of `auris::bluetooth` names it. Such a phone gets no place, so it hears that here and not only
+    /// at the end: [`Refusal::OwnersPlace`] for the address of the owner, also if the list is full, and otherwise
+    /// [`Refusal::NotAllowed`]. Without `taken`, a full list is always [`Refusal::NotAllowed`], because nothing here
+    /// knows the address yet. A phone hears this without the label code, but only while pairing is open.
+    ///
+    /// The reason: **those Bluetooth keys are not always those of the person's own phone.** Somebody who relayed
+    /// everything when it paired has given the device his own. With the label code, he could take over from the owner.
+    /// He can still take the place of a user like that, and stays a user. "What a relay can still do" in
+    /// proposals/connect-pairing.md has more.
     pub fn check<F: Flash>(
         &self,
         storage: &Storage,
         flash: &mut F,
         known: Option<PhoneId>,
+        taken: Option<usize>,
         now_ms: u64,
     ) -> Result<(), Refusal> {
         let left = |until: u64| until.saturating_sub(now_ms) as u32;
@@ -237,7 +255,7 @@ impl Pairing {
             return Err(Refusal::Busy { wait_ms });
         }
         // It reads the keys of the phones that are there.
-        apart(|| place_for(storage, flash, known, None).map(|_| ()))
+        apart(|| place_for(storage, flash, known, taken, None).map(|_| ()))
     }
 
     /// The share of a phone has come. Counts one try, and returns once it is in flash. Refuses as
@@ -256,7 +274,7 @@ impl Pairing {
         fill: impl FnMut(&mut [u8]) -> bool,
         now_ms: u64,
     ) -> Result<(), Refusal> {
-        self.check(storage, flash, phone.known, now_ms)?;
+        self.check(storage, flash, phone.known, phone.taken, now_ms)?;
         // One that took too long may still be there.
         self.end();
         if !self.verifier.random(fill) {
@@ -322,8 +340,8 @@ impl Pairing {
     ///
     /// If it is right, the phone is in flash with its role when this returns, and the count is 0. Pairing is closed
     /// again. The first phone becomes the owner. [`Refusal::Failed`] means that the proof was right, but that flash
-    /// reported an error while the phone was stored. [`Refusal::NotAllowed`] means that the proof was right, but that the
-    /// device does not store this phone, for one of the reasons at the top of this package.
+    /// reported an error while the phone was stored. [`Refusal::NotAllowed`] and [`Refusal::OwnersPlace`] mean that the
+    /// proof was right, but that the device does not store this phone, for one of the reasons at the top of this package.
     ///
     /// **If this phone took the place of a known one, end the connection of that one**, if it has one:
     /// [`Paired::replaced`]. After [`Refusal::Failed`], end it too. The new phone may be in flash in its place then.
@@ -355,10 +373,18 @@ impl Pairing {
         let running = self.running.take_if(|r| r.connection == connection);
         let known = running.ok_or(Refusal::NotProved)?.known;
         let confirm = code::after(CODE_CONFIRM, proof);
-        let paired = apart(|| {
-            let paired = self.verifier.confirm(confirm, |shared| {
-                let (id, key, new_keys) = code::keys(shared);
-                let (place, role, replaced) = place_for(storage, flash, known, Some(bond))?;
+        // Only these leave the part whose stack is cleared, and `place` before there is a key. An error or a `None` from
+        // there has unused bytes, and with them a word of a key came out.
+        let mut place = Err(Refusal::NotProved);
+        let mut id = PhoneId([0; 16]);
+        let is_stored = apart(|| {
+            let is_stored = self.verifier.confirm(confirm, |shared| {
+                place = place_for(storage, flash, known, None, Some(bond));
+                let Ok((number, role, _)) = place else {
+                    return false;
+                };
+                let (new_id, key, new_keys) = code::keys(shared);
+                id = new_id;
                 let bond = *bond;
                 let phone = Phone {
                     role,
@@ -366,19 +392,23 @@ impl Pairing {
                     key,
                     bond,
                 };
-                phone
-                    .store(storage, flash, place)
-                    .map_err(|_| Refusal::Failed)?;
-                *keys = Some(new_keys);
-                Ok(Paired { id, role, replaced })
+                let is_stored = phone.store(storage, flash, number).is_ok();
+                if is_stored {
+                    *keys = Some(new_keys);
+                }
+                is_stored
             });
-            paired.unwrap_or(Err(Refusal::NotProved))
-        })?;
+            is_stored.unwrap_or(false)
+        });
+        let (_, role, replaced) = place?;
+        if !is_stored {
+            return Err(Refusal::Failed);
+        }
         self.open_until = 0;
         self.blocked_until = 0;
         // The phone is paired, also if this fails. Then only the next wait comes sooner.
         let _ = set_count(storage, flash, 0);
-        Ok(paired)
+        Ok(Paired { id, role, replaced })
     }
 
     /// A connection has ended. If its proof was not finished, its secrets are cleared, the try stays counted, and
@@ -449,8 +479,12 @@ impl Pairing {
     /// again after a power cut.
     ///
     /// Its first write says that a reset runs. From then on, [`Pairing::open`] finishes it after a
-    /// power cut. The count of tries stays, and a wait goes on. If the settings are damaged, it still
+    /// power cut. The count of tries stays, and a wait goes on. If the settings cannot be written, it still
     /// erases the phones, and then returns the error.
+    ///
+    /// **After settings that were lost through damage, nobody can pair, also not after this.** It returns `Ok` then, and
+    /// the phones are gone, but [`Pairing::check`] says [`Refusal::Failed`], because the count of tries is not known.
+    /// What helps then is not decided.
     pub fn reset<F: Flash>(
         &mut self,
         storage: &mut Storage,
@@ -471,12 +505,14 @@ impl Pairing {
     }
 }
 
-/// Where a phone would be stored, the role that it would get, and the phone that is there now. With `bond`, also
-/// whether its address is free.
+/// Where a phone with the label code would be stored, the role that it would get, and the phone that is there now. With
+/// `taken` or `bond`, also whether its address is free. It is never the place of an owner, whatever Bluetooth keys the
+/// phone has.
 fn place_for<F: Flash>(
     storage: &Storage,
     flash: &mut F,
     known: Option<PhoneId>,
+    taken_place: Option<usize>,
     bond: Option<&[u8; 40]>,
 ) -> Result<(usize, Role, Option<PhoneId>), Refusal> {
     let places = places(storage, flash).map_err(|_| Refusal::Failed)?;
@@ -486,18 +522,19 @@ fn place_for<F: Flash>(
             .enumerate()
             .filter_map(|(n, p)| Some((n, p.phone()?)))
     };
-    let mut others = taken().filter(|(_, phone)| Some(phone.id) != known);
-    if bond.is_some_and(|bond| others.any(|(_, phone)| phone.has_address(bond))) {
+    let is_known = |phone: &Phone| Some(phone.id) == known;
+    let has_address = |n: usize, phone: &Phone| {
+        taken_place == Some(n) || bond.is_some_and(|bond| phone.has_address(bond))
+    };
+    let mut owner = taken().filter(|(_, phone)| phone.role == Role::Owner);
+    if owner.any(|(n, phone)| is_known(phone) || has_address(n, phone)) {
+        return Err(Refusal::OwnersPlace);
+    }
+    if taken().any(|(n, phone)| !is_known(phone) && has_address(n, phone)) {
         return Err(Refusal::NotAllowed);
     }
-    if let Some((n, phone)) = taken().find(|(_, phone)| Some(phone.id) == known) {
-        // These Bluetooth keys may be those of a relay, so they do not give anyone the place of the owner.
-        if phone.role == Role::Owner
-            && records::is_replaced(storage, flash, n).map_err(|_| Refusal::Failed)?
-        {
-            return Err(Refusal::NotAllowed);
-        }
-        return Ok((n, phone.role, known));
+    if let Some((n, _)) = taken().find(|(_, phone)| is_known(phone)) {
+        return Ok((n, Role::User, known));
     }
     let role = if taken().any(|(_, phone)| phone.role == Role::Owner) {
         Role::User

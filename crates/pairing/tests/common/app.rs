@@ -120,9 +120,21 @@ pub fn fill(to: &mut [u8]) -> bool {
 /// The share of this phone comes to the device.
 pub fn start<F: Flash>(
     pairing: &mut Pairing,
-    (storage, flash): (&mut Storage, &mut F),
+    place: (&mut Storage, &mut F),
     connection: u32,
     known: Option<PhoneId>,
+    number: u8,
+    now: u64,
+) -> Result<(), Refusal> {
+    start_at(pairing, place, connection, (known, None), number, now)
+}
+
+/// The same, and Bluetooth says that the known phone in the place `taken` has its address.
+pub fn start_at<F: Flash>(
+    pairing: &mut Pairing,
+    (storage, flash): (&mut Storage, &mut F),
+    connection: u32,
+    (known, taken): (Option<PhoneId>, Option<usize>),
     number: u8,
     now: u64,
 ) -> Result<(), Refusal> {
@@ -133,6 +145,7 @@ pub fn start<F: Flash>(
     let phone = Candidate {
         connection,
         known,
+        taken,
         hello: &HELLO,
         welcome: &WELCOME,
         proof: &SHARES[usize::from(number)],

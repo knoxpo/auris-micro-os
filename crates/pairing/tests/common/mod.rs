@@ -126,8 +126,27 @@ impl Device {
     }
 
     pub fn check(&mut self) -> Result<(), Refusal> {
-        self.pairing
-            .check(&self.storage, &mut self.flash, None, self.now)
+        self.check_at(None)
+    }
+
+    /// Bluetooth says that the known phone in this place has the same address.
+    pub fn check_at(&mut self, taken: Option<usize>) -> Result<(), Refusal> {
+        let (storage, flash) = (&self.storage, &mut self.flash);
+        self.pairing.check(storage, flash, None, taken, self.now)
+    }
+
+    /// As [`Device::check_at`], and then the share comes.
+    pub fn start_at(&mut self, connection: u32, taken: usize, n: u8) -> Result<(), Refusal> {
+        let place = (&mut self.storage, &mut self.flash);
+        let taken = Some(taken);
+        app::start_at(
+            &mut self.pairing,
+            place,
+            connection,
+            (None, taken),
+            n,
+            self.now,
+        )
     }
 
     /// The share of this phone comes.

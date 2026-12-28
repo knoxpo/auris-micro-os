@@ -100,6 +100,8 @@ pub struct Candidate<'a> {
     pub connection: u32,
     /// As for [`crate::Pairing::check`].
     pub known: Option<PhoneId>,
+    /// As for [`crate::Pairing::check`].
+    pub taken: Option<usize>,
     /// The whole messages, with their header and without frames: the Hello that counts, and the Welcome to it.
     pub hello: &'a [u8],
     pub welcome: &'a [u8],

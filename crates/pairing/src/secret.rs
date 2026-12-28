@@ -44,11 +44,22 @@ pub(crate) fn hmac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
 const USED_STACK: usize = 5 * 1024;
 
 /// Runs `work` in a frame of its own, and then clears the stack that it used. So no secret stays there, also if it
-/// fails. What it returns must not be secret.
+/// fails. What it returns must not be secret. Its unused bytes count too, such as those of most kinds of [`crate::Refusal`]:
+/// they have what was in that place before.
 pub(crate) fn apart<R>(work: impl FnOnce() -> R) -> R {
     #[inline(never)]
     fn call<R>(work: impl FnOnce() -> R) -> R {
         work()
+    }
+    /// `clear` cannot clear the first bytes of its own frame, 44 on the ESP32. The processor puts registers of a
+    /// function there, so a word of a key stayed. This keeps `work` below them.
+    #[inline(never)]
+    fn lower<R>(work: impl FnOnce() -> R) -> R {
+        let space = [0u32; 16];
+        black_box(&space);
+        let result = call(work);
+        black_box(&space);
+        result
     }
     #[inline(never)]
     fn clear() {
@@ -56,7 +67,7 @@ pub(crate) fn apart<R>(work: impl FnOnce() -> R) -> R {
         stack.zeroize();
         black_box(&stack);
     }
-    let result = call(work);
+    let result = lower(work);
     clear();
     result
 }

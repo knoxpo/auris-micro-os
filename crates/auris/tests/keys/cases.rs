@@ -733,7 +733,6 @@ type Step<'a> = &'a dyn Fn(&mut Disk) -> bool;
 /// Holds the same, but so many old records that this step has to erase some.
 fn full_flash(disk: &Disk, step: Step) -> Disk {
     let mut disk = disk.restart();
-    let first = disk.keys()[0].clone().unwrap();
     let erases = |disk: &Disk| disk.flash.erases.iter().sum::<u32>();
     loop {
         let mut next = disk.restart();
@@ -742,8 +741,7 @@ fn full_flash(disk: &Disk, step: Step) -> Disk {
         if erases(&next) > before {
             return disk;
         }
-        // The first phone again and again, in its own place.
-        assert!(disk.renew(1, &first));
+        disk.change_setting();
     }
 }
 

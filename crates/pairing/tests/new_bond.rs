@@ -88,43 +88,38 @@ fn only_the_bluetooth_keys_of_this_phone_change() {
     }
 }
 
-/// Whether a phone with these Bluetooth keys may try the label code now, to take the place of a known one. With
-/// `None`, a new phone.
+/// Whether a phone with these Bluetooth keys may try the label code now. With `None`, a new phone.
 fn may_take(d: &mut Device, bond: Option<&[u8; 40]>) -> Result<(), Refusal> {
     let phones = all(d);
     let mut known = phones.iter().flatten();
     let known = bond.map(|bond| known.find(|p| p.bond == *bond).unwrap().id);
     d.now += LONGEST_WAIT_MS;
     d.pairing.button(d.now);
-    d.pairing.check(&d.storage, &mut d.flash, known, d.now)
+    d.pairing
+        .check(&d.storage, &mut d.flash, known, None, d.now)
 }
 
 /// Somebody has paired with the phone and with the device, and passes the proof on unchanged. **His Bluetooth keys
-/// are stored then, which nothing here can notice.** But they must not make him the owner, also if he knows the
-/// label code later. Here the phones are written to flash, and only `Pairing::check` is asked. `relay.rs` has the same
-/// with whole proofs of the label code, and what is different for a relay at the first pairing.
+/// are stored then, which nothing here can notice.** But no Bluetooth keys give the place of the owner, also with the
+/// label code. Here the phones are written to flash, and only `Pairing::check` is asked. `relay.rs` has the same
+/// with whole proofs of the label code.
 #[test]
 fn a_relay_gets_his_bluetooth_keys_stored_and_does_not_become_the_owner() {
     const RELAY: [u8; 40] = [0xEE; 40];
     for mut d in devices() {
         pair(&mut d, 1);
         pair(&mut d, 2);
-        // The app was installed again, and the Bluetooth keys are still those from the label code.
-        for n in [1, 2] {
+        // The Bluetooth keys are still those from the label code.
+        for (n, may) in [(1, Err(Refusal::OwnersPlace)), (2, Ok(()))] {
             let bond = phone(n, Role::User).bond;
-            // Storing what is there already changes nothing.
-            let proof = prove(&mut d, n);
-            replace(&mut d, &proof, None, &bond).unwrap();
-            assert_eq!(may_take(&mut d, Some(&bond)), Ok(()));
+            assert_eq!(may_take(&mut d, Some(&bond)), may);
         }
         // `prove` hands over all bytes between app and device as they are, which is all that a relay does.
         let proof = prove(&mut d, 1);
         replace(&mut d, &proof, None, &RELAY).unwrap();
         for _ in 0..2 {
             assert_eq!(all(&mut d)[0].as_ref().unwrap().bond, RELAY);
-            assert_eq!(may_take(&mut d, Some(&RELAY)), Err(Refusal::NotAllowed));
-            // The same keys again do not clear the mark.
-            replace(&mut d, &proof, Some(0), &RELAY).unwrap();
+            assert_eq!(may_take(&mut d, Some(&RELAY)), Err(Refusal::OwnersPlace));
             d.restart();
         }
         assert_eq!(all(&mut d)[0].as_ref().unwrap().role, Role::Owner);
@@ -135,7 +130,7 @@ fn a_relay_gets_his_bluetooth_keys_stored_and_does_not_become_the_owner() {
         assert_eq!(proof.proved().unwrap().role(), Role::Owner);
         replace(&mut d, &proof, None, &NEW).unwrap();
         assert!(all(&mut d).iter().flatten().all(|p| p.bond != RELAY));
-        assert_eq!(may_take(&mut d, Some(&NEW)), Err(Refusal::NotAllowed));
+        assert_eq!(may_take(&mut d, Some(&NEW)), Err(Refusal::OwnersPlace));
         // A user keeps his place, because he takes nothing over from the owner.
         let proof = prove(&mut d, 2);
         replace(&mut d, &proof, None, &RELAY).unwrap();
@@ -218,11 +213,10 @@ fn cuts_in(profile: &FlashLayout, full: bool) {
                     assert!(found == before || found == after, "cut at {at} {damage:?}");
                     // If the phone heard that it is done, it is.
                     assert!(done.is_err() || found == after);
-                    // The new keys are never there without the mark that they are new.
+                    // Neither the old nor the new keys of the owner give his place.
                     let bond = found[place].as_ref().unwrap().bond;
-                    let may = may_take(&mut next, Some(&bond));
-                    let is_marked = found == after && n == 1;
-                    assert_eq!(may == Err(Refusal::NotAllowed), is_marked);
+                    let is_owner = may_take(&mut next, Some(&bond)) == Err(Refusal::OwnersPlace);
+                    assert_eq!(is_owner, n == 1);
                     if found == after {
                         new += 1;
                     } else {

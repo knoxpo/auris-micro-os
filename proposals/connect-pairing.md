@@ -1,6 +1,7 @@
 # Proposal: pairing, permissions and ownership
 
-Status: **agreed on 28 December 2026**, all eight recommendations at the [end](#what-the-owner-has-decided). Built are step
+Status: **agreed on 28 December 2026**, all eight recommendations at the [end](#what-the-owner-has-decided), and four more
+questions on the same day. Built are step
 1, the start of step 2, step 3 in `auris::bluetooth`, [step 4](#step-4-the-check-of-the-label-code), the check of the
 label code, and [step 5](#the-proof-of-a-known-phone), the proof of a known phone. Steps 4 and 5 are [tested together](#both-proofs-together), but no product can use them yet,
 because the messages do not reach them. **No
@@ -181,7 +182,8 @@ Sizes are calculated from the format of `crates/storage`, not measured.
 - If damage took one of the pairing keys and no owner is found, no new phone becomes the owner before a factory
   reset. The lost one may have been the owner.
 - **On the phone:** the phone ID and key, in the key store of iOS or Android. The app stores them before it sends
-  confirmP. If the connection breaks before `Proved`, it tries them the next time.
+  confirmP. If the connection breaks before `Proved`, it cannot use them, because it [has no device ID yet](#still-open). A
+  user needs the label again then. The first phone, which is the owner, needs a factory reset.
 
 ### Factory reset
 
@@ -228,11 +230,15 @@ the owner is next. The same holds the other way round.
 
 | If | Then |
 |---|---|
-| The app was installed again | Button and label. It keeps its role, if the connection uses the stored Bluetooth keys. In a new Bluetooth pairing anyone can claim an address, so that alone is not enough. [This has a weakness](#known-weaknesses). An owner whose Bluetooth keys [were replaced](#new-bluetooth-keys-for-a-known-phone) before gets `NotAllowed`, and needs a factory reset |
+| The app was installed again | **A user:** button and label. He keeps his place, if the connection uses the stored Bluetooth keys. In a new Bluetooth pairing anyone can claim an address, so that alone is not enough. **The owner:** `OwnersPlace`. [He needs a factory reset](#only-the-phone-key-keeps-the-owner), unless the app still has its phone key |
 | The phone has forgotten the device in its Bluetooth settings | Button, but no label: the app still has its key. The new Bluetooth key can only be stored after that proof. `auris::bluetooth` does not give it out yet |
-| The same, and the data of the app is gone too | `NotAllowed`, although the label code is right: [the address belongs to the old record](#what-a-failure-does). The owner can remove a user with `ForgetOthers`. For the owner himself, only a factory reset helps |
+| The same, and the data of the app is gone too | Refused, although the label code is right: [the address belongs to the old record](#what-a-failure-does). A user gets `NotAllowed`, and the owner can remove him with `ForgetOthers`. The owner gets `OwnersPlace`, and needs a factory reset. If the list is full, that is so only if the program [passes on what Bluetooth says](#only-the-phone-key-keeps-the-owner). Otherwise the owner gets `NotAllowed` too |
+| The connection or the power breaks at the first pairing, after the device has stored the owner and before the app has `Proved` | The owner needs a factory reset, although the device is new. [Why](#still-open). At the pairing of a user, button and label are enough |
 | The device was reset | Button and label. The person may have to remove the device in the Bluetooth settings of the phone first. To be tried |
 | The owner has lost his phone | Factory reset |
+| The owner has a new phone | With button and label, it becomes a user. It is the owner only after a factory reset, or if the phone key came along from the old phone. Whether a phone copies it was not tried |
+| The device was bought used, and nobody has reset it | Factory reset first. Without it, the buyer becomes a user, and the owner is still the seller. If the list is full, the buyer gets `NotAllowed`, and there is no owner near who could remove phones. So the app has to name the reset there too |
+| A phone was given away or sold | The phone of a user: the owner uses `ForgetOthers`. That removes all other phones, and those that stay in use pair again. The phone of the owner: factory reset |
 
 ## What the other two parts have to offer
 
@@ -311,8 +317,8 @@ The new code goes into `crates/pairing`. It knows neither Bluetooth nor a chip, 
 | 3 | Stored Bluetooth keys in `auris::bluetooth` | Two hosts on a computer: after a restart, a known phone connects without the button, and a new one does not | **Built**, and tested like that. [What it does](#stored-bluetooth-keys). Not on the ESP32, and with no real phone |
 | 4 | SPAKE2+, device side | The values of the RFC, 200 random cases against Python, all bad points and shares, and both sides against `spake2plus`. In the emulator, no secret is left on the stack. Size, stack and instructions are written down | **Built**, and tested like that. [What it does](#step-4-the-check-of-the-label-code). Not on the ESP32, not with a phone, and not reviewed |
 | 5 | Proof with the phone key | Fixed test values from a second version. A replay, a changed byte and a swapped direction are refused | **Built**, and tested like that. [What it does](#the-proof-of-a-known-phone). Not on the ESP32, not with a phone, and not reviewed |
-| 6 | Sealing | Published test values of AES-CCM. Every changed bit, repeated or missing message is refused. No request without a seal passes after the proof | After the trial of `ccm` outside the repository |
-| 7 | Joined with `crates/protocol` and Bluetooth | Two hosts on a computer: pair, become the owner, second phone, reconnect, reset. The connection of a phone [whose place another one took](#when-a-phone-takes-the-place-of-another-one) ends. A phone with the address of another known one is refused. A relay in the middle cannot read or change anything | After 1 to 6, and both other parts |
+| 6 | Sealing | Published test values of AES-CCM. Every changed bit, repeated or missing message is refused. No request without a seal passes after the proof | Now, with [AES-CCM of our own and AES-128](#what-the-owner-has-decided) |
+| 7 | Joined with `crates/protocol` and Bluetooth | Two hosts on a computer: pair, become the owner, second phone, reconnect, reset. The place in `NoKey::Taken` goes to `check` and `start`, so an owner without the phone key hears `OwnersPlace` also with a full list. The connection of a phone [whose place another one took](#when-a-phone-takes-the-place-of-another-one) ends. A phone with the address of another known one is refused. A relay in the middle cannot read or change anything | After 1 to 6, and both other parts |
 | 8 | The app side | The same test values in the app. The hash takes less than 2 s on the oldest phone that we support | Looking for libraries: **now**. Building: after 4 to 6 |
 | 9 | On the ESP32, with iPhone and Android | C-03 and C-04, and the measured size and time | After 7 and 8 |
 | 10 | Outside review | Its findings are fixed. Until then, the documentation says that pairing is not reviewed | After 7, and before the format is frozen |
@@ -340,7 +346,7 @@ proof and when the phone is in flash. No other code can make a `Paired` or the k
 | Transcript, both confirmations, shared key | As in RFC 9383 for P256-SHA256-HKDF-SHA256-HMAC-SHA256 |
 | Phone ID | The first 16 bytes of HKDF with "auris label code 1: phone id" |
 | Phone key | HKDF with "auris label code 1: phone key" |
-| `w0` and `w1` | **Not decided yet.** See [what is missing](#missing) |
+| `w0` and `w1` | As RFC 9383 recommends, decided on 28 December 2026. The exact bytes are [missing here](#missing) |
 | Keys of this connection | HKDF with "auris label code 1: key from auris device", and with "auris label code 1: key from auris app" |
 
 HKDF uses SHA-256, the shared key of the RFC as its input, no salt, and 32 bytes of output. [Two cases with every
@@ -355,11 +361,14 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
   after the same pieces, and nobody can calculate it. Then `finish` says `NotProved`, also for the right confirmation.
 - A last message that comes before the answer, or from another connection, or after 10 seconds, is `NotProved` too.
 - If the right confirmation came but flash reports an error while the phone is stored, `finish` says `Failed`, and the
-  phone has no role in this connection. As after a power cut, it may still be in flash.
-- If the right confirmation came but another known phone has the same Bluetooth address, `finish` says `NotAllowed` and
-  stores nothing. Otherwise two records would have one address, and the phone that had it first could never [get new
+  phone has no role in this connection. As after a power cut, it may still be in flash. If it was the first phone, the device
+  may have an owner then [that no app can use](#still-open).
+- If the right confirmation came but another known phone has the same Bluetooth address, `finish` says `NotAllowed`, or
+  `OwnersPlace` if that phone is the owner, and stores nothing. Otherwise two records would have one address, and the phone that had it first could never [get new
   Bluetooth keys](#new-bluetooth-keys-for-a-known-phone). The try stays counted. `Phone::key` of Bluetooth already says `Taken` for
-  such an address, so the program can refuse before the person types.
+  such an address with its place. The program gives that place to `check` and `start` as `taken`, and they refuse before the
+  person types and before a try is counted. So while pairing is open, somebody who claims an address can hear without the
+  label code whether it is that of the owner, of a user, or of nobody.
 - The secrets are cleared after success, failure, the end of the connection, a reset, and when the `Pairing` is dropped.
   After each step, 5 KiB of the stack below it are cleared.
 - **After the 10 seconds, the program has to say so.** `Pairing` has no clock. It clears the secrets at the next `tick`,
@@ -370,11 +379,81 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
 
 ### When a phone takes the place of another one
 
-An app that was installed again takes the place of its old record. The device does not know the old phone any more. **But if the old
-one is still connected, its `Proved` stays as it was, also with the role of the owner.** Nothing in `crates/pairing` can end a
-connection, so until the program does that, there are two owners. `Paired::replaced` names the phone that is gone. After
+The app of a user that was installed again takes the place of its old record. The device does not know the old phone any
+more. **But if the old one is still connected, its `Proved` stays as it was, with the role of a user.** Nothing in
+`crates/pairing` can end a connection, so the program has to do that. `Paired::replaced` names the phone that is gone. After
 `Failed` the program has to end that connection too, because the new phone may be in flash already. No program does any of this yet. It
 belongs to step 7.
+
+### Only the phone key keeps the owner
+
+The owner of Auris decided this on 28 December 2026. **The label code makes an owner only if there is none.** Whatever
+Bluetooth keys come with it, it never takes the place of an owner that exists. Only the [proof with the phone
+key](#the-proof-of-a-known-phone) gives him his role again.
+
+**Why:** the Bluetooth keys in the record of the owner may be [those of a relay](#what-a-relay-can-still-do). With the label
+code, he could become the owner and erase the real one.
+
+**The price:** an owner whose app was installed again and lost its phone key needs a factory reset. So does an owner who
+got new Bluetooth keys with `replace_bond` and later loses the data of the app. The app should keep its key so
+that this is rare. Whether the key store of a phone keeps it when an app is removed was not tried.
+
+**The price is also paid by somebody who lost nothing.** If the connection breaks at the first pairing between confirmP and
+`Proved`, the device has an owner, but the app [cannot use its key](#still-open). Before this rule, the label code with the same
+Bluetooth keys repaired that. Now only a factory reset helps. **Somebody near can cause it on purpose, without the label
+code:** a relay who drops `Proved`, or a radio that disturbs the connection at that moment. He can do it again after each
+reset. He gets no role by that, but the person cannot use the device as its owner. If he was a relay, the next try of the person
+even seems to work, and makes a user. Whether the device sends its ID earlier is [still to decide](#still-to-decide), and this
+is the main reason for the question.
+
+A phone with the label code and the Bluetooth keys of the owner gets **`OwnersPlace`**, a refusal of its own. It does not
+get the place of a user, for these reasons:
+
+- Its address is that of the owner's record. Two records with one address are not allowed, because then the owner could
+  not get new Bluetooth keys any more. To make room, the device would have to erase the owner or change his record.
+- It would hide the problem. A person who was the owner would be a user of the own device, with no owner left who can
+  remove phones or install updates.
+- A list with four phones has no room for it anyway.
+
+**With a full list, the program has to pass on what Bluetooth says.** `OwnersPlace` comes before `NotAllowed`, but only if
+the device knows that this is the phone or the address of the owner. The phone uses the stored Bluetooth keys: then it is
+`known`. It has paired anew: then `Phone::key` says `Taken` with the place, and that is `taken`. With neither, a full
+list gives `NotAllowed`, and the person does not hear that a reset is the way out. No program passes this on yet. It belongs to
+step 7.
+
+**`OwnersPlace` does not prove that this phone was the owner.** A relay who passes on `replace_bond` or the first pairing chooses
+the address in the record of the owner. He can take that of another person's phone. That phone gets `OwnersPlace` then,
+although it was never the owner. If the phone of the owner still works, a reset is not needed: it gets [new Bluetooth
+keys](#new-bluetooth-keys-for-a-known-phone), and the address is free again.
+
+What each side does:
+
+| | |
+|---|---|
+| Device | `check` and `start` refuse before the person types and before a try is counted, if the program names the owner as the known phone, or his place as the one with this address. `finish` looks again, and also compares the address. The record of the owner stays, so his real phone goes on |
+| App, with a phone key | It proves that key, and does not ask for the label |
+| App, without one | It can see this early, if Welcome says that the role is owner. **But that is only a hint**, and so is a refusal: nothing has proved them. So it does not simply tell the person to reset. It says: “The device says that this phone is its owner, but the app has no key for it. Try again with no other devices near. If the phone of the owner still works, use that one. If you were the owner and the key is lost, only a reset of the device helps. It removes the owner, all other phones, the name and the settings of the device.” |
+| Person | Has a way out at the device: the [factory reset](#factory-reset), then button and label. **Not if the settings are damaged.** Then the reset removes all phones, and nobody can pair afterwards, also not with the right label code. A device that still worked for its owner is of no use after that. What helps then is [open](#limits-on-tries) |
+
+**Why only a hint:** somebody who sits between phone and device, or a false device, can change Welcome and any refusal. He needs no label
+code for that. With the word owner he could talk a person into a reset. That erases the real owner, and the next one
+with the label code becomes the owner. The app cannot tell a false message from a true one here. Careful words make
+this harder, and do not prevent it.
+
+`OwnersPlace` has no number of its own in the messages yet, because they do not reach this code. That belongs to step 7.
+Until then only a program on the device can tell it from `NotAllowed`.
+
+**If a relay was there at the first pairing,** the device does not have the Bluetooth keys of the owner's phone. If its app
+then loses the phone key too, that phone is a stranger, and becomes a user with the label. The app shows that role, and
+a factory reset helps here too.
+
+**If the owner's phone is gone for good,** nothing changes for the others: users stay users, and new ones can come
+while there is room. Nobody becomes the owner before a factory reset.
+
+Before this, the record of a phone had a mark for Bluetooth keys that came with `replace_bond`. It kept only those from
+taking the owner's place. Now none can, so the mark is gone. The format of all other records is the same, so they stay
+readable. A record with the mark would count as damaged. No device has one: no program can use `replace_bond` yet,
+and the two test programs keep their records in memory.
 
 ### Tests
 
@@ -403,41 +482,56 @@ belongs to step 7.
 - **How `w0` and `w1` come from the code.** The hash, its cost and the salt are fixed, but not the rest: the exact
   bytes that go into it, whether the names of the two sides are among them, the length of the output, and how it
   becomes two numbers. RFC 9383 leaves that to us, and recommends at least 80 bytes, one half for each number, modulo the
-  order of the curve. The app and `auris provision` need the same rule, and it cannot change once a label is printed. So
-  it has to be decided, with fixed test values, before `auris provision` makes the first one.
+  order of the curve. The app and `auris provision` need the same rule, and it cannot change once a label is printed.
+  The owner decided on 28 December 2026 to follow that recommendation. The exact bytes still have to be written here, with
+  fixed test values, before `auris provision` makes the first label.
 - **`scrypt`.** The tests begin with `w0` and `w1`, so nothing checks the way from the code to them. The Python on the
   computer that ran the tests has no `scrypt`.
 - **The way to the messages.** `crates/protocol` does not pass `Prove` on yet. That is step 7.
 - **The device cannot know whether random numbers are good.** It refuses an error, zeros, and what is too large. It does
   not notice a generator that repeats itself.
 - **Time differences**, as [above](#a-notice-about-the-library-for-p-256).
+- **A result can carry a secret out of the cleared stack**, in bytes that it does not use. For the label code that is
+  repaired, see [the tests](#both-proofs-together). The proof of a known phone gives back such results too. The test found
+  nothing there, but another compiler could change that.
 - **The registers of the processor** were not searched for secrets. If the program moves the keys of a connection, a copy
   stays behind. The test found that, and the documentation says it.
 
-### Known weaknesses
+### What a relay can still do
 
-**A relay at the first pairing can later take the place of the owner, if he also has the label code.** The device then does
-not need a factory reset for that:
+Somebody sits between a phone and the device while they pair. He has paired over Bluetooth with both, and passes the proof
+on. The proof is right, but the device stores **his** Bluetooth keys in the record of that phone. The proof cannot
+cover them, because no app can see them. Sealing does not help here either. Later he may learn the label code too, and
+somebody may press the button.
 
-1. Somebody sits between the phone of the owner and the device while they pair. He has paired over Bluetooth with both, and
-   passes the proof on. The proof is right, but the device stores **his** Bluetooth keys in the record of the owner.
-2. Without the label code he gets no role from that.
-3. If he learns the code later, and somebody presses the button, he pairs as a phone whose app was installed again. He
-   gets the role of the owner, and the real owner is erased.
+| In the record of | Without the label code | With it |
+|---|---|---|
+| The owner | He can connect without the button, and use the values marked `paired`. No role | The same. As a phone that the device knows, he gets `OwnersPlace`. After another Bluetooth pairing he is a user, as everybody with the code |
+| The owner, with the address of another phone in it | That phone gets `OwnersPlace` with the right label code, although it was never the owner. New Bluetooth keys for the owner's phone end that | The same |
+| A user | The same | He can take the place of that user, and stays a user. The real user is erased, and has to pair again |
 
-The proof cannot cover the Bluetooth keys, because no app can see them. Sealing does not help here, because the role
-comes from the stored keys. [A test](../crates/pairing/tests/relay.rs) shows it with a simulated device. The same test shows
-that a relay who comes later, [when a known phone gets new Bluetooth keys](#a-relay-in-the-60-seconds), cannot do this. Nobody has tried
-it over Bluetooth. Somebody with the code who was not a relay before becomes a user, and never the owner.
+**He can also drop `Proved` at the first pairing.** Then the device has an owner [that no app can use](#still-open), until a factory
+reset.
 
-The cause is the rule that an app which was installed again keeps its role. [The owner has to
-decide](#still-to-decide) whether that stays.
+**The first line was a weakness until 28 December 2026.** An app that was installed again kept the role of the owner, so
+the relay could become the owner and erase the real one. [That is closed](#only-the-phone-key-keeps-the-owner), at a price
+for the owner.
+
+**The last line stays.** Everybody with the code can become a user anyway. The relay gets two things more: he can do it when
+all four places are taken, and the real user loses his place. The way out: that user pairs with the label again. If the list is
+full then, the owner removes the others first. If the same rule held for users, everyone who installs the app again would need
+the owner's help.
+
+[A test](../crates/pairing/tests/relay.rs) tries the takeover with a simulated device: with his keys from the first pairing and
+from `replace_bond`, in all orders of four steps out of six, after restarts, after a power cut at every write, and without
+the owner's phone. It always failed. Nobody has tried it over Bluetooth, and **no outside expert has reviewed it**.
 
 ### Questions for the outside review
 
 - Is the calculation right, and are the messages, names and derived keys?
 - Are the time differences of [`p256` and `subtle`](#a-notice-about-the-library-for-p-256) enough for an attack?
-- Is it right that stored Bluetooth keys keep the role of a phone, with [the weakness above](#known-weaknesses)?
+- Is it right that stored Bluetooth keys and the label code keep the place of a user, but not that of the owner? [What a
+  relay gets from that](#what-a-relay-can-still-do).
 - Is the rule for `w0` and `w1` right, once it is written?
 
 ## Stored Bluetooth keys
@@ -645,8 +739,9 @@ role stay.
   program must.
 - It refuses if another record has the same address, if Bluetooth says that the address belongs to another known phone, or
   if the phone was removed since its proof.
-- The record remembers that its Bluetooth keys were replaced, with one bit in the byte of the role. A new proof of
-  the label code stores a record without it.
+- **If an owner gets `NotAllowed` there**, a user has his address. That can be somebody with the label code who claimed it, after
+  the first pairing was relayed. The owner still has his role with his phone key. So the app offers to remove the other
+  phones with `ForgetOthers`, and then tries again. Tested with a simulated device.
 - It is one record, so after a power cut there are the old keys or the new ones. With the old ones, the person pairs
   again with the button, but without the label.
 
@@ -662,18 +757,14 @@ see the keys of Bluetooth, so neither the proof nor sealed messages can cover th
 | He does not get | The phone key, a role, or the keys of the connection. So nothing that needs the proof |
 | The real phone | Its Bluetooth keys do not fit the device, so it cannot come back. After the button and a new pairing without him it can, and then his keys are gone. Removing the phone or a factory reset clears them too |
 
-Whoever also knows the label could use such a key to take the place of the owner, as an app that was installed again. So
-the device refuses the place of the owner to Bluetooth keys that were replaced, with `NotAllowed`. It looks at the start of
-the label proof, and again at its end, because the keys can be replaced in between. A user's place can
-still be taken like this, by someone who could become a user anyway. That user then needs the label again.
+Whoever also knows the label could use such a key to take the place of the owner. So [no Bluetooth key gives that
+place](#only-the-phone-key-keeps-the-owner), whether it came from here or from the first pairing. The device looks at the start of
+the label proof, and again at its end, because the keys can be replaced in between. A user's place [can still be
+taken](#what-a-relay-can-still-do) like this.
 
-**Its price:** if an owner has paired anew like this and later loses the data of his app, only a factory reset helps.
-
-**The first pairing has the same gap, and [it is still open](#known-weaknesses).** `Pairing::finish` stores the Bluetooth keys of a relay in the
-same way. They have no mark, so with the label he can take over from the owner later. To close it, no stored Bluetooth
-key may keep the place of the owner. Then each owner who installs the app again needs a factory reset. The owner of Auris has
-to decide that, and also whether `replace_bond` stays at all. Without it, a phone that has forgotten the device needs the
-label again and becomes a new phone.
+**`replace_bond` stays.** The owner of Auris decided that on 28 December 2026. Without it, a phone that has forgotten the
+device would need the label again. **Its price:** if an owner has paired anew like this and later loses the data of the
+app, only a factory reset helps.
 
 **What is missing in Bluetooth:** when a known address pairs again, `Phone::key` gives only `NoKey::Taken` with the
 place. The new key is held back, so the program cannot pass it on. It has to give out the key together with the place.
@@ -692,11 +783,10 @@ with a real phone.
 - Replays, a proof that goes back to its sender, swapped messages and keys, a removed phone, a factory reset, a reset
   that was not finished, two phones at once, flash that fails at each read, and generators that fail or repeat.
 - Power cuts at every write while the Bluetooth keys change, in the settings of Micro and both sizes of Lite, with
-  free and with full flash. There were always the old or the new keys, the new ones always with their mark, and no other
-  phone changed.
+  free and with full flash. There were always the old or the new keys, and no other phone changed.
 - A relay that passes everything on: his keys are stored, and they do not give him the place of the owner, also after a
   restart. `relay.rs` shows the same with whole proofs of the label code.
-- 53 rules were broken on purpose, and each time a test failed. At first five were not noticed, and the tests were
+- 53 rules were broken on purpose, and each time a test failed. One of them, the mark for replaced keys, is gone now. At first five were not noticed, and the tests were
   improved.
 
 `examples/esp32/known-phone-test` looks for secrets on the stack, in the emulator. It found some at first, so the
@@ -713,24 +803,34 @@ Steps 4 and 5 were built apart and then joined. **No outside expert has reviewed
   side of the tests calculates the phone ID and key itself. That phone then comes back with its key:
   - after a restart, without the button and without a write to flash, also while new phones have to wait after wrong codes;
   - after a power cut at every write and erase of four steps, with six kinds of damage, in the settings of Micro and both
-    sizes of Lite, with free and with full flash. The steps are the first phone, the second, new Bluetooth keys, and an app
-    that was installed again. Exactly the phones from before or from after came back, and always those from after if the
+    sizes of Lite, with free and with full flash. The steps are the first phone, the second, new Bluetooth keys, and the
+    app of a user that was installed again. Exactly the phones from before or from after came back, and always those from after if the
     phone had heard that it is done;
   - while another phone is at any point of its label code. Both proofs ended right;
-  - while its old connection is still there and an app that was installed again takes its place. The old role stays until
-    that connection ends, and the program hears whose it is.
+  - while its old connection is still there and the app of a user that was installed again takes its place. The old role
+    stays until that connection ends, and the program hears whose it is. The place of the owner is refused.
 - A new phone with the address of another known one is refused, also if its label code is right.
 - After an app was installed again, the old key is refused.
 - **In the emulator**, `pairing-test` is one program with both proofs. The phone proves the label code, comes back, and
-  gets new Bluetooth keys. No secret was left after any step.
-- 15 breaks on purpose of the comparison, of the mark for replaced keys and of the keys were each
-  noticed by a test. So were seven later ones, of the address, of the replaced phone and of the end of a connection.
+  gets new Bluetooth keys. No secret was left after any step. The app of the owner without its key is refused, before and after
+  a right proof, and leaves nothing either.
+- **That new test found two old faults.** In both, one word of a key of the connection stayed on the stack. The first 44 bytes of the
+  cleared part were left out, where the ESP32 puts registers. And a refusal after a right proof carried a word in
+  its unused bytes. Both are repaired. Such a word is an eighth of a key, and nothing read it. With the second repair
+  alone the test passes too, so it would not notice if the first one were taken out now.
+- 15 breaks on purpose of the comparison, of the mark that replaced keys had then and of the keys were each
+  noticed by a test. So were seven later ones, of the address, of the replaced phone and of the end of a connection, and 13
+  of the rule that only the phone key keeps the owner and what is around it. The one without that rule also failed in the emulator.
+  Five more were about the place that Bluetooth says is taken, and a test noticed each of them.
+- **The cases where the owner is lost or refused** are in `relay.rs` too, with a simulated device: a first phone that never
+  gets the answer, with and without a relay; `Failed` at the first pairing with the owner in flash; an owner whose address is
+  all that Bluetooth knows, with zero to three users; a phone that was never the owner; and a user with the address of the owner.
 
 | Measured in the build or in the emulator, not on a board | |
 |---|---|
 | Both proofs, in the example `connect` | 34,960 bytes. Apart they cost 28,496 and 21,072 |
 | SHA-256 | There once |
-| Deepest stack | 6,084 bytes, for the first step of a known phone. The label code needs 5,272 |
+| Deepest stack | 6,196 bytes, for the first step of a known phone. The label code needs 5,304 |
 
 [All numbers](../benchmarks/pairing-both-proofs.txt). They are the newest ones for the size. The older ones for each proof alone
 are lower: 23,616 bytes for the label code, and 15,696 for the known phone. The label code was measured in another example then, and
@@ -741,9 +841,16 @@ these sizes.
 ### Still open
 
 **The app gets the device ID only after `Proved`.** If the connection breaks between the last message of the label proof
-and `Proved`, the phone is stored on the device. But the app has no device ID, so it cannot do this proof, and needs the
-label again. The device could send its ID one message earlier, with its own proof of the label code. That
-changes step 4, and the owner has to decide it.
+and `Proved`, the phone is stored on the device. But the app has no device ID, so it cannot do this proof.
+
+- **A user** needs the button and the label again.
+- **The owner needs a factory reset**, because [the label code does not give his place](#only-the-phone-key-keeps-the-owner). This can
+  happen at the very first pairing of a new device, by accident or because [somebody near wants it](#only-the-phone-key-keeps-the-owner).
+  `Failed` at the end of the first pairing can lead to the same.
+
+The device could send its ID one message earlier, with its own proof of the label code. Then the app could store the ID
+and the key before confirmP, and prove the key after a break, without the label and without a reset. That
+changes step 4, and the owner has to decide it. It is not built and not tested.
 
 ## Tests
 
@@ -760,6 +867,8 @@ Beside those in the steps, for C-03 and C-04:
 | A known phone after a factory reset | `NotProved`, and no notification |
 | Right code without the button, or after 60 seconds | `Closed` |
 | Restart during a wait | The whole wait again |
+| The connection breaks before `Proved` at the first pairing | Today: the label code gives `OwnersPlace`, and a factory reset helps |
+| Welcome says owner to an app without a key | The app gives no plain advice to reset |
 
 ## Not known yet
 
@@ -785,13 +894,19 @@ On 28 December 2026 the owner agreed to all eight recommendations.
 | 7 | The longest wait after wrong codes | At most 5 minutes, instead of 1 hour. A stranger can then block a new phone for less long, and codes stay safe enough |
 | 8 | Does the time problem of `p256` 0.13.2 get an item of its own on the roadmap? | Yes. It also concerns the Bluetooth pairing that Auris has today |
 
+Later on 28 December 2026 the owner decided four more:
+
+| | Question | Decided |
+|---|---|---|
+| 9 | May an app that was installed again keep the role of the **owner**, with the stored Bluetooth keys and the right label code? | No. [Only the phone key keeps it](#only-the-phone-key-keeps-the-owner). Without that key, a factory reset is needed. Built |
+| 10 | Does [`replace_bond`](#new-bluetooth-keys-for-a-known-phone) stay, so that a known phone renews its Bluetooth keys without the label code? | Yes. An owner who did that and later loses the data of the app needs a factory reset. Built |
+| 11 | What seals the messages? | AES-CCM of our own, with AES-128. Not part of this code yet |
+| 12 | How do [`w0` and `w1`](#missing) come from the label code? | As RFC 9383 recommends. Not part of this code yet |
+
 ## Still to decide
 
 | | Question | Now |
 |---|---|---|
-| 1 | May an app that was installed again keep the role of the **owner**, only because the connection uses the stored Bluetooth keys and the label code is right? | Yes, as agreed. It has [a weakness](#known-weaknesses). The other way: it becomes a user, and only the phone key or a factory reset makes an owner. Then an owner who installs the app again needs a factory reset |
-| 2 | How do [`w0` and `w1`](#missing) come from the code? | Not defined. The recommendation of RFC 9383 is one way |
-| 3 | Does [`replace_bond`](#new-bluetooth-keys-for-a-known-phone) stay? | It is built, with the stricter rule that such keys never give the place of the owner. Without it, a phone that has forgotten the device needs the label again |
-| 4 | AES-CCM of our own, or the package `ccm`? And a key of 16 or 32 bytes? | Nothing is in the repository. The package was to be tried outside of it first |
-| 5 | Is it right that a phone which takes no packet is disconnected after 4 seconds? | It is built like that in `auris::bluetooth` |
-| 6 | Does the device send its ID [one message earlier](#still-open)? | No. It comes with `Proved` |
+| 1 | Is it right that a phone which takes no packet is disconnected after 4 seconds? | It is built like that in `auris::bluetooth` |
+| 2 | Does the device send its ID [one message earlier](#still-open)? This matters much more since only the phone key keeps the owner: without it, a break at the wrong moment of the first pairing costs a factory reset, and somebody near can cause that again and again | No. It comes with `Proved` |
+| 3 | What helps a device whose settings are damaged? A factory reset removes its phones, but [the count of tries is still lost](#limits-on-tries), so nobody can pair afterwards. More owners are sent to the reset now | Nothing helps. All settings would have to be cleared, and that also sets the count to 0 |
