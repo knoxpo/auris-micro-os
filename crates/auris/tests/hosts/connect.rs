@@ -191,7 +191,7 @@ struct Hand<'s> {
 }
 
 /// The number of the value for requests is the same on each connection.
-const REQUEST: u16 = 9;
+const REQUEST: u16 = 16;
 
 impl<'s> Hand<'s> {
     async fn connect(air: &'s Air, me: usize, stack: &'s PhoneStack<'_, '_>) -> Self {
