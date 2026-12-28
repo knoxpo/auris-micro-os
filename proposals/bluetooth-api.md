@@ -1,6 +1,7 @@
 # Proposal: Bluetooth in the `auris` package
 
-Status: built on `feature/connect-bluetooth`, not agreed yet. This is the first part of C1 in the
+Status: built on `feature/connect-bluetooth` and tested without a radio. Not agreed yet, and no phone has
+tried it. This is the first part of C1 in the
 [roadmap](../docs/roadmap.md). Everything above it, such as pairing with a label code and messages, is in
 the [proposal for the protocol](connect-protocol.md).
 
@@ -140,7 +141,8 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
   phone, the other advertises.
 - The advertisement holds the UUID of the first service, and the answer to a scan holds the name, as the
   protocol wants it. A name can have up to 29 bytes.
-- The project does not change its build script. The feature brings what the linker needs.
+- The project does not change its build script. The radio package brings its own linker script.
+- More `connections` than the radio can hold, 3 on the ESP32, do not compile.
 
 ## Pairing: what it does and does not do
 
@@ -159,7 +161,11 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 - `crates/bluetooth` is the transport as before. It now also refuses pairing outside the window, because
   every packet passes there.
 - `auris::bluetooth` passes this on, with the radio of the chip filled in. The start package starts it.
-- The host stays TrouBLE, in the same version. No package is new.
+- The host stays TrouBLE, in the same version. No outside package is new.
+- `auris build` takes the feature as the wish for a radio, and counts the radio's heap in its budget.
+
+The `bluetooth` example written this way has 4,272 bytes less in flash than before, and 848 less in memory.
+A second connection takes 832 bytes. [The sizes](../benchmarks/bluetooth-api-125b27cdd7a7.txt)
 
 ## Left out
 

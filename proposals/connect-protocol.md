@@ -677,13 +677,44 @@ After the group, it is the message of `crates/ota-link`.
 
 ## What C1 has to find out first
 
-- How to refuse a new Bluetooth pairing outside of the 60 seconds. In TrouBLE 0.7.0, a connection
-  can be made not to keep keys (`set_bondable`), but we found no call that refuses pairing.
+The first three have answers now, from the source of TrouBLE 0.7.0 and from tests with the real host on
+the computer and in the emulator. No phone and no radio took part. The others need them.
+
+**How to refuse a new pairing outside of the 60 seconds.** TrouBLE has no call for it, and answers each
+request by itself. `set_bondable` only says whether keys are kept. To disconnect after a pairing would be too
+late, because the link is encrypted by then. So our own package below the host does it, `crates/bluetooth`,
+where every packet passes. A pairing can only begin with one message, the Pairing Request, of 7 bytes on
+channel 6. Outside of the time, its kind is changed to one that does not exist. The host itself then answers
+"Pairing Failed, Command Not Supported", and its state stays as it was. A test shows that a phone is refused
+twice, then pairs within the time, and is refused again on the next connection.
+
+- A pairing that began within the time may end after it.
+- A phone with a key that the device still has does not send this message, so once keys are stored, it can
+  come back at any time.
+- A program says when, with `allow_pairing_until`. Before the first call, nobody can pair.
+- What an iPhone and an Android phone show when they are refused was not tried.
+
+**Private addresses.** TrouBLE can use them: `enable_privacy` takes an identity key, and the controller then
+makes a new address from it, every 15 minutes if nothing else is set. Only a phone that has this key from an
+earlier pairing recognises the device again. So the key has to outlive a restart, and so does the phone's.
+We store neither yet, so this is not built: a paired phone would not find its device again. What stays open is
+whether the controller of the ESP32, Bluetooth 4.2, does its part. One command that the host sends for
+stored phones, Set Privacy Mode, came with Bluetooth 5.0, but the host goes on if it fails.
+
+**Two connections and their memory.** They work in the test: two phones, connected at once, one paired and
+one not. The host takes 832 bytes more for the second in the `bluetooth` example. They share the 16 packets
+of 255 bytes. The controller is set up for 3 connections already, also in the hour with the iPhone. How much of
+its heap of 48 KiB a second phone takes while it is connected needs the board. In that hour, one phone and the
+rest took at most 11,328 bytes.
+
+What is still open:
+
 - That iPhone and Android ask to pair at the first use, and what they do after a factory reset, when
   only the phone has the old keys.
-- The MTU that each phone really asks for, and the supervision timeout that it accepts.
-- Whether two connections fit into the memory of the radio. Only one was measured.
-- Whether the device can use private addresses that change, so that others cannot recognise it.
+- The MTU that each phone really asks for, and the supervision timeout that it accepts. The device can take
+  248 bytes in one notification, and the host cuts off what is longer without a word. So our interface
+  refuses it.
+- The heap of the radio with two phones, and private addresses on the real controller, as said above.
 
 ## Left out on purpose
 
