@@ -11,6 +11,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - `auris build` makes the same program from the same source and `Cargo.lock`, whatever folder it is in. [How this is checked](docs/same-image.md)
 - A package can say in its `Cargo.toml` what kind it is, which chips and profiles it supports, and what a driver needs. `auris build` refuses one that does not fit the project. See [packages](docs/packages.md).
 - `auris publish` puts a package into a private registry, which is a Git repository of plain files. It checks and packs the package and makes one commit in your checkout. It never pushes. It was tried only with registries on the same Mac. See [auris publish](apps/docs/content/docs/cli/publish.md).
+- `auris add` adds a package to a project. Before that, it shows every package that comes along, where it is from, and which ones run code on your computer when they are built. Nothing of them runs and the project does not change before you say yes. It takes packages from a private registry, crates.io, Git or a folder. See [auris add](apps/docs/content/docs/cli/add.md).
 - The build report lists the packages with C code. `auris build` refuses a package whose metadata does not say that it contains C, and says so if the C compiler is missing.
 
 ### Boards and drivers

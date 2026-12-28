@@ -22,6 +22,7 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | `auris inspect pins`, `auris inspect memory` | Shows the wiring of the project, and what takes its flash and memory |
 | [`auris inspect crashes`](crashes.md) | Reads the crash records from the board |
 | `auris explain` | Explains the code of a check, or why something is in the program |
+| [`auris add`](add.md) | Adds a package to the project, after showing what it brings |
 | [`auris publish`](publish.md) | Puts a package into a private registry |
 | [`auris doctor`](doctor.md) | Checks the tools, the project and, if you want, the board |
 | `auris completion` | Prints the script for [the Tab key](#the-tab-key) |

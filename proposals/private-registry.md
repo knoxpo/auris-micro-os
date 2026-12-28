@@ -1,9 +1,9 @@
 # Proposal: private registry
 
 Status: proposed on 28 December 2026. The owner decided the place, the address and the prefix on
-29 December 2026, see [Decisions](#decisions). Step 2, `auris publish`, is built and tested on one Mac
-with registries that the tests make themselves. `auris add` and the checks in `auris build` are not
-built. [What was tried](#what-was-tried) before that was done by hand and with throwaway scripts.
+29 December 2026, see [Decisions](#decisions). Steps 2 and 3, `auris publish` and `auris add`, are
+built and tested on one Mac with registries that the tests make themselves. The checks in `auris build`
+are not built. [What was tried](#what-was-tried) before that was done by hand and with throwaway scripts.
 
 The plan (PRD 9.4) wants path and Git packages in v0.1, plus one self-hosted Cargo registry for
 private use. A public index comes later.
@@ -100,7 +100,8 @@ acme-pressure 1.0.0, from auris-private
   driver, needs an I2C bus, fits esp32 and micro
   Also new: embedded-hal 1.0.0, from crates.io
   Runs code on this computer when it is built: nothing
-Add it? yes
+Add it?
+  Yes  change Cargo.toml and Cargo.lock
 ```
 
 Publishing:
@@ -132,18 +133,27 @@ computer with `pull.rebase` set takes the new history and says that all is well.
 
 ### `auris add`
 
-1. Makes a throwaway project with a copy of `Cargo.lock` and `rust-toolchain.toml`, and runs
-   `cargo add` there. `--registry` is always written out, `auris-private` unless something else is
-   asked for. `--registry crates-io`, `--git` and `--path` go on to Cargo, a path
-   as a full one.
+1. Makes a throwaway project with a copy of `Cargo.toml` and `Cargo.lock`, and runs
+   `cargo add` there. The copy leaves out the code of the project and its settings for the compiler,
+   and has all paths in full. Cargo itself runs in the folder of the project, so the project's own
+   settings for Cargo count for the copy too. If they give the registry another address than the
+   person's own settings do, `auris add` stops before anything is asked for there. `--registry` is
+   always written out, `auris-private` unless something else is asked for. `--registry crates-io`,
+   `--git` and `--path` go on to Cargo, a path as a full one.
 2. Reads `cargo metadata` there. This downloads the new packages, but runs nothing of them.
-3. Shows every new package that runs code on this computer. That is a build script, which Cargo
-   calls `custom-build`, and also a macro package, `proc-macro`. Packages that come along with the
-   named one count too, and packages for build scripts only.
+3. Shows every new package with the place that it comes from, and the ones that run code on this
+   computer. That is a build script, which Cargo calls `custom-build`, and also a macro package,
+   `proc-macro`. Packages that come along with the named one count too, and packages for build
+   scripts only.
 4. Runs the [checks of the metadata](../docs/packages.md#checks) that `auris build` has already.
-5. Asks. Without a terminal, a package that runs code needs `--allow-build-scripts`.
-6. Only after "yes" it runs `cargo add` in the project. If that brings a package that was not shown,
-   it puts `Cargo.toml` and `Cargo.lock` back and stops.
+5. Asks. If a package runs code, the first answer is no. Without a terminal, such a package needs
+   `--allow-build-scripts`, and any other is added. With this option it never asks.
+6. Only after "yes" it runs `cargo add` in the project. If `Cargo.lock` then has a package, a version
+   or a checksum that the throwaway project does not have, it puts `Cargo.toml` and `Cargo.lock` back
+   and stops. It also stops if one of the two files changed while the question was open.
+
+It does not pull the checkout, and changes nothing there. A project that is only one part of a larger
+Cargo workspace is refused, because its `Cargo.toml` is not complete.
 
 The throwaway project is needed because an editor with Rust support usually builds as soon as
 `Cargo.toml` changes. The build script would then run while the question is still open.
@@ -156,7 +166,10 @@ checks it before Cargo compiles, for all packages but the project itself and tho
 
 **What this cannot do:** `cargo build`, `cargo check` and editors run build scripts without asking
 Auris. The question in `auris add` protects a person who adds a package. It does not protect one who
-opens somebody else's project.
+opens somebody else's project. If a registry changes while the question is open, an editor can also
+see the new package in the short moment before the files are put back. And Ctrl-C while Cargo changes
+the project can leave the two files half done. A project whose own settings keep the address, but
+replace the source behind it, is not noticed either.
 
 ### `auris publish`
 
@@ -204,10 +217,12 @@ in the trial. So:
   `auris-` added or left out. So `auris-kernel` and `auris-example-esp32-hello` are both refused. The
   names are one list in `tools/cli/src/publish.rs`. A test compares it with the repository, so a new
   package there cannot be forgotten.
-- `auris add` always writes the registry down, and shows where each package comes from.
+- `auris add` always writes the registry down, and shows where each package comes from. It also refuses
+  a package from any registry that has the name of one of Auris itself, whatever the prefix is.
 - `auris add`, `auris publish` and `auris build` refuse a package from crates.io if its name is also in
   the checkout, or starts with the prefix. So a name with a typing mistake is refused too. The prefix
-  stands in the file `prefix` in the checkout.
+  stands in the file `prefix` in the checkout. `auris add` also works for crates.io, Git and folders
+  on a computer without a checkout. It then says that it could not compare the names.
 - The packages of Auris itself come from Git or a folder today, not from crates.io. So a project from
   `auris new` breaks no rule, although its packages start with `auris-` too. The third rule looks only
   at packages from crates.io.
@@ -227,7 +242,8 @@ anybody can put a package that starts with `auris-` on crates.io, where it looks
 - `auris add`, `auris publish` and `auris build` have to accept a name from crates.io that starts with
   the prefix, if it is in the list of Auris's own names. Each of these names has to belong to Auris on
   crates.io by then, also those that are not published there. Otherwise the list lets in a stranger.
-- `auris publish` refuses every dependency on Auris itself today. That can then go.
+- `auris publish` refuses every dependency on Auris itself today, and `auris add` refuses such a package
+  from every registry. That can then go for crates.io.
 - A new package of Auris must not have a name that is in the registry already.
 
 ### Packages that need Auris itself
@@ -293,9 +309,9 @@ small stand-in, which showed what the real one needs:
 |---|---|---|
 | 1 | The private repository, with `index/config.json`, a `.gitattributes` with `* -text`, no force pushes, and the page for the setup | A second computer clones it, and Cargo finds a package in it |
 | 2, built | `auris publish` | One driver is published. Each refusal above has a test, and a second publish of the same version changes no file. The tests do this with small packages of their own. The code of `drivers/vl53l0x` under another name was published once by hand to a local registry, and `auris build` made an image for the ESP32 with it. No driver is in the real registry yet |
-| 3 | `auris add` | It adds that driver to a new project from `auris new`, and `auris build` makes an image. A package with a build script is shown before the script runs, and nothing in the project changes before "yes" |
+| 3, built | `auris add` | It adds that driver to a new project from `auris new`, and `auris build` makes an image. A package with a build script is shown before the script runs, and nothing in the project changes before "yes". `tools/cli/tests/add.rs` has the questions and refusals. `scripts/registry_test.sh` does the way to the image with the code of `drivers/vl53l0x` under another name. The image was only built, and not run |
 | 4 | The checks in `auris build`: names, and `build_scripts = "refuse"` | A test has a package with the same name from crates.io, one with only the prefix, and one with a build script. All are refused before anything is compiled |
-| 5 | A test of the whole way in `scripts/project_test.sh`, with a registry that it makes itself and no network | It publishes, adds, builds, yanks, and sees a changed package refused |
+| 5 | A test of the whole way in `scripts/registry_test.sh`, with a registry that it makes itself and no network. It publishes, adds and builds already | It publishes, adds, builds, yanks, and sees a changed package refused |
 | 6 | Only if it is needed: the web server | A computer without the checkout builds the same project with the same `Cargo.lock`, and gets nothing without a token. A project that changes the address of the registry does not get the token |
 
 After step 5, the item in the roadmap is done. `remove`, `tree` and `update` can stay with Cargo. `search`
@@ -312,8 +328,8 @@ The owner decided these on 29 December 2026:
 | Which prefix do packages have? | `auris-`. [What this costs](#names) |
 
 These are still open. The code uses the recommendations as working names. The name of the registry and
-the folder of the checkout are each in one place, in `tools/cli/src/publish.rs`, and the name of the
-command is in `commands.rs`:
+the folder of the checkout are each in one place, in `tools/cli/src/publish.rs`, and the names of the
+commands are in `commands.rs`. What happens with packages that run code is in `tools/cli/src/add.rs`:
 
 | Decision | Recommendation |
 |---|---|

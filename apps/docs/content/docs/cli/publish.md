@@ -111,10 +111,10 @@ auris publish
 ## Use the package
 
 ```bash
-cargo add acme-pressure --registry auris-private
+auris add acme-pressure
 ```
 
-Always write `--registry`. Without it, Cargo looks on crates.io, where somebody else can have a package of the same name.
+[`auris add`](add.md) shows first what comes along with it. With plain Cargo, always write `cargo add acme-pressure --registry auris-private`. Without `--registry`, Cargo looks on crates.io, where somebody else can have a package of the same name.
 
 ## What is tested
 
