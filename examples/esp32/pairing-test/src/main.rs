@@ -347,6 +347,7 @@ impl World {
         let phone = Candidate {
             connection: 1,
             known,
+            taken: None,
             hello: &HELLO,
             welcome: &WELCOME,
             proof: share,
@@ -519,6 +520,14 @@ fn keeps_the_owner(w: &mut World) {
     let is_refused = asked == Err(Refusal::OwnersPlace);
     check("the label code does not get the owner's place", is_refused);
     is_clear("nothing is left after that answer");
+    // The same if Bluetooth only says that the address is that of the owner.
+    w.pairing.button(w.now);
+    let asked = w
+        .pairing
+        .check(&w.storage, &mut w.flash, None, Some(0), w.now);
+    let is_refused = asked == Err(Refusal::OwnersPlace);
+    check("nor does the address alone", is_refused);
+    is_clear("nothing is left after that answer either");
     // The same if the program takes it for a new phone. Now the whole proof is right.
     w.start_with(&SHARE, None, true).unwrap();
     w.answer();
@@ -657,7 +666,7 @@ fn ways_to_end(w: &mut World) {
     // The start began a wait, because of the wrong proofs before it.
     w.now += LONGEST_WAIT_MS;
     w.pairing.button(w.now);
-    let asked = w.pairing.check(&w.storage, &mut w.flash, None, w.now);
+    let asked = w.pairing.check(&w.storage, &mut w.flash, None, None, w.now);
     check("a second phone may start", asked.is_ok());
     is_clear("nothing is left of the stored phone after a question");
     check(
@@ -715,7 +724,7 @@ fn ways_to_end(w: &mut World) {
         w.now += LONGEST_WAIT_MS;
         // A question does not end the proof, so its secrets are still there.
         w.pairing.button(w.now);
-        let asked = w.pairing.check(&w.storage, &mut w.flash, None, w.now);
+        let asked = w.pairing.check(&w.storage, &mut w.flash, None, None, w.now);
         check("another phone may start", asked.is_ok());
         let count = search("", true);
         check("the secrets are still there", count > 0);

@@ -95,7 +95,8 @@ fn may_take(d: &mut Device, bond: Option<&[u8; 40]>) -> Result<(), Refusal> {
     let known = bond.map(|bond| known.find(|p| p.bond == *bond).unwrap().id);
     d.now += LONGEST_WAIT_MS;
     d.pairing.button(d.now);
-    d.pairing.check(&d.storage, &mut d.flash, known, d.now)
+    d.pairing
+        .check(&d.storage, &mut d.flash, known, None, d.now)
 }
 
 /// Somebody has paired with the phone and with the device, and passes the proof on unchanged. **His Bluetooth keys

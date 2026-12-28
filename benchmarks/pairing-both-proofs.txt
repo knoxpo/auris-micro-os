@@ -71,3 +71,7 @@ a wrong proof of a known phone: 73,987 to 73,988 instructions. A wrong last mess
 A new part of pairing-test refuses the owner's app without its key. With it, two checks failed at first: one word of a key
 of the connection was left on the stack, in two places. Both faults were there before. After the repair nothing was left.
 The size of an image was not measured again.
+
+LATER ON 29 DECEMBER 2026, when a phone whose address is that of the owner is refused at the start. In the emulator, NOT ON A
+BOARD: pairing-test: 81 passed, 0 failed. known-phone-test: ok, 6,972 bytes of stack. The start with the count takes 115,250
+instructions and 5,304 bytes of stack. All other stacks are as above. The size of an image was not measured again.

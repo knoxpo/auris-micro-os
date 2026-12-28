@@ -463,6 +463,13 @@ fn destroyed_settings_are_not_empty_settings() {
             // Phones that the device knows are not touched.
             assert_eq!(d.phones(), [(1, Role::Owner)]);
         }
+        // A factory reset is no way out here. It takes the phones, and then nobody can pair.
+        assert_eq!(d.reset(), Ok(()));
+        for _ in 0..2 {
+            d.restart();
+            assert_eq!(d.phones(), []);
+            assert_eq!(d.pair(1), Err(Refusal::Failed));
+        }
     }
 }
 

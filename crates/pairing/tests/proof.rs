@@ -39,6 +39,7 @@ fn begin(
     let phone = Candidate {
         connection,
         known: None,
+        taken: None,
         hello,
         welcome,
         proof,
@@ -567,6 +568,7 @@ fn no_answer_goes_out_before_its_try_is_in_flash() {
         let phone = Candidate {
             connection: 1,
             known: None,
+            taken: None,
             hello: &HELLO,
             welcome: &WELCOME,
             proof: &share,
