@@ -9,7 +9,7 @@ use core::{
 
 use auris_chip_esp32::{
     pin::Pin,
-    uart::{self, Config, Lost, Port, Taken, on_interrupt},
+    uart::{self, Config, Lost, Port, Sender, Taken, on_interrupt},
 };
 use auris_kernel::{Deadline, Duration, Semaphore, ThreadCx};
 use auris_runtime_esp32::interrupt::{self, Level};
@@ -100,9 +100,15 @@ fn handle(port: Port, signals: &Signals) {
 
 /// UART1 or UART2 with its pins. The bytes that come in wait in a buffer of
 /// [`BUFFER`](uart::BUFFER) bytes.
-#[derive(Debug)]
 pub struct Uart {
     chip: uart::Uart,
+    signals: &'static Signals,
+}
+
+impl fmt::Debug for Uart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.chip.fmt(f)
+    }
 }
 
 impl Uart {
@@ -120,14 +126,7 @@ impl Uart {
             interrupt::connect(uart_source(port), Level::Two, handler);
         }
         let chip = uart::Uart::new(port, tx, rx, config)?;
-        Some(Self { chip })
-    }
-
-    fn signals(&self) -> &'static Signals {
-        match self.chip.port() {
-            Port::One => &ONE,
-            Port::Two => &TWO,
-        }
+        Some(Self { chip, signals })
     }
 
     /// Waits for input and returns how many bytes there are now: at least one, and no more than fit
@@ -151,7 +150,7 @@ impl Uart {
                 Taken::Gap(lost) => return Err(UartError::Lost(lost)),
                 Taken::Nothing if is_over(cx, deadline) => return Err(UartError::TimedOut),
                 // A signal that is left from before only makes it look once more.
-                Taken::Nothing => drop(self.signals().received.acquire(cx, deadline)),
+                Taken::Nothing => drop(self.signals.received.acquire(cx, deadline)),
             }
         }
     }
@@ -174,7 +173,9 @@ impl Uart {
         }
     }
 
-    /// Returns when the hardware has some of the bytes, and how many.
+    /// Returns when the hardware has some of the bytes, and how many. It waits for room for many, so
+    /// that a long text needs few turns. On a slow line that can take seconds, so at the deadline it
+    /// takes what fits, also if that is only one.
     #[unsafe(link_section = ".text.uart")]
     fn write_some(
         &mut self,
@@ -190,7 +191,13 @@ impl Uart {
             if count > 0 || bytes.is_empty() {
                 return Ok(count);
             }
-            self.wait_to_send(cx, deadline, uart::Uart::listen_for_room)?;
+            if is_over(cx, deadline) {
+                return match self.chip.send_what_fits(bytes) {
+                    0 => Err(UartError::TimedOut),
+                    count => Ok(count),
+                };
+            }
+            self.wait_to_send(cx, deadline, uart::Uart::listen_for_room);
         }
     }
 
@@ -200,32 +207,47 @@ impl Uart {
         if !self.chip.sends() {
             return Err(UartError::NoPin);
         }
-        while !self.chip.is_sent() {
-            self.wait_to_send(cx, deadline, uart::Uart::listen_for_end)?;
+        // If the end was reported and the sender is not idle, only the second stop bit can be left.
+        // After so many looks, the report was one of earlier bytes, or something is wrong with the
+        // hardware. Then it waits for the next report, or for the time of two bytes.
+        let mut looks = 4;
+        loop {
+            let sender = self.chip.sender();
+            if sender == Sender::Idle {
+                return Ok(());
+            }
+            if is_over(cx, deadline) {
+                return Err(UartError::TimedOut);
+            }
+            if sender == Sender::Sending {
+                self.wait_to_send(cx, deadline, uart::Uart::listen_for_end);
+            } else if looks > 0 {
+                looks -= 1;
+                self.sleep_to_send(cx, deadline, self.chip.config().bit_us());
+            } else {
+                self.chip.forget_end();
+            }
         }
-        Ok(())
     }
 
-    fn wait_to_send(
-        &mut self,
-        cx: &ThreadCx,
-        deadline: Deadline,
-        listen: fn(&mut uart::Uart),
-    ) -> Result<(), UartError> {
-        if is_over(cx, deadline) {
-            return Err(UartError::TimedOut);
-        }
+    fn wait_to_send(&mut self, cx: &ThreadCx, deadline: Deadline, listen: fn(&mut uart::Uart)) {
         // Everything has left by then, with or without an interrupt. The byte that is being sent is
         // not counted as unsent, and one more is for the stop bits and for rounding.
         let time = self.chip.config().time_us(self.chip.unsent() + 2);
-        let all_sent = Deadline::at(cx.now() + Duration::from_micros(time));
         listen(&mut self.chip);
-        let _ = self.signals().sent.acquire(cx, deadline.min(all_sent));
-        Ok(())
+        self.sleep_to_send(cx, deadline, time);
+    }
+
+    /// Until an interrupt of the sender, or for this time in microseconds.
+    fn sleep_to_send(&self, cx: &ThreadCx, deadline: Deadline, time: u64) {
+        let end = Deadline::at(cx.now() + Duration::from_micros(time));
+        // A signal that is left from before only makes it look once more.
+        let _ = self.signals.sent.acquire(cx, deadline.min(end));
     }
 
     /// The port for code that takes the traits of `embedded-io`, in this thread. Those know no
-    /// deadline, so each call has this long, and one that takes longer is an error.
+    /// deadline, so each single `read`, `write` and `flush` has this long. `read_exact` and
+    /// `write_all` make several of them. If `read_exact` fails, the bytes it had are gone.
     pub fn in_thread<'a>(&'a mut self, cx: &'a ThreadCx, limit: Duration) -> ThreadUart<'a> {
         ThreadUart {
             uart: self,

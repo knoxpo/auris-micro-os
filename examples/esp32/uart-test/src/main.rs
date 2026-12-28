@@ -120,13 +120,21 @@ fn from_the_board_file(cx: &ThreadCx, one: &mut Uart, two: &mut Uart) {
         "both ports have the settings of the board file, and hear a text",
     );
 
-    // 200 bytes at 38,400 baud and 12 bits need 62 ms, and the hardware holds 126 of them.
+    // 200 bytes at 38,400 baud and 12 bits need 62 ms, and the hardware holds 126 of them. In 5 ms, 16
+    // of them leave.
     let mut slow = one.in_thread(cx, Duration::from_millis(5));
-    let late = slow.write_all(&[b'-'; 200]);
-    let later = slow.flush();
     check(
-        late == Err(UartError::TimedOut) && later == Err(UartError::TimedOut),
-        "a write and a flush end at their limit",
+        slow.write_all(&[b'-'; 200]).is_ok(),
+        "a short limit is enough for a write if the line moves",
+    );
+    check(
+        slow.flush() == Err(UartError::TimedOut),
+        "a flush ends at its limit",
+    );
+    let late = one.write(cx, &[b'-'; 200], within(cx, 5));
+    check(
+        late == Err(UartError::TimedOut),
+        "a write ends at its deadline",
     );
     check(
         one.write(cx, &[b'-'; 126], Deadline::NOW) == Err(UartError::TimedOut),

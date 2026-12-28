@@ -208,10 +208,50 @@ pub fn fill(registers: &impl Registers, bytes: &[u8]) -> usize {
     count
 }
 
-/// Whether the last bit of the last byte has left.
-pub fn is_sent(registers: &impl Registers) -> bool {
-    // Bits 24 to 27 are the state of the sender, and 0 is idle.
-    unsent(registers) == 0 && registers.read(STATUS) >> 24 & 0xF == 0
+/// Gives bytes to the sender, or none if there is not room for all of them or for [`ENOUGH`]. So a
+/// long text needs few calls. Returns how many it took. After none, [`SEND_LOW`] tells when to try
+/// again.
+pub fn send(registers: &impl Registers, bytes: &[u8]) -> usize {
+    forget(registers, SEND);
+    if room(registers) < bytes.len().min(ENOUGH) {
+        return 0;
+    }
+    fill(registers, bytes)
+}
+
+/// How far the sender is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sender {
+    /// The last bit of the last byte has left.
+    Idle,
+    /// [`SENT`] has come, but the state is not idle yet. That event does not come a second time, so
+    /// look again after the time of a bit. The manual does not say whether this can happen. If it
+    /// does, it is most likely the delay that stands for the second stop bit (state 14, `TX_DL1`).
+    Ending,
+    /// [`SENT`] comes at the end.
+    Sending,
+}
+
+/// With interrupts masked, because an event between two of these reads would be forgotten.
+pub fn sender(registers: &impl Registers) -> Sender {
+    let has_ended = registers.read(INT_RAW) & SENT != 0;
+    if unsent(registers) != 0 {
+        // That was the end of earlier bytes.
+        if has_ended {
+            forget(registers, SENT);
+        }
+        return Sender::Sending;
+    }
+    match state(registers) {
+        0 => Sender::Idle,
+        _ if has_ended => Sender::Ending,
+        _ => Sender::Sending,
+    }
+}
+
+/// What the sender does now: 0 is idle, and the others are in the manual at `UART_ST_UTX_OUT`.
+pub fn state(registers: &impl Registers) -> u32 {
+    registers.read(STATUS) >> 24 & 0xF
 }
 
 /// Forgets that an event of the sender has happened. Before the look at what it stands for: if it

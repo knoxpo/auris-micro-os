@@ -7,7 +7,7 @@ use std::{collections::VecDeque, vec, vec::Vec};
 use super::{
     BAUDS, BUFFER, Config, Lost, Parity, Port, Taken,
     buffer::{Buffer, GAPS},
-    line::{self, ENOUGH, FIFO, LOW, Registers, SEND_AT_MOST, Woken, event::*, offset::*},
+    line::{self, ENOUGH, FIFO, LOW, Registers, SEND_AT_MOST, Sender, Woken, event::*, offset::*},
 };
 
 struct Simulated {
@@ -20,6 +20,8 @@ struct Simulated {
     send_at: Cell<u32>,
     /// The sender still has a byte in its shift register.
     sending: Cell<bool>,
+    /// It has reported the end, but it still makes the second stop bit.
+    ending: Cell<bool>,
     sent: RefCell<Vec<u8>>,
     /// Chip fault 3.17: the numbers of bytes are one too small.
     wrong_count: Cell<bool>,
@@ -41,6 +43,7 @@ impl Simulated {
             unsent: RefCell::new(VecDeque::new()),
             send_at: Cell::new(77),
             sending: Cell::new(false),
+            ending: Cell::new(false),
             sent: RefCell::new(vec![]),
             wrong_count: Cell::new(false),
             meanwhile: RefCell::new(vec![]),
@@ -137,6 +140,7 @@ impl Registers for Simulated {
                 count(received)
                     | count(unsent) << 16
                     | u32::from(self.sending.get() || unsent != 0) << 24
+                    | if self.ending.get() { 14 << 24 } else { 0 }
             }
             RECEIVE_ADDRESSES => addresses(self.receive_at.get(), received),
             SEND_ADDRESSES => addresses(self.send_at.get(), unsent),
@@ -560,9 +564,9 @@ fn sends_long_texts_in_few_parts() {
     let text: Vec<u8> = (0..1000).map(|n| (n % 253) as u8).collect();
     let (mut rest, mut waits) = (&text[..], 0);
     while !rest.is_empty() {
-        line::forget(&uart, SEND_LOW);
-        if line::room(&uart) >= rest.len().min(ENOUGH) {
-            rest = &rest[line::fill(&uart, rest)..];
+        let count = line::send(&uart, rest);
+        if count > 0 {
+            rest = &rest[count..];
             continue;
         }
         waits += 1;
@@ -594,31 +598,74 @@ fn fills_no_more_than_there_is_room() {
     const { assert!(LOW + ENOUGH as u32 <= SEND_AT_MOST) };
 }
 
+/// On a slow line, room for many takes longer than a program may want to wait. The driver takes less
+/// then: 200 bytes at 2400 baud and a limit of 200 ms, which is the time of 48 bytes.
+#[test]
+fn a_slow_line_takes_what_fits_when_the_time_is_over() {
+    let uart = Simulated::ready(config());
+    let text = [7; 200];
+    let first = line::send(&uart, &text);
+    assert_eq!(first, SEND_AT_MOST as usize);
+    (0..48).for_each(|_| uart.send_one());
+    assert_eq!(line::send(&uart, &text[first..]), 0, "not enough room yet");
+    assert_eq!(line::fill(&uart, &text[first..]), 48);
+}
+
 #[test]
 fn sent_means_the_last_bit() {
     let uart = Simulated::ready(config());
     let buffer = Buffer::new();
-    assert!(line::is_sent(&uart));
-    line::fill(&uart, &[1, 2]);
-    line::forget(&uart, SENT);
-    assert!(!line::is_sent(&uart));
+    assert_eq!(line::sender(&uart), Sender::Idle);
+    assert_eq!(line::send(&uart, &[1, 2]), 2);
+    assert_eq!(line::sender(&uart), Sender::Sending);
     line::listen(&uart, SENT);
     uart.send_one();
     uart.send_one();
     // The FIFO is empty, but the byte is still on its way.
     assert_eq!(line::unsent(&uart), 0);
-    assert!(!line::is_sent(&uart) && uart.interrupt(&buffer).is_none());
+    assert_eq!(line::sender(&uart), Sender::Sending);
+    assert!(uart.interrupt(&buffer).is_none());
     uart.send_one();
     assert!(uart.interrupt(&buffer).expect("the end").writer);
-    assert!(line::is_sent(&uart));
+    assert_eq!(line::sender(&uart), Sender::Idle);
+}
+
+/// The manual does not say if the report can come before the second stop bit is over. It comes only
+/// once, so nobody may wait for it again.
+#[test]
+fn an_end_that_is_reported_before_the_sender_is_idle() {
+    let uart = Simulated::ready(config());
+    let buffer = Buffer::new();
+    line::send(&uart, &[1]);
+    line::listen(&uart, SENT);
+    uart.send_one();
+    uart.ending.set(true);
+    uart.send_one();
+    assert!(uart.interrupt(&buffer).expect("the end").writer);
+    // However often it looks.
+    assert_eq!(line::sender(&uart), Sender::Ending);
+    assert_eq!(line::sender(&uart), Sender::Ending);
+    uart.ending.set(false);
+    assert_eq!(line::sender(&uart), Sender::Idle);
+
+    // The next bytes have an end of their own.
+    line::send(&uart, &[2]);
+    uart.send_one();
+    assert_eq!(line::sender(&uart), Sender::Sending);
+    // Also if the report of earlier ones comes in between.
+    line::send(&uart, &[3, 4]);
+    uart.raise(SENT);
+    assert_eq!(line::sender(&uart), Sender::Sending);
+    uart.send_one();
+    uart.send_one();
+    assert_eq!(line::sender(&uart), Sender::Sending);
 }
 
 #[test]
 fn an_end_before_listening_is_not_missed() {
     let uart = Simulated::ready(config());
-    line::fill(&uart, &[1]);
-    line::forget(&uart, SENT);
-    assert!(!line::is_sent(&uart));
+    line::send(&uart, &[1]);
+    assert_eq!(line::sender(&uart), Sender::Sending);
     uart.send_one();
     uart.send_one();
     line::listen(&uart, SENT);

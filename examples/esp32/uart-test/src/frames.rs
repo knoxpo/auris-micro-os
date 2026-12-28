@@ -6,7 +6,8 @@ use auris::{
 };
 use auris_chip_esp32::{
     pin::Pin,
-    uart::{Config, Port, hear},
+    timer,
+    uart::{self, Config, Port, hear},
 };
 use auris_kernel_esp32::uart::Uart;
 
@@ -58,7 +59,32 @@ pub fn run(cx: &ThreadCx) {
             check(in_time && back_in_time, "they take the right time");
         }
     }
+    show_the_end();
     disagree(cx);
+}
+
+/// Prints what the sender does when it reports the end of a byte, because the manual does not give the
+/// order. This decides nothing: `flush` has to work either way.
+fn show_the_end() {
+    let config = Config::new(300, Parity::None, 2);
+    let mut uart = uart::Uart::new(Port::One, Some(ONE), None, config).expect("nobody has it");
+    let end = timer::now() + 2 * config.time_us(1);
+    uart.send(b"U");
+    let state = loop {
+        match uart.end_and_state() {
+            (true, state) => break Some(state),
+            _ if timer::now() > end => break None,
+            _ => {}
+        }
+    };
+    let reported = timer::now();
+    while !uart.is_sent() && timer::now() < end {}
+    let after = timer::now() - reported;
+    println!("state {state:?} at the reported end, idle {after} us later");
+    check(
+        state.is_some() && uart.is_sent(),
+        "the end of a byte is reported",
+    );
 }
 
 /// Sends these bytes from one to the other. Returns whether they arrived, and whether that took the

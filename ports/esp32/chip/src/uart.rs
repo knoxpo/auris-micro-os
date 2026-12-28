@@ -25,6 +25,8 @@ mod registers;
 
 pub use buffer::{BUFFER, Lost, Taken};
 #[cfg(target_arch = "xtensa")]
+pub use line::Sender;
+#[cfg(target_arch = "xtensa")]
 pub use registers::{Uart, hear, on_interrupt};
 
 /// Bits per second that a board file may ask for.
@@ -98,7 +100,16 @@ impl Config {
     pub const fn time_us(&self, bytes: u32) -> u64 {
         // The start bit and 8 bits of data.
         let bits = 9 + !matches!(self.parity, Parity::None) as u64 + self.stop_bits as u64;
-        (bytes as u64 * bits * 1_000_000).div_ceil(self.baud as u64)
+        self.bits_us(bytes as u64 * bits)
+    }
+
+    /// The same for one bit.
+    pub const fn bit_us(&self) -> u64 {
+        self.bits_us(1)
+    }
+
+    const fn bits_us(&self, bits: u64) -> u64 {
+        (bits * 1_000_000).div_ceil(self.baud as u64)
     }
 }
 

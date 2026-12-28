@@ -50,7 +50,12 @@ impl Uart {
     }
 
     /// The port for code that takes the traits `Read` and `Write` of `embedded-io`, in this thread.
-    /// Those know no deadline, so each call has this long, and one that takes longer is an error.
+    /// Those know no deadline, so each single `read`, `write` and `flush` has this long, and one that
+    /// takes longer is an error. A `write` takes less than all if there is room for some.
+    ///
+    /// `read_exact` and `write_all` make several of these calls, and can take that long for each. If
+    /// `read_exact` fails, the bytes that it had already are gone. So [`read`](Self::read) with one
+    /// deadline is better for an answer that has to come in time.
     pub fn in_thread<'a>(&'a mut self, cx: &'a ThreadCx, limit: Duration) -> ThreadUart<'a> {
         self.0.in_thread(cx, limit)
     }

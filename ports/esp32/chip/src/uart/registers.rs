@@ -1,9 +1,11 @@
 //! The real registers, pins and interrupts of UART1 and UART2.
 
+use core::fmt;
+
 use super::{
     Config, Port, Taken,
     buffer::Buffer,
-    line::{self, Registers, Woken, event},
+    line::{self, Registers, Sender, Woken, event},
 };
 use crate::{
     cpu,
@@ -80,9 +82,11 @@ pub fn hear(port: Port, pin: Pin) {
 }
 
 /// One of the two UARTs with its pins. Nothing here waits.
-#[derive(Debug)]
 pub struct Uart {
     port: Port,
+    /// Chosen once in [`new`](Self::new), where the compiler mostly knows the port. If each call
+    /// chose it, a program with one port would have the buffer of the other one too.
+    buffer: &'static Buffer,
     config: Config,
     sends: Option<Pin>,
     receives: bool,
@@ -107,7 +111,8 @@ impl Uart {
         }
         // Until now, the input was another pin, so the receiver may be in the middle of something.
         claim.restart();
-        port.buffer().clear();
+        let buffer = port.buffer();
+        buffer.clear();
         line::set_up(&Real(port), &config, rx.is_some());
         if let Some(pin) = tx {
             // Not `output_from`: a sender that is idle is high, and after a panic the hardware may
@@ -117,15 +122,12 @@ impl Uart {
         }
         Some(Self {
             port,
+            buffer,
             config,
             sends: tx,
             receives: rx.is_some(),
             _claim: claim,
         })
-    }
-
-    pub const fn port(&self) -> Port {
-        self.port
     }
 
     pub const fn config(&self) -> &Config {
@@ -144,7 +146,7 @@ impl Uart {
 
     /// The oldest bytes that came in, or the place where some are missing.
     pub fn take(&mut self, out: &mut [u8]) -> Taken {
-        self.port.buffer().take(out)
+        self.buffer.take(out)
     }
 
     /// Bytes that the hardware has not begun to send.
@@ -156,12 +158,12 @@ impl Uart {
     /// or for most of what it can hold. So a long text needs few calls. Returns how many it took.
     /// After none, [`listen_for_room`](Self::listen_for_room) tells when to try again.
     pub fn send(&mut self, bytes: &[u8]) -> usize {
-        let registers = Real(self.port);
-        line::forget(&registers, event::SEND_LOW);
-        if line::room(&registers) < bytes.len().min(line::ENOUGH) {
-            return 0;
-        }
-        line::fill(&registers, bytes)
+        line::send(&Real(self.port), bytes)
+    }
+
+    /// Gives as many of these bytes to the hardware as it has room for, also if that is only one.
+    pub fn send_what_fits(&mut self, bytes: &[u8]) -> usize {
+        line::fill(&Real(self.port), bytes)
     }
 
     /// Interrupts once there is room for more.
@@ -169,17 +171,43 @@ impl Uart {
         cpu::masked(|| line::listen(&Real(self.port), event::SEND_LOW));
     }
 
-    /// Whether the last bit has left. If not, [`listen_for_end`](Self::listen_for_end) tells when to
-    /// ask again.
+    /// Whether the last bit has left. If it is [`Sender::Sending`],
+    /// [`listen_for_end`](Self::listen_for_end) tells when to ask again.
+    pub fn sender(&mut self) -> Sender {
+        cpu::masked(|| line::sender(&Real(self.port)))
+    }
+
+    /// After this, [`sender`](Self::sender) does not say [`Sender::Ending`] until the next report.
+    pub fn forget_end(&mut self) {
+        line::forget(&Real(self.port), event::SENT);
+    }
+
+    /// Whether the last bit has left.
     pub fn is_sent(&mut self) -> bool {
+        self.sender() == Sender::Idle
+    }
+
+    /// Whether the hardware has reported the end of the bytes, and what the sender does then: 0 is
+    /// idle. For tests, because the manual does not give the order.
+    pub fn end_and_state(&self) -> (bool, u32) {
         let registers = Real(self.port);
-        line::forget(&registers, event::SENT);
-        line::is_sent(&registers)
+        // In this order, so that the state is never older than the report.
+        let has_ended = registers.read(line::offset::INT_RAW) & event::SENT != 0;
+        (has_ended, line::state(&registers))
     }
 
     /// Interrupts once everything has left.
     pub fn listen_for_end(&mut self) {
         cpu::masked(|| line::listen(&Real(self.port), event::SENT));
+    }
+}
+
+impl fmt::Debug for Uart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Uart")
+            .field("port", &self.port)
+            .field("config", &self.config)
+            .finish_non_exhaustive()
     }
 }
 
