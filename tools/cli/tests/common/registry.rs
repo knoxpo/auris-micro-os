@@ -162,7 +162,8 @@ impl World {
     }
 
     /// Stand-ins for the tools that `auris build` looks for before it asks Cargo. From here on, the
-    /// file `calls` has a line for every start of Cargo or the compiler.
+    /// file `calls` has a line for every start of Cargo or the compiler. Only the Cargo for the ESP32 can
+    /// list what it would compile, so this one gets a variable for that.
     pub fn with_build_tools(&self) {
         let program = |file: &str, text: &str| {
             let file = self.0.join(file);
@@ -180,7 +181,7 @@ impl World {
         program(
             "bin/rustup",
             &format!(
-                "shift 2\necho \"$*\" >>'{here}/calls'\ncase \"$*\" in\n  'rustc --print=sysroot') echo '{here}/esp' ;;\n  rustc*) echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)' ;;\n  *) shift; exec '{tools}/cargo' \"$@\" ;;\nesac"
+                "shift 2\necho \"$*\" >>'{here}/calls'\ncase \"$*\" in\n  'rustc --print=sysroot') echo '{here}/esp' ;;\n  rustc*) echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)' ;;\n  *) shift\n    case \"$*\" in *--unit-graph*) export RUSTC_BOOTSTRAP=1 ;; esac\n    exec '{tools}/cargo' \"$@\" ;;\nesac"
             ),
         );
     }

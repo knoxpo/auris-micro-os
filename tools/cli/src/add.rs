@@ -185,7 +185,7 @@ fn add(
     let copy = Copy::new(folder, &before, work)?;
 
     ui::step(1, 2, "what comes along, in a copy of the project");
-    let known = metadata(folder, &copy.manifest, Systems::Used, &[])?;
+    let known = metadata(folder, &copy.manifest, Systems::Used)?;
     let known_lock = copy.locked()?;
     let manifest = read(&copy.manifest)?;
     let cannot = format!("Cargo cannot add {}", request.name);
@@ -198,7 +198,7 @@ fn add(
             "The project was not changed".into()
         })
     })?;
-    let all = metadata(folder, &copy.manifest, Systems::Used, &[])?;
+    let all = metadata(folder, &copy.manifest, Systems::Used)?;
     let elsewhere = elsewhere(folder, &copy, &all, &known_lock)?;
     let found = Found::new(&all, &known, &elsewhere, request.name, address)?;
     if read(&copy.manifest)? == manifest {
@@ -226,8 +226,11 @@ fn add(
     )?;
     check_metadata(&all, &copy.manifest, &manifest_of_project, project)?;
     if project.files.refuses_build_scripts {
+        const ELSEWHERE: &str =
+            ". No such package is added, also if only a test or another system needs it";
         let code = sources::with_code(&all, found.all());
-        let problem = |(p, what)| sources::code_problem(p, what, found.address.as_deref(), &[]);
+        let problem =
+            |(p, what)| sources::code_problem(p, what, found.address.as_deref(), ELSEWHERE);
         publish::refuse(code.map(problem).collect())?;
     }
 
@@ -526,20 +529,15 @@ fn cargo_add(
     Err(Failure::failed(format!("{problem}. Its message is above")))
 }
 
-pub enum Systems {
+enum Systems {
     /// The ESP32, and this computer for build scripts and macros.
     Used,
     All,
 }
 
 /// Everything that a build on these systems can need. This downloads packages, but runs nothing of
-/// them. `more` are arguments for Cargo.
-pub fn metadata(
-    project: &Path,
-    manifest: &Path,
-    systems: Systems,
-    more: &[String],
-) -> Result<Value, Failure> {
+/// them.
+fn metadata(project: &Path, manifest: &Path, systems: Systems) -> Result<Value, Failure> {
     let mut cargo = toolchain::cargo_to_look()?;
     let output = cargo
         .current_dir(project)
@@ -552,7 +550,7 @@ pub fn metadata(
     cargo
         .current_dir(project)
         .args(["metadata", "--quiet", "--format-version=1"]);
-    cargo.arg("--manifest-path").arg(manifest).args(more);
+    cargo.arg("--manifest-path").arg(manifest);
     // Without a name, Cargo lists the packages for all systems.
     if let (Systems::Used, Some(host)) = (systems, host) {
         cargo.args(["--filter-platform", toolchain::TRIPLE]);
@@ -596,7 +594,7 @@ fn elsewhere(
         return Ok(Vec::new());
     }
     new.sort();
-    let every = metadata(project, &copy.manifest, Systems::All, &[])?;
+    let every = metadata(project, &copy.manifest, Systems::All)?;
     let row = |package: &Locked| {
         let [name, version, source, _] = package;
         let source = Some(source).filter(|source| !source.is_empty());
@@ -615,7 +613,7 @@ pub fn label(package: &Value) -> String {
 }
 
 /// A Git address without its branch, tag or commit.
-fn git_address(package: &Value) -> Option<&str> {
+pub fn git_address(package: &Value) -> Option<&str> {
     let address = text(package, "source").strip_prefix("git+")?;
     address.split(['?', '#']).next()
 }

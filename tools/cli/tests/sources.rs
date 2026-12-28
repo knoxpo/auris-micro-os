@@ -31,21 +31,41 @@ impl World {
         let start = text.split("[dependencies]\n").next().unwrap();
         fs::write(file, format!("{start}[dependencies]\n{dependencies}")).unwrap();
         let _ = fs::remove_file(self.0.join("device/Cargo.lock"));
-        run(self.cargo("device").arg("generate-lockfile"));
+        // For Git, also if the address is a folder.
+        let mut lock = self.cargo("device");
+        lock.env("CARGO_NET_OFFLINE", "false");
+        run(lock.arg("generate-lockfile"));
         let _ = fs::remove_file(self.0.join("ran"));
+    }
+
+    fn cargo_settings(&self, text: &str) {
+        write(self.0.join("device/.cargo/config.toml"), text);
     }
 
     /// `auris build` has to fail with these words, before Cargo compiles anything. Returns what it said
     /// and the starts of Cargo and the compiler.
     #[track_caller]
     fn build_fails(&self, args: &[&str], messages: &[&str]) -> (String, Vec<String>) {
+        self.build_fails_with("", args, messages)
+    }
+
+    /// The same with these flags for the compiler in RUSTFLAGS.
+    #[track_caller]
+    fn build_fails_with(
+        &self,
+        flags: &str,
+        args: &[&str],
+        messages: &[&str],
+    ) -> (String, Vec<String>) {
         let _ = fs::remove_file(self.0.join("calls"));
         let flash = self.0.join("device/target/auris/flash.bin");
         write(flash.clone(), "of an older build");
-        let output = self
-            .auris("device", &[&["build"], args].concat())
-            .output()
-            .unwrap();
+        let mut command = self.auris("device", &[&["build"], args].concat());
+        // An empty one would win over the settings.
+        if !flags.is_empty() {
+            command.env("RUSTFLAGS", flags);
+        }
+        let output = command.output().unwrap();
         let said = String::from_utf8_lossy(&output.stderr).into_owned();
         assert_eq!(output.status.code(), Some(1), "{said}");
         for message in messages {
@@ -54,7 +74,9 @@ impl World {
         let calls = fs::read_to_string(self.0.join("calls")).unwrap();
         let calls: Vec<_> = calls.lines().map(str::to_owned).collect();
         assert!(
-            !calls.iter().any(|c| c.contains("cargo build")),
+            !calls
+                .iter()
+                .any(|c| c.contains("cargo build") && !c.contains("--unit-graph")),
             "{calls:?}"
         );
         assert!(!self.0.join("ran").exists(), "a build script ran");
@@ -233,6 +255,91 @@ fn a_project_can_refuse_build_scripts() {
 }
 
 #[test]
+fn a_build_script_behind_a_compiler_flag_is_refused() {
+    let world = World::with_build("build-flags");
+    world.script_on_crates_io("deep", "", &json!([]));
+    world.refuse_build_scripts();
+    world.uses("[target.'cfg(special)'.dependencies]\ndeep = \"1\"\n");
+    // Without the flag, nothing compiles it.
+    world.passes();
+    let message = "deep 1.0.0 from crates.io has a build script, which would run on this computer. It is used by device.";
+    world.build_fails_with("--cfg special", &[], &[message]);
+    world.cargo_settings("[build]\nrustflags = [\"--cfg\", \"special\"]\n");
+    world.build_fails(&[], &[message]);
+}
+
+#[test]
+fn only_what_the_build_compiles_is_refused() {
+    let world = World::with_build("build-only");
+    world.script_on_crates_io("deep", "", &json!([]));
+    world.refuse_build_scripts();
+    for table in [
+        "target.'cfg(unix)'.dependencies",
+        "target.'cfg(windows)'.dependencies",
+        "dev-dependencies",
+    ] {
+        world.uses(&format!("[{table}]\ndeep = \"1\"\n"));
+        world.passes();
+    }
+    // A tool for this computer in the same workspace.
+    let desk = format!("{}[dependencies]\ndeep = \"1\"\n", plain_manifest("desk"));
+    write(world.0.join("device/desk/Cargo.toml"), &desk);
+    write(world.0.join("device/desk/src/main.rs"), "fn main() {}\n");
+    let file = world.0.join("device/Cargo.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let text = text.replace("[workspace]", "[workspace]\nmembers = [\"desk\"]");
+    fs::write(&file, text).unwrap();
+    world.uses("tiny = \"1\"\n");
+    world.passes();
+    world.uses("deep = \"1\"\n");
+    world.build_fails(&[], &["It is used by device. Use another package"]);
+}
+
+#[test]
+fn a_package_from_git_brings_no_name_from_a_third_place() {
+    let world = World::with_build("build-git");
+    let place = |name: &str| format!("file://{}", world.0.join(name).display());
+    world.package("x", &plain_manifest("acme-x"));
+    world.package("kernel", &plain_manifest("auris-kernel"));
+    let brings = format!(
+        "{}[dependencies]\nacme-x.git = \"{}\"\nauris-kernel.git = \"{}\"\n",
+        plain_manifest("brings"),
+        place("x"),
+        place("kernel")
+    );
+    world.package("brings", &brings);
+    let uses = format!("brings.git = \"{}\"\n", place("brings"));
+    world.uses(&uses);
+    let x = format!("the package acme-x comes from Git, {}", place("x"));
+    let kernel = format!("the package auris-kernel from Git, {}", place("kernel"));
+    let hint = "If this address is right, name it in Cargo.toml too";
+    world.build_fails(&[], &[&x, &kernel, hint]);
+
+    // The project names one of them itself, and then both.
+    let x_too = format!("{uses}acme-x.git = \"{}\"\n", place("x"));
+    world.uses(&x_too);
+    let (said, _) = world.build_fails(&[], &[&kernel]);
+    assert!(!said.contains(&x), "{said}");
+    let kernel_too = format!(
+        "[target.'cfg(windows)'.dependencies]\nauris-kernel.git = \"{}\"\n",
+        place("kernel")
+    );
+    world.uses(&format!("{x_too}{kernel_too}"));
+    world.passes();
+    // A [patch] names an address too.
+    world.on_crates_io("acme-x", &plain_manifest("acme-x"), &json!([]));
+    let patch = format!("[patch.crates-io]\nacme-x.git = \"{}\"\n", place("x"));
+    world.uses(&format!("acme-x = \"1\"\n{patch}"));
+    world.passes();
+
+    // Without a checkout, only the names of Auris are known.
+    fs::remove_dir_all(world.0.join("home/auris-packages")).unwrap();
+    world.uses(&uses);
+    let (said, _) = world.build_fails(&[], &[&kernel]);
+    assert!(!said.contains(&x), "{said}");
+}
+
+#[test]
 fn a_project_without_a_registry_is_as_quick_as_before() {
     let world = World::with_build("build-quick");
     // With and without a checkout on this computer.
@@ -265,4 +372,33 @@ fn a_checkout_that_cannot_be_used_stops_the_build() {
     );
     fs::write(&lock, text.replace("name = \"tiny\"", "name = \"tidy\"")).unwrap();
     world.build_fails(&[], &["Cargo uses tiny 1.0.0, but"]);
+}
+
+#[test]
+fn an_old_lock_file_cannot_hide_what_cargo_uses() {
+    let world = World::with_build("build-decoy");
+    world.on_crates_io("acme-x", &plain_manifest("acme-x"), &json!([]));
+    let lock = world.0.join("device/Cargo.lock");
+    let old = fs::read_to_string(&lock).unwrap();
+    // Only the build script uses it, so it is not among the packages for the chip.
+    world.uses("tiny = \"1\"\n[target.'cfg(unix)'.build-dependencies]\nacme-x = \"1\"\n");
+    world.build_fails(&[], &[FROM_CRATES_IO]);
+    let other = world.0.join("device/other/Cargo.lock");
+    write(other.clone(), &fs::read_to_string(&lock).unwrap());
+    fs::write(&lock, &old).unwrap();
+    world.cargo_settings(&format!(
+        "[resolver]\nlockfile-path = \"{}\"\n",
+        other.display()
+    ));
+    // This asks Cargo with the arguments of the build. scripts/registry_test.sh has the build itself.
+    world.refuse_build_scripts();
+    let (_, calls) = world.build_fails(&[], &["because --locked was passed"]);
+    assert!(
+        calls
+            .last()
+            .unwrap()
+            .contains("--config resolver.lockfile-path="),
+        "{calls:?}"
+    );
+    assert_eq!(fs::read_to_string(&lock).unwrap(), old);
 }

@@ -109,6 +109,20 @@ rustup run esp cargo add --quiet acme-script --registry auris-private
 refuses 1 "$script" build
 [ ! -e "$work/ran" ] || fail "the build script ran"
 [ ! -e "$program" ] || fail "something was compiled"
+# The same if only a flag for the compiler brings it, from the environment or from the project.
+sed -i.bak 's/^acme-script = /[target."cfg(special)".dependencies]\
+&/' Cargo.toml
+rm Cargo.toml.bak
+RUSTFLAGS="--cfg special" refuses 1 "$script" build
+cp .cargo/config.toml "$work/before/config.toml"
+sed -i.bak '/^\[build\]/a\
+rustflags = ["--cfg", "special"]\
+' .cargo/config.toml
+rm .cargo/config.toml.bak
+refuses 1 "$script" build
+cp "$work/before/config.toml" .cargo
+[ ! -e "$work/ran" ] || fail "the build script ran"
+[ ! -e "$program" ] || fail "something was compiled"
 cp "$work/before/Cargo.toml" "$work/before/Cargo.lock" .
 
 out=$("$auris" add acme-distance 2>&1)
@@ -188,6 +202,29 @@ touch "$packages/index/em/be/embedded-hal"
 refuses 1 "embedded-hal comes from crates.io, but its name belongs to auris-private" build --locked
 [ ! -e "$result/flash.bin" ] || fail "an old flash.bin is still there"
 rm -r "$packages/index/em"
+
+# One that only the build script uses, while an old Cargo.lock without it stands beside the project.
+mkdir -p "$work/right" "$packages/index/it/oa" other
+cp Cargo.toml Cargo.lock auris.toml "$work/right"
+touch "$packages/index/it/oa/itoa"
+sed -i.bak '/^build_scripts/d' auris.toml
+rm auris.toml.bak
+printf '\n[target."cfg(unix)".build-dependencies]\nitoa = "1"\n' >>Cargo.toml
+refuses 1 "itoa comes from crates.io, but its name belongs to auris-private" build
+mv Cargo.lock other
+cp "$work/right/Cargo.lock" .
+printf '\n[resolver]\nlockfile-path = "%s/other/Cargo.lock"\n' "$device" >>.cargo/config.toml
+refuses 1 "because --locked was passed" build
+cmp Cargo.lock "$work/right/Cargo.lock"
+rm -r "$packages/index/it" other
+cp "$work/before/config.toml" .cargo
+
+# A package with a build script that only programs for this computer need does not stop the build.
+cp "$work/right/Cargo.toml" "$work/right/Cargo.lock" "$work/right/auris.toml" .
+printf '\n[target."cfg(unix)".dependencies]\nacme-script = { version = "1", registry = "auris-private" }\n' >>Cargo.toml
+"$auris" build
+[ ! -e "$work/ran" ] || fail "the build script ran"
+cp "$work/right/Cargo.toml" "$work/right/Cargo.lock" .
 
 # A new version, which turns out to be bad.
 sed -i.bak 's/^version = "1.0.0"/version = "1.1.0"/' "$work/distance/Cargo.toml"

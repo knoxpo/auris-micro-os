@@ -137,12 +137,14 @@ schema = 1
 build_scripts = "refuse"
 ```
 
-`auris build` then stops before it compiles anything, and names each such package and who uses it. The
+`auris build` then stops before it compiles anything, and names each such package that this build needs and
+who uses it. It says nothing about packages only for tests or for other programs. The
 project itself may still have a build script, and so may what Auris brings. Drivers in C need a build
 script, so they are refused too. **`cargo build`, `cargo test` and editors do not know this setting.**
 
 `auris build` also refuses a package from crates.io that has a name of your
-[private registry](../proposals/private-registry.md#auris-build).
+[private registry](../proposals/private-registry.md#auris-build), and one from Git if the project does not
+name its address.
 
 ## A package with C code
 

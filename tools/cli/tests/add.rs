@@ -628,6 +628,22 @@ fn packages_only_for_other_systems_are_shown_and_checked() {
     );
     world.build();
     assert!(!world.ran());
+
+    // A package that needs a compiler flag of the project is among them too, and so it is refused.
+    let flags = "[build]\nrustflags = [\"--cfg\", \"special\"]\n";
+    write(world.0.join("device/.cargo/config.toml"), flags);
+    let text = format!(
+        "{}[target.'cfg(special)'.dependencies]\nscri = \"1\"\n",
+        plain_manifest("flag")
+    );
+    let mut lines = from_crates_io("scri");
+    lines[0]["target"] = json!("cfg(special)");
+    world.on_crates_io("flag", &text, &lines);
+    world.add_fails(&add("flag"), 2, &["scri 1.0.0, from crates.io, with"]);
+    world.refuse_build_scripts();
+    let refused = "scri 1.0.0 from crates.io has a build script. No such package is added, also if only a test or another system needs it";
+    world.add_fails(&add("flag"), 1, &[refused]);
+    assert!(!world.ran());
 }
 
 #[test]

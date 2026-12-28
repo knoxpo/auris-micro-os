@@ -204,9 +204,12 @@ computer without a checkout only among the packages for the chip and for tests.
   `auris build` says so. Otherwise it says nothing.
 - If a package with a name of the owner comes from another registry than crates.io, its address has to be
   the one in the person's own settings. Only then Cargo is asked once more, which takes a moment.
-- If Cargo uses another `Cargo.lock` than the one of the project, the build stops, because the names would
-  come from the wrong file. This counts only on a computer with a checkout.
-- It does not look at packages from Git. `Cargo.toml` and `Cargo.lock` name their address.
+- If the settings for Cargo name another `Cargo.lock` than the one of the project, the names would come
+  from the wrong file. So on a computer with a checkout, the build gets the path of the file that was
+  compared, and `--locked`. If a package is missing there, Cargo stops before it compiles anything.
+- A package from Git with a name of the owner or of Auris is refused too, unless the project names its
+  address itself: in its own `Cargo.toml`, also under `[patch]`, or in that of a package in a folder.
+  Another package from Git can bring any address. A `[patch]` in `.cargo/config.toml` does not count.
 
 **Code for this computer.** The setting that PRD 9.2 wants is one line in `auris.toml`, above `[app]`:
 
@@ -215,8 +218,11 @@ schema = 1
 build_scripts = "refuse"
 ```
 
-Then every package with a build script or macros is refused, also those for tests, because an editor
-builds them too. Two are allowed: the project itself, and what Auris brings. That is what the packages of
+Then every package with a build script or macros is refused if this build would compile it. Cargo itself
+lists what that is, with the same settings and compiler flags as the build. So a package only for tests,
+for programs on this computer or for another tool in the workspace does not stop the build. `auris add` is
+stricter: it adds no package with a build script or macros at all, also if only such a use needs it. Two
+are allowed: the project itself, and what Auris brings. That is what the packages of
 Auris need, from crates.io or from the repository of Auris. If a `[patch]` puts something else in the
 place of one of these, it is refused. The example packages of Auris, such as `auris-sht3x`, count as any
 other package. `"refuse"` is the only word that the setting knows.
@@ -225,7 +231,8 @@ A project without this line, and without packages with a name of the owner from 
 Cargo as often as before.
 
 **What this cannot do:** protect from `cargo build`, `cargo check`, `cargo test` and editors, which do not
-ask Auris. The settings for Cargo in somebody else's project can still start a program when `auris build`
+ask Auris. They also build packages that `auris build` does not compile and so does not refuse, such as
+those for tests. The settings for Cargo in somebody else's project can still start a program when `auris build`
 only reads the project, before any check. And if they keep the address, but replace the source behind it,
 only the checksums in `Cargo.lock` tell. The setting is also no help against bad code in the program
 for the chip.
@@ -292,7 +299,8 @@ in the trial. So:
 - `auris add` always writes the registry down, and shows where each package comes from. It also refuses
   a package from any registry that has the name of one of Auris itself, whatever the prefix is.
 - A package from Git can bring one of these names from an address that nobody here has chosen.
-  `auris add` refuses that too, for names of Auris and of the owner. It is right if the package that was
+  `auris add` refuses that too, for names of Auris and of the owner, and `auris build` has a
+  [rule of its own](#auris-build). For `auris add`, it is right if the package that was
   asked for is from the same address, or if the project has such a package from there already.
 - `auris add`, `auris publish` and `auris build` refuse a package from crates.io if its name is also in
   the checkout, or starts with the prefix. So a name with a typing mistake is refused too. The prefix
