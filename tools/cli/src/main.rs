@@ -22,6 +22,7 @@ mod port;
 mod program;
 mod project;
 mod prompt;
+mod publish;
 mod recover;
 mod report;
 mod serial;

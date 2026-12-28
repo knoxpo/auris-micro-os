@@ -480,6 +480,11 @@ fn run(toolchain: &str, program: &str) -> Command {
     command
 }
 
+/// The Cargo that builds projects, for a package that needs no linker for the chip.
+pub fn cargo() -> Command {
+    run("esp", "cargo")
+}
+
 fn ask_rustc(toolchain: &str, name: &str, question: &str) -> Result<String, Failure> {
     let output = run(toolchain, "rustc")
         .arg(question)

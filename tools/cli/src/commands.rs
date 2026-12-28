@@ -3,7 +3,7 @@
 
 use crate::{
     IS_RELEASE, build, completion, crashes, doctor, explain, flash, inspect, monitor, new, ota,
-    output::Failure, recover, setup, start_key, wiring,
+    output::Failure, publish, recover, setup, start_key, wiring,
 };
 
 pub struct Command {
@@ -371,6 +371,19 @@ says whether it is in the program, why, and what it takes.",
         options: &[LOCKED],
         example: "auris explain auris-kernel",
         run: explain::run,
+    },
+    Command {
+        name: "publish",
+        about: "Put a package into a private registry",
+        word: "",
+        details: "\
+Checks the package in the current folder, packs it with Cargo, which also builds the packed copy,
+and adds it to the checkout of a private registry on this computer, in one commit there. It pulls
+the checkout first. It never pushes, but shows the command for it. A version is never replaced. If
+something fails, the package is not added, and only what was pulled stays.",
+        options: &[flag("--checkout", "<DIR>", publish::CHECKOUT_HELP)],
+        example: "auris publish",
+        run: publish::run,
     },
     Command {
         name: "setup",
