@@ -1,10 +1,12 @@
 //! Reads the settings of a project, its board file and the target file, refuses wrong ones, and
 //! makes the board module. `auris build` and the `auris::board!` macro both use this, so they
-//! cannot disagree. The format is described in docs/board-files.md.
+//! cannot disagree. The format is described in docs/board-files.md. The metadata of a package is in
+//! docs/packages.md, and only `auris build` checks it.
 
 mod check;
 mod drivers;
 mod module;
+mod package;
 mod profile;
 mod target;
 mod toml;
@@ -12,6 +14,7 @@ mod toml;
 use std::{cell::RefCell, fmt, fs, path::Path};
 
 pub use check::{Board, Device};
+pub use package::{Interface, Kind, Package, Part, check_packages};
 pub use profile::{PROFILES, Profile, profile};
 pub use target::{Target, flash_kib};
 use toml::File;

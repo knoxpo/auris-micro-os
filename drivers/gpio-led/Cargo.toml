@@ -7,6 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+bind = { output = "output" }
+stack_bytes = 32
+buffer_bytes = 0
+heap = false
+
 [lib]
 doctest = false
 

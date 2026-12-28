@@ -7,6 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+bind = { bus = "i2c" }
+stack_bytes = 208
+buffer_bytes = 12
+heap = false
+
 [lib]
 doctest = false
 
