@@ -57,17 +57,16 @@ static mut KEPT: Kept = Kept {
 
 #[unsafe(no_mangle)]
 fn auris_port_name(thread: usize, name: Name) {
-    // For a program that never calls `collect`.
-    forget_last();
     // SAFETY: the kernel calls this in a critical section, so nothing else is in here.
     unsafe { (&raw mut KEPT.names[thread]).write_volatile(name) };
 }
 
-/// Removes what the last program noted, so that a record of this one never has it.
+/// Removes what the last program noted, so that a record of this one never has it. Not for a critical
+/// section: loading this from flash takes longer than one may.
 #[optimize(size)]
 #[inline(never)]
 #[unsafe(link_section = ".text.crash.forget_last")]
-fn forget_last() {
+pub(crate) fn forget_last() {
     static DONE: AtomicBool = AtomicBool::new(false);
     if DONE.load(Relaxed) {
         return;

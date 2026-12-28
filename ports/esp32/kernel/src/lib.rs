@@ -153,6 +153,8 @@ pub mod measure {
 
 #[unsafe(no_mangle)]
 fn auris_port_start() -> ! {
+    // For a program that never calls `collect`.
+    crash::forget_last();
     // SAFETY: nothing may interrupt until the first switch is asked for.
     unsafe { asm!("rsil {0}, 3", out(reg) _) };
     interrupt::connect(Source::TIMER, Level::One, alarm);
