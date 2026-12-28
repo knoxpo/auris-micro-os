@@ -9,8 +9,8 @@ protocol](../proposals/connect-protocol.md), whose eight decisions are agreed. B
 schema can still change until the security review.
 
 **A device refuses every request but Hello**, because the proof of the label code does not exist.
-Messages are not sealed. Nothing here has run on the ESP32 or over Bluetooth, and the `auris` package
-does not have it yet.
+So it also sends no state and no telemetry, and gives no lease. Messages are not sealed. Nothing here has
+run on the ESP32 or over Bluetooth, and the `auris` package does not have it yet.
 
 ## The schema
 
@@ -61,7 +61,8 @@ let message = match joiner.put(frame, now_ms) {
     Ok(None) => return,                         // more frames follow
     Err(refusal) => return send(&refusal.answer()),
 };
-match phone.receive::<messages::Command>(message, |scope| leases.holds(scope)) {
+let holds = |scope| leases.holds(id, scope, now_ms);
+match phone.receive::<messages::Command>(message, holds) {
     Received::Answer(answer) => send(&answer),  // Welcome, or a refusal
     Received::Auris(ticket, request) => { /* GetDevice, SetName, Sync, Take ... */ }
     Received::Product(ticket, command) => { /* a typed command, already checked */ }
@@ -71,31 +72,89 @@ match phone.receive::<messages::Command>(message, |scope| leases.holds(scope)) {
 - **`ticket`** is the right to answer once: `phone.reply(ticket, &reply, &mut out)` or
   `phone.refuse(ticket, reason, wait_ms)`. If a reply cannot be written, the ticket comes back with the
   error, so that the program can refuse.
-- **`phone.tell`** writes what nobody asked for: `Changed { revision, record }`, `Reading { count, at_ms,
-  values }`, or `Ended`. It refuses for a phone without a proof.
+- **`phone.tell`** writes `Ended`, which nobody asked for. It refuses for a phone without a proof. State and
+  telemetry have their own way, [below](#state-telemetry-and-leases).
 - **`Frames::new(message, room)`** cuts what is sent. `room` is the ATT MTU less 3.
-- **Leases** are not built. Until they are, pass `|_| false`, and every command with a lease is refused.
+- **Without leases** in the schema, pass `|_| None`.
 - **Text and bytes** in a message stay in the buffer of the `Joiner`. A program that keeps a command for
   later has to copy them.
 
-### Where the proof comes in
+### State, telemetry and leases
+
+These three belong to the device, and not to one phone. All have a fixed size, and get the time from the
+program. The generated code has their types, with the sizes of the schema:
 
 ```rust
-if let Some(verified) = Verified::new(role) {
-    phone.verify(verified);
-}
+let mut state = messages::State::new(random);       // a new random number at each start
+let mut readings = messages::Readings::new();
+let mut leases = Leases::new(messages::LEASES, limits::LEASE_MS);
+
+state.set(&Light { mode: Mode::Off, level: 0 })?;   // every record, before a phone can connect
 ```
 
-This is the only way to give a phone a role. Only the code that has checked the label code may call it,
-after it has stored the owner. **Nothing in Auris calls it**, and a product must not do it without a proof.
-The role in `Connection::new` is only what Welcome tells the app, and allows nothing. `Prove` is answered
-with `Unknown`, like any request that a device does not have.
+The program gives each change to `state.set`, and each reading to `readings.publish`. The three requests are
+answered like this:
+
+```rust
+Request::Sync(sync) => state.sync(&mut phone, ticket, &sync),        // an answer only if it refuses
+Request::Take(take) => leases.take(&mut phone, ticket, &take, now_ms),
+Request::Release(release) => leases.release(&mut phone, ticket, &release, now_ms),
+```
+
+In its loop, the program does this, in this order:
+
+1. **`leases.next_end(now_ms)`, until it gives nothing.** Each time, bring what the lease controls into its
+   safe state. Each end comes once. If it came by time, and the phone is still there, tell it with `Ended`. Do
+   this before each message of a phone. Until then, nobody else gets that lease and `Take` is `Busy`.
+   `leases.wait_ms` says how long nothing will end.
+2. **For a command that waited in a queue, `leases.allow(&ticket, now_ms)`**, right before doing it. Its lease
+   may have ended since it came. If the phone has a new lease by then, the old command is still refused.
+3. **`state.next(&mut phone, &mut out)`**, when there is room for one more message. It gives the changes and
+   `Synced`. Send what it gives, or end the connection. It must not be dropped.
+4. **`readings.next(&phone, &mut out)`**, for each phone that wants telemetry. The first call only begins.
+
+A phone can renew its lease again and again, and then nobody else gets it, not even the owner. Whether that
+stays is [not decided](../proposals/connect-protocol.md#what-c4-had-to-decide).
+
+When a connection ends, call `end(&phone)` on all three. Without it, the place of that phone stays taken, and
+there are only two.
+
+### Phones that stay silent
+
+**The package does not end a connection, and does not measure how long a phone takes.** The proposal gives a
+phone 30 seconds to encrypt, 5 for Hello and 60 for the proof. None of these limits is built. Until they are,
+the program has to measure them itself and disconnect such a phone. Otherwise two phones that never prove who
+they are keep both places, and the owner cannot connect.
+
+### Where the proof comes in
+
+`phone.verify` gives a phone its role, and needs a `Verified`. **No program can make one.** The code that
+checks the label code will be the only one that can, after it has stored the owner. Until it exists, only the
+tests inside `crates/protocol` have a way around it, which is not compiled into a program. The role in
+`Connection::new` is only what Welcome tells the app, and allows nothing. `Prove` is answered with `Unknown`,
+like any request that a device does not have.
 
 ## In the app
 
 `crates/protocol/dart` has `auris_protocol.dart`, written by hand, and `auris_messages.dart`, made from the
 schema of Auris. They need no package. `Session` gives each request its number and finds the reply, and
-the generated classes such as `LampCommands` have one function for each command.
+the generated classes such as `LampCommands` have one function for each command. `mayRepeat` of a request says
+whether the app may send it again by itself after a lost reply.
+
+`SyncedState` keeps what the device is. Make one for each device, and keep it while the device is away:
+
+```dart
+final state = SyncedState(readLampMessage);
+// For each message that is no reply:
+state.receive(header, fields);
+// After the proof, in each connection:
+await state.sync(session);
+final light = state.get<Light>();
+// When the connection ends:
+state.lost();
+```
+
+Until `isCurrent` is true, show its values as old ones.
 
 **Nobody has compiled the Dart code.** Dart was not installed. On a computer that has it, these run the test
 messages:
@@ -104,7 +163,10 @@ messages:
 dart run --enable-asserts crates/protocol/dart/auris_messages_test.dart
 dart run --enable-asserts crates/protocol/tests/lamp/messages_test.dart
 dart run --enable-asserts crates/protocol/tests/everything/messages_test.dart
+dart run --enable-asserts crates/protocol/tests/fan/messages_test.dart
 ```
+
+`SyncedState` has no test in Dart. The tests in Rust use an app of their own with the same rules.
 
 ## Change the messages of Auris
 
@@ -128,7 +190,12 @@ then stop the build with a message.
 
 ## Size
 
-A program for the ESP32 that only joins frames, checks requests, answers those of the lamp and cuts the
-replies has 6.7 KB of code and constants, with its own test code and what Rust adds. The buffer for a
-message of 512 bytes takes 528 bytes. Without a call, the package adds nothing. This was measured by
-building such a program with the settings of Auris, not by running it.
+| A program for the ESP32 with the messages of a small fan | Code and constants | RAM |
+|---|---|---|
+| It joins frames, checks requests, answers them and cuts the replies | 7,327 bytes | |
+| The same with state, telemetry and leases | 12,158 bytes, 4,831 more | 352 bytes more |
+
+The fan has five records, two leases and two kinds of readings. With 16 records of together 256 bytes, the
+largest readings and one lease, these three take 1,124 bytes of RAM. The buffer for a message of 512 bytes
+takes 528 bytes. Without a call, the package adds nothing. This was measured by
+[building such a program](../benchmarks/connect-sync-a017640d8935.txt) with the settings of Auris, not by running it.

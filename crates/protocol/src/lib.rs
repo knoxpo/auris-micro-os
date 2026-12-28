@@ -7,14 +7,19 @@
 //! - [`Frames`] and [`Joiner`] cut a message into pieces that fit into one Bluetooth write or
 //!   notification, and put them together again.
 //! - [`Connection`] checks each request of one phone, and sees to it that each gets one answer.
+//! - [`State`] knows what the device is now, and brings each phone up to date.
+//! - [`Readings`] is the queue of telemetry.
+//! - [`Leases`] says which phone may steer.
 //!
-//! **It refuses everything but Hello until [`Connection::verify`] gets a [`Verified`].** Only the
-//! code that proves the label code may make one. That code does not exist yet, because the owner of
-//! Auris has not agreed how it works. The same is true for sealed messages, which are refused.
+//! **A device refuses everything but Hello, and sends no state and no telemetry.** All of that needs a
+//! phone that has proved the label code, and the code that checks this does not exist yet. So no program
+//! can make a [`Verified`]. Only the tests of this package can, and they are not part of a program. The
+//! same is true for sealed messages, which are refused.
 //!
 //! Nothing here allocates, waits, or knows Bluetooth. docs/connect-messages.md describes the use, and
 //! proposals/connect-protocol.md the bytes.
-#![no_std]
+// The tests are a part of this package, because only they may give a phone a role.
+#![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 // The generated code names this package, also inside it.
@@ -24,28 +29,40 @@ extern crate self as auris_protocol;
 pub mod auris;
 mod connection;
 mod frame;
+mod lease;
 mod message;
+mod state;
+mod telemetry;
+#[cfg(test)]
+mod tests;
 mod wire;
 
 pub use connection::{Answer, Connection, NotSent, Received, Ticket, Verified, Why};
 pub use frame::{Frames, Joiner, MAX_FRAME, Refusal};
+pub use lease::{End, EndedBy, Leases};
 pub use message::{
     Changed, HEADER, Header, Message, Reading, Record, Requests, Rule, Telemetry, write,
 };
+pub use state::{Records, State};
+pub use telemetry::Readings;
 pub use wire::{Decode, Encode, Reader, Writer, Wrong};
 
 /// The format of the generated code. A file from another version of the tool does not compile.
-pub const GENERATED: u32 = 1;
+pub const GENERATED: u32 = 2;
 
 /// The limits of the proposal for the profile `micro`. The `auris-schema` tool checks a schema
 /// against them. Sizes are those of whole messages, with their header.
 pub mod limits {
+    /// Phones connected at once.
+    pub const PHONES: usize = 2;
     /// The largest message, each way.
     pub const MESSAGE: usize = 512;
     /// What sealing a message may add to it. So no message is larger than `MESSAGE - SEAL`.
     pub const SEAL: usize = 24;
     pub const COMMAND: usize = 128;
     pub const TELEMETRY: usize = 64;
+    /// Readings of telemetry that wait.
+    pub const READINGS: usize = 8;
     /// Kinds of state records.
     pub const RECORDS: usize = 16;
     /// All state records together, only their fields.
@@ -56,4 +73,6 @@ pub mod limits {
     pub const BUSY_MS: u32 = 100;
     /// The longest time between two frames of a message.
     pub const FRAME_MS: u32 = 5_000;
+    /// The longest time of a lease.
+    pub const LEASE_MS: u16 = 10_000;
 }

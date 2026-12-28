@@ -1,0 +1,72 @@
+# A fan with several records and two leases, for the tests of sync, leases and telemetry.
+schema = 1
+name = "fan"
+version = [1, 0]
+
+[[lease]]
+id = 1
+name = "motor"
+
+[[lease]]
+id = 4
+name = "lamp"
+
+[[command]]
+id = 1
+name = "SetSpeed"
+role = "user"
+lease = "motor"
+repeat = true
+fields = [{ name = "level", type = "u8", unit = "%", max = 100 }]
+
+# Two times are not the same as once.
+[[command]]
+id = 2
+name = "Faster"
+role = "user"
+lease = "motor"
+fields = [{ name = "steps", type = "u8", max = 10 }]
+
+[[command]]
+id = 3
+name = "Rename"
+role = "user"
+repeat = true
+fields = [{ name = "title", type = "text", max = 40 }]
+
+[[state]]
+id = 1
+name = "Speed"
+fields = [{ name = "level", type = "u8", unit = "%" }]
+
+[[state]]
+id = 2
+name = "Title"
+fields = [{ name = "title", type = "text", max = 40 }]
+
+[[state]]
+id = 5
+name = "Hours"
+fields = [{ name = "hours", type = "u32", unit = "h" }]
+
+[[state]]
+id = 6
+name = "Blocked"
+
+[[state]]
+id = 7
+name = "Air"
+fields = [
+  { name = "inside", type = "i16", unit = "0.1 C" },
+  { name = "outside", type = "i16", unit = "0.1 C" },
+]
+
+[[telemetry]]
+id = 1
+name = "Current"
+fields = [{ name = "current", type = "u16", unit = "mA" }]
+
+[[telemetry]]
+id = 2
+name = "Noise"
+fields = [{ name = "levels", type = "[u8; 4]", unit = "dB" }]

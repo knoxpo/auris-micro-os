@@ -1,7 +1,7 @@
 // Made by auris-schema from the schema auris 1.0. Change that file, not this one.
 
 const _: () = assert!(
-    ::auris_protocol::GENERATED == 1,
+    ::auris_protocol::GENERATED == 2,
     "this file is from another version of Auris. Make it again with auris-schema"
 );
 

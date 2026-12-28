@@ -1,0 +1,23 @@
+State, telemetry and leases of the Auris Device Protocol, after each lease got a number. Built on 28 December 2026.
+settings crate: `crates/protocol` at a017640d8935, with the messages of `tests/fan`
+settings build: ESP32, opt-level s, fat LTO, one codegen unit, panic abort, core only
+settings compiler: as in connect-sync-041d73f16c85.txt
+NOT RUN ON A BOARD. These are sizes from the build of a test program of its own, without the kernel
+
+The program is the one of connect-sync-041d73f16c85.txt. Only its line that says which lease a phone holds, in
+the build without leases, was changed for the new type. The version before was built again next to it, and
+gave the same numbers as in that file.
+
+SIZES in bytes
+                     empty   without      with   with, before
+code                     6      6995     11766          12242
+constants                0       332       392            392
+zeroed and set RAM       0      1292      1644           1624
+Together, the code and constants grow by 4831 bytes, and the RAM by 352. The code became smaller although it
+does more. Why was not looked into.
+Without the call that gives a role, as in a real program today, the code is 6983 and 11910 bytes.
+
+RAM AT THE LIMITS, from the test `sizes_in_memory` on the computer
+state, 16 records of 256 bytes      536
+readings, 8 of 60 bytes             560
+leases, one scope                    28

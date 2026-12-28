@@ -35,6 +35,18 @@ pub const LEASE_{}: u8 = {id};
             name.to_uppercase()
         );
     }
+    if !schema.leases.is_empty() {
+        let ids: Vec<_> = schema.leases.iter().map(|l| l.1.to_string()).collect();
+        let _ = write!(
+            out,
+            "
+/// The scopes of all leases, for `Leases::new`.
+pub const LEASES: [u8; {}] = [{}];
+",
+            ids.len(),
+            ids.join(", ")
+        );
+    }
     for one in &schema.enums {
         enumeration(&mut out, one, "", true);
     }
@@ -51,8 +63,49 @@ pub const LEASE_{}: u8 = {id};
     for message in &schema.messages {
         structure(&mut out, schema, message);
     }
+    stores(&mut out, schema);
     requests(&mut out, schema);
     out
+}
+
+/// The types that hold all records, and the readings that wait.
+fn stores(out: &mut String, schema: &Schema) {
+    let sizes = |class| {
+        let all = schema.messages.iter().filter(move |m| m.class == class);
+        all.map(|m| (m.kind - 128, schema.fields_most(m)))
+    };
+    let records: Vec<_> = sizes(Class::State).collect();
+    if !records.is_empty() {
+        let all: Vec<_> = records.iter().map(|r| format!("{r:?}")).collect();
+        let bytes: usize = records.iter().map(|r| r.1).sum();
+        let _ = write!(
+            out,
+            "
+/// The state records of the product.
+pub enum Records {{}}
+
+impl ::auris_protocol::Records for Records {{
+    const ALL: &'static [(u8, usize)] = &[{}];
+}}
+
+/// What the device is now, with the {bytes} bytes of its records.
+pub type State = ::auris_protocol::State<Records, {}, {bytes}>;
+",
+            all.join(", "),
+            records.len()
+        );
+    }
+    if let Some(most) = sizes(Class::Telemetry).map(|r| r.1).max() {
+        // The count and the time come before the values.
+        let _ = write!(
+            out,
+            "
+/// The readings that wait for the phones.
+pub type Readings = ::auris_protocol::Readings<{}>;
+",
+            most + 6
+        );
+    }
 }
 
 fn enumeration(out: &mut String, one: &Enum, about: &str, read: bool) {

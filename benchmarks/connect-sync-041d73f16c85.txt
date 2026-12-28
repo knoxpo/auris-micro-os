@@ -1,0 +1,23 @@
+State, telemetry and leases of the Auris Device Protocol. Built on 28 December 2026.
+settings crate: `crates/protocol` at 041d73f16c85, with the messages of `tests/fan`
+settings build: ESP32, opt-level s, fat LTO, one codegen unit, panic abort, core only
+settings compiler: rustc 1.100.0-nightly (860c29730 2026-11-16), xtensa-esp-elf-gcc 16.1.0
+NOT RUN ON A BOARD. These are sizes from the build of a test program of its own, without the kernel
+
+The program reads frames, checks and answers every request, and cuts what it sends. "with" also keeps the
+records, publishes readings, gives leases, and looks for their ends. A copy of the package let it give the
+phone a role, which a real program cannot do.
+
+SIZES in bytes
+                     empty   without      with
+code                     6      7175     12242
+constants                0       332       392
+zeroed and set RAM       0      1292      1624
+Together, the code and constants grow by 5127 bytes, and the RAM by 332: 168 for the state, 128 for the
+readings, 36 for the leases. The RAM holds 760 bytes of the test program itself.
+Without the call that gives a role, as in a real program today, the code is 7167 and 12342 bytes.
+
+RAM AT THE LIMITS, from the test `sizes_in_memory` on the computer
+state, 16 records of 256 bytes      528
+readings, 8 of 60 bytes             560
+leases, one scope                    20

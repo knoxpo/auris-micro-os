@@ -2,10 +2,11 @@
 
 Status: **proposal of 28 December 2026. Its eight decisions were agreed on the same day**, and are
 [at the end](#what-the-owner-decided). It is the base for C1 (the Bluetooth API) and C3 (the
-messages in Rust and Dart from one schema). The frames, messages, versions, roles and the schema are
-built, and can still change. [This page](../docs/connect-messages.md) says how to use them. Pairing,
-the label code, sealing, sync, leases and queues are not built. The security review that the PRD asks for
-comes before the format and the pairing are frozen.
+messages in Rust and Dart from one schema). The frames, messages, versions, roles, the schema, sync, leases
+and the queue of telemetry are built, and can still change. [This page](../docs/connect-messages.md) says how
+to use them. Pairing, the label code and sealing are not built, so a device refuses everything but Hello.
+While C4 was built, some answers were missing here. [They are at the end](#what-c4-had-to-decide). The
+security review that the PRD asks for comes before the format and the pairing are frozen.
 
 The PRD v0.2 was read for this, sections 5, 6.6, 11, 12, 13, 15, 16, 17 and 21. The Auris
 Connect PRD v0.2 and the Auris OTA PRD v0.1, which hold more detail, **could not be read**.
@@ -341,7 +342,7 @@ So commands should name a goal (“level 40”) and not a step (“10 more”).
 | 9 | Busy | The queue is full | After `wait` |
 | 10 | OutOfRange | A field is outside its limits | No |
 | 11 | NeedsLease | This phone does not hold the lease | After Take |
-| 12 | LeaseTaken | Another phone holds it | After `wait` |
+| 12 | LeaseTaken | Another phone holds it | After `wait`, if that phone does not renew it |
 | 13 | NotNow | The program says no in its present state | After a change |
 | 14 | Failed | The device tried, and it did not work | The person decides |
 | 128 to 255 | | Reasons of the product, named in its schema | |
@@ -367,16 +368,18 @@ There is one owner. The first proof writes the owner to flash before the device 
 
 State is what the device is now. The product divides it into small **records** in the schema. All
 records share one counter, the **revision**. Each change of a record adds one, and the record keeps
-that number. At each start the device makes a random **start number**, and the revision begins again
-at 1.
+that number. A record that is set to the value that it has did not change. At each start the device makes a
+random **start number**, and the revision begins again at 1.
 
 A state message holds the revision of the record, `u32`, and then its fields.
 
 1. After the proof, the app sends `Sync` with the last start number and revision that it knows, or
    two zeros.
 2. If the start number is the same, the device sends the records with a higher revision. Otherwise
-   it sends all of them.
-3. `Synced` ends this, with the numbers to keep.
+   it sends all of them. It also sends all if the app names a revision that is higher than its own.
+3. `Synced` ends this, with the numbers to keep. It comes once everything that was missing at the `Sync` has
+   gone, also if more changes wait by then. If the start number is a new one, the app forgets the records
+   that did not come.
 4. From then on, each change is sent as it happens, until the connection ends.
 
 **The lowest revision always goes first**, during a sync and after it. The app keeps the revision of
@@ -384,8 +387,18 @@ the last state message as its own, once it has `Synced`. In any other order, a b
 skip a record that was still waiting.
 
 - State is never dropped, but steps can be skipped. If a record changes twice before it is sent,
-  only the newer value goes out. So one mark for each record is enough memory, and a slow phone
-  cannot fill a queue.
+  only the newer value goes out. So one mark for each record is enough memory, for each phone, and a slow
+  phone cannot fill a queue.
+- **A record that changes while it waits keeps its place.** The mark is its first change that the phone does
+  not have. If it went to the end each time, a record that changes often would never be sent to a slow phone.
+- So its value can be newer than its place. If another record still waits for a change in between, the message
+  holds the older revision, that of the mark. After a break, that record may come once more. In all other cases
+  the message holds the revision of the record.
+- **When the counter is full**, after 4,294,967,295 changes, the device goes on as after a restart. The
+  start number rises by one, the records are numbered from 1 again, and every phone gets all of them. A
+  connected phone hears of the new start number at its next `Sync`.
+- **A second `Sync`** while one is running takes its place, and the first gets `NotNow`.
+- **A phone with another major schema** gets `Version` for `Sync`, because it could not read the records.
 - The app never writes state. It sends a command, and the change comes back as state. So two phones
   always see the same.
 - Until `Synced`, the app shows its old values as old.
@@ -397,7 +410,8 @@ the time since the start in ms, `u32`, and then its fields.
 
 The queue has a fixed length. When it is full, the oldest reading goes (PRD). The count rises with
 each reading that the program publishes, also with a dropped one, so the app can show the gap. The
-count and the time wrap. After a reconnect old readings are not sent again.
+count and the time wrap. After a reconnect old readings are not sent again. Both phones read the same queue,
+each at its own speed.
 
 If a value matters, it is state and not telemetry. Only a phone with a role gets telemetry, also if
 another one has subscribed.
@@ -416,24 +430,36 @@ for the phone that holds that lease.
 - The program is told when it ends, and brings what it controls into its safe state. After a lost
   connection, an output stays off until someone acts on the device. The PRD asks this of the
   reference program, and here it holds for every lease. A new lease does not turn it on again.
-- Nobody can take a lease away, not even the owner. The wait is at most the limit below. A stop
-  button on the device always works, with or without a lease.
+- Nobody can take a lease away, not even the owner. **The wait is at most the limit below only if the other
+  phone does not renew.** A phone that always renews in time keeps its lease for as long as it is connected.
+  [Whether that stays](#what-c4-had-to-decide) is open. A stop button on the device always works, with or
+  without a lease.
+- The program is told of each end exactly once. **Until it knows, nobody gets that lease**, and `Take` is
+  `Busy`. So a new holder never finds an output that the old one left on.
+- A command can wait in a queue while its lease ends. So the lease is checked again right before the program
+  does the command. It has to be the same lease: a command that came under an earlier one is refused, also if
+  the phone holds a new one. A renewed lease is the same one.
+- `Ended` goes to the phone that held the lease, if the time was up. After `Release`, the reply is enough.
+- `Release` from a phone that does not hold the lease gets `Released` too, and changes nothing. So a phone can
+  send it again after a lost reply. A scope that does not exist, or a time of 0, is `OutOfRange`.
 
 A lease prevents confusion. It is not a safety function: that belongs in the device, and works
 without any phone.
 
 ## Limits
 
-Fixed at build time (PRD). These defaults are for `micro`. The sizes are calculated, not measured.
+Fixed at build time (PRD). These defaults are for `micro`. The sizes of telemetry, state and leases are
+those of the code, from a test. The others are calculated.
 
 | Limit | Default | Memory |
 |---|---|---|
 | Phones connected at once | 2 | |
 | Largest message, each way | 512 bytes | 2 × 1,024 bytes |
 | Commands that wait | 4, of at most 128 bytes | 512 bytes |
-| Telemetry that waits | 8, of at most 64 bytes | 512 bytes |
-| State records | 16, together 256 bytes | 256 bytes, and 64 for their revisions |
-| **Sum** | | **3,392 bytes** of the 8 KiB that the PRD plans |
+| Telemetry that waits | 8, of at most 64 bytes | 560 bytes |
+| State records | 16, together 256 bytes | 536 bytes: the records, their revisions and lengths, and the marks of two phones |
+| Leases | As in the schema | 8 bytes, and 20 for each |
+| **Sum**, with one lease | | **3,684 bytes** of the 8 KiB that the PRD plans |
 | Requests without a reply, for each phone | 4 | |
 | Phones that the device knows | 4 | In flash |
 | Name | 32 bytes | In flash |
@@ -468,6 +494,9 @@ channel is needed for that.
 | Between two frames of a message | 5 s | The message is dropped |
 | Reply, seen by the app | 5 s | The app says “not known” and syncs. It does not say “failed” |
 | Lease | At most 10 s | The lease ends |
+
+**The limits for encryption, Hello and the proof are not built.** Until they are, a program has to measure them
+itself, or two silent phones keep both places.
 
 The supervision timeout of Bluetooth has to be at least four times the longest flash erase (PRD). 4
 seconds are proposed. The phone has the last word on it.
@@ -578,9 +607,9 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 | Someone who | Can | Cannot |
 |---|---|---|
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
-| Has a radio, but not the code | Connect, and occupy one of the two places for up to 95 seconds each time. Try codes after the button was pressed | Send a command or become the owner |
+| Has a radio, but not the code | Connect, and occupy one of the two places for up to 95 seconds each time, once [the time limits](#limits) are built. Try codes after the button was pressed | Send a command or become the owner |
 | Relays during pairing | Break it off. Read and change messages if they are **not** sealed | Read or change sealed messages |
-| Sees the label and can press the button | Become a user, or the owner if there is none | Take over from an owner, without a factory reset |
+| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, keep a lease for as long as he is connected | Take over from an owner, without a factory reset |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
 | Has the unlocked phone of the owner | Everything that the owner can | |
 | Sends wrong bytes | Get errors, and be disconnected | Fill the memory, since every size is fixed |
@@ -610,6 +639,27 @@ phone, the device, the radio out of reach, and a restart of the device.
 | C-04 | A wrong code, no code, a known phone after a reset, and a relay in the 60 seconds |
 
 Rust and Dart, the messages and the sync are tested on a computer first, without a radio.
+
+### What of C-01 is tested
+
+A simulation in `crates/protocol/src/tests/simulation.rs` has one device and two phones, and moves every
+message as frames. It makes 200 disconnects of the four kinds in turn, with changes from fixed random numbers,
+and does this four times. In two of them the clock wraps on the way. A third of the breaks is followed by
+another one before all is well. A second test breaks the connection after each single frame of a Hello, a
+sync, a lease and three commands, in each of the four ways.
+
+| Of C-01 | Now |
+|---|---|
+| The state of the app is that of the device | Compared after each break, for both phones |
+| Only changed records with the same start number, all after a restart | Compared with a count that the test keeps itself |
+| A lease and its output are gone after each break | Checked in each step, also that each end comes once |
+| A command is not sent again, unless it may be | Counted, also with lost replies |
+| A break leaves nothing behind | In a message and in a sync. **Not in a proof, which does not exist** |
+| Memory use is the same | Every size is fixed. A place that is not given back would stop the third connection |
+| An unpaired phone gets nothing | All 65,535 other groups and kinds are refused. No state and no telemetry go out |
+
+**So C-01 is not reached.** There was no Bluetooth, no chip, no real phone, no Dart and no proof. The tests
+gave the phones a role in a way that no program has.
 
 ## Examples in bytes
 
@@ -751,6 +801,33 @@ What is still open:
   248 bytes in one notification, and the host cuts off what is longer without a word. So our interface
   refuses it.
 - The heap of the radio with two phones, and private addresses on the real controller, as said above.
+
+## What C4 had to decide
+
+This page left these open. For the first six, the smallest safe answer is built, and is described in its
+section. The owner can still change each of them. **The seventh waits for the owner.** Built is only what this
+page said before.
+
+| | Question | Built |
+|---|---|---|
+| 1 | "The lowest revision first" starves a record that changes all the time while the phone is slow. What then? | It keeps its place, and its message can hold the revision of the older change |
+| 2 | What if the revision counter is full? | The same as a restart, with the start number raised by one |
+| 3 | What if another `Take` comes before the program knows that the lease ended? | `Busy`, for 100 ms |
+| 4 | Does `Release` need the lease? | No. It gets `Released` and changes nothing |
+| 5 | What does `Sync` get from a phone with another major schema? | `Version` |
+| 6 | What does a second `Sync` do while one is running? | It takes the place of the first, which gets `NotNow` |
+| 7 | May a phone renew its lease for ever, while another one waits? | Yes, also a user while the owner waits. Not decided |
+
+For the seventh, there are four ways:
+
+- **It stays.** Then only a stop button and `ForgetOthers` help. The button gives the owner no lease, and no
+  program has `ForgetOthers` yet.
+- **No renewal once another phone was refused.** Then the wait is at most the limit, for everyone. Two phones
+  that both want the lease take turns, and the output goes off at each change.
+- **A limit for the whole time.** The wait has an end, but a long one, and the output goes off even if nobody
+  else waits.
+- **The owner can end the lease of a user.** It ends like any other: the output goes off first, and then the
+  owner can take it. This needs a new message or a new meaning of `Take`.
 
 ## Left out on purpose
 

@@ -1,7 +1,7 @@
 // Made by auris-schema from the schema lamp 1.1. Change that file, not this one.
 
 const _: () = assert!(
-    ::auris_protocol::GENERATED == 1,
+    ::auris_protocol::GENERATED == 2,
     "this file is from another version of Auris. Make it again with auris-schema"
 );
 
@@ -10,6 +10,9 @@ pub const VERSION: [u8; 2] = [1, 1];
 
 /// The scope of the lease `light`.
 pub const LEASE_LIGHT: u8 = 1;
+
+/// The scopes of all leases, for `Leases::new`.
+pub const LEASES: [u8; 1] = [1];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -164,6 +167,19 @@ impl ::auris_protocol::Decode<'_> for Supply {
         ::core::result::Result::Ok(message)
     }
 }
+
+/// The state records of the product.
+pub enum Records {}
+
+impl ::auris_protocol::Records for Records {
+    const ALL: &'static [(u8, usize)] = &[(1, 2)];
+}
+
+/// What the device is now, with the 2 bytes of its records.
+pub type State = ::auris_protocol::State<Records, 1, 2>;
+
+/// The readings that wait for the phones.
+pub type Readings = ::auris_protocol::Readings<10>;
 
 /// The commands of the product.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

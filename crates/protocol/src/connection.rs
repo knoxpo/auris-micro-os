@@ -1,5 +1,6 @@
 //! The requests of one phone, from Hello to the reply.
 
+use core::num::NonZeroU32;
 use core::ops::Deref;
 
 use crate::auris::{Hello, Prove, Reason, Refused, Request, Role, VERSION, Welcome};
@@ -7,16 +8,18 @@ use crate::limits::{BUSY_MS, MESSAGE, OPEN};
 use crate::message::{HEADER, Header, Message, Requests};
 use crate::wire::{Encode, Failed, Reader, Wrong};
 
-/// Shows that the phone at the other end has proved who it is. **Only the code that checks the label
-/// code, or the key from an earlier proof, may make one**, and only after it has stored the owner. That
-/// code does not exist yet. Until it does, a device refuses every request but Hello.
+/// Shows that the phone at the other end has proved who it is. **No program can make one**, because the
+/// code that checks the label code, or the key from an earlier proof, does not exist yet. It will be the
+/// only one that can, after it has stored the owner. Until then, a device refuses every request but Hello.
 #[derive(Debug)]
 pub struct Verified(Role);
 
 impl Verified {
-    /// `None` for [`Role::None`], which allows nothing.
-    pub fn new(role: Role) -> Option<Self> {
-        (role != Role::None).then_some(Self(role))
+    /// A role without any proof. Only the tests of this package have this.
+    #[cfg(test)]
+    pub(crate) fn without_proof_in_a_test(role: Role) -> Self {
+        assert_ne!(role, Role::None);
+        Self(role)
     }
 }
 
@@ -59,10 +62,12 @@ impl Deref for Answer {
 #[derive(Debug, PartialEq, Eq)]
 #[must_use = "the phone waits for an answer"]
 pub struct Ticket {
-    connection: u32,
+    pub(crate) connection: u32,
     group: u8,
     number: u16,
     reply: u8,
+    /// The number of the lease that the command came under, if it needs one.
+    pub(crate) lease: Option<NonZeroU32>,
 }
 
 /// What a message of the phone was.
@@ -139,6 +144,11 @@ impl Connection {
         }
     }
 
+    /// The `id` from [`new`](Self::new).
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
     /// Lets the phone do what its role allows, until the connection ends.
     pub fn verify(&mut self, proof: Verified) {
         self.role = proof.0;
@@ -148,11 +158,12 @@ impl Connection {
     /// and kind, Hello and proof, role, fields, lease, room for a request that waits. The first that
     /// fails decides the answer.
     ///
-    /// `holds` says whether this phone holds the lease of a scope. Without leases, it is `|_| false`.
+    /// `holds` gives the number of the lease of a scope if this phone holds it, with
+    /// [`Leases::holds`](crate::Leases::holds). A product without leases passes `|_| None`.
     pub fn receive<'a, C: Requests<'a>>(
         &mut self,
         message: &'a [u8],
-        holds: impl FnOnce(u8) -> bool,
+        holds: impl FnOnce(u8) -> Option<NonZeroU32>,
     ) -> Received<'a, C> {
         let Some((header, fields)) = Header::split(message) else {
             return Received::Answer(Answer::refused(0, 0, Reason::Malformed.into(), 0));
@@ -173,7 +184,7 @@ impl Connection {
         &mut self,
         header: Header,
         fields: &'a [u8],
-        holds: impl FnOnce(u8) -> bool,
+        holds: impl FnOnce(u8) -> Option<NonZeroU32>,
     ) -> Result<Received<'a, C>, Reason> {
         let Header {
             group,
@@ -212,11 +223,13 @@ impl Connection {
         if (self.role as u8) < rule.role as u8 {
             return Err(Reason::NotAllowed);
         }
+        let held = rule.lease.map(holds);
         let ticket = Ticket {
             connection: self.id,
             group,
             number,
             reply: rule.reply,
+            lease: held.flatten(),
         };
         let from = &mut Reader::new(fields);
         let received = if product {
@@ -224,7 +237,8 @@ impl Connection {
         } else {
             Request::read(group, kind, from).map(|request| Received::Auris(ticket, request))
         }?;
-        if rule.lease.is_some_and(|scope| !holds(scope)) {
+        // Only now, because wrong fields come first.
+        if held == Some(None) {
             return Err(Reason::NeedsLease);
         }
         let free = self.open.iter_mut().find(|open| **open == 0);
@@ -282,15 +296,26 @@ impl Connection {
     fn write<'b>(
         &self,
         header: Header,
-        message: &impl Message,
+        fields: &impl Encode,
         out: &'b mut [u8],
     ) -> Result<&'b [u8], Why> {
         let room = out.len().min(self.largest).min(MESSAGE);
-        let written = header.write(message, &mut out[..room]);
-        written.map_err(|failed| match failed {
-            Failed::NoRoom => Why::TooLarge,
-            Failed::Limit => Why::Limit,
-        })
+        Ok(header.write(fields, &mut out[..room])?)
+    }
+
+    /// The reply to a request, if it is a short one. `None` if the connection is gone.
+    pub(crate) fn answer<M: Message>(&mut self, ticket: Ticket, reply: &M) -> Option<Answer> {
+        const { assert!(M::MOST <= Welcome::MOST) };
+        if !self.is_open(&ticket) || (M::GROUP, M::KIND) != (ticket.group, ticket.reply) {
+            return None;
+        }
+        self.close(&ticket);
+        let header = Header {
+            group: M::GROUP,
+            kind: M::KIND,
+            number: ticket.number,
+        };
+        Some(Answer::new(header, reply))
     }
 
     /// Writes the reply to a request into `out`.
@@ -337,22 +362,53 @@ impl Connection {
         Some(Answer::refused(group, number, reason.into(), wait_ms))
     }
 
-    /// Writes a message that nobody asked for: a changed record, a reading, or the end of a lease.
-    pub fn tell<'b, M: Message>(&self, message: &M, out: &'b mut [u8]) -> Result<&'b [u8], Why> {
+    /// Whether the phone may get messages of this group that nobody asked for.
+    fn may_hear(&self, group: u8) -> bool {
         let agreed = match self.agreed {
             Agreed::All => true,
-            Agreed::OnlyAuris => M::GROUP < 0x40,
+            Agreed::OnlyAuris => group < 0x40,
             Agreed::NoHello | Agreed::Nothing => false,
         };
-        if !agreed || self.role == Role::None {
+        agreed && self.role != Role::None
+    }
+
+    /// Whether the phone may see state and telemetry.
+    pub(crate) fn sees_product(&self) -> bool {
+        self.may_hear(0x41)
+    }
+
+    /// Writes a message that nobody asked for, such as the end of a lease. [`State`](crate::State) and
+    /// [`Readings`](crate::Readings) do this for records and telemetry.
+    pub fn tell<'b, M: Message>(&self, message: &M, out: &'b mut [u8]) -> Result<&'b [u8], Why> {
+        self.tell_fields(M::GROUP, M::KIND, message, out)
+    }
+
+    pub(crate) fn tell_fields<'b>(
+        &self,
+        group: u8,
+        kind: u8,
+        fields: &impl Encode,
+        out: &'b mut [u8],
+    ) -> Result<&'b [u8], Why> {
+        if !self.may_hear(group) {
             return Err(Why::NotAllowed);
         }
+        let number = 0;
         let header = Header {
-            group: M::GROUP,
-            kind: M::KIND,
-            number: 0,
+            group,
+            kind,
+            number,
         };
-        self.write(header, message, out)
+        self.write(header, fields, out)
+    }
+}
+
+impl From<Failed> for Why {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::NoRoom => Self::TooLarge,
+            Failed::Limit => Self::Limit,
+        }
     }
 }
 

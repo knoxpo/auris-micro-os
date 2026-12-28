@@ -1,31 +1,17 @@
 //! Random and damaged bytes. Nothing may panic, and what is taken has to be the one way to write it.
 //! The numbers are always the same ones, so a failure can be repeated.
 
-#[rustfmt::skip]
-#[path = "everything/messages.rs"]
-#[allow(dead_code)]
-mod everything;
+use std::num::NonZeroU32;
 
+use super::Random;
+use super::everything;
 use auris_protocol::auris::{self, Role};
 use auris_protocol::{
     Changed, Connection, Decode, Encode, HEADER, Joiner, Message, Reader, Reading, Received,
     Verified, Writer, Wrong,
 };
 
-struct Random(u64);
-
 impl Random {
-    fn next(&mut self) -> u32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 32) as u32
-    }
-
-    fn below(&mut self, end: usize) -> usize {
-        self.next() as usize % end
-    }
-
     /// Small numbers come often, since they are lengths, enums and booleans.
     fn byte(&mut self) -> u8 {
         let byte = self.next() as u8;
@@ -124,8 +110,8 @@ fn every(bytes: &[u8], seen: &mut [u32; 3]) {
 /// The bytes of all good test messages.
 fn good() -> Vec<Vec<u8>> {
     let files = [
-        include_str!("auris/messages_test.rs"),
-        include_str!("everything/messages_test.rs"),
+        include_str!("../../tests/auris/messages_test.rs"),
+        include_str!("../../tests/everything/messages_test.rs"),
     ];
     let lines = files.iter().flat_map(|file| file.lines());
     let lines = lines.filter(|line| line.starts_with("    good("));
@@ -190,8 +176,8 @@ fn random_frames() {
         let proved = id % 4 != 0;
         if proved {
             let hello = [0, 1, 1, 0, 1, 0, 2, 3, 0, 2];
-            let _ = phone.receive::<everything::Command>(&hello, |_| true);
-            phone.verify(Verified::new(Role::Owner).unwrap());
+            let _ = phone.receive::<everything::Command>(&hello, |_| Some(NonZeroU32::MIN));
+            phone.verify(Verified::without_proof_in_a_test(Role::Owner));
         }
         let mut now = random.next();
         for _ in 0..20 {
@@ -227,7 +213,9 @@ fn random_frames() {
                         continue;
                     }
                 };
-                let received = phone.receive::<everything::Command>(message, |s| s == 9);
+                let received = phone.receive::<everything::Command>(message, |s| {
+                    (s == 9).then_some(NonZeroU32::MIN)
+                });
                 let ticket = match received {
                     Received::Answer(answer) => {
                         assert!([9, 11].contains(&answer.len()));

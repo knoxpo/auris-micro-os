@@ -265,10 +265,12 @@ fn own(message: &Message) -> &'static [(&'static str, &'static str)] {
 
 fn class(out: &mut String, schema: &Schema, message: &Message) {
     let name = &message.name;
+    let state = message.class == Class::State;
+    let base = if state { "StateRecord" } else { "Message" };
     let _ = write!(
         out,
         "
-class {name} extends Message {{
+class {name} extends {base} {{
   const {name}({});
 
   factory {name}.read(Reader $from) {{",
@@ -316,7 +318,8 @@ class {name} extends Message {{
         arguments.join(", ")
     );
     for (own, _) in own(message) {
-        let _ = write!(out, "\n  final int {own};\n");
+        let replaces = if state { "  @override\n" } else { "" };
+        let _ = write!(out, "\n{replaces}  final int {own};\n");
     }
     for field in &message.fields {
         *out += "\n";
@@ -352,6 +355,9 @@ class {name} extends Message {{
   int get messageReply => {reply}.kindId;
 "
         );
+    }
+    if message.repeat {
+        *out += "\n  @override\n  bool get mayRepeat => true;\n";
     }
     let limits: Vec<_> = message.fields.iter().flat_map(kept).collect();
     if !limits.is_empty() {

@@ -10,6 +10,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'auris_messages.dart';
+
 /// The bytes before the fields.
 const headerLength = 4;
 
@@ -162,6 +164,10 @@ abstract class Message {
 
   /// The kind of the reply. 0 if this is no request.
   int get messageReply => 0;
+
+  /// Whether doing it twice is the same as once. After [NoAnswer], send only such a request again by
+  /// itself. For any other one, sync first and show the state.
+  bool get mayRepeat => false;
 
   /// Whether every field is inside the limits of the schema.
   bool get isKept => true;
@@ -333,5 +339,93 @@ class Session implements Client {
     for (final waiting in _waiting.values) {
       if (!waiting.answer.isCompleted) waiting.answer.complete(null);
     }
+  }
+}
+
+/// A state record, with the number of its change.
+abstract class StateRecord extends Message {
+  const StateRecord();
+
+  int get revision;
+}
+
+/// What a device is now, as far as the app knows. Keep one for each device, also while it is away, and
+/// begin with a new one after an update of the app.
+///
+/// For each connection: give it every message that is no reply, call [sync] after the proof, and [lost]
+/// when the connection ends.
+class SyncedState {
+  /// Takes the function of the generated code that reads a message, such as `readLampMessage`.
+  SyncedState(this._read);
+
+  final Message? Function(Header header, Reader fields) _read;
+  final _records = <int, StateRecord>{};
+
+  /// The kinds that came since the last [sync] began.
+  final _seen = <int>{};
+  int _start = 0;
+  int _revision = 0;
+
+  /// The revision of the last record since [sync] began.
+  int _last = 0;
+
+  /// Rises with each sync and each break, so that an old reply is not taken for a new one.
+  int _round = 0;
+  bool _current = false;
+
+  /// False until the device has said that this is all. Until then, show the values as old.
+  bool get isCurrent => _current;
+
+  /// The record of this type, or null if the device has sent none.
+  T? get<T extends StateRecord>() {
+    for (final record in _records.values) {
+      if (record is T) return record;
+    }
+    return null;
+  }
+
+  /// Takes a message that nobody asked for. False if it is no state, or a record that only a newer app
+  /// knows. If it throws, a change is lost, so end the connection.
+  bool receive(Header header, Reader fields) {
+    if (header.group != 0x41) return false;
+    final Message? record;
+    try {
+      record = _read(header, fields);
+    } on ProtocolException {
+      // The numbers to go on from stay behind the change that is lost.
+      lost();
+      rethrow;
+    }
+    if (record is! StateRecord) return false;
+    _records[header.kind] = record;
+    _seen.add(header.kind);
+    _last = record.revision;
+    if (_current) _revision = record.revision;
+    return true;
+  }
+
+  /// Asks for everything that changed. Throws [RequestRefused] or [NoAnswer], and the values stay old.
+  Future<void> sync(Client client) async {
+    lost();
+    final round = _round;
+    _seen.clear();
+    _last = 0;
+    final fields = await client.request(Sync(start: _start, revision: _revision));
+    final synced = Synced.read(fields);
+    if (round != _round) return;
+    if (synced.start != _start) {
+      // The device has started again. What it did not send, it does not have.
+      _records.removeWhere((kind, _) => !_seen.contains(kind));
+    }
+    _start = synced.start;
+    // The reply arrives a little later than a change that was sent after it.
+    _revision = _last > synced.revision ? _last : synced.revision;
+    _current = true;
+  }
+
+  /// The connection is gone. The values stay, as old ones.
+  void lost() {
+    _round += 1;
+    _current = false;
   }
 }

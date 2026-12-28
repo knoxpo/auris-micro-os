@@ -70,6 +70,9 @@ class SetLight extends Message {
   int get messageReply => SetLightReply.kindId;
 
   @override
+  bool get mayRepeat => true;
+
+  @override
   bool get isKept => level <= 100;
 
   @override
@@ -101,7 +104,7 @@ class SetLightReply extends Message {
   void writeTo(Writer $to) {}
 }
 
-class Light extends Message {
+class Light extends StateRecord {
   const Light({required this.revision, required this.mode, required this.level});
 
   factory Light.read(Reader $from) {
@@ -113,6 +116,7 @@ class Light extends Message {
     return $message;
   }
 
+  @override
   final int revision;
 
   final Mode mode;
