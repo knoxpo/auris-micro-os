@@ -142,11 +142,13 @@ shell_leaves_its_mark() {
 # The code that stops the chip at a point of an update is only for `update_test.sh points` and `pull`. All
 # programs here were built together, so one that asked for it would have put it into each of them.
 no_cut_points() {
-  local built=target/esp32/xtensa-esp32-none-elf/release
-  if LC_ALL=C grep -lF "cut points: " "$built/auris-bootloader-esp32" $(ls -d examples/esp32/* | sed "s#examples/esp32/#$built/example-esp32-#"); then
-    echo "it can be stopped at the points of an update"
-    return 1
-  fi
+  local name files=(target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32)
+  for name in $(ls examples/esp32); do files+=("${files[0]%/*}/example-esp32-$name"); done
+  # Not a plain `if grep`: with a file that is missing, grep fails even if another one has the text.
+  [ "$(LC_ALL=C grep -LF "cut points: " "${files[@]}")" != "$(printf '%s\n' "${files[@]}")" ] || return 0
+  echo "one of these is missing, or can be stopped at the points of an update:"
+  LC_ALL=C grep -lF "cut points: " "${files[@]}"
+  return 1
 }
 # With it, both programs build in every layout with two slots, and the check above would find it.
 cut_points() {
