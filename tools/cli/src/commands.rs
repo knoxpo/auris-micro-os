@@ -98,7 +98,7 @@ pub const COMMANDS: &[Command] = &[
                 if IS_RELEASE {
                     "not for a release, which gets its own version of Auris by itself"
                 } else {
-                    "the copy of the Auris repository that this command was built from.\nNeeded until the first release"
+                    "the copy of the Auris repository that this command was built from.\nNeeded, because this command is not a release"
                 },
             ),
         ],

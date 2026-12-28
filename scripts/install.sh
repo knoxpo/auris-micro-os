@@ -4,18 +4,20 @@
 #   curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/latest/download/install.sh | sh
 #   curl -fsSL <the same address> | sh -s -- --uninstall
 #
-# There is no release yet, so today this only says so. See docs/install.md.
+# The script on the page of a preview installs that preview. See docs/install.md.
 # Everything is in functions, and only the last line starts them. So half a download does nothing.
 set -eu
 
 releases=https://github.com/knoxpo/auris-micro-os/releases
 mark='# added by the Auris installer'
+# scripts/release.py writes the version here, only in the copy that belongs to a preview.
+preview=
 
 usage() {
   cat <<'END'
 Installs the auris command, or updates it.
 
-  --version <X.Y.Z>   this release instead of the latest one
+  --version <X.Y.Z>   this release instead of the latest one, or a preview such as 0.1.0-preview.1
   --modify-path       set up PATH and completion for your shell without asking
   --no-modify-path    do not touch the files of your shell
   --uninstall         remove the command and what `auris setup` put beside it
@@ -120,12 +122,12 @@ get_program() {
   else
     list=$releases/latest/download
   fi
-  missing="Auris has no release yet. Until then, use the repository: ${releases%/releases}"
+  missing="Auris has no normal release yet. The previews are on $releases"
   [ -z "$version" ] || missing="there is no release $version of Auris"
   load "$list/SHA256SUMS" "$work/SHA256SUMS" "$missing"
 
   # Only a plain name of the expected form, so nothing can land outside the temporary folder.
-  number='[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*'
+  number='[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\(-preview\.[1-9][0-9]*\)\{0,1\}'
   entry=$(LC_ALL=C sed -n "s/^\([0-9a-f]\{64\}\)  auris-\($number\)-$triple\.tar\.gz\$/\1 \2/p" "$work/SHA256SUMS")
   case $entry in
     '') fail "this release has no file for $triple" ;;
@@ -135,6 +137,10 @@ get_program() {
   if [ -n "$version" ] && [ "${entry#* }" != "$version" ]; then
     fail "release $version has a file for version ${entry#* }"
   fi
+  # GitHub calls no preview the latest release, unless somebody forgot to mark it as one.
+  case $version,$entry in
+    ,*-preview.*) fail "the latest release is a preview. To get it, ask for it: --version ${entry#* }" ;;
+  esac
   version=${entry#* }
   archive=auris-$version-$triple.tar.gz
 
@@ -400,7 +406,7 @@ cleanup() {
 }
 
 main() {
-  version=${AURIS_VERSION:-}
+  version=${AURIS_VERSION:-$preview}
   modify=
   remove=
   work=
@@ -426,8 +432,8 @@ main() {
     shift
   done
   version=${version#v}
-  if [ -n "$version" ] && ! printf '%s\n' "$version" | LC_ALL=C grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'; then
-    fail "'$version' is not a version, such as 0.1.0"
+  if [ -n "$version" ] && ! printf '%s\n' "$version" | LC_ALL=C grep -qxE '[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?'; then
+    fail "'$version' is not a version, such as 0.1.0 or 0.1.0-preview.1"
   fi
   # It would leave files in your home folder that belong to the administrator.
   if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" = 0 ]; then fail "run this without sudo"; fi

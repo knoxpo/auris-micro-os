@@ -2,10 +2,10 @@
 #
 #   irm https://github.com/knoxpo/auris-micro-os/releases/latest/download/install.ps1 | iex
 #
-# There is no release yet, so today this only says so. See docs/install.md.
+# The script on the page of a preview installs that preview. See docs/install.md.
 # Works in Windows PowerShell 5.1 and newer. Options are variables, because `iex` takes none:
 #
-#   $env:AURIS_VERSION = '0.1.0'     this release instead of the latest one
+#   $env:AURIS_VERSION = '0.1.0'     this release instead of the latest one, or a preview: '0.1.0-preview.1'
 #   $env:AURIS_HOME = 'D:\auris'     the folder for everything, by default .auris in your home folder
 #   $env:AURIS_MODIFY_PATH = '1'     add it to your PATH without asking. '0': do not
 #   $env:AURIS_NO_INPUT = '1'        never ask. $env:CI = '1' does the same
@@ -19,6 +19,8 @@
     # The progress bar makes downloads in PowerShell 5.1 many times slower.
     $ProgressPreference = 'SilentlyContinue'
     $releases = 'https://github.com/knoxpo/auris-micro-os/releases'
+    # scripts/release.py writes the version here, only in the copy that belongs to a preview.
+    $preview = ''
 
     # Loads an address into a file. $missing says what it means if the address does not exist.
     function Get-Address([string]$address, [string]$file, [string]$missing) {
@@ -124,10 +126,12 @@
     $triple = 'x86_64-pc-windows-msvc'
 
     $version = "$env:AURIS_VERSION" -replace '^v', ''
-    if ($version -and $version -notmatch '\A\d+\.\d+\.\d+\z') {
-        throw "auris install: '$version' is not a version, such as 0.1.0"
+    if (-not $version) { $version = $preview }
+    $number = '[0-9]+\.[0-9]+\.[0-9]+(?:-preview\.[1-9][0-9]*)?'
+    if ($version -and $version -cnotmatch "\A$number\z") {
+        throw "auris install: '$version' is not a version, such as 0.1.0 or 0.1.0-preview.1"
     }
-    $missing = 'Auris has no release yet. Until then, use the repository: https://github.com/knoxpo/auris-micro-os'
+    $missing = "Auris has no normal release yet. The previews are on $releases"
     if ($version) { $missing = "there is no release $version of Auris" }
     if ($env:AURIS_BASE_URL) {
         if (-not $version) { throw 'auris install: AURIS_BASE_URL needs AURIS_VERSION too' }
@@ -147,12 +151,16 @@
         $sums = Join-Path $work 'SHA256SUMS'
         Get-Address "$list/SHA256SUMS" $sums $missing
         # Only a plain name of the expected form, so nothing can land outside the temporary folder.
-        $pattern = '\A([0-9a-f]{64})  (auris-(\d+\.\d+\.\d+)-' + $triple + '\.zip)\z'
+        $pattern = '\A([0-9a-f]{64})  (auris-(' + $number + ')-' + $triple + '\.zip)\z'
         $entries = @(Get-Content -LiteralPath $sums | Where-Object { $_ -cmatch $pattern })
         if ($entries.Count -ne 1) { throw "auris install: this release has no single file for $triple" }
         $null = $entries[0] -cmatch $pattern
         $sum, $archive, $found = $Matches[1], $Matches[2], $Matches[3]
         if ($version -and $found -ne $version) { throw "auris install: release $version has a file for version $found" }
+        # GitHub calls no preview the latest release, unless somebody forgot to mark it as one.
+        if (-not $version -and $found -like '*-preview.*') {
+            throw "auris install: the latest release is a preview. To get it, ask for it: `$env:AURIS_VERSION = '$found'"
+        }
         $version = $found
 
         # From exactly this version, because a new release may have come since the list was loaded.

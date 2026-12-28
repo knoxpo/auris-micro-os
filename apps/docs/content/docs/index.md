@@ -40,23 +40,24 @@ None of that is the product, and every product needs it. If each team builds it 
 | Survive a bad update | A new version gets [one trial](ota/trial.md). If it fails, the last good one comes back | Works over serial. The transfer by radio is planned |
 | Say what went wrong | A [crash record](kernel/crash-records.md) survives the reset | Works |
 | Fit | One image with only what the program asks for, and a build that [refuses](cli/build.md#if-the-program-is-too-big) what is too big | Works. Optional services are planned |
-| Move to the next chip | The kernel reaches the chip only through [one small interface](how-it-works.md#ports) | Works for the ESP32. The kernel also builds for RISC-V |
+| Move to the next chip | The kernel reaches the chip only through [one small interface](kernel/ports.md) | Works for the ESP32. The kernel also builds for RISC-V |
 | Be pleasant to use | [One command](cli/index.md) creates, builds, writes and watches a project | Works on Apple silicon Macs. On Linux and Windows, [not with a board yet](status.md#computers) |
 
 ## When it is not for you yet
 
-There is no release. Projects work with a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. [Where the project stands](status.md) keeps the list.
+There is no normal release, only [previews](https://github.com/knoxpo/auris-micro-os/releases) or a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](status.md) keeps the list.
 
 ## What it has today
 
-- **A kernel** with preemptive [threads](kernel/threads.md) of fixed priority. It never allocates memory and has no periodic tick.
+- **[A kernel](kernel/index.md)** with preemptive [threads](kernel/threads.md) of fixed priority. It never allocates memory and has no periodic tick.
 - **[Primitives](kernel/primitives.md)** for threads and interrupts to work together: semaphores, mutexes with priority inheritance, queues, event flags and notifications.
 - **A bootloader** with two slots. A new version gets [one trial](ota/trial.md), and the last good one comes back if it fails.
 - **[Crash records](kernel/crash-records.md)** that survive a reset and say which thread failed, and why.
 - **[Board files](boards/board-files.md)** that say what is wired to which pin. The build checks them, and your program names a [device](sdk/devices.md), never a pin.
 - **One package for programs**, [`auris`](sdk/package.md), and the [`auris` command](cli/index.md), which creates, builds and flashes a project.
+- **The groundwork for [Bluetooth](connect/index.md)**: a radio driver, a host and an example that a phone can pair with. It is not in the `auris` package yet.
 
-No Auris program links a package from Espressif. A script checks that for the bootloader and for every example.
+Only a program with the radio links a package from Espressif: the closed libraries of the Bluetooth controller, which have no public source code. A script checks that for the bootloader and for every example.
 
 ## The layers
 

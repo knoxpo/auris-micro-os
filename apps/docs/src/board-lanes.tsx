@@ -83,7 +83,7 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const numbers = all('.au-panels[data-count="3"] > *');
   const family = all('.au-family > *');
   const closing = one('.au-closing');
-  if (!hero || !name || modules.length !== 4 || !emulator || !layers || !text || !boards || !choice || !closing) return null;
+  if (!hero || !name || modules.length !== 5 || !emulator || !layers || !text || !boards || !choice || !closing) return null;
   if (!slabs.length || !sides.length || !numbers.length || !family.length) return null;
 
   const width = origin.width;
@@ -95,13 +95,13 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   // The lanes turn down one after the other, the first one right below the last pin.
   const outlets = circuit?.slice(0, count);
   const below = outlets && outlets[count - 1][0][0] + picture + ((count - 1) / 2) * pitch;
-  const beside = wide && modules[0].left + (modules[1].right - modules[0].left) * 0.5 < (below ?? 0) - 60;
+  const beside = wide && modules[1].left + (modules[2].right - modules[1].left) * 0.5 < (below ?? 0) - 60;
   // Straight down the page from the circuit, if it stands beside the text and not below it.
   const corridor = !wide
     ? width - 10
     : below && beside && getComputedStyle(root.querySelector('.au-gap') ?? root).display === 'none'
-      ? Math.min(below, modules[1].right - 48)
-      : modules[0].left + (modules[1].right - modules[0].left) * 0.8;
+      ? Math.min(below, modules[2].right - 48)
+      : modules[1].left + (modules[2].right - modules[1].left) * 0.8;
   /** Where lanes meet a panel that they do not spread over. */
   const port = wide ? corridor : closing.right - 48;
 
@@ -129,22 +129,22 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   };
   const reach = (panel: Box) => panels.push([panel.element, panel.top]);
 
-  // Out of the circuit, through the meaning of the name, to the four parts.
+  // Out of the circuit, through the meaning of the name, to the system and its parts.
   const start = hero.bottom - FADE;
   const begin = row(bundle(below ?? (wide ? corridor : width * 0.7), count, pitch), start);
   const through = (y: number) => row(bundle(port, count, pitch), y);
   link(begin, through(name.top), hero.bottom, name.top, { first: true });
   reach(name);
-  const [micro, cli, ota, connect] = modules;
+  const [micro, kernel, cli, ota, connect] = modules;
   const inTwo = (left: Box, y: number): Point[] => [
     ...row(bundle(left.left + (left.right - left.left) * 0.7, 2, pitch), y),
     ...row(bundle(corridor, 4, pitch).slice(2), y),
   ];
   if (wide) {
-    link(through(name.bottom), inTwo(micro, micro.top), name.bottom, micro.top);
-    for (const [above, below] of [[micro, ota], [cli, connect]]) {
+    link(through(name.bottom), through(micro.top), name.bottom, micro.top);
+    for (const [above, below] of [[micro, kernel], [micro, cli], [kernel, ota], [cli, connect]]) {
       const xs = [0.3, 0.7].flatMap((share) =>
-        bundle(above.left + (above.right - above.left) * share, 2, pitch),
+        bundle(below.left + (below.right - below.left) * share, 2, pitch),
       );
       for (const x of xs) {
         lanes.push({ path: `M${x} ${above.bottom}V${below.top}`, from: above.bottom, to: below.top });

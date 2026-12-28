@@ -52,4 +52,6 @@ The package brings a panic handler too. See [what happens when a program fails](
 
 ## What it does not have yet
 
-The package gives programs no interrupt handlers of their own, no other flash than its crash records and no radio. It gives them devices, and [no pins by their number](board-module.md#no-pins-by-number).
+The package gives programs no interrupt handlers of their own, no other flash than its crash records, no async tasks and no radio. [Bluetooth](../connect/index.md) works only in an example so far.
+
+The package gives programs devices, and [no pins by their number](board-module.md#no-pins-by-number).

@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 6 of 6 | An iPhone paired with the ESP32, and stayed connected for an hour |
+| M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store, the crash records, the supervisor, recovery and the tests of power cuts are partly done, on `phase/4-ota-core`. Signed updates over the cable work on the ESP32, also after resets at random moments. A real power cut was not tried |
 | M5 to M10 | none | Not started |
@@ -31,8 +31,8 @@ A branch is created when its work starts. How branches work is described in
 
 | Item | Branch | Merges into |
 |---|---|---|
-| K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel` |
-| M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, which has `feature/i2c-adc` in it | `phase/3-boards-and-sdk` |
+| K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel`, in `main` |
+| M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, merged. The tests with real parts are still to come | `phase/3-boards-and-sdk`, in `main` |
 
 ## M0 Facts
 
@@ -195,8 +195,9 @@ the same work as an item from the PRD, the two are joined then.
   Works too, on this Mac only: `scripts/install.sh` and the npm launcher, with files that `scripts/release.py` built and a server on the same computer. See [installing](install.md).
   Works on Linux x64 and arm64 and on Windows x64, on [GitHub's computers](https://github.com/knoxpo/auris-micro-os/actions/runs/52092342563): `auris setup` with the real compiler, `new`, `build`, `doctor`, and the install scripts. On Linux, all tests of the command pass too.
   Works too, on this Mac only: `auris board check` and `board init`, `inspect pins` and `inspect memory`, and `explain`, for the codes of the checks and for why something is in a program. They need no board. `scripts/project_test.sh` compares them with the report of a real build.
-  Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and the release workflow.
-  Missing: a first release. Nothing is published. Until then, projects work only with a local copy of this repository. Of the commands that PRD section 11 lists for M1, `test`, `bench` and `inspect tasks` are missing too, and the plan says [why they wait](../proposals/cli-and-workspace.md#commands-that-wait).
+  The [release workflow](https://github.com/knoxpo/auris-micro-os/actions/runs/52103146967) ran on `main` on 27 December 2026 without publishing, and all its jobs passed.
+  Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and publishing.
+  Missing: a normal release. The first preview, 0.1.0-preview.1, is prepared, and the [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows whether it is out. Of the commands that PRD section 11 lists for M1, `test`, `bench` and `inspect tasks` are missing too, and the plan says [why they wait](../proposals/cli-and-workspace.md#commands-that-wait).
 - [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
   Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
   Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
@@ -206,7 +207,7 @@ the same work as an item from the PRD, the two are joined then.
   Proof: HW-001 to HW-009 and HW-101 to HW-103 in `tools/board/tests/checks`, run by `scripts/check.sh`.
 - [x] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code.
   Proof: `scripts/project_test.sh` builds the `buttons` example as a project. Its report finds none of the four, and every package and Auris file in it is on [a list](../scripts/buttons_only.py). With four stand-in packages for such code, the build and the list both refuse it. `auris build` makes [this check](build-report.md#optional-code) for every project.
-  The ADC code of Auris is found too, in a project that has a voltage in its board file. Not covered: there is no real code for the other three here yet. In a throwaway merge, the check also found the radio code of `feature/radio-copy`. It goes by names, so new code needs a name that says what it is.
+  The ADC code of Auris is found too, in a project that has a voltage in its board file. Not covered: there is no real code for updates and the battery yet. In a throwaway merge before M2 was done, the check also found the radio code, which is in `main` now. It goes by names, so new code needs a name that says what it is.
 
 ### M4 Auris OTA core, over serial
 

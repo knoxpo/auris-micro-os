@@ -12,7 +12,7 @@ code:
 
 ## The processor clock
 
-The crystal of 40 MHz drives a PLL, and the processor runs from that. `clock::set` takes `Speed::Mhz240` or `Speed::Mhz160`. The runtime sets 240 MHz at the start. The peripheral clock is 80 MHz in both cases.
+The crystal of 40 MHz drives a PLL, and the processor runs from that. `clock::set` takes `Speed::Mhz240` or `Speed::Mhz160`. The runtime sets 240 MHz at the start. The peripheral clock is 80 MHz in both cases. Once the [radio](../../../connect/radio-copy.md) is on, it needs the clocks as they are, and `set` panics.
 
 The clock was compared with that of a Mac, three times for 120 seconds. This is from [the result](../../../../../../../benchmarks/esp32-clock-f99c0e156719.txt):
 

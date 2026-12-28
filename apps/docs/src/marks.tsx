@@ -3,13 +3,16 @@ import {
   Antenna,
   BookText,
   CircuitBoard,
+  Cpu,
   GitBranch,
-  Layers,
   Lightbulb,
   type LucideIcon,
   Package,
   Rocket,
+  Search,
   SquareTerminal,
+  Timer,
+  Workflow,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -25,6 +28,13 @@ const drawings: Record<string, ReactNode> = {
       <path d="M18 7v6M30 7v6M18 35v6M30 35v6M7 18h6M7 30h6M35 18h6M35 30h6" />
       <rect x="13" y="13" width="22" height="22" rx="5" />
       <rect className="core" x="20" y="20" width="8" height="8" rx="2.5" />
+    </>
+  ),
+  // The base, and the thread that runs on it.
+  'Auris Kernel': (
+    <>
+      <path d="M8 38h32M8 28h32M12 11h8M12 18h8" />
+      <rect className="core" x="27" y="9" width="11" height="11" rx="3" />
     </>
   ),
   // A prompt and its cursor.
@@ -63,7 +73,10 @@ export function ModuleMark({ name }: { name: string }) {
 /** The icons of the groups in the sidebar. The pages in a group have none. */
 const groups: Record<string, LucideIcon> = {
   'Getting started': Rocket,
-  Kernel: Layers,
+  'Threads and time': Timer,
+  'Working together': Workflow,
+  'Looking inside': Search,
+  'The chip below': Cpu,
   SDK: Package,
   Boards: CircuitBoard,
   Contributing: GitBranch,

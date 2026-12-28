@@ -49,7 +49,7 @@ export const ways: Array<{
     state: 'Planned, RISC-V first',
     title: 'Add a port below',
     text: 'A port fills in one short list of functions, and the drivers of the chip do the rest. The kernel already builds for RISC-V, and a board with it is planned.',
-    url: '/docs/how-it-works',
+    url: '/docs/kernel/ports',
     link: 'How a port works',
     needs: { 'Board port': 'new', 'Chip drivers': 'new', 'Board file': 'new' },
   },

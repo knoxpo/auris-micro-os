@@ -38,7 +38,11 @@ library's stack, while advertising and listening, [without a connection](../benc
 
 The [`bluetooth` example](../benchmarks/bluetooth-fa7c9ffdc383.txt) also has the host. Its static data takes 50,892 bytes
 of the main data RAM, among them 29,696 for all stacks and 11,508 for the host. These numbers are
-from the build. What a connection needs is not measured yet.
+from the build.
+
+During [an hour with an iPhone](../benchmarks/bluetooth-hour-iphone-227fd1c.txt), which had paired, that example
+used at most 11,328 bytes of the heap, 12,352 of the 16,384 bytes of the stack with the host, and
+1,632 of the 5,120 bytes of the library's stack.
 
 The controller also has first values at `3FFAE6E0` to `3FFAFF10`, in the gap below its region.
 

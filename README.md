@@ -13,17 +13,17 @@ supported chip is the ESP32, revision 3.0 or newer.
 | Folder | Contents |
 |---|---|
 | `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records |
-| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader. An iPhone has paired with the Bluetooth example, and stayed connected for an hour |
+| `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
 | `drivers/` | Drivers for buttons, lights, a distance sensor and a voltage. They work on any chip |
 | `examples/` | Example and test programs that run on a board |
 | `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
-| `npm/` | The npm package that starts `auris`. Not published |
+| `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The roadmap as a checklist, board files, the wiring of the test bench, the build report, how branches work, the memory of the ESP32, and [how settings are stored](docs/storage.md) |
+| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, the wiring of the test bench, the build report, how branches work, the memory of the ESP32, and [how settings are stored](docs/storage.md) |
 | `proposals/` | Plans. The one for Nano and Lite also has its results |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -85,6 +85,12 @@ not reach the computer, it is inconclusive, and the run has to be repeated. In t
 test that cannot work there prints `skip` with the reason, and is never counted as passed. A
 result from there says nothing about the hardware.
 
+**Bluetooth** works in the `bluetooth` example: an iPhone has paired with it and stayed connected for
+[an hour](benchmarks/bluetooth-hour-iphone-227fd1c.txt).
+[This page](apps/docs/content/docs/connect/first-connection.md) shows how to try it. The `auris` package
+has no Bluetooth for your program yet. Images with the radio hold Espressif's closed libraries, and
+[a list](ports/esp32/radio/ORIGIN.md) says which, and what is still open about their licences.
+
 To start a project of your own, in a folder outside this one:
 
 ```bash
@@ -94,9 +100,9 @@ cargo build -p auris-cli                              # here; makes target/debug
 cd device && <this folder>/target/debug/auris flash --monitor
 ```
 
-There is no release yet, so building it here is the only way to get the command. An install script
-for macOS and Linux, one for Windows and an npm package are written and tested for the first release,
-but nothing is published. [Installing](docs/install.md) describes them.
+Previews of the command, for macOS, Linux and Windows, are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases).
+If it is empty, building it here is the only way. [Installing](docs/install.md) describes both, and
+what a preview means.
 
 `auris` alone shows a list of what you can do in the folder. In a terminal it asks for what is
 missing, and then shows the same command without questions, such as
