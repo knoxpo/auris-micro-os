@@ -60,14 +60,17 @@ fn run(d: &mut Device, step: Step) -> Shown {
         Step::Wrong | Step::Right(_) | Step::Again(..) => {
             d.now += LONGEST_WAIT_MS;
             d.pairing.button(d.now);
-            let Ok(of) = d.start_as(1, known) else {
+            let (Step::Right(n) | Step::Again(_, n)) = step else {
+                if d.start(1, 1).is_err() {
+                    return Shown::Nothing;
+                }
+                d.fail(1);
+                return Shown::Answer;
+            };
+            if d.start_as(1, known, n).is_err() {
                 return Shown::Nothing;
-            };
-            let right = match step {
-                Step::Right(n) | Step::Again(_, n) => Some(proof(n)),
-                _ => None,
-            };
-            match d.finish(of, right) {
+            }
+            match d.finish(1, n) {
                 Ok(_) => Shown::Done,
                 Err(_) => Shown::Answer,
             }
@@ -324,8 +327,9 @@ fn twenty_cuts_right_after_the_answer_count_twenty_tries() {
         for tries in 1..=20 {
             d.now += LONGEST_WAIT_MS;
             d.pairing.button(d.now);
+            d.start(1, 1).unwrap();
             // The answer goes out now, and the power with it.
-            let _ = d.start(1).unwrap();
+            app::answer(&mut d.pairing, 1, d.now).unwrap();
             d.restart();
             assert_eq!(d.count(), Some(tries));
         }

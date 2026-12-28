@@ -19,12 +19,15 @@ use auris::{
 };
 use auris_bluetooth::Hci;
 use auris_chip_esp32::layout::LITE_512K;
-use auris_pairing::{Pairing, PhoneId, Proof};
+use auris_pairing::Pairing;
 use auris_storage::{Error, Layout, Storage};
 use trouble_host::{
     connection::{ConnectConfig, Connection, ConnectionEvent, ScanConfig},
     prelude::*,
 };
+
+#[path = "../../../pairing/tests/common/app.rs"]
+mod app;
 
 use super::{
     air::{Address as OnAir, Air, Controller, DEVICE, VALUES},
@@ -75,36 +78,30 @@ impl Disk {
         phones.map(|phone| phone.and_then(|phone| Key::from_bytes(&phone.bond)))
     }
 
-    /// As if the phone had shown that it knows the label code. Says whether it is stored.
+    /// The phone proves the label code. Says whether it is stored.
     pub fn remember(&mut self, number: u8, key: &Key) -> bool {
         self.pair(None, number, key)
     }
     /// The same for a phone that is there already.
     pub fn renew(&mut self, number: u8, key: &Key) -> bool {
-        self.pair(Some(PhoneId([number; 16])), number, key)
+        self.pair(Some(app::id(number)), number, key)
     }
 
-    fn pair(&mut self, known: Option<PhoneId>, number: u8, key: &Key) -> bool {
+    fn pair(&mut self, known: Option<auris_pairing::PhoneId>, number: u8, key: &Key) -> bool {
         self.now += 1_000_000;
         self.pairing.button(self.now);
         let (storage, flash) = (&mut self.storage, &mut self.flash);
-        let Ok(of) = self.pairing.start(storage, flash, 1, known, self.now) else {
+        let now = self.now;
+        if app::start(&mut self.pairing, (storage, flash), 1, known, number, now).is_err() {
             return false;
-        };
-        let proof = Proof {
-            id: PhoneId([number; 16]),
-            key: [number; 32],
-            bond: key.to_bytes(),
-        };
-        let done = self
-            .pairing
-            .finish(storage, flash, of, Some(proof), self.now);
-        done.is_ok()
+        }
+        let bond = key.to_bytes();
+        app::finish(&mut self.pairing, (storage, flash), 1, number, &bond, now).is_ok()
     }
 
     /// The owner removes all others.
     pub fn forget_others(&mut self, owner: u8) -> bool {
-        let owner = PhoneId([owner; 16]);
+        let owner = app::id(owner);
         let done = self
             .pairing
             .forget_others(&mut self.storage, &mut self.flash, &owner);

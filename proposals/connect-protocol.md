@@ -5,7 +5,8 @@ Status: **proposal of 28 December 2026. Its eight decisions were agreed on the s
 messages in Rust and Dart from one schema). The frames, messages, versions, roles, the schema, sync, leases
 and the queue of telemetry are built, and can still change. So is the way of the messages over Bluetooth, with
 the time limits, but no phone and no board has tried it. [This page](../docs/connect-messages.md) says how to
-use them. Pairing, the label code and sealing are not built, so a device refuses everything but Hello.
+use them. A device refuses everything but Hello, because the messages do not reach the check of the label code yet. That
+check is built in `crates/pairing`, and no outside expert has reviewed it. Sealing is not built.
 Some answers were missing here, [for C4](#what-c4-had-to-decide) and
 [for the way over Bluetooth](#what-the-way-over-bluetooth-had-to-decide). They are at the end. The
 security review that the PRD asks for comes before the format and the pairing are frozen.
@@ -579,7 +580,7 @@ seconds are proposed. The phone has the last word on it.
 
 ## Pairing
 
-The [proposal for pairing](connect-pairing.md) has the messages, records and steps. It is not agreed yet.
+The [proposal for pairing](connect-pairing.md) has the messages, records and steps. It is agreed since 28 December 2026.
 
 1. Someone presses the button. The device allows pairing for 60 seconds, and shows that with its
    light.
@@ -593,7 +594,7 @@ The [proposal for pairing](connect-pairing.md) has the messages, records and ste
 | Rule | Proposal |
 |---|---|
 | Button not pressed | New phones get `Closed`. Phones that the device knows connect at any time |
-| Wrong code | 3 tries for each press of the button. After 10 in a row, `Blocked`: 1 minute, then twice as long each time, up to 1 hour. A right code starts the count again |
+| Wrong code | 3 tries for each press of the button. After 10 in a row, `Blocked`: 1 minute, then twice as long each time, up to 5 minutes. A right code starts the count again |
 | When a try counts | **Before the device answers the share of the phone**, and after the count is in flash. That answer already shows whether the code was right, so a power cut after it must not give the try back |
 | What a failure shows | From the share on, each one gets the same answer and counts the same |
 | Two phones at once | One proof at a time, and one count for the device |
@@ -621,9 +622,9 @@ Android, and measured on the ESP32.
 
 **SPAKE2+ on P-256** is an RFC, it lets a short code be safe, and the device does not store the code. The
 crate was [tested on 28 December](connect-pairing.md#the-test-of-the-library), on a computer and in the
-emulator. It is correct as far as we could see, but large, and not constant time on the ESP32. The recommendation is now
-a small device side of our own on the P-256 that is there. The owner has not decided this yet. The phone needs an
-implementation too, and we have not looked for one in Dart.
+emulator. It is correct as far as we could see, but large, and not constant time on the ESP32. So the owner chose
+a small device side of our own on the P-256 that is there. [It is built](connect-pairing.md#step-4-the-check-of-the-label-code), and
+no outside expert has reviewed it. The phone needs an implementation too, and we have not looked for one in Dart.
 
 For the code itself: at least 40 random bits, for example 8 characters from an alphabet of 32
 without `0`, `O`, `1` and `I`, printed as text and as a QR code. The app turns it into the values of SPAKE2+
@@ -675,6 +676,10 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 Not solved: a strong radio can always block Bluetooth. And if the device keeps the same address,
 others can recognise it again.
 
+**One exception to the table.** Somebody who relayed the first pairing of the owner, and later has the label code while
+pairing is open, can take over from the owner without a factory reset. Sealing does not prevent that. [How, and what has
+to be decided](connect-pairing.md#known-weaknesses).
+
 ## What the tests have to show
 
 **C-01.** 200 times: disconnect, reconnect, and compare. The ways to disconnect take turns: the
@@ -714,7 +719,7 @@ sync, a lease and three commands, in each of the four ways.
 | A lease and its output are gone after each break | Checked in each step, also that each end comes once |
 | [No renewal while another phone waits](#when-another-phone-asks) | Compared at each `Take` with a count that the test keeps itself, from the waits that the phones were told. Also that the output is off before the next phone gets the lease |
 | A command is not sent again, unless it may be | Counted, also with lost replies |
-| A break leaves nothing behind | In a message and in a sync. **Not in a proof, which does not exist** |
+| A break leaves nothing behind | In a message and in a sync. **Not in a proof, which these messages do not reach yet** |
 | Memory use is the same | Every size is fixed. A place that is not given back would stop the third connection |
 | An unpaired phone gets nothing | All 65,535 other groups and kinds are refused. No state and no telemetry go out |
 

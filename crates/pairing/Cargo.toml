@@ -10,7 +10,12 @@ publish.workspace = true
 [dependencies]
 auris-boot.workspace = true
 auris-storage.workspace = true
+p256.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 # Where the settings are in each profile of the ESP32.
 auris-chip-esp32.workspace = true
+# The phone in the tests, so that both sides are not from us.
+spake2plus.workspace = true

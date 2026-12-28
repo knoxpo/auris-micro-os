@@ -89,6 +89,7 @@ auris-protocol.workspace = true
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
 auris-pairing = { path = "../pairing" }
+spake2plus.workspace = true
 auris-storage.workspace = true
 bt-hci.workspace = true
 critical-section.workspace = true
