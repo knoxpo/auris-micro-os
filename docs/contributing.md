@@ -8,7 +8,20 @@ These pages are for work on Auris itself. To build a device with it, start with 
 | [Sharing the test board](/docs/contributing/test-board.md) | How do several people and agents use the one board? |
 | [Scripts and tests](/docs/contributing/scripts.md) | What do I run before a merge, and what does it need? |
 
+## Your first change
+
+Changes are welcome, from a corrected word to a new driver.
+
+1. For something large, open an [issue](https://github.com/knoxpo/auris-micro-os/issues) first, so that nobody builds the same thing twice.
+2. Fork the repository, and make the change on a branch.
+3. Run `scripts/check.sh`. It needs no board.
+4. Open a pull request, and say what you changed and how you tested it.
+
+Auris is under the [Mozilla Public License 2.0](https://github.com/knoxpo/auris-micro-os/blob/main/LICENSING.md). What you send in is under the licence of the files that it belongs to, and you keep the copyright of your work.
+
 ## The way of a change
+
+This is how those who work on the phases of the roadmap do it.
 
 1. Pick an item from the [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md). Its "done when" says what has to be shown.
 2. Start a `feature/` branch from the branch of its phase, in a Git worktree of its own.
