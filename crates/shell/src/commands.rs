@@ -20,8 +20,8 @@ pub trait Device {
     fn uptime(&mut self) -> u64;
     /// Calls `each` for every thread, with its number.
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread));
-    /// The crash record that has `newer` newer ones, so 0 is the latest.
-    fn crash(&mut self, newer: u32) -> Option<Record>;
+    /// The newest crash record with a lower sequence number than this.
+    fn crash(&mut self, before: u32) -> Option<Record>;
     /// Gives a thread another priority, and returns its name.
     fn set_priority(&mut self, thread: u8, level: u8) -> Result<&'static str, NotChanged>;
     /// Switches the outputs off, as a panic does, and lets nothing else run from now on. Only sending
@@ -262,12 +262,12 @@ fn uptime(call: &mut Call, _: Numbers) -> Done {
 }
 
 fn crashes(call: &mut Call, _: Numbers) -> Done {
-    let mut newer = 0;
-    while let Some(record) = call.device.crash(newer) {
+    let mut before = u32::MAX;
+    while let Some(record) = call.device.crash(before) {
         crash(call.out, &record);
-        newer += 1;
+        before = record.sequence;
     }
-    if newer == 0 {
+    if before == u32::MAX {
         let _ = writeln!(call.out, "no crash records");
     }
     Ok(())

@@ -13,7 +13,7 @@ use auris_crash::Record;
 use auris_kernel::{Duration, MAX_THREADS, Priority, ThreadCx, current_index, find, info};
 use auris_kernel_esp32::{crash, flash::WindowedFlash};
 use auris_link::Input;
-use auris_shell::{Activity, BUFFER, Device, NotChanged, Shell, State, Thread};
+use auris_shell::{Activity, BUFFER, Device, NotChanged, Shell, State, Thread, latest_before};
 
 use crate::cable::Cable;
 
@@ -108,8 +108,10 @@ impl Device for Chip<'_> {
         self.cx.now().as_micros()
     }
 
-    fn crash(&mut self, newer: u32) -> Option<Record> {
-        crate::crash_record(self.cx, newer)
+    fn crash(&mut self, before: u32) -> Option<Record> {
+        // SAFETY: every other user of flash goes through a `WindowedFlash` too.
+        let mut flash = WindowedFlash::new(self.cx, unsafe { RomFlash::new() });
+        latest_before(&crash::AREA, &mut flash, before).unwrap_or(None)
     }
 
     fn set_priority(&mut self, thread: u8, level: u8) -> Result<&'static str, NotChanged> {

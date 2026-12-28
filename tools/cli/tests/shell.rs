@@ -75,9 +75,13 @@ impl Device for Hardware {
         }
     }
 
-    fn crash(&mut self, newer: u32) -> Option<Record> {
+    fn crash(&mut self, before: u32) -> Option<Record> {
         let text = Text::new("worker");
-        (newer == 0).then(|| Record::new(Kind::Panic, 5_000_000, text, "a\x1b[2Jb"))
+        let record = Record {
+            sequence: 1,
+            ..Record::new(Kind::Panic, 5_000_000, text, "a\x1b[2Jb")
+        };
+        (before > 1).then_some(record)
     }
 
     fn set_priority(&mut self, thread: u8, _: u8) -> Result<&'static str, NotChanged> {
@@ -117,6 +121,8 @@ struct Chip {
     /// The chip resets in place of taking this frame, or after it has run what is in it, but before the
     /// answer gets out.
     resets_at: Option<(usize, bool)>,
+    /// From this frame on, the device takes everything, and no answer gets out.
+    mute_from: usize,
     /// The program prints this before and after each frame.
     prints: &'static [u8],
 }
@@ -139,6 +145,7 @@ impl Chip {
             to_computer: (0, Arrives),
             late: [None, None],
             resets_at: None,
+            mute_from: usize::MAX,
             prints: b"the program prints this\n",
         }
     }
@@ -174,7 +181,11 @@ impl Chip {
             });
             for reply in sent {
                 let (at, fate) = self.to_computer;
-                let fate = if at == self.replies { fate } else { Arrives };
+                let fate = match () {
+                    () if number >= self.mute_from => Lost,
+                    () if at == self.replies => fate,
+                    () => Arrives,
+                };
                 self.replies += 1;
                 out.extend(self.prints);
                 out.extend(bend(&reply, fate, &mut self.late[1]));
@@ -465,6 +476,14 @@ fn it_says_when_nobody_knows_if_the_command_ran() {
         assert_ends(&output, 3, "", "nobody knows if this command ran");
         assert_eq!(board.chip().hardware.changes, changes);
     }
+    // It runs the command, and no answer comes, however often `auris` asks.
+    let mut chip = Chip::new();
+    chip.mute_from = 1;
+    let board = Running::new(chip);
+    let output = board.run(&["priority 1 5"]);
+    assert_ends(&output, 3, "", "nobody knows if this command ran");
+    assert!(board.chip().requests > 5);
+    assert_eq!(board.chip().hardware.changes, 1);
     // Before that, it did not even get the command.
     let mut chip = Chip::new();
     chip.resets_at = Some((0, false));

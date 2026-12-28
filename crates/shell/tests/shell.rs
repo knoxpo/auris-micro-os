@@ -42,8 +42,9 @@ impl Device for Chip {
         self.uptime
     }
 
-    fn crash(&mut self, newer: u32) -> Option<Record> {
-        self.crashes.get(newer as usize).copied()
+    fn crash(&mut self, before: u32) -> Option<Record> {
+        let older = |record: &&Record| record.sequence < before;
+        self.crashes.iter().find(older).copied()
     }
 
     fn set_priority(&mut self, thread: u8, level: u8) -> Result<&'static str, NotChanged> {
@@ -345,8 +346,8 @@ fn the_reply_goes_out_between_the_stop_and_the_restart() {
         fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {
             self.0.threads(each);
         }
-        fn crash(&mut self, newer: u32) -> Option<Record> {
-            self.0.crash(newer)
+        fn crash(&mut self, before: u32) -> Option<Record> {
+            self.0.crash(before)
         }
         fn set_priority(&mut self, thread: u8, level: u8) -> Result<&'static str, NotChanged> {
             self.0.set_priority(thread, level)
