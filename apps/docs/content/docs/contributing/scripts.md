@@ -7,6 +7,7 @@ code:
   - scripts/run.sh
   - scripts/stress.sh
   - scripts/emulator.sh
+  - scripts/bluetooth_stack.py
   - scripts/update_test.sh
   - scripts/update_line.py
   - scripts/power_cuts.py
@@ -21,7 +22,9 @@ code:
 | `scripts/setup.sh` | [Installs the tools](../installation.md) |
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, compiles the `auris` command for other systems, and tests the installers |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](../connect/radio-copy.md). Part of `check.sh` |
+| `scripts/bluetooth_stack.py <program>` | Calculates how much stack a Bluetooth program needs to [pair](../connect/device.md#what-it-needs), and fails if there is too little. Part of `check.sh` |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
+| `scripts/emulator.sh pairing-stack 60 "pairing-stack: ok"` | Measures that stack, with two Bluetooth hosts and no radio |
 | `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |

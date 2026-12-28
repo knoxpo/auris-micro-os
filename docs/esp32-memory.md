@@ -43,7 +43,8 @@ connection](../benchmarks/bluetooth-api-564c289a34a7.txt) between 832 and 896 mo
 
 During [an hour with an iPhone](../benchmarks/bluetooth-hour-iphone-227fd1c.txt), which had paired, that example
 used at most 11,328 bytes of the heap, 12,352 of the 16,384 bytes of the stack with the host, and
-1,632 of the 5,120 bytes of the library's stack.
+1,632 of the 5,120 bytes of the library's stack. The stack with the host has
+[20,480 bytes](../benchmarks/bluetooth-stack-f0bba32.txt) now.
 
 The controller also has first values at `3FFAE6E0` to `3FFAFF10`, in the gap below its region.
 

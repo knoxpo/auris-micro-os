@@ -4,14 +4,14 @@
 
 Adds up the frames of the functions on the deepest way below each async task. Functions that are called
 through a pointer are not in it, nor anything in the ROM, nor what only runs on the way to a panic.
-`pairing-stack` in the emulator measures the same way, and needed at most 592 bytes more.
+Four measurements, two in the emulator and two on the ESP32, were 556 to 592 bytes more than the sum.
 
 A task is one large future, and a small change of the code can make the compiler copy it on the stack
 again. So the limit leaves room for one such copy: the stack of main without the size of the future."""
 import glob, os, re, subprocess, sys
 
 # What is not counted: 256 bytes for the registers of an interrupted thread, 272 for the functions of the
-# thread above the task, and some for calls that are not seen.
+# thread above the task, and the rest for calls that are not seen.
 REST = 640
 # These end the program, or only print why.
 ENDS = re.compile(r"panic|core::fmt|unwrap_failed|expect_failed|slice_index")
