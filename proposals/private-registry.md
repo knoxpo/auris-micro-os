@@ -22,7 +22,8 @@ acme-pressure-1.1.0.crate
   Git repository can read the packages, and who can push to it can publish.
 - **Later, if somebody needs packages without Git:** any web server that can check a token serves the
   same folder. No project and no `Cargo.lock` changes. This was tried: a project that got its
-  packages from a web server was then built from a checkout, with the same `Cargo.lock`.
+  packages from a web server was then built from a checkout, with the same `Cargo.lock` and the same
+  image for the ESP32.
 
 Cargo does the versions, the lockfile, the checksums and yanking. Auris only adds `auris add` and
 `auris publish`.
@@ -44,7 +45,8 @@ Cargo here is the pinned 1.100.1.
 | Yank | One word in the index | The same | `cargo yank` | No |
 
 - `cargo publish`, `cargo search` and `cargo yank` need a server program. With static files, Cargo
-  says `registry does not support API commands`. `cargo package`, `add`, `info` and `update` work.
+  says `registry does not support API commands`, or with only a checkout, that it cannot reach the
+  address. `cargo package`, `add`, `info` and `update` work.
 - A Git index has the work of a checkout and of a web server together, so it has no advantage here.
 - Ready-made server programs exist. None was looked at, because each one is a service to look after.
 - Git packages stay possible, and one kind of package [needs them](#packages-that-need-auris-itself).
@@ -69,9 +71,11 @@ replace-with = "checkout"
 local-registry = "/path/to/auris-packages"
 ```
 
+The path has to be written out, because Cargo does not know `~`.
+
 The address goes into every `Cargo.lock`, so it has to be decided now, although nothing has to answer
 there yet. It must be a domain that the owner keeps: on a computer without the last two tables, Cargo
-asks that address.
+asks that address, and whoever has the domain then could answer with packages of their own.
 
 ### Before and after
 
@@ -82,7 +86,7 @@ Adding a package:
 cargo add acme-pressure --git ssh://git@example.com/acme/pressure --tag v1.0.0
 
 # After
-git -C ~/auris-packages pull
+git -C ~/auris-packages pull --ff-only
 auris add acme-pressure
 ```
 
@@ -109,48 +113,70 @@ git -C ~/auris-packages push
 Updating, before `tag = "v1.1.0"` in each `Cargo.toml`, after:
 
 ```bash
-git -C ~/auris-packages pull
+git -C ~/auris-packages pull --ff-only
 cargo update acme-pressure
 ```
 
 `auris publish` changes only the checkout and makes a commit there. The push stays with the person,
 because it cannot be taken back.
 
+`--ff-only` matters: if somebody rewrote the history of the repository, the pull stops. Without it, a
+computer with `pull.rebase` set takes the new history and says that all is well.
+
 ## What Auris has to do
 
 ### `auris add`
 
-1. Runs `cargo add` with `--registry` always written out, `auris-private` unless something else is
-   asked for. `--registry crates-io`, `--git` and `--path` go on to Cargo.
-2. Reads `cargo metadata`. This downloads the new packages, but runs nothing of them.
+1. Makes a throwaway project with a copy of `Cargo.lock` and `rust-toolchain.toml`, and runs
+   `cargo add` there. `--registry` is always written out, `auris-private` unless something else is
+   asked for. `--registry crates-io`, `--git` and `--path` go on to Cargo, a path
+   as a full one.
+2. Reads `cargo metadata` there. This downloads the new packages, but runs nothing of them.
 3. Shows every new package that runs code on this computer. That is a build script, which Cargo
    calls `custom-build`, and also a macro package, `proc-macro`. Packages that come along with the
    named one count too, and packages for build scripts only.
 4. Runs the [checks of the metadata](../docs/packages.md#checks) that `auris build` has already.
-5. Asks. After "no" or a failed check, `Cargo.toml` and `Cargo.lock` are as before. Without a
-   terminal, a package that runs code needs `--allow-build-scripts`.
+5. Asks. Without a terminal, a package that runs code needs `--allow-build-scripts`.
+6. Only after "yes" it runs `cargo add` in the project. If that brings a package that was not shown,
+   it puts `Cargo.toml` and `Cargo.lock` back and stops.
 
-It has to use the project's own compiler, `esp`. Rust 1.100.1 itself refuses the `Cargo.toml` of an
-Auris project, because `trim-paths` is not stable there.
+The throwaway project is needed because an editor with Rust support usually builds as soon as
+`Cargo.toml` changes. The build script would then run while the question is still open.
+
+In the project, Cargo has to be the one of the compiler `esp`, which `rust-toolchain.toml` picks. Rust
+1.100.1 itself refuses the `Cargo.toml` of an Auris project, because `trim-paths` is not stable there.
 
 The setting that PRD 9.2 wants is one line in `auris.toml`, `build_scripts = "refuse"`. `auris build`
 checks it before Cargo compiles, for all packages but the project itself and those that Auris brings.
 
+**What this cannot do:** `cargo build`, `cargo check` and editors run build scripts without asking
+Auris. The question in `auris add` protects a person who adds a package. It does not protect one who
+opens somebody else's project.
+
 ### `auris publish`
 
-The plan calls it `auris package publish`. It refuses, before it writes anything:
+It pulls the checkout first. Then it refuses, before it writes anything:
 
 - Metadata that `auris build` would refuse, or none at all.
 - A version that is already there. Nothing is ever replaced.
 - `publish` in `Cargo.toml` that is anything but `["auris-private"]`. With that line, Cargo itself
   refuses to send the package to crates.io.
-- A dependency by path or Git without a version. Cargo refuses this as well.
+- A Git dependency, and one by path without a version and `registry = "auris-private"`. Cargo refuses
+  them only if the version is missing. With a version, it drops the address or the path without a word
+  and takes the package of that name from crates.io. One for tests only may stay: without a version,
+  Cargo leaves it out.
+- A dependency from crates.io whose name belongs to the owner, by the rules below.
+- A `.cargo` folder in the package. Cargo packs it, and a token can be in it.
 - A name that breaks the rules below.
 - Changes that are not committed, as `cargo package` does.
 
-Then it runs `cargo package`, which also builds the package from its packed form, copies the file and
-adds the line to the index. One trap is in that line: `cargo metadata` writes `null` for crates.io,
-but in an index `null` means "this registry". It has to be translated.
+Then it runs `cargo package`, which also builds the package from its packed form, shows the list of
+packed files, copies the package and adds the line to the index. One trap is in that line: `cargo
+metadata` writes `null` for crates.io, but in an index `null` means "this registry". It has to be
+translated.
+
+If somebody else published in the meantime, Git refuses the push. Two new versions of one package
+collide in its index file. In that case the commit is thrown away and `auris publish` runs again.
 
 ### Names
 
@@ -162,21 +188,27 @@ in the trial. So:
   small letters, digits and `-`, and `-` and `_` count as the same.
 - `auris add` always writes the registry down, and shows where each package comes from.
 - `auris add`, `auris publish` and `auris build` refuse a package from crates.io if its name is also in
-  the checkout.
+  the checkout, or starts with the prefix. So a name with a typing mistake is refused too. The prefix
+  stands in a small file in the checkout, for example `prefix`.
 
 A prefix cannot be reserved on crates.io. It only makes an accident unlikely, so the third rule is the
-one that protects.
+one that protects. It does not cover `cargo build` or an editor: those take the wrong package and run
+its build script. A `Cargo.lock` that is in Git, and `--locked`, stop them if the project was right
+before.
 
 ### Packages that need Auris itself
 
 A project gets Auris from Git with a tag, and Cargo does not pack a package that has such a
-dependency. With a version beside it, Cargo would drop the Git address and look for a package `auris`
-on crates.io. So the registry takes drivers and libraries that use only `embedded-hal` and the like,
+dependency. With a version beside it, Cargo drops the Git address and looks for a package `auris` on
+crates.io. So the registry takes drivers and libraries that use only `embedded-hal` and the like,
 which is what the [driver rules](../docs/packages.md) ask for anyway. A service or a board that needs
 the `auris` package stays a Git package until Auris itself is in a registry.
 
 A package that uses another one of the registry has to name its version and registry, and the other one
 has to be published first.
+
+A project that uses a private package can hardly be public. Nobody else can build it, and its
+`Cargo.lock` shows the names and the address. The names can also be read in the finished image.
 
 ## When something goes wrong
 
@@ -184,10 +216,15 @@ has to be published first.
 |---|---|
 | The registry is away | With a checkout, nothing: it is on the computer. With a web server, a build with `--locked` still works if the packages were used before on this computer. `add`, `update` and a new computer fail after about 11 seconds and four tries |
 | The registry is gone for good | Every checkout is a full copy with the history |
-| A package file was changed | Cargo refuses it: `failed to verify the checksum` |
-| The file and the index were both changed | A project with a `Cargo.lock` refuses it: `checksum changed between lock files`. A new project **accepts** it. Only the review of a push protects there, so force pushes have to be off |
-| A version is bad | Set `"yanked":true` in its line. Projects that have it in `Cargo.lock` still build, and nobody else gets it, unless they ask for exactly that version. The file stays |
+| A package file was changed | Cargo refuses it: `failed to verify the checksum`. A computer that has unpacked the right one before keeps using that |
+| The file and the index were both changed | A project with a `Cargo.lock` refuses it: `checksum changed between lock files`. A new project **accepts** it. The bad copy then stays unpacked on that computer. When the registry is right again, **every** project there still builds with it, also one with the right `Cargo.lock`, until somebody deletes `~/.cargo/registry` |
+| A version is bad | Set `"yanked":true` in its line. Projects that have it in `Cargo.lock` still build, and `cargo update` takes them to an older one that still fits. Nobody else gets it, unless they ask with `cargo update --precise`. The file stays |
 | Somebody loses access | They get nothing new. What they have cloned stays with them |
+
+So the push is the place to protect. Force pushes are off, and somebody looks at every publish. A
+`.crate` cannot be read in a pull request, but it can be compared: it holds the Git commit that it was
+made from, and `cargo package` in another clone at that commit gave the same file, byte for byte. For
+that, the package needs its `Cargo.lock` in Git.
 
 `cargo vendor` can also put all packages into a project. For an Auris project that is not enough by
 itself: the packages of Rust's own library are missing, and the build stops.
@@ -203,6 +240,16 @@ small stand-in, which showed what the real one needs:
 - Each computer has to name a place for the token, even if it is in `CARGO_REGISTRIES_<NAME>_TOKEN`.
   Without it, Cargo stops. `credential-provider = "cargo:token"` is a plain file that only its owner
   can read. Cargo also has ones for the password stores of macOS, Windows and Linux.
+- **Cargo finds a token in the file or in the environment by the name of the registry, not by its
+  address.** A project from somebody else can have a `.cargo/config.toml` that gives `auris-private`
+  another address, and Cargo sends the token there. It is enough to open the project in an editor. So
+  a token may only read, and has to be easy to replace. Whether the password stores are safe from this
+  was not tried. Step 6 has to show it.
+- Cargo also takes a token from a `.cargo/config.toml` in a project. It must never be there, because it
+  would end up in Git.
+- `cargo login` needs `"api"` with any address in `index/config.json`. Without it, it works only until
+  Cargo has read the index once.
+- The third rule for names needs the prefix without a checkout. It then has to stand in `auris.toml`.
 - A token with a name for each person, so that one can be taken away.
 - Publishing stays a push to Git. The web server only gets a copy, and never accepts a package.
 
@@ -212,10 +259,10 @@ small stand-in, which showed what the real one needs:
 |---|---|---|
 | 1 | The private repository, with `index/config.json`, a `.gitattributes` with `* -text`, no force pushes, and the page for the setup | A second computer clones it, and Cargo finds a package in it |
 | 2 | `auris publish` | One driver is published. Each refusal above has a test, and a second publish of the same version changes no file |
-| 3 | `auris add` | It adds that driver to a new project from `auris new`, and `auris build` makes an image. A package with a build script is shown before the script runs, and after "no" both files are as before |
-| 4 | The checks in `auris build`: names, and `build_scripts = "refuse"` | A test has a package with the same name from crates.io, and one with a build script. Both are refused before anything is compiled |
+| 3 | `auris add` | It adds that driver to a new project from `auris new`, and `auris build` makes an image. A package with a build script is shown before the script runs, and nothing in the project changes before "yes" |
+| 4 | The checks in `auris build`: names, and `build_scripts = "refuse"` | A test has a package with the same name from crates.io, one with only the prefix, and one with a build script. All are refused before anything is compiled |
 | 5 | A test of the whole way in `scripts/project_test.sh`, with a registry that it makes itself and no network | It publishes, adds, builds, yanks, and sees a changed package refused |
-| 6 | Only if it is needed: the web server | A computer without the checkout builds the same project with the same `Cargo.lock`, and gets nothing without a token |
+| 6 | Only if it is needed: the web server | A computer without the checkout builds the same project with the same `Cargo.lock`, and gets nothing without a token. A project that changes the address of the registry does not get the token |
 
 After step 5, the item in the roadmap is done. `remove`, `tree` and `update` can stay with Cargo. `search`
 and a command for yanking can wait.
@@ -227,39 +274,44 @@ and a command for yanking can wait.
 | Where is it hosted? | A new private Git repository at the host that this project uses already, read from checkouts. No web server until somebody needs one |
 | Which address goes into `Cargo.lock`? | `packages.` on a domain that the owner has and keeps. Changing it later changes every `Cargo.lock` |
 | Who may read? | Only people who work on these packages, and one key that can only read for automatic builds |
-| Who may publish? | The owner alone at first. With a second person, every publish is a pull request that somebody else looks at |
+| Who may publish? | The owner alone at first. With a second person, every publish is a pull request, and somebody else makes the package again and compares it |
 | What is the registry called? | `auris-private`. It stands in every `Cargo.toml`. `auris` stays free for the public index |
 | Which prefix do packages have? | A short word of the owner's company, not `auris-` and not the name of a product. The names are not in this public repository |
+| What is the command called? | `auris publish`. The plan says `auris package publish` |
 | What about packages that run code on the computer? | Show and ask, and let a project refuse them with a setting. Refusing them always would also stop C drivers, which need a build script |
 
 ## What was tried
 
-On a Mac on 28 December 2026, with Cargo 1.100.1, a web server of a few lines of Python on localhost,
-and a script of 30 lines in place of `auris publish`. The package was a copy of
-`drivers/vl53l0x` called `trial-vl53l0x`, 5 KB packed. Packages from crates.io came from copies that
-were already on the computer.
+On a Mac on 28 December 2026, twice, the second time by an independent check with its own packages and
+scripts. With Cargo 1.100.1, a web server of a few lines of Python on localhost, and a script of about
+30 lines in place of `auris publish`. One package had the code of `drivers/vl53l0x`, 5 KB packed.
+Packages from crates.io came from copies that were already on the computer.
 
 Worked:
 
-- `cargo package`, `cargo add`, and a new program for this computer that prints a value from the
-  driver.
-- A new project from `auris new`, with a local copy of Auris: the package was added from a checkout
-  with no server running, and `auris build` made an image for the ESP32. The program names a constant
-  of the driver, so the linker kept no code of it. The image has no path of the computer and no
-  address of the registry in it. It was not started.
+- `cargo package`, with the same result in a second clone, `cargo add`, and a new program for this
+  computer that prints a value from the driver.
+- A new project from `auris new`, with a local copy of Auris: a package was added from a checkout with
+  no server running, and `auris build` made an image for the ESP32 that calls it. The image was the
+  same, byte for byte, with the checkout in another folder and with the package from the web server. It
+  has no path of the computer and no address of the registry in it. It ran in the emulator.
 - `auris build` read the metadata of a package from the registry, and refused one for another profile
   with HW-008.
-- A changed package was refused by its checksum, from the web server and from the checkout. With
-  the index changed too, `Cargo.lock` refused it, and a project without one accepted it.
-- An update to 0.1.1. After it was yanked, a locked project still built with it, and a new one got 0.1.0.
+- A changed package was refused by its checksum. With the index changed too, `Cargo.lock` refused it,
+  and a project without one accepted it. The bad copy then stayed on the computer, as said above.
+- An update. After the new version was yanked, a locked project still built with it, and a new one got
+  the older one.
 - The registry away: all that the table above says about the web server.
-- The token: none, a wrong one, the right one, and 404 in place of 401.
-- A build script in a package behind the added one: `cargo add` and `cargo metadata` listed it and did
-  not run it. `cargo build` did.
-- `cargo publish` to a stand-in that accepts it. It sends the same facts about dependencies as the
+- The token: none, a wrong one, the right one, 404 in place of 401, in a project's own settings, and
+  sent to another address by a project that changes it.
+- A build script and a macro package behind the added one: `cargo add` and `cargo metadata` listed them
+  and did not run them. `cargo check` did. In the throwaway project, the versions of the copied
+  `Cargo.lock` stayed.
+- The same name in a stand-in for crates.io: taken without a warning, and its build script ran.
+- Only the first time: `cargo publish` to a stand-in that accepts it. It sends the same facts about dependencies as the
   script writes.
-- A Git index, and a Git package whose tag was moved.
+- A Git index, a Git package whose tag was moved, two people who publish at the same time, and a
+  checkout after a forced push.
 
-Not tried: any real host, HTTPS, the password stores, Windows and Linux, two people who publish at the
-same time, the image on an ESP32 or in the emulator, and an ESP32 build with the web server instead of
-the checkout. No name was looked up on crates.io. The package of the same name was a stand-in.
+Not tried: any real host, HTTPS, the password stores, Windows and Linux, an editor, and the image on an
+ESP32. No name was looked up on crates.io.
