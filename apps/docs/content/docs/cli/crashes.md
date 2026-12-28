@@ -15,7 +15,7 @@ Reads the [crash records](../kernel/crash-records.md) from the flash of the boar
 If a new version is still [on trial](../ota/trial.md), the restart ends the trial, and the old version comes back.
 
 ```text
-Crashes on the board on /dev/cu.usbserial-0001, the latest first
+Crashes on the board on /dev/cu.usbserial-1, the latest first
 
 7. missed deadline in "sensor", 93.120 s after the start
    no check-in for 500 ms
