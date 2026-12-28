@@ -139,6 +139,8 @@ class Writer {
 
   void bytes(List<int> value) {
     u16(value.length);
+    // Dart would keep the lowest 8 bits of any other number.
+    if (value.any((item) => item < 0 || item > 0xFF)) throw ProtocolException.outOfRange;
     _bytes.add(value);
   }
 
