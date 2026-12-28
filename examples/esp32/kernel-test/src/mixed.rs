@@ -43,7 +43,7 @@ static SEEN: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 static FIRST: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 
 /// Different each time, also between two runs, because the time goes in.
-fn random(below: u32) -> u32 {
+pub fn random(below: u32) -> u32 {
     static LAST: AtomicU32 = AtomicU32::new(0);
     let next = LAST.load(Relaxed).wrapping_mul(1_664_525) ^ cycles();
     LAST.store(next, Relaxed);
@@ -242,6 +242,15 @@ fn late_switches(cx: &ThreadCx) {
         ok &= PONG.load(Relaxed) != 0;
     }
     report("a switch waits while interrupts are masked", ok);
+}
+
+/// Lets the handlers of [`run`] interrupt at any moment while `work` runs. Only after `run`.
+pub fn disturbed(work: impl FnOnce()) {
+    set_timer_1(1_000);
+    set_timer_3(1_000);
+    interrupt::enable(1 << TIMER_1 | 1 << TIMER_3);
+    work();
+    interrupt::disable(1 << TIMER_1 | 1 << TIMER_3);
 }
 
 pub fn run(cx: &ThreadCx) {

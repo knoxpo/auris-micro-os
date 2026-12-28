@@ -25,4 +25,3 @@ bench = false
 
 [dependencies]
 auris = { workspace = true, features = ["esp32", "update"] }
-auris-chip-esp32.workspace = true
