@@ -3,12 +3,15 @@ description: Button, Light, DistanceSensor, VoltageInput and the others, with ea
 branch: main
 code:
   - crates/auris/src/wiring.rs
+  - crates/auris/src/wiring/uart.rs
   - drivers/gpio-button/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
   - ports/esp32/kernel/src/adc.rs
   - ports/esp32/kernel/src/i2c.rs
+  - ports/esp32/kernel/src/uart.rs
   - ports/esp32/chip/src/i2c.rs
+  - ports/esp32/chip/src/uart.rs
   - ports/esp32/chip/src/pin.rs
 ---
 
@@ -84,6 +87,26 @@ fn check(cx: &ThreadCx, battery: &mut VoltageInput) {
 - Reading: `value` is a `Distance` or a `Voltage`.
 
 ::api crates/auris/src/wiring.rs I2cDevice
+
+**Serial lines.** The board module has one of these for each UART that the board file names. [Serial lines](../serial-lines.md) shows them in use, and says that **they have not run on the ESP32 yet**.
+
+::api crates/auris/src/wiring/uart.rs Uart
+- Uart: UART1 or UART2, with its pins, its speed and its frame from the board file.
+- read: Also says where input is missing: first come the bytes before that place, then `UartError::Lost` once, then those behind it.
+- write: At the deadline, the first part of the bytes may already be on its way.
+- flush: Use it before you switch off the device, for example.
+- in_thread: For code that takes the traits `Read` and `Write` of `embedded-io`.
+
+::api ports/esp32/kernel/src/uart.rs ThreadUart
+- ThreadUart: It has the calls of `embedded-io`, such as `read_exact` and `write_all`. Each `read`, `write` and `flush` ends after the limit that `in_thread` got.
+
+::api ports/esp32/kernel/src/uart.rs UartError
+
+::api ports/esp32/chip/src/uart/buffer.rs Lost as LostInput
+- Lost: What `UartError::Lost` holds.
+
+::api ports/esp32/chip/src/uart.rs Parity
+- Parity: The board file sets it. Both ends of the line need the same.
 
 **Buses.** Several devices can share one bus. These are what a driver of your own talks to.
 

@@ -1,0 +1,20 @@
+[package]
+name = "example-esp32-uart-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-uart-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+# To join the pins inside the chip, for other speeds than those of the board file, and to write flash.
+auris-boot.workspace = true
+auris-chip-esp32.workspace = true
+auris-kernel.workspace = true
+auris-kernel-esp32.workspace = true

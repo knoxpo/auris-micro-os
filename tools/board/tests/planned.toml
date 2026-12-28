@@ -1,4 +1,4 @@
-# Every bus and driver of proposals/io-drivers.md.
+# Every bus and driver of proposals/io-drivers.md. UART works, and the others are planned.
 schema = 1
 
 [board]

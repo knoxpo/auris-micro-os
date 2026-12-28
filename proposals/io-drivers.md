@@ -2,7 +2,8 @@
 
 Status: written on 29 December 2026, and not agreed yet. The questions are at the end. The shared
 ground is built: the tables of the chip, the board file with its checks, and an empty file for each
-driver. **None of the five drivers exists yet, and nothing here has run on the ESP32.**
+driver. The UART driver is built too, and tested on the computer. The other four do not exist yet.
+**Nothing here has run on the ESP32.**
 
 ## What it is for
 
@@ -91,6 +92,11 @@ together with its level for off, and `outputs_off` takes it back after a panic. 
 output have none of that code. This was compiled and compared, but it has never switched anything off.
 The PWM is the first that can test it.
 
+One thing is still wrong there. The comparison was made while no driver used `output_from`. As soon as one in
+the same package does, the compiler inlines `outputs_off` in another way, and `hello` and `buttons` change by
+some bytes, although they still hold none of the new code. The UART found that. The first driver that
+needs `output_from` has to solve it.
+
 ## UART
 
 ```rust
@@ -109,25 +115,40 @@ stop_bits = 1                   # 1 or 2
 
 - **Limits.** 300 to 921,600 baud, 8 data bits. The divider has steps of 1/16, so the speed is less than
   0.1 % off.
+- **Who has it.** A port belongs to one thread, which reads and writes. A port that two threads share, one
+  for each direction, is left out.
+- **Two stop bits.** The chip's own setting for them is said not to work: a search result says that the maker confirmed
+  it in its forum (esp32.com, "UART2 reception issue using 2 stop bits"). That page could not be read, and the
+  list of chip faults does not have it. So the driver takes one stop bit, and for the second the delay that
+  belongs to RS-485 (TRM register 19.18, DL1). `uart-test` measures how long a frame really is.
 - **Receiving.** The handler is in RAM, at level 2, and goes on while flash is written. It moves the bytes
   into a buffer of 512 bytes for each port. At 9600 baud that is half a second, but at 921,600 baud only
   5.5 ms, and one erase of flash took up to 24 ms on the ESP32. So a fast sender can lose bytes during an
   update.
 - **Sending.** The thread fills the 128 bytes of the hardware and sleeps until there is room. `write`
   returns when the hardware has all bytes, and `flush` waits until the last one has left.
-- **Errors.** `TimedOut`. `Lost`, once, after bytes were dropped or damaged, with how many of each kind,
-  as the console has it. Bytes after a gap are never handed out as if there was none.
+- **Errors.** `TimedOut`. `Lost`, once for each place where bytes were dropped or damaged, with how many of
+  each kind. A reader first gets the bytes before that place, then the error, and only then those behind it.
+  The buffer can remember eight such places. After one more, it drops new bytes and counts them, until the
+  program has seen the first. `NoPin`, if the board file names no pin for that direction.
+- **Damaged bytes.** The hardware only says that there was one, and not which. So everything that is in its
+  FIFO then is dropped and counted, up to 128 bytes. That can cost good bytes, but no damaged one is handed
+  out as good. There is one open question for the ESP32: if the error is reported a moment before its byte gets
+  into the FIFO, that byte would come through. `uart-test` looks for that with the wrong parity.
 - **Traits.** `board.uart1.in_thread(&cx, limit)` has `Read` and `Write` of `embedded-io`. That trait knows
   no deadline, so the limit for each call is given here, and a call that ends by it is an error.
-- **Safe level.** The line to the device is high from `Board::take` on, because low looks like a byte. An
-  input gets the pull-up of its pin, so that a missing device is quiet. GPIO34 to 39 have none.
+- **Safe level.** The line to the device is high from `Board::take` on, because low looks like a byte. After
+  a panic, the hardware finishes the bytes that it has, up to 126, and then the line stays high. So this driver
+  does not use `Pin::output_from`: taking the pin back in the middle would make a wrong byte. An input gets
+  the pull-up of its pin, so that a missing device is quiet. GPIO34 to 39 have none.
 - **Chip faults to avoid.** 3.17: the number of bytes in the FIFO can be wrong, so it is worked out from
   the two addresses. 3.21: an interrupt while the FIFO is read can stop the bus, so interrupts are masked
   for each read. `serial.rs` does both already. TRM 19.3.3: resetting the FIFOs of UART1 can disturb UART2,
   and UART2 has no reset of its own. So a FIFO is emptied by reading, and that bit is not used.
 - **Left out.** Flow control and RS-485, because they need more pins and a device to test with. DMA, 7 bits,
   finding out the speed, waking from sleep, and async.
-- **Cost.** 512 bytes of RAM for each port that the board file names, and one line of level 2.
+- **Cost.** 1.3 KiB of RAM: 512 bytes and the places of the gaps, for both ports, also if the board file names
+  only one. And 1.1 KiB for the handler, and one line of level 2 for each port that it names.
 
 ## SPI
 
@@ -285,8 +306,10 @@ because sender and receiver share one crystal. An error in both directions, such
 would also pass. So each driver has tests on the computer that compare the registers with numbers worked out
 by hand from the TRM, and its page says that no real part was tried until one was.
 
-What the emulator has of this hardware was not tried. A test there is worth little for timing, and does not
-count for the roadmap.
+The emulator has UART1 and UART2, but no way from one pin to another, no speed and no parity. With
+both ports joined outside of it, bytes went through the driver in both directions, also in a flash window.
+Most checks of `uart-test` fail there. A test there is worth little for timing, and does not count for the
+roadmap. What it has of the other hardware was not tried.
 
 ## How the work is divided
 
@@ -301,12 +324,12 @@ Three people can build at the same time:
 Each name is there in `ports/esp32/chip/src`, `ports/esp32/kernel/src`, `ports/esp32/start/src/io` and
 `crates/auris/src/wiring`, where it applies. They are listed in their `lib.rs` or `wiring.rs` already.
 
-The build refuses all five for now, with "planned and does not work yet". To finish a driver:
+The build refuses the four that are left, with "planned and does not work yet". To finish a driver:
 
 1. Write it, with its types in `crates/auris/src/wiring/`. `tools/board/tests/planned.txt` shows the names and
    the order of the values that the board module uses. Name the types in `wiring.rs`.
 2. Take its line out of `PLANNED` in `tools/board/src/drivers.rs`, and its lines out of the test
-   `planned_buses_and_drivers_are_refused`. For UART, change the test of the package with a UART too.
+   `planned_buses_and_drivers_are_refused`.
 3. Add it to the table in `docs/board-files.md`, to the pages of the site and to the change log. The site
    refuses a public name without a reference page.
 4. Add an example with the test from the table above, and compare `hello` and `buttons` with the version before.

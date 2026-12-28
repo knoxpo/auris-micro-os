@@ -43,6 +43,8 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 
 The board file accepts only the drivers in this list, and `auris-i2c-device`. That one stands for any other part on an I2C bus, and gives your program the bus and the address. A driver that takes the `I2c` trait of `embedded-hal` 1.0 can use it. See [any other device on a bus](../sdk/devices.md#any-other-device-on-a-bus).
 
+A part with a serial line needs no driver in the board file: the board module has [the line itself](serial-lines.md).
+
 There is no such way for other pins yet: `auris` gives a program [no pins by their number](../sdk/board-module.md#no-pins-by-number).
 
 [How a driver is made](inside.md) has the rules for a driver of your own.

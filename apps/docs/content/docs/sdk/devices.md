@@ -87,6 +87,10 @@ It reads the pin 16 times and gives the average. The pin itself has to be betwee
 
 The result is a voltage, and not how full a battery is.
 
+## A device on a serial line
+
+`board.uart1` and `board.uart2` read and write bytes. They have [a page of their own](../drivers/serial-lines.md).
+
 ## Any other device on a bus
 
 ```rust

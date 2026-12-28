@@ -248,3 +248,7 @@ mod pulse;
 mod pwm;
 mod spi;
 mod uart;
+
+#[doc(hidden)]
+pub use uart::__uart;
+pub use uart::{LostInput, Parity, ThreadUart, Uart, UartError};

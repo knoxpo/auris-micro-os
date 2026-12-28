@@ -1,0 +1,11 @@
+# One direction is enough.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart1]
+type = "uart"
+bind = { rx = 16 }
+baud = 9600

@@ -78,12 +78,19 @@ address = 0x29
 - `debounce_ms` is 50 if it is not there, and at most 1000.
 - `long_press_ms` is 1000 if it is not there, and at most 60,000. With 0, there is no long press.
 - `wake` and `edge_interrupt` are read and checked, but nothing uses them yet.
-- A bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
+- An I2C bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
 - The other settings are `false` if they are not there.
 
 Each driver is a package in [`drivers/`](../../../../../drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0. Every program compiles all of them, and the linker keeps those that the board file names.
 
 **No driver has been tried with a real part yet.** [Devices](../sdk/devices.md) says what was tested.
+
+## Buses
+
+| `type` | Names | `bind` | Settings |
+|---|---|---|---|
+| `"i2c"` | `i2c0`, `i2c1` | `sda` and `scl` | `frequency_hz`, required, and `pull_up_ohms` |
+| `"uart"` | `uart1`, `uart2` | `tx`, `rx` or both | `baud`, required, `parity` and `stop_bits`. See [serial lines](../drivers/serial-lines.md) |
 
 ## A voltage
 

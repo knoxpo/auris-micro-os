@@ -5,7 +5,6 @@ use std::fmt;
 
 use crate::{
     PROFILES, Problem, Profile, TARGETS, Target,
-    drivers::{UART, is_planned},
     toml::{File, Section},
 };
 
@@ -362,19 +361,11 @@ fn fits<'a>(
             };
             (!there).then_some((&b.name, what))
         });
-        let uart = bind.iter().find(|b| b.part == Part::Uart && !b.optional);
-        let planned = uart.filter(|_| is_planned(UART));
-        let missing = missing.or(planned.map(|b| (&b.name, "")));
         if let Some((key, what)) = missing {
-            let text = match what {
-                "" => format!(
-                    "the package {name} needs a UART, which is planned and does not work yet"
-                ),
-                _ => format!(
-                    "the package {name} needs {what}, but the target {} has none",
-                    target.id
-                ),
-            };
+            let text = format!(
+                "the package {name} needs {what}, but the target {} has none",
+                target.id
+            );
             let binding = section.table("bind")?.table(key)?;
             return Err(binding.problem("type", Some("HW-008"), text));
         }

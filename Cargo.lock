@@ -44,6 +44,7 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embedded-hal 1.0.0",
+ "embedded-io",
 ]
 
 [[package]]
@@ -179,6 +180,7 @@ dependencies = [
  "auris-kernel",
  "auris-runtime-esp32",
  "embedded-hal 1.0.0",
+ "embedded-io",
 ]
 
 [[package]]
@@ -1095,6 +1097,17 @@ dependencies = [
  "auris-kernel-esp32",
  "auris-ota",
  "auris-storage",
+]
+
+[[package]]
+name = "example-esp32-uart-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
 ]
 
 [[package]]

@@ -172,8 +172,39 @@ waits until those of other threads are done, and the thread sleeps meanwhile. Us
 `transaction` for steps that belong together, because another thread can come in between two calls.
 An error frees the bus for the next device, if whatever blocks it lets go.
 
+### A serial line
+
+```toml
+[buses.uart1]                   # uart1 or uart2
+type = "uart"
+bind = { tx = 17, rx = 16 }     # tx goes to the device, rx comes from it. One of them is enough
+baud = 9600                     # 300 to 921600
+parity = "none"                 # or "even" or "odd". "none" if it is not there
+stop_bits = 1                   # or 2. 1 if it is not there
+```
+
+```rust
+board.uart1.write(&cx, b"hello", deadline)?;
+let count = board.uart1.read(&cx, &mut buffer, deadline)?;      // at least one byte
+```
+
+A serial line has one device at the other end, so there is no `[devices]` for it: the module has the
+port itself. A byte has 8 bits. UART0 is the console, and no board file can name it.
+
+The port receives from `Board::take` on, also while flash is written, and up to 512 bytes wait for the
+program. `write` returns when the hardware has all bytes, and `flush` waits until the last bit has left.
+The thread sleeps meanwhile.
+
+If input was lost or damaged, `read` first returns the bytes before that place, then
+`UartError::Lost` once, and then the bytes behind it. The error says how much is missing: `buffer_full`,
+`fifo_full` and `damaged`, as in [the page about serial lines](../apps/docs/content/docs/drivers/serial-lines.md).
+For code that takes the traits of `embedded-io`, there is `board.uart1.in_thread(&cx, limit)`.
+
+**This is built and tested on the computer, and it has not run on the ESP32.**
+
 ### Not proven on the board yet
 
+- The [serial lines](#a-serial-line). `uart-test` is written for that and needs no wires.
 - The drivers with real parts. They pass tests on the host with simulated parts, and `board-test`
   passes on the ESP32 with nothing connected. [`bench`](../examples/esp32/bench) names every part
   as missing there.
@@ -242,7 +273,7 @@ standard, for a bus with 50 pF. Longer wires need lower values than the check as
 
 ## Planned
 
-UART, SPI, PWM, pulse inputs and 1-Wire have their settings and checks in the build already, but no driver.
+SPI, PWM, pulse inputs and 1-Wire have their settings and checks in the build already, but no driver.
 A board file with one of them is refused: "planned and does not work yet". The
 [proposal](../proposals/io-drivers.md) has the format.
 

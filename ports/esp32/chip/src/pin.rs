@@ -441,7 +441,6 @@ mod registers {
     }
 
     /// Gives a peripheral this level instead of a pin, as this signal. For a driver that ends.
-    #[allow(dead_code, reason = "for the drivers of proposals/io-drivers.md")]
     pub(crate) fn feed_level(signal: u32, high: bool) {
         // Section 6.2 of the ESP32 Technical Reference Manual 5.9.
         let level = if high { 0x38 } else { 0x30 };
@@ -453,7 +452,7 @@ mod registers {
 #[cfg(target_arch = "xtensa")]
 pub use registers::take_edges;
 #[cfg(target_arch = "xtensa")]
-pub(crate) use registers::{forget_edges, waiting_edges};
+pub(crate) use registers::{feed_level, forget_edges, waiting_edges};
 
 /// Sets every pin that is an [`Output`] to the level it started with, which has to be the one that
 /// switches it off, also if the [`Output`] was dropped. For a panic: nothing may set a pin after

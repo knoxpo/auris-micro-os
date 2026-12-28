@@ -144,6 +144,11 @@ mod registers {
         pub const fn peripheral(&self) -> Peripheral {
             self.0
         }
+
+        /// Resets it again, for a driver that had to connect its pins first.
+        pub(crate) fn reset(&self) {
+            restart(self.0, true);
+        }
     }
 
     impl Drop for Claim {
