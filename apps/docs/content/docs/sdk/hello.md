@@ -1,6 +1,6 @@
 ---
 description: The smallest complete program, line by line.
-branch: main
+branch: phase/4-ota-core
 code: [examples/esp32/hello/src/main.rs, examples/esp32/hello/build.rs, tools/cli/template/Cargo.toml.in]
 ---
 
@@ -12,14 +12,10 @@ This is the program that `auris new` puts into a project. It prints a line every
 #![no_std]
 #![no_main]
 
-use auris::{Duration, Priority, Stack, Thread, ThreadCx, println};
+use auris::{Duration, ThreadCx, println};
 
-static STACK: Stack<4096> = Stack::new();
-static HELLO: Thread = Thread::new("hello", Priority::new(5), &STACK, hello);
-
-auris::app!(HELLO);
-
-fn hello(cx: ThreadCx) -> ! {
+#[auris::main(priority = 5, stack = 4096)]
+fn main(cx: ThreadCx) -> ! {
     let mut next = cx.now();
     loop {
         println!("hello, running for {} s", next.as_micros() / 1_000_000);
@@ -30,11 +26,25 @@ fn hello(cx: ThreadCx) -> ! {
 ```
 
 - `#![no_std]` and `#![no_main]`: there is no operating system below the program, so Rust's standard library and its usual `main` do not exist here.
-- `STACK` is the memory for the stack of the thread, 4096 bytes. It is a static, so the build knows about it.
-- `HELLO` is the thread: its name for messages, its [priority](../kernel/threads.md#which-thread-runs), its stack and its function.
-- `auris::app!` names the threads that the system starts.
-- `hello` gets a `ThreadCx`, which proves that it runs in a thread. It returns `!`, which means never.
+- `#[auris::main]` makes the function below it the first thread of the program. The thread gets the name of the function, here `main`, for messages and crash records.
+- `priority` is how urgent the thread is, [from 1 to 31](../kernel/threads.md#which-thread-runs).
+- `stack` is the memory for the stack of the thread, 4096 bytes. It is a static, so the build knows about it.
+- `main` gets a `ThreadCx`, which proves that it runs in a thread. It returns `!`, which means never.
 - `next` is worked out before each sleep, so the lines come [at a steady pace](../kernel/time.md#sleep-at-a-steady-pace), however long printing takes.
+
+## One more thread
+
+Another thread is a function with `#[auris::thread]`, and main lists it:
+
+```rust
+#[auris::main(priority = 5, stack = 4096, threads = [sensor])]
+fn main(cx: ThreadCx) -> ! { ... }
+
+#[auris::thread(priority = 3, stack = 2048)]
+fn sensor(cx: ThreadCx) -> ! { ... }
+```
+
+[The auris package](package.md#threads) says more about both.
 
 ## The build script
 

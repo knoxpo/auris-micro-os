@@ -13,13 +13,12 @@ code:
 A thread can stop doing its work while the rest goes on. The supervisor notices that. Each thread that matters checks in, and if one is late, the device leaves a [record](../kernel/crash-records.md) with its name and resets.
 
 ```rust
-use auris::{CheckIn, Duration, Supervisor};
+use auris::{CheckIn, Duration, Supervisor, ThreadCx};
 
 static ALIVE: CheckIn = CheckIn::new("sensor", Duration::from_millis(500));
 static SUPERVISOR: Supervisor = Supervisor::new(&[&ALIVE]).self_test(&[("sensor", sensor_works)]);
 
-auris::app!(SENSOR; supervisor = SUPERVISOR);
-
+#[auris::main(priority = 5, stack = 4096, supervisor = SUPERVISOR)]
 fn sensor(cx: ThreadCx) -> ! {
     loop {
         ALIVE.check_in(&cx);
@@ -27,6 +26,8 @@ fn sensor(cx: ThreadCx) -> ! {
     }
 }
 ```
+
+A thread that main lists checks in the same way, with a `CheckIn` of its own.
 
 Call `check_in` once in the loop of the thread, and never from another thread. The limit is 10 ms to one hour, counted from the start for the first time. Leave room for threads that are more urgent.
 
