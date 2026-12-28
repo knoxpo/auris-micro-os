@@ -63,5 +63,5 @@ Without a person, `cuts` stops the chip with its reset line, finds the board aga
 and goes on. The 6 stops came 1 time in the transfer, 2 in the wait for the restart, 1 in the trial and 2 in the
 confirmation, and none in the check with the selection. Each time the right version ran, it was whole in its
 slot, and the settings were good. In a run before, espflash hung for ten minutes until it was ended by hand. The
-script ends it after a minute now. This stops the chip and not its power. Nobody has pulled the cable
-during an update yet.
+script ends it after a minute now. This stops the chip and not its power. A run with
+the real cable is in power-cuts-and-clock-esp32.txt.

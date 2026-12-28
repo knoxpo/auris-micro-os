@@ -31,8 +31,8 @@ kernel-test, a deadline of 2^63 - 1 us     stands still           passes
 kernel-test, all of it                     stands still there     23 pass, 5 skip
 chip-test, all of it                       19 pass, 14 fail       21 pass, 12 fail
 The timer of the emulator raises 2^55, 2^62 and 2^63 - 1 us at once. It does not raise 2^52, 2^63 + 2^40,
-2^64 - 2 and 2^64 - 1 us at once. chip-test prints the same for the timer of the chip. That has not run on a
-board yet. On the chip this costs no more instructions, and 4 more bytes of instruction RAM in `hello`.
+2^64 - 2 and 2^64 - 1 us at once. chip-test prints the same for the timer of the chip. The run
+on the board is in power-cuts-and-clock-esp32.txt. On the chip this costs no more instructions, and 4 more bytes of instruction RAM in `hello`.
 
 Waits of a test of the Bluetooth host, on another branch, in microseconds
 before     690 passes, 700 stands still
