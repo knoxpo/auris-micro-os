@@ -11,6 +11,9 @@ code:
   - scripts/update_line.py
   - scripts/shell_test.sh
   - scripts/power_cuts.py
+  - scripts/cut_points.py
+  - scripts/update_power.py
+  - ports/esp32/chip/src/cut_points/mod.rs
 ---
 
 # Scripts and tests
@@ -169,13 +172,74 @@ The cuts are planned for five stages, in turn, and the script says which stage e
 | Trial | 5 s | The mark that the trial was used, at its start |
 | Confirmation | 2.5 s, from 5 s after the start | The confirmation, and then the security epoch in the settings |
 
-A person meets the check and selection only by chance. If no cut did, the script says so, and the run shows nothing about that stage. The script cannot aim at a single write either. So of the 11 points of a cut in the plan, it shows only that a whole update survives cuts at these moments. The tests on the computer cover each write.
+A person meets the check and selection only by chance. If no cut did, the script says so, and the run shows nothing about that stage. The script cannot aim at a single write either. So of the 11 points of a cut in the plan, it shows only that a whole update survives cuts at these moments. The tests on the computer cover each write, and [another test](#a-stop-at-each-of-the-11-points) aims at each point.
 
 Each version has a higher security epoch than the one before, so each confirmation changes the settings. After each cut, the script asks which version runs, and whether it is on trial. That has to fit the moment of the cut. Then it reads this version from flash and compares it with its release byte by byte, brings the update to its end with the same command, and looks that the device did not find its settings empty or damaged. At the end, it writes the first version again, which has to refuse the epoch before the last one.
 
 A cut that comes later than 7.5 seconds after the start of the new version does not count and is repeated, three times at most. The last line says `all passed` with exit code 0, `FAILED` with 1, or `INCONCLUSIVE` with 3 if too few cuts came at the right moment, a stage other than the check was missed, or nobody was there for 5 minutes.
 
 `scripts/update_test.sh emulator cuts` runs the same with a stand-in for the person, who once pulls much too late. It ends the emulator and starts it again. `NO_PERSON=1 scripts/update_test.sh board cuts` needs no person either: the reset line holds the chip still for as long as the cable would be out. Both test the script and not the power.
+
+### A stop at each of the 11 points
+
+```bash
+scripts/update_test.sh board points
+scripts/update_test.sh board pull
+```
+
+These are the points of an update where the power may go:
+
+| Point | What happens there |
+|---|---|
+| 1 | A sector of the free slot is erased |
+| 2 | A part of the image is written |
+| 3 | All of the image is there, and its check begins |
+| 4 | The record of the image is written, after the check |
+| 5 | The sector for the slot choice is erased |
+| 6 | The slot choice is written |
+| 7 | The device restarts |
+| 8 | The new version is on trial |
+| 9 | The confirmation is written |
+| 10 | The settings are written after the confirmation. Here that is a higher security epoch |
+| 11 | The bootloader marks the new version as tried |
+
+Here the device runs a test build that knows these points. The script asks for one with a line of text, and the chip waits there for its end. So nobody has to meet a moment of a few milliseconds. **No normal program or bootloader has this code.** Only the feature `cut-points` of `auris-chip-esp32` brings it, only `update_test.sh` asks for that, and `check.sh` looks that nothing else has it. Afterwards, `scripts/run.sh hello 5` puts a normal bootloader back.
+
+`points` needs nobody, and no wires. It ends the device in up to three ways at each point:
+
+| Way | What ends it | What it cannot show |
+|---|---|---|
+| Before | The chip stands still right before the write or the erase. Then the reset line | **A write or an erase that is under way.** Nothing is written at that moment |
+| During | A watchdog in the chip resets it in the middle of the write, the erase or the check | A loss of power. The flash chip keeps its power, and may finish an erase that it has begun |
+| Over and over | The chip repeats the write or the erase, with the old contents back in between, until the reset line ends it. So the end meets one that is under way, almost always | At points 9, 10 and 11, it writes the same bytes again to where they are already, because the rest of the sector is in use |
+
+Points 7 and 8 have only the first way, because nothing is written there. Point 3 only reads, so it has the first two. After each end, the version that fits the point has to start, in the right state, and the settings must not be damaged. Then the same update has to go through, and the new version is read from flash and compared with its release. If the write was over before the watchdog came, the script says `missed`, checks what is left all the same, and tries again with half the time.
+
+`pull` does the same with real power, at the points that no real cut has met for sure: 3, 4, 5, 6, 9, 10 and 11. That is **7 pulls**, about a minute each. A list such as `4,5,6` after the command takes others.
+
+1. Hold the USB cable at the board. Nothing else may give it power. Lines for you start with `>>>`.
+2. Wait for `PULL THE CABLE NOW`. There is no countdown. The device waits, or writes over and over until you pull.
+3. Pull within 50 seconds. After a minute, the device stops writing, to spare the flash. A later pull does not count, and is asked for again.
+4. Plug it in again when the script says so, and leave it in until the next message.
+
+One minute of erases is about 3,000 for one sector, which lasts for about 100,000. The script ends as `cuts` does, with exit code 0, 1, or 3 if a point was not met.
+
+Both run with `emulator` too, and `NO_PERSON=1` works for `pull` on the board. That tests only the scripts. In the emulator, an erase takes no time, so it skips the resets in the middle of one.
+
+### Updates and the power service
+
+```bash
+scripts/update_test.sh board power
+```
+
+`examples/esp32/update-power` takes updates and asks the [power service](../sdk/power.md) first. The script needs nobody and no wires. No battery may be connected. Each update makes another kind of device out of the board:
+
+1. On mains, it takes the update.
+2. On a battery with a made-up voltage, the voltage falls in the middle. The device takes no more parts, and goes on after 10 seconds of enough voltage. It falls again after the last part, and the restart waits in the same way.
+3. On a battery that is not there, asked only before the restart: the new version is there, and the device does not restart by itself. A reset starts it.
+4. The same, asked from the start on: the device refuses with "too little power", no part is sent, and the other slot stays as it is.
+
+It takes about 3 minutes on a quiet computer with `emulator` in place of `board`.
 
 ## In the emulator
 
