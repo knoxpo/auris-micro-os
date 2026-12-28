@@ -64,9 +64,8 @@ The examples on these pages are not compiled by the build. Compile them in a pro
 ## The change log
 
 The page `/docs/changelog` is [CHANGELOG.md](../../CHANGELOG.md) of the repository, so write there. The
-versions in the header and in the sidebar come from it too, each with the first line of its section. As
-long as no version is released, the header names the one that is prepared, in a dashed border and with
-`Next:` where there is room. The site never asks GitHub, so publish it again after a release.
+versions in the footer of the site and in the sidebar of the docs come from it too, each with the first line of its section. As
+long as no version is released, both name the one that is prepared, with `Next:`. The site never asks GitHub, so publish it again after a release.
 [Releasing](../../docs/releasing.md) has the steps.
 
 ## The comparison

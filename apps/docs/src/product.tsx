@@ -6,7 +6,6 @@ import { ModuleMark } from './marks';
 import { type ProductName, products, repository } from './products';
 import { actions, changelog, Footer, HeaderLogo, menu, ThemeButton } from './site';
 import { phase4 } from './status';
-import { VersionBadge } from './versions';
 
 /** The frame of the home page and of the product pages. */
 export function SiteLayout({ title, children }: { title: string; children: ReactNode }) {
@@ -15,7 +14,7 @@ export function SiteLayout({ title, children }: { title: string; children: React
   }, [title]);
   return (
     <HomeLayout
-      nav={{ title: <HeaderLogo />, url: '/', transparentMode: 'top', children: <VersionBadge /> }}
+      nav={{ title: <HeaderLogo />, url: '/', transparentMode: 'top' }}
       links={[...menu, changelog, ...actions]}
       slots={{ themeSwitch: ThemeButton }}
     >
