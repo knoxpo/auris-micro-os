@@ -185,6 +185,9 @@ def shell(program, there):
             text[line] = b"".join(m[2][2:] for m in found if m[0] == 146).decode()
     finally:
         os.close(fd)
+    status, out = run("shell", "version")
+    expected = (0, "update-test 0.0.1, confirmed") if there else (3, "has no shell")
+    check(f"auris shell says so too: {expected[1]}", status == expected[0] and expected[1] in out, out)
     if there:
         check("its shell says the version", text[b"version"] == "update-test 0.0.1, confirmed\n", text)
         stack = re.search(r"updates .* ([\d,]+) of ([\d,]+)\n", text[b"threads"])

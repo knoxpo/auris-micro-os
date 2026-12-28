@@ -49,8 +49,12 @@ class Board(Line):
         self.port = port
         # In a group of its own, so that the end of this script ends all of it.
         self.flash = subprocess.Popen(["scripts/flash.sh", "0", image], start_new_session=True)
-        if self.flash.wait() != 0:
-            sys.exit("FAILED: the board was not written")
+        try:
+            if self.flash.wait() != 0:
+                sys.exit("FAILED: the board was not written")
+        except BaseException:
+            self.end()
+            raise
 
     def free(self):
         pass
@@ -283,6 +287,7 @@ signal.alarm(LIMIT)
 auris, image = sys.argv[1:3]
 if len(sys.argv) > 5 and sys.argv[5]:
     on_trial(sys.argv[3], sys.argv[5], int(sys.argv[4]))
+    everything = b""
 device = Board(sys.argv[3], image) if len(sys.argv) == 4 else Emulator(sys.argv[3], image, int(sys.argv[4]))
 try:
     device.open(reset=True)
