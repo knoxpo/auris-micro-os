@@ -239,7 +239,7 @@ the same work as an item from the PRD, the two are joined then.
   Missing: wake locks and `auris inspect power`. They keep a chip awake, and Auris has no sleep yet. A fuel gauge has no driver either, so no program can show a percentage.
 - [ ] **D-01** One native driver and one C driver installed as packages and tested
 - [ ] **P-01** Battery and mains builds work, and turning power off removes its code. *Partly done.*
-  Done when: `scripts/project_test.sh` builds one program for a battery and for mains, and finds no power code in a program without the service. On the ESP32, the `power` example shows the voltage of a real battery next to that of a multimeter, changes its answer at both limits, and says mains when it is built for that.
+  Done when: `scripts/project_test.sh` builds one program for a battery and for mains, and finds no power code in a program without the service. On the ESP32, the `power` example shows the voltage of a real battery next to that of a multimeter, changes its answer at both limits, and says mains when it is built for that. The record says whether the factory has stored a measurement of that chip's ADC, whether the board file had a calibration, and how far off the voltage was.
   Works: `scripts/project_test.sh` builds the `power` example both ways. The one for a battery holds the code of the service and the ADC, and the one for mains holds neither. The `buttons` example with the service added and taken out again gives the same image as before, to the last byte, and everything in it is on [the list](../scripts/buttons_only.py).
   Missing: everything on the ESP32.
 - [ ] **R-01** The same source gives the same unsigned image on two computers

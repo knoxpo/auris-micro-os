@@ -25,7 +25,14 @@ fn watch(cx: ThreadCx) -> ! {
             Supply::Battery {
                 level,
                 voltage: Ok(reading),
-            } => println!("power: battery, {} mV, {level:?}", reading.value.millivolts),
+            } => {
+                let voltage = reading.value;
+                let not = if voltage.calibrated { "" } else { "not " };
+                println!(
+                    "power: battery, {} mV, {not}calibrated, {level:?}",
+                    voltage.millivolts
+                );
+            }
             Supply::Battery {
                 voltage: Err(error),
                 ..

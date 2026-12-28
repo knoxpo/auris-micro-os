@@ -180,7 +180,7 @@ pub fn read_with(
     let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
     // A device that was refused is not in the board, and would look like a missing one.
     if let (Some(board), Some((section, power)), true) = (&mut board, power, problems.is_empty()) {
-        problems.extend(power.check(&section, board).err());
+        problems.extend(power.check(&section, board, &mut warnings).err());
         board.power = Some(power);
     }
     match board {

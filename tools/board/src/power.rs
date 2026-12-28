@@ -2,7 +2,7 @@
 
 use crate::{
     Board, Problem,
-    drivers::{LOWER, UPPER},
+    drivers::{CALIBRATION, LOWER, UPPER},
     toml::Section,
 };
 
@@ -72,7 +72,12 @@ impl Power {
     }
 
     /// Whether the board has what the service needs.
-    pub fn check(&self, section: &Section, board: &Board) -> Result<(), Problem> {
+    pub fn check(
+        &self,
+        section: &Section,
+        board: &Board,
+        warnings: &mut Vec<Problem>,
+    ) -> Result<(), Problem> {
         let refuse = |key, text| Err(section.problem(key, None, text));
         if board.devices.iter().any(|d| d.name == FIELD) {
             let text = format!(
@@ -115,6 +120,14 @@ impl Power {
                 );
                 return refuse(key, text);
             }
+        }
+        let calibrated =
+            |(key, value): &(&str, String)| *key == CALIBRATION && value.contains("Some");
+        if !device.fields.iter().any(calibrated) {
+            let text = format!(
+                "{monitor} has no {CALIBRATION} in the board file, so its voltage can be about 10 % off, and the service may say that there is enough when there is not. Calibrate each board, or set both limits that much higher"
+            );
+            warnings.push(section.problem(MONITOR, None, text));
         }
         Ok(())
     }

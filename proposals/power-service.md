@@ -40,6 +40,10 @@ them any voltage at any time.
 - A reading that fails, or none for 30 seconds, makes it `Unknown`. So a thread that hangs cannot leave
   an old yes behind.
 
+**The voltage can be wrong.** Without a calibration of the board it can be about 10 % off, which is more than
+the two limits in the example are apart. The rules cannot see that, so `auris build` warns, and the calibration
+or higher limits have to cover it.
+
 **No percentage.** The plan allows one only from a fuel gauge or a validated model of the battery. Auris has
 neither, so there is no field, no function and no setting for one. A program gets the voltage as a voltage.
 

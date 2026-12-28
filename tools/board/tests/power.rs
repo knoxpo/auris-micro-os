@@ -10,11 +10,13 @@ const MAINS: &str = "source = \"mains\"\n";
 const BOARD: &str = "schema = 1\n[board]\nname = \"x\"\ntarget = \"esp32-wroom-32\"\n";
 const LED: &str = "[devices.led]\ndriver = \"auris-gpio-led\"\nbind = { output = 23 }\n";
 const CELL: &str = "[devices.cell]\ndriver = \"auris-adc-voltage\"\nbind = { input = 34 }\nupper_ohms = 100000\nlower_ohms = 100000\n";
+const POINTS: &str = "schema = 1\n[low]\nreported_mv = 3012\nmeasured_mv = 3050\n[high]\nreported_mv = 4118\nmeasured_mv = 4180\n";
 
 fn read(service: &str, devices: &str) -> Result<Project, Refused> {
     let open = |file: &str| match file {
         SETTINGS => Ok(format!("{APP}{service}")),
         "board.toml" => Ok(format!("{BOARD}{devices}")),
+        "points.toml" => Ok(POINTS.to_owned()),
         _ => Err("no such file".to_owned()),
     };
     read_with(open, TARGETS)
@@ -37,6 +39,19 @@ fn battery_and_mains_are_accepted() {
     let project = accepted(MAINS, CELL);
     let module = project.module();
     assert!(module.contains("pub cell: ::auris::wiring::VoltageInput"));
+}
+
+/// Without a calibration, the voltage can be further off than the two limits are apart.
+#[test]
+fn a_battery_without_a_calibration_gets_a_warning() {
+    let warnings = |service, devices: &str| lines(&accepted(service, devices).warnings);
+    let warning = warnings(BATTERY, CELL);
+    let expected = "auris.toml:7: cell has no calibration in the board file, so its voltage can be about 10 % off";
+    assert!(warning.starts_with(expected), "{warning}");
+    assert!(!warning.contains('\n'), "{warning}");
+    let calibrated = format!("{CELL}calibration = \"points.toml\"\n");
+    assert_eq!(warnings(BATTERY, &calibrated), "");
+    assert_eq!(warnings(MAINS, CELL), "");
 }
 
 /// The lowest and the highest limit that the resistors let through, and those beside them.

@@ -65,6 +65,16 @@ goes back to false 29 to 30 seconds after the last reading. So a thread that han
 
 The 10 and 30 seconds are estimates. No real battery was used to choose them.
 
+## How far off the voltage can be
+
+**Without a calibration of the board, the voltage can be about 10 % off**, which is about 370 mV at 3.7 V.
+The two resistors come on top. That is more than the 200 mV between the limits above: with those,
+`enough_power()` can say yes while the battery is below `low_mv`. The 10 % are for a chip on which the factory
+has stored no measurement of its ADC. With one the error is smaller, but nobody has measured by how much.
+
+So [calibrate each board](board-files.md#a-voltage), or set both limits higher by that much.
+`auris build` warns if `monitor` has no calibration, and `reading.value.calibrated` tells the program.
+
 ## No percentage
 
 The service shows a voltage as a voltage. How full a battery is also depends on its age, its temperature
@@ -98,6 +108,6 @@ voltage goes. If it is above, there is no voltage and the level is `Unknown`.
 
 ## Not there yet
 
-- A test on the ESP32, with a real battery and a multimeter.
+- A test on the ESP32, with a real battery and a multimeter. It also has to show how far off the voltage is.
 - Sleep, and with it wake locks and `auris inspect power`. The [proposal](../proposals/power-service.md) says why.
 - Any driver for a fuel gauge or a charger.
