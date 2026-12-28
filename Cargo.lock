@@ -260,7 +260,6 @@ dependencies = [
  "auris-ota",
  "auris-ota-link",
  "auris-runtime-esp32",
- "auris-storage",
  "auris-supervisor",
 ]
 

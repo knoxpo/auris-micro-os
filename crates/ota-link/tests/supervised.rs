@@ -14,7 +14,6 @@ use auris_ota::{Device, epoch};
 use auris_ota_link::{
     PART, Reason, Receiver, Reply, Request, Service, State, encode as frame, release_id,
 };
-use auris_storage::Storage;
 use auris_supervisor::{CheckIn, Step, Supervisor, Watch};
 use common::*;
 
@@ -134,10 +133,12 @@ impl Running {
     }
 
     fn raise(&mut self) {
-        let layout = auris_storage::Layout::new(SETTINGS, SECTOR as u32);
-        let f = &mut self.flash;
-        let mut storage = Storage::open(f, &layout).unwrap();
-        self.lowest = epoch::raise(&mut storage, f, &LAYOUT, self.slot, self.own).unwrap();
+        let clock = &self.clock;
+        let mut flash = Timed(&mut self.flash, clock);
+        let pause = || clock.borrow_mut().rest(PAUSE);
+        let (slot, own) = (self.slot, self.own);
+        let lowest = epoch::raise_in(&mut flash, SETTINGS, &LAYOUT, slot, "lamp", own, pause);
+        self.lowest = lowest.unwrap().epoch;
     }
 
     /// Nothing arrives for this many milliseconds.
@@ -263,10 +264,9 @@ fn signed(version: u16, epoch: u32) -> Release {
 }
 
 fn first() -> Running {
-    let mut flash = from_cable();
-    flash.data[SETTINGS.start as usize..SETTINGS.end as usize].fill(0xFF);
-    let device = Running::start(flash);
-    assert_eq!(device.lowest, 2);
+    // The settings were never prepared, so the first start erases them.
+    let mut device = Running::start(from_cable());
+    assert_eq!((device.lowest, device.reset_by()), (2, None));
     device
 }
 

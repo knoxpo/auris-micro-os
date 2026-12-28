@@ -7,11 +7,12 @@ use auris_boot::{Flash, Reason, Slot};
 use auris_chip_esp32::SETTINGS;
 use auris_ota::{
     Device, Error, NotReady, Refusal,
-    epoch::{self, Ambiguous, Epoch},
+    epoch::{self, Ambiguous, Epoch, Lowest},
 };
-use auris_storage::{Error as StorageError, Key, Owner, Storage};
+use auris_storage::{Error as StorageError, Key, Kind, Owner, Storage};
 use common::*;
 
+const LAMP: &str = "lamp";
 const APP: Key = Key::setting(Owner::new(1, 1), 1, 4);
 /// The epoch of version 1 is 2, and that of version 2 is 3.
 const fn epoch_of(version: u16) -> u32 {
@@ -25,7 +26,8 @@ fn open(f: &mut Sim) -> Result<Storage, StorageError<PowerCut>> {
 /// What the program does with the epoch at a start. Returns the lowest epoch that it accepts.
 fn raise(f: &mut Sim, running: Slot, version: u16) -> Result<u32, StorageError<PowerCut>> {
     let mut storage = open(f)?;
-    epoch::raise(&mut storage, f, &LAYOUT, running, epoch_of(version))
+    let lowest = epoch::raise(&mut storage, f, &LAYOUT, running, LAMP, epoch_of(version))?;
+    Ok(lowest.epoch)
 }
 
 /// One start of the device: the bootloader, the self-test with its yes, and the epoch.
@@ -195,6 +197,87 @@ fn a_damaged_epoch_goes_back_to_that_of_the_program() {
     }
 }
 
+/// It may only go down with a message, also if the program that runs is an older one.
+#[test]
+fn damage_that_loses_the_number_is_reported() {
+    let mut f = updated(0);
+    assert_eq!(start(&mut f), Ok((2, epoch_of(2))));
+    put(&mut f, Slot::A, 1);
+    f.data[CHOICE.start as usize..CHOICE.end as usize].fill(0xFF);
+    let good = f.data.clone();
+    let (mut kept, mut lost) = (0, 0);
+    for at in SETTINGS.start as usize..SETTINGS.end as usize {
+        for bit in 0..8 {
+            if good[at] == 0xFF {
+                continue;
+            }
+            f.data.copy_from_slice(&good);
+            f.data[at] ^= 1 << bit;
+            let mut storage = open(&mut f).unwrap();
+            let own = epoch_of(1) - 1;
+            let lowest = epoch::raise(&mut storage, &mut f, &LAYOUT, Slot::A, LAMP, own).unwrap();
+            if lowest.epoch == epoch_of(2) {
+                kept += 1;
+            } else {
+                assert!(lowest.lost, "{at:#x} {bit}: {lowest:?}");
+                lost += 1;
+            }
+        }
+    }
+    assert!(kept > 0 && lost > 0, "{kept} {lost}");
+}
+
+#[test]
+fn the_number_of_another_product_does_not_count() {
+    let mut f = from_cable();
+    let mut raise = |product, own| {
+        let mut storage = open(&mut f).unwrap();
+        epoch::raise(&mut storage, &mut f, &LAYOUT, Slot::A, product, own)
+            .unwrap()
+            .epoch
+    };
+    assert_eq!(raise("radio", 5), 5);
+    // One that never raised its own leaves the number for the product that did.
+    assert_eq!((raise(LAMP, 0), raise("radio", 0)), (0, 5));
+    assert_eq!((raise(LAMP, 1), raise(LAMP, 0)), (1, 1));
+    assert_eq!(raise("radio", 0), 0);
+}
+
+/// A device in recovery keeps its slot choice, which can still name the other slot.
+#[test]
+fn a_recovered_program_raises_it_too() {
+    let mut f = updated(0);
+    assert_eq!(start(&mut f), Ok((2, epoch_of(2))));
+    f.data[LAYOUT.slot(Slot::B) as usize] ^= 1;
+    put(&mut f, Slot::A, 9);
+    for _ in 0..2 {
+        assert_eq!(start(&mut f), Ok((9, epoch_of(9))));
+    }
+    put(&mut f, Slot::A, 2);
+    assert_eq!(start(&mut f), Ok((2, epoch_of(9))));
+}
+
+/// Each erase stops all threads. So no two may come without a pause, also on a new device.
+#[test]
+fn it_pauses_after_each_erase_and_leaves_the_rest_alone() {
+    let mut f = from_cable();
+    let before = f.data.clone();
+    f.log.clear();
+    let mut pauses = 0;
+    let mut raise = |f: &mut Sim, own| {
+        let pause = || pauses += 1;
+        epoch::raise_in(f, SETTINGS, &LAYOUT, Slot::A, LAMP, own, pause).unwrap()
+    };
+    let lowest = |epoch, lost| Lowest { epoch, lost };
+    assert_eq!(raise(&mut f, 3), lowest(3, true));
+    let erases = f.log.iter().filter(|op| matches!(op, Op::Erase(_))).count();
+    assert_eq!(raise(&mut f, 1), lowest(3, false));
+    assert!(erases >= 6 && pauses >= erases, "{pauses} {erases}");
+    let settings = SETTINGS.start as usize..SETTINGS.end as usize;
+    assert!(f.data[..settings.start] == before[..settings.start]);
+    assert!(f.data[settings.end..] == before[settings.end..]);
+}
+
 #[test]
 fn power_cuts_never_raise_it_too_early_and_never_lose_it() {
     // How many values there is room for before the first rewrite.
@@ -233,6 +316,10 @@ fn power_cuts_never_raise_it_too_early_and_never_lose_it() {
                 if values > 0 {
                     let mut buf = [0; 4];
                     let storage = open(&mut f).unwrap();
+                    // So `auris::update` prints nothing about it.
+                    assert!(
+                        !storage.was_damaged(Kind::Setting) && !storage.was_empty(Kind::Setting)
+                    );
                     let app = storage.get(&mut f, &APP, &mut buf).unwrap().unwrap();
                     assert_eq!(app, (values as u32 - 1).to_le_bytes());
                 }

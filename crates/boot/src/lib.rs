@@ -360,8 +360,12 @@ pub fn on_trial<F: Flash>(flash: &mut F, layout: &Layout, running: Slot) -> Resu
     Ok(newest.is_some_and(|(_, s)| s.slot == running && !s.confirmed))
 }
 
-/// Whether the running slot has shown that it works. So has a program that a cable wrote, where no
-/// slot was ever selected, and one on a device without slot B.
+/// Whether the running slot has shown that it works. So has a program that a cable wrote, and one on a
+/// device without slot B.
+///
+/// A cable leaves no slot selected, or in a [`recovery`] the slot choice from before. That can still name
+/// the other slot, which then holds nothing that starts. But if it says that the running slot failed its
+/// trial, this one does not count: the slot may still hold that version.
 pub fn is_confirmed<F: Flash>(
     flash: &mut F,
     layout: &Layout,
@@ -371,9 +375,14 @@ pub fn is_confirmed<F: Flash>(
         return Ok(true);
     };
     let current = selections(flash, slot_b)?;
-    let newest = current.iter().flatten().find(|(_, s)| !s.rejected);
-    Ok(match newest {
-        Some((_, s)) => s.slot == running && s.confirmed,
+    let known = || current.iter().flatten().map(|(_, s)| s);
+    Ok(match known().find(|s| !s.rejected) {
+        Some(s) if s.slot == running => s.confirmed,
+        // The bootloader would have started the other slot if it could.
+        Some(s) => {
+            let on_trial = s.tried && !s.confirmed;
+            !on_trial && known().all(|s| s.slot != running || (s.confirmed && !s.rejected))
+        }
         None => current == [None; 2],
     })
 }

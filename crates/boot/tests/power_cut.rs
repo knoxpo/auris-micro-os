@@ -143,6 +143,16 @@ fn the_state_of_the_trial_is_known() {
         assert_eq!(boot(&mut f), (3 - version, Reason::Fallback));
     }
     assert_eq!(state(&mut f, Slot::A), (false, false), "all refused");
+    // Both slots were damaged, and a recovery wrote slot A. The choice still names B.
+    let mut f = device();
+    f.write_image(Slot::B, 2).unwrap();
+    select(&mut f, &LAYOUT, Slot::B).unwrap();
+    boot(&mut f);
+    confirm(&mut f, &LAYOUT, Slot::B).unwrap();
+    f.data[LAYOUT.slot(Slot::B) as usize] ^= 1;
+    f.write_image(Slot::A, 3).unwrap();
+    assert_eq!(boot(&mut f).0, 3);
+    assert_eq!(state(&mut f, Slot::A), (false, true), "recovered");
     let one = Layout {
         slot_b: None,
         ..LAYOUT

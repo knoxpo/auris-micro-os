@@ -18,7 +18,6 @@ use auris_runtime_esp32::{
     interrupt::{Level, connect},
     println,
 };
-use auris_storage::Storage;
 
 const _: () = assert!(
     LAYOUT.slot_b.is_some(),
@@ -44,6 +43,7 @@ pub struct Product {
 /// Changes when parts of flash move within a profile.
 const FLASH_LAYOUT: u32 = 1;
 
+const PAUSE: Duration = Duration::from_millis(2);
 /// While a request arrives. The buffer of the serial line lasts for 89 ms.
 const BUSY: Duration = Duration::from_millis(3);
 const IDLE: Duration = Duration::from_millis(40);
@@ -76,7 +76,9 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
     let own = product.epoch.number();
     // SAFETY: every other user of flash goes through a `WindowedFlash` too.
     let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
-    let stored = lowest_epoch(&mut flash, running, own);
+    // Less urgent threads run between two sectors, so that a supervisor hears from them.
+    let pause = || cx.sleep(PAUSE);
+    let stored = lowest_epoch(&mut flash, running, product, pause);
     let mut to_raise = stored < own;
     let mut looked = cx.now();
     let mut device = Device {
@@ -104,8 +106,6 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
         // After each request, the restart and less urgent threads get their turn.
         while !asked && let Some(byte) = serial::read() {
             last_input = cx.now();
-            // Lets less urgent threads run between two sectors.
-            let pause = || cx.sleep(Duration::from_millis(2));
             let send = |reply: &[u8], checked| {
                 asked = true;
                 if checked {
@@ -126,7 +126,7 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
         if to_raise && cx.now() - looked > LOOK_AGAIN {
             looked = cx.now();
             if auris_boot::is_confirmed(&mut flash, &LAYOUT, running).unwrap_or(false) {
-                device.epoch = lowest_epoch(&mut flash, running, own).max(own);
+                device.epoch = lowest_epoch(&mut flash, running, product, pause).max(own);
                 to_raise = false;
             }
         }
@@ -141,15 +141,25 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
 /// It opens the store anew each time, and only the part with the settings. Nothing else in the `auris`
 /// package uses that yet.
 #[inline(never)]
-fn lowest_epoch(flash: &mut WindowedFlash, running: Slot, own: u32) -> u32 {
-    let layout = auris_storage::Layout {
-        pairing: None,
-        ..auris_storage::Layout::new(SETTINGS, LAYOUT.sector_size)
-    };
-    let lowest = Storage::open(flash, &layout)
-        .and_then(|mut storage| epoch::raise(&mut storage, flash, &LAYOUT, running, own));
-    lowest.unwrap_or_else(|e| {
-        println!("the settings do not keep the security epoch: {e:?}");
-        0
-    })
+fn lowest_epoch(
+    flash: &mut WindowedFlash,
+    running: Slot,
+    product: &Product,
+    pause: impl FnMut(),
+) -> u32 {
+    let (name, own) = (product.name, product.epoch.number());
+    match epoch::raise_in(flash, SETTINGS, &LAYOUT, running, name, own, pause) {
+        Ok(lowest) => {
+            if lowest.lost {
+                println!(
+                    "the settings were empty or damaged, so they name no older security epoch"
+                );
+            }
+            lowest.epoch
+        }
+        Err(e) => {
+            println!("the settings do not keep the security epoch: {e:?}");
+            0
+        }
+    }
 }

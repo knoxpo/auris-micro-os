@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 panic-handler = []
 # Takes signed updates over the serial line.
-update = ["dep:auris-ota", "dep:auris-ota-link", "dep:auris-storage"]
+update = ["dep:auris-ota", "dep:auris-ota-link"]
 nano = ["auris-chip-esp32/nano"]
 lite-512k = ["auris-chip-esp32/lite-512k"]
 lite-1m = ["auris-chip-esp32/lite-1m"]
@@ -28,5 +28,4 @@ auris-kernel-esp32.workspace = true
 auris-ota = { workspace = true, optional = true }
 auris-ota-link = { workspace = true, optional = true }
 auris-runtime-esp32.workspace = true
-auris-storage = { workspace = true, optional = true }
 auris-supervisor.workspace = true

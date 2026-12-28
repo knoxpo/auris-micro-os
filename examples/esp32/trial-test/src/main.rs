@@ -33,6 +33,7 @@ use auris_ota::{
 use auris_storage::Storage;
 
 const SECTOR: u32 = LAYOUT.sector_size;
+const PRODUCT: &str = "trial-test";
 const UPDATE_PROGRESS: Region = FLASH
     .update_progress
     .expect("this layout has one slot, so there is no trial");
@@ -170,13 +171,15 @@ fn step(cx: &ThreadCx, start: u32) -> Result<bool, Problem> {
         }
     }
     let mut storage = Storage::open(flash, &auris_storage::Layout::new(SETTINGS, SECTOR))?;
-    let mut raise = |flash: &mut _| epoch::raise(&mut storage, flash, &LAYOUT, running, own);
+    let mut raise = |flash: &mut _| {
+        epoch::raise(&mut storage, flash, &LAYOUT, running, PRODUCT, own).map(|l| l.epoch)
+    };
     let lowest = raise(flash)?;
     let device = |epoch| Device {
         layout: LAYOUT,
         progress: Some(UPDATE_PROGRESS),
         running,
-        product: "trial-test",
+        product: PRODUCT,
         board_revision: 1,
         epoch,
         bootloader: 0,
