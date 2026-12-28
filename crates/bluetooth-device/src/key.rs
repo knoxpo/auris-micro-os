@@ -82,15 +82,23 @@ pub(crate) fn identity(is_random: bool, address: [u8; 6], resolving_key: [u8; 16
 }
 
 /// Why there is no key to store.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoKey {
     /// The phone has not paired, and has not come back with a stored key.
     NotPaired,
     /// The device could not recognise the phone with it, because the phone does not want to be remembered, or
     /// does not tell its real address. Or all places are taken.
     NotKept,
-    /// The device knows a phone with this address already, in this place, and this one did not use its key.
-    /// It may be the same one, which has forgotten the device, or another one that claims the address.
-    /// First the program has to forget the known one.
-    Taken(usize),
+    /// The device knows a phone with this address already, and this one did not use its key. It may be the same one,
+    /// which has forgotten the device, or another one that claims the address.
+    Taken {
+        /// The place of the phone that is known.
+        place: usize,
+        /// The new key. **It does not say that this is the known phone.** Store it in place of the old one only if the
+        /// phone has proved that in another way, as with the module `connect`. Otherwise the program has to forget the
+        /// known one first. `None` if it could not be stored, and always before [`Device::take_new_keys`].
+        ///
+        /// [`Device::take_new_keys`]: crate::Device::take_new_keys
+        key: Option<Key>,
+    },
 }

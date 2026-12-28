@@ -231,6 +231,7 @@ trait Offer {
     fn serve<'a>(&'a self, to: Connection<'a, Pool>) -> Result<(Gatt<'a>, usize), HostError>;
     fn leave(&self, seat: usize, phone: &Connection<'_, Pool>);
     fn know(&self, keys: [Option<Key>; PHONES]);
+    fn take_new_keys(&self);
     fn known(&self, phone: &Connection<'_, Pool>) -> Option<usize>;
     fn key(&self, phone: &Connection<'_, Pool>) -> Result<Key, NoKey>;
     /// Waits until one more message can be made and sent to this phone. Also ready if the phone has gone.
@@ -295,6 +296,8 @@ struct Offered<'h, 's, 'r, 'd, S, L: Link, const N: usize, const C: usize, const
     dropped: RefCell<Option<Connection<'s, Pool>>>,
     /// What the program has said that it knows. The keys in the host follow this.
     known: RefCell<[Option<Key>; K]>,
+    /// The program can store a new key for a phone that it knows.
+    takes_new_keys: Cell<bool>,
     /// How many phones that are here have paired, and could be stored but are not.
     waiting: Cell<usize>,
 }
@@ -353,6 +356,10 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
         self.tidy();
         self.offer_places();
     }
+    fn take_new_keys(&self) {
+        self.takes_new_keys.set(true);
+        self.offer_places();
+    }
     fn known(&self, phone: &Connection<'_, Pool>) -> Option<usize> {
         if K == 0 {
             return None;
@@ -376,10 +383,10 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
             mine.next().map(|bond| (bond.identity, bond.is_bonded))
         });
         let (identity, is_kept) = bond.ok_or(NoKey::NotKept)?;
-        if let Some(place) = place_of(&self.known.borrow()[..], &identity) {
-            return Err(NoKey::Taken(place));
-        }
         let key = Key::new(&identity, used).filter(|_| is_kept);
+        if let Some(place) = place_of(&self.known.borrow()[..], &identity) {
+            return Err(NoKey::Taken { place, key });
+        }
         key.ok_or(NoKey::NotKept)
     }
 
@@ -437,9 +444,12 @@ impl<S, L: Link, const N: usize, const C: usize, const K: usize>
         let who = phone.peer_identity();
         let known = self.known.borrow();
         let free = known.iter().filter(|key| key.is_none()).count();
-        let is_new = place_of(&known[..], &who).is_none();
+        let has_place = match place_of(&known[..], &who) {
+            Some(_) => self.takes_new_keys.get(),
+            None => self.waiting.get() < free,
+        };
         // It fails if the phone has gone.
-        let _ = phone.set_bondable(is_new && self.waiting.get() < free);
+        let _ = phone.set_bondable(has_place);
     }
 
     fn offer_places(&self) {
@@ -507,7 +517,11 @@ impl<S, L: Link, const N: usize, const C: usize, const K: usize>
                 let _ = self.stack.add_bond_information(key.bond());
             }
         }
-        let is_waiting = |b: &&BondInformation| b.is_bonded && !is_known(&b.ltk.to_le_bytes());
+        // A new key for a known phone takes no free place.
+        let is_waiting = |b: &&BondInformation| {
+            let is_new = !is_known(&b.ltk.to_le_bytes());
+            b.is_bonded && is_new && place_of(&known[..], &b.identity).is_none()
+        };
         let count = |bonds: &[BondInformation]| bonds.iter().filter(is_waiting).count();
         let waiting = self.stack.with_bond_information(count);
         if self.waiting.replace(waiting) != waiting {
@@ -641,6 +655,24 @@ impl<'a, S: Services, L: Link> Device<'a, S, L> {
             );
         }
         self.offer.know(keys);
+    }
+
+    /// The program can store a new key in place of an old one. Call it only if it can find out that the phone is the same
+    /// one, because the address of a phone does not say that. The module `connect` can, and does this by itself.
+    ///
+    /// From then on, a phone that has forgotten the device, but that the device still knows, hears that its new key is
+    /// kept, and [`NoKey::Taken`] has the key. **If the program does not store it after all**, the phone cannot
+    /// come back with it, and the person has to remove the device in the Bluetooth settings.
+    ///
+    /// The device needs `remember` in its decorator.
+    pub fn take_new_keys(&self) {
+        const {
+            assert!(
+                S::REMEMBER > 0,
+                "write `remember` into `#[bluetooth::device(...)]` first"
+            )
+        };
+        self.offer.take_new_keys();
     }
 }
 
@@ -1011,6 +1043,7 @@ where
         seats: [const { Cell::new(None) }; C],
         dropped: RefCell::new(None),
         known: RefCell::new([const { None }; K]),
+        takes_new_keys: Cell::new(false),
         waiting: Cell::new(0),
     };
     let device = Device {

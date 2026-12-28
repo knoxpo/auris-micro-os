@@ -14,7 +14,8 @@ use trouble_host::connection::ConnectionEvent;
 use super::{
     air::{Air, PAIRING, VALUES},
     cases::{air, also_knows, knows, stops_pairing},
-    world::{Disk, Person, Saw::*, *},
+    person::{Person, PhoneConnection},
+    world::{Disk, Saw::*, *},
 };
 
 pub async fn run() {
