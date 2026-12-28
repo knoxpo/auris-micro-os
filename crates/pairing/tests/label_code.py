@@ -94,6 +94,10 @@ def spake(context, prover, verifier, w0, w1, x, y):
         "confirm_p": mac(keys[:32], point(share_v)),
         "confirm_v": mac(keys[32:], point(share_p)),
         "shared": hkdf(main, b"SharedKey", 32),
+        "z": number(z[0]) + number(z[1]),
+        "v": number(v[0]) + number(v[1]),
+        "main": main,
+        "confirm_keys": keys,
     }
 
 
@@ -121,6 +125,12 @@ def auris(cost, salt, hello, welcome, w0, w1, x, y):
         "phone_key": key(b"phone key"),
         "to_app": key(b"key from auris device"),
         "to_device": key(b"key from auris app"),
+        # Nobody sends or stores these. They are for a test that looks for them in memory.
+        "z": run["z"],
+        "v": run["v"],
+        "main": run["main"],
+        "confirm_keys": run["confirm_keys"],
+        "shared": run["shared"],
     }
 
 

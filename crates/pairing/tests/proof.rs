@@ -60,9 +60,27 @@ fn answer(d: &mut Device, connection: u32) -> [u8; CODE_ANSWER] {
 }
 
 fn finish(d: &mut Device, connection: u32, proof: &[u8]) -> Result<Paired, Refusal> {
+    finish_with_keys(d, connection, proof).map(|(paired, _)| paired)
+}
+
+fn finish_with_keys(
+    d: &mut Device,
+    connection: u32,
+    proof: &[u8],
+) -> Result<(Paired, ConnectionKeys), Refusal> {
+    // Those of another connection must not stay there after an error.
+    let mut keys = OLD_KEYS.with(|old| old.take());
     let (storage, flash) = (&mut d.storage, &mut d.flash);
-    d.pairing
-        .finish(storage, flash, connection, proof, &RESULT_BOND, d.now)
+    let bond = &RESULT_BOND;
+    let paired = d
+        .pairing
+        .finish(storage, flash, connection, proof, bond, &mut keys, d.now);
+    assert_eq!(paired.is_ok(), keys.is_some());
+    Ok((paired?, keys.unwrap()))
+}
+
+thread_local! {
+    static OLD_KEYS: std::cell::Cell<Option<ConnectionKeys>> = const { std::cell::Cell::new(None) };
 }
 
 /// Nobody has a role, and the tries are still counted.
@@ -100,11 +118,12 @@ fn one_case(case: &Case) {
     };
     begin(&mut d, &record, 1, messages, y).unwrap();
     assert_eq!(answer(&mut d, 1)[..], *case.get("continue_2"));
-    let paired = finish(&mut d, 1, case.get("prove_3")).unwrap();
+    let (paired, keys) = finish_with_keys(&mut d, 1, case.get("prove_3")).unwrap();
     assert_eq!(paired.role(), Role::Owner);
     assert_eq!(paired.id().0, case.array("phone_id"));
-    assert_eq!(paired.keys().to_app, case.array("to_app"));
-    assert_eq!(paired.keys().to_device, case.array("to_device"));
+    assert_eq!(keys.to_app(), &case.array("to_app"));
+    assert_eq!(keys.to_device(), &case.array("to_device"));
+    OLD_KEYS.set(Some(keys));
     // The bytes of the stored phone.
     let [Some(phone), None, None, None] = phones(&d.storage, &mut d.flash).unwrap() else {
         panic!("not one phone");
@@ -545,10 +564,9 @@ fn a_second_phone_gets_keys_of_its_own() {
         begin_with(&mut d, number.into(), &app.share(number));
         let sent = answer(&mut d, number.into());
         let (confirm, _) = app.confirm(number, &sent).unwrap();
-        let paired = finish(&mut d, number.into(), &confirm).unwrap();
-        assert_eq!(format!("{:?}", paired.keys()), "ConnectionKeys(secret)");
-        let keys = paired.keys();
-        all.extend([keys.to_app, keys.to_device]);
+        let (_, keys) = finish_with_keys(&mut d, number.into(), &confirm).unwrap();
+        assert_eq!(format!("{keys:?}"), "ConnectionKeys(secret)");
+        all.extend([*keys.to_app(), *keys.to_device()]);
     }
     for phone in phones(&d.storage, &mut d.flash)
         .unwrap()

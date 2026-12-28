@@ -58,7 +58,7 @@ sha2 = { version = "=0.11.3", default-features = false }
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
 # Clears a private key from the memory of this computer, and the secrets of pairing from that of a device. p256
 # uses the same one.
-zeroize = "=1.9.2"
+zeroize = { version = "=1.9.2", default-features = false }
 # The app in tests of pairing. Only for tests on this computer: it brings a second P-256, and nobody outside has
 # reviewed it.
 spake2plus = "=0.1.0"

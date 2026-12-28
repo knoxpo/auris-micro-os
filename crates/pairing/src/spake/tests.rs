@@ -256,6 +256,24 @@ fn the_share_of_a_guess_without_a_number_shows_nothing() {
     }
 }
 
+/// The work after it has to be the same too, so it goes on with another point.
+#[test]
+fn the_calculation_never_goes_on_with_the_identity() {
+    let case = rfc();
+    let record = record(case.get("w0"), case.get("l"));
+    let w0_m = &record[32 + POINT..][..POINT];
+    let mut device = Verifier::new();
+    assert!(device.random(|to| {
+        to.copy_from_slice(case.get("y"));
+        true
+    }));
+    device.begin(&record, transcript(&[], b"", b""), w0_m);
+    for _ in 0..2 {
+        assert!(device.calculate());
+        assert!(!bool::from(device.point.is_identity()));
+    }
+}
+
 #[test]
 fn a_generator_that_fails_gives_no_run() {
     let good = rfc().array::<32>("y");

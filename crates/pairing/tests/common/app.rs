@@ -183,7 +183,7 @@ pub fn finish<F: Flash>(
         .entry((number, answer.to_vec()))
         .or_insert_with(|| Knows::default().confirm(number, &answer).unwrap().0)
         .clone();
-    let paired = pairing.finish(storage, flash, connection, &confirm, bond, now)?;
+    let paired = pairing.finish(storage, flash, connection, &confirm, bond, &mut None, now)?;
     IDS.lock().unwrap()[usize::from(number)] = Some(paired.id());
     Ok(paired)
 }

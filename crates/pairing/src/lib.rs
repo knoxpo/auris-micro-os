@@ -88,14 +88,13 @@ pub enum Refusal {
 ///
 /// ```compile_fail,E0451
 /// use auris_pairing::{PhoneId, Paired, Role};
-/// let paired = Paired { id: PhoneId([1; 16]), role: Role::Owner, keys: todo!() };
+/// let paired = Paired { id: PhoneId([1; 16]), role: Role::Owner };
 /// ```
 #[derive(Debug)]
 #[must_use]
 pub struct Paired {
     id: PhoneId,
     role: Role,
-    keys: ConnectionKeys,
 }
 
 impl Paired {
@@ -106,10 +105,6 @@ impl Paired {
 
     pub fn role(&self) -> Role {
         self.role
-    }
-
-    pub fn keys(&self) -> &ConnectionKeys {
-        &self.keys
     }
 }
 
@@ -203,7 +198,8 @@ impl Pairing {
         {
             return Err(Refusal::Busy { wait_ms });
         }
-        place_for(storage, flash, known).map(|_| ())
+        // It reads the keys of the phones that are there.
+        apart(|| place_for(storage, flash, known).map(|_| ()))
     }
 
     /// The share of a phone has come. Counts one try, and returns once it is in flash. Refuses as
@@ -292,6 +288,14 @@ impl Pairing {
     /// `bond` has the Bluetooth keys and address of the phone: `to_bytes` of the key that `auris::bluetooth`
     /// gives. **It has to come from this connection.** They are in the same record as the rest, so no phone is ever
     /// known to one part and not to the other.
+    ///
+    /// `keys` gets the keys of this connection, and nothing after an error. They are written there directly, because
+    /// each move of them would leave a copy in memory. So leave them there, and write `None` there when the
+    /// connection ends. `drop` would move them.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each comes from another part of the program"
+    )]
     pub fn finish<F: Flash>(
         &mut self,
         storage: &mut Storage,
@@ -299,15 +303,17 @@ impl Pairing {
         connection: u32,
         proof: &[u8],
         bond: &[u8; 40],
+        keys: &mut Option<ConnectionKeys>,
         now_ms: u64,
     ) -> Result<Paired, Refusal> {
+        *keys = None;
         self.end_if_late(now_ms);
         let running = self.running.take_if(|r| r.connection == connection);
         let known = running.ok_or(Refusal::NotProved)?.known;
         let confirm = code::after(CODE_CONFIRM, proof);
         let paired = apart(|| {
             let paired = self.verifier.confirm(confirm, |shared| {
-                let (id, key, keys) = code::keys(shared);
+                let (id, key, new_keys) = code::keys(shared);
                 let (place, role) = place_for(storage, flash, known)?;
                 let bond = *bond;
                 let phone = Phone {
@@ -319,7 +325,8 @@ impl Pairing {
                 phone
                     .store(storage, flash, place)
                     .map_err(|_| Refusal::Failed)?;
-                Ok(Paired { id, role, keys })
+                *keys = Some(new_keys);
+                Ok(Paired { id, role })
             });
             paired.unwrap_or(Err(Refusal::NotProved))
         })?;
@@ -363,19 +370,22 @@ impl Pairing {
         flash: &mut F,
         owner: &PhoneId,
     ) -> Result<(), Refusal> {
-        let failed = |_| Refusal::Failed;
-        let places = places(storage, flash).map_err(failed)?;
-        let is_owner = |place: &Place| matches!(place, Place::Taken(phone) if phone.role == Role::Owner && phone.id == *owner);
-        if !places.iter().any(is_owner) {
-            return Err(Refusal::NotAllowed);
-        }
-        self.close();
-        for (number, place) in places.iter().enumerate() {
-            if !is_owner(place) {
-                records::forget(storage, flash, number).map_err(failed)?;
+        // It reads the keys of all phones.
+        apart(|| {
+            let failed = |_| Refusal::Failed;
+            let places = places(storage, flash).map_err(failed)?;
+            let is_owner = |place: &Place| matches!(place, Place::Taken(phone) if phone.role == Role::Owner && phone.id == *owner);
+            if !places.iter().any(is_owner) {
+                return Err(Refusal::NotAllowed);
             }
-        }
-        Ok(())
+            self.close();
+            for (number, place) in places.iter().enumerate() {
+                if !is_owner(place) {
+                    records::forget(storage, flash, number).map_err(failed)?;
+                }
+            }
+            Ok(())
+        })
     }
 
     /// The factory reset. End all connections first, call this only when somebody at the device

@@ -119,10 +119,27 @@ pub enum Answer {
 }
 
 /// The two keys of one connection, one for each direction. They are for sealing messages, which does not exist
-/// yet. Never print or store them. Moving them leaves a copy behind that nobody clears.
+/// yet. Only [`crate::Pairing::finish`] makes them. Never print or store them, and do not move them, because that
+/// leaves a copy behind that nobody clears.
+///
+/// ```compile_fail,E0451
+/// let keys = auris_pairing::ConnectionKeys { to_app: [1; 32], to_device: [2; 32] };
+/// ```
 pub struct ConnectionKeys {
-    pub to_app: [u8; 32],
-    pub to_device: [u8; 32],
+    to_app: [u8; 32],
+    to_device: [u8; 32],
+}
+
+impl ConnectionKeys {
+    /// For what the device sends.
+    pub fn to_app(&self) -> &[u8; 32] {
+        &self.to_app
+    }
+
+    /// For what the app sends.
+    pub fn to_device(&self) -> &[u8; 32] {
+        &self.to_device
+    }
 }
 
 impl Drop for ConnectionKeys {

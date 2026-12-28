@@ -148,9 +148,9 @@ impl Device {
     pub fn fail(&mut self, connection: u32) {
         let (storage, flash) = (&mut self.storage, &mut self.flash);
         let wrong = [CODE_CONFIRM; 33];
-        let result = self
-            .pairing
-            .finish(storage, flash, connection, &wrong, &bond(0), self.now);
+        let (bond, now) = (bond(0), self.now);
+        let pairing = &mut self.pairing;
+        let result = pairing.finish(storage, flash, connection, &wrong, &bond, &mut None, now);
         assert_eq!(result.unwrap_err(), Refusal::NotProved);
     }
 
