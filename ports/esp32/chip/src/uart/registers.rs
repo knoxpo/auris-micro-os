@@ -114,7 +114,7 @@ impl Uart {
             None => feed_level(port.signal(), true),
         }
         // Until now, the input was another pin, so the receiver may be in the middle of something.
-        claim.reset();
+        claim.restart();
         port.buffer().clear();
         line::set_up(&Real(port), &config, rx.is_some());
         if let Some(pin) = tx {

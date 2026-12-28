@@ -250,5 +250,8 @@ mod spi;
 mod uart;
 
 #[doc(hidden)]
+pub use spi::__spi_bus;
+pub use spi::{SpiBus, SpiDevice, SpiError, ThreadSpi};
+#[doc(hidden)]
 pub use uart::__uart;
 pub use uart::{LostInput, Parity, ThreadUart, Uart, UartError};

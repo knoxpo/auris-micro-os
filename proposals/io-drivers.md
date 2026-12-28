@@ -2,8 +2,8 @@
 
 Status: written on 29 December 2026, and not agreed yet. The questions are at the end. The shared
 ground is built: the tables of the chip, the board file with its checks, and an empty file for each
-driver. The UART driver is built too, and tested on the computer. The other four do not exist yet.
-**Nothing here has run on the ESP32.**
+driver. The drivers of UART and SPI are built too, and tested on the computer. The other three do not exist
+yet. **Nothing here has run on the ESP32.**
 
 ## What it is for
 
@@ -92,10 +92,10 @@ together with its level for off, and `outputs_off` takes it back after a panic. 
 output have none of that code. This was compiled and compared, but it has never switched anything off.
 The PWM is the first that can test it.
 
-One thing is still wrong there. The comparison was made while no driver used `output_from`. As soon as one in
-the same package does, the compiler inlines `outputs_off` in another way, and `hello` and `buttons` change by
-some bytes, although they still hold none of the new code. The UART found that. The first driver that
-needs `output_from` has to solve it.
+That last part turned out to be only half true. Once a driver in the same crate calls `output_from`, the
+compiler inlines `outputs_off` in another way, and `hello` and `buttons` change by a few bytes, although they
+do not have the driver. UART and SPI do without it, and a panic there works in another way: see their safe
+levels below. The PWM needs another answer.
 
 ## UART
 
@@ -179,17 +179,29 @@ mode = 0                        # 0 to 3
   bus until its end. The settings change only if another device was there before.
 - **Waiting.** A piece that takes at most 20 us is waited for by spinning, because going to sleep and back
   is two thread switches of about 4 us each and an interrupt. A longer one sleeps until the interrupt. Each piece has a limit of twice its time and
-  1 ms. After that the driver resets the block and says `Stuck`. The clock comes from us, so only a fault
-  can cause that.
+  1 ms. After that the driver switches the chip select off, resets the block and says `Stuck`. The clock comes
+  from us, so only a fault can cause that. A pause inside a transaction spins up to 20 us and sleeps above.
 - **Errors.** `Stuck`, and nothing else: SPI has no way to notice a missing device. The page has to say so.
 - **Safe level.** The chip select is an ordinary output that is high for off. So it is high from
-  `Board::take` on, between transactions and after a panic, and then no device listens.
-- **To check first.** The block decides itself when it drives its lines (`SPID_oe` in TRM table 6.9-1). If it
-  lets go of MOSI between two pieces, bit 10 of the pin's register makes the driver of the pin stay on.
-- **Left out.** DMA: with it, large displays would need less of the processor. It needs buffers in one part
+  `Board::take` on, between transactions and after a panic, and then no device listens. Clock and data stay
+  with the controller in a panic, and it stops by itself after at most 64 bytes.
+- **Who drives the lines.** The block decides itself when it drives them (`SPID_oe` in TRM table 6.9-1). With
+  bit 10 of the pin's register the pin decides, and always drives (TRM 6.9). The driver sets it, so it does not
+  matter whether the block would let go of MOSI between two pieces.
+- **Another mode.** The TRM does not say when the clock line takes a new idle level. If that is only at the next
+  transfer, the first edge would come after the chip select, and the device would count one clock too many. So
+  a change of the idle level first sends one byte while no device is selected.
+- **Time around the chip select.** It is low for half a clock before the first edge, and for half a clock after
+  the last one.
+- **Reading.** The device gets 0xFF while a program only reads, because memory cards need a high line. The input
+  has the pull-up of its pin, so that a missing device reads as 0xFF too. GPIO34 to 39 have none.
+- **Chip faults.** None in Espressif's list is about SPI without DMA.
+- **Left out.** The pins that are wired straight to a block and can go faster than 10 MHz: they need other
+  settings of the input for each speed, and only a real device can show that those are right. DMA: with it, large displays would need less of the processor. It needs buffers in one part
   of the RAM and is most of the work, so it can come when a program needs it. Being a device on somebody
   else's bus, two or four data lines, one shared data line, least significant bit first, and async.
-- **Cost.** No buffer. One line of level 1 for each bus.
+- **Cost.** No buffer. One line of level 1 for each bus. About 4 KB of the RAM for code, because the kernel's
+  linker script puts everything there that names a type of the kernel. I2C costs about as much.
 
 ## PWM
 
@@ -296,7 +308,7 @@ may be connected to the pins of the test**.
 | Driver | The loop | What it has to show |
 |---|---|---|
 | UART | RX listens to the pin of TX, and UART2 to UART1 | Every byte value at 300, 9600, 115,200 and 921,600 baud, each parity and both stop bits. Wrong speed and wrong parity are noticed. No byte is lost at 115,200 baud while flash is written, and at 921,600 baud a loss is reported |
-| SPI | MISO listens to the pin of MOSI | Lengths 0, 1, 63, 64, 65 and 1000, in each mode, at 100 kHz and 10 MHz. Two threads with two devices, and only one chip select is ever low. Edges of the clock are counted against its idle level |
+| SPI | MISO listens to the pin of MOSI | Lengths 0, 1, 63, 64, 65 and 1000, in each mode, at 100 kHz and 10 MHz. Two threads with two devices, and only one chip select is ever low. Another thread reads the pins, and decodes the slow transfers as a device in that mode would. A controller that is held in reset is an error in time, and the next transfer works. `spi-test` does this, and was not run yet |
 | PWM | A pulse input listens to the pin | Period and high time at 50 Hz, 1 kHz, 25 kHz and 40 kHz. Duty 0 and full have no edge. A second output with the same frequency does not change. The pin is off after a drop and in a panic |
 | Pulse capture | It listens to a pin that a timer sets, and to a PWM output | Known lengths from 10 us to 98 ms, 255 levels, one too many, no signal, and a signal that does not end |
 | 1-Wire | A pretended device on the same pin, as in `bus-test`: the pulls of the pin stand for the line and for the device | Reset with and without a device, a shorted line, every byte value, and the search with several addresses |
@@ -324,7 +336,7 @@ Three people can build at the same time:
 Each name is there in `ports/esp32/chip/src`, `ports/esp32/kernel/src`, `ports/esp32/start/src/io` and
 `crates/auris/src/wiring`, where it applies. They are listed in their `lib.rs` or `wiring.rs` already.
 
-The build refuses the four that are left, with "planned and does not work yet". To finish a driver:
+The build refuses the three that are left, with "planned and does not work yet". To finish a driver:
 
 1. Write it, with its types in `crates/auris/src/wiring/`. `tools/board/tests/planned.txt` shows the names and
    the order of the values that the board module uses. Name the types in `wiring.rs`.

@@ -1047,6 +1047,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-spi-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+]
+
+[[package]]
 name = "example-esp32-start-test"
 version = "0.1.0-preview.1"
 dependencies = [

@@ -145,8 +145,9 @@ mod registers {
             self.0
         }
 
-        /// Resets it again, for a driver that had to connect its pins first.
-        pub(crate) fn reset(&self) {
+        /// Resets it again: for a driver that had to connect its pins first, or whose peripheral hangs.
+        /// The clock runs after this.
+        pub(crate) fn restart(&self) {
             restart(self.0, true);
         }
     }

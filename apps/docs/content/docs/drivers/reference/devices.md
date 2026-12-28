@@ -12,6 +12,8 @@ code:
   - ports/esp32/kernel/src/uart.rs
   - ports/esp32/chip/src/i2c.rs
   - ports/esp32/chip/src/uart.rs
+  - ports/esp32/kernel/src/spi.rs
+  - ports/esp32/chip/src/spi.rs
   - ports/esp32/chip/src/pin.rs
 ---
 
@@ -118,6 +120,18 @@ fn check(cx: &ThreadCx, battery: &mut VoltageInput) {
 
 ::api ports/esp32/chip/src/i2c.rs Error as I2cError
 - Error: Why a transfer on a bus failed.
+
+**SPI.** It was tested only on the computer, and not yet on the ESP32. [A device on SPI](../../sdk/devices.md#a-device-on-spi) shows it in use.
+
+::api ports/esp32/kernel/src/spi.rs SpiDevice
+
+::api ports/esp32/kernel/src/spi.rs ThreadSpi
+- ThreadSpi: It has the calls of the trait `SpiDevice` of `embedded-hal`: `read`, `write`, `transfer`, `transfer_in_place` and `transaction`. The chip select is low from the start of a transaction to its end. The thread sleeps while others have the bus, and while a piece of up to 64 bytes takes longer than 20 us.
+
+::api ports/esp32/chip/src/spi.rs Error as SpiError
+
+::api ports/esp32/kernel/src/spi.rs SpiBus
+- new: The board module calls it, so a program does not have to.
 
 **Pins.** The devices above are made of these. They are public so that the board module can name them. A program has [no way to a pin by its number](../../sdk/board-module.md#no-pins-by-number).
 

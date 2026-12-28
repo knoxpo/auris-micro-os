@@ -209,6 +209,8 @@ For code that takes the traits of `embedded-io`, there is `board.uart1.in_thread
   passes on the ESP32 with nothing connected. [`bench`](../examples/esp32/bench) names every part
   as missing there.
 - I2C with any real device, and how exact a distance or a voltage is.
+- SPI at all. It passes tests on the computer with a simulated controller. `spi-test` is built, and was not
+  run on the ESP32.
 
 The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
 all of these devices.
@@ -233,6 +235,7 @@ are first used.
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | `DistanceSensor` |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | `VoltageInput` |
 | `auris-i2c-device`, for any other, with a driver from the program | `bus` | `address`, required, `0x08` to `0x77` | `I2cDevice` |
+| `auris-spi-device`, for any other on SPI, with a driver from the program | `bus`, `cs` | `frequency_hz`, required, 100,000 to 10,000,000, and `mode` (0) | `SpiDevice` |
 
 ## Checks
 
@@ -273,7 +276,7 @@ standard, for a bus with 50 pF. Longer wires need lower values than the check as
 
 ## Planned
 
-SPI, PWM, pulse inputs and 1-Wire have their settings and checks in the build already, but no driver.
+PWM, pulse inputs and 1-Wire have their settings and checks in the build already, but no driver.
 A board file with one of them is refused: "planned and does not work yet". The
 [proposal](../proposals/io-drivers.md) has the format.
 

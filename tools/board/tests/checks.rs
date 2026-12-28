@@ -756,9 +756,7 @@ fn planned_buses_and_drivers_are_refused() {
     assert_eq!(
         found,
         [
-            "the bus type spi of spi2 is planned and does not work yet. Remove spi2",
             "the bus type one-wire of onewire0 is planned and does not work yet. Remove onewire0",
-            "the driver auris-spi-device of display is planned and does not work yet. Remove display",
             "the driver auris-pwm of fan is planned and does not work yet. Remove fan",
             "the driver auris-pwm of backlight is planned and does not work yet. Remove backlight",
             "the driver auris-pulse-input of remote is planned and does not work yet. Remove remote",

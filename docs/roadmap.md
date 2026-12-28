@@ -16,7 +16,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 7 of 13 | The flash driver, the supervisor, the update, the settings store, and recovery with U-04 are done. The signature check, the crash records, the tests of power cuts, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 6 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
-| M5 Packages and power | 3 of 14 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done, and so is a shell on the device. UART is built and did not run on the ESP32 yet. SPI, PWM, pulse capture and 1-Wire are designed and not built |
+| M5 Packages and power | 3 of 14 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done, and so is a shell on the device. UART and SPI are built and did not run on the ESP32 yet. PWM, pulse capture and 1-Wire are designed and not built |
 | M6 to M10 | none | Not started |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
@@ -34,6 +34,7 @@ A branch is created when its work starts. How branches work is described in
 |---|---|---|
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel`, in `main` |
 | M5 UART, SPI, PWM, pulse capture and 1-Wire | `feature/io-drivers` | `phase/5-packages-and-power` |
+| M5 SPI | `feature/io-spi` | `feature/io-drivers` |
 | M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, merged. The tests with real parts are still to come | `phase/3-boards-and-sdk`, in `main` |
 
 ## M0 Facts
@@ -324,7 +325,8 @@ the same work as an item from the PRD, the two are joined then.
   Built, not run on the ESP32. The [proposal](../proposals/io-drivers.md) has the design. Tests on the computer cover the registers, every error and the board file. `uart-test` is written for the ESP32 and needs no wires: it joins the two ports inside the chip. In Espressif's emulator, with the ports joined outside of it, bytes went through in both directions and in a flash window. The emulator knows no speed, no parity and no pins, so most checks of `uart-test` fail there, and this proves little.
 - [ ] SPI driver
   Done when: devices in two threads share SPI2 or SPI3 through `SpiDevice` of `embedded-hal`. On the ESP32, with MOSI read back inside the chip, transfers of 0 to 1000 bytes are right in all four modes at 100 kHz and 10 MHz, a long one lets other threads run, and only one chip select is ever low.
-  The [proposal](../proposals/io-drivers.md) has the details. The board file and its checks know it, and the build refuses it as planned. The driver itself is not written.
+  The [proposal](../proposals/io-drivers.md) has the details. Built, and not run on the ESP32: the driver, the board file and `spi-test`, which needs no wires. Tests on the computer read every edge of a simulated bus as a device would, in all modes, and cover each error.
+  Missing: `spi-test` on the ESP32, and a real device. The emulator has no SPI2 or SPI3 that moves bytes, so it shows nothing here.
 - [ ] PWM driver
   Done when: a program sets the duty of up to eight outputs through `SetDutyCycle` of `embedded-hal`. On the ESP32, the pulse capture measures the right period and duty from 50 Hz to 40 kHz, nothing and full are steady levels, and the output is off at the start, after a drop and after a panic.
   The [proposal](../proposals/io-drivers.md) has the details. The board file and its checks know it, and the build refuses it as planned. The driver itself is not written.

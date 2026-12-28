@@ -1,0 +1,15 @@
+# The chip drives the clock.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.spi2]
+type = "spi"
+bind = { sck = 34, mosi = 23, miso = 19 }  # refused: HW-001
+
+[devices.flash]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 21 }
+frequency_hz = 1000000

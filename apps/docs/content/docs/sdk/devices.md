@@ -1,5 +1,5 @@
 ---
-description: Buttons, lights, a distance, a voltage and any other I2C device, with the drivers that Auris brings.
+description: Buttons, lights, a distance, a voltage and any other I2C or SPI device, with the drivers that Auris brings.
 branch: main
 code:
   - crates/auris/src/wiring.rs
@@ -8,6 +8,8 @@ code:
   - drivers/mock-indicator/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
+  - ports/esp32/chip/src/spi.rs
+  - ports/esp32/kernel/src/spi.rs
   - docs/board-files.md
 ---
 
@@ -17,7 +19,7 @@ The [board file](../boards/board-files.md) names the driver of each device, and 
 
 **No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured.
 
-The examples on this page use devices named `bell`, `light`, `distance`, `battery` and `clock`.
+The examples on this page use devices named `bell`, `light`, `distance`, `battery`, `clock` and `display`.
 
 ## Buttons
 
@@ -105,3 +107,39 @@ i2c.write(board.clock.address, &[0])?;
 - Any number of devices can share one bus, also in different threads. A transaction waits until those of other threads are done, and the thread sleeps meanwhile.
 - Use `write_read` or `transaction` for steps that belong together. Another thread can come in between two calls.
 - An error frees the bus for the next device, if whatever blocks it lets go.
+
+## A device on SPI
+
+**SPI has not run on the ESP32 yet.** It passes tests on the computer, with a simulated controller and simulated devices.
+
+```toml
+[buses.spi2]                    # spi2 or spi3
+type = "spi"
+bind = { sck = 18, mosi = 23, miso = 19 }     # mosi or miso can be left out
+
+[devices.display]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 21 }
+frequency_hz = 8000000          # 100000 to 10000000
+mode = 0                        # 0 to 3, as the datasheet of the device says
+```
+
+```rust
+use auris::embedded_hal::spi::SpiDevice;
+
+let mut spi = board.display.in_thread(&cx);
+let mut answer = [0; 4];
+spi.transfer(&mut answer, &[0x9F])?;
+```
+
+`auris-spi-device` gives the `SpiDevice` trait of `embedded-hal` 1.0, so a driver that takes this trait works with it.
+
+- Any number of devices can share a bus, also in different threads. Each has its own chip select `cs`, speed and mode.
+- `transaction` keeps the bus and the chip select for several steps. The other calls are transactions with one step.
+- The clock is never faster than `frequency_hz`. Bytes go in pieces of 64 with a short pause in between, and the most significant bit goes first.
+- The thread sleeps while a piece takes longer than 20 us. That is 26 bytes or more at 10 MHz. It waits for a shorter one without letting less urgent threads run.
+- While a program only reads, the device gets 0xFF.
+
+**SPI cannot notice that a device is missing.** Such a device reads as 0xFF, or as 0x00 if a resistor pulls the line down. Read something that you know, such as the number of the model, before you trust it. The only error is `Stuck`, if the controller itself hangs. It is reset then, and the next call starts from the beginning.
+
+The chip select is high from `Board::take` on, between two calls and after a panic. While the chip resets, only a resistor on the board keeps it high: 10 kOhm from the pin to 3.3 V.

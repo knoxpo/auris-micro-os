@@ -39,9 +39,6 @@ pub const ONE_WIRE: &str = "one-wire";
 /// Buses and drivers that the checks know, but that no program can use yet. Whoever builds one takes
 /// its line out.
 const PLANNED: &[&str] = &[
-    // SPI.
-    SPI,
-    "auris-spi-device",
     // PWM.
     "auris-pwm",
     // Pulse capture.

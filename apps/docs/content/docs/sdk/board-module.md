@@ -38,7 +38,8 @@ Each device comes with the driver that the board file names. The types are in `a
 | `Indicator` | A light that stands for a pump or a valve on a test bench |
 | `DistanceSensor` | Measures how far away something is |
 | `VoltageInput` | Measures a voltage |
-| `I2cDevice` | Any other device on a bus, with a driver from your program |
+| `I2cDevice` | Any other device on an I2C bus, with a driver from your program |
+| `SpiDevice` | Any other device on an SPI bus, with a driver from your program |
 
 [Devices](devices.md) shows how to use each of them.
 
