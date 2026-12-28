@@ -36,7 +36,8 @@ it. Otherwise the build fails with exit code 1.
 - A package asks by being in the project's own `Cargo.toml`. If only another package brings it, that
   does not count.
 - An analog device in the board file asks for the ADC.
-- The [power service](power.md) in `auris.toml` asks for battery code.
+- The [power service](power.md) in `auris.toml` asks for battery code if its source is a battery. On mains it
+  needs none.
 - The [planned services](../tools/board/src/lib.rs) will ask for the others.
 
 The check looks for words such as `radio`, `ble`, `adc`, `update` or `power` in the names of all

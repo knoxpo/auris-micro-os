@@ -389,8 +389,8 @@ code = {c["name"]: c for c in report["optional_code"]}
 in_image = {p["name"] for p in report["packages"] if p["in_image"]}
 files = [f"{p['name']}/{f}" for p in report["packages"] for f in p["files"]]
 print(sys.argv[2], "holds", code["battery"]["found"] + code["ADC"]["found"], "in", report["budgets"][0]["bytes"], "bytes")
-assert code["battery"]["asked_by"] == ["the service power"], code
-assert code["ADC"]["compiled"] == battery, code
+assert code["battery"]["asked_by"] == (["the service power"] if battery else []), code
+assert code["battery"]["compiled"] == code["ADC"]["compiled"] == battery, code
 for name in ("auris-power", "auris-adc-voltage"):
     assert (name in in_image) == battery, (name, in_image)
 assert not code["radio"]["compiled"] and not code["update"]["compiled"], code
@@ -472,6 +472,11 @@ refuses 1 "radio code (trouble-host), ADC code (fast-adc1), update code (auris-u
 if /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"; then
   fail "the list of known code let something else in"
 fi
+# On mains, the power service does not ask for battery code either.
+cp auris.toml "$work/auris.toml"
+service 'source = "mains"'
+refuses 1 "battery code (battery-gauge)"
+cp "$work/auris.toml" auris.toml
 # The project may ask for one of them, and then only the others are refused.
 echo "fast-adc1 = { path = \"$work/fast-adc1\" }" >"$work/line"
 sed -i.bak "/^helper = /r $work/line" Cargo.toml

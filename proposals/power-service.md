@@ -76,7 +76,7 @@ Neither side knows the other, so a device can have either one alone.
 
 `auris-power` is compiled for every program, like the drivers, and the linker drops it. A Cargo feature would
 be a second place for the same setting. `auris build` looks for battery code in the finished program, and
-refuses it if the project has no `[services.power]`.
+refuses it if the project has no `[services.power]`, or is on mains.
 
 ## Left out
 

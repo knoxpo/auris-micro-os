@@ -1,7 +1,7 @@
 //! Code that a program holds only if something in the project asks for it: radio, ADC, update and
 //! battery. `auris build` refuses it otherwise.
 
-use auris_board::{Board, is_driver};
+use auris_board::{Board, Power, is_driver};
 
 use crate::{packages::Package, program};
 
@@ -119,7 +119,8 @@ impl Extra {
             let devices = board.devices.iter().filter(|d| d.kind == "VoltageInput");
             asked_by.extend(devices.map(|d| format!("the device {}", d.name)));
         }
-        if self.name == "battery" && board.power.is_some() {
+        // On mains, the same service has nothing to measure and needs none of it.
+        if self.name == "battery" && matches!(board.power, Some(Power::Battery { .. })) {
             asked_by.push("the service power".into());
         }
         Found {
@@ -132,7 +133,7 @@ impl Extra {
 
 #[cfg(test)]
 mod tests {
-    use auris_board::{Device, Power};
+    use auris_board::Device;
 
     use super::*;
 
@@ -265,7 +266,19 @@ mod tests {
         let inside = ("auris_chip_esp32", "power.rs");
         let expected = "battery: auris-chip-esp32/power.rs";
         assert_eq!(unwanted(None, inside, "", &board), expected);
+        // On mains, battery code is as unwanted as without the service.
         board.power = Some(Power::Mains);
+        assert_eq!(unwanted(None, inside, "", &board), expected);
+        let expected = "battery: auris-power/lib.rs";
+        assert_eq!(unwanted(service(), file, "", &board), expected);
+        let gauge = Some(package("battery-gauge", false, "other"));
+        let expected = "battery: battery-gauge";
+        assert_eq!(unwanted(gauge, NO_FILE, "", &board), expected);
+        board.power = Some(Power::Battery {
+            monitor: "level".into(),
+            low_mv: 3500,
+            enough_mv: 3700,
+        });
         assert_eq!(unwanted(service(), file, "", &board), "");
         // It asks for nothing else.
         let adc = ("auris_chip_esp32", "adc.rs");

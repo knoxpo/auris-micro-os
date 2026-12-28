@@ -92,7 +92,8 @@ branch yet, so the two have not run together.
 **A full battery has to stay in that range too**, and nothing checks it, because no setting says how high its
 voltage goes. If it is above, there is no voltage and the level is `Unknown`.
 
-`auris build` also refuses battery code in a program whose project has no `[services.power]`. That is
+`auris build` also refuses battery code in a program whose project has no `[services.power]`, or has one with
+`source = "mains"`. That is
 [optional code](build-report.md#optional-code).
 
 ## Not there yet
