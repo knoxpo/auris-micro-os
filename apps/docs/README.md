@@ -124,14 +124,15 @@ crash records. Joinbud itself can be used once its packages are published.
 
 ## Product pages
 
-`/micro-os`, `/kernel`, `/drivers`, `/cli`, `/connect`, `/ota` and `/packages` present one product each and lead
-to its documentation. `/marketplace` is one window that says "Coming soon".
+`/micro-os` and its parts, such as `/micro-os/kernel`, present one product each and lead to its documentation. So
+does `/packages`. `/os` and `/marketplace` are one window each that says "Coming soon", made with `src/products/soon.tsx`.
+The parts of Micro OS were at the root before, such as `/kernel`, and those addresses still lead to them.
 They are in `src/products/`, their names and addresses in `src/products.ts`, and the parts that they
 share in `src/product.tsx`. Each ends with what works today and what does not, so update that list
 when an item is finished. `src/site.test.ts` checks their links.
 
 Two of them also show plans, always marked as such: `src/flows.ts` holds the steps of each kind of
-connection, and `src/variants.ts` what each variant is meant to hold. `/drivers` and `/packages` show the way to
+connection, and `src/variants.ts` what each variant is meant to hold. `/micro-os/drivers` and `/packages` show the way to
 packages as steps, each with its state. The roadmap decides. When it changes, change these too.
 
 `src/status.ts` says how far a thing is: Planned, Tested on the board, or Works. Set `phase4` there to
@@ -148,7 +149,8 @@ of the documentation, in the colours of the brand.
 ## Brand and home page
 
 The header shows the lockup with only the name, because all products share it. The full lockup of Auris
-Micro OS is in the footer. Below 1024 px, the products are in the menu behind the arrow. Outside the docs, the header has no ground until the reader
+Micro OS is in the footer. The menu has Micro OS, OS, Packages and Marketplace. Micro OS opens a window with its parts
+(`src/menu.tsx`), which are the products with `part` in `src/products.ts`. Below 1024 px, all of them are in the menu behind the arrow. Outside the docs, the header has no ground until the reader
 scrolls. Its height is `--au-header` in `src/style.css`.
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change

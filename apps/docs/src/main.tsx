@@ -25,6 +25,7 @@ import { type MouseEvent, StrictMode, useEffect, useMemo, useState } from 'react
 import { createRoot } from 'react-dom/client';
 import {
   createBrowserRouter,
+  Navigate,
   Route,
   RouterProvider,
   Routes,
@@ -43,13 +44,14 @@ import Drivers from './products/drivers';
 import Kernel from './products/kernel';
 import Marketplace from './products/marketplace';
 import MicroOs from './products/micro-os';
+import Os from './products/os';
 import Ota from './products/ota';
 import Packages from './products/packages';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
 import { withIcons } from './marks';
-import { repository } from './products';
-import { actions, changelog, Copyright, DocsNav, HeaderLogo, menu, ThemeButton } from './site';
+import { moved, repository } from './products';
+import { actions, changelog, Copyright, DocsNav, HeaderLogo, list, ThemeButton } from './site';
 import { VersionMenu, Versions } from './versions';
 import './style.css';
 
@@ -228,7 +230,7 @@ function Documentation({ data }: { data: Data }) {
       tree={tree}
       nav={{ title: <HeaderLogo />, url: '/', mode: 'top', children: <DocsNav /> }}
       // On a narrow screen the same links are at the top of the sidebar.
-      links={[...menu.map((link) => ({ ...link, on: 'menu' as const })), changelog, ...actions]}
+      links={[...list, changelog, ...actions]}
       slots={{ themeSwitch: ThemeButton }}
       // The change log is below the version menu, and is not a part of the system to choose.
       tabs={{ transform: (option, node) => (node.name === 'Changelog' ? null : option) }}
@@ -244,6 +246,12 @@ function Documentation({ data }: { data: Data }) {
       {page ? <Article key={page.url} page={page} /> : <NotFound />}
     </DocsLayout>
   );
+}
+
+/** An address from before. A section and a question in it go along. */
+function Moved({ to }: { to: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={to + search + hash} replace />;
 }
 
 function App({ data }: { data: Data }) {
@@ -262,11 +270,15 @@ function App({ data }: { data: Data }) {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/micro-os" element={<MicroOs />} />
-        <Route path="/kernel" element={<Kernel />} />
-        <Route path="/drivers" element={<Drivers />} />
-        <Route path="/cli" element={<Cli />} />
-        <Route path="/connect" element={<Connect />} />
-        <Route path="/ota" element={<Ota />} />
+        <Route path="/micro-os/kernel" element={<Kernel />} />
+        <Route path="/micro-os/drivers" element={<Drivers />} />
+        <Route path="/micro-os/cli" element={<Cli />} />
+        <Route path="/micro-os/connect" element={<Connect />} />
+        <Route path="/micro-os/ota" element={<Ota />} />
+        {moved.map(({ from, url }) => (
+          <Route key={from} path={from} element={<Moved to={url} />} />
+        ))}
+        <Route path="/os" element={<Os />} />
         <Route path="/packages" element={<Packages />} />
         <Route path="/marketplace" element={<Marketplace />} />
         <Route path="/compare" element={<Compare />} />

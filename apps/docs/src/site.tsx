@@ -7,11 +7,26 @@ import nameDark from '../../../brand/logos/auris-dark.svg';
 import nameLight from '../../../brand/logos/auris-light.svg';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
-import { installPage, products, repository } from './products';
+import { MicroOsMenu } from './menu';
+import { domains, installPage, parts, repository } from './products';
 import { VersionTag } from './versions';
 
-/** The menu at the top of every page. Each of these pages leads to its part of the docs. */
-export const menu = products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url }));
+const entry = ({ name, url }: { name: string; url: string }) => ({ text: name.replace(/^Auris /, ''), url });
+
+/** What follows Micro OS in the menu at the top of every page. */
+const others = domains.slice(1).map(entry);
+
+/** The same menu where it is a list: behind the arrow, and in the sidebar of the docs. */
+export const list: LinkItemType[] = [
+  { ...entry(domains[0]), type: 'menu', on: 'menu', items: parts.map(entry) },
+  ...others.map((link) => ({ ...link, on: 'menu' as const })),
+];
+
+/** The menu in the header outside the docs. */
+export const bar: LinkItemType[] = [
+  { type: 'custom', on: 'nav', children: <MicroOsMenu as="li" /> },
+  ...others.map((link) => ({ ...link, on: 'nav' as const })),
+];
 
 /** Only in the menu of a small screen. Elsewhere the footer and the version menu of the docs lead there. */
 export const changelog: LinkItemType = { text: 'Changelog', url: '/docs/changelog', on: 'menu' };
@@ -64,7 +79,8 @@ export function DocsNav() {
         Docs
       </Link>
       <nav className="au-docs-nav" aria-label="Main">
-        {menu.map(({ text, url }) => (
+        <MicroOsMenu />
+        {others.map(({ text, url }) => (
           <NavLink key={url} to={url}>
             {text}
           </NavLink>
@@ -95,7 +111,7 @@ function Logo() {
 }
 
 const columns: Array<[title: string, links: Array<[label: string, url: string]>]> = [
-  ['Products', products.map(({ name, url }) => [name === 'CLI' ? 'Auris CLI' : name, url])],
+  ['Products', domains.map(({ name, url }) => [name, url])],
   [
     'Start',
     [
@@ -152,6 +168,15 @@ export function Footer() {
                 {links.map(([label, url]) => (
                   <li key={label}>
                     <FooterLink url={url}>{label}</FooterLink>
+                    {url === '/micro-os' && (
+                      <ul>
+                        {parts.map((part) => (
+                          <li key={part.url}>
+                            <Link to={part.url}>{entry(part).text}</Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>
