@@ -138,9 +138,19 @@ Add a new value at the end of the last service. Then the older ones keep their n
 | Flash | 394 KiB for the whole `bluetooth` example |
 | Main data RAM | 54,652 bytes in that example, with all stacks |
 | Upper data RAM | 49,152 bytes, for the radio |
-| Stack of the thread | 20 KiB. Pairing needs the most: 11,420 bytes [in the emulator](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt), without the radio. The rest is for larger programs, and for a copy of the Bluetooth host that the compiler can put there |
+| Stack of the thread | 20 KiB. Pairing needs the most: 11,420 bytes [in the emulator](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt), without the radio. In a small device with one connection, the rest has room for a copy of the Bluetooth host that the compiler can put there. [Some need more](#when-20-kib-is-not-enough) |
 
 A program without the feature holds none of it. The first three are [from the build](https://github.com/knoxpo/auris-micro-os/tree/main/benchmarks).
+
+### When 20 KiB is not enough
+
+Give the thread a larger stack, such as 28 KiB, in these cases:
+
+- **More than one connection, or many values.** The Bluetooth host is larger then, and so is a copy of it.
+- **A build with other settings** than the `opt-level = "s"`, `lto = "fat"` and `codegen-units = 1` of a new project. With `lto` off and 16 units, the compiler did keep a copy on the stack.
+- **Large values in `main`.** They stay on the same stack while the tasks run.
+
+No program checks this for you. `scripts/check.sh` calculates it only for two small devices with one connection.
 
 ## What it does not have
 

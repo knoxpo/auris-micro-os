@@ -241,7 +241,8 @@ numbers](../benchmarks/bluetooth-stack-f0bba32.txt)
 
 - `Bluetooth` now holds only the driver, and `run` is no async function around another one. So there is
   almost nothing to copy when the task starts.
-- The stack is 20 KiB: 12 to 13 KiB for pairing, by calculation, and room for one such copy.
+- The stack is 20 KiB: 12 to 13 KiB for pairing, by calculation, and room for one such copy in a small device
+  with one connection. One with more connections or many values, or a build without LTO, needs a larger stack.
 - `scripts/check.sh` calculates both for the example and for the lamp of the documentation, and fails if they
   do not fit.
 - A helper async function that takes a large struct by value still leads to copies. The documentation says to
