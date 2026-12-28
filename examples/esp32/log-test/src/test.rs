@@ -1,4 +1,4 @@
-use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 use auris::{
     Duration, ThreadCx, info,
@@ -9,6 +9,7 @@ use auris_chip_esp32::{
     cpu,
     interrupt::Source,
     reset::{self, Reset},
+    second_timer,
 };
 use auris_runtime_esp32::interrupt::{self, connect};
 
@@ -41,13 +42,43 @@ fn other(cx: ThreadCx) -> ! {
         note!(info, "other {n}");
         cx.sleep(Duration::from_micros(4_700));
     }
+    // More urgent than the thread of the log. So its text would get into a frame that goes out in pieces.
+    for n in 0..500u16 {
+        wait_for_the_timer(&cx);
+        println!("beside {n}");
+        cx.sleep(Duration::from_millis(5));
+    }
     rest(cx)
 }
 
-/// Prints one line, to compare what that takes from its stack.
+/// Whether [`interrupted`] runs.
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+fn wait_for_the_timer(cx: &ThreadCx) {
+    while !INTERRUPTED.load(Relaxed) {
+        cx.sleep(Duration::from_millis(5));
+    }
+}
+
+/// Writes messages while a timer interrupts them, to see what they take from its stack.
+#[auris::thread(priority = 7, stack = 2048)]
+fn logger(cx: ThreadCx) -> ! {
+    for n in 0..200u8 {
+        wait_for_the_timer(&cx);
+        note!(info, "logged {n}");
+        cx.sleep(Duration::from_millis(20));
+    }
+    rest(cx)
+}
+
+/// Prints lines at the same time, to compare what that takes from its stack.
 #[auris::thread(priority = 7, stack = 2048)]
 fn printer(cx: ThreadCx) -> ! {
-    println!("printed {}", cx.now().as_micros() > 0);
+    for n in 0..200u8 {
+        wait_for_the_timer(&cx);
+        println!("printed {n}");
+        cx.sleep(Duration::from_millis(20));
+    }
     rest(cx)
 }
 
@@ -71,7 +102,7 @@ fn handler() {
     note!(info, "handler {}", COUNT.fetch_add(1, Relaxed));
 }
 
-#[auris::main(priority = 5, stack = 4096, threads = [logs, second, other, printer, silent])]
+#[auris::main(priority = 5, stack = 4096, threads = [logs, second, other, logger, printer, silent])]
 fn main(cx: ThreadCx) -> ! {
     // Before the thread of the log has run at all.
     note!(info, "first of {} messages", "many");
@@ -127,11 +158,12 @@ fn main(cx: ThreadCx) -> ! {
     }
     cx.sleep(Duration::from_millis(700));
 
+    interrupted(&cx);
     measure(&cx);
     cx.sleep(Duration::from_millis(200));
     println!("log test: wrote {} messages", WRITTEN.load(Relaxed));
     for thread in (0..auris::MAX_THREADS).filter_map(info) {
-        if matches!(thread.name, "logs" | "other" | "printer" | "silent") {
+        if matches!(thread.name, "logs" | "logger" | "printer" | "silent") {
             println!(
                 "log test: `{}` used {} of {} bytes of stack",
                 thread.name, thread.stack_used, thread.stack_size
@@ -143,6 +175,39 @@ fn main(cx: ThreadCx) -> ! {
         cx.sleep(Duration::from_millis(1000));
         note!(info, "still here");
     }
+}
+
+/// How many messages [`alarm`] still has to write.
+static LEFT: AtomicU32 = AtomicU32::new(0);
+
+/// Comes again after a time that is a little different each time.
+fn alarm() {
+    let left = LEFT.load(Relaxed);
+    if left == 0 {
+        second_timer::set_alarm(u64::MAX);
+        return;
+    }
+    note!(info, "alarm {}", left);
+    LEFT.store(left - 1, Relaxed);
+    second_timer::set_alarm(second_timer::now() + 3 + u64::from(left * 7 % 5));
+}
+
+/// A timer interrupts this thread in the middle of its messages, at a point that nobody has chosen. Nothing
+/// may get mixed up or lost.
+fn interrupted(cx: &ThreadCx) {
+    second_timer::start();
+    connect(Source::SECOND_TIMER, interrupt::Level::Three, alarm);
+    INTERRUPTED.store(true, Relaxed);
+    for _ in 0..30 {
+        LEFT.store(30, Relaxed);
+        second_timer::set_alarm(second_timer::now() + 5);
+        for n in 0..30u8 {
+            note!(info, "below {n}");
+        }
+        while LEFT.load(Relaxed) > 0 {}
+        cx.sleep(Duration::from_millis(200));
+    }
+    INTERRUPTED.store(false, Relaxed);
 }
 
 /// Prints the cycles of 50 messages, and of the same as text.

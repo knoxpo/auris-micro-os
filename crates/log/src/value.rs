@@ -37,16 +37,17 @@ pub enum Value {
     Text(&'static str),
 }
 
-/// What can be a value of a log message.
-///
-/// There is no array, no slice and no text that is made while the program runs. So a key or something that
-/// a person has typed does not get into the log by mistake.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be a value of a log message",
     label = "not for the log",
     note = "a log message takes whole numbers up to 64 bits, `bool`, `f32` and `&'static str`. Keys and user data do not belong in it"
 )]
+/// What can be a value of a log message.
+///
+/// There is no array, no slice and no text that is made while the program runs. So a key or something that
+/// a person has typed does not get into the log by mistake.
 pub trait Loggable {
+    #[doc(hidden)]
     fn value(&self) -> Value;
 }
 

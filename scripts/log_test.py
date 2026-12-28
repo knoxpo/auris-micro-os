@@ -147,9 +147,19 @@ def check_all(lines):
     after = [line["line"] for line in second]
     gap = f"--- {dropped} log messages were lost here ---"
     check("that shows before anything else is written", gap in after and "text 0 " in " ".join(after[after.index(gap):][:4]), after[:80])
-    for name, count in [("main", 100), ("other", 200), ("handler", 100)]:
+    for name, count in [("main", 100), ("other", 200), ("handler", 100), ("logged", 200)]:
         seen = texts_of(second, name + " ")
         check(f"all {count} messages of `{name}`, in order", seen == [f"{name} {n}" for n in range(count)], seen)
+    beside = [line for line in after if line.startswith("beside ")]
+    printed = [line for line in after if line.startswith("printed ")]
+    check("all lines of `printer`", printed == [f"printed {n}" for n in range(200)], printed)
+    check(f"all {len(beside)} lines that a more urgent thread prints between the messages",
+          len(beside) == 500 and beside == [f"beside {n}" for n in range(500)], beside)
+    seen = [text for text in texts_of(second) if text.startswith(("alarm ", "below "))]
+    parts = [[text for text in seen if text.startswith(name)] for name in ("alarm ", "below ")]
+    check("a timer that interrupts a thread in its messages mixes up nothing, and both came in turn",
+          parts == [[f"alarm {n}" for n in range(30, 0, -1)] * 30, [f"below {n}" for n in range(30)] * 30]
+          and sum(a[0] != b[0] for a, b in zip(seen, seen[1:])) > 600, (sum(a[0] != b[0] for a, b in zip(seen, seen[1:])), seen))
     wrote = [int(m[1]) for line in after if (m := re.fullmatch(r"log test: wrote (\d+) messages", line))]
     end_at = next((i for i, line in enumerate(after) if line.startswith("log test: wrote")), 0)
     arrived = len(texts_of(second[:end_at]))
