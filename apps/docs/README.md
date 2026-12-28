@@ -166,9 +166,9 @@ WebGL the page works without it.
 
 The home page opens with that processor: it builds itself in the middle of the window, seen from above, from the rim of
 its package to the paths of the board. Then it tilts and moves to its place, and the lanes, the text and the header arrive. `src/intro.ts` has the times, and the rules
-`[data-intro]` in `src/style.css` bring the page. It plays once for each load of the site. A key, a press or a
-scroll makes it hurry. It does not play with reduced motion, or for a reader who comes back to a place further
-down. If the picture is not there after 2.5 seconds, the page comes without it.
+`[data-intro]` in `src/style.css` bring the page. It plays once for each load of the site. A click or a key
+makes it hurry. After a reload the page is at its top, and it does not scroll until the processor is in its
+place. It does not play with reduced motion, for a link to a section, or for a reader who goes back. If the picture is not there after 2.5 seconds, the page comes without it.
 
 `src/home.tsx` shows numbers from
 [Measured speed and memory](content/docs/kernel/performance.md) and steps from

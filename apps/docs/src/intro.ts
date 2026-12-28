@@ -4,8 +4,9 @@
  * silicon. The silicon wakes, and the paths of the board grow out of the pins to the memory and the
  * other parts. Then it tilts, moves to its place, and the lanes, the text and the header arrive.
  *
- * It plays once for each load of the site, and not with reduced motion. Any key, press or scroll
- * makes it hurry. If the picture is late or fails, the page comes without it.
+ * It plays once for each load of the site, and not with reduced motion. The page is at its top and
+ * does not scroll until the processor is in its place. A click or a key makes it hurry. If the
+ * picture is late or fails, the page comes without it.
  */
 
 /** Seconds from the first light to the moment when the text arrives, and to the end. */
@@ -70,7 +71,13 @@ let played = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let hurry: (() => void) | undefined;
 const listeners = new Set<() => void>();
-const signs = ['pointerdown', 'keydown', 'wheel', 'touchmove'] as const;
+
+/** The reader went back to a page of this visit, and wants to be where they were. */
+let returned = false;
+if (typeof window !== 'undefined')
+  addEventListener('popstate', () => {
+    returned = true;
+  });
 
 function become(next: State) {
   state = next;
@@ -79,17 +86,27 @@ function become(next: State) {
   for (const listener of listeners) listener();
 }
 
-const onSign = () => (hurry ? hurry() : arrive());
-/** The browser went back to where the reader was. There the picture is not on the screen. */
-const onScroll = () => {
-  if (scrollY > innerHeight / 2) arrive(true);
+const onClick = () => (hurry ? hurry() : arrive());
+const onKey = ({ key, metaKey, ctrlKey, altKey, repeat }: KeyboardEvent) => {
+  // Not the keys that loaded the page again.
+  if (!metaKey && !ctrlKey && !altKey && !repeat && !['Meta', 'Control', 'Alt', 'Shift', 'F5'].includes(key)) onClick();
 };
+/** After a reload, the browser and the router go to where the reader was. Not during the opening. */
+const toTop = () => {
+  if (scrollY !== 0) scrollTo({ top: 0, behavior: 'instant' });
+};
+
+/** Lets the page scroll again. */
+export function release() {
+  removeEventListener('scroll', toTop);
+  delete document.documentElement.dataset.held;
+}
 
 function stop() {
   clearTimeout(timer);
   hurry = undefined;
-  for (const sign of signs) removeEventListener(sign, onSign);
-  removeEventListener('scroll', onScroll);
+  removeEventListener('click', onClick);
+  removeEventListener('keydown', onKey);
 }
 
 /** Lets the page come. */
@@ -97,26 +114,35 @@ export function arrive(late = false) {
   if (state !== 'wait') return;
   // If the time ran out, the picture catches up.
   if (late) hurry?.();
+  const picture = hurry;
   stop();
   played = true;
   become('arrive');
-  timer = setTimeout(() => become(undefined), SETTLED);
+  if (late || !picture) release();
+  timer = setTimeout(() => {
+    release();
+    become(undefined);
+  }, SETTLED);
 }
 
 /** Holds the page back, before it is drawn for the first time. Returns what gives it free. */
 export function open() {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // A reader who comes back to a place further down, or to a section, wants to be there.
-  if (played || still || scrollY > 0 || location.hash) {
+  // Who opens a section, or goes back, wants to be there.
+  if (played || still || returned || location.hash) {
     played = true;
     return () => {};
   }
   become('wait');
   timer = setTimeout(arrive, LATE, true);
-  for (const sign of signs) addEventListener(sign, onSign, { passive: true });
-  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('click', onClick);
+  addEventListener('keydown', onKey);
+  document.documentElement.dataset.held = '';
+  toTop();
+  addEventListener('scroll', toTop, { passive: true });
   return () => {
     stop();
+    release();
     become(undefined);
   };
 }

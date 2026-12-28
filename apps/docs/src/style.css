@@ -932,6 +932,11 @@ a:has(> .au-install-link):hover {
 }
 
 /* The opening of the home page, see intro.ts. The page waits, and then arrives part by part. */
+[data-held] {
+  overflow: hidden;
+  /* The page keeps its width where the scroll bar takes room. */
+  scrollbar-gutter: stable;
+}
 [data-intro] .au-scene {
   transition-duration: 200ms;
 }
