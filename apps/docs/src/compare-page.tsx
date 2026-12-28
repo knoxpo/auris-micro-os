@@ -1,87 +1,135 @@
 import { ArrowUpRight, Check } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { checked, ecosystem, kernel, others, systems } from './compare';
 import { comparePage } from './products';
 import { Points, Section, SiteLayout, Today, Traces } from './product';
 import { repository } from './products';
 
-/** One system beside Auris: where it is ahead, what Auris does differently, and which to take. */
-function SideBySide() {
-  const [id, setId] = useState<string>(systems[0].id);
-  const system = systems.find((entry) => entry.id === id) ?? systems[0];
+type System = (typeof systems)[number];
+
+/** The system beside Auris. It is in the address, so that a link can choose it. */
+function useSystem() {
+  const [search, setSearch] = useSearchParams();
+  const system: System = systems.find(({ id }) => id === search.get('with')) ?? systems[0];
+  const choose = (id: string) => setSearch({ with: id }, { replace: true, preventScrollReset: true });
+  return [system, choose] as const;
+}
+
+/** Auris and one other system, as two boards that are plugged together. */
+function SideBySide({ system, choose }: { system: System; choose: (id: string) => void }) {
   const sides = [
-    { title: `Where ${system.name} is ahead`, items: system.ahead, take: system.name, when: system.them },
-    { title: 'What Auris does differently', items: system.auris, take: 'Auris', when: system.us },
+    {
+      name: 'Auris',
+      what: 'A small real-time system in Rust, with a kernel and a bootloader of its own. It runs on one chip so far, the ESP32.',
+      title: 'What Auris does differently',
+      items: system.auris,
+      when: system.us,
+    },
+    {
+      name: system.name,
+      what: system.what,
+      title: `Where ${system.name} is ahead`,
+      items: system.ahead,
+      when: system.them,
+    },
   ];
   return (
-    <div className="au-dark au-versus">
-      <p className="au-dark-title">
-        <span>Auris beside</span>
-      </p>
-      <div className="au-choices" role="group" aria-label="Compare Auris with">
-        {systems.map(({ id: each, name }) => (
-          <button key={each} type="button" aria-pressed={each === id} onClick={() => setId(each)}>
-            {name}
+    <div className="au-versus">
+      <div className="au-versus-choices" role="group" aria-label="Compare Auris with">
+        {systems.map(({ id, name, kind }) => (
+          <button key={id} type="button" aria-pressed={id === system.id} onClick={() => choose(id)}>
+            <strong>{name}</strong>
+            <span>{kind}</span>
           </button>
         ))}
       </div>
-      <div role="status">
-        <p>{system.what}</p>
-        <div className="au-versus-sides">
-          {sides.map(({ title, items, take, when }) => (
-            <div key={title}>
-              <h2>{title}</h2>
-              <ul>
-                {items.map((item) => (
-                  <li key={item}>
-                    <Check aria-hidden="true" />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-              <p>
-                <strong>Take {take} if</strong> {when}
-              </p>
-            </div>
-          ))}
-        </div>
+      <div className="au-versus-sides" role="status">
+        {sides.map(({ name, what, title, items, when }) => (
+          <article key={title} className="au-dark">
+            <h2>{name}</h2>
+            <p>{what}</p>
+            <h3>{title}</h3>
+            <ul>
+              {items.map((item) => (
+                <li key={item}>
+                  <Check aria-hidden="true" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <p className="au-versus-take">
+              <strong>Take {name} if</strong> {when}
+            </p>
+          </article>
+        ))}
+        <span className="au-versus-plug" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
       </div>
     </div>
   );
 }
 
-function Table({ label, rows }: { label: string; rows: typeof kernel }) {
+const groups = [
+  { title: 'The kernel', text: 'Who runs, who waits, and what a mistake leads to', rows: kernel },
+  { title: 'Everything around it', text: 'Hardware, radio, updates and tools', rows: ecosystem },
+];
+
+/** Every point, for Auris and the chosen system, or for all of them. */
+function Table({ system, all }: { system: System; all: boolean }) {
+  const shown = all ? [...systems] : [system];
   return (
-    <div className="au-compared au-compared-systems" tabIndex={0} role="region" aria-label={label}>
+    <div
+      className="au-compared au-compared-systems"
+      data-all={all || undefined}
+      tabIndex={0}
+      role="region"
+      aria-label={all ? 'All systems, point by point' : `Auris and ${system.name}, point by point`}
+    >
       <table>
         <thead>
           <tr>
             <td />
             <th scope="col">Auris</th>
-            {systems.map(({ id, name }) => (
+            {shown.map(({ id, name }) => (
               <th key={id} scope="col">
                 {name}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
-          {rows.map(([what, ...cells]) => (
-            <tr key={what}>
-              <th scope="row">{what}</th>
-              {cells.map((cell, i) => (
-                <td key={i}>{cell}</td>
-              ))}
+        {groups.map(({ title, text, rows }) => (
+          <tbody key={title}>
+            <tr className="au-compared-group">
+              <th scope="rowgroup" colSpan={shown.length + 2}>
+                <span>
+                  {title} <small>{text}</small>
+                </span>
+              </th>
             </tr>
-          ))}
-        </tbody>
+            {rows.map(([what, auris, ...cells]) => (
+              <tr key={what}>
+                <th scope="row">{what}</th>
+                <td>{auris}</td>
+                {shown.map((each) => (
+                  <td key={each.id}>{cells[systems.indexOf(each)]}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        ))}
       </table>
     </div>
   );
 }
 
 export default function Compare() {
+  const [system, choose] = useSystem();
+  const [all, setAll] = useState(false);
   return (
     <SiteLayout title={comparePage.title}>
       <section className="au-product" data-wide>
@@ -94,31 +142,39 @@ export default function Compare() {
               one to see where it is ahead, and what Auris does differently.
             </p>
           </div>
-          <SideBySide />
+          <SideBySide system={system} choose={choose} />
         </div>
       </section>
       <div className="au-wide au-sections">
         <Section
-          title="The kernels, side by side"
-          text={
-            <>
-              Who runs, who waits, and what a mistake leads to.{' '}
-              <Link to="/kernel">The kernel of Auris</Link>
-            </>
-          }
+          title="Point by point"
+          text="The facts behind it. Where the pages of a project did not say something, the table says so."
         >
-          <Table label="The kernels side by side" rows={kernel} />
-          <p className="faint mt-4">
-            There are no speeds here: we measured only Auris, and numbers from different boards and settings
-            would not be a fair comparison.
-          </p>
-        </Section>
-
-        <Section
-          title="Everything around the kernel"
-          text="Hardware, radio, updates and tools. This is where Auris is youngest, and the others have had years."
-        >
-          <Table label="The ecosystems side by side" rows={ecosystem} />
+          <div className="min-w-0">
+            <div className="au-compared-choices" role="group" aria-label="Show beside Auris">
+              {systems.map(({ id, name }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={!all && id === system.id}
+                  onClick={() => {
+                    setAll(false);
+                    choose(id);
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+              <button type="button" aria-pressed={all} onClick={() => setAll(true)}>
+                All of them
+              </button>
+            </div>
+            <Table system={system} all={all} />
+            <p className="faint mt-4">
+              There are no speeds here: we measured only Auris, and numbers from different boards and settings
+              would not be a fair comparison.
+            </p>
+          </div>
         </Section>
 
         <Section
@@ -198,6 +254,19 @@ export default function Compare() {
             ))}
           </dl>
         </Section>
+
+        <section className="au-closing">
+          <h2>See for yourself.</h2>
+          <p>Try the auris command in the browser, or put a first program on your board.</p>
+          <div className="mt-2 flex flex-wrap justify-center gap-3">
+            <Link to="/docs/quick-start" className="au-button" data-primary>
+              Get started
+            </Link>
+            <Link to="/cli" className="au-button">
+              Try the command
+            </Link>
+          </div>
+        </section>
       </div>
     </SiteLayout>
   );

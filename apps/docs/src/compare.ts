@@ -9,6 +9,7 @@ export const systems = [
   {
     id: 'ariel',
     name: 'Ariel OS',
+    kind: 'Threads and async tasks, on many chips',
     what: 'An operating system in Rust for small connected devices. It builds on Embassy and esp-hal, and adds threads and one interface for many boards.',
     ahead: [
       'Runs on Cortex-M, RISC-V and Xtensa chips. Auris runs on one',
@@ -36,6 +37,7 @@ export const systems = [
   {
     id: 'embassy',
     name: 'Embassy',
+    kind: 'Async tasks that share one stack',
     what: 'A framework in Rust built on async. Small tasks share one stack and hand over at each await, instead of threads with a stack each.',
     ahead: [
       'Drivers for the STM32, nRF, RP2040 and other families',
@@ -60,6 +62,7 @@ export const systems = [
   {
     id: 'freertos',
     name: 'FreeRTOS',
+    kind: 'A kernel with libraries around it',
     what: 'A real-time kernel in C with libraries around it. It is also the kernel inside ESP-IDF.',
     ahead: [
       'Runs on more than 40 architectures',
@@ -83,6 +86,7 @@ export const systems = [
   {
     id: 'idf',
     name: 'ESP-IDF',
+    kind: "Espressif's own framework",
     what: "Espressif's own framework for its chips: FreeRTOS changed for two cores, with drivers, radio and tools.",
     ahead: [
       'Comes from the maker of the chips, and covers one family after another',
@@ -108,6 +112,7 @@ export const systems = [
   {
     id: 'zephyr',
     name: 'Zephyr',
+    kind: 'A large system for many boards',
     what: 'A large open real-time system in C, for devices from small microcontrollers to 64-bit processors.',
     ahead: [
       'More than 1,200 boards on over ten architectures',
@@ -133,6 +138,7 @@ export const systems = [
   {
     id: 'arduino',
     name: 'Arduino',
+    kind: 'One loop and many libraries',
     what: "A simple way to write programs, with an editor and libraries. On the ESP32, Espressif's Arduino core puts it on top of ESP-IDF.",
     ahead: [
       'A very short start: two functions, setup and loop',
@@ -155,6 +161,9 @@ export const systems = [
     ],
   },
 ] as const;
+
+/** The comparison with this system already chosen. */
+export const besides = (id: string) => `/compare?with=${id}`;
 
 /** Auris first, then the others in the order of `systems`. */
 type Row = [what: string, auris: string, ...others: string[]];

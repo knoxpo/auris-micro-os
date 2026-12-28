@@ -138,7 +138,7 @@ export function Footer() {
         <div className="au-footer-top">
           <div>
             <Logo />
-            <p>A small real-time operating system in Rust, for constrained microcontrollers.</p>
+            <p>The small operating system below your product.</p>
           </div>
           {columns.map(([title, links]) => (
             <nav key={title} aria-label={title}>

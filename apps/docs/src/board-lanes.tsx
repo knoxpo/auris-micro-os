@@ -83,8 +83,9 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const choice = one('.au-boards-ways > button');
   const numbers = all('.au-panels[data-count="3"] > *');
   const family = all('.au-family > *');
+  const rivals = one('.au-rivals');
   const closing = one('.au-closing');
-  if (!hero || !name || modules.length !== 5 || !around || !emulator || !layers || !text || !boards || !choice || !closing) return null;
+  if (!hero || !name || modules.length !== 5 || !around || !emulator || !layers || !text || !boards || !choice || !rivals || !closing) return null;
   if (!slabs.length || !sides.length || !numbers.length || !family.length) return null;
 
   const width = origin.width;
@@ -219,8 +220,15 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const centre = closing.middle;
   link(
     spread(family, 'bottom').map(([x]) => [x, profilesBox.bottom]),
-    row(bundle(centre, wide ? family.length : count, pitch), closing.top),
+    row(bundle(port, wide ? family.length : count, pitch), rivals.top),
     profilesBox.bottom,
+    rivals.top,
+  );
+  reach(rivals);
+  link(
+    row(bundle(centre, count, pitch), rivals.bottom),
+    row(bundle(centre, count, pitch), closing.top),
+    rivals.bottom,
     closing.top,
     { middle: centre },
   );

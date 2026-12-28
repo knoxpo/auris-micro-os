@@ -97,7 +97,7 @@ await writeFile(
     id: `${base}/`,
     name: 'Auris Micro OS',
     short_name: 'Auris',
-    description: 'A small real-time operating system in Rust: its documentation, also without a network.',
+    description: 'The small operating system below your product, and its documentation, also without a network.',
     lang: 'en',
     start_url: `${base}/`,
     scope: `${base}/`,

@@ -16,8 +16,8 @@ export function Hero({ outlets }: { outlets: Outlets }) {
           to hardware.
         </h1>
         <p>
-          Auris Micro OS is a small real-time operating system in Rust, with a kernel and a
-          bootloader of its own.
+          Auris is the small operating system below your product. It reacts in time, comes back
+          from a bad update, and tells you why something failed.
         </p>
         <div className="flex flex-wrap gap-3">
           <Link to="/docs/quick-start" className="au-button" data-primary>

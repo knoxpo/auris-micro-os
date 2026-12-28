@@ -50,7 +50,8 @@ address on GitHub, because links to files always lead to `main`.
 ## The comparison
 
 `src/compare.ts` holds what `/compare` says about other systems, with the sources of each. Read those again
-before you change a fact, then change the date in `checked`.
+before you change a fact, then change the date in `checked`. `/compare?with=zephyr` opens with that system chosen,
+and the home page links to each this way.
 
 ## The install page
 

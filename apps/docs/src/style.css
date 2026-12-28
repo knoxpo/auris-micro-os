@@ -1981,85 +1981,302 @@ a:has(> .au-install-link):hover {
   }
 }
 
-/* Seven systems with a few words in each cell. */
-.au-compared-systems table {
-  min-width: 76rem;
+/* Auris beside one system, or beside all of them with a few words in each cell. */
+.au-compared-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+.au-compared-choices button {
+  min-height: 2.5rem;
+  padding: 0.375rem 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
   font-size: 0.875rem;
+  font-weight: 500;
+}
+.au-compared-choices button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-compared-choices button[aria-pressed="true"] {
+  border-color: var(--color-fd-primary);
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+}
+.au-compared-choices button:focus-visible {
+  outline: 3px solid var(--color-fd-primary);
+  outline-offset: 3px;
+}
+.au-compared-systems table {
+  min-width: 0;
+  table-layout: fixed;
 }
 .au-compared-systems :is(th, td) {
-  width: 9.5rem;
-  padding: 0.75rem 1rem;
-  line-height: 1.45;
+  padding-block: 1rem;
+  line-height: 1.5;
   vertical-align: top;
 }
 .au-compared-systems td {
+  overflow-wrap: break-word;
   white-space: normal;
 }
-.au-compared-systems :is(thead td, tbody th) {
+.au-compared-systems :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
   position: sticky;
   left: 0;
+  z-index: 1;
+  width: 26%;
   background: var(--color-fd-card);
 }
-.au-compared-systems tr > :nth-child(2) {
+.au-compared-systems tr:not(.au-compared-group) > :nth-child(2) {
   background: color-mix(in srgb, var(--color-fd-primary) 8%, transparent);
   color: var(--color-fd-foreground);
+}
+.au-compared-systems .au-compared-group th {
+  padding-block: 1.125rem 0.875rem;
+  background: color-mix(in oklab, var(--color-fd-muted) 55%, var(--color-fd-card));
+  font: 600 1rem var(--font-display);
+}
+/* It stays in view while all systems scroll to the side. */
+.au-compared-group span {
+  position: sticky;
+  left: 0.75rem;
+}
+.au-compared-group small {
+  margin-inline-start: 0.625rem;
+  color: var(--color-fd-muted-foreground);
+  font: 400 0.875rem var(--font-sans);
+}
+.au-compared-systems[data-all] table {
+  min-width: 76rem;
+  font-size: 0.875rem;
+}
+.au-compared-systems[data-all] :is(th, td) {
+  padding-inline: 1rem;
+}
+.au-compared-systems[data-all] :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
+  width: 9.5rem;
+}
+@media (max-width: 40rem) {
+  .au-compared-systems:not([data-all]) table {
+    font-size: 0.8125rem;
+  }
+  .au-compared-systems:not([data-all]) :is(th, td) {
+    padding-inline: 0.75rem;
+  }
+  .au-compared-systems:not([data-all]) :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
+    width: 31%;
+    min-width: 0;
+  }
+  .au-compared-group small {
+    display: block;
+    margin: 0.25rem 0 0;
+    font-size: 0.8125rem;
+  }
 }
 .au-points[data-count="4"] {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
 }
-.au-versus [role="status"] {
-  margin-top: 1.5rem;
+.au-product:has(.au-versus) .au-traces {
+  /* Only beside the heading: below it, the lanes between the two boards are the ones to see. */
+  mask-image: linear-gradient(#000 12%, transparent 30%);
 }
-.au-versus [role="status"] > p {
-  max-width: 46rem;
-  line-height: 1.6;
+.au-versus {
+  display: grid;
+  gap: 1.5rem;
+}
+.au-versus-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.au-versus-choices button {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  text-align: start;
+  transition: border-color 200ms;
+}
+.au-versus-choices strong {
+  font: 600 1.0625rem var(--font-display);
+}
+.au-versus-choices span {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.au-versus-choices button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-versus-choices button[aria-pressed="true"] {
+  border-color: var(--color-fd-primary);
+  background: color-mix(in oklab, var(--color-fd-primary) 14%, var(--color-fd-card));
 }
 .au-versus-sides {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 2rem 3rem;
-  margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid #343849;
+  gap: 1.25rem;
 }
-.au-versus-sides > div {
+.au-versus-sides > article {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  padding: 1.75rem;
+}
+.au-versus-sides > article:first-child {
+  border-color: #7475d6;
 }
 .au-versus h2 {
-  font: 600 1.125rem var(--font-display);
+  font: 700 1.75rem / 1.1 var(--font-display);
+  letter-spacing: -0.03em;
+}
+.au-versus article > p {
+  color: #b8bbcb;
+}
+.au-versus h3 {
+  margin-top: 0.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #343849;
+  font: 600 1.0625rem var(--font-display);
 }
 .au-versus ul {
   display: grid;
   gap: 0.75rem;
+  margin-bottom: 0.5rem;
 }
 .au-versus li {
   display: grid;
   grid-template-columns: 1rem 1fr;
   gap: 0.75rem;
-  color: #b8bbcb;
   font-size: 0.9375rem;
   line-height: 1.5;
 }
 .au-versus li svg {
   width: 1rem;
+  height: 1.40625rem;
   color: #b0b1ff;
 }
-.au-versus-sides p {
+.au-versus article > .au-versus-take {
   margin-top: auto;
   padding: 0.875rem 1rem;
   border-radius: var(--auris-radius-control);
   background: #26284a;
+  color: #f8f7f3;
   line-height: 1.5;
 }
+/* Four lanes with a contact at each end join the two, as between the panels of the home page. */
+.au-versus-plug {
+  position: absolute;
+  display: none;
+}
+@media (min-width: 48rem) {
+  .au-versus-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 @media (min-width: 64rem) {
-  .au-versus .au-choices {
+  .au-versus-choices {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  /* The longest text fits, so nothing below moves when another system is chosen. */
-  .au-versus [role="status"] {
-    min-height: 27rem;
+  .au-versus-sides {
+    grid-template-columns: 1fr 1fr;
+    gap: 3.5rem;
+    /* The longest text fits, so nothing below moves when another system is chosen. */
+    min-height: 32.5rem;
+  }
+  .au-versus-plug {
+    top: 2.125rem;
+    left: 50%;
+    display: grid;
+    gap: 0.5rem;
+    width: 4rem;
+    translate: -50% 0;
+  }
+  .au-versus-plug i {
+    height: 6px;
+    background:
+      linear-gradient(#b99b58, #b99b58) left / 10px 6px no-repeat,
+      linear-gradient(#b99b58, #b99b58) right / 10px 6px no-repeat,
+      linear-gradient(#7475d6, #7475d6) center / 100% 2px no-repeat;
+  }
+}
+
+/* The way there from the home page. */
+.au-rivals {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-border);
+  transition: border-color 300ms;
+}
+.au-rivals > div {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1rem;
+  padding: 2rem;
+  background: var(--color-fd-card);
+}
+.au-rivals h3 {
+  font: 700 1.5rem / 1.2 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.au-rivals p {
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.6;
+}
+.au-rivals .au-button {
+  margin-top: 0.5rem;
+}
+.au-rivals ul {
+  display: grid;
+  gap: 1px;
+}
+.au-rivals li a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  height: 100%;
+  padding: 1.25rem 1.5rem;
+  background: var(--color-fd-card);
+  transition: background 200ms;
+}
+.au-rivals li a:hover {
+  background: color-mix(in oklab, var(--color-fd-primary) 10%, var(--color-fd-card));
+}
+.au-rivals li strong {
+  font: 600 1.0625rem var(--font-display);
+}
+.au-rivals li span {
+  grid-row: 2;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-rivals li svg {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  width: 1rem;
+  color: var(--color-fd-primary);
+}
+.au-rivals a:focus-visible {
+  outline-offset: -3px;
+}
+@media (min-width: 40rem) {
+  .au-rivals ul {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (min-width: 64rem) {
+  .au-rivals {
+    grid-template-columns: 1fr 2fr;
   }
 }
 .au-sources {

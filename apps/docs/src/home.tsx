@@ -7,6 +7,7 @@ import { CliScene } from './cli-scene';
 import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
 import type { Outlets } from './lanes';
+import { besides, systems } from './compare';
 import { ModuleMark } from './marks';
 import { Command, Section, SiteLayout } from './product';
 import { Name } from './name';
@@ -179,6 +180,32 @@ function Ecosystem() {
   );
 }
 
+/** The way to the comparison: Auris on one side, and the systems that a reader may know. */
+function Rivals() {
+  return (
+    <div className="au-rivals">
+      <div>
+        <h3>Auris, and what you know</h3>
+        <p>What Auris does differently, where the other one is ahead, and when to take which.</p>
+        <Link to="/compare" className="au-button" data-primary>
+          Compare Auris
+        </Link>
+      </div>
+      <ul>
+        {systems.map(({ id, name, kind }) => (
+          <li key={id}>
+            <Link to={besides(id)}>
+              <strong>{name}</strong>
+              <span>{kind}</span>
+              <ArrowRight />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const numbers = [
   ['4.0 µs', 'from one thread to the next'],
   ['5.2 µs', 'from an interrupt to the waiting thread, on an idle system'],
@@ -303,6 +330,13 @@ export function Home() {
             }
           >
             <ProfilePanel />
+          </Section>
+
+          <Section
+            title="Do you use another system?"
+            text="There are good ones, and most can do more than Auris today. Choose yours to see the two side by side."
+          >
+            <Rivals />
           </Section>
 
           <section className="au-closing">

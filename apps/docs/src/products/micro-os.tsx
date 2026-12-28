@@ -236,7 +236,7 @@ export default function MicroOs() {
     <ProductPage
       name="Auris Micro OS"
       headline="A small system that keeps time."
-      lead="The pump has to stop now, also while the device writes a log. Auris Micro OS always runs the most urgent thread, on microcontrollers with little memory."
+      lead="The pump has to stop now, also while the device writes a log. Auris Micro OS always runs the most urgent thread. It is written in Rust, for microcontrollers with little memory."
       start={['Get started', '/docs/quick-start']}
       hero={<Scheduler />}
       closing={{
