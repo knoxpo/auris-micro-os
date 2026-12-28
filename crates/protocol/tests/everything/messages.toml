@@ -1,0 +1,108 @@
+# A schema with every type, limit and setting, for the tests.
+schema = 1
+name = "every_thing"
+version = [2, 3]
+reasons = { too_hot = 128, lid_open = 200 }
+
+[[enum]]
+name = "Colour"
+values = { red = 3, green = 1, dark_blue = 255 }
+
+[[enum]]
+name = "Side"
+values = { left = 0, right = 1 }
+
+[[lease]]
+id = 9
+name = "motor"
+
+[[lease]]
+id = 0
+name = "horn"
+
+[[command]]
+id = 1
+name = "Numbers"
+role = "user"
+fields = [
+  { name = "on", type = "bool" },
+  { name = "a", type = "u8", min = 5 },
+  { name = "b", type = "u16", min = 300, max = 40000 },
+  { name = "c", type = "u32", max = 4000000000 },
+  { name = "d", type = "i8", min = -5, max = 5 },
+  { name = "e", type = "i16", min = -300 },
+  { name = "f", type = "i32", max = -7 },
+  { name = "side", type = "Side" },
+]
+reply = [
+  { name = "sum", type = "i32", unit = "mm" },
+  { name = "note", type = "text", max = 5 },
+]
+
+[[command]]
+id = 2
+name = "Texts"
+role = "owner"
+lease = "motor"
+fields = [
+  { name = "title", type = "text", max = 40 },
+  { name = "data", type = "bytes", max = 64 },
+]
+
+[[command]]
+id = 126
+name = "Lists"
+role = "user"
+lease = "horn"
+repeat = true
+since = 1
+fields = [
+  { name = "flags", type = "[bool; 3]" },
+  { name = "colours", type = "[Colour; 2]" },
+  { name = "levels", type = "[i16; 3]", min = -100, max = 100 },
+  { name = "one", type = "[u32; 1]" },
+]
+
+# Each version since the first one added some fields.
+[[command]]
+id = 3
+name = "Grown"
+role = "user"
+fields = [
+  { name = "first", type = "u8" },
+  { name = "second", type = "u16", since = 1, default = 500, min = 1 },
+  { name = "third", type = "Colour", since = 1, default = "dark_blue" },
+  { name = "fourth", type = "text", since = 2, default = "it's $5", max = 20 },
+  { name = "fifth", type = "bytes", since = 3, default = "", max = 4 },
+  { name = "sixth", type = "[i8; 2]", since = 3, default = -1 },
+  { name = "seventh", type = "bool", since = 3, default = true },
+]
+
+[[command]]
+id = 4
+name = "OnlyNew"
+role = "user"
+fields = [{ name = "level", type = "u8", since = 2, default = 7 }]
+
+[[command]]
+id = 5
+name = "Nothing"
+role = "owner"
+
+[[state]]
+id = 1
+name = "Place"
+fields = [
+  { name = "at", type = "[i32; 2]", unit = "mm" },
+  { name = "label", type = "text", max = 12 },
+  { name = "moving", type = "bool", since = 3, default = false },
+]
+
+[[state]]
+id = 126
+name = "Empty"
+
+[[telemetry]]
+id = 7
+name = "Motor"
+fields = [{ name = "current", type = "i32", unit = "mA" }]

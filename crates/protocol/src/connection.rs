@@ -1,0 +1,369 @@
+//! The requests of one phone, from Hello to the reply.
+
+use core::ops::Deref;
+
+use crate::auris::{Hello, Prove, Reason, Refused, Request, Role, VERSION, Welcome};
+use crate::limits::{BUSY_MS, MESSAGE, OPEN};
+use crate::message::{HEADER, Header, Message, Requests};
+use crate::wire::{Encode, Failed, Reader, Wrong};
+
+/// Shows that the phone at the other end has proved who it is. **Only the code that checks the label
+/// code, or the key from an earlier proof, may make one**, and only after it has stored the owner. That
+/// code does not exist yet. Until it does, a device refuses every request but Hello.
+#[derive(Debug)]
+pub struct Verified(Role);
+
+impl Verified {
+    /// `None` for [`Role::None`], which allows nothing.
+    pub fn new(role: Role) -> Option<Self> {
+        (role != Role::None).then_some(Self(role))
+    }
+}
+
+/// A short message that is ready to be sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Answer {
+    bytes: [u8; Welcome::MOST],
+    length: usize,
+}
+
+impl Answer {
+    fn new(header: Header, fields: &impl Encode) -> Self {
+        const { assert!(Refused::MOST <= Welcome::MOST) };
+        let mut bytes = [0; Welcome::MOST];
+        let length = header.write(fields, &mut bytes).map_or(0, <[u8]>::len);
+        Self { bytes, length }
+    }
+
+    /// `reason` is a [`Reason`], or one of the product from 128 up.
+    pub fn refused(group: u8, number: u16, reason: u8, wait_ms: u32) -> Self {
+        let header = Header {
+            group,
+            kind: Refused::KIND,
+            number,
+        };
+        let wait = wait_ms;
+        Self::new(header, &Refused { reason, wait })
+    }
+}
+
+impl Deref for Answer {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+}
+
+/// The right to answer one request, once.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use = "the phone waits for an answer"]
+pub struct Ticket {
+    connection: u32,
+    group: u8,
+    number: u16,
+    reply: u8,
+}
+
+/// What a message of the phone was.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use]
+pub enum Received<'a, C> {
+    /// Nothing for the program. Send this back.
+    Answer(Answer),
+    /// A request to Auris that this phone may make. Never `Hello` or `Prove`.
+    Auris(Ticket, Request<'a>),
+    /// A command of the product that this phone may give.
+    Product(Ticket, C),
+}
+
+/// Why a message was not written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The request came over an earlier connection.
+    Gone,
+    /// This message does not answer that request.
+    WrongReply,
+    /// It is larger than the buffer, or than the phone takes.
+    TooLarge,
+    /// A value breaks a limit of the schema.
+    Limit,
+    /// This phone may not see it: it has proved nothing, or has another version.
+    NotAllowed,
+}
+
+/// A reply that was not written. The request still waits, so refuse it with the ticket.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NotSent {
+    pub why: Why,
+    pub ticket: Ticket,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Agreed {
+    NoHello,
+    /// Another major version of the protocol. Only Hello works.
+    Nothing,
+    /// Another major version of the product's messages.
+    OnlyAuris,
+    All,
+}
+
+/// One connected phone. A new connection needs a new one of these.
+pub struct Connection {
+    id: u32,
+    /// The versions of the product's messages.
+    schema: [u8; 2],
+    remembered: Role,
+    agreed: Agreed,
+    role: Role,
+    /// The largest message that the phone takes.
+    largest: usize,
+    /// The numbers of the requests that wait for their answer. 0 is a free place.
+    open: [u16; OPEN],
+}
+
+impl Connection {
+    /// `id` is a number that no other connection since the start had. `schema` is the `VERSION` of
+    /// the product's messages. `remembered` is the role that this phone had the last time. The phone
+    /// is told, but it allows nothing.
+    pub fn new(id: u32, schema: [u8; 2], remembered: Role) -> Self {
+        Self {
+            id,
+            schema,
+            remembered,
+            agreed: Agreed::NoHello,
+            role: Role::None,
+            largest: 0,
+            open: [0; OPEN],
+        }
+    }
+
+    /// Lets the phone do what its role allows, until the connection ends.
+    pub fn verify(&mut self, proof: Verified) {
+        self.role = proof.0;
+    }
+
+    /// Checks one message of the phone, in this order: header, version, group and kind, Hello and
+    /// proof, role, fields, lease, requests that wait. The first that fails decides the answer.
+    ///
+    /// `holds` says whether this phone holds the lease of a scope. Without leases, it is `|_| false`.
+    pub fn receive<'a, C: Requests<'a>>(
+        &mut self,
+        message: &'a [u8],
+        holds: impl FnOnce(u8) -> bool,
+    ) -> Received<'a, C> {
+        let Some((header, fields)) = Header::split(message) else {
+            return Received::Answer(Answer::refused(0, 0, Reason::Malformed.into(), 0));
+        };
+        let checked = if message.len() > MESSAGE {
+            Err(Reason::TooLarge)
+        } else {
+            self.check(header, fields, holds)
+        };
+        checked.unwrap_or_else(|reason| {
+            let wait = if reason == Reason::Busy { BUSY_MS } else { 0 };
+            let Header { group, number, .. } = header;
+            Received::Answer(Answer::refused(group, number, reason.into(), wait))
+        })
+    }
+
+    fn check<'a, C: Requests<'a>>(
+        &mut self,
+        header: Header,
+        fields: &'a [u8],
+        holds: impl FnOnce(u8) -> bool,
+    ) -> Result<Received<'a, C>, Reason> {
+        let Header {
+            group,
+            kind,
+            number,
+        } = header;
+        if number == 0 {
+            return Err(Reason::Malformed);
+        }
+        if (group, kind) == (Hello::GROUP, Hello::KIND) {
+            return self.hello(number, fields).map(Received::Answer);
+        }
+        let product = matches!(group, 0x40..=0x42);
+        match self.agreed {
+            Agreed::Nothing => return Err(Reason::Version),
+            Agreed::OnlyAuris if product => return Err(Reason::Version),
+            _ => {}
+        }
+        let rule = if product {
+            C::rule(group, kind)
+        } else {
+            Request::rule(group, kind)
+        };
+        let rule = rule.ok_or(Reason::Unknown)?;
+        if self.agreed == Agreed::NoHello {
+            return Err(Reason::NotProved);
+        }
+        // The proof is not built, so it is a kind that this device does not know.
+        if (group, kind) == (Prove::GROUP, Prove::KIND) {
+            return Err(Reason::Unknown);
+        }
+        if self.role == Role::None {
+            return Err(Reason::NotProved);
+        }
+        if (self.role as u8) < rule.role as u8 {
+            return Err(Reason::NotAllowed);
+        }
+        let ticket = Ticket {
+            connection: self.id,
+            group,
+            number,
+            reply: rule.reply,
+        };
+        let from = &mut Reader::new(fields);
+        let received = if product {
+            C::read(group, kind, from).map(|command| Received::Product(ticket, command))
+        } else {
+            Request::read(group, kind, from).map(|request| Received::Auris(ticket, request))
+        }?;
+        if rule.lease.is_some_and(|scope| !holds(scope)) {
+            return Err(Reason::NeedsLease);
+        }
+        if self.open.contains(&number) {
+            return Err(Reason::Malformed);
+        }
+        let free = self.open.iter_mut().find(|open| **open == 0);
+        *free.ok_or(Reason::Busy)? = number;
+        Ok(received)
+    }
+
+    /// The first Hello with the right major version counts. After another one, the phone may try
+    /// again.
+    fn hello(&mut self, number: u16, fields: &[u8]) -> Result<Answer, Reason> {
+        if matches!(self.agreed, Agreed::OnlyAuris | Agreed::All) {
+            return Err(Reason::NotNow);
+        }
+        // Only these bytes are the same in every major version.
+        let mut from = Reader::new(fields);
+        let protocol: [u8; 2] = from.value()?;
+        let schema: [u8; 2] = from.value()?;
+        if protocol[0] != VERSION[0] {
+            self.agreed = Agreed::Nothing;
+        } else {
+            let hello: Hello = Reader::new(fields).value()?;
+            self.largest = hello.largest.into();
+            self.agreed = if schema[0] == self.schema[0] {
+                Agreed::All
+            } else {
+                Agreed::OnlyAuris
+            };
+        }
+        let header = Header {
+            group: Welcome::GROUP,
+            kind: Welcome::KIND,
+            number,
+        };
+        let welcome = Welcome {
+            protocol: VERSION,
+            schema: self.schema,
+            largest: MESSAGE as u16,
+            remembered: self.remembered,
+        };
+        Ok(Answer::new(header, &welcome))
+    }
+
+    fn is_open(&self, ticket: &Ticket) -> bool {
+        ticket.connection == self.id && self.open.contains(&ticket.number)
+    }
+
+    fn close(&mut self, ticket: &Ticket) {
+        for open in &mut self.open {
+            if *open == ticket.number {
+                *open = 0;
+            }
+        }
+    }
+
+    fn write<'b>(
+        &self,
+        header: Header,
+        message: &impl Message,
+        out: &'b mut [u8],
+    ) -> Result<&'b [u8], Why> {
+        let room = out.len().min(self.largest).min(MESSAGE);
+        let written = header.write(message, &mut out[..room]);
+        written.map_err(|failed| match failed {
+            Failed::NoRoom => Why::TooLarge,
+            Failed::Limit => Why::Limit,
+        })
+    }
+
+    /// Writes the reply to a request into `out`.
+    pub fn reply<'b, M: Message>(
+        &mut self,
+        ticket: Ticket,
+        reply: &M,
+        out: &'b mut [u8],
+    ) -> Result<&'b [u8], NotSent> {
+        let header = Header {
+            group: ticket.group,
+            kind: ticket.reply,
+            number: ticket.number,
+        };
+        let written = if !self.is_open(&ticket) {
+            Err(Why::Gone)
+        } else if (M::GROUP, M::KIND) != (header.group, header.kind) {
+            Err(Why::WrongReply)
+        } else {
+            self.write(header, reply, out)
+        };
+        match written {
+            Ok(message) => {
+                self.close(&ticket);
+                Ok(message)
+            }
+            Err(why) => Err(NotSent { why, ticket }),
+        }
+    }
+
+    /// Says no to a request. `reason` is a [`Reason`], or one of the product from 128 up. A
+    /// `wait_ms` of 0 means that time alone does not help. `None` if the connection is gone.
+    pub fn refuse(
+        &mut self,
+        ticket: Ticket,
+        reason: impl Into<u8>,
+        wait_ms: u32,
+    ) -> Option<Answer> {
+        if !self.is_open(&ticket) {
+            return None;
+        }
+        self.close(&ticket);
+        let Ticket { group, number, .. } = ticket;
+        Some(Answer::refused(group, number, reason.into(), wait_ms))
+    }
+
+    /// Writes a message that nobody asked for: a changed record, a reading, or the end of a lease.
+    pub fn tell<'b, M: Message>(&self, message: &M, out: &'b mut [u8]) -> Result<&'b [u8], Why> {
+        let agreed = match self.agreed {
+            Agreed::All => true,
+            Agreed::OnlyAuris => M::GROUP < 0x40,
+            Agreed::NoHello | Agreed::Nothing => false,
+        };
+        if !agreed || self.role == Role::None {
+            return Err(Why::NotAllowed);
+        }
+        let header = Header {
+            group: M::GROUP,
+            kind: M::KIND,
+            number: 0,
+        };
+        self.write(header, message, out)
+    }
+}
+
+impl From<Wrong> for Reason {
+    fn from(wrong: Wrong) -> Self {
+        match wrong {
+            Wrong::Malformed => Self::Malformed,
+            Wrong::OutOfRange => Self::OutOfRange,
+        }
+    }
+}
+
+const _: () = assert!(HEADER + 6 == Hello::MOST);

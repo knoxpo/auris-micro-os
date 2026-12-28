@@ -23,6 +23,7 @@ auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
 auris-macros = { path = "crates/macros" }
+auris-protocol = { path = "crates/protocol" }
 # Drivers of components. They know no chip, no pin and no kernel.
 auris-adc-voltage = { path = "drivers/adc-voltage" }
 auris-gpio-button = { path = "drivers/gpio-button" }

@@ -1,0 +1,39 @@
+# The schema of proposals/connect-protocol.md. A test compares the two.
+schema = 1
+name = "lamp"
+version = [1, 1]
+
+[[enum]]
+name = "Mode"
+values = { off = 0, steady = 1, blink = 2 }
+
+[[command]]
+id = 1
+name = "SetLight"
+role = "user"
+lease = "light"
+repeat = true          # doing it twice is the same as once
+fields = [
+  { name = "level", type = "u8", unit = "%", max = 100 },
+  { name = "fade_ms", type = "u16", unit = "ms", since = 1, default = 0 },
+]
+
+[[state]]
+id = 1
+name = "Light"
+fields = [
+  { name = "mode", type = "Mode" },
+  { name = "level", type = "u8", unit = "%" },
+]
+
+[[telemetry]]
+id = 1
+name = "Supply"
+fields = [
+  { name = "voltage", type = "u16", unit = "mV" },
+  { name = "temperature", type = "i16", unit = "0.1 C" },
+]
+
+[[lease]]
+id = 1
+name = "light"

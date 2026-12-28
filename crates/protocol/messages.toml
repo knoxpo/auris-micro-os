@@ -1,0 +1,162 @@
+# The messages of Auris itself, in the format of a product's messages.toml. Only this file may use
+# [[message]], which names its group. After a change, run
+# `cargo run -p auris-schema -- auris`, and raise the version if docs/connect-messages.md says so.
+schema = 1
+name = "auris"
+version = [1, 0]
+
+[[enum]]
+name = "Role"
+values = { none = 0, user = 1, owner = 2 }
+
+[[enum]]
+name = "Reason"
+values = { unknown = 1, malformed = 2, too_large = 3, version = 4, not_proved = 5, not_allowed = 6, closed = 7, blocked = 8, busy = 9, out_of_range = 10, needs_lease = 11, lease_taken = 12, not_now = 13, failed = 14 }
+
+# The versions in Hello and Welcome never move, in any version.
+[[message]]
+group = 0
+kind = 1
+name = "Hello"
+role = "none"
+reply = "Welcome"
+fields = [
+  { name = "protocol", type = "[u8; 2]" },
+  { name = "schema", type = "[u8; 2]" },
+  { name = "largest", type = "u16", unit = "bytes", min = 128 },
+]
+
+[[message]]
+group = 0
+kind = 129
+name = "Welcome"
+fields = [
+  { name = "protocol", type = "[u8; 2]" },
+  { name = "schema", type = "[u8; 2]" },
+  { name = "largest", type = "u16", unit = "bytes" },
+  { name = "remembered", type = "Role" },
+]
+
+# The same in every group.
+[[message]]
+group = 0
+kind = 255
+name = "Refused"
+fields = [
+  { name = "reason", type = "u8" },
+  { name = "wait", type = "u32", unit = "ms" },
+]
+
+# The largest proof depends on the method, which is not chosen. Nothing answers Prove yet.
+[[message]]
+group = 1
+kind = 1
+name = "Prove"
+role = "none"
+reply = "Proved"
+secret = true
+fields = [{ name = "proof", type = "bytes", max = 256 }]
+
+[[message]]
+group = 1
+kind = 129
+name = "Continue"
+secret = true
+fields = [{ name = "proof", type = "bytes", max = 256 }]
+
+[[message]]
+group = 1
+kind = 130
+name = "Proved"
+fields = [{ name = "role", type = "Role" }]
+
+[[message]]
+group = 1
+kind = 2
+name = "GetDevice"
+role = "user"
+reply = "Device"
+
+[[message]]
+group = 1
+kind = 131
+name = "Device"
+fields = [
+  { name = "id", type = "[u8; 16]" },
+  { name = "product", type = "text", max = 32 },
+  { name = "name", type = "text", max = 32 },
+  { name = "firmware", type = "[u16; 3]" },
+]
+
+[[message]]
+group = 1
+kind = 3
+name = "SetName"
+role = "owner"
+reply = "Done"
+repeat = true
+fields = [{ name = "name", type = "text", max = 32 }]
+
+[[message]]
+group = 1
+kind = 4
+name = "ForgetOthers"
+role = "owner"
+reply = "Done"
+repeat = true
+
+[[message]]
+group = 1
+kind = 132
+name = "Done"
+
+[[message]]
+group = 2
+kind = 1
+name = "Sync"
+role = "user"
+reply = "Synced"
+repeat = true
+fields = [{ name = "start", type = "u32" }, { name = "revision", type = "u32" }]
+
+[[message]]
+group = 2
+kind = 129
+name = "Synced"
+fields = [{ name = "start", type = "u32" }, { name = "revision", type = "u32" }]
+
+[[message]]
+group = 3
+kind = 1
+name = "Take"
+role = "user"
+reply = "Given"
+repeat = true
+fields = [{ name = "scope", type = "u8" }, { name = "time", type = "u16", unit = "ms" }]
+
+[[message]]
+group = 3
+kind = 2
+name = "Release"
+role = "user"
+reply = "Released"
+repeat = true
+fields = [{ name = "scope", type = "u8" }]
+
+[[message]]
+group = 3
+kind = 129
+name = "Given"
+fields = [{ name = "scope", type = "u8" }, { name = "time", type = "u16", unit = "ms" }]
+
+[[message]]
+group = 3
+kind = 130
+name = "Released"
+fields = [{ name = "scope", type = "u8" }]
+
+[[message]]
+group = 3
+kind = 131
+name = "Ended"
+fields = [{ name = "scope", type = "u8" }]
