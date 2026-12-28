@@ -10,7 +10,7 @@ schema can still change until the security review.
 
 **A device refuses every request but Hello**, because the proof of the label code does not exist.
 So it also sends no state and no telemetry, and gives no lease. Messages are not sealed. Nothing here has
-run on the ESP32 or over Bluetooth, and the `auris` package does not have it yet.
+run on the ESP32, and no phone has tried it. The way over Bluetooth was tested on a computer, without a radio.
 
 ## The schema
 
@@ -38,7 +38,67 @@ cargo run -p auris-schema -- generate messages.toml src          # writes the co
 The last one writes `messages.rs` and `messages.dart`, and a test for each. The same schema always gives
 the same bytes. Commit them, and never change them by hand.
 
-## On the device
+## Over Bluetooth
+
+The feature `connect` of the `auris` package brings [Bluetooth](../apps/docs/content/docs/connect/device.md) and
+the service of Auris Connect. The generated messages also need `auris-protocol` in `Cargo.toml`. This is the
+part of a program that talks with one phone:
+
+```rust
+#[bluetooth::device(name = "Lamp", connections = 2)]
+struct Lamp {
+    connect: Connect,       // first, because the device advertises its first service
+}
+
+async fn serve(device: &Device<'_, Lamp>) {
+    while let Ok(phone) = device.advertise().await {
+        let mut session = device.connect.session(phone, messages::VERSION);
+        loop {
+            match session.next().await {
+                Next::Message => match session.receive::<messages::Command>(|_| None) {
+                    None => {}      // answered already
+                    Some(asked) => { /* what the phone asks for, and a ticket for the reply */ }
+                },
+                Next::Sent => {}    // room for more, for example the next record of the state
+                Next::Write(write) => { /* a value of another service of this device */ }
+                Next::Ended(ended) => break,
+            }
+        }
+    }
+}
+```
+
+For two phones, run it twice: `join(serve(device), serve(device))`. The whole program is in
+[examples/esp32/connect](../examples/esp32/connect/src/main.rs). **It has never run on a board.**
+
+- **No phone can do anything but say Hello.** `receive` gives `None` each time today. The program cannot change
+  that.
+- **Call `next` again and again.** Everything is sent in there, and there the time is measured. A program that
+  stops calling it keeps the phone and its place.
+- **`next` may be given up**, for example with `select`. The session goes on where it was. But if many packets are
+  still on their way, the confirmation of a write can get lost.
+- **Answers:** `session.answer` for a short one, `session.write` for what `reply`, `State::next` or `tell` write,
+  and `session.telemetry` for `Readings::next`. The last two do nothing for a phone without a proof. All three say
+  whether there was room.
+- **After the end** nothing is left of the connection. A phone that comes back starts from the beginning.
+- **When a phone may pair** is still up to the program, with `allow_pairing_until`.
+
+### Phones that stay silent
+
+The device disconnects a phone that has not done this in time. `Next::Ended` says which it was:
+
+| Stage | Time |
+|---|---|
+| Encrypt the connection | 30 s |
+| Say Hello | 5 s |
+| Prove who it is. Not possible yet, so every phone ends here | 60 s |
+| Take the next frame | 5 s for each |
+
+A program that uses `crates/protocol` without this has to measure the times itself. They are in `limits`.
+
+## Without Bluetooth
+
+This is what a `Session` does inside. A program needs it only for another kind of connection.
 
 ```rust
 #[rustfmt::skip]
@@ -119,13 +179,6 @@ stays is [not decided](../proposals/connect-protocol.md#what-c4-had-to-decide).
 When a connection ends, call `end(&phone)` on all three. Without it, the place of that phone stays taken, and
 there are only two.
 
-### Phones that stay silent
-
-**The package does not end a connection, and does not measure how long a phone takes.** The proposal gives a
-phone 30 seconds to encrypt, 5 for Hello and 60 for the proof. None of these limits is built. Until they are,
-the program has to measure them itself and disconnect such a phone. Otherwise two phones that never prove who
-they are keep both places, and the owner cannot connect.
-
 ### Where the proof comes in
 
 `phone.verify` gives a phone its role, and needs a `Verified`. **No program can make one.** The code that
@@ -199,3 +252,7 @@ The fan has five records, two leases and two kinds of readings. With 16 records 
 largest readings and one lease, these three take 1,124 bytes of RAM. The buffer for a message of 512 bytes
 takes 528 bytes. Without a call, the package adds nothing. This was measured by
 [building such a program](../benchmarks/connect-sync-a017640d8935.txt) with the settings of Auris, not by running it.
+
+Over Bluetooth, the `connect` example is 8,736 bytes larger than the same program that only sends frames back
+without reading them, and takes 2,880 bytes more RAM, half of it for each phone. That is
+[also from the build](../benchmarks/connect-over-bluetooth-b8613d3fbd10.txt).

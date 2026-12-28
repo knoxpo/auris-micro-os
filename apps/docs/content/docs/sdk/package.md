@@ -29,6 +29,7 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `crash_record`, `CrashRecord` | Reads the [crash records](../kernel/crash-records.md) |
 | `update` | [Signed updates over the cable](../ota/cable.md#add-it-to-a-program), with the feature `update` |
 | `bluetooth` | [A Bluetooth device for phones](../connect/device.md), with the feature `bluetooth` |
+| `connect` | [Messages between a device and an app](../../../../../docs/connect-messages.md#over-bluetooth), with the feature `connect`. A phone can only say Hello yet |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](../kernel/time.md) |

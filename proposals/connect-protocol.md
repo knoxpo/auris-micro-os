@@ -3,9 +3,11 @@
 Status: **proposal of 28 December 2026. Its eight decisions were agreed on the same day**, and are
 [at the end](#what-the-owner-decided). It is the base for C1 (the Bluetooth API) and C3 (the
 messages in Rust and Dart from one schema). The frames, messages, versions, roles, the schema, sync, leases
-and the queue of telemetry are built, and can still change. [This page](../docs/connect-messages.md) says how
-to use them. Pairing, the label code and sealing are not built, so a device refuses everything but Hello.
-While C4 was built, some answers were missing here. [They are at the end](#what-c4-had-to-decide). The
+and the queue of telemetry are built, and can still change. So is the way of the messages over Bluetooth, with
+the time limits, but no phone and no board has tried it. [This page](../docs/connect-messages.md) says how to
+use them. Pairing, the label code and sealing are not built, so a device refuses everything but Hello.
+Some answers were missing here, [for C4](#what-c4-had-to-decide) and
+[for the way over Bluetooth](#what-the-way-over-bluetooth-had-to-decide). They are at the end. The
 security review that the PRD asks for comes before the format and the pairing are frozen.
 
 The PRD v0.2 was read for this, sections 5, 6.6, 11, 12, 13, 15, 16, 17 and 21. The Auris
@@ -495,8 +497,13 @@ channel is needed for that.
 | Reply, seen by the app | 5 s | The app says “not known” and syncs. It does not say “failed” |
 | Lease | At most 10 s | The lease ends |
 
-**The limits for encryption, Hello and the proof are not built.** Until they are, a program has to measure them
-itself, or two silent phones keep both places.
+**The limits for encryption, Hello and the proof are built** in `crates/connect`, which disconnects the phone.
+No phone can end the last stage yet, so each one is disconnected after at most 95 seconds. The 10 seconds within
+the proof wait for the proof. One limit was added:
+
+| Time | Default | Then |
+|---|---|---|
+| A frame waits for the Bluetooth host to take it | 5 s | The device disconnects |
 
 The supervision timeout of Bluetooth has to be at least four times the longest flash erase (PRD). 4
 seconds are proposed. The phone has the last word on it.
@@ -607,7 +614,7 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 | Someone who | Can | Cannot |
 |---|---|---|
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
-| Has a radio, but not the code | Connect, and occupy one of the two places for up to 95 seconds each time, once [the time limits](#limits) are built. Try codes after the button was pressed | Send a command or become the owner |
+| Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds](#limits) each time, and come back at once. Make the other phone [wait](#what-the-way-over-bluetooth-had-to-decide) by taking no packets. Try codes after the button was pressed | Send a command or become the owner |
 | Relays during pairing | Break it off. Read and change messages if they are **not** sealed | Read or change sealed messages |
 | Sees the label and can press the button | Become a user, or the owner if there is none. As a user, keep a lease for as long as he is connected | Take over from an owner, without a factory reset |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
@@ -638,7 +645,8 @@ phone, the device, the radio out of reach, and a restart of the device.
 | C-03 | The power goes at every write of the owner, name and phones. A reset keeps the ID and the label code |
 | C-04 | A wrong code, no code, a known phone after a reset, and a relay in the 60 seconds |
 
-Rust and Dart, the messages and the sync are tested on a computer first, without a radio.
+Rust and Dart, the messages and the sync are tested on a computer first, without a radio. The way over
+Bluetooth is tested there too, in `crates/auris/tests/connect.rs`, with the real host on both sides.
 
 ### What of C-01 is tested
 
@@ -828,6 +836,27 @@ For the seventh, there are four ways:
   else waits.
 - **The owner can end the lease of a user.** It ends like any other: the output goes off first, and then the
   owner can take it. This needs a new message or a new meaning of `Take`.
+
+## What the way over Bluetooth had to decide
+
+`crates/connect` joins the messages with the Bluetooth of the `auris` package. It is a package of its own, so
+that the messages need neither Bluetooth nor a clock, and that a program with only Bluetooth does not hold them.
+The owner has not agreed to these answers yet:
+
+| | Question | Built |
+|---|---|---|
+| 1 | When does the time of a stage start? | Encryption with the connection. Hello when the connection is encrypted. The proof with Welcome. Only the first time counts, so pairing again or a second Hello gives no more time |
+| 2 | What if a phone takes no packets? | The device disconnects it after 5 seconds in which not one frame went out |
+| 3 | What if the phone has not subscribed to the replies? | The answer is lost, also Welcome. The app has to subscribe before Hello |
+| 4 | When does the device take the next write? | When the answer before it is with the Bluetooth host |
+| 5 | What may a program send to a phone without a proof? | Nothing. Its code for writing a message is not even called |
+
+**A phone that takes no packets holds up the other one.** The Bluetooth host has one queue of 8 packets for all
+phones. If one phone takes none, the others wait until it is disconnected. If it also goes on writing, the
+memory for packets is full, and what the other phone writes meanwhile is lost, without an answer. In the tests,
+the right phone was disconnected each time, and the other one worked again afterwards. But the layer cannot see
+whose packets are stuck. If both phones wait for an answer, it may disconnect the wrong one too. To solve it, the
+package below has to measure how long the controller holds the packets of each phone.
 
 ## Left out on purpose
 
