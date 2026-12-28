@@ -11,6 +11,9 @@ name = "auris-bootloader-esp32"
 test = false
 bench = false
 
+[features]
+signed-start = ["auris-chip-esp32/signed-start"]
+
 [dependencies]
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true

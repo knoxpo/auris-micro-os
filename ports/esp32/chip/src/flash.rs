@@ -154,6 +154,11 @@ impl Flash for RomFlash {
         // SAFETY: promised by `new`.
         check(unsafe { erase_uncached(offset / size) })
     }
+
+    #[cfg(feature = "signed-start")]
+    fn start_key(&mut self) -> Option<&mut dyn auris_boot::StartKey> {
+        Some(self)
+    }
 }
 
 fn check(status: i32) -> Result<(), FlashError> {

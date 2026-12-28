@@ -1,6 +1,6 @@
 """The tests of serial recovery, in Espressif's emulator or on the board. Called by
 recovery_test.sh. This program is the cable between the device and `auris`, so it can break it.
-Arguments: "emulator" and the emulator, or "board" and its port. Then `auris`, the project, its
+Arguments: "emulator" or "signed-start" and the emulator, or "board" and its port. Then `auris`, the project, its
 flash.bin, damaged flash, size of the profile, start and size of slot A, and a text that the
 program prints."""
 import os, pty, re, select, signal, subprocess, sys, tempfile, time, tty
@@ -83,11 +83,11 @@ class Device:
             except BlockingIOError:
                 pass
 
-    def recover(self, stop_after=None, then=None, seconds=400):
+    def recover(self, stop_after=None, then=None, seconds=400, build=False):
         """Runs `auris ota recover`. After so many bytes, `then` happens to the device."""
         self.sent, end = 0, time.monotonic() + seconds
         with tempfile.TemporaryFile() as out:
-            command = self.command = start_auris(self.port, NO_LSOF, out)
+            command = self.command = start_auris(self.port, NO_LSOF, out, build)
             while command.poll() is None:
                 self.move()
                 if time.monotonic() > end:
@@ -145,8 +145,9 @@ class Board(Device):
         os.close(self.out)
 
 
-def start_auris(port, environment, out):
-    return subprocess.Popen([auris, "ota", "recover", "--no-build", "--json", "--port", port],
+def start_auris(port, environment, out, build=False):
+    no_build = [] if build else ["--no-build"]
+    return subprocess.Popen([auris, "ota", "recover", *no_build, "--json", "--port", port],
                             cwd=project, env=environment, stdin=subprocess.DEVNULL, stdout=out,
                             stderr=subprocess.STDOUT)
 
@@ -203,6 +204,28 @@ def in_emulator(folder):
     device.turn_off()
 
 
+def with_signed_start(folder):
+    """The bootloader has signed start on, and the program in slot A is not signed."""
+    device = Emulated(folder, damaged)
+    device.turn_on()
+    check(device.wait(WAITS) and b"not signed with this key" in device.seen,
+          "the bootloader refuses the unsigned program and waits")
+    code, text = device.recover()
+    check(code == 1 and "not signed with the start key" in text, "auris says that it is not signed")
+    device.wait(runs, seconds=2)
+    check(runs not in device.seen, "it does not start after the transfer either")
+    device.turn_off()
+    device.turn_on()
+    check(device.wait(WAITS) and runs not in device.seen, "nor after the next start")
+    code, text = device.recover(build=True)
+    check(code == 0, "auris builds it again, which signs it, and the bootloader takes it")
+    check(device.wait(runs), "the signed program runs")
+    device.turn_off()
+    device.turn_on()
+    check(device.wait(runs) and WAITS not in device.seen, "it starts again")
+    device.turn_off()
+
+
 def on_board():
     device = Board()
     device.open(reset=True)
@@ -232,9 +255,9 @@ def on_board():
     device.close()
 
 
-if kind == "emulator":
+if kind != "board":
     with tempfile.TemporaryDirectory() as folder:
-        in_emulator(folder)
+        {"emulator": in_emulator, "signed-start": with_signed_start}[kind](folder)
 else:
     on_board()
 print("recovery tests done, " + ("FAILED" if failed else "all passed"))

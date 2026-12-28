@@ -17,6 +17,7 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | [`auris monitor`](monitor.md) | Restarts the board and shows its output |
 | [`auris ota`](ota.md) | Makes a key, signs a release, and sends it to a device that runs |
 | [`auris ota recover`](../ota/recovery.md) | Sends a program to a bootloader that has none it can start |
+| [`auris start-key`](../ota/signed-start.md) | Makes the key for signed start |
 | `auris board check`, `auris board init` | [Checks](../boards/checks.md) a board file, and starts a new one |
 | `auris inspect pins`, `auris inspect memory` | Shows the wiring of the project, and what takes its flash and memory |
 | [`auris inspect crashes`](crashes.md) | Reads the crash records from the board |

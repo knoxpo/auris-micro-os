@@ -1,10 +1,7 @@
 //! `auris inspect crashes`: reads the crash records from the board. The program on it does not have
 //! to run for that, so it works too with one that crashes at every start.
 
-use std::{env, ffi::OsStr, fs, process};
-
 use auris_crash::{Kind, RECORD_LEN, Record, StackUse};
-use auris_pack::FlashLayout;
 
 use crate::{
     board, build,
@@ -21,7 +18,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         port => port::choose(port),
     }?;
     port::check_free(&port)?;
-    let bytes = read(layout, &port)?;
+    let area = layout.crash_and_logs;
+    let bytes = board::read(&port, area.start..area.end, "Reading the board")?;
     let records = records(&bytes, layout.boot.sector_size as usize);
     if json {
         return Ok(object(&[
@@ -42,31 +40,6 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         port.display(),
         shown.join("\n\n")
     ))
-}
-
-fn read(layout: &FlashLayout, port: &std::path::Path) -> Result<Vec<u8>, Failure> {
-    let area = layout.crash_and_logs;
-    let file = env::temp_dir().join(format!("auris-crashes-{}.bin", process::id()));
-    let (start, size) = (
-        format!("{:#x}", area.start),
-        format!("{:#x}", area.end - area.start),
-    );
-    let args = [
-        OsStr::new("read-flash"),
-        OsStr::new(&start),
-        OsStr::new(&size),
-        file.as_os_str(),
-    ];
-    let result = board::run(port, "hard-reset", &args, "Reading the board", |problem| {
-        format!(
-            "cannot read from the board on {}: {problem}. Check the cable, hold the board's BOOT button if it has one, and try again",
-            port.display()
-        )
-    });
-    let bytes = fs::read(&file);
-    let _ = fs::remove_file(&file);
-    result?;
-    bytes.map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))
 }
 
 /// The latest first. Each sector holds one record at its start, or none.

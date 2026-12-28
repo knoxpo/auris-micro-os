@@ -14,7 +14,7 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
 | M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 11 items done, the other 5 partly | `main` |
-| M4 Auris OTA core | 4 of 12 items done, 6 partly | `phase/4-ota-core` |
+| M4 Auris OTA core | 5 of 13 items done, 6 partly | `phase/4-ota-core` |
 | Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `phase/4-ota-core` |
 | M5 to M10 | Not started | |
 
@@ -49,8 +49,9 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | Diagnostics | [Crash records](kernel/crash-records.md) work on the ESP32. Missing: the compact log |
 | Power cuts at 11 points | Simulated on the computer, and resets on the ESP32. Missing: real ones. [The script](contributing/scripts.md#real-power-cuts) for them is ready |
 | Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. Missing: a service that knows the power |
-| Secure boot | Not started |
-| A signed start and a refused start, U-05 | Not started |
+| [Signed start](ota/signed-start.md), a switch in our bootloader | On the branch `feature/secure-boot`. Works on the computer and in the emulator. Not tried on the ESP32 |
+| Secure boot of the chip | Not finished. [The software](../../../../proposals/secure-boot.md) works in the emulator. It needs a second board |
+| A signed start and a refused start on a chip, U-05 | Not started, needs a second board |
 
 ## Still open in the boards phase
 

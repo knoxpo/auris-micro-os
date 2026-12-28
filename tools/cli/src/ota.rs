@@ -1,6 +1,6 @@
 //! `auris ota`: makes the keys, signs a release, and brings it to a device over the cable.
 
-mod key;
+pub mod key;
 mod link;
 mod release;
 
@@ -8,13 +8,14 @@ use std::{fs, path::PathBuf, time::Instant};
 
 use auris_ota::{Boards, MAX_MANIFEST, Manifest, epoch::Epoch};
 use auris_ota_link::State;
+use auris_pack::signing;
 
 use crate::{
     build,
     commands::Options,
     monitor,
     output::{Failure, object, string},
-    port, project, serial, ui,
+    port, project, serial, start_key, ui,
 };
 use key::PrivateKey;
 use link::Link;
@@ -125,7 +126,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
             let image = if options.has("--no-build") {
                 build::existing(locked)?
             } else {
-                build::build(locked, false)?.0
+                build::build(locked, false, None)?.0
             };
             (image.flash, image.folder)
         }
@@ -169,6 +170,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         None => folder.join(format!("{product}-{version}.ota")),
     };
     release::write(&out, &release)?;
+    let start = signing::signed_by(image).map(|id| start_key::short(&id));
     if json {
         return Ok(object(&[
             ("ok", "true".into()),
@@ -180,6 +182,10 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
             ("epoch", epoch.to_string()),
             ("build", string(&build)),
             ("image_bytes", image.len().to_string()),
+            (
+                "start_key",
+                start.as_ref().map_or("null".into(), |id| string(id)),
+            ),
         ]));
     }
     let boards: Vec<_> = manifest
@@ -190,11 +196,14 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         .collect();
     let shown = out.strip_prefix(&here).unwrap_or(&out).display();
     Ok(ui::result(&format!(
-        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}",
+        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}{}",
         key.id,
         layout.name,
         boards.join(", "),
         image.len().div_ceil(1024),
+        start.map_or(String::new(), |id| format!(
+            "\n  start    also signed with start key {id}"
+        )),
     )))
 }
 

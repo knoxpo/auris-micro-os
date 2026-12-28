@@ -3,7 +3,7 @@
 
 use crate::{
     IS_RELEASE, build, completion, crashes, doctor, explain, flash, inspect, monitor, new, ota,
-    output::Failure, recover, setup, wiring,
+    output::Failure, recover, setup, start_key, wiring,
 };
 
 pub struct Command {
@@ -51,12 +51,12 @@ const UNTIL: Flag = flag(
 const SCREEN: Flag = flag(
     "--screen",
     "",
-    "full screen, to scroll back, search, pause and restart. Shows its keys with ?\nPlain output if nobody can press a key, or in a small window",
+    "full screen, to scroll back, search, pause and restart. ? shows its keys\nPlain output if nobody can press a key, or in a small window",
 );
 const SAVE: Flag = flag(
     "--save",
     "<FILE>",
-    "write the output to a new file too, without colours and control characters",
+    "write the output to a new file too, without colours and control codes",
 );
 
 /// The first word of the commands that have two, and what they are about.
@@ -128,9 +128,17 @@ target/auris/report.json.",
         word: "",
         details: "\
 Builds, writes the program and the bootloader to the board, and restarts it. Calibration,
-factory data and settings on the board stay, if it had the same profile and size before.",
+factory data and settings on the board stay, if it had the same profile and size before.
+
+With signed start on, the bootloader starts only programs that are signed with the start key of the
+project. Without --signed-start, it stays on or off as it is on the board.",
         options: &[
             PORT,
+            flag(
+                "--signed-start",
+                "<on|off>",
+                "turn signed start on or off. On needs a key from `auris start-key`",
+            ),
             flag("--no-build", "", "write the result of the last build"),
             flag(
                 "--dry-run",
@@ -140,7 +148,7 @@ factory data and settings on the board stay, if it had the same profile and size
             flag(
                 "--monitor",
                 "",
-                "show the output afterwards. Takes --seconds, --until, --screen and --save too",
+                "then show the output. Also takes --seconds, --until, --screen, --save",
             ),
             SCREEN,
             SAVE,
@@ -339,6 +347,20 @@ anybody with the cable can do this. After a break, the same command goes on wher
         run: recover::run,
     },
     Command {
+        name: "start-key",
+        about: "Make the key for signed start",
+        word: "<name>",
+        details: "\
+Makes the private key that signs programs for signed start, in ~/.auris/keys/<name>.start.pem, where
+only you can read it. It is not encrypted. Without <name>, it is the name of the project. From then
+on, builds of that project are signed, and `auris flash --signed-start on` makes the bootloader of a
+board start nothing else. This is not the secure boot of the chip: whoever has the cable can turn it
+off. Needs the program openssl. No key is ever overwritten.",
+        options: &[],
+        example: "auris start-key",
+        run: start_key::run,
+    },
+    Command {
         name: "explain",
         about: "Say why something is in the program, or what a code means",
         word: "<what>",
@@ -418,7 +440,7 @@ pub const SHARED: &[Flag] = &[
     flag(
         "--no-input",
         "",
-        "never ask. So do AURIS_NO_INPUT=1, CI=1, and a pipe in place of a terminal",
+        "never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal",
     ),
     flag("--help", "", "explain a command. Also -h"),
 ];
