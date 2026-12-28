@@ -57,6 +57,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 
 | What | Works | Missing |
 |---|---|---|
+| The [decorators](sdk/package.md#threads) `auris::main`, `auris::thread` and `auris::task` | Tests on the computer, and programs in the emulator | Any program with them on the ESP32, and a try of completion in an editor |
 | I2C and the ADC | Tests on the computer, and on the ESP32 with nothing wired to it | A real I2C device, and known voltages to compare with |
 | [Drivers](sdk/devices.md) for buttons, lights, a distance and a voltage | Tests with simulated parts, and on the ESP32 with nothing connected | Any real part |
 | The [test bench](../../../../docs/bench.md) with seven devices | The program starts, and names each part as missing | The bench itself |

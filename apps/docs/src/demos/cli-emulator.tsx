@@ -115,7 +115,7 @@ export default function CliEmulator() {
         if (board.state === 'runs') fromBoard(`hello, running for ${uptime} s`);
         const watched = board.stopped !== undefined && board.stopped < TRIAL;
         if (board.state === 'hangs' && watched && uptime >= WATCHDOG)
-          setBoard({ ...board, state: 'resets', stopped: undefined, crash: 'Watchdog in thread "hello": no sign of life' });
+          setBoard({ ...board, state: 'resets', stopped: undefined, crash: 'Watchdog in thread "main": no sign of life' });
         else setBoard({ ...board, uptime });
       },
       board.state === 'resets' ? 700 : board.uptime < 0 ? 450 : 1000,
@@ -153,8 +153,8 @@ export default function CliEmulator() {
   };
 
   const fail = () => {
-    fromBoard('\npanic in thread "hello": main.rs:14 the tank is empty');
-    setBoard({ ...board, state: 'resets', crash: 'Panic in thread "hello": main.rs:14 the tank is empty' });
+    fromBoard('\npanic in thread "main": main.rs:14 the tank is empty');
+    setBoard({ ...board, state: 'resets', crash: 'Panic in thread "main": main.rs:14 the tank is empty' });
   };
   const status = {
     empty: ['No program', 'Write one with auris flash.'],

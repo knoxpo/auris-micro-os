@@ -383,15 +383,16 @@ becomes:
 fn level(cx: ThreadCx) -> ! { ... }
 
 #[doc(hidden)]
-#[allow(non_camel_case_types)]
+#[allow(non_camel_case_types, clippy::empty_enums)]
 enum level {}
 impl level {
     const STACK: usize = 4096;
     const PRIORITY: ::auris::Priority = ::auris::Priority::new(5);
+    const ENTRY: fn(::auris::ThreadCx) -> ! = level;
     pub const THREAD: &'static ::auris::Thread = {
         static STACK: ::auris::Stack<{ level::STACK }> = ::auris::Stack::new();
         static THREAD: ::auris::Thread =
-            ::auris::Thread::new("level", level::PRIORITY, &STACK, level);
+            ::auris::Thread::new("level", level::PRIORITY, &STACK, level::ENTRY);
         &THREAD
     };
 }
@@ -402,8 +403,8 @@ The function stays as it was written. Rust keeps names of types and of functions
 `threads = [sensors::level]` and `use sensors::level` all find the thread by the name of its function, and
 the macro never has to invent a name.
 
-The number given for `stack` is set outside the block with the statics. So a program can have a constant
-`STACK` of its own, and write `stack = STACK`.
+Whatever comes from the program is set outside the block with the statics. So a program can have a constant
+`STACK` of its own, and write `stack = STACK`, and a thread can even be called `STACK` or `THREAD`.
 
 An attribute `#[cfg(...)]` on the function is repeated on the type, so both come and go together.
 
@@ -425,7 +426,8 @@ adds, after the code from above:
 );
 ```
 
-`<level>` only makes the message better if `level` has no decorator.
+`<level>` only makes the message better if `level` has no decorator. The check for too many threads is
+`::core::assert!`, so a macro `assert!` in the program does not replace it.
 
 ### `#[auris::main]` on an `async fn`
 
@@ -441,23 +443,25 @@ becomes:
 async fn main(spawner: Spawner) { ... }
 
 #[doc(hidden)]
-#[allow(non_camel_case_types)]
+#[allow(non_camel_case_types, clippy::empty_enums)]
 enum main {}
 impl main {
     const STACK: usize = 16384;
     const PRIORITY: ::auris::Priority = ::auris::Priority::new(10);
+    const ENTRY: fn(::auris::ThreadCx) -> ! =
+        |cx| ::auris::run_tasks(&cx, |spawner| spawner.spawn(main(spawner).unwrap()));
     pub const THREAD: &'static ::auris::Thread = {
-        fn __run(cx: ::auris::ThreadCx) -> ! {
-            ::auris::run_tasks(&cx, |spawner| spawner.spawn(main(spawner).unwrap()))
-        }
         static STACK: ::auris::Stack<{ main::STACK }> = ::auris::Stack::new();
         static THREAD: ::auris::Thread =
-            ::auris::Thread::new("main", main::PRIORITY, &STACK, __run);
+            ::auris::Thread::new("main", main::PRIORITY, &STACK, main::ENTRY);
         &THREAD
     };
 }
 ::auris::__app!(::core::option::Option::None; main::THREAD);
 ```
+
+The names `cx` and `spawner` here belong to the macro, and hide nothing of the program. So main can also be
+called `spawner`.
 
 ### `#[auris::task]`
 
@@ -582,6 +586,11 @@ the last two, which `cargo check` does not show.
 | A wrong name in the list | `` cannot find type `levle` in this scope ``, with the similar name | `levle` in the list |
 | A thread twice in the list | `this thread is in the list twice` | the second one |
 | Main in its own list | `main starts itself, so it does not belong in its own list` | main in the list |
+| `threads = [level::THREAD]`, as `app!` takes it | ``no variant named `THREAD` found for enum `level` `` | `THREAD` |
+| A type in the list | ``no associated function or constant named `THREAD` found for type `u8` in the current scope`` | the type |
+| `threads = ["level"]` | ``only a name can stand here, such as `threads = [level]` `` | the text |
+| `supervisor = &SUPERVISOR` or `Some(SUPERVISOR)` | ``only a name can stand here, such as `supervisor = SUPERVISOR` `` | `&`, or `Some` |
+| `supervisor` names something else | `mismatched types`, ``expected `&Supervisor`, found `&u8` `` | the name |
 | More than 30 threads | `evaluation panicked: the program has more threads than auris::MAX_APP_THREADS` | the decorator |
 | No `cx`, or no `-> !` | `` a thread looks like `fn main(cx: ThreadCx) -> !`. It never returns, but can end with `cx.exit()` `` | the first line of the function |
 | `cx: &ThreadCx` | `mismatched types`, `expected fn pointer, found fn item` | the name of the function |
@@ -593,6 +602,7 @@ the last two, which `cargo check` does not show.
 | An async main without the feature | `` an async main needs the feature `async` of the auris package `` | `async` |
 | `#[auris::task]` without the feature | `` cannot find `task` in `auris` ``, and as a note, `` the item is gated behind the `r#async` feature `` | `task` |
 | An async main without a spawner | `` an async main looks like `async fn main(spawner: Spawner)` `` | the first line of the function |
+| An async main that takes a `ThreadCx` | `mismatched types`, ``expected `ThreadCx`, found `Spawner` `` | the name of the argument |
 | `#[auris::task]` on a function that is not async | Embassy's: `task functions must be async` | the function |
 | The decorator on something else | `this belongs on a function` | the decorator |
 | Two mains, or a main and `app!` | `` symbol `AURIS_APP_SUPERVISOR` is already defined `` | the first decorator |
@@ -602,7 +612,7 @@ The compiler writes `r#async` in that note, because `async` is a word of Rust. T
 
 Mistakes inside the body point to the right word, as without a decorator.
 
-Five of these are not as good as they should be:
+These are not as good as they should be:
 
 - **Two mains** show only in `auris build`. `cargo check` and an editor find nothing. The same is true
   for two `app!` today.
@@ -612,6 +622,10 @@ Five of these are not as good as they should be:
 - **A thread twice in the list** is only found if it is written the same way twice. `[level, crate::level]`
   compiles, and so does `crate::main` in main's own list. Then the kernel stops at the start with "two threads
   share a stack", as it does today for a thread that is twice in `app!`.
+- **A `static OLD: Thread` made by hand in the list** is "cannot find type `OLD` in this scope". It needs
+  `app!`, which the description of `main` says.
+- **`#![forbid(warnings)]`** in a program gets a warning at each decorator, because the code there allows its type to
+  be written small. `deny` is fine.
 - **`_` as the name of the spawner** is refused by Embassy with "pattern matching in task arguments is
   not yet supported". `_spawner` works.
 
@@ -771,6 +785,7 @@ needed. Doc tests alone cannot do it, because `compile_fail` does not compare th
 **Documentation that changed:** the pages `sdk/hello`, `sdk/package`, `sdk/supervisor`, `kernel/threads`,
 `kernel/async-tasks`, `ota/cable`, `quick-start` and `how-it-works`, and in the site's `src` the files
 `emulator.ts` and `scene-files.ts`, which show programs. Also `system-layers.tsx`, which named `app!`, and
+`demos/cli-emulator.tsx`, whose messages name the thread, and
 `cli-data.json`, because the name of the stack in the build report is another one. The comments in
 `crates/auris/src/lib.rs` changed with D1. `kernel/async-tasks` and `sdk/package` said that async is not part
 of the package, which D3 ended. The [roadmap](../docs/roadmap.md) gets one item for this with D1.

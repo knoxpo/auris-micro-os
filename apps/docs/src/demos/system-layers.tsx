@@ -27,7 +27,7 @@ const layers: Layer[] = [
     name: 'Your program',
     text: 'The logic of your product: threads, and what they do.',
     url: '/docs/sdk/hello',
-    parts: [['Threads', 'works'], ['auris::main', 'works'], ['Board file', 'works']],
+    parts: [['Threads', 'works'], ['auris::main', 'started'], ['Board file', 'works']],
     bridge: 'One dependency. A program names auris, and nothing below it.',
   },
   {
@@ -43,7 +43,7 @@ const layers: Layer[] = [
     name: 'The auris package',
     text: 'Everything that a program may use, in one place. A new chip changes nothing here.',
     url: '/docs/sdk/package',
-    parts: [['Decorators', 'works'], ['println!', 'works'], ['Board module', 'works']],
+    parts: [['Decorators', 'started'], ['println!', 'works'], ['Board module', 'works']],
     bridge: 'The same types. auris passes on the threads and primitives of the kernel.',
     to: 'kernel',
   },
