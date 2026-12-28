@@ -134,7 +134,8 @@
         {
           "title": "In a program",
           "pages": [
-            "sdk/devices"
+            "sdk/devices",
+            "drivers/serial-lines"
           ]
         },
         {

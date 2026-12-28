@@ -35,6 +35,7 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `Semaphore`, `Mutex`, `RecursiveMutex`, `Queue`, `EventFlags`, `Wait` | [Primitives](../kernel/primitives.md) |
 | `board!`, `wiring` | [The board module](board-module.md) and the types of its [devices](devices.md) |
 | `embedded_hal` | The common traits for pins and buses, for drivers that you bring |
+| `embedded_io` | The common traits for [serial lines](../drivers/serial-lines.md#with-other-packages) |
 | `info`, `ThreadInfo` | What a thread is doing, and how much stack it has used |
 | `spawn_raw`, `IsrCx`, `MAX_THREADS`, `MAX_APP_THREADS`, `SLICE` | For special cases |
 | `Full`, `NoRoom`, `MutexGuard` | What some calls return |

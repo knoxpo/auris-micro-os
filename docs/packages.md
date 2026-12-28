@@ -62,7 +62,7 @@ Each table `[package.metadata.auris.bind.<name>]` is one pin or bus. The name is
 | `"gpio-output"` | A pin that is driven |
 | `"analog-input"` | A pin whose voltage is measured |
 | `"i2c"` | An I2C bus |
-| `"uart"` | A serial line. Its driver is [planned](../proposals/io-drivers.md), so `auris build` refuses a package that needs one |
+| `"uart"` | A serial line, UART1 or UART2 |
 
 These are `false` if they are left out:
 
