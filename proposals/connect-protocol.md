@@ -1,7 +1,10 @@
 # Proposal: the protocol of Auris Connect
 
-Status: **proposal of 28 December 2026, not agreed.** Nothing here is built. It is the base for C1
-(the Bluetooth API) and C3 (the messages in Rust and Dart from one schema). [What the owner has to
+Status: **proposal of 28 December 2026, not agreed.** It is the base for C1 (the Bluetooth API) and C3
+(the messages in Rust and Dart from one schema). The frames, messages, versions, roles and the schema
+are built as recommended here, so that they can be tried, and can still change. [This
+page](../docs/connect-messages.md) says how to use them. Pairing, the label code, sealing, sync, leases
+and queues are not built. [What the owner has to
 decide](#what-the-owner-has-to-decide) is at the end. The security review that the PRD asks for
 comes before the format and the pairing are frozen.
 
@@ -78,8 +81,8 @@ One write or notification holds one frame. A frame holds bytes of one message on
 | First | `80`, or `C0` if the message is sealed. Then the length of the whole message, 2 bytes. Then its start |
 | Each next one | Its index, `01` to `3F`. Then more bytes |
 
-The message ends when its length is reached. A message of one frame has no others. All other values
-of the first byte are refused.
+The message ends when its length is reached. A message of one frame has no others. Each frame holds at
+least one byte of the message. All other values of the first byte are refused.
 
 | ATT MTU | One write or notification | First frame | Next frames | Largest message in 64 frames |
 |---|---|---|---|---|
@@ -95,9 +98,11 @@ of the first byte are refused.
   off. The app must not let its library split a write.
 - **Order.** Bluetooth keeps the order, so a wrong index is a fault of the other side. The device
   drops the message, answers `Malformed` in group `00` with number 0, and waits for a
-  first frame. A first frame in the middle of a message drops the old message.
+  first frame. Until that comes, it ignores next frames, so one fault gets one answer. A first frame
+  in the middle of a message drops the old message.
 - **Too long.** The length comes first, so the device refuses with `TooLarge` before it stores
-  anything. It ignores the next frames of that message.
+  anything. The answer has the group and the number of the message, if its first frame holds them. The
+  device ignores the next frames of that message.
 - There is no checksum. The link layer has one, and an encrypted link also detects changes.
 - Each side sends one message after the other in a characteristic, never two mixed.
 
@@ -109,7 +114,7 @@ Each message starts with the same four bytes. Then come its fields.
 |---|---|
 | 0 | Group |
 | 1 | Kind. 1 to 127 from the phone, 128 to 255 from the device |
-| 2 to 3 | Number. The phone chooses 1 to 65535, not one that still waits for an answer. The reply repeats it. 0 means that nobody asked |
+| 2 to 3 | Number. The phone chooses 1 to 65535, not one that still waits for an answer. Anything else is `Malformed`. The reply repeats it. 0 means that nobody asked |
 
 The cable has a format version in byte 0. Here the version is agreed once for each connection, and
 the byte names the group.
@@ -172,7 +177,12 @@ version.
 |---|---|
 | The same major, any minor | They talk. The lower minor counts: the app offers only what the device knows |
 | Another schema major | Groups `40` to `42` are refused with `Version`. All others work, so the device can still be updated |
-| Another protocol major | Only Hello works, and the app says which side is too old. An update then goes over the cable, or with an app that speaks the old major too |
+| Another protocol major | Only Hello works. Everything else is refused with `Version`, and the app says which side is too old. An update then goes over the cable, or with an app that speaks the old major too |
+
+The first Hello with the right protocol major counts, and a later one is refused with `NotNow`. After
+one with another major, the app may send Hello again, with an older version that it also speaks. A phone
+takes messages of at least 128 bytes. Hello with less is `OutOfRange`. The app takes at least the
+largest message of its schema, because the device does not send a longer one than Hello allows.
 
 Both sides follow these rules when they read:
 
@@ -182,6 +192,9 @@ Both sides follow these rules when they read:
 - **Unknown group or kind:** the device answers `Unknown`. The app ignores it.
 - **Unknown value of an enum:** the device answers `OutOfRange`. The app shows it as unknown and
   goes on.
+- **Order:** the values are read one after the other, and the first that is wrong decides. The limits of
+  the schema come after that. So a message with a wrong length is `Malformed`, even if a number in it is
+  too large.
 
 The last field of an update message fills the rest of the message, and any other length is no
 message there. So group `04` cannot grow like this, and a change there needs new kinds.
@@ -193,7 +206,7 @@ message there. So group `04` cannot grow like this, and a change there needs new
 | `SetLight { level: 40, fade_ms: 500 }` | 3 bytes | 8 as a map with numbers as keys, 6 as an array | 3 bytes | 5 bytes |
 | Code on the device | Copies bytes. No table, no `alloc` | A reader with types and lengths | Small, through `serde` | The largest reader of the four |
 | New crates | None | None if hand-made, as the manifest of updates is | `postcard`, `serde` | A Rust crate and a compiler for `.proto` |
-| Dart | Generated, with `dart:typed_data` only | A package exists | We know of no package that is maintained | Official package and generator |
+| Dart | Generated, with `dart:typed_data` and `dart:convert` only | A package exists | We know of no package that is maintained | Official package and generator |
 | Bytes explain themselves | No, the schema is needed | Partly | No | Partly |
 | Reads newer messages | Only new fields at the end | Yes | No, only by rules of our own | Yes |
 
@@ -211,7 +224,7 @@ end. The manifest of an update stays CBOR, because it is a signed file and not a
 | `enum` | 1 byte, the number from the schema |
 | `text` | Length in bytes, `u8`. Then UTF-8, without a zero at the end |
 | `bytes` | Length `u16`, then the bytes |
-| `[type; n]` | n values, without a length |
+| `[type; n]` | n values, without a length. The type is a number, `bool` or an enum |
 
 There is no padding. There are no floating-point numbers: a value has a unit, such as `mV`. There
 are no 64-bit numbers and no lists of changing length, until a product needs them. One encoding for
@@ -221,10 +234,10 @@ each value, so both sides can compare bytes.
 
 One TOML file for each product, such as `messages.toml` beside `auris.toml`. The messages of Auris
 are in a file of the same format, inside Auris. TOML because board files use it, and `tools/`
-already has a reader for it.
+already has a reader for it. It begins with `schema = 1`, the version of the format, as those do.
 
 ```toml
-format = 1
+schema = 1
 name = "lamp"
 version = [1, 1]
 
@@ -265,11 +278,16 @@ name = "light"
 ```
 
 - `since` is the minor version that added the field. It needs a `default`, and stands behind all
-  older fields.
-- `max`, `min` and the length of a `text` are checked before the program sees the message.
+  older fields. A message can have a `since` too, without a default, so that an app knows which devices
+  have it. A new major version starts again without any.
+- `max` and `min` are checked before the program sees the message. For `text` and `bytes`, `max` is the
+  largest length in bytes, and has to be there.
 - A command without `role` does not pass. Nobody gets a permission by forgetting a line.
 - `reply` lists the fields of the answer, in the same way as `fields`. Without it the answer is
   empty.
+- `reasons = { too_hot = 128 }` names the reasons of the product, from 128 up.
+- Messages and enums are named like `SetLight`. Fields, values, leases and reasons are named like
+  `fade_ms`, and Dart gets `fadeMs`. Words that Rust or Dart keep for themselves are refused.
 
 `auris protocol generate` (PRD, M6) writes:
 
@@ -277,20 +295,23 @@ name = "light"
 |---|---|
 | Rust | One struct or enum for each message, read and write without `alloc` and without `unsafe`, the largest size as a constant, the role and lease of each command |
 | Dart | The same classes, read and write, and one function for each command. No packages |
-| Test messages | Hex and values, good and bad ones. Both sides run them, which is gate C-02 |
+| Test messages | Values and their bytes, good and bad ones, as a test in Rust and one in Dart. Both sides run them, which is gate C-02. The bytes are made without the code that they test |
 
 `auris connect validate` (PRD, M6) refuses double IDs and names, a `since` in the wrong place, a
 message larger than the limit, and a command without a role. Given the released file, it also
 refuses a change that needs a higher version.
 
+Until these two commands exist, `auris-schema` in `tools/schema` does their work.
+
 The files say in their first line that they are generated, and hold the schema version. The build
-fails if the Rust file does not fit the schema.
+fails if the Rust file does not fit the schema. That is built only for the messages of Auris, whose test
+compares them.
 
 ## Requests and replies
 
 1. The phone sends a request with a new number.
-2. The device checks, in this order: length, group and kind, role, fields, lease, room in the queue.
-   The first check that fails decides the answer.
+2. The device checks, in this order: length and number, major versions, group and kind, Hello and proof,
+   role, fields, lease, room in the queue. The first check that fails decides the answer.
 3. A command goes into the queue. The program takes it, decides, and answers. **It gets a typed
    value and never a pin** (PRD).
 4. The device sends exactly one reply or `Refused`. Replies may come in another order, and the
@@ -409,11 +430,15 @@ Fixed at build time (PRD). These defaults are for `micro`. The sizes are calcula
 | Largest message, each way | 512 bytes | 2 × 1,024 bytes |
 | Commands that wait | 4, of at most 128 bytes | 512 bytes |
 | Telemetry that waits | 8, of at most 64 bytes | 512 bytes |
-| State records | 16, together 256 bytes | 256 bytes |
-| **Sum** | | **3,328 bytes** of the 8 KiB that the PRD plans |
+| State records | 16, together 256 bytes | 256 bytes, and 64 for their revisions |
+| **Sum** | | **3,392 bytes** of the 8 KiB that the PRD plans |
 | Requests without a reply, for each phone | 4 | |
 | Phones that the device knows | 4 | In flash |
 | Name | 32 bytes | In flash |
+
+The sizes are those of whole messages, with the four bytes of their header. Only the 256 bytes of the
+records are their fields alone. The schema allows at most 488 bytes for a message, so that sealing has
+room.
 
 512 bytes hold the largest offer of an update, which takes 4 + 64 + 256 = 324. An update then goes
 in parts of at most 500 bytes, or 476 if messages are sealed with 24 bytes more. Its message `Ready`
