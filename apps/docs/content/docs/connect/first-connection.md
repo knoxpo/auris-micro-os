@@ -69,7 +69,7 @@ A handle is the number of a value. An iPhone that knew an older version of this 
 3. Turn Bluetooth off and on again in the Settings app, not in Control Center. If that does not help, restart the iPhone.
 4. Scan and connect again.
 
-New versions tell phones that [the layout can change](device.md#when-you-change-the-values). That does not help an iPhone that remembers a version from before. It may read a wrong value then, without a message.
+New versions tell phones that [the layout can change](device.md#when-you-change-the-values). That does not help an iPhone that remembers a version from before. It may read a wrong value then, without a message. It may also write, be told that it worked, and change nothing. That can happen with a value of 2 bytes whose handle was 11, because phones now subscribe to Service Changed there.
 
 ## Only an example
 

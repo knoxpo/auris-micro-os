@@ -8,7 +8,7 @@ code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates
 
 With the feature `bluetooth`, a program can show itself to phones under a name, offer values to read and write, and send new ones.
 
-**There is no successful test with a phone yet.** An iPhone that knew an older version of the example [said that the handle is invalid](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid). It was tested on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
+**There is no successful test with a phone yet.** An iPhone that knew an older version of the example [said that the handle is invalid](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid). It was tested on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. In the emulator, it passes only [with a change for the test](host.md#what-was-tested). The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
 
 ## A lamp
 

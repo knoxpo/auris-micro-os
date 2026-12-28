@@ -215,7 +215,7 @@ reads the hash without it is not known.
 | Phone | What happens |
 |---|---|
 | Not bonded, met the device with this version or later | It has a standard way to notice. Tested with two simulated phones, not with a real one |
-| Knows a version without Service Changed, such as that iPhone | It may never look again. The device cannot change that. It may even read another entry at the old handle without an error |
+| Knows a version without Service Changed, such as that iPhone | It may never look again. The device cannot change that. It may even read another entry at the old handle without an error. It may also write 2 bytes to handle 11, be told that it worked, and change nothing, because that is now the place to subscribe to Service Changed. Any other length is refused |
 | Bonded | Our device cannot have one, because it stores no keys and says so when pairing. A phone that keeps a bond anyway can read the hash, but is told nothing |
 
 With stored keys, the device also has to store the hash that each phone has seen and whether it has
@@ -236,10 +236,13 @@ The example has 3,184 bytes more in flash and 640 more in memory.
   computer with two real hosts and no radio.
 - `crates/bluetooth` is the transport as before. It now also refuses pairing outside the window, because
   every packet passes there.
-- Both packages work around four faults of TrouBLE 0.7.0. It panics on a message about values that is too
-  short. It accepts an MTU below 23. It compares a value that needs pairing with a guess of a phone that
-  has not paired. And it forgets the end of a connection if two other events wait. On 28 December 2026,
-  the main branch of TrouBLE had repaired the first three, but no release had: 0.8.0 is the newest.
+- Both packages work around five faults of TrouBLE 0.7.0. It panics on a message about values that is too
+  short, and on a search for groups by a long UUID. It accepts an MTU below 23. It compares a value that
+  needs pairing with a guess of a phone that has not paired. It forgets the end of a connection if two other
+  events wait. And it keeps answers that a device never asked for, even after the connection has ended.
+- On 28 December 2026, the main branch of TrouBLE had repaired the first three, but no release had: 0.8.0 is
+  the newest. Three things were found later, and nobody has looked for them in the main branch: the search
+  by a long UUID, the kept answers, and two more kinds of messages that are too short.
 - `auris::bluetooth` passes this on, with the radio of the chip filled in. The start package starts it.
 - The host stays TrouBLE, in the same version. No outside package is new.
 - `auris build` takes the feature as the wish for a radio, and counts the radio's heap in its budget.
