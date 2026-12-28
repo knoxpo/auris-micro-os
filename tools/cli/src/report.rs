@@ -558,6 +558,7 @@ mod tests {
         let board = Board {
             buses: Vec::new(),
             devices: Vec::new(),
+            power: None,
         };
         let sizes = vec![Budget {
             name: "program".into(),

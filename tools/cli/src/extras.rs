@@ -1,7 +1,7 @@
 //! Code that a program holds only if something in the project asks for it: radio, ADC, update and
 //! battery. `auris build` refuses it otherwise.
 
-use auris_board::{Board, is_driver};
+use auris_board::{Board, is_optional};
 
 use crate::{packages::Package, program};
 
@@ -82,9 +82,9 @@ impl Extra {
     ) -> Found {
         let mut found = Vec::new();
         let mut asked_by = Vec::new();
-        let ours = |p: &Package| p.auris && is_driver(&p.name);
+        let ours = |p: &Package| p.auris && is_optional(&p.name);
         // Being compiled is enough, because code from C has no source file here. Every program
-        // compiles our own drivers of devices, which have none, so those count further down.
+        // compiles our own optional packages, which have none, so those count further down.
         for package in packages.iter().filter(|p| p.name != root && !ours(p)) {
             if self.is_package(&package.name) {
                 found.push(package.name.clone());
@@ -113,10 +113,13 @@ impl Extra {
         }
         found.sort();
         found.dedup();
-        // The services for the others do not work yet, so nothing but Cargo.toml can ask for them.
+        // The services for radio and updates do not work yet, so only Cargo.toml can ask for them.
         if self.name == "ADC" {
             let devices = board.devices.iter().filter(|d| d.kind == "VoltageInput");
             asked_by.extend(devices.map(|d| format!("the device {}", d.name)));
+        }
+        if self.name == "battery" && board.power.is_some() {
+            asked_by.push("the service power".into());
         }
         Found {
             name: self.name,
@@ -128,7 +131,7 @@ impl Extra {
 
 #[cfg(test)]
 mod tests {
-    use auris_board::Device;
+    use auris_board::{Device, Power};
 
     use super::*;
 
@@ -154,6 +157,7 @@ mod tests {
         Board {
             buses: Vec::new(),
             devices: kinds.iter().map(device).collect(),
+            power: None,
         }
     }
 
@@ -247,6 +251,25 @@ mod tests {
         // Somebody else's package with this name is not ours.
         let expected = "ADC: auris-adc-voltage";
         assert_eq!(unwanted(voltage(false), NO_FILE, "", &none), expected);
+    }
+
+    #[test]
+    fn the_power_service_counts_only_in_the_program_and_asks_for_itself() {
+        let service = || Some(package("auris-power", true, "auris"));
+        let file = ("auris_power", "lib.rs");
+        let mut board = board(&["Button"]);
+        assert_eq!(unwanted(service(), NO_FILE, "", &board), "");
+        let expected = "battery: auris-power/lib.rs";
+        assert_eq!(unwanted(service(), file, "", &board), expected);
+        let inside = ("auris_chip_esp32", "power.rs");
+        let expected = "battery: auris-chip-esp32/power.rs";
+        assert_eq!(unwanted(None, inside, "", &board), expected);
+        board.power = Some(Power::Mains);
+        assert_eq!(unwanted(service(), file, "", &board), "");
+        // It asks for nothing else.
+        let adc = ("auris_chip_esp32", "adc.rs");
+        let expected = "ADC: auris-chip-esp32/adc.rs";
+        assert_eq!(unwanted(service(), adc, "", &board), expected);
     }
 
     #[test]
