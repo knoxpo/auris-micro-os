@@ -1,7 +1,9 @@
 # Proposal: decorators for main, threads and tasks
 
-Status: proposed on 28 December 2026. Nothing of it is in the repository. A trial outside of it compiled
-every example on this page, see [what the trial showed](#what-the-trial-showed).
+Status: agreed on 28 December 2026, with the recommended answers. [D1 and D2](#steps) are built:
+`#[auris::main]` on a plain function, and `#[auris::thread]`. Everything async on this page comes with D3.
+Before that, a trial outside of the repository compiled every example here, see
+[what the trial showed](#what-the-trial-showed) and [what the real code showed](#what-the-real-code-showed).
 
 Today a thread is written in four places: a stack, a `Thread`, a line in `app!`, and the function. With
 decorators, it is written once, above its function:
@@ -556,13 +558,14 @@ The feature is separate because it is not free: with it, and with nothing async 
 grew by 148 bytes of flash. Without it, a program stays the same to the byte.
 
 The PRD says that application code is async by default (6.1). This does not go that far yet: the feature is
-off, and the new project has a plain main. It is a point [to decide](#to-decide).
+off, and the new project has a plain main. That was [decided](#decided) too.
 
 This feature brings no Bluetooth. That stays a package of its own, as now.
 
 ## Mistakes and their messages
 
-These are the real messages of the trial, from Rust 1.100.1. "At" is what they underline.
+These are the real messages, from Rust 1.100.1. "At" is what they underline. All rows are tested, except those
+that need D3 and the last two, which `cargo check` does not show.
 
 | Mistake | Message | At |
 |---|---|---|
@@ -594,6 +597,11 @@ These are the real messages of the trial, from Rust 1.100.1. "At" is what they u
 | The decorator on something else | `this belongs on a function` | the decorator |
 | Two mains, or a main and `app!` | `` symbol `AURIS_APP_SUPERVISOR` is already defined `` | the first decorator |
 | No main | The linker does not find `AURIS_APP_THREADS`, as today without `app!` | nothing in the program |
+
+Until D3, there is no feature to switch on and no `#[auris::task]`, so two messages do not name them yet. `async` on
+a thread says `a thread is not async`, and an async main says `main cannot be async yet`. Three rows and
+the final text of these two can only be tested with D3: `#[auris::task]` without the feature, `#[auris::task]`
+on a function that is not async, and an async main without a spawner.
 
 Mistakes inside the body point to the right word, as without a decorator.
 
@@ -659,10 +667,29 @@ Also seen on the computer:
 **Not done in the trial:** no decorated program ran, neither on the ESP32 nor in the emulator. The messages
 are those of the computer's compiler, except the two that only a build shows. No editor was tried.
 
+## What the real code showed
+
+The sizes of `hello`, `bench`, `supervisor-test` and `update-test` are those of the trial. `hello` has its new name,
+so it has 41,604 bytes of flash.
+`buttons` and `onboard`, which the trial did not have, keep theirs: 41,684 and 41,992 bytes of flash, and 13,228
+of RAM.
+
+In the emulator, with the decorators:
+
+- `supervisor-test` passes, except the hang that needs the hardware watchdog, as before.
+- `scripts/update_test.sh emulator` passes in Micro.
+- `hello`, `buttons`, `onboard` and `bench` start and print. Nobody can press a button there, and `bench` names
+  all seven devices as missing.
+
+**Not run on the ESP32 yet:** any program with decorators.
+
 ## How it stays free
 
-1. **The same to the byte.** `scripts/check.sh` builds a small program twice for the ESP32: once with the
-   decorators, and once with the code from this page written by hand. Every loaded part has to be equal.
+1. **The same to the byte.** `scripts/project_test.sh`, part of `scripts/check.sh`, builds a
+   [small program](../crates/auris/tests/same_bytes) twice for the ESP32: once with the decorators, and once
+   with the code from this page written by hand. Every loaded part has to be equal. It is there and not an
+   example, because both have to be the same package with another `main.rs`: the name of a package is in the
+   names that Rust and the linker order by.
    The program is like `supervisor-test`, with a supervisor and several threads, because that was equal in the trial.
 2. **`hello` keeps its size.** `scripts/project_test.sh` already limits the size of the new project.
 3. **`app!` is the reference.** The hand-written program goes through `app!`, so a change there is noticed too.
@@ -677,9 +704,8 @@ are those of the computer's compiler, except the two that only a build shows. No
   passed on without being read. That is what completion needs. It has to be tried in an editor before
   the proposal counts as done. The type `level` can show up beside the function in lists, although it is
   hidden from the documentation.
-- **The build report:** it finds stacks by names that end in `STACK`, and the new ones do. They would show as
-  `<device::level>::THREAD::STACK`. The programs of the trial have these names. The report itself was not run
-  on them.
+- **The build report:** it finds stacks by names that end in `STACK`, and the new ones do. The thread of a new
+  project shows as `<device::main>::THREAD::STACK`.
 - **The kernel and the ports:** no change.
 
 ## Packages
@@ -709,24 +735,29 @@ feature `async` holds Embassy's packages without `auris-bluetooth`.
 
 | Step | What | Done when |
 |---|---|---|
-| D1 | `main` and `thread` in `crates/macros`, and the change of `__app!` | `hello`, `bench`, `supervisor-test` and `update-test` are written with them, and pass in the emulator or on the ESP32 as before. The check for the same bytes runs in `check.sh` |
-| D2 | The messages | Every row of the table above that `cargo check` can show has a test |
+| D1, built | `main` and `thread` in `crates/macros`, and the change of `__app!` | `hello`, `bench`, `supervisor-test` and `update-test` are written with them, and pass in the emulator or on the ESP32 as before. The check for the same bytes runs in `check.sh`. Met in the emulator |
+| D2, built | The messages | Every row of the table above that `cargo check` can show has a test. Met, except for what needs D3 |
 | D3 | The feature `async`, with `task` and the async main | `async-test` and `bluetooth` use it. `async-test` passes on the ESP32. Without the feature, `hello` is the same to the byte |
 | D4 | `auris new` and the documentation | The new project is the decorated `hello`, and builds outside the repository. The pages below are changed, and completion was tried in an editor |
 
-`buttons` and `onboard` change with D1. The tests of the kernel and the chip keep `app!`, so both ways stay
+`auris new` takes its program from `hello`, so the new project is the decorated one since D1. The pages still show the
+old way of writing, which goes on working. That is the rest of D4.
+
+`buttons` and `onboard` changed with D1. The tests of the kernel and the chip keep `app!`, so both ways stay
 tested.
 
 **Tests.** What compiles goes into `crates/auris/tests`, beside those of `app!`: threads in modules, a stack
-from a constant, `cfg`, a supervisor, both ways together, and the order that the port finds. For the messages,
-a script compiles one small file for each row and compares the first line and the place. The usual
-package for this, trybuild, is not needed. Doc tests alone cannot do it, because `compile_fail` does not
-compare the text.
+from a constant, `cfg`, a supervisor, both ways together, and the order that the port finds. For the
+messages, `scripts/mistakes_test.py` compiles one [small file](../crates/auris/tests/mistakes) for each row,
+compares the first line and the place, and refuses every message that is not expected. The usual package for
+this, trybuild, is not needed. Doc tests alone cannot do it, because `compile_fail` does not compare the
+text.
 
 **Documentation to change:** the pages `sdk/hello`, `sdk/package`, `sdk/supervisor`, `kernel/threads`,
-`kernel/async-tasks`, `ota/cable`, `quick-start` and `how-it-works`, and the comments in
-`crates/auris/src/lib.rs`. `kernel/async-tasks` and `sdk/package` say today that async is not part of the
-package, which D3 ends. The [roadmap](../docs/roadmap.md) gets one item for this with D1.
+`kernel/async-tasks`, `ota/cable`, `quick-start` and `how-it-works`, and in the site's `src` the files
+`emulator.ts` and `scene-files.ts`, which show programs. The comments in `crates/auris/src/lib.rs` changed
+with D1. `kernel/async-tasks` and `sdk/package` say today that async is not part of the package, which D3
+ends. The [roadmap](../docs/roadmap.md) gets one item for this with D1.
 
 ## What it does not do
 
@@ -742,7 +773,9 @@ package, which D3 ends. The [roadmap](../docs/roadmap.md) gets one item for this
 - **No check for blocking calls in tasks.** That is a rule of the PRD (6.1), and a separate job.
 - **No decorator for interrupts or for the self-test.**
 
-## To decide
+## Decided
+
+On 28 December 2026, all five as recommended.
 
 1. **The list on main, or collected by the linker?** Recommended: the list.
 2. **Must priority and stack always be there?** Recommended: yes, no defaults.
