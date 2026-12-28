@@ -39,7 +39,7 @@ const TO_APP: &[u8] = b"auris known phone 1: key from auris device\0";
 const TO_DEVICE: &[u8] = b"auris known phone 1: key from auris app\0";
 
 /// The stack below a call that may still hold secrets, for the largest one here.
-const USED_STACK: usize = 2048;
+const USED_STACK: usize = 4608;
 
 /// One for the whole device, for all connections.
 pub struct KnownPhones {
