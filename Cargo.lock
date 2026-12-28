@@ -173,6 +173,9 @@ name = "auris-macros"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-board",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

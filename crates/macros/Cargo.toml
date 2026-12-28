@@ -1,6 +1,6 @@
 [package]
 name = "auris-macros"
-description = "The macros of the auris package that read files. Programs use them through auris"
+description = "The board module and the decorators of the auris package. Programs use them through auris"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,3 +14,6 @@ doctest = false
 
 [dependencies]
 auris-board.workspace = true
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true

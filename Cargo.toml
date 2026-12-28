@@ -78,6 +78,11 @@ windows-sys = { version = "=0.101.0", features = [
 # Finds the command that was meant when one is mistyped.
 strsim = "=0.11.1"
 toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
+# The decorators read a function and write code with these. They run only while a program is compiled.
+# syn 2, because the macros of Embassy and TrouBLE use the same one.
+proc-macro2 = "=1.0.109"
+quote = "=1.0.47"
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "proc-macro"] }
 
 # The async layer: Embassy's executor and time, on our kernel. The state is what `auris_port_enter`
 # returns.
