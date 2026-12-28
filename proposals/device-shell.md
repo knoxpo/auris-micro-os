@@ -1,9 +1,9 @@
 # Proposal: a shell on the device
 
 Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-28-december-2026).
-**[Step 1](#built-so-far) is built and works in the emulator. It has not run on the ESP32.** So a program can
-have `help`, `version` and `threads`, over frames and at the plain prompt. There is no `auris shell` yet, and
-nothing else of this page.
+**[Steps 1 and 2](#built-so-far) are built and work in the emulator. They have not run on the ESP32.** So a
+program can have all commands of the groups Look and Control, with `auris shell` and at the plain prompt.
+Nothing else of this page exists yet.
 
 Today a running device only prints. To see how deep a stack went, or to try another value, a developer
 changes the program, builds it and writes it again. With a shell, they ask the device:
@@ -27,8 +27,9 @@ brightness is 40
 | Part | Where |
 |---|---|
 | The frames, unchanged, and the one reader | `crates/link` |
-| The messages, the prompt, the three commands | `crates/shell`. It knows no chip, so its tests run on a computer |
+| The messages, the prompt, the seven commands | `crates/shell`. It knows no chip, so its tests run on a computer |
 | The thread, with `shell::over_cable`, and `update::with_shell` | `ports/esp32/start` |
+| `auris shell`, for a person and for scripts | `tools/cli/src/shell.rs`, `link.rs` and `line.rs` beside it. It uses the keys, colours and filter of `auris monitor --screen` |
 | `auris ota sign` refuses every program that has the shell | `tools/cli/src/ota.rs` |
 | A program that shows it, and a script that sends it commands | `examples/esp32/shell-test`, `scripts/shell_test.sh` |
 
@@ -44,6 +45,16 @@ Where this differs from the plan below:
 - **The mark** is 12 fixed bytes in the program, and one that says that the shell is open. Only a program that
   starts a shell has them. `auris ota sign` looks for them in the whole image, whatever the kind is.
 - **The build report does not say yet** that a program has the shell.
+- **`priority` changes only threads that the program names.** All others count as threads of the system: `idle`,
+  the supervisor, the end of the trial and the radio.
+- **`restart` is also refused if flash does not say** whether the version is on trial.
+- **Each command has a session of its own.** So a device that restarted meanwhile always says that it does not
+  know the session, and `auris shell` never sends a command into a new start of the device.
+- **`auris shell` waits about 15 seconds** for the end of a command, and then says that nobody knows if it ran.
+  No built-in command takes that long. Step 3 has to look at this again, for commands of a program.
+- **The history is gone** when `auris shell` ends. It is in no file.
+- **`crashes` reads the records in its own way.** The way of `auris::crash_record` has several records on the
+  stack at once, and overran the 4 KiB of the shell. The test in the emulator found that.
 
 To run it on the ESP32, which nobody has done yet: `scripts/shell_test.sh board`, and
 `scripts/update_test.sh board shell` for the shell beside updates. Both write the bootloader and slot A,
@@ -361,28 +372,28 @@ Whoever needs more uses `auris shell`.
 
 ## Size
 
-Step 1 was measured in the build and in the emulator, in the profile `micro`. **On the ESP32, nothing of the
-shell has been measured.** The other rows are goals. Steps 2 and 4 correct them.
+Steps 1 and 2 were measured in the build and in the emulator, in the profile `micro`. **On the ESP32, nothing
+of the shell has been measured.** The other rows are goals. Step 4 corrects them.
 
-| Step 1: `help`, `version` and `threads` | Measured |
-|---|---|
-| Flash, in a program that has nothing else on the cable | 9,024 bytes. 1,472 of them are also in instruction memory. In `nano`, 11,392 and 2,404 |
-| Flash, beside updates | 6,064 bytes, 128 of them also in instruction memory |
-| Stack, in a thread of its own | 2,240 of 4,096 bytes, in the emulator |
-| Stack, beside updates | 10,304 of 16,384 bytes for both, in the emulator. That was before an update was finished. The program restarts then, so nobody can ask |
-| Other RAM | 1,028 bytes. 1,024 of them are the input buffer of the serial driver. Beside updates none, because they have that buffer already. Line, frame and last result are on the stack |
+| | Step 1: `help`, `version`, `threads` | Step 2: all of Look and Control |
+|---|---|---|
+| Flash, in a program that has nothing else on the cable | 9,024 bytes, 1,472 of them also in instruction memory. In `nano`, 11,392 and 2,404 | 13,392 bytes, 2,040 of them also in instruction memory. In `nano`, 15,904 and 3,500 |
+| Flash, beside updates | 6,064 bytes | 10,416 bytes |
+| Stack, in a thread of its own | 2,240 of 4,096 bytes, in the emulator | 2,848 of 4,096 bytes, in the emulator. `crashes` needs the most |
+| Stack, beside updates | 10,304 of 16,384 bytes for both, in the emulator. That was before an update was finished. The program restarts then, so nobody can ask | 10,288 in the same test, which does not ask for `crashes` |
+| Other RAM | 1,028 bytes | The same. 1,024 of them are the input buffer of the serial driver. Beside updates none, because they have that buffer already. Line, frame and last result are on the stack |
 
-So the first goal, 8 KiB for the core with Look and Control, **is already missed** by a program that has
-only the shell. About 3 KB of that is the way to the cable and to flash, which updates bring too.
+So the first goal, 8 KiB for the core with Look and Control, **is missed**, also beside updates. About 3 KB of
+the first row is the way to the cable and to flash, which updates bring too. The new goal: at most 14 KiB in
+`micro` and 16 KiB in `nano` for a program that has only the shell, and 11 KiB beside updates.
 
 | Still to come | Goal |
 |---|---|
-| Flash for the rest of Look and Control | Not known. Step 2 measures it, and has to set a new goal for the core |
 | Flash for signing in | About 44 KB, as measured for the check of updates in `hello`. Beside updates or pairing, much less, because they use the same code |
 | Stack of the shell | 4 KiB in development. Up to 16 KiB in a signed release, as for updates, because the check needs it. None of its own beside updates |
 | Settings, files | Counted by themselves, without the store and the file system |
 
-In the emulator, step 1 works in Micro, both sizes of Lite, and Nano. Nano has no updates over the cable, but
+In the emulator, both steps work in Micro, both sizes of Lite, and Nano. Nano has no updates over the cable, but
 the shell does not need them.
 
 ## Steps
@@ -390,7 +401,7 @@ the shell does not need them.
 | Step | Work | Done when |
 |---|---|---|
 | 1, built, not run on the ESP32 | `crates/link`, the one reader, and `help`, `version` and `threads` | Size and stack are measured on the ESP32. `scripts/update_test.sh` still passes in the emulator and on the ESP32. Without the feature, `hello` is the same to the byte |
-| 2 | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
+| 2, built, not run on the ESP32 | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
 | 3 | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
 | 4 | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
 | 5 | Pins | A test tries every pin of a board file, and none can be changed |

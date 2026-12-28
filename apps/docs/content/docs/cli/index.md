@@ -15,6 +15,7 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | [`auris build`](build.md) | Compiles the program and its bootloader, and checks both |
 | [`auris flash`](flash.md) | Builds, writes to the board and restarts it |
 | [`auris monitor`](monitor.md) | Restarts the board and shows its output |
+| [`auris shell`](shell.md) | Types commands to the program that runs on the board |
 | [`auris ota`](ota.md) | Makes a key, signs a release, and sends it to a device that runs |
 | [`auris ota recover`](../ota/recovery.md) | Sends a program to a bootloader that has none it can start |
 | [`auris start-key`](../ota/signed-start.md) | Makes the key for signed start |
@@ -93,6 +94,6 @@ If exactly one USB serial adapter is connected, `auris` uses it. If there are se
 auris flash --port /dev/cu.usbserial-0001
 ```
 
-The variable `AURIS_PORT` does the same for `flash`, `monitor`, `ota install` and `ota recover`. `--port` wins over it. `doctor` contacts a board only with `--port`.
+The variable `AURIS_PORT` does the same for `flash`, `monitor`, `shell`, `ota install` and `ota recover`. `--port` wins over it. `doctor` contacts a board only with `--port`.
 
 If another program has the port open, the command stops and names that program.

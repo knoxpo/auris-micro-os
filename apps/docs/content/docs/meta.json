@@ -170,6 +170,7 @@
             "cli/build",
             "cli/flash",
             "cli/monitor",
+            "cli/shell",
             "cli/ota",
             "cli/crashes",
             "cli/doctor"
