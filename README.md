@@ -16,9 +16,9 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
-| `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
+| `tools/` | Programs for your computer: the `auris` command, the checks of board files, the C compiler for packages, and the image packer |
 | `drivers/` | Drivers for buttons, lights, a distance sensor and a voltage. They work on any chip |
-| `examples/` | Example and test programs that run on a board |
+| `examples/` | Example and test programs that run on a board, and an example of a package with a [driver in C](docs/c-drivers.md) |
 | `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
 | `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
@@ -39,6 +39,7 @@ scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons,
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
 scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
+scripts/run.sh c-driver-test 20 "c driver tests done" # test a driver in C with a simulated sensor
 scripts/run.sh async-test 60 "async-test: ok"         # test async tasks, and the Bluetooth host without the radio
 scripts/run.sh radio-start 60 "radio-start: ok"       # start the Bluetooth controller
 scripts/run.sh bluetooth 7200 "bluetooth: ok"         # a device for a phone; ends after 1 hour of one connection

@@ -20,6 +20,7 @@ uses = ["clock.v1"]             # optional
 stack_bytes = 200
 buffer_bytes = 16               # optional
 heap = false
+c_code = false                  # optional
 
 [package.metadata.auris.bind.bus]
 type = "i2c"
@@ -48,6 +49,7 @@ elsewhere still works.
 | `stack_bytes` | Driver, required | The most stack that its own functions take, without the pin or the bus below them |
 | `buffer_bytes` | Driver | Its buffers for data that it sends or receives. Leave it out if it has none |
 | `heap` | Driver, required | Whether it needs one |
+| `c_code` | All but a board | `true` if it contains [C code](c-drivers.md) or a finished library. Then its page has to say that this shares the memory of the firmware and can corrupt it |
 
 ## Bindings
 
@@ -97,6 +99,10 @@ These are refused:
   target. That is HW-008, as for a [board file](board-files.md#checks).
 - A driver that needs a bus or an analog input that the target does not have. That is HW-008 too.
 - A package that uses another version of an interface than the project has.
+- A package with C code, if the C compiler is missing.
+
+One more is refused after Cargo has compiled everything, because only then it shows: a package whose build
+script links C code or a finished library, without `c_code = true`.
 
 All wrong packages are reported at once, one problem for each. With `--json` they are in `problems`.
 
@@ -121,6 +127,12 @@ compiler puts functions together in other ways.
 - Anything, with plain `cargo build`. Only `auris build` reads the metadata.
 - Whether a package has a build script. Cargo runs it on your computer, so look at a package before
   you use it.
+
+## A package with C code
+
+[auris-sht3x](../examples/packages/sht3x) is an example outside of these five: a driver in C for a
+temperature and humidity sensor. **C code shares the memory of the firmware and can corrupt it.** The
+[page about C](c-drivers.md) says how such a package has to look.
 
 A board file can only name the drivers of Auris so far. A program uses any other driver through
 `auris-i2c-device`, as [board files](board-files.md#any-other-device-on-a-bus) show.
