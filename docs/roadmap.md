@@ -329,7 +329,7 @@ the same work as an item from the PRD, the two are joined then.
   Missing: the test on the ESP32, and a real device. The emulator has no SPI2 or SPI3 that moves bytes, so it shows nothing here. Next on the ESP32, with nothing connected: `scripts/run.sh spi-test 30 "spi tests done"`
 - [ ] PWM driver. *Partly done.*
   Done when: a program sets the duty of up to eight outputs through `SetDutyCycle` of `embedded-hal`. On the ESP32, the pulse capture measures the right period and duty from 50 Hz to 40 kHz, nothing and full are steady levels, and the output is off at the start, after a drop and after a panic.
-  The [proposal](../proposals/io-drivers.md) has the details. Built, and not run on the ESP32. Tests with simulated registers check every frequency, every duty, two outputs on one timer, the drop and the level after a panic.
+  The [proposal](../proposals/io-drivers.md) has the details. Built, and not run on the ESP32. Tests with simulated registers check every frequency, every duty, two outputs on one timer, the drop and the level after a panic. A duty that changes twice within a period goes beyond what the manual promises, so `pulse-test` watches that.
   Missing: the test on the ESP32, which measures all of it. Next on the ESP32, with nothing connected: `scripts/run.sh pulse-test 60 "pulse tests done"`
 - [ ] Pulse capture driver. *Partly done.*
   Done when: a thread sleeps until a signal has ended, and gets how long each level lasted. On the ESP32, lengths from 10 us to 98 ms are right to one step, also while the radio or another thread is busy, and a signal that is missing, too long or endless is an error.

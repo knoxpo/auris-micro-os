@@ -5,6 +5,13 @@
 //! starts and low after as many steps as its duty. A new duty counts from the next period on, so no
 //! pulse is cut in two. Only a duty of 0 works at once.
 //!
+//! **This goes beyond what the manual promises.** The hardware takes a new duty as a fade of one step,
+//! and the manual does not support a second one before the first has ended (section 28.2.3, Notes).
+//! That happens at the first duty of an output, and whenever the duty changes twice within a period,
+//! which is up to 100 ms. The trait of `embedded-hal` has no way to wait for it. This driver counts on
+//! the last duty then, and `pulse-test` checks that on the ESP32. If it fails there, the driver has to
+//! keep the duty until `DUTY_START` reads 0.
+//!
 //! The clock of 80 MHz is divided by a number with a fraction of 8 bits. The chip gets the fraction by
 //! making some steps one cycle longer than others, so an edge can come up to 12.5 ns early or late.
 //!

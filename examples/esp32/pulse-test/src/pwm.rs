@@ -4,6 +4,7 @@ use auris_chip_esp32::{
     pin::{self, Edge, Pull},
     pulse::{Error, Wave},
     pwm::Pwm,
+    timer,
 };
 use auris_kernel::{Duration, ThreadCx};
 use auris_kernel_esp32::pulse::PulseInput;
@@ -53,6 +54,66 @@ fn set(pwm: &mut Pwm, thousandths: u32) {
     let Ok(()) = pwm.set_duty_cycle(duty as u16);
 }
 
+/// Changes the duty again before the last change counts, which the manual does not support (section
+/// 28.2.3). Watches each period meanwhile: every pulse has to be as long as one of the duties, and no
+/// period may be longer or shorter. After that, the last duty has to count.
+///
+/// The thread watches the pin all the time, because a pulse input only gives an average.
+fn changes(hz: u32, name: &str) {
+    const PARTS: [u32; 12] = [500, 200, 800, 300, 600, 100, 900, 400, 700, 200, 600, 350];
+    let period = u64::from(1_000_000 / hz);
+    // An interrupt can come between the edge and the look at the pin.
+    let near = |found: u64, expected: u64| found.abs_diff(expected) <= 30 + expected * 3 / 1000;
+    let mut right = true;
+    // All at once, and then several in each period, at a different place each time.
+    for pause in [0, period * 3 / 10] {
+        // The input stays on, although the pin becomes an output.
+        SIGNAL.input(Pull::None);
+        let mut pwm = Pwm::new(SIGNAL, 0, 0, hz, false);
+        let begin = timer::now();
+        let end = begin + PARTS.len() as u64 * pause + 5 * period;
+        let mut changed = 0;
+        let (mut level, mut rise, mut last) = (SIGNAL.read(), None, None);
+        while timer::now() < end {
+            if changed < PARTS.len() && timer::now() >= begin + changed as u64 * pause {
+                set(&mut pwm, PARTS[changed]);
+                changed += 1;
+            }
+            let now = timer::now();
+            if SIGNAL.read() == level {
+                continue;
+            }
+            level = !level;
+            let Some(from) = rise else {
+                rise = level.then_some(now);
+                continue;
+            };
+            let took = now - from;
+            if level {
+                rise = Some(now);
+                if !near(took, period) {
+                    println!("{hz} Hz: a period of {took} us");
+                    right = false;
+                }
+            } else {
+                last = Some(took);
+                let known = |part: &u32| near(took, period * u64::from(*part) / 1000);
+                if !PARTS[..changed].iter().any(known) {
+                    println!("{hz} Hz: a pulse of {took} us");
+                    right = false;
+                }
+            }
+        }
+        let wanted = period * u64::from(PARTS[PARTS.len() - 1]) / 1000;
+        if !last.is_some_and(|last| near(last, wanted)) {
+            println!("{hz} Hz: the last pulse had {last:?} us instead of {wanted}");
+            right = false;
+        }
+        drop(pwm);
+    }
+    check(right, name);
+}
+
 pub fn run(cx: &ThreadCx) {
     for (hz, name) in [
         (50, "PWM at 50 Hz"),
@@ -73,6 +134,9 @@ pub fn run(cx: &ThreadCx) {
         }
         check(right, name);
     }
+
+    changes(10, "many duties at 10 Hz");
+    changes(1000, "many duties at 1 kHz");
 
     let mut input = PulseInput::new(SIGNAL, Pull::None, 0, 2000);
     let mut pwm = Pwm::new(SIGNAL, 0, 0, 1000, false);
