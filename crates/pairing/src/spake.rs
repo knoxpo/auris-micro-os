@@ -43,9 +43,9 @@ const N: [u8; POINT] = [
     0xe7,
 ];
 
-/// More stack than anything needs that runs in [`apart`], with the registers of an interrupted thread.
-/// `pairing-test` in the emulator checks that.
-const USED_STACK: usize = 6 * 1024;
+/// More stack than anything needs that runs in [`apart`], with the registers of an interrupted thread. On the ESP32
+/// that is 4,120 bytes at most. `pairing-test` in the emulator checks that nothing is left.
+const USED_STACK: usize = 5 * 1024;
 
 /// Runs `work` in a frame of its own, and then clears the stack that it used, so that no secret stays there.
 pub(crate) fn apart<R>(work: impl FnOnce() -> R) -> R {

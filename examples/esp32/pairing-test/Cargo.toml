@@ -15,5 +15,5 @@ bench = false
 auris = { workspace = true, features = ["esp32"] }
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
-auris-pairing = { path = "../../../crates/pairing" }
+auris-pairing.workspace = true
 auris-storage.workspace = true
