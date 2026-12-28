@@ -222,6 +222,21 @@ fn a_phone_comes_back_with_everything_and_shows_no_keys() {
 }
 
 #[test]
+fn reading_the_phones_leaves_nothing_of_what_was_there() {
+    for mut d in devices() {
+        let mut places = [const { None }; PHONES];
+        d.pair(1).unwrap();
+        d.pair(2).unwrap();
+        read_phones(&d.storage, &mut d.flash, &mut places).unwrap();
+        assert_eq!(places, phones(&d.storage, &mut d.flash).unwrap());
+        assert_eq!(places.iter().flatten().count(), 2);
+        d.forget_others(&id(1)).unwrap();
+        read_phones(&d.storage, &mut d.flash, &mut places).unwrap();
+        assert!(matches!(&places, [Some(p), None, None, None] if p.id == id(1)));
+    }
+}
+
+#[test]
 fn a_reset_clears_the_phones_and_the_name_and_keeps_the_count() {
     for mut d in devices() {
         d.pair(1).unwrap();

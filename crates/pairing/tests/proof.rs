@@ -331,6 +331,64 @@ fn after_10_seconds_a_right_proof_is_too_late() {
     }
 }
 
+/// The phone falls silent, and the program only asks for the time. `pairing-test` looks for the secrets afterwards.
+#[test]
+fn the_time_alone_ends_a_proof() {
+    let app = Knows::default();
+    for pieces in 0..=4 {
+        let mut d = open();
+        assert_eq!(d.pairing.tick(d.now), None);
+        begin_with(&mut d, 1, &app.share(1));
+        let begin = d.now;
+        assert_eq!(d.pairing.tick(begin), Some(PROOF_MS as u32));
+        for _ in 0..pieces.min(3) {
+            assert_eq!(d.pairing.answer(1, begin), Ok(Answer::Again));
+        }
+        let sent = (pieces == 4).then(|| answer(&mut d, 1));
+        assert_eq!(d.pairing.tick(begin + PROOF_MS - 1), Some(1));
+        assert_eq!(d.pairing.tick(begin + PROOF_MS), None);
+        // With an earlier time again, to see that it has really ended and is not only too late.
+        d.now = begin + ANSWER_MS;
+        assert_eq!(d.pairing.tick(d.now), None);
+        assert_eq!(d.pairing.answer(1, d.now), Err(Refusal::NotProved));
+        if let Some(sent) = sent {
+            let confirm = app.confirm(1, &sent).unwrap().0;
+            assert_eq!(finish(&mut d, 1, &confirm).unwrap_err(), Refusal::NotProved);
+        }
+        nobody_is_in(&mut d, 1);
+        // The next phone may start.
+        begin_with(&mut d, 2, &app.share(2));
+    }
+}
+
+/// What a caller may rely on: which refusal comes at which step, and whether the try is counted.
+#[test]
+fn each_refusal_comes_at_the_step_that_the_documentation_names() {
+    let app = Knows::default();
+    let (good, bad) = (app.share(1), vec![CODE_SHARE; 66]);
+    // A bad share, and too late. The answer comes as always.
+    let mut d = open();
+    begin_with(&mut d, 1, &bad);
+    answer(&mut d, 1);
+    let wrong = finish(&mut d, 1, &[CODE_CONFIRM; 33]);
+    assert_eq!(wrong.unwrap_err(), Refusal::NotProved);
+    nobody_is_in(&mut d, 1);
+    let mut d = open();
+    begin_with(&mut d, 1, &good);
+    let late = d.pairing.answer(1, d.now + PROOF_MS);
+    assert_eq!(late, Err(Refusal::NotProved));
+    nobody_is_in(&mut d, 1);
+    // Right, but flash does not write.
+    let mut d = open();
+    begin_with(&mut d, 1, &good);
+    let confirm = app.confirm(1, &answer(&mut d, 1)).unwrap().0;
+    d.flash.left = Some((0, Damage::Nothing));
+    assert_eq!(finish(&mut d, 1, &confirm).unwrap_err(), Refusal::Failed);
+    let mut flash = d.flash.clone();
+    flash.left = None;
+    nobody_is_in(&mut d.with(flash), 1);
+}
+
 #[test]
 fn the_right_proof_before_the_answer_does_not_count() {
     let app = Knows::default();

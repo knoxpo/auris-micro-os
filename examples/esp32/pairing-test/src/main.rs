@@ -65,7 +65,16 @@ static ANSWER: [u8; CODE_ANSWER] = value("continue_2");
 static CONFIRM: [u8; 33] = value("prove_3");
 static Y: [u8; 32] = value("y");
 static TO_APP: [u8; 32] = value("to_app");
-const BOND: [u8; 40] = [7; 40];
+/// No two words are the same, so that the search knows them.
+const BOND: [u8; 40] = {
+    let mut bond = [0; 40];
+    let mut n = 0;
+    while n < 40 {
+        bond[n] = (n as u8).wrapping_mul(73) ^ 0xB6;
+        n += 1;
+    }
+    bond
+};
 
 /// `w0*M`, which a phone sends that only guesses.
 static GUESS: [u8; 66] = {
@@ -87,7 +96,10 @@ struct Secret {
 }
 
 const fn secret<const N: usize>(name: &'static str, from: &str, skip: usize) -> Secret {
-    let bytes: [u8; N] = value(from);
+    masked_words(name, value::<N>(from), skip)
+}
+
+const fn masked_words<const N: usize>(name: &'static str, bytes: [u8; N], skip: usize) -> Secret {
     let mut words = [[0; 8]; 2];
     let mut n = 0;
     while n < 8 {
@@ -100,7 +112,7 @@ const fn secret<const N: usize>(name: &'static str, from: &str, skip: usize) -> 
     Secret { name, words }
 }
 
-static SECRETS: [Secret; 13] = [
+static SECRETS: [Secret; 15] = [
     secret::<32>("w0", "w0", 0),
     secret::<32>("y", "y", 0),
     secret::<64>("Z, x", "z", 0),
@@ -114,6 +126,8 @@ static SECRETS: [Secret; 13] = [
     secret::<32>("phone key", "phone_key", 0),
     secret::<32>("key to the app", "to_app", 0),
     secret::<32>("key to the device", "to_device", 0),
+    masked_words("the Bluetooth keys, start", BOND, 0),
+    masked_words("the Bluetooth keys, end", BOND, 8),
 ];
 
 /// All data RAM of the ESP32, with the memory of all threads, of interrupts and of the ROM.
@@ -432,9 +446,32 @@ fn costs(w: &mut World) {
     black_box(&keys);
 }
 
+/// As a program does it for Bluetooth. It clears what it got, in the place where it is.
+#[inline(never)]
+fn reads_the_phones(w: &mut World) {
+    let mut found = [const { None }; PHONES];
+    let is_read = read_phones(&w.storage, &mut w.flash, &mut found).is_ok();
+    check("the program reads its phones", is_read);
+    let count = search("", true);
+    check("the keys of the phone are there", count == 3);
+    let mut number = 0;
+    for phone in found.iter_mut().flatten() {
+        phone.key.fill(0);
+        phone.bond.fill(0);
+        number += 1;
+    }
+    black_box(&mut found);
+    check("one phone is stored", number == 1);
+}
+
 #[inline(never)]
 fn ways_to_end(w: &mut World) {
     // The device reads the stored phone when another one asks, and when it starts.
+    let opened = Pairing::open(&mut w.storage, &mut w.flash, w.now, clear).is_ok();
+    check("the device starts with a stored phone", opened);
+    is_clear("nothing is left of the stored phone after a start");
+    reads_the_phones(w);
+    is_clear("nothing is left of the stored phone after the program has read it");
     w.pairing.button(w.now);
     let asked = w.pairing.check(&w.storage, &mut w.flash, None, w.now);
     check("a second phone may start", asked.is_ok());
@@ -482,6 +519,25 @@ fn ways_to_end(w: &mut World) {
     w.now += PROOF_MS;
     check("10 seconds are over", w.pairing.answer(1, w.now).is_err());
     is_clear("nothing is left after it");
+    // The phone falls silent, and the program only says what time it is.
+    for answered in [false, true] {
+        w.start_with(&SHARE, None, true).unwrap();
+        if answered {
+            w.answer();
+        } else {
+            w.pieces(1);
+        }
+        // Long enough for a wait after wrong codes, too.
+        w.now += LONGEST_WAIT_MS;
+        // A question does not end the proof, so its secrets are still there.
+        w.pairing.button(w.now);
+        let asked = w.pairing.check(&w.storage, &mut w.flash, None, w.now);
+        check("another phone may start", asked.is_ok());
+        let count = search("", true);
+        check("the secrets are still there", count > 0);
+        check("no proof runs", w.pairing.tick(w.now).is_none());
+        is_clear("nothing is left after the time alone");
+    }
 
     w.start_with(&SHARE, None, true).unwrap();
     w.pieces(1);

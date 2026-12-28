@@ -15,8 +15,18 @@
 //! 5. [`Pairing::finish`] when the last message of the phone has come. **Only from there** a phone gets its role
 //!    and its keys.
 //! 6. [`Pairing::gone`] when a connection ends, at any time. That clears the secrets of its proof.
+//! 7. [`Pairing::tick`] when the time is over that it gave last. Nothing here runs by itself: if a phone falls
+//!    silent and the program calls nothing, the secrets stay in memory after the 10 seconds.
 //!
-//! From step 3 on, each failure is a counted try and gives [`Refusal::NotProved`], but only at step 5.
+//! What a failure says:
+//!
+//! - Once step 3 has returned `Ok`, the try is counted, whatever comes next. If it refuses, nothing has looked at
+//!   the share.
+//! - A wrong code and a bad share show only at step 5, as [`Refusal::NotProved`]. Step 4 looks the same as for a
+//!   right code.
+//! - A proof that takes too long gives [`Refusal::NotProved`] at step 4 or 5, whichever comes first.
+//! - [`Refusal::Failed`] at step 5 means that the proof was right, but that flash reported an error while the phone
+//!   was stored. It has no role in this connection. As after a power cut, it may still be in flash.
 //!
 //! All times are in milliseconds since the start of the device. Use one [`Pairing`] beside the one
 //! [`Storage`], in the same thread.
@@ -36,7 +46,7 @@ pub use code::{
     Candidate, CodeRecord, ConnectionKeys,
 };
 pub use label::{DeviceId, LabelCode};
-pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, phones, set_name};
+pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, phones, read_phones, set_name};
 use spake::{Verifier, apart};
 
 use records::{Place, count, erase_mark, is_resetting, mark_reset, places, set_count};
@@ -141,7 +151,8 @@ impl Pairing {
         now_ms: u64,
         clear: impl FnOnce(&mut Storage, &mut F) -> Result<(), Error<F::Error>>,
     ) -> Result<Self, Error<F::Error>> {
-        places(storage, flash)?;
+        // It reads the keys of the phones that are there.
+        apart(|| places(storage, flash).map(|_| ()))?;
         let mut pairing = Self {
             open_until: 0,
             tries: 0,
@@ -174,6 +185,11 @@ impl Pairing {
     /// one in [`phones`] at the place that `known` of `auris::bluetooth` names. If
     /// its app was installed again, it keeps its place and its role. An address alone is not enough
     /// for that, because anyone can claim one.
+    ///
+    /// **Those Bluetooth keys are not always those of the person's own phone.** Somebody who relayed everything at its
+    /// first pairing has given the device his own. If he later knows the label code too, and pairing is open, he takes
+    /// the place and the role of that phone, also that of the owner. "Known weaknesses" in
+    /// proposals/connect-pairing.md has more.
     pub fn check<F: Flash>(
         &self,
         storage: &Storage,
@@ -283,7 +299,8 @@ impl Pairing {
     /// the try stays counted.
     ///
     /// If it is right, the phone is in flash with its role when this returns, and the count is 0. Pairing is closed
-    /// again. The first phone becomes the owner.
+    /// again. The first phone becomes the owner. [`Refusal::Failed`] means that the proof was right, but that flash
+    /// reported an error while the phone was stored.
     ///
     /// `bond` has the Bluetooth keys and address of the phone: `to_bytes` of the key that `auris::bluetooth`
     /// gives. **It has to come from this connection.** They are in the same record as the rest, so no phone is ever
@@ -347,6 +364,17 @@ impl Pairing {
         {
             self.end();
         }
+    }
+
+    /// Ends a proof whose 10 seconds are over, and clears its secrets. Returns after how many milliseconds the program
+    /// has to call this again, or `None` if no proof runs. Then ask again after the next [`Pairing::start`].
+    ///
+    /// All other calls that change a proof look at the time too. This one is for a phone that falls silent and stays
+    /// connected.
+    pub fn tick(&mut self, now_ms: u64) -> Option<u32> {
+        self.end_if_late(now_ms);
+        let running = self.running.as_ref()?;
+        Some((running.until - now_ms) as u32)
     }
 
     fn end_if_late(&mut self, now_ms: u64) {
