@@ -8,13 +8,15 @@ code:
   - ports/esp32/start/src/update.rs
   - examples/esp32/update-test/src/main.rs
   - scripts/update_test.sh
+  - scripts/update_line.py
+  - benchmarks/updates-over-cable-esp32.txt
 ---
 
 # Updates over the cable
 
 A program can take a signed update over the serial line, while it runs and prints. [`auris ota install`](../cli/ota.md#auris-ota-install) sends it.
 
-**It has not run on the ESP32 yet.** [What was tested](#what-is-tested) says where it ran.
+It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#what-is-tested) says what ran where. Nobody has pulled the cable or cut the power during an update yet.
 
 ## Add it to a program
 
@@ -45,10 +47,10 @@ A no in the middle keeps what has arrived. `auris ota install` asks again for 30
 
 - The thread takes **all serial input**. The program cannot read any itself.
 - A thread that is more urgent must not work for longer than 80 ms without a pause. Otherwise input gets lost, and the transfer takes longer.
-- A less urgent thread that prints without a pause should not stop the replies, but nobody has tried that on the ESP32.
+- A less urgent thread that prints without a pause does not stop the replies. On the ESP32, the transfer took 6 to 7% longer beside such a program.
 - With `nano`, the build stops, because Nano has one slot.
 
-In the test program, all of this takes about 66 KB of flash and 17.5 KB of memory, 16 KiB of it for the stack. The thread used up to 7,196 bytes of the stack in the emulator. A program without the feature stays the same to the byte.
+In the test program, all of this takes about 66 KB of flash and 17.5 KB of memory, 16 KiB of it for the stack. The thread used up to 7,440 bytes of the stack on the ESP32. A program without the feature stays the same to the byte.
 
 ## What the device does
 
@@ -66,7 +68,7 @@ The transfer needs no trust in the cable. Whatever arrives, only an image that a
 
 Somebody at the cable without a key can still be a nuisance:
 
-- **Take time.** A signature check takes 0.16 s on the ESP32. The device rests for one second before it answers an offer that needed one, so a flood of offers leaves most of the time to the other threads. In the emulator, a less urgent thread went on printing during such a flood. Nobody has tried it on the ESP32.
+- **Take time.** A signature check takes 0.16 s on the ESP32. The device rests for one second before it answers an offer that needed one, so a flood of offers leaves most of the time to the other threads. On the ESP32, a less urgent thread kept 86% of its time or more during 15 seconds of such offers without a pause, and 94% during hellos. An update right after that worked.
 - **Undo a transfer.** Parts of another release that is signed and newer replace what has arrived so far. Your releases are such files, if people can download them. Nothing wrong gets installed, but the transfer starts again.
 - **Wear out flash.** The same parts erase sectors, again and again. Offers alone erase nothing after the first ones.
 
@@ -139,7 +141,19 @@ The interrupt for input is in RAM and goes on during an erase. So even a compute
 
 The protocol does not need that much. The computer waits for the reply to each part, and the device replies after it has written it. So nothing arrives during an erase, except a request that is sent twice. If a byte is lost all the same, the checksum is wrong, and the part is sent again.
 
-A part of 1024 bytes takes 91 ms on the line and up to 33.5 ms in flash. That makes at least 105 ms for each KiB, so 100 KiB take 11 to 13 seconds. This is a calculation, not a measurement.
+## How long it takes
+
+[Measured](../../../../../benchmarks/updates-over-cable-esp32.txt) on the ESP32, with an image of 104 KiB:
+
+| | |
+|---|---|
+| Offer, with the signature check and one second of rest | 1.3 s |
+| Transfer of each KiB, on average | 111 ms |
+| One part of 1 KiB, from request to reply | 98 to 154 ms, typically 101 |
+| Finish | 0.15 to 0.16 s |
+| All of `auris ota install`, with the restart and the trial | 20 s |
+
+91 ms of each part is the line itself. No request had to be sent twice.
 
 ## What is tested
 
@@ -154,6 +168,10 @@ On the computer, the real `auris` command sends releases over a pseudo terminal 
 
 The tests of the messages, the frames and the service also run in the layouts of both sizes of `lite`.
 
+On the ESP32, `scripts/update_test.sh board` passed in `micro` and in both sizes of `lite`: refusals, Ctrl-C and going on, a program that says no, a trial that works, and one that crashes and goes back. In all three, updates also came through beside a program that prints without a pause, and after floods of wrongly signed offers and of hellos.
+
+In `micro`, the board was reset 20 times at random moments of updates: during the transfer, the finish, the selection, the wait for the restart, and the trial. Each time a whole version started, the old one or the new one. Then `auris ota install` went on by itself, or worked when it ran again. The reset line stops the chip and not its power, so this is not a power cut.
+
 In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The test program says no at the first offer, during the transfer, and for ten seconds before the restart. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
 
-Not tested yet: anything of it on the ESP32, and on Windows or Linux as the computer.
+Not tested yet: a cable that is pulled and a real power cut on the ESP32, more than one board, and Windows or Linux as the computer.

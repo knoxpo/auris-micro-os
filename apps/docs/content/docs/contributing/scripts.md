@@ -8,6 +8,7 @@ code:
   - scripts/stress.sh
   - scripts/emulator.sh
   - scripts/update_test.sh
+  - scripts/update_line.py
 ---
 
 # Scripts and tests
@@ -44,6 +45,7 @@ code:
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
+| `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
@@ -89,7 +91,7 @@ scripts/update_test.sh emulator
 scripts/update_test.sh board
 ```
 
-This makes two keys for the run, builds three versions of `update-test`, signs them, and sends them with the real `auris ota install`. It takes about 2 minutes in the emulator. **It has not run on the board yet.**
+This makes two keys for the run, builds three versions of `update-test`, signs them, and sends them with the real `auris ota install`. It takes about 2 minutes, in the emulator or on the board.
 
 It ends with `update tests done, all passed` and exit code 0, or with `update tests done, FAILED` and 1. In between, it prints one line for each check:
 
@@ -104,6 +106,19 @@ It ends with `update tests done, all passed` and exit code 0, or with `update te
 On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. Settings and crash records stay, but the panic of version 0.0.3 adds a crash record. The board is left with 0.0.2 in slot B, confirmed.
 
 Nano has one slot, so there the script stops. On a very busy computer, the emulator is slower than the time that `auris ota install` waits. Then a check fails although nothing is wrong, and the script has to run again.
+
+### Updates under load and with resets
+
+```bash
+scripts/update_test.sh board load
+scripts/update_test.sh board resets 5
+```
+
+Here `scripts/update_line.py` stands between `auris` and the device, and sees each message. Both also run with `emulator` in place of `board`. All text of the device goes to `line.log` in `target/update-test/<profile>`.
+
+`load` takes about 3 minutes. It measures the transfer, counts requests that were sent twice, and shows the stack of the update thread. Then it updates a program that prints without a pause. At last it sends offers with a wrong signature, and then hellos, for 15 seconds each and without waiting for replies. A less urgent thread has to keep more than 50% of its usual time during the offers and 30% during the hellos, and must print at least every 2 seconds. An update after that has to work.
+
+`resets` installs one version after another and resets the device once during each, 15 times without a number. The moments are random, in turn during the transfer, the finish, the selection of the slot, the wait for the restart, and the trial. After each reset, a version that fits the moment has to start, and the new one has to be installed in the end, with the same command once more at most. It takes about 25 seconds for each reset. `SEED` repeats the moments of an earlier run. The reset line stops the chip and not its power. In the emulator, a reset ends the emulator and starts it again with the same flash.
 
 ## In the emulator
 
