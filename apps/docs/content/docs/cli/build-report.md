@@ -18,6 +18,7 @@ code: [docs/build-report.md, tools/cli/src/report.rs, tools/cli/src/program.rs]
 | Upper data RAM: large buffers | 98,768 bytes |
 | Instruction RAM | 127 KiB, after 1 KiB for the vectors |
 | RTC memory | 8 KiB |
+| Data that is [kept in deep sleep](../sdk/sleep.md#data-that-stays), if there is any | 4 KiB, which is a part of the RTC memory |
 
 If one is exceeded, the build ends with exit code 4 and leaves no `flash.bin`. For a program or bootloader that is too big, the report still comes and shows the largest parts. If a memory region overflows, there is only a message, because the linker makes no program that could be measured. In JSON, that message is in `over_budget`.
 

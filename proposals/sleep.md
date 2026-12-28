@@ -1,12 +1,17 @@
 # Proposal: sleep, schedules and the time of day
 
-Status: written on 29 December 2026. **Nothing of it is built.** That Auris gets it was agreed the same day:
+Status: written on 29 December 2026. **Deep sleep and off are built, and have not run on a real chip yet.** The
+rest is not built. That Auris gets it was agreed the same day:
 light and deep sleep, waking by time and by a button, schedules, sleep after a time without use, all of it
 configurable, and a clock that is set by whatever connects. What is still open is [at the
 end](#decisions-for-the-owner).
 
-No name in this document exists yet, neither in a program nor in a file. Nothing here says how much current a
-device needs or how long a battery lasts, because nobody has measured that.
+Nothing here says how much current a device needs or how long a battery lasts, because nobody has measured that.
+
+**What is built:** `mode = "deep"`, `wake_every`, `wake`, `in_sleep`, `sleep::now`, `deep`, `off`, `wake_in`,
+`woken`, `missed` and `Kept`. The page [Deep sleep](../apps/docs/content/docs/sdk/sleep.md) describes them as they
+are. Every other name in this document does not exist yet, neither in a program nor in a file. [What building it
+changed](#what-building-it-changed) has the places where the first design was wrong.
 
 | Part | In short |
 |---|---|
@@ -33,36 +38,39 @@ wake_every = "15min"
 ```
 
 ```rust
-use auris::{ThreadCx, println, sleep::{self, Kept}};
+use auris::{Duration, ThreadCx, println, sleep::{self, Kept}};
 
 auris::board!();
 
 /// Survives deep sleep, but not an empty battery.
+#[auris::kept]
 static READINGS: Kept<[u16; 96]> = Kept::new();
+#[auris::kept]
 static COUNT: Kept<u32> = Kept::new();
 
 #[auris::main(priority = 5, stack = 4096)]
 fn sensor(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only this thread takes the board");
-    loop {
-        // Nothing there after the first start, an empty battery or an update: begin again.
-        let mut readings = READINGS.get().unwrap_or([0; 96]);
-        let count = COUNT.get().unwrap_or(0);
-        if let Ok(reading) = board.battery.measure(&cx) {
-            readings[count as usize % 96] = reading.value.millivolts as u16;
-        }
-        READINGS.set(readings);
-        COUNT.set(count + 1);
+    // Nothing there after the first start, an empty battery or an update: begin again.
+    let mut readings = READINGS.get(&cx).unwrap_or([0; 96]);
+    let count = COUNT.get(&cx).unwrap_or(0);
+    if let Ok(reading) = board.battery.measure(&cx) {
+        readings[count as usize % 96] = reading.value.millivolts as u16;
+    }
+    READINGS.set(&cx, &readings);
+    COUNT.set(&cx, &(count + 1));
 
-        // Goes off here. With "deep", the program starts again at its top.
-        if let Err(why) = sleep::now(&cx) {
-            println!("cannot sleep: {why:?}");
-        }
+    // Goes off here, and starts again at its top.
+    loop {
+        let Err(why) = sleep::now(&cx);
+        println!("still awake: {why:?}");
+        cx.sleep(Duration::from_millis(1000));
     }
 }
 ```
 
-With `mode = "light"`, the same program works too: `now` returns after 15 minutes, and the loop goes on.
+`now` comes back only if [something keeps the device awake](#staying-awake). With `mode = "light"`, which is not
+built, it would also return after the sleep, so its type changes then.
 
 ### 2. A device that sleeps after 5 minutes without use
 
@@ -152,8 +160,9 @@ device says so, with the name.
   or more. From which length on deep sleep needs less can only be told [with a meter](#with-a-meter).
 
 `sleep::now(&cx)` uses the mode of `auris.toml`. `sleep::light(&cx)` and `sleep::deep(&cx)` choose it in the
-program. All three wait until [nothing holds the device awake](#staying-awake). They return an error at once if
-the device could never come back: `NoWakeUp`.
+program. None of them waits. If something [holds the device awake](#staying-awake), or if it could never come
+back, they return an error at once that says why. The program then tries again when it likes, and its threads go
+on checking in with the supervisor meanwhile.
 
 ## Waking up
 
@@ -186,9 +195,8 @@ A button wakes the device if the board file says `wake = true`. The chip has sev
 - Pins 36 and 39 can see a short false pulse when the ADC goes on (errata GPIO-3.11). Such a wake-up is reported
   as what it looks like, a button that was already let go.
 
-**A button that is still held** would wake the device again at once. So Auris waits until it is let go, and only
-then sleeps. A button that is stuck keeps the device awake: after a minute, the log and `auris inspect power`
-say which one. Sleeping with a stuck button is [left out](#not-in-the-first-version).
+**A button that is still held** would wake the device again at once. So `now` refuses with `Pressed`, which names
+it. A button that is stuck keeps the device awake. Once `auris inspect power` exists, it says which one. Sleeping with a stuck button is [left out](#not-in-the-first-version).
 
 ### Why it woke
 
@@ -226,18 +234,20 @@ match sleep::woken() {
 |---|---|
 | The memory | 8,192 |
 | Crash records today | 716 |
-| Sleep and clock, a goal | 256 |
+| Sleep, measured. A goal of 256 together with the clock | 96 |
 | **For the program, proposed limit** | **4,096** |
 | Free for later | the rest |
 
 - `auris build` adds it up, shows it in the build report, and refuses more than the limit.
-- `T` is a number, an array, or a struct of those with `#[derive(auris::Kept)]`. References do not compile,
+- `#[auris::kept]` above the static puts it into that memory. A type alone cannot do that in Rust. Without it,
+  the first use stops the program and says so.
+- `T` is a number, a `bool`, an array, or a struct of those with `#[derive(auris::sleep::Kept)]`. References do not compile,
   because after a new start they point at nothing. Neither do `Instant`s: they count from the last start.
 - `get` gives `None` if there is nothing to trust. That is so after power on, after an update, and if the memory
   is damaged. Each value has a check sum (CRC-32), its length, and a mark of the program that wrote it: the
   first 8 bytes of the SHA-256 of the image, as crash records have it already.
 - `set` writes a second copy first and then switches over. A restart in the middle leaves the old value. This
-  doubles the room that a value needs, and the table counts it twice.
+  doubles the room that a value needs, and the limit counts both. Each copy takes 16 bytes more.
 - **It is not storage.** An empty battery takes all of it. What must stay goes to
   [settings](../docs/storage.md), with few writes, because flash wears out.
 
@@ -478,6 +488,11 @@ A wake lock has a name and a time that it should not exceed.
 Auris holds locks of its own: `update` while one is received, `storage` during a write, `trial` for a version on
 trial, `shell` during a session, and `bluetooth` in phase 6.
 
+**The first three are built,** as the errors `Update`, `Flash` and `Trial` of `sleep::now`. An update holds for
+30 seconds after its last message, and until its restart. `storage` covers one write or erase, and not a change
+that takes several. For the data, sleep between two of them is the same as a power cut, which settings and
+updates survive. `stay_awake` and `shell` are not built. While the radio is on, deep sleep is refused.
+
 `auris inspect power` asks the device over the cable:
 
 ```text
@@ -521,13 +536,17 @@ The same program can so sleep differently on two boards.
 Mistakes are found by `auris build`, before anything is compiled:
 
 ```text
-auris.toml:7: [services.sleep] needs mode, which is "light" or "deep"
+auris.toml:7: [services.sleep] needs mode, which is "deep". Other ways to sleep are planned
 auris.toml:9: off_at needs on_at, or the device never comes back by itself
 auris.toml:9: off_at needs a time zone. Add time_zone to [services.clock], or "UTC0"
 auris.toml:8: nothing wakes this device: add wake_every, or wake = true to a button in boards/lamp/board.toml
 boards/lamp/board.toml:14: power_button cannot wake the chip from deep sleep on pin 23. Use one of 4, 13, 14, 25 to 27, 32 to 36 or 39
-boards/lamp/board.toml:22: three buttons to ground have wake = true. Deep sleep can use two of them. Wire them to 3.3 V, or use light sleep
+boards/lamp/board.toml:22: bell is one too many: only two buttons to ground can wake the chip from deep sleep. Wire it to 3.3 V, with active_low = false. There is no limit for those
 ```
+
+All but the second and the third are built. A setting of this table that is planned is refused, and the message
+says that it is planned. A device that only ever uses `wake_in` or `off` needs `wake_every` or a button too, or the
+build refuses it.
 
 A program may change `after`, `mode`, the schedules and the zone while it runs, such as
 `sleep::set_after(Duration::from_secs(600))`. The same limits hold, and a wrong value is an error. The change
@@ -591,12 +610,16 @@ seconds, and sleep again, with `wake_every`.
 |---|---|---|
 | 1 | Facts. A test program sleeps light and deep, on the ESP32, without any of the names above | These are written down: time from wake-up to the program for a small, a middle and the largest program. How far off the slow clock is over 15 minutes and over a night, and whether it changes its speed at waking. What survives. Whether the pins of the start are read again. Whether UART0 wakes it. Whether held pins keep their level |
 | 2 | The time of day: `crates/clock`, `[services.clock]`, the cable, `auris time` | Tests on the computer have every line of [the jumps](#when-the-time-jumps), a year with both changes of summer time, and two sources that disagree. On the ESP32, the time is set by `auris monitor` alone, is right after a restart, and is unknown after power was off. No thread that waits notices the setting |
-| 3 | `sleep::now`, `light`, `deep` and `off`, `Kept`, the reason, `wake_every`, locks, the supervisor and the trial | The first of the [four devices](#four-devices) runs for a night on the ESP32 in both modes, and every wake-up is counted. An update to a version that wants to sleep at once is confirmed, and does not go back. Every damaged byte of a `Kept` value is noticed |
-| 4 | Buttons, outputs in sleep, the rules in `auris build` | The second and the fourth device work on the ESP32. Each line of the table of pins has an example that builds and one that is refused with file, line and reason |
+| 3, **deep sleep written, without light sleep and locks** | `sleep::now`, `light`, `deep` and `off`, `Kept`, the reason, `wake_every`, locks, the supervisor and the trial | The first of the [four devices](#four-devices) runs for a night on the ESP32 in both modes, and every wake-up is counted. An update to a version that wants to sleep at once is confirmed, and does not go back. Every damaged byte of a `Kept` value is noticed |
+| 4, **written for deep sleep** | Buttons, outputs in sleep, the rules in `auris build` | The second and the fourth device work on the ESP32. Each line of the table of pins has an example that builds and one that is refused with file, line and reason |
 | 5 | `after`, `wake_at`, `off_at`, `on_at`, `auris inspect power` | The third device goes off and comes on over three nights. The clock is moved forward and back meanwhile, and nothing runs twice |
 | 6 | In phase 6: `SetTime`, `SetZone`, the lock `bluetooth` | A phone that connects sets the time without a tap, and a phone without the proof cannot. The device sleeps after it has gone |
 | 7 | A driver for a clock part on I2C | After power was off, the device knows the time without a connection |
 | 8 | Current | [A person with a meter](#with-a-meter) has measured it |
+
+Deep sleep was written before step 1 has run, because no board was free for it. What step 1 has to find out is in
+the test program of step 3 instead, and the code takes the careful side until then: pins of the start are
+refused, and the clock is counted anew before each sleep.
 
 Step 2 can start before step 1 has ended. It needs no sleep, and it gives every program the time of day. Light
 sleep after `after` would work after step 5 for everything but Bluetooth.
@@ -630,7 +653,7 @@ as "pretended sleep".
 
 ### On the ESP32, without wires
 
-One program, `sleep-test`, and one script would do it. Neither exists yet:
+One program, `sleep-test`, and one script do it. The modes with a board are written, and nobody has run them yet:
 
 ```bash
 scripts/sleep_test.sh emulator       # pretended sleep
@@ -642,7 +665,7 @@ scripts/sleep_test.sh board night    # one night
   believes. So the clock of the computer checks ours.
 - **By a pin that the chip holds itself:** a free pin gets its inner pull. With the level that wakes, the chip
   has to wake at once, and name that pin. With the other level, it has to sleep until the time comes. This shows
-  the choice of pins and levels, but not a change during sleep.
+  the choice of pins and levels, but not a change during sleep. This is in the script. The next one is not.
 - **By a real change, still without a wire:** on common ESP32 boards, the USB adapter can pull pin 0 low,
   because `auris flash` needs it. The computer can so press a "button" while the chip sleeps. This has to be
   tried, also because pin 0 is one of the pins of the start.
@@ -661,7 +684,7 @@ better.
 
 ## Sizes
 
-Nothing is measured. These are goals, and each step corrects them.
+These are goals, and each step corrects them. What deep sleep takes is [below](#what-deep-sleep-takes).
 
 | | Goal |
 |---|---|
@@ -674,10 +697,47 @@ Nothing is measured. These are goals, and each step corrects them.
 It has to work in Micro, Lite and Nano. The code that runs while the chip goes to sleep cannot be in flash, so
 some of it takes instruction memory, and the build report shows how much.
 
+### What deep sleep takes
+
+Two small programs in Micro, which differ in that one sleeps and the other waits, by the build report:
+
+| Bytes | Waits | Sleeps | More |
+|---|---|---|---|
+| Program in flash | 41,024 | 52,960 | 11,936 |
+| Of that, copied to instruction memory | 11,008 | 14,764 | 3,756 |
+| Main data RAM | 15,184 | 15,196 | 12 |
+| Memory that survives | 732 | 868 | 136, of which 40 are the program's own number |
+
+**That is more flash than the goal of 8 KiB.** About 4 KiB of it is text output of Rust for the reasons, and about
+2 KiB are the locks of the kernel. A program that already uses both pays less.
+
+The bootloader is larger for every program, also for one that never sleeps:
+
+| Bytes | Before | Now | Limit |
+|---|---|---|---|
+| Micro | 30,816 | 31,936 | 32,768 |
+| Micro with signed start | 32,800 | 33,952 | 36,864 |
+| Nano | 27,712 | 28,848 | 32,768 |
+| Nano with signed start | 29,760 | 30,912 | 32,768 |
+
+Programs without sleep are the same to the byte: `hello`, `buttons` and `power` were compared with those built
+before. No extra stack is needed, because the thread that calls `now` does the work.
+
+
 The code is written from the manual, the datasheet and the errata. The manual does not give the order of the
 registers for going to sleep. That order is taken as a fact from ESP-IDF v5.5
 (`components/esp_hw_support/port/esp32/rtc_sleep.c` and `sleep_modes.c`), named in our source, and no code is
 copied. No permanent fuse of the chip is written.
+
+## What building it changed
+
+| The first design | Now | Why |
+|---|---|---|
+| `now` waits until nothing holds the device awake | It returns an error at once | A thread that waits inside cannot check in with the supervisor, which then restarts the device. The program also has to know why |
+| `static COUNT: Kept<u32>` is enough | It needs `#[auris::kept]` above it | Only an attribute can choose the memory of a static |
+| `get()` and `set(value)` | `get(&cx)` and `set(&cx, &value)` | Two threads may use one value, so a lock is needed, and that needs the thread. A large value is not copied for it |
+| The bootloader starts as it does after power on | After a wake-up it runs its clock faster and prints nothing | It leaves out no check. How much time that saves is not measured |
+| A sleep of more than an hour wakes in between to count its clock | Not built | Whether it helps is a question for the board |
 
 ## Not in the first version
 

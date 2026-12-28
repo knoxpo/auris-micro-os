@@ -27,6 +27,7 @@ If one of these is exceeded, the build ends with exit code 4 and leaves no `flas
 | Upper data RAM: large buffers | 98,768 bytes |
 | Instruction RAM | 127 KiB, after the 1 KiB for the vectors |
 | RTC memory | 8 KiB |
+| Data kept in sleep, if there is any | 4 KiB, which is a part of the RTC memory |
 
 Each region counts for itself, because one can overflow while another has room. The sizes of the
 regions come from the [linker script](../ports/esp32/runtime/auris-memory.x).

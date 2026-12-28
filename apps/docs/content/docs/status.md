@@ -70,6 +70,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 ## What does not exist yet
 
 - **Bluetooth in the `auris` package.** Only [an example](connect/first-connection.md) can connect to a phone. It stores no keys, and anyone near can pair with it.
+- **Sleep on a real chip.** [Deep sleep](sdk/sleep.md) is written and was tested with a restart in its place. Light sleep, schedules and the time of day are [planned](../../../../proposals/sleep.md).
 - **Updates from a phone or a network.** Signed updates work [over the USB cable](ota/cable.md).
 - **The second core.** Auris uses one core of the ESP32.
 - **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.

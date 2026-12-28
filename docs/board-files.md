@@ -9,7 +9,7 @@ Each fact has one place:
 |---|---|
 | `targets/<id>.toml` | What the module has: pins, buses, flash, and the faults of its chip |
 | The board file | The wiring, and the target that it is for |
-| `auris.toml` | The profile, its flash size if it has several, which board file the project uses, and the [power service](power.md) |
+| `auris.toml` | The profile, its flash size if it has several, which board file the project uses, the [power service](power.md), and [deep sleep](../apps/docs/content/docs/sdk/sleep.md) |
 
 ```toml
 schema = 1                      # version of this format
@@ -76,8 +76,7 @@ if board.bell.next(&cx, Deadline::NEVER) == Ok(ButtonEvent::Pressed) { /* ... */
 `next` sleeps until the button is `Pressed`, `LongPressed` or `Released`. A thread with several
 buttons calls `poll` on each of them every 5 ms instead. A button that is held or stuck at the start
 does nothing until it was let go once. A press counts once the contact has been steady for
-`debounce_ms`. Nothing uses the edge interrupt or the wake-up from sleep yet, so a button always costs
-a look every 5 ms.
+`debounce_ms`. Nothing uses the edge interrupt yet, so a button always costs a look every 5 ms.
 
 ### Lights
 
@@ -197,11 +196,15 @@ are first used.
 | Driver | `bind` | Settings | Type |
 |---|---|---|---|
 | `auris-gpio-button` | `input` | `active_low`, `pull` (`"up"`, `"down"`, `"none"`), `debounce_ms` (50), `long_press_ms` (1000, or 0 for never), `wake`, `edge_interrupt` | `Button` |
-| `auris-gpio-led` | `output` | `active_low` | `Light` |
-| `auris-mock-indicator` | `output` | `active_low` | `Indicator` |
+| `auris-gpio-led` | `output` | `active_low`, `in_sleep` (`"off"`, `"keep"`) | `Light` |
+| `auris-mock-indicator` | `output` | `active_low`, `in_sleep` | `Indicator` |
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | `DistanceSensor` |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | `VoltageInput` |
 | `auris-i2c-device`, for any other, with a driver from the program | `bus` | `address`, required, `0x08` to `0x77` | `I2cDevice` |
+
+`wake` and `in_sleep` belong to [deep sleep](../apps/docs/content/docs/sdk/sleep.md), and only some pins can do
+it: 4, 13, 14, 25 to 27, 32 and 33 for both, and 34, 35, 36 and 39 for `wake` alone. `auris build` refuses any
+other, and too many buttons to ground. Without `[services.sleep]` in `auris.toml`, they do nothing.
 
 ## Checks
 
@@ -248,4 +251,4 @@ standard, for a bus with 50 pF. Longer wires need lower values than the check as
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to
   this board.
 - `test_only` boards in a release, because there is no release build yet.
-- Whether `wake` works on the pin. That needs sleep, which Auris does not have yet.
+- Whether a button wakes a real chip. The rules come from the manual, and no board has slept yet.

@@ -1,0 +1,133 @@
+---
+description: Send the device to deep sleep, wake it by time or by a button, and keep some data.
+branch: phase/5-packages-and-power
+code: [crates/auris/src/sleep/mod.rs, crates/auris/src/sleep/device.rs, crates/sleep/src/lib.rs, tools/board/src/sleep.rs, examples/esp32/sleep-test/src/main.rs]
+---
+
+# Deep sleep
+
+A device that measures every 15 minutes has nothing to do in between. In deep sleep almost the whole chip is off. A clock wakes it, or a button.
+
+**Waking up is a new start.** The program begins at its top, and its variables are gone. Only what it marked as kept is still there.
+
+> **It has not run on a real chip yet.** The emulator cannot sleep. There, a restart took the place of sleep. [What is tested](#what-is-tested) has the details.
+
+It is on when `auris.toml` has this table:
+
+```toml
+[services.sleep]
+mode = "deep"
+wake_every = "15min"            # from 1s to 30d, with s, min, h or d
+```
+
+## A program
+
+```rust
+use auris::{Duration, ThreadCx, println, sleep::{self, Kept, Wake}};
+
+auris::board!();
+
+#[auris::kept]
+static COUNT: Kept<u32> = Kept::new();
+
+#[auris::main(priority = 5, stack = 4096)]
+fn sensor(cx: ThreadCx) -> ! {
+    let _board = board::Board::take().expect("only this thread takes the board");
+    let count = COUNT.get(&cx).unwrap_or(0) + 1;
+    COUNT.set(&cx, &count);
+    match sleep::woken() {
+        Some(Wake::Time) => println!("wake-up {count}, by time"),
+        Some(why) => println!("wake-up {count}: {why:?}"),
+        None => println!("a new start"),
+    }
+    loop {
+        let Err(why) = sleep::now(&cx);
+        println!("still awake: {why:?}");
+        cx.sleep(Duration::from_millis(1000));
+    }
+}
+```
+
+`sleep::now` comes back only if something keeps the device awake. So the loop at the end belongs to every program that sleeps. The thread that sleeps has to take the board first, because the board brings the settings.
+
+Threads do not get a warning. Whatever they are doing ends. If one of them must finish, let the thread that sleeps wait for it.
+
+## What wakes it
+
+| | How |
+|---|---|
+| Every so often | `wake_every` in `auris.toml` |
+| Once, after some time | `sleep::wake_in(...)` before `sleep::now` |
+| A button | `wake = true` in [the board file](../boards/board-files.md) |
+
+**The work does not push the steps away.** With 15 minutes and 2 minutes of work, the device sleeps 13. A step that comes while it still works is left out. `sleep::missed()` counts those.
+
+A button has to be on one of these pins: 4, 13, 14, 25 to 27, 32 to 36 or 39. **Wire buttons to 3.3 V if you have several.** Any number of those can wake the chip, but only two to ground, or one to ground beside others to 3.3 V. `auris build` checks this.
+
+## What keeps it awake
+
+| `sleep::now` says | Why |
+|---|---|
+| `Trial` | [A new version is on trial](../ota/trial.md). The bootloader would take a wake-up for a failed start and go back |
+| `Update` | An update sent something in the last 30 seconds, or waits for its restart |
+| `Flash` | Another thread is in the middle of a write |
+| `Pressed` | A button that wakes the device is pressed. It would wake again at once |
+| `Radio` | The radio is on |
+| `NoWakeUp` | Nothing would ever wake it |
+| `Emulator` | The emulator cannot sleep |
+
+So a sensor that is awake for 2 seconds stays awake a little longer once, after an update. The supervisor goes on watching all threads meanwhile.
+
+One change to flash can take several writes, and the device can sleep between two of them. For the data, that is the same as a power cut. The settings and the updates of Auris are made for that. If you write to flash yourself, finish before you sleep.
+
+## Data that stays
+
+A static with `#[auris::kept]` survives deep sleep and a restart. It can be a number, a `bool`, an array, or a struct of those:
+
+```rust
+#[derive(Clone, Copy, Kept)]
+struct Best {
+    level: u16,
+    at_wake_up: u32,
+}
+
+#[auris::kept]
+static BEST: Kept<Best> = Kept::new();
+```
+
+- `get` gives `None` after power on, after an update, and if the memory was damaged. So a program always says what it does then.
+- `set` writes a second copy first. A restart in the middle leaves the old value.
+- There are 4,096 bytes for all of them. Each value takes two copies, with 16 bytes more in each. `auris build` shows the sum, and refuses more.
+- **It is not storage.** An empty battery takes all of it.
+
+## Outputs
+
+An output goes off before the device sleeps, and stays off until the program takes the board again. A pin that has to stay as it is, such as the switch of a sensor's supply, gets this in the board file:
+
+```toml
+[devices.sensor_supply]
+driver = "auris-gpio-led"
+bind = { output = 25 }
+in_sleep = "keep"
+```
+
+That works on pins 4, 13, 14, 25 to 27, 32 and 33. **What needs a level to be off needs a resistor on the board as well.** While the chip starts after power on, its pins are free, with sleep and without.
+
+## Off
+
+`sleep::off(&cx)` is for storage and transport. No time and no button brings the device back, only the reset pin or the power. The same things keep it awake, except for `NoWakeUp` and `Pressed`.
+
+## How fast it starts
+
+The bootloader runs its clock faster after a wake-up and prints nothing. It leaves out **no check**: the whole program is hashed at every wake-up, and with [signed start](../ota/signed-start.md) its signature is checked. How long that takes is not measured yet.
+
+## What is tested
+
+| | |
+|---|---|
+| The rules for steps, kept data, pins and settings | Tests on the computer. Each byte of a kept value was damaged once |
+| A wake-up by time, the kept data, a missed step, a trial, an update, a write to flash, and a program that is damaged while the device sleeps | In the emulator, with a restart in place of sleep |
+| **Real sleep, a wake-up by a pin, pins that hold their level, the speed of the clock in sleep, the time of the start** | **Not tested.** `scripts/sleep_test.sh board` is written for it |
+| Current | Not measured. It needs a meter |
+
+Light sleep, times of day and sleep after a time without use [are planned](../../../../../proposals/sleep.md). The [reference](reference/sleep.md) has every call.
