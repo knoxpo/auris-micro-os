@@ -1,6 +1,6 @@
 ---
 description: Read what the last crashes left on the board, without the program running.
-branch: phase/4-ota-core
+branch: main
 code: [tools/cli/src/crashes.rs, crates/crash/src/lib.rs]
 ---
 

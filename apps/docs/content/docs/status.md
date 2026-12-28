@@ -14,9 +14,11 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
 | M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 11 items done, the other 5 partly | `main` |
-| M4 Auris OTA core | 5 of 13 items done, 6 partly | `phase/4-ota-core` |
-| Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `phase/4-ota-core` |
-| M5 to M10 | Not started | |
+| M4 Auris OTA core | 7 of 13 items done, 4 partly. Two need a second board | `main` |
+| Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `main` |
+| M5 Packages and power | 3 of 9 items done | `phase/5-packages-and-power` |
+| M6 Connect | Started | `phase/6-connect` |
+| M7 to M10 | Not started | |
 
 A page about something that is finished on a phase branch, but not in `main` yet, says so at its top.
 
@@ -35,7 +37,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 - [The radio driver](connect/radio-copy.md) of the ESP32, with closed libraries from Espressif inside
 - [Measured](connect/measured.md) size, memory and start time
 
-## On the branch of phase 4
+## The update phase
 
 | Item | State |
 |---|---|
@@ -48,7 +50,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. Only the security epoch uses them |
 | Diagnostics | [Crash records](kernel/crash-records.md) work on the ESP32. Missing: the compact log |
 | Power cuts at 11 points | Simulated on the computer. On the ESP32, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed. Missing: each point by itself |
-| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. Missing: a service that knows the power |
+| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. The [power service](sdk/power.md) of phase 5 is there. Missing: a program with both |
 | [Signed start](ota/signed-start.md), a switch in our bootloader | Works on the ESP32 in Micro. Missing there: updates and recovery with it on, Lite and Nano |
 | Secure boot of the chip | Not finished. [The software](../../../../proposals/secure-boot.md) works in the emulator. It needs a second board |
 | A signed start and a refused start on a chip, U-05 | Shown with signed start. Secure boot of the chip needs a second board |
@@ -68,7 +70,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 ## What does not exist yet
 
 - **Bluetooth in the `auris` package.** Only [an example](connect/first-connection.md) can connect to a phone. It stores no keys, and anyone near can pair with it.
-- **Updates from a phone or a network.** Signed updates over the USB cable are on the branch of phase 4.
+- **Updates from a phone or a network.** Signed updates over the USB cable work.
 - **The second core.** Auris uses one core of the ESP32.
 - **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
 

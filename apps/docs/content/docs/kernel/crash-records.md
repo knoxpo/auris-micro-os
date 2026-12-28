@@ -1,6 +1,6 @@
 ---
 description: What a panic, a stack overflow or a hang leaves behind, and how the next start keeps it.
-branch: phase/4-ota-core
+branch: main
 code: [crates/crash/src/lib.rs, ports/esp32/kernel/src/crash.rs, ports/esp32/start/src/lib.rs]
 ---
 

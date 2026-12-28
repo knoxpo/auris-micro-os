@@ -1,6 +1,6 @@
 ---
 description: Reset the device when a thread that matters stops working, and test a new version before it stays.
-branch: phase/4-ota-core
+branch: main
 code:
   - crates/supervisor/src/lib.rs
   - ports/esp32/start/src/supervisor.rs

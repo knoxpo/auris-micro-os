@@ -21,6 +21,7 @@
             "sdk/hello",
             "sdk/failures",
             "sdk/supervisor",
+            "sdk/power",
             "sdk/board-module"
           ]
         },
@@ -58,7 +59,8 @@
             "sdk/reference/index",
             "sdk/reference/decorators",
             "sdk/reference/macros",
-            "sdk/reference/device-health"
+            "sdk/reference/device-health",
+            "sdk/reference/power"
           ]
         }
       ]

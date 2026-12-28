@@ -1,6 +1,6 @@
 ---
 description: Run async tasks of the Embassy project inside a thread of the kernel.
-branch: phase/4-ota-core
+branch: main
 code:
   - crates/auris/src/lib.rs
   - crates/async/src/lib.rs

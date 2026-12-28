@@ -1,6 +1,6 @@
 ---
 description: How a program takes signed updates over the USB cable, and the messages on the line.
-branch: phase/4-ota-core
+branch: main
 code:
   - crates/ota-link/src/frame.rs
   - crates/ota-link/src/message.rs

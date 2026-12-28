@@ -1,6 +1,6 @@
 ---
 description: What a thread context is, why calls ask for it, and how to name and watch a thread.
-branch: phase/4-ota-core
+branch: main
 code: [crates/kernel/src/thread.rs, crates/kernel/src/sched.rs]
 ---
 
