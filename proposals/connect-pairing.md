@@ -245,6 +245,15 @@ Read on 28 December, while both were still being built. `connect-messages` was a
 TrouBLE 0.7.0 has calls for the last one (`with_bond_information`, `add_bond_information`). We have not tried
 them.
 
+## A notice about the library for P-256
+
+`p256` 0.13.2 uses `crypto-bigint` 0.5.5. The notice
+[RUSTSEC-2026-0387](https://github.com/rustsec/advisory-db/blob/main/crates/crypto-bigint/RUSTSEC-2026-0387.md)
+says that some of its calculations can take a different time for different secrets, before 0.7.6. We have not
+looked at which of them `p256` uses. To check the signature of an update, no secret is needed, so that is not
+affected. SPAKE2+ does calculate with secrets. So before step 4, this has to be looked at, or a newer `p256`
+taken. TrouBLE 0.7.0 uses the old one too.
+
 ## Steps
 
 The new code goes into `crates/pairing`. It knows neither Bluetooth nor a chip, so all of it runs on a computer.

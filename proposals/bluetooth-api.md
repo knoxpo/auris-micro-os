@@ -240,9 +240,9 @@ The example has 3,184 bytes more in flash and 640 more in memory.
   short, and on a search for groups by a long UUID. It accepts an MTU below 23. It compares a value that
   needs pairing with a guess of a phone that has not paired. It forgets the end of a connection if two other
   events wait. And it keeps answers that a device never asked for, even after the connection has ended.
-- On 28 December 2026, the main branch of TrouBLE had repaired the first three, but no release had: 0.8.0 is
-  the newest. Three things were found later, and nobody has looked for them in the main branch: the search
-  by a long UUID, the kept answers, and two more kinds of messages that are too short.
+- On 28 December 2026, the main branch of TrouBLE had repaired all of these except perhaps the lost end of a
+  connection, but no release had: 0.8.0 is the newest. The search by a long UUID, the kept answers and the
+  other short messages were only looked up in its source, and not tested.
 - `auris::bluetooth` passes this on, with the radio of the chip filled in. The start package starts it.
 - The host stays TrouBLE, in the same version. No outside package is new.
 - `auris build` takes the feature as the wish for a radio, and counts the radio's heap in its budget.
