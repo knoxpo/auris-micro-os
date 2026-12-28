@@ -2,7 +2,9 @@
 
 Status: proposed on 28 December 2026. Nothing of this is built. Agreed so far: it can be reached with
 `auris shell` and with any serial terminal, it may also change things, and it is off unless a program
-turns it on. [Three decisions](#still-open) are open.
+turns it on. The owner also asked that a release has the shell only if the developer chose that, and that
+it then needs a signature. [How that could work](#development-and-release) is proposed here.
+[Five decisions](#still-open) are open.
 
 Today a running device only prints. To see how deep a stack went, or to try another value, a developer
 changes the program, builds it and writes it again. With a shell, they ask the device:
@@ -34,6 +36,7 @@ supervisor, the settings store and the decorators.
 | What the program prints meanwhile | Appears above the line that is being typed | Can break into that line |
 | Scripts | `auris shell "threads"`, with an exit code | Not meant for them |
 | Use it for | Daily work | A computer without `auris` |
+| In a release | Only with a key, if the project allows it | Never, because a terminal cannot sign |
 
 - `auris shell` asks the device for its commands, so Tab and `help` also know those of the program.
 - Opening the shell does not restart the board. `auris ota install` does the same today.
@@ -44,6 +47,79 @@ supervisor, the settings store and the decorators.
 
 With `auris shell "<command>"`, the exit codes are those of the other commands: 0 if it worked, 1 if the
 device said no, 2 for a command or an argument that does not exist, and 3 if no shell answers.
+
+## Development and release
+
+| | Development build | Release |
+|---|---|---|
+| Made with | `auris build`, `auris flash` | The same two with `--release`, and always `auris ota sign` and signed start |
+| Shell | Open to whoever has the cable | Not there, or only with a key |
+| Decided by | The feature `shell` | The feature, and a line in `auris.toml` |
+| Plain prompt | Yes | No |
+
+Today `auris` makes only one kind of build, so `--release` is new. It is needed beside `auris ota sign`,
+because the first program of a product is written with `auris flash`.
+
+### The developer has to choose
+
+```toml
+[services.shell]
+release = "signed"      # or "off"
+commands = ["look"]     # built-in groups in a release. Those of the program are always there
+```
+
+- If the program has the shell and `release` is missing, a release **stops and asks**. In a script, it fails
+  and names the line to add. So nobody ships a shell, or loses one, without having decided it.
+- There is no value for an open shell in a release.
+- `commands` starts with only Look. Control, pins, settings and files have to be named.
+- With `"off"`, the release has no code of the shell.
+- A build carries a mark that says which kind it is. `auris ota sign --no-build` and `--file` refuse a
+  development build that has the shell.
+
+### Signing in
+
+The parts are there already: `auris ota key` makes keys, and the check of updates is ECDSA with P-256.
+Nothing new is invented, and no password is stored on the device.
+
+```bash
+auris ota key lamp-shell --id 2
+```
+
+```rust
+const ACCESS: shell::Access = shell::Access {
+    product: env!("CARGO_PKG_NAME"),
+    keys: &[(2, *include_bytes!("../lamp-shell.pub"))],
+};
+```
+
+The device holds only the public key. The private one stays on the developer's computer. For the person, the
+shell feels the same: `auris shell` finds the key and signs by itself.
+
+1. The computer opens a session. The device answers with 32 new random bytes and its own address.
+2. The computer signs them. Only then does the device say which commands it has.
+3. **Every command is signed too,** together with those bytes and its number. So a recorded command is worth
+   nothing later or on another device, and nobody on the cable can slip one in or change one.
+
+- **Its own key, not the one for updates.** Both are made and kept in the same way. But the key for updates can
+  replace the program on every device, so few people should have it. A key for the shell can go to a person
+  who repairs devices. Each person can have their own, by its ID.
+- **A signature for the shell can never pass as one for an update.** What is signed starts with a fixed text
+  that no manifest starts with.
+- **Taking a key away** needs an update without it. Until a device has that update, the key works there.
+- **Wrong signatures** cost the device 0.16 s each. It rests for a second after each, as for updates. A right
+  one costs the same 0.16 s, so each command answers a little later.
+- **A session ends** at a restart, or after five minutes without a command.
+- **Random bytes need a noise source** on this chip, the radio or the ADC. Without one, the device refuses the
+  session. Step 4 has to show that this gets along with a program that uses the ADC.
+
+What this does **not** do:
+
+- **It hides nothing.** Whoever listens on the cable can read commands and answers. Answers are not signed, so
+  someone between the two could also fake them. Hiding them would need a key exchange, which is a larger
+  protocol and needs a security review.
+- **It is only as strong as the start of the device.** Without secure boot, whoever has the cable can write a
+  program with an open shell. That program can read what the flash holds. So a product that relies on this needs
+  secure boot as well.
 
 ## In a program
 
@@ -68,11 +144,13 @@ fn level(_cx: &ThreadCx, out: &mut Out, percent: u8) -> shell::Result {
 
 #[auris::thread(priority = 2, stack = shell::STACK)]
 fn console(cx: ThreadCx) -> ! {
-    shell::over_cable(cx, &shell::commands![level])
+    shell::over_cable(cx, &ACCESS, &shell::commands![level])
 }
 ```
 
-Add `console` to the `threads` of `#[auris::main]`.
+Add `console` to the `threads` of `#[auris::main]`. `ACCESS` holds the keys [from above](#signing-in). A
+development build does not ask for them, so the list may stay empty until the first release with
+`release = "signed"`. That one refuses an empty list.
 
 - **The comment above the function is its help.** It takes room in the program, so one line is best.
 - **Arguments** are whole numbers, `bool` and `&str`, in the order of the function. A missing, wrong or
@@ -84,7 +162,7 @@ Add `console` to the `threads` of `#[auris::main]`.
   thread, it uses a `Queue`, a `Mutex` or an atomic, as any thread does.
 - The decorator goes into `crates/macros` and needs no package that is not already there. A throwaway
   project outside this repository compiled this `level` and ran it on a computer, with a small stand-in
-  for the `auris` package.
+  for the `auris` package. `ACCESS` was not part of that.
 
 **The priority is a choice.** At 2, the shell disturbs nothing, but a more urgent thread that never
 rests also keeps the shell from answering. To look for such a thread, give the shell a higher priority.
@@ -94,7 +172,7 @@ With updates in the same program, there is one thread for both:
 ```rust
 #[auris::thread(priority = 3, stack = update::STACK)]
 fn cable(cx: ThreadCx) -> ! {
-    update::with_shell(cx, &PRODUCT, || Ok(()), &shell::commands![level])
+    update::with_shell(cx, &PRODUCT, || Ok(()), &ACCESS, &shell::commands![level])
 }
 ```
 
@@ -157,15 +235,17 @@ answer and says that the program has no shell.
 |---|---|---|
 | 16 | Open | Starts a session, with a random number |
 | 17 | List | The number of a command. The reply describes it |
-| 18 | Run | The session, then the line as it was typed, up to 120 bytes |
+| 18 | Run | The session, then the line as it was typed, up to 120 bytes. In a release, also the signature, 64 bytes |
+| 19 | Sign in | The ID of the key, then the signature. Only in a release |
 
 | Kind | From the device | Holds |
 |---|---|---|
-| 144 | Opened | The session, version, name, and how many commands there are |
+| 144 | Opened | The session, version and name. Then the number of commands, or in a release the address and the random bytes to sign |
 | 145 | Command | Name, arguments and help |
 | 146 | Output | Its place in the output, 2 bytes, then up to 113 bytes of text |
 | 147 | Ended | Whether it worked, how much output there was, and the reason if it did not |
 | 148 | Refused | Why it did not run |
+| 149 | Signed in | How many commands there are |
 
 A frame from the device has at most 126 bytes, because `Console::send_together` puts that many into the send
 buffer at once. So no other thread prints into the middle of one.
@@ -187,12 +267,12 @@ Whoever needs more uses `auris shell`.
 ## Safety
 
 - **Only over the cable.** Not over Bluetooth, which has roles and pairing of its own in Auris Connect.
-- **There is no password.** Whoever has the cable can use the shell.
-  - Without secure boot, that gives nothing new: they can already replace the whole program.
-  - **With secure boot, the shell can be a way in that would otherwise be closed.** A product then leaves
-    it out, or accepts that.
+- **In development, there is no lock.** Whoever has the cable can use the shell. Without secure boot, that
+  gives nothing new: they can already replace the whole program.
+- **In a release, there is no shell, or one that needs a key.** With secure boot, an open shell would be a way
+  in that is otherwise closed.
 - **Off by default.** Without the feature, a program has to stay the same to the byte. With it, the build
-  report says that the program has a shell and which groups of commands.
+  report says that the program has a shell, whether it is open or signed, and which groups of commands.
 - **Never reachable,** whatever else is allowed: pairing keys, the secret of the label code, fuses, the
   bootloader, the slot choice, and raw memory and flash. The PRD says that the device never sends the label
   code, and raw memory could show that and every other secret.
@@ -202,12 +282,13 @@ Whoever needs more uses `auris shell`.
 
 ## Size
 
-These are goals. **Nothing has been measured.** Step 1 measures them, and corrects this table.
+These are goals. **Nothing of the shell has been measured.** Steps 1 and 4 do that, and correct this table.
 
 | | Goal |
 |---|---|
 | Flash for the core, with Look and Control | At most 8 KiB |
-| Stack of the shell | 4 KiB. None of its own beside updates, which have 16 KiB |
+| Flash for signing in | About 44 KB, as measured for the check of updates in `hello`. Beside updates or pairing, much less, because they use the same code |
+| Stack of the shell | 4 KiB in development. Up to 16 KiB in a signed release, as for updates, because the check needs it. None of its own beside updates |
 | Other RAM | At most 1 KiB, with the line, the frame and the last result |
 | Settings, files | Counted by themselves, without the store and the file system |
 
@@ -221,11 +302,14 @@ need them.
 | 1 | `crates/link`, the one reader, and `help`, `version` and `threads` | Size and stack are measured on the ESP32. `scripts/update_test.sh` still passes in the emulator and on the ESP32. Without the feature, `hello` is the same to the byte |
 | 2 | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
 | 3 | `#[auris::command]`, an example and the documentation | Each mistake in a program has a tested message |
-| 4 | Pins | A test tries every pin of a board file, and none can be changed |
-| 5 | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
-| 6 | Files | Each command works on a volume in RAM and one in flash |
+| 4 | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
+| 5 | Pins | A test tries every pin of a board file, and none can be changed |
+| 6 | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
+| 7 | Files | Each command works on a volume in RAM and one in flash |
 
-Step 6 waits for step 5 of the storage proposal, which brings files into the `auris` package. Settings need
+Until step 4 is done, `auris ota sign` refuses every program that has the shell.
+
+Step 7 waits for step 5 of the storage proposal, which brings files into the `auris` package. Settings need
 the typed names from there too.
 
 After step 2, `auris inspect tasks` from the PRD can use the same messages. It waits today because a
@@ -235,7 +319,7 @@ running program cannot say which threads it has. It would work only with program
 
 - Moving files between the computer and the device
 - Several commands in one line, variables and scripts on the device
-- Passwords, roles, and the shell over Bluetooth
+- Roles for single commands, hidden answers, and the shell over Bluetooth
 - A serial terminal with history and Tab on the device
 
 ## Still open
@@ -246,3 +330,7 @@ running program cannot say which threads it has. It would work only with program
    program does it better. A way to force it can come later, but is hard to take away again.
 3. **An item in the PRD.** It has no shell yet. Recommended: add one, so that the shell has a number and a
    "done when" like everything else.
+4. **A key of its own for the shell?** Recommended: yes, made and kept like the one for updates. One key for both
+   is less to look after, but then everyone who may use the shell can also replace the program.
+5. **Only signed, or also hidden?** Recommended: only signed at first. It keeps strangers out with code that is
+   there already. No built-in command shows a secret, so hiding can wait for a review.
