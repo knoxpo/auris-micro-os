@@ -113,7 +113,7 @@ pub use auris_macros::bluetooth_device as device;
 ///
 /// The type is a number, `bool`, `[u8; N]`, or a `Vec<u8, N>` or `String<N>` of the package `heapless`.
 /// Others can implement [`AsGatt`] and [`FromGatt`]. A value has at most 512 bytes, but a phone can only
-/// write as many at once as fit into one packet, at most 248.
+/// write as many at once as fit into one packet, at most 244.
 pub use auris_macros::bluetooth_service as service;
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]

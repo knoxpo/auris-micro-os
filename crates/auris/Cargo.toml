@@ -55,6 +55,10 @@ name = "stored_keys"
 required-features = ["bluetooth"]
 
 [[test]]
+name = "phone_shares"
+required-features = ["bluetooth"]
+
+[[test]]
 name = "stuck_phones"
 required-features = ["bluetooth"]
 

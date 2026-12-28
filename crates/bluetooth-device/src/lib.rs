@@ -790,8 +790,9 @@ impl<'a> Phone<'a> {
     /// Changes what phones read, and sends it to this one if it has subscribed. Says whether it was sent.
     /// That does not mean that it has arrived.
     ///
-    /// It waits while too much for this phone is still on its way. If it is given up meanwhile, nothing is
-    /// sent, but the value has changed. A phone that takes nothing for 4 seconds is disconnected.
+    /// It waits while too much for this phone is still on its way, and longer while the phone pairs. If it is
+    /// given up meanwhile, nothing is sent, but the value has changed. A phone that takes nothing for 4 seconds is
+    /// disconnected.
     pub async fn notify<T: AsGatt>(&self, value: &Value<T>, new: &T) -> Result<bool, Error> {
         let bytes = new.as_gatt();
         if bytes.len() > self.longest() {
@@ -817,7 +818,7 @@ impl<'a> Phone<'a> {
     }
 
     /// The most bytes that a notification to this phone can hold. It is 20 until the phone has asked for
-    /// more, which most do right after they connect, and 248 at most.
+    /// more, which most do right after they connect, and 244 at most.
     pub fn longest(&self) -> usize {
         // The host puts a byte for the kind and two for the value in front of it.
         usize::from(self.gatt.raw().att_mtu()) - 3
@@ -940,6 +941,10 @@ impl Reason {
     pub const UNKNOWN: Self = Self(0x1F);
     /// The device has ended it, because the phone took no packets for 4 seconds, or asked more and more
     /// without waiting for the answers. In Bluetooth, this is "no answer in time".
+    ///
+    /// A phone that meets the device only every 2 seconds has no reserve in these 4 seconds. One packet that is lost
+    /// on the air ends its connection too. So does a [`Write`] that the program drops without [`Write::accept`]
+    /// or [`Write::refuse`], if there is no memory for the answer at that moment.
     pub const STUCK: Self = Self(0x22);
 
     /// Neither side wanted it, for example because the phone is too far away. An unknown reason does not

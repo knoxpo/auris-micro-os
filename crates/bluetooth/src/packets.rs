@@ -14,15 +14,22 @@ use embassy_time::{Duration, Instant};
 /// How long the controller may hold packets of a phone that takes none of them.
 ///
 /// Phones meet the device every 2 seconds at the least, by the rules of Apple. A packet that just missed one
-/// meeting goes out at the next, and the one after that confirms it. That makes 4 seconds. It is less than the
-/// 5 seconds that Auris Connect gives a frame, so every program sees the same end.
+/// meeting goes out at the next, and the one after that confirms it. That makes almost 4 seconds. So a phone that
+/// is that slow has no reserve: it is disconnected if one of these packets gets lost on the air. Phones usually
+/// meet the device many times in a second. It is less than the 5 seconds that Auris Connect gives a frame, so
+/// every program sees the same end.
 pub const LONGEST_HOLD: Duration = Duration::from_secs(4);
 
-/// Places that stay free for what the host answers by itself. The program does not see those answers. An answer of
-/// the program can use one of them, so that a program that always has news does not keep a question waiting.
-const FOR_THE_HOST: u8 = 2;
-/// The least that each phone needs: one message of the program in two packets, and an answer.
+/// Places that news of the program leaves free. One is for an answer of the program, so that a program that always
+/// has news does not keep a question waiting. The other one is for what the host answers by itself.
+const NOT_FOR_NEWS: u8 = 2;
+/// So many more stay free while the phone pairs. For the key of the phone, the host sends two packets at once.
+const FOR_PAIRING: u8 = 1;
+/// The least that each phone needs: a message of the program, an answer, and one from the host. Or an answer and
+/// the two packets of a pairing. Each message fits into one packet, see [`MOST_LIMIT`](crate::MOST_LIMIT).
 const LEAST: u8 = 3;
+/// After so many packets from the controller, a report that was there before must have been among them.
+pub(crate) const MOST_WAITING: u8 = 64;
 /// So many messages without an answer are never the reason for not reading a question.
 const FOR_QUESTIONS: u8 = 2;
 
@@ -50,6 +57,8 @@ pub(crate) struct Packets {
     pub held: u8,
     /// Since when it has them, or when the phone last took one.
     since: Instant,
+    /// At the last look, it had taken nothing for too long, as far as the host had read the reports.
+    pub is_late: bool,
     /// The program has sent something since the host last had its turn, so it is still in the queue.
     pub is_queued: bool,
     /// Messages about values that the program has not read.
@@ -70,14 +79,15 @@ impl Packets {
     pub const NONE: Self = Self {
         held: 0,
         since: Instant::MIN,
+        is_late: false,
         is_queued: false,
         unread: 0,
     };
 
     /// Whether the program may send one more message.
-    pub fn has_room(&self, limits: &Limits, is_answer: bool) -> bool {
-        let most = limits.most() - FOR_THE_HOST + u8::from(is_answer);
-        !self.is_queued && self.held < most
+    pub fn has_room(&self, limits: &Limits, is_answer: bool, is_pairing: bool) -> bool {
+        let free = NOT_FOR_NEWS - u8::from(is_answer) + if is_pairing { FOR_PAIRING } else { 0 };
+        !self.is_queued && self.held.saturating_add(free) < limits.most()
     }
 
     pub fn is_full(&self, limits: &Limits) -> bool {

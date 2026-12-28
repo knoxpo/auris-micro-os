@@ -2,7 +2,10 @@
 //! `crates/auris/tests/stuck_phones.rs`.
 
 use super::*;
-use crate::pairing::{End, Go};
+use crate::{
+    packets::MOST_WAITING,
+    pairing::{End, Go},
+};
 
 /// A message about values that asks for one, and one that writes a value and wants no answer.
 const READ: [u8; 3] = [0x0A, 3, 0];
@@ -199,7 +202,12 @@ fn a_phone_that_takes_nothing_has_to_go() {
     phones
         .iter()
         .for_each(|&[low, high]| pairing.connected(low, high));
-    let look = |ms| pairing.look(at(ms), |_| true);
+    // The host has read all reports before each look.
+    let look = |ms| {
+        pairing.look(at(ms), |_| true);
+        pairing.has_read(true);
+        pairing.look(at(ms), |_| true)
+    };
     assert!(!look(0));
     assert_eq!(pairing.until(), None, "nobody has to take anything");
 
@@ -225,6 +233,229 @@ fn a_phone_that_takes_nothing_has_to_go() {
     // And after that, it has the whole time again.
     pairing.has_place(phones[1], at(1_000_000));
     assert_eq!(pairing.until(), Some(at(1_000_000 + hold)));
+}
+
+#[test]
+fn a_phone_is_not_late_before_all_reports_are_read() {
+    let hold = LONGEST_HOLD.as_millis();
+    let at = |ms| Instant::from_millis(100_000 + ms);
+    let [first, second] = [1, 2].map(|number| handle(number, 0));
+    for reads in [0, 1, MOST_WAITING - 1] {
+        let pairing = Pairing::new();
+        for [low, high] in [first, second] {
+            pairing.connected(low, high);
+        }
+        let look = |ms| pairing.look(at(ms), |_| true);
+        pairing.has_place(first, at(0));
+        // The program was busy for a long time. The reader has to be woken, but nobody ends yet.
+        assert!(look(hold + 500));
+        assert_eq!(
+            pairing.until(),
+            None,
+            "no time in the past, or it never sleeps"
+        );
+        for _ in 0..reads {
+            pairing.has_read(false);
+            assert!(!look(hold + 500));
+        }
+        assert_eq!(pairing.take_end(), None);
+        // Then the report comes, and the phone has the whole time again.
+        pairing.taken(&[4, 0x13, 5, 1, 1, 0, 1, 0], at(hold + 500));
+        pairing.has_read(true);
+        assert!(!look(hold + 500));
+        pairing.has_place(first, at(hold + 600));
+        assert!(!look(2 * hold));
+        assert_eq!(pairing.take_end(), None);
+        // This time no report comes.
+        assert!(look(2 * hold + 600));
+        pairing.has_read(true);
+        assert!(look(2 * hold + 600));
+        assert_eq!(pairing.take_end(), stuck(1));
+        // Another phone that sends without a pause cannot put it off for ever.
+        pairing.has_place(second, at(0));
+        assert!(look(3 * hold));
+        for _ in 0..MOST_WAITING {
+            assert_eq!(pairing.take_end(), None);
+            pairing.has_read(false);
+        }
+        assert!(look(3 * hold));
+        assert_eq!(pairing.take_end(), stuck(2));
+    }
+}
+
+#[test]
+fn more_places_stay_free_while_a_phone_pairs() {
+    for (phones, places, share) in [(1, 10, 10_usize), (2, 10, 5), (3, 10, 3), (4, 12, 3)] {
+        let wires = Wires::default();
+        let hci = device(&wires, phones, places, 8);
+        hci.allow_pairing_until(Instant::MAX);
+        let start = [2, 1, 0x20, 11, 0, 7, 0, 6, 0, 1, 3, 0, 0x2D, 16, 1, 1];
+        wires.arrives(&start);
+        assert_eq!(read(&hci), Some(Ok(start.to_vec())));
+        for held in 0..share {
+            // Two packets of the pairing still fit after the last answer, and an answer after the last news.
+            assert_eq!(has_room(&hci, 1), [held + 3 < share, held + 2 < share]);
+            assert_eq!(send(&hci, 1), Some(Ok(())));
+        }
+        if phones > 1 {
+            assert_eq!(has_room(&hci, 2), [true; 2], "it does not pair");
+        }
+        take(&wires, &hci, &[(1, share as u8)]);
+
+        // Whoever waits for the end of the pairing is woken.
+        assert_eq!(has_room(&hci, 1), [share > 3, true]);
+        hci.has_turn();
+        let program = Arc::new(Woken(AtomicBool::new(false)));
+        let waker = Waker::from(program.clone());
+        if share == 3 {
+            let mut cx = Context::from_waker(&waker);
+            assert!(hci.poll_room(&mut cx, phone(1), false).is_pending());
+        }
+        let failed = [2, 1, 0x20, 6, 0, 2, 0, 6, 0, 5, 8];
+        wires.arrives(&failed);
+        assert_eq!(read(&hci), Some(Ok(failed.to_vec())));
+        hci.has_turn();
+        assert_eq!(program.0.load(SeqCst), share == 3);
+        assert_eq!(has_room(&hci, 1), [true; 2]);
+    }
+}
+
+#[test]
+fn nothing_is_added_to_a_queue_that_does_not_move() {
+    let wires = Wires::default();
+    let hci = device(&wires, 2, 2, 8);
+    assert_eq!(send(&hci, 1), Some(Ok(())));
+    assert_eq!(send(&hci, 1), Some(Ok(())));
+    // The host waits for a place, and events of the controller do not change that.
+    let host = Arc::new(Woken(AtomicBool::new(false)));
+    let waker = Waker::from(host.clone());
+    let mut cx = Context::from_waker(&waker);
+    let packet = [2, 2, 0, 1, 0, 0];
+    assert!(hci.poll_write(&mut cx, &packet).is_pending());
+    for _ in 0..3 {
+        let event = [4, 0x13, 1, 0];
+        wires.arrives(&event);
+        assert_eq!(read(&hci), Some(Ok(event.to_vec())));
+        assert!(host.0.swap(false, SeqCst));
+        hci.has_turn();
+        assert_eq!(has_room(&hci, 2), [false; 2]);
+    }
+    let program = Arc::new(Woken(AtomicBool::new(false)));
+    let woken = Waker::from(program.clone());
+    let mut to_program = Context::from_waker(&woken);
+    assert!(hci.poll_room(&mut to_program, phone(2), true).is_pending());
+    take(&wires, &hci, &[(1, 1)]);
+    assert!(hci.poll_write(&mut cx, &packet).is_ready());
+    program.0.store(false, SeqCst);
+    assert!(hci.poll_room(&mut to_program, phone(2), true).is_pending());
+    hci.has_turn();
+    assert!(program.0.load(SeqCst));
+    assert_eq!(has_room(&hci, 2), [false, true]);
+}
+
+#[test]
+fn the_host_reads_nothing_while_the_driver_takes_nothing() {
+    let wires = Wires::default();
+    let hci = device(&wires, 2, 10, 8);
+    wires.busy.set(true);
+    let mut cx = Context::from_waker(Waker::noop());
+    let packet = [2, 2, 0, 1, 0, 0];
+    assert!(hci.poll_write(&mut cx, &packet).is_pending());
+    let question = [2, 1, 0x20, 7, 0, 3, 0, 4, 0, 2, 23, 0];
+    wires.arrives(&question);
+    let reader = Arc::new(Woken(AtomicBool::new(false)));
+    let waker = Waker::from(reader.clone());
+    let mut rx = [0; 259];
+    let mut read_now = || {
+        let mut cx = Context::from_waker(&waker);
+        hci.poll_read(&mut cx, &mut rx)
+    };
+    assert!(read_now().is_pending());
+    assert!(!reader.0.load(SeqCst));
+    wires.busy.set(false);
+    assert!(hci.poll_write(&mut cx, &packet).is_ready());
+    assert!(reader.0.load(SeqCst));
+    assert_eq!(read_now(), Poll::Ready(Ok(question.len())));
+}
+
+#[test]
+fn a_host_that_starts_again_reads() {
+    let wires = Wires::default();
+    let hci = device(&wires, 2, 10, 8);
+    wires.busy.set(true);
+    let mut cx = Context::from_waker(Waker::noop());
+    // The host is dropped while the driver has no room.
+    let packet = [2, 1, 0, 1, 0, 0];
+    assert!(hci.poll_write(&mut cx, &packet).is_pending());
+    wires.busy.set(false);
+    write(&hci, &Reset::new());
+    let answer = [4, 0x0E, 4, 1, 3, 0x0C, 0];
+    wires.arrives(&answer);
+    assert!(hci.poll_read(&mut cx, &mut [0; 259]).is_ready());
+}
+
+#[test]
+fn a_message_about_settings_has_one_signal() {
+    let wires = Wires::default();
+    let hci = device(&wires, 2, 10, 8);
+    let arrives = |flags: u8, bytes: &[u8]| {
+        let packet = [&[2, 1, flags, bytes.len() as u8, 0], bytes].concat();
+        wires.arrives(&packet);
+        let read = read(&hci)?.unwrap();
+        // The host takes nothing on channel 0.
+        Some(flags == 0x10 || read[7..9] == packet[7..9])
+    };
+    let good: [&[u8]; 4] = [
+        &[4, 0, 5, 0, 0x7F, 1, 0, 0],
+        &[6, 0, 5, 0, 0x13, 1, 2, 0, 0, 0],
+        // The rest comes later.
+        &[8, 0, 5, 0, 0x16, 1, 4, 0],
+        &[8, 0, 5, 0, 0x16, 1, 4, 0, 1],
+    ];
+    for bytes in good {
+        assert_eq!(arrives(0x20, bytes), Some(true), "{bytes:?}");
+        let missing = usize::from(bytes[0]) + 4 - bytes.len();
+        if missing > 0 {
+            assert_eq!(arrives(0x10, &[0; 4][..missing]), Some(true));
+        }
+    }
+    let bad: [&[u8]; 6] = [
+        &[8, 0, 5, 0, 0x7F, 1, 0, 0, 0x7F, 2, 0, 0],
+        // The second one comes later, and the first one is not whole.
+        &[8, 0, 5, 0, 0x7F, 1, 0, 0],
+        &[12, 0, 5, 0, 0x16, 1, 4, 0, 1],
+        // Longer than the message, too short, and cut before its length.
+        &[4, 0, 5, 0, 0x7F, 1, 9, 0],
+        &[0, 0, 5, 0],
+        &[4, 0, 5, 0, 0x7F, 1],
+    ];
+    for bytes in bad {
+        assert_eq!(arrives(0x20, bytes), Some(false), "{bytes:?}");
+        // The host would end the connection for the rest of a message that it does not know.
+        assert_eq!(arrives(0x10, &[0x7F, 2, 0, 0]), None, "{bytes:?}");
+    }
+    assert_eq!(hci.to_end(), None);
+}
+
+#[test]
+fn every_message_of_a_device_fits_into_one_packet() {
+    let wires = Wires::default();
+    let hci = device(&wires, 2, 10, 8);
+    for (asked, agreed) in [
+        (0, 23),
+        (23, 23),
+        (246, 246),
+        (247, 247),
+        (248, 247),
+        (517, 247),
+    ] {
+        let packet = |limit: u16| {
+            let [low, high] = limit.to_le_bytes();
+            vec![2, 1, 0x20, 7, 0, 3, 0, 4, 0, 2, low, high]
+        };
+        wires.arrives(&packet(asked));
+        assert_eq!(read(&hci), Some(Ok(packet(agreed))));
+    }
 }
 
 #[test]

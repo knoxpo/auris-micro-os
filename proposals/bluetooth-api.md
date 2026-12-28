@@ -248,15 +248,22 @@ counts them for each phone. This is in every device, not only in those with Auri
 |---|---|
 | Each phone has a share of the places in the controller: all places, divided by `connections`, and at least 3 | One phone can never use them up |
 | The program sends a message only when the phone has room in its share, and one in each turn | Then no packet in the queue of the host has to wait for its phone |
-| Two places of the share are kept for what the host answers by itself. An answer of the program can use one of them | The program does not see those answers. And a program that always has news does not keep a question waiting |
-| A phone that takes nothing for **4 seconds**, while something is there for it, is disconnected | See below |
-| A phone that asks more and more without waiting for its answers is disconnected at once | Bluetooth allows one open question. A good phone never gets there |
+| News of the program leaves two places of the share free. An answer of the program can use one of them | The program does not see what the host answers by itself. And a program that always has news does not keep a question waiting |
+| While a phone pairs, one more place stays free. With a share of 3, its news waits until the pairing is over | The host sends two packets at once for the key of the phone |
+| A device agrees to an MTU of at most 247. So one notification has at most 244 bytes, not 248 as before | Each message is one packet. A longer one needed two places |
+| The program sends only when the queue of the host was empty at the start of its turn. The host reads nothing new while the driver has no room for a packet | The queue has 8 places for all phones. An answer that finds it full is lost |
+| A message about settings with more or less than one signal is dropped | The host answers each signal. Ten in one message filled the queue, and a good phone lost its answer. Bluetooth LE allows only one |
+| A phone that takes nothing for **4 seconds**, while something is there for it, is disconnected. The host first reads all reports that are waiting | See below. A program that keeps its thread for 4 seconds also keeps the host from reading that a good phone has taken something |
+| A phone that asks more and more without waiting for its answers is disconnected at once | Bluetooth allows one open question. One answer, one message of the program and a pairing fit into a share together |
 | Only so many messages of one phone wait for the program: 8, 7, 4 or 3, for 1, 2, 3 or 4 phones | They wait in the memory that all share. Writes without an answer beyond that are lost, as before when the queue was full. Two places are kept for questions |
 
 The reason for such an end is `Reason::STUCK`, 0x22.
 
 **Why 4 seconds.** Apple wants a phone and a device to meet at least every 2 seconds. A packet that just misses one
-meeting goes out at the next, and the one after that confirms it. So a slow but good phone needs up to 4 seconds. It
+meeting goes out at the next, and the one after that confirms it. So a slow but good phone needs almost 4 seconds.
+**It has no reserve: if one packet is lost on the air, such a phone is disconnected.** Phones usually meet the
+device many times in a second, and then the limit is far away. More than 6 seconds would leave room for one lost
+packet, but then the 5 seconds of Auris Connect have to grow too. That is not decided. The limit
 is also less than the 5 seconds that Auris Connect gives a frame. The time starts again with each packet that the
 phone takes. So a phone that takes one packet every few seconds can stay. It fills only its own share.
 
@@ -267,9 +274,17 @@ it best, but Auris uses the released one as it is.
 **What it costs.** With more `connections`, each phone has fewer packets on their way at once, also while it is
 alone. So one phone may get fewer notifications in a second than before. That was not measured. With fewer than 3
 places for each phone in the controller, a phone that takes nothing can still hold up the others, for 4 seconds
-at most. How many places the ESP32 has is not known yet.
+at most each time. An answer that the host gives by itself can get lost then, so a good phone may have to connect
+again. How many places the ESP32 has is not known yet.
 
 **What a bad phone can still do:** take its place among the `connections`, and come back at once.
+
+**When a good phone can still be disconnected with `Reason::STUCK`:**
+
+- It meets the device only every 2 seconds, and a packet gets lost.
+- The program drops a `Write` without `accept` or `refuse` while there is no memory for the answer.
+- The controller takes only packets of less than 251 bytes. Then one message can need several places. Nobody has
+  checked yet what the one of the ESP32 takes.
 
 ### No answer gets lost
 
@@ -305,10 +320,22 @@ On the computer, with the real host for a device with three phones, and a simula
 - A program that gives up everything after random times, one that does nothing for a while, and full memory.
 - Phones that come, attack and go at random, for 2 minutes in the test. By hand, that also ran seven times for
   about 22 minutes, each with other random numbers. All these minutes are on the clock of the simulation.
+- Two phones that send ten signals in one message again and again, while the driver takes one packet at a time and
+  needs 0 to 1,000 microseconds for each.
+- A program that keeps its thread for 3, 4.5 and 20 seconds. The good phones stay, and one that really takes nothing
+  still has to go.
+- A phone that starts to pair while the program always has news for it, with 1, 2 and 3 `connections`, with short
+  values and with 244 bytes, and with an open question. It meets the device every 1, 30, 100 and 500 ms.
+- Three phones with 3 places in the controller. A good one waited for 3,999 ms.
 
 30 rules were broken on purpose, one at a time. Eight times no test failed at first, so tests were added. Now one
-fails each time. `crates/auris/tests/stuck_phones.rs` has them, and `crates/bluetooth/src/tests/packets.rs`.
-**Nothing of this has run on an ESP32 or with a real phone.** [The sizes](../benchmarks/bluetooth-stuck-phones-dc2a280d3f82.txt)
+fails each time. The rules that came later were broken in 12 ways, and a test fails each time too. The first 30 were
+not all tried again after that. The tests are in `crates/auris/tests/stuck_phones.rs`,
+`crates/auris/tests/phone_shares.rs` and `crates/bluetooth/src/tests/packets.rs`.
+
+**Nothing of this has run on an ESP32 or with a real phone.** The pairing during news was tested up to the exchange of
+the keys, not to its end. [The sizes](../benchmarks/bluetooth-stuck-phones-dc2a280d3f82.txt) are from before the rules
+about the queue, the MTU and pairing.
 
 ## The stack
 

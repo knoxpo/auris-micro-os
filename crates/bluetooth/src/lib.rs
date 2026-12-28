@@ -16,7 +16,8 @@
 //! - For a [device](Hci::for_device), order among several phones that pair and encrypt. TrouBLE 0.7.0 keeps
 //!   that in one place for all connections, and one phone could end the host for all of them.
 //! - Also for a device, a share of the packets for each phone, and an end for a phone that takes none. The host
-//!   has one queue for all phones, and one that takes nothing would stop it for all of them.
+//!   has one queue for all phones, and one that takes nothing would stop it for all of them. So that nothing else
+//!   fills this queue, each message fits into one packet, and one about settings has only one signal.
 #![no_std]
 
 mod packets;
@@ -135,6 +136,11 @@ pub struct Hci<L> {
     reader: RefCell<Option<Waker>>,
     /// The host waits until the controller has room for a packet.
     writer: RefCell<Option<Waker>>,
+    /// The host waits until the driver takes a packet. Until then, it reads nothing new, because it could have to
+    /// answer that too, and its queue is short.
+    is_sending: Cell<bool>,
+    /// The queue of the host was empty when the turn of the program began.
+    takes_more: Cell<bool>,
     /// Something in the program waits until a phone has room.
     sender: RefCell<Option<Waker>>,
 }
@@ -153,6 +159,8 @@ impl<L: Link> Hci<L> {
             pairing: Pairing::new(),
             reader: RefCell::new(None),
             writer: RefCell::new(None),
+            is_sending: Cell::new(false),
+            takes_more: Cell::new(true),
             sender: RefCell::new(None),
         }
     }
@@ -190,19 +198,21 @@ impl<L: Link> Hci<L> {
 
     /// The host had its turn, and now the program has one.
     pub fn has_turn(&self) {
-        // While the host waits, its queue does not get shorter.
-        if self.writer.borrow().is_none() && self.pairing.queue_is_empty() {
+        // While the host waits, its queue does not get shorter. It is there for all phones, and an answer that
+        // finds no place in it is lost.
+        let takes_more = self.writer.borrow().is_none();
+        let took_more = self.takes_more.replace(takes_more);
+        if takes_more && (self.pairing.queue_is_empty() || !took_more) {
             wake(&self.sender);
         }
     }
 
-    /// Waits until this phone has room for one more message, or its connection ends. There is a little more room
-    /// for an answer than for anything else.
+    /// Waits until this phone has room for one more message and the queue of the host is empty, or its connection
+    /// ends. There is a little more room for an answer than for anything else, and less while the phone pairs.
     pub fn poll_room(&self, cx: &mut Context, connection: ConnHandle, is_answer: bool) -> Poll<()> {
-        if self
-            .pairing
-            .has_room(connection.raw().to_le_bytes(), is_answer)
-        {
+        let phone = connection.raw().to_le_bytes();
+        let takes_more = self.takes_more.get();
+        if self.pairing.has_room(phone, is_answer, takes_more) {
             return Poll::Ready(());
         }
         let before = self.sender.replace(Some(cx.waker().clone()));
@@ -300,7 +310,10 @@ impl<L: Link> Hci<L> {
 
     /// Phones may have taken packets, or have gone.
     fn places_change(&self) {
-        wake(&self.writer);
+        // It stays there until the packet has gone, because `has_turn` looks.
+        if let Some(writer) = &*self.writer.borrow() {
+            writer.wake_by_ref();
+        }
         wake(&self.sender);
     }
 
@@ -312,13 +325,22 @@ impl<L: Link> Hci<L> {
         };
         // Whoever looks there sees that the host waits, for a place or for the driver.
         self.writer.replace(Some(cx.waker().clone()));
-        match self.pairing.place(to) {
+        let place = self.pairing.place(to);
+        // While the host waits for a place, the reader has to go on: the controller says when there is one.
+        let has_waited = self.is_sending.replace(place == Place::Free);
+        match place {
             Place::Free => {
                 ready!(self.poll_send(cx, packet))?;
+                self.is_sending.set(false);
                 self.pairing.has_place(to, Instant::now());
             }
-            Place::NotNeeded => {}
-            Place::Later => return Poll::Pending,
+            Place::NotNeeded | Place::Later => {}
+        }
+        if has_waited {
+            self.wake_reader();
+        }
+        if place == Place::Later {
+            return Poll::Pending;
         }
         self.writer.take();
         Poll::Ready(Ok(()))
@@ -389,7 +411,12 @@ impl<L: Link> Hci<L> {
             if self.pairing.is_stopped() {
                 return Poll::Pending;
             }
-            let packet = ready!(self.link.poll_receive(cx));
+            if self.is_sending.get() {
+                return Poll::Pending;
+            }
+            let packet = self.link.poll_receive(cx);
+            self.pairing.has_read(packet.is_pending());
+            let packet = ready!(packet);
             let to = rx.get_mut(..packet.len()).ok_or(Error::Packet)?;
             to.copy_from_slice(&packet);
             if packet[0] == EVENT {
@@ -552,9 +579,11 @@ fn drop_message(packet: &mut [u8]) {
 const VALUES: [u8; 2] = [4, 0];
 /// The least limit for the length of a message about values.
 const LEAST_LIMIT: u16 = 23;
+/// The most that a device agrees to. A longer message would need two packets, with the 4 bytes in front of it.
+const MOST_LIMIT: u16 = BUFFER_SIZE as u16 - 4;
 
 /// Drops a message about values that the host cannot read without a panic, and raises a limit that is too low.
-/// Drops answers too, if nobody takes them.
+/// If this side is a device, nobody `takes_answers`. Then it drops them too, and lowers a limit that is too high.
 fn check_values(packet: &mut [u8], takes_answers: bool) {
     if continues(packet) || packet.get(7..BEFORE_MESSAGE) != Some(&VALUES) {
         return;
@@ -566,7 +595,8 @@ fn check_values(packet: &mut [u8], takes_answers: bool) {
         // A request for a limit, or the answer to one. No controller cuts it in two without need.
         [2 | 3, rest @ ..] => match rest {
             [low, high, ..] if length >= 3 => {
-                let limit = u16::from_le_bytes([*low, *high]).max(LEAST_LIMIT);
+                let most = if takes_answers { u16::MAX } else { MOST_LIMIT };
+                let limit = u16::from_le_bytes([*low, *high]).clamp(LEAST_LIMIT, most);
                 [*low, *high] = limit.to_le_bytes();
                 true
             }
@@ -629,6 +659,11 @@ impl<L: Link> Transport for &Hci<L> {
                     settings.copy_from_slice(&[BUFFER_SIZE, 0, 0, BUFFERS, 0, 0, 0]);
                 }
                 RESET => {
+                    // The host before this one may have been dropped while it waited.
+                    self.is_sending.set(false);
+                    self.takes_more.set(true);
+                    self.writer.take();
+                    self.wake_reader();
                     self.owed.set(None);
                     self.must_limit.set(false);
                     self.random_asked.set(0);

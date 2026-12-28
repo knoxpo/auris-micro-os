@@ -97,7 +97,8 @@ The device disconnects a phone that has not done this in time. `Next::Ended` say
 | Take the next packet, while one is there for it | 4 s for each |
 
 The last one is [in every Bluetooth program](../proposals/bluetooth-api.md#when-a-phone-takes-nothing), and gives
-`Ended::Stuck`. So does a phone that asks more and more without waiting for the answers. Other phones notice nothing.
+`Ended::Stuck`. So does a phone that asks more and more without waiting for the answers. Other phones
+notice nothing, if the controller has at least 3 places for each phone.
 
 A program that uses `crates/protocol` without this has to measure the times itself. They are in `limits`.
 

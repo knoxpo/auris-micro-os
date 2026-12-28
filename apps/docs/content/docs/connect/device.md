@@ -151,9 +151,11 @@ A phone that is slow or means harm does not keep the others waiting:
 
 - Each phone has its own share of the packets on their way. With more `connections`, the share is smaller, so one phone may get fewer notifications in a second.
 - A phone that takes nothing for 4 seconds, while something is there for it, is disconnected. So is one that asks more and more without waiting for the answers. The program hears `Event::Disconnected(Reason::STUCK)`.
+- This can also happen to a good phone. One that meets the device only every 2 seconds has no reserve: it goes if one packet is lost on the air. And always call `accept` or `refuse` for a write. If you only drop it, and there is no memory for the answer, the connection ends too.
+- While a phone pairs, `notify` may wait until the pairing is over.
 - If a phone writes faster than the program reads, writes without an answer get lost. Use `write` for what must arrive.
 
-This was tested on a computer with simulated phones, not on an ESP32. [How it works](../../../../../proposals/bluetooth-api.md#when-a-phone-takes-nothing)
+This was tested on a computer with simulated phones, not on an ESP32. It needs at least 3 places for each phone in the controller, and nobody has checked yet how many the ESP32 has. With fewer, a phone that takes nothing can keep the others waiting for up to 4 seconds. [How it works](../../../../../proposals/bluetooth-api.md#when-a-phone-takes-nothing)
 
 ## When you change the values
 
@@ -185,7 +187,7 @@ A program without the feature holds none of it. The first three are [from the bu
 - Subscriptions that stay. A known phone has to subscribe again on each connection
 - A message to known phones that the layout has changed
 - A code to type in when pairing
-- Values over 248 bytes in one write or notification
+- Values over 244 bytes in one write or notification
 - More than 9 values with `notify` in one device. They do not compile
 - A name that changes while the program runs
 - The side of the phone: a device cannot connect to another one

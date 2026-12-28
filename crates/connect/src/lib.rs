@@ -145,6 +145,9 @@ pub enum Ended {
     /// The phone took nothing for 4 seconds, or asked more and more without waiting for the answers. So the
     /// device has disconnected it. This also comes if a frame could not be sent for 5 seconds, for example because
     /// the device has no memory for packets.
+    ///
+    /// It can also be a good phone: one that meets the device only every 2 seconds has no reserve in the 4 seconds, and
+    /// goes if one packet is lost on the air.
     Stuck,
 }
 
@@ -177,7 +180,8 @@ pub enum Asked<'a, C> {
 ///
 /// If the program always has something to send, that and what the phone writes take turns.
 ///
-/// A phone that takes no packets does not keep the others waiting, and has to go after 4 seconds.
+/// A phone that takes no packets has to go after 4 seconds. It does not keep the others waiting, if the controller has
+/// at least 3 places for each phone.
 pub struct Session<'c, 'p> {
     service: &'c Connect,
     /// `None` after the end.

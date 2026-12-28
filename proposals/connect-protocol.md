@@ -93,8 +93,8 @@ least one byte of the message. All other values of the first byte are refused.
 | 247 and more | 244 | 241 | 243 | 15,550 |
 
 - **MTU.** The phone asks for a larger MTU, and each side uses what was agreed. Everything has to
-  work with 23 as well. TrouBLE 0.7.0, as Auris builds it with packets of 255 bytes, agrees to at
-  most 251. A frame still has at most 244 bytes, because a longer one needs two packets on the air.
+  work with 23 as well. The device agrees to at most 247. So a frame has at most 244 bytes, because a
+  longer one needs two packets on the air.
 - **Never longer than one frame.** TrouBLE cuts a notification that is too long, without an error,
   so the sender has to stay within the MTU. The long writes of Bluetooth (prepare and execute) are
   off. The app must not let its library split a write.
@@ -809,7 +809,7 @@ What is still open:
 - That iPhone and Android ask to pair at the first use, and what they do after a factory reset, when
   only the phone has the old keys.
 - The MTU that each phone really asks for, and the supervision timeout that it accepts. The device can take
-  248 bytes in one notification, and the host cuts off what is longer without a word. So our interface
+  244 bytes in one notification, and the host cuts off what is longer without a word. So our interface
   refuses it.
 - The heap of the radio with two phones, and private addresses on the real controller, as said above.
 
@@ -849,7 +849,7 @@ The owner has not agreed to these answers yet:
 | | Question | Built |
 |---|---|---|
 | 1 | When does the time of a stage start? | Encryption with the connection. Hello when the connection is encrypted. The proof with Welcome. Only the first time counts, so pairing again or a second Hello gives no more time |
-| 2 | What if a phone takes no packets? | The device disconnects it after 4 seconds in which something was there for it. If it asks more and more, at once. The other phone notices nothing |
+| 2 | What if a phone takes no packets? | The device disconnects it after 4 seconds in which something was there for it. If it asks more and more, at once. The other phone notices nothing, if the controller has at least 3 places for each phone |
 | 3 | What if the phone has not subscribed to the replies? | The device refuses the write, with the Bluetooth error 0xFD, and takes nothing. The app subscribes and can then say Hello |
 | 4 | When does the device take the next write? | When the answer before it is with the Bluetooth host |
 | 5 | What may a program send to a phone without a proof? | Nothing. Its code for writing a message is not even called |

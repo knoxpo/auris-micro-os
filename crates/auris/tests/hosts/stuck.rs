@@ -163,24 +163,24 @@ async fn one_phone(device: &TestDevice<'_, '_>, shared: &Shared, phone: &Phone<'
 
 /// A phone that is nothing but bytes.
 #[derive(Clone, Copy)]
-struct Raw<'a> {
-    air: &'a Air,
-    me: usize,
+pub struct Raw<'a> {
+    pub air: &'a Air,
+    pub me: usize,
 }
 
-const VALUES: u8 = 4;
-const SETTINGS: u8 = 5;
-const PAIRING: u8 = 6;
+pub const VALUES: u8 = 4;
+pub const SETTINGS: u8 = 5;
+pub const PAIRING: u8 = 6;
 
 impl<'a> Raw<'a> {
-    fn side(&self) -> &'a Side {
+    pub fn side(&self) -> &'a Side {
         &self.air.0[self.me]
     }
     fn number(&self) -> u8 {
         0x3F + self.me as u8
     }
 
-    async fn send(&self, packet: &[u8]) {
+    pub async fn send(&self, packet: &[u8]) {
         let radio = Controller {
             air: self.air,
             me: self.me,
@@ -188,7 +188,7 @@ impl<'a> Raw<'a> {
         assert_eq!(poll_fn(|cx| radio.poll_send(cx, packet)).await, Ok(()));
     }
 
-    async fn connect(&self) {
+    pub async fn connect(&self) {
         let side = self.side();
         side.deaf.set(true);
         side.held.take();
@@ -199,18 +199,18 @@ impl<'a> Raw<'a> {
         }
     }
 
-    async fn say(&self, channel: u8, message: &[u8]) {
+    pub async fn say(&self, channel: u8, message: &[u8]) {
         let length = message.len() as u8;
         let head = [2, self.number(), 0, length + 4, 0, length, 0, channel, 0];
         self.send(&[&head, message].concat()).await;
     }
 
-    fn holds(&self) {
+    pub fn holds(&self) {
         self.side().held.replace(Some(Vec::new()));
     }
 
     /// Takes up to so many of the packets that wait for it, all with one event.
-    fn takes(&self, most: usize) -> usize {
+    pub fn takes(&self, most: usize) -> usize {
         let taken: Vec<_> = {
             let mut held = self.side().held.borrow_mut();
             let held = held.as_mut().unwrap();
@@ -229,7 +229,7 @@ impl<'a> Raw<'a> {
     }
 
     /// The next message about values for this phone, without notifications.
-    async fn hears(&self, within: Duration) -> Option<Vec<u8>> {
+    pub async fn hears(&self, within: Duration) -> Option<Vec<u8>> {
         let end = Instant::now() + within;
         loop {
             {
@@ -247,7 +247,7 @@ impl<'a> Raw<'a> {
         }
     }
 
-    async fn asks(&self, message: &[u8]) -> Vec<u8> {
+    pub async fn asks(&self, message: &[u8]) -> Vec<u8> {
         self.say(VALUES, message).await;
         let answer = self.hears(AT_ONCE).await;
         answer.unwrap_or_else(|| panic!("phone {} had to wait", self.me))
@@ -261,14 +261,14 @@ impl<'a> Raw<'a> {
         self.air.0[0].event(&[4, 0x05, 4, 0, self.number(), 0, 0x08]);
     }
 
-    async fn is_gone(&self) {
+    pub async fn is_gone(&self) {
         while self.side().connected.get() {
             Timer::after_millis(1).await;
         }
         self.side().held.take();
     }
 
-    async fn leaves(&self) {
+    pub async fn leaves(&self) {
         self.send(&[1, 0x06, 0x04, 3, self.number(), 0, 0x13]).await;
     }
 }
@@ -653,6 +653,146 @@ impl World<'_> {
         self.all_is_free().await;
     }
 
+    /// Each message of a bad phone holds many questions for the host, and a phone comes back again and again to send
+    /// them. All answers go through the one queue of the host, and the driver may take one packet at a time.
+    async fn many_in_one(&self) {
+        let signals = [0x7F, 1, 0, 0].repeat(10);
+        let good = self.phone(1);
+        // They arrive in every moment around the one in which the program answers the good phone.
+        good.connect().await;
+        let bad = self.phone(2);
+        self.shared.keeps.set(Some(How::Accepts));
+        for (time, before) in [0, 30, 100]
+            .map(|time| (0..60).map(move |n| (time, 5 * n)))
+            .into_iter()
+            .flatten()
+        {
+            bad.connect().await;
+            self.air.0[0].takes_time.set(time);
+            self.shared.goes_on.set(false);
+            good.say(VALUES, &[0x12, OTHER, 0, 1]).await;
+            Timer::after_micros(1_000).await;
+            join(
+                async {
+                    Timer::after_micros(before).await;
+                    bad.say(SETTINGS, &signals).await;
+                },
+                async {
+                    Timer::after_micros(150).await;
+                    self.shared.goes_on.set(true);
+                },
+            )
+            .await;
+            let answer = good.hears(AT_ONCE).await;
+            assert_eq!(
+                answer,
+                Some([0x13].to_vec()),
+                "{time} us, {before} us before"
+            );
+            self.air.0[0].takes_time.set(0);
+            bad.leaves().await;
+            assert_eq!(self.next_end().await, Reason(0x13));
+            Timer::after_millis(1).await;
+        }
+        self.shared.keeps.set(None);
+        good.leaves().await;
+        assert_eq!(self.next_end().await, Reason(0x13));
+
+        for time in [0, 1, 20, 200, 1_000] {
+            self.air.0[0].takes_time.set(time);
+            good.connect().await;
+            let done = Cell::new(false);
+            let visits = async |me| {
+                for n in 0..40 {
+                    let phone = self.phone(me);
+                    phone.connect().await;
+                    phone.holds();
+                    for _ in 0..4 {
+                        phone.say(SETTINGS, &signals).await;
+                        Timer::after_micros(self.shared.random(200).into()).await;
+                    }
+                    if n % 4 == 0 {
+                        // The same with single questions, as fast as the controller lets it.
+                        for _ in 0..3 {
+                            phone.say(SETTINGS, &signals[..4]).await;
+                            phone.say(VALUES, &[2, 23, 0]).await;
+                        }
+                    }
+                    Timer::after_micros(self.shared.random(3_000).into()).await;
+                    if phone.side().connected.get() {
+                        phone.leaves().await;
+                    }
+                    phone.is_gone().await;
+                }
+            };
+            let work = async {
+                join(visits(2), visits(3)).await;
+                Timer::after_millis(20).await;
+                done.set(true);
+            };
+            let good_one = async {
+                let mut asked = 0;
+                while !done.get() {
+                    // Each packet of all phones can come first, and each needs its time.
+                    let within = AT_ONCE + Duration::from_micros(60 * u64::from(time));
+                    good.say(VALUES, &[0x12, OTHER, 0, 1]).await;
+                    let answer = good.hears(within).await;
+                    assert_eq!(answer, Some([0x13].to_vec()), "{time} us, after {asked}");
+                    asked += 1;
+                    // A slow driver also needs time for the commands of the host.
+                    Timer::after_micros(self.shared.random(500 + 10 * time).into()).await;
+                }
+                asked
+            };
+            let ((), asked) = join(work, good_one).await;
+            println!("  {time} us for each packet: asked {asked} times");
+            for reason in self.shared.ended.borrow_mut().drain(..) {
+                // The command that ends a connection can wait for the driver for so long that it meets the next one,
+                // which has the same number here. Then the reason is that this side ended it.
+                let expected = [Reason(0x13), Reason::STUCK, Reason(0x16)];
+                assert!(expected.contains(&reason), "{reason:?}");
+            }
+            good.leaves().await;
+            assert_eq!(self.next_end().await, Reason(0x13));
+            self.all_is_free().await;
+        }
+        self.air.0[0].takes_time.set(0);
+    }
+
+    /// The program keeps its thread for longer than a phone may take nothing. The phone has taken its packet
+    /// meanwhile, but the host could not read that yet.
+    async fn blocked_program(&self) {
+        for ms in [3_000, 4_500, 20_000] {
+            for others in [0, 1, 8] {
+                let phone = self.phone(1);
+                let other = self.phone(2);
+                phone.connect().await;
+                other.connect().await;
+                phone.holds();
+                phone.say(VALUES, &[0x0A, 3, 0]).await;
+                Timer::after_millis(1).await;
+                for _ in 0..others {
+                    other.say(VALUES, &[0x52, SINK, 0, 1]).await;
+                }
+                assert_eq!(phone.takes(1), 1);
+                super::sim::busy(ms * 1_000);
+                Timer::after_millis(5).await;
+                assert!(phone.side().connected.get(), "{ms} ms, {others} before");
+                assert_eq!(phone.hears(AT_ONCE).await, Some(b"\x0BStuck".to_vec()));
+                // It takes nothing now, and that still counts.
+                phone.say(VALUES, &[0x0A, 3, 0]).await;
+                Timer::after_millis(1).await;
+                super::sim::busy(4_500_000);
+                Timer::after_millis(5).await;
+                assert_eq!(self.next_end().await, Reason::STUCK);
+                phone.is_gone().await;
+                other.leaves().await;
+                assert_eq!(self.next_end().await, Reason(0x13));
+                self.all_is_free().await;
+            }
+        }
+    }
+
     /// Phones come, ask in all ways, take or do not take, and go in all ways, for 2 minutes. Phone 1 is there
     /// all the time.
     async fn long_run(&self) {
@@ -727,7 +867,7 @@ impl World<'_> {
 }
 
 /// Says what fails, and how long it took on the clock of the simulation.
-async fn step(name: &str, work: impl Future<Output = ()>) {
+pub async fn step(name: &str, work: impl Future<Output = ()>) {
     let start = Instant::now();
     let real = std::time::Instant::now();
     println!("{name}");
@@ -752,6 +892,8 @@ pub async fn run() {
             step("no_answer_is_lost", boxed(|| world.no_answer_is_lost())).await;
             step("full_memory", boxed(|| world.full_memory())).await;
             step("busy_program", boxed(|| world.busy_program())).await;
+            step("many_in_one", boxed(|| world.many_in_one())).await;
+            step("blocked_program", boxed(|| world.blocked_program())).await;
             step("long_run", boxed(|| world.long_run())).await;
         };
         let serve = || serve(device, &shared);

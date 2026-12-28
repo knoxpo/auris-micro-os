@@ -22,7 +22,7 @@ use embassy_time::{Duration, Instant};
 
 use crate::{
     BEFORE_MESSAGE, COMMAND, DATA, EVENT, Error, USE_KEY, VALUES, continues, drop_message,
-    packets::{Limits, Message, Packets, wants_answer},
+    packets::{Limits, MOST_WAITING, Message, Packets, wants_answer},
     refuse_pairing,
 };
 
@@ -139,6 +139,10 @@ pub(crate) struct Pairing {
     running: Cell<Option<Running>>,
     connections: [Cell<Option<Here>>; MOST_CONNECTIONS],
     limits: Cell<Limits>,
+    /// How many packets the driver may still have from before the last phone was found to be late.
+    waiting: Cell<u8>,
+    /// Which connection was pairing at the last turn of the program.
+    paired_before: Cell<Option<Handle>>,
     /// An event about encryption, and whether it is on now. It waits until the program had a turn.
     encryption: Cell<Option<(Handle, bool)>>,
     later: Cell<[Option<Later>; 2]>,
@@ -166,6 +170,8 @@ impl Pairing {
                 unread: 1,
                 places: 0,
             }),
+            waiting: Cell::new(0),
+            paired_before: Cell::new(None),
             encryption: Cell::new(None),
             later: Cell::new([None; 2]),
             claim: Cell::new(None),
@@ -367,19 +373,30 @@ impl Pairing {
         here.filter(|here| !here.ends && !here.gone)
     }
 
-    /// Whether the program can send this phone one more message. Also true if it is of no use any more.
-    pub fn has_room(&self, connection: Handle, is_answer: bool) -> bool {
+    /// Whether the program can send this phone one more message, if the queue of the host `takes_more`. Also true
+    /// if it is of no use any more.
+    pub fn has_room(&self, connection: Handle, is_answer: bool, takes_more: bool) -> bool {
+        let is_pairing = self.is_pairing(connection);
+        let limits = self.limits.get();
+        let has_room = |here: Here| here.packets.has_room(&limits, is_answer, is_pairing);
         let here = self.stays(connection);
-        here.is_none_or(|here| here.packets.has_room(&self.limits.get(), is_answer))
+        here.is_none_or(|here| takes_more && has_room(here))
+    }
+
+    fn is_pairing(&self, connection: Handle) -> bool {
+        let running = self.running.get();
+        running.is_some_and(|running| running.connection == connection)
     }
 
     pub fn is_queued(&self, connection: Handle) {
         self.change(connection, |here| here.packets.is_queued = true);
     }
 
-    /// The host has passed on all that the program had sent. Says whether there was anything.
+    /// The host has passed on all that the program had sent. Says whether a phone may have more room now, because
+    /// there was anything, or because a pairing is over.
     pub fn queue_is_empty(&self) -> bool {
-        let mut had_some = false;
+        let pairs = self.running.get().map(|running| running.connection);
+        let mut had_some = self.paired_before.replace(pairs) != pairs;
         for here in self.connections.iter().filter_map(Cell::get) {
             had_some |= here.packets.is_queued;
             self.change(here.connection, |here| here.packets.is_queued = false);
@@ -392,7 +409,8 @@ impl Pairing {
     }
 
     /// The host has a packet of data for this phone. If the phone already has its share, it ends: the program
-    /// stops before that, so these are answers of the host, to questions that a good phone asks one by one.
+    /// stops before that, and leaves enough for what the host sends by itself to a good phone. That is one answer
+    /// at a time, or two packets for the key of a phone that pairs.
     pub fn place(&self, connection: Handle) -> Place {
         let Some(here) = self.stays(connection) else {
             return Place::NotNeeded;
@@ -465,9 +483,10 @@ impl Pairing {
     }
 
     /// Looks which connections the host still has, and ends a pairing that takes too long and phones that take
-    /// nothing. Says whether it did.
+    /// nothing. The program may have kept the host from reading that a phone has taken something. So such a phone
+    /// ends only after the host has read what was there. Says whether there is something to do.
     pub fn look(&self, now: Instant, is_connected: impl Fn(ConnHandle) -> bool) -> bool {
-        let mut has_ended = false;
+        let mut has_news = false;
         for place in &self.connections {
             let Some(mut here) = place.get() else {
                 continue;
@@ -477,18 +496,32 @@ impl Pairing {
             } else if here.served {
                 here.gone = true;
             }
-            place.set(Some(here));
             let until = self.takes_until(&here);
-            if until.is_some_and(|until| now >= until) {
+            let is_late = until.is_some_and(|until| now >= until);
+            let was_late = here.packets.is_late;
+            here.packets.is_late = is_late;
+            place.set(Some(here));
+            if is_late && !was_late {
+                self.waiting.set(MOST_WAITING);
+                has_news = true;
+            } else if is_late && self.waiting.get() == 0 {
                 self.end_stuck(here.connection);
-                has_ended = true;
+                has_news = true;
             }
         }
         let late = self.running.get().filter(|running| now >= running.until);
         if let Some(late) = late {
             self.end(late.connection);
         }
-        late.is_some() || has_ended
+        late.is_some() || has_news
+    }
+
+    /// The driver has given the host a packet, or it `was_last` and there is none.
+    pub fn has_read(&self, was_last: bool) {
+        self.waiting.update(|waiting| match was_last {
+            true => 0,
+            false => waiting.saturating_sub(1),
+        });
     }
 
     /// When a connection ends if its phone takes nothing before.
@@ -500,7 +533,10 @@ impl Pairing {
     pub fn until(&self) -> Option<Instant> {
         let all = self.connections.iter().filter_map(Cell::get);
         let pairing = self.running.get().map(|running| running.until);
-        all.filter_map(|here| self.takes_until(&here))
+        // A late one does not wait for a time, but for the reader. After that, `look` comes anyway.
+        let in_time = all.filter(|here| !here.packets.is_late);
+        in_time
+            .filter_map(|here| self.takes_until(&here))
             .chain(pairing)
             .min()
     }
@@ -525,6 +561,12 @@ impl Pairing {
         };
         let length = usize::from(u16::from_le_bytes([a, b]));
         if length > LONGEST_MESSAGE {
+            drop_message(packet);
+            return Go::On;
+        }
+        // The host would answer each of many signals in one message, and fill its queue for all phones with that.
+        // Bluetooth LE allows only one.
+        if channel == SETTINGS && !is_one_signal(&packet[BEFORE_MESSAGE..], length) {
             drop_message(packet);
             return Go::On;
         }
@@ -781,6 +823,16 @@ fn take_if<T: Copy>(cell: &Cell<Option<T>>, is_it: impl FnOnce(&T) -> bool) -> O
         cell.set(None);
     }
     found
+}
+
+/// Whether a message about settings, with this whole length, has exactly one signal. `start` is what its first
+/// packet has of it.
+fn is_one_signal(start: &[u8], length: usize) -> bool {
+    match *start {
+        [_, _, low, high, ..] => length == 4 + usize::from(u16::from_le_bytes([low, high])),
+        // No controller cuts it that short without need.
+        _ => false,
+    }
 }
 
 pub(crate) fn handle(low: u8, high: u8) -> Handle {

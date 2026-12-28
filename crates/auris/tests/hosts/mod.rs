@@ -50,8 +50,8 @@ struct Values {
     #[value(uuid = "6b2f0004-7f0a-4c39-9d3c-1f6a3d1c5e20", read, write, notify)]
     text: Vec<u8, 60>,
     /// One byte more than a notification can have.
-    #[value(uuid = "6b2f0005-7f0a-4c39-9d3c-1f6a3d1c5e20", notify, initial = [0; 249])]
-    too_long: [u8; 249],
+    #[value(uuid = "6b2f0005-7f0a-4c39-9d3c-1f6a3d1c5e20", notify, initial = [0; 245])]
+    too_long: [u8; 245],
 }
 
 #[bluetooth::service(uuid = 0x180F)]
@@ -130,8 +130,8 @@ async fn one_phone(device: &TestDevice<'_, '_>, seen: &Seen, phone: &Phone<'_>) 
                     // Says the same back, but backwards.
                     let back: Vec<u8, 60> = text.iter().rev().copied().collect();
                     assert!(phone.notify(&values.text, &back).await.unwrap());
-                    assert_eq!(phone.longest(), 248);
-                    let sent = phone.notify(&values.too_long, &[0; 249]).await;
+                    assert_eq!(phone.longest(), 244);
+                    let sent = phone.notify(&values.too_long, &[0; 245]).await;
                     assert!(matches!(sent, Err(Error::TooLong)), "{sent:?}");
                 } else {
                     panic!("a write to nothing");
