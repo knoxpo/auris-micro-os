@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use crate::Board;
+use crate::{Board, Device, Power, power::FIELD};
 
 /// `file` is the path of the board file, for comments. The code only names the `auris` package.
 pub fn code(board: &Board, file: &str) -> String {
@@ -35,7 +35,16 @@ pub fn code(board: &Board, file: &str) -> String {
         );
         let _ = write!(values, "\n            {name},");
     }
-    for device in &board.devices {
+    let (source, taken) = match &board.power {
+        None => (None, None),
+        Some(Power::Mains) => (Some("Mains"), None),
+        Some(Power::Battery { monitor, .. }) => (Some("Battery"), Some(monitor)),
+    };
+    let (free, taken): (Vec<_>, Vec<_>) = board
+        .devices
+        .iter()
+        .partition(|device| Some(&device.name) != taken);
+    for device in free {
         let (name, kind) = (&device.name, device.kind);
         let _ = write!(
             fields,
@@ -46,17 +55,61 @@ pub fn code(board: &Board, file: &str) -> String {
             device.place,
             line(device.line)
         );
+        let _ = write!(values, "\n            {name}: {},", new(device, 16));
+    }
+    let mut answer = String::new();
+    if let Some(source) = source {
+        let place = match taken[..] {
+            [device] => format!(
+                ", measured by {} on {}{}",
+                device.name,
+                device.place,
+                line(device.line)
+            ),
+            _ => String::new(),
+        };
+        let _ = write!(
+            fields,
+            "
+    /// The power service{place}.
+    pub {FIELD}: ::auris::power::{source},"
+        );
         let _ = write!(
             values,
-            "\n            {name}: ::auris::wiring::{kind}::new("
+            "\n            {FIELD}: ::auris::power::{source}::new("
         );
-        for (key, value) in &device.fields {
+        if let (
+            Some(Power::Battery {
+                low_mv, enough_mv, ..
+            }),
+            [device],
+        ) = (&board.power, &taken[..])
+        {
             let _ = write!(
                 values,
-                "\n                // {key}\n                {value},"
+                "
+                // monitor
+                {},
+                // low_mv
+                {low_mv},
+                // enough_mv
+                {enough_mv},
+            ",
+                new(device, 20)
             );
         }
-        values += "\n            ),";
+        values += "),";
+        let _ = write!(
+            answer,
+            "
+/// Whether there is enough power, for example for an update. Any thread may ask, and gets the answer
+/// at once.
+#[allow(dead_code)]
+pub fn enough_power() -> bool {{
+    ::auris::power::{source}::is_enough()
+}}
+"
+        );
     }
     format!(
         "/// Everything that is connected to the chip. Made from {file:?}.
@@ -77,6 +130,16 @@ impl Board {{
         }})
     }}
 }}
-"
+{answer}"
     )
+}
+
+/// Makes the device, with its settings this far to the right.
+fn new(device: &Device, indent: usize) -> String {
+    let mut code = format!("::auris::wiring::{}::new(", device.kind);
+    for (key, value) in &device.fields {
+        let _ = write!(code, "\n{:indent$}// {key}\n{:indent$}{value},", "", "");
+    }
+    let _ = write!(code, "\n{:1$})", "", indent - 4);
+    code
 }

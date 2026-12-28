@@ -36,14 +36,16 @@ it. Otherwise the build fails with exit code 1.
 - A package asks by being in the project's own `Cargo.toml`. If only another package brings it, that
   does not count.
 - An analog device in the board file asks for the ADC.
+- The [power service](power.md) in `auris.toml` asks for battery code if its source is a battery. On mains it
+  needs none.
 - The [planned services](../tools/board/src/lib.rs) will ask for the others.
 
 The check looks for words such as `radio`, `ble`, `adc`, `update` or `power` in the names of all
 packages, and inside Auris also in the names of source files and modules. Digits do not matter, so
 `adc1` counts too. All words are in [extras.rs](../tools/cli/src/extras.rs). So **new code in Auris for
 one of these needs such a name**. A package counts as soon as it is compiled, even if the linker drops
-it. Only [Auris's own drivers](board-files.md#drivers) are compiled for every program, so they count when
-their code is in it. The project's own code is not checked, and neither is code with a name that says nothing.
+it. Only [Auris's own drivers](board-files.md#drivers) and `auris-power` are compiled for every program, so
+they count when their code is in it. The project's own code is not checked, and neither is code with a name that says nothing.
 
 `scripts/project_test.sh` is stricter with the [buttons example](../examples/esp32/buttons/src/main.rs):
 every package and every Auris file in it has to be on the list in
