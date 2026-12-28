@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests on the host, builds for RISC-V and the ESP32, builds a new project, adds a package from a
-# private registry, compiles the `auris` command for other systems, and tests the installers with
-# stand-ins, side by side.
+# private registry and runs it in the emulator, if that is installed, compiles the `auris` command
+# for other systems, and tests the installers with stand-ins, side by side.
 # Never touches a board.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -174,7 +174,12 @@ installers >target/logs/installers.log 2>&1 & installers_pid=$!
 
 status=0
 report() {
-  if wait "$2"; then echo "ok    $1"; else echo "FAIL  $1"; tail -40 "target/logs/$1.log"; status=1; fi
+  if wait "$2"; then
+    echo "ok    $1"
+    grep "^SKIPPED" "target/logs/$1.log"
+  else
+    echo "FAIL  $1"; tail -40 "target/logs/$1.log"; status=1
+  fi
 }
 report host "$host_pid"
 report riscv "$riscv_pid"
