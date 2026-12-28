@@ -2,7 +2,8 @@
 
 use auris_protocol::auris::{Given, Hello, Reason, Release, Released, Role, Take};
 use auris_protocol::{
-    Answer, Connection, End, EndedBy, Leases, Message, Received, Ticket, Verified,
+    Answer, Connection, End, EndedBy, Leases, Message, Reader, Received, Requests, Rule, Ticket,
+    Verified, Wrong,
 };
 
 use super::fan::{Command, LEASE_LAMP, LEASE_MOTOR, LEASES, SetSpeed};
@@ -582,6 +583,80 @@ fn take_needs_a_proof_the_version_and_a_role_that_can_use_the_lease() {
     let got = silent.receive::<everything::Command>(&take, |_| None);
     let refused = Answer::refused(3, 2, Reason::NotProved.into(), 0);
     assert_eq!(got, Received::Answer(refused));
+}
+
+/// The lowest role counts, and every kind that a command can have.
+#[test]
+fn take_needs_the_lowest_role_of_all_commands_under_the_lease() {
+    #[derive(Debug)]
+    struct Commands;
+    impl<'a> Requests<'a> for Commands {
+        const VERSION: [u8; 2] = super::fan::VERSION;
+
+        fn rule(group: u8, kind: u8) -> Option<Rule> {
+            let (role, lease) = match (group, kind) {
+                (0x40, 1 | 127) => (Role::Owner, 1),
+                (0x40, 2) => (Role::User, 2),
+                (0x40, 3) => (Role::Owner, 2),
+                (0x40, 126) => (Role::Owner, 3),
+                _ => return None,
+            };
+            let (lease, reply) = (Some(lease), 128 + kind);
+            Some(Rule { role, lease, reply })
+        }
+
+        fn read(_: u8, _: u8, _: &mut Reader<'a>) -> Result<Self, Wrong> {
+            Ok(Self)
+        }
+    }
+    #[derive(Debug)]
+    struct Last;
+    impl<'a> Requests<'a> for Last {
+        const VERSION: [u8; 2] = super::fan::VERSION;
+
+        fn rule(group: u8, kind: u8) -> Option<Rule> {
+            let (role, lease, reply) = (Role::Owner, Some(1), 255);
+            ((group, kind) == (0x40, 127)).then_some(Rule { role, lease, reply })
+        }
+
+        fn read(_: u8, _: u8, _: &mut Reader<'a>) -> Result<Self, Wrong> {
+            Ok(Self)
+        }
+    }
+    fn taken<C: for<'a> Requests<'a>>(scope: u8) -> bool {
+        let take = bytes(2, &Take { scope, time: 1 });
+        match user(1).receive::<C>(&take, |_| None) {
+            Received::Auris(..) => true,
+            Received::Answer(answer) => {
+                assert_eq!(answer[4], Reason::NotAllowed as u8);
+                false
+            }
+            Received::Product(..) => panic!("not a command"),
+        }
+    }
+    assert_eq!([1, 2, 3].map(taken::<Commands>), [false, true, false]);
+    assert!(!taken::<Last>(1));
+}
+
+/// Only two phones can be connected today. With three, the first one that asked keeps its place.
+#[test]
+fn a_third_phone_does_not_take_the_turn_of_the_second() {
+    let (mut device, mut first, mut second) = asked_for(0);
+    let mut third = user(3);
+    let answer = device.take(&mut third, LEASE_MOTOR, 1_000);
+    assert_eq!(answer, device.refused(Reason::LeaseTaken, 3_000));
+    // It has no turn, so it cannot give up that of another one.
+    device.release(&mut third, LEASE_MOTOR);
+    device.leases.end(&third);
+    let answer = device.take(&mut first, LEASE_MOTOR, 1_000);
+    assert_eq!(answer, device.refused(Reason::LeaseTaken, 3_000));
+    device.now = 4_000;
+    assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Time)));
+    let mut third = user(4);
+    let answer = device.take(&mut third, LEASE_MOTOR, 1_000);
+    assert_eq!(answer, device.refused(Reason::LeaseTaken, 2_000));
+    let answer = device.take(&mut second, LEASE_MOTOR, 1_000);
+    assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
 }
 
 /// Two phones that always want the lease, and one device. Returns how long each held it, and the longest
