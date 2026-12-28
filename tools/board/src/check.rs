@@ -438,9 +438,16 @@ impl Checker<'_> {
                     fields.push((key, code));
                 }
                 Bind::Pwm => {
-                    let hz = section
-                        .integer(FREQUENCY)
-                        .and_then(|n| u32::try_from(n).ok());
+                    // Before it takes one of the few places.
+                    let (_, setting) = driver
+                        .settings
+                        .iter()
+                        .find(|(key, _)| *key == FREQUENCY)
+                        .expect("a PWM output has a frequency");
+                    let Setting::Range { min, max, .. } = *setting else {
+                        unreachable!("the frequency of PWM has a range")
+                    };
+                    let hz = section.number(FREQUENCY, min..=max)?;
                     let (output, timer) = self.pwm(section, &name, hz, later)?;
                     fields.extend([
                         (key, code(pin)),
@@ -525,11 +532,9 @@ impl Checker<'_> {
         &self,
         section: &Section,
         name: &str,
-        hz: Option<u32>,
+        hz: u32,
         later: &mut Later,
     ) -> Result<(usize, usize), Problem> {
-        // If it is missing or wrong, the check of the settings says so.
-        let hz = hz.unwrap_or(0);
         let shared = &self.target.shared;
         let output = later.pwm.len();
         if output == shared.pwm_outputs {

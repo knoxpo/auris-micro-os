@@ -426,6 +426,30 @@ fn pull_ups_at_the_limits_are_accepted() {
     }
 }
 
+/// It does not take one of the four places for frequencies, and the advice does not name it.
+#[test]
+fn a_wrong_pwm_frequency_is_reported_as_what_it_is() {
+    let pins = [4, 13, 14, 16, 17];
+    let refused = |settings: [&str; 5]| {
+        let outputs = pins.iter().zip(settings).map(|(pin, setting)| {
+            format!(
+                "[devices.out{pin}]\ndriver = \"auris-pwm\"\nbind = {{ output = {pin} }}\n{setting}\n"
+            )
+        });
+        let board = format!("{BOARD}{}", outputs.collect::<String>());
+        lines(&read(APP, &board, TARGETS).unwrap_err().problems)
+    };
+    let [a, b, c, d] = [10, 20, 30, 40].map(|hz| format!("frequency_hz = {hz}"));
+    let wanted = "a number from 10 to 40000";
+    for wrong in ["", "frequency_hz = \"50\"", "frequency_hz = 9"] {
+        for settings in [[&a, &b, &c, &d, wrong], [wrong, &a, &b, &c, &d]] {
+            let text = refused(settings);
+            assert!(text.contains(wanted), "{text}");
+            assert_eq!(text.lines().count(), 1, "{text}");
+        }
+    }
+}
+
 #[test]
 fn all_problems_are_reported_at_once() {
     let device = |name: &str, pin| {

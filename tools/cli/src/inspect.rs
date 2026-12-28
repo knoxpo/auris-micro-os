@@ -141,14 +141,19 @@ fn text(pins: &[Pin], board: &Board) -> String {
         out += row.trim_end();
     }
     for bus in &board.buses {
+        let speed = bus.speed.map(|(speed, unit)| format!(" at {speed} {unit}"));
+        let speed = speed.unwrap_or_default();
+        // A serial line has one device, which has no entry of its own.
+        if bus.kind == "uart" {
+            let _ = write!(out, "\n\n{}{speed}", bus.name);
+            continue;
+        }
         let devices = board.devices.iter().filter(|d| d.place == bus.name);
         let devices: Vec<_> = devices.map(|d| d.name.as_str()).collect();
         let devices = match devices[..] {
             [] => "no devices".into(),
             _ => devices.join(", "),
         };
-        let speed = bus.speed.map(|(speed, unit)| format!(" at {speed} {unit}"));
-        let speed = speed.unwrap_or_default();
         let _ = write!(out, "\n\nOn {}{speed}: {devices}", bus.name);
     }
     out
