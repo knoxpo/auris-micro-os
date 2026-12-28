@@ -1,0 +1,43 @@
+An alarm of the clock whose time has already passed, before and after the repair for the emulator.
+28 December 2026.
+settings emulator of Espressif, 9.2.2-20261109. It counts 4 ns for each instruction, so these are counts of
+settings instructions and not times of the chip. Nothing here ran on a board
+settings before: commit 10f7c33. after: the commit that adds this file
+
+What is lost                                       before               after
+chip-test, system clock: alarms lost               9,386 of 20,000      0 of 20,000
+chip-test, second timer: alarms lost               9,140 of 20,000      0 of 20,000
+chip-test: alarms twice, or too early              0                    0
+chip-test: the latest alarm                        4 us                 7 us
+kernel-test, short waits that never ended          50 of 54, then       0 of 20,000
+                                                   it gave up
+kernel-test, all of it                             stands still in      22 pass, 5 skip
+                                                   "a crowd"
+chip-test, all of it                               14 pass, 17 fail     19 pass, 12 fail
+
+With the short waits in it, kernel-test stood still without the repair. Before them, 20 passed and 6 were
+skipped. The 12 that fail in chip-test need parts of the chip that the emulator does not have, or real time.
+None of them is about an alarm. The latest alarm is later with the repair, because more of them come.
+
+Waits of a test of the Bluetooth host, on another branch, in microseconds
+before     690 passes, 700 stands still
+after      690, 700, 701, 710 and 750 pass
+
+What it costs on the chip: 3 instructions for each alarm in the kernel, and one byte of memory. The code grows
+by 232 bytes of instruction RAM in `hello`. The other ways that were compared:
+
+                                       one alarm, in     more code     reads the clock
+                                       instructions      in RAM        on the chip
+before                                 19                -             no
+this repair, the way of the chip       24                232 bytes     no
+this repair, the way of the emulator   62                              yes
+a least distance, always               51                684 bytes     yes
+looking at the time again, always      45                1,188 bytes   yes
+
+The instructions are those of a loop in chip-test, "setting an alarm takes". There the way of the chip needs two
+more than in the kernel, to keep the time over a call. It was counted with the check for the emulator set to no.
+Reading the clock once took 400 ns on the ESP32, in esp32-5b446970b735.txt, and a thread switch 4.0 us. So the
+last two would make each switch that sets an alarm about a tenth longer.
+
+stress-test for 60 s in the emulator   passes, 1.07 million waits
+"-" means that there is nothing to compare.

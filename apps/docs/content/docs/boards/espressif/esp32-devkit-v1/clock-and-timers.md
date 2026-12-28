@@ -28,6 +28,8 @@ The uncertainty comes from the serial line between the two. The error of the Mac
 
 Timer 0 of timer group 0 is a 64-bit counter of microseconds with one alarm. The kernel gets its [time](../../../kernel/time.md) from it, and sets its alarm for the next deadline. It goes on while flash is written.
 
+If the time of an alarm has already passed when it is set, the chip raises it at once. Espressif's [manual](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf) says so in section 10.2.3, and `chip-test` showed it on the board for an alarm 5 µs in the past. Espressif's emulator never raises such an alarm. So in the emulator alone, both timers move it to at most 2 µs from now.
+
 ## A second timer
 
 Timer 1 of the same group is a second counter with an alarm of its own. The kernel does not use it. The tests check the kernel's clock and alarm against it.
