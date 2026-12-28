@@ -86,7 +86,7 @@ The `auris` command does not know layer 2. `auris flash` cannot write a bootload
 | A bootloader signed for the ROM also starts on a chip without fuses | No | Yes | No |
 | Both layers together | No | Yes | No |
 
-In all four layouts, except recovery in the emulator, which ran in Micro and Nano.
+In all four layouts.
 
 The emulator runs a copy of the ROM of the chip, but its hardware is simulated. So these stay open until
 a chip has done them: the check of the ROM with the real RSA hardware and how long it takes, a restart by
