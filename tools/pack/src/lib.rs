@@ -3,10 +3,12 @@
 
 use std::{convert::Infallible, error::Error};
 
-use auris_boot::{Choice, Flash, ImageRecord, Selection, Slot};
+use auris_boot::{Choice, Flash, ImageRecord, Selection, Signature, Slot, StartKey};
 use auris_chip_esp32::image::{self, HEADER_LEN, Header, Load, SEGMENT_HEADER_LEN};
 pub use auris_chip_esp32::layout::{self, FlashLayout};
 use sha2::{Digest, Sha256};
+
+pub mod signing;
 
 /// The record that goes with a program. `name` is what messages call the program.
 pub fn record(
@@ -23,7 +25,11 @@ pub fn record(
     }
     // Slots start on a page boundary, as this file does, so the answer is the same there.
     let length = bytes.len() as u32;
-    let mut file = FlashFile { layout, bytes };
+    let mut file = FlashFile {
+        layout,
+        bytes,
+        start_key: None,
+    };
     if length < HEADER_LEN || !image::loadable(&mut file, 0, length)? {
         return Err(format!("{name} is not a program that the ESP32 bootloader can load").into());
     }
@@ -201,6 +207,19 @@ fn last_slot(layout: &FlashLayout) -> auris_boot::Region {
 pub struct FlashFile<'a> {
     layout: &'a FlashLayout,
     bytes: Vec<u8>,
+    start_key: Option<BuiltIn>,
+}
+
+/// The key of signed start in the bootloader of a flash image.
+struct BuiltIn([u8; 32]);
+
+impl StartKey for BuiltIn {
+    fn signed(&mut self, hash: &[u8; 32], signature: &Signature) -> bool {
+        signing::verify(hash, signature, &self.0).unwrap_or_else(|e| {
+            eprintln!("cannot check a signature: {e}");
+            false
+        })
+    }
 }
 
 /// What the bootloader does at a reset.
@@ -220,14 +239,20 @@ impl<'a> FlashFile<'a> {
         if bytes.len() < end as usize {
             return Err(format!("{name} ends before the last slot, at {end:#x}").into());
         }
-        Ok(Self { layout, bytes })
+        Ok(Self::padded(layout, bytes))
     }
 
     /// The same, with nothing in the rest of flash.
     pub fn padded(layout: &'a FlashLayout, mut bytes: Vec<u8>) -> Self {
         let end = last_slot(layout).end as usize;
         bytes.resize(bytes.len().max(end), 0xFF);
-        Self { layout, bytes }
+        let bootloader = &bytes[layout.bootloader.start as usize..];
+        let start_key = image::start_key(bootloader).map(BuiltIn);
+        Self {
+            layout,
+            bytes,
+            start_key,
+        }
     }
 
     /// Resets the chip once. Uses up a trial, as on a board.
@@ -274,6 +299,9 @@ impl Flash for FlashFile<'_> {
     fn erase_sector(&mut self, offset: u32) -> Result<(), Self::Error> {
         self.bytes[offset as usize..][..self.layout.boot.sector_size as usize].fill(0xFF);
         Ok(())
+    }
+    fn start_key(&mut self) -> Option<&mut dyn StartKey> {
+        self.start_key.as_mut().map(|key| key as &mut dyn StartKey)
     }
 }
 
