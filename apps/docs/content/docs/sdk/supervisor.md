@@ -25,7 +25,14 @@ fn sensor(cx: ThreadCx) -> ! {
         cx.sleep(Duration::from_millis(100));
     }
 }
+
+/// Runs only while a new version is on trial.
+fn sensor_works() -> bool {
+    true
+}
 ```
+
+A real check looks at something that the thread stored, as [below](#the-self-test-after-an-update).
 
 A thread that main lists checks in the same way, with a `CheckIn` of its own.
 

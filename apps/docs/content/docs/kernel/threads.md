@@ -26,7 +26,7 @@ fn screen(cx: ThreadCx) -> ! {
 }
 ```
 
-`#[auris::main]` is the first thread, and lists the others. [The auris package](../sdk/package.md#threads) describes both decorators, and how to declare a thread without them.
+`#[auris::main]` is the first thread, and lists the others. [The auris package](../sdk/package.md#threads) describes both decorators, and [`app!`](../sdk/package.md#app) is for a thread that is declared without them.
 
 - **The name** is that of the function.
 - **Priority** is 1 to 31, and a higher number wins. 0 belongs to the idle thread. A wrong number does not compile.

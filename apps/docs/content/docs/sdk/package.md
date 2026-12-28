@@ -43,7 +43,7 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 ```rust
 use auris::{Duration, ThreadCx};
 
-#[auris::main(priority = 7, stack = 4096, threads = [sensor, display::screen])]
+#[auris::main(priority = 7, stack = 4096, threads = [sensor])]
 fn panel(cx: ThreadCx) -> ! {
     loop {
         cx.sleep(Duration::from_millis(5));
@@ -58,7 +58,7 @@ fn sensor(cx: ThreadCx) -> ! {
 }
 ```
 
-- **`#[auris::main]` is there once.** Its function is the first thread, and `threads` lists the others by the names of their functions. The system starts all of them once the chip is ready.
+- **`#[auris::main]` is there once.** Its function is the first thread, and `threads` lists the others by the names of their functions. A function `screen` in the module `display` is `display::screen`. The system starts all of them once the chip is ready.
 - **A thread that is not in the list does not run.** The compiler warns that its function is never used, unless the function is `pub` in a package of its own.
 - **`priority` and `stack` always have to be there.** Each takes a number or a constant, and [a wrong one](../kernel/threads.md) does not compile.
 - **The name of the thread is the name of the function**, so also in crash records and in the build report.
