@@ -227,6 +227,25 @@ export function Points({
   );
 }
 
+export type State = 'Works' | 'Partly' | 'Planned';
+
+/** The way of something from today on, in the order of the roadmap. */
+export function Steps({ steps }: { steps: Array<{ state: State; title: string; text: string }> }) {
+  return (
+    <ol className="au-steps">
+      {steps.map(({ state, title, text }) => (
+        <li key={title} data-state={state}>
+          <span className="au-chip" data-on={state === 'Works' || undefined}>
+            {state === 'Partly' ? 'In progress' : state}
+          </span>
+          <h3>{title}</h3>
+          <p>{text}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** What works and what does not, side by side and in plain words. */
 export function Today({ works, planned }: { works: string[]; planned: string[] }) {
   return (

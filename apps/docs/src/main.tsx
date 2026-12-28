@@ -39,17 +39,20 @@ import Install from './install-page';
 import { Home } from './home';
 import Cli from './products/cli';
 import Connect from './products/connect';
+import Drivers from './products/drivers';
 import Kernel from './products/kernel';
+import Marketplace from './products/marketplace';
 import MicroOs from './products/micro-os';
 import Ota from './products/ota';
+import Packages from './products/packages';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
-import { type Aside, withIcons } from './marks';
+import { withIcons } from './marks';
 import { repository } from './products';
 import { actions, Copyright, DocsNav, HeaderLogo, menu, ThemeButton } from './site';
 import './style.css';
 
-type Data = SiteData<PageTree.Root> & { asides: Aside[] };
+type Data = SiteData<PageTree.Root>;
 
 /** The path that the site is served below, such as `/` or `/docs-site/`. */
 const base = import.meta.env.BASE_URL;
@@ -216,8 +219,7 @@ function Search({ data, ...props }: SharedProps & { data: Data }) {
 function Documentation({ data }: { data: Data }) {
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const page = data.pages.find((entry) => entry.url === pathname);
-  const aside = data.asides.find(({ pages }) => pages.some(({ url }) => url === pathname));
-  const tree = useMemo(() => withIcons(data.tree, aside), [data.tree, aside]);
+  const tree = useMemo(() => withIcons(data.tree), [data.tree]);
   return (
     <DocsLayout
       tree={tree}
@@ -247,9 +249,12 @@ function App({ data }: { data: Data }) {
         <Route path="/" element={<Home />} />
         <Route path="/micro-os" element={<MicroOs />} />
         <Route path="/kernel" element={<Kernel />} />
+        <Route path="/drivers" element={<Drivers />} />
         <Route path="/cli" element={<Cli />} />
         <Route path="/connect" element={<Connect />} />
         <Route path="/ota" element={<Ota />} />
+        <Route path="/packages" element={<Packages />} />
+        <Route path="/marketplace" element={<Marketplace />} />
         <Route path="/compare" element={<Compare />} />
         <Route path="/install" element={<Install />} />
         <Route path="*" element={<Documentation data={data} />} />

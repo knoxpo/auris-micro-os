@@ -11,7 +11,7 @@ import { ModuleMark } from './marks';
 import { Command, Section, SiteLayout } from './product';
 import { Name } from './name';
 import { ProfilePanel } from './profiles';
-import { repository } from './products';
+import { type ProductName, products, repository } from './products';
 
 function Module({
   name,
@@ -153,6 +153,32 @@ function ConnectPicture() {
   );
 }
 
+/** What grows around the system: one panel, with a way to each of the three. */
+function Ecosystem() {
+  const parts: Array<[name: ProductName, text: string, note: string]> = [
+    ['Auris Drivers', 'Buttons, lights and sensors. Your program uses them by name.', 'No real parts yet'],
+    ['Auris Packages', 'Drivers, libraries and app parts to build on.', 'Planned'],
+    ['Auris Marketplace', 'One place to find them, and to bring them to your devices.', 'Coming soon'],
+  ];
+  return (
+    <div className="au-ecosystem">
+      {parts.map(([name, text, note]) => (
+        <Link key={name} to={products.find((product) => product.name === name)?.url ?? '/'}>
+          <span className="size-10">
+            <ModuleMark name={name} />
+          </span>
+          <span className="au-chip">{note}</span>
+          <h3>{name}</h3>
+          <p>{text}</p>
+          <span className="au-more">
+            Explore <ArrowRight />
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 const numbers = [
   ['4.0 µs', 'from one thread to the next'],
   ['5.2 µs', 'from an interrupt to the waiting thread, on an idle system'],
@@ -221,6 +247,7 @@ export function Home() {
               >
                 <ConnectPicture />
               </Module>
+              <Ecosystem />
             </div>
           </Section>
 

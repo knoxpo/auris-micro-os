@@ -70,16 +70,12 @@ export function DocsNav() {
   );
 }
 
-/**
- * The logo of the header. In the full lockup, "Micro OS" would be 5 px high at this size, so here it
- * is text beside the lockup that has only the name.
- */
+/** The logo of the header: only the name, because every product of the family is below it. */
 export function HeaderLogo() {
   return (
-    <span className="au-header-logo" role="img" aria-label="Auris Micro OS">
+    <span className="au-header-logo" role="img" aria-label="Auris">
       <img src={nameLight} alt="" className="dark:hidden" />
       <img src={nameDark} alt="" className="not-dark:hidden" />
-      <span aria-hidden="true">Micro OS</span>
     </span>
   );
 }
@@ -111,6 +107,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     'System',
     [
       ['Kernel', '/docs/kernel'],
+      ['Drivers', '/docs/drivers'],
       ['SDK', '/docs/sdk/package'],
       ['Boards', '/docs/boards'],
       ['Profiles', '/docs/boards/profiles'],
@@ -122,7 +119,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     [
       ['GitHub', repository],
       ['Roadmap', `${repository}/blob/main/docs/roadmap.md`],
-      ['Contributing', '/docs/contributing/branches'],
+      ['Contributing', '/docs/contributing'],
       ['llms.txt', `${import.meta.env.BASE_URL}llms.txt`],
       ['Knoxpo', 'https://knoxpo.com'],
     ],

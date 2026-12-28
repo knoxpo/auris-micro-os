@@ -51,8 +51,6 @@ interface Module {
   title: string;
   description: string;
   sections: Section[];
-  /** Pages that have an address and are found by search, but are not in the sidebar. */
-  hidden?: Section[];
 }
 
 const pagesIn = (entries: Entry[]): string[] =>
@@ -82,7 +80,7 @@ async function sources() {
     await readFile(join(content, 'meta.json'), 'utf8'),
   );
   const list = modules.flatMap((module) =>
-    [...module.sections, ...(module.hidden ?? [])].flatMap(({ title, pages }) =>
+    module.sections.flatMap(({ title, pages }) =>
       pagesIn(pages).map(
         (slug): Source => ({
           path: join(content, `${slug}.md`),
@@ -247,19 +245,4 @@ export async function guideFiles(): Promise<GuideFile[]> {
     });
   }
   return files;
-}
-
-/** The hidden sections, with the titles and addresses of their pages. */
-export async function asides(pages: Array<{ url: string; title: string }>) {
-  const { modules } = await sources();
-  return modules.flatMap((module, index) =>
-    (module.hidden ?? []).map(({ title, pages: entries }) => ({
-      module: index,
-      title,
-      pages: pagesIn(entries).map((slug) => {
-        const url = urlOf(`${slug}.md`);
-        return { url, title: pages.find((page) => page.url === url)?.title ?? slug };
-      }),
-    })),
-  );
 }

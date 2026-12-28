@@ -21,6 +21,15 @@ export const products = [
     short: 'Threads, time, and ways to work together.',
   },
   {
+    name: 'Auris Drivers',
+    url: '/drivers',
+    docs: '/docs/drivers',
+    title: 'Auris Drivers: name the part, not the pin',
+    description:
+      'Drivers for the parts that you connect. The board file says how a part is wired, and the program uses it by its name. Tested with simulated parts so far.',
+    short: 'Buttons, lights and sensors, by their name.',
+  },
+  {
     name: 'CLI',
     url: '/cli',
     docs: '/docs/cli',
@@ -46,6 +55,24 @@ export const products = [
     description:
       'Two slots and one trial for each new version. If it fails, the last good one comes back. Images come over serial today.',
     short: 'Two slots, one trial, and a way back.',
+  },
+  {
+    name: 'Auris Packages',
+    url: '/packages',
+    docs: '/docs/sdk/package',
+    title: 'Auris Packages: build on what is already there',
+    description:
+      'Drivers, libraries and app parts that a project will be able to add. Planned: how packages will work, and what is there today to build on.',
+    short: 'Drivers, libraries and app parts to build on. Planned.',
+  },
+  {
+    name: 'Auris Marketplace',
+    url: '/marketplace',
+    docs: '/packages',
+    title: 'Auris Marketplace: coming soon',
+    description:
+      'One place to find packages for Auris, and to bring them to your devices. Coming soon.',
+    short: 'One place to find packages. Coming soon.',
   },
 ] as const;
 

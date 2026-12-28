@@ -20,8 +20,7 @@
             "sdk/package",
             "sdk/hello",
             "sdk/failures",
-            "sdk/board-module",
-            "sdk/devices"
+            "sdk/board-module"
           ]
         },
         {
@@ -50,16 +49,6 @@
                 }
               ]
             }
-          ]
-        }
-      ],
-      "hidden": [
-        {
-          "title": "Contributing",
-          "pages": [
-            "contributing/branches",
-            "contributing/test-board",
-            "contributing/scripts"
           ]
         }
       ]
@@ -102,6 +91,30 @@
           "pages": [
             "kernel/ports",
             "kernel/flash-windows"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Auris Drivers",
+      "description": "The parts that you connect, and how a program uses them",
+      "sections": [
+        {
+          "title": "Getting started",
+          "pages": [
+            "drivers/index"
+          ]
+        },
+        {
+          "title": "In a program",
+          "pages": [
+            "sdk/devices"
+          ]
+        },
+        {
+          "title": "Inside",
+          "pages": [
+            "drivers/inside"
           ]
         }
       ]
@@ -177,6 +190,31 @@
             "ota/slots",
             "ota/trial",
             "ota/image-format"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Contributing",
+      "description": "Branches, the shared test board, scripts and tests",
+      "sections": [
+        {
+          "title": "Getting started",
+          "pages": [
+            "contributing/index"
+          ]
+        },
+        {
+          "title": "Working together",
+          "pages": [
+            "contributing/branches",
+            "contributing/test-board"
+          ]
+        },
+        {
+          "title": "Checks",
+          "pages": [
+            "contributing/scripts"
           ]
         }
       ]

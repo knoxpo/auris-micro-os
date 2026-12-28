@@ -20,8 +20,7 @@ one per product, with sections, and the pages of each. A page that is not listed
 
 An entry of a section can also be a folder: `title`, `folder` and `pages`. Boards are sorted that way,
 by manufacturer and then by board, so another board gets a folder beside `esp32-devkit-v1`, and another
-manufacturer one beside `espressif`. Sections in `hidden` are not in the sidebar. The footer links to
-them, and the sidebar shows them while a reader is there.
+manufacturer one beside `espressif`. Contributing is a module of its own, and only the footer links to it.
 
 Each page starts like this:
 
@@ -102,14 +101,15 @@ crash records. Joinbud itself can be used once its packages are published.
 
 ## Product pages
 
-`/micro-os`, `/kernel`, `/cli`, `/connect` and `/ota` present one product each and lead to its documentation.
+`/micro-os`, `/kernel`, `/drivers`, `/cli`, `/connect`, `/ota` and `/packages` present one product each and lead
+to its documentation. `/marketplace` is one window that says "Coming soon".
 They are in `src/products/`, their names and addresses in `src/products.ts`, and the parts that they
 share in `src/product.tsx`. Each ends with what works today and what does not, so update that list
 when an item is finished. `src/site.test.ts` checks their links.
 
 Two of them also show plans, always marked as such: `src/flows.ts` holds the steps of each kind of
-connection, and `src/variants.ts` what each variant is meant to hold. The roadmap decides. When it
-changes, change these too.
+connection, and `src/variants.ts` what each variant is meant to hold. `/drivers` and `/packages` show the way to
+packages as steps, each with its state. The roadmap decides. When it changes, change these too.
 
 These pages speak of "your board" and "the first board", because Auris is meant for many. They name
 the ESP32 only where a reader needs to know what runs today. The documentation is exact about it.
@@ -120,8 +120,8 @@ of the documentation, in the colours of the brand.
 
 ## Brand and home page
 
-The header shows the lockup with only the name, and "Micro OS" beside it as text, because that line of the
-full lockup cannot be read at this size. Outside the docs, the header has no ground until the reader
+The header shows the lockup with only the name, because all products share it. The full lockup of Auris
+Micro OS is in the footer. Below 1024 px, the products are in the menu behind the arrow. Outside the docs, the header has no ground until the reader
 scrolls. Its height is `--au-header` in `src/style.css`.
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change
@@ -131,8 +131,9 @@ gradient, so nothing here animates it.
 The marks of the modules and the icons of the groups in the sidebar are in `src/marks.tsx`. A new
 group needs an icon there.
 
-The processor on the home page is `src/processor.ts`, made with three.js. `src/circuit.ts` draws its
-board, package and silicon, with a map of every path. Light can only run along those paths. It is
+The processor on the home page and on `/marketplace` is `src/processor.ts`, made with three.js. `src/circuit.ts` draws its
+board, package and silicon, with a map of every path. Light can only run along those paths. `layouts` there says which contacts
+lead out of the board to the lanes of the page. It is
 not the logo, and not the real layout of the chip. With reduced motion it stands still, and without
 WebGL the page works without it.
 
