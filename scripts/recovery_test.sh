@@ -3,6 +3,9 @@
 # one slot. The device gets the project of `auris new`, once behind the real bootloader.
 #   recovery_test.sh emulator   in Espressif's emulator, also with noise, a serial line that closes
 #                               and an emulator that is ended in the middle
+#   recovery_test.sh signed-start
+#                               in the emulator with signed start on, where an unsigned program is
+#                               refused and a signed one brings the device back
 #   recovery_test.sh board      on the board, with a transfer that is stopped on the way.
 #                               ERASES flash from 0 to the end of the last slot
 # Its last line is "recovery tests done, all passed". AURIS_PROFILE chooses the profile, as in
@@ -12,8 +15,8 @@ cd "$(dirname "$0")/.."
 . scripts/env.sh
 where=${1:-}
 case $where in
-  emulator | board) ;;
-  *) echo "usage: recovery_test.sh emulator|board" >&2; exit 2 ;;
+  emulator | signed-start | board) ;;
+  *) echo "usage: recovery_test.sh emulator|signed-start|board" >&2; exit 2 ;;
 esac
 choose_layout
 repo=$PWD
@@ -21,7 +24,7 @@ auris=$repo/target/host/debug/auris
 out=$repo/target/recovery/$layout
 runs="hello, running for"
 qemu=$QEMU_FOLDER/qemu/bin/qemu-system-xtensa
-if [ "$where" = emulator ] && ! "$qemu" --version >/dev/null 2>&1; then
+if [ "$where" != board ] && ! "$qemu" --version >/dev/null 2>&1; then
   echo "no emulator here. Run: scripts/setup.sh emulator" >&2
   exit 1
 fi
@@ -39,6 +42,22 @@ export CARGO_TARGET_DIR=$out/target
 (cd "$out/device" && "$auris" build)
 built=$CARGO_TARGET_DIR/auris
 unset CARGO_TARGET_DIR
+
+if [ "$where" = signed-start ]; then
+  # A new key, only for this run. The last build has no signature, because the key came later.
+  export AURIS_HOME=$out/auris-home
+  rm -rf "$AURIS_HOME"
+  (cd "$out/device" && "$auris" start-key)
+  id=$(pack start-key "$AURIS_HOME/keys/device.start.pem")
+  elf=target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32
+  AURIS_START_KEY=$id cargo +esp build --quiet --locked --release --target xtensa-esp32-none-elf \
+    -Zbuild-std=core,alloc --target-dir target/esp32 -p auris-bootloader-esp32 $layout_args \
+    --features auris-bootloader-esp32/signed-start
+  scripts/flash_file.sh "$elf" "$out/target/xtensa-esp32-none-elf/release/device" 0.1.0 "$out/signed-start"
+  export CARGO_TARGET_DIR=$out/target
+  exec /usr/bin/python3 -I scripts/recovery_test.py signed-start "$qemu" "$auris" "$out/device" \
+    "$built/flash.bin" "$out/signed-start/all.img" "$(of_layout size)" "$(of_layout slot_a)" 0 "$runs"
+fi
 
 # The same program in every slot, with one wrong bit in each sector, so all of it has to be sent. Its
 # record says that it is as long as a program may be, and both slots were selected and confirmed. So

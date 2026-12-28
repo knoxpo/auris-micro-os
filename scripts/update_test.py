@@ -205,6 +205,15 @@ try:
     runs("second")
     older = "the release has an older security epoch"
     install("a lower security epoch is refused", "0.0.5", 1, older)
+    # Only with signed start, which only the emulator has here.
+    if os.path.exists(f"{work}/unsigned.ota"):
+        install("a program that is not signed for the start goes back", "unsigned", 1, "The device went back to 0.0.2")
+        with open(f"{work}/emulator.log", "rb") as f:
+            said = f.read()
+        check("the bootloader had signed start on in every start",
+              0 < said.count(b"Auris bootloader ") == said.count(b"signed start is on, key "), "")
+        check("it refused that program and no other",
+              said.count(b": not signed with this key, or changed since") == 1, "")
     device.write_first()
     runs("first")
     install("also by the first version, because the settings keep the higher one", "0.0.5", 1, older)

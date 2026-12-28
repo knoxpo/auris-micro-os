@@ -131,7 +131,7 @@ fn it_says_nothing_wrong() {
         .output();
     let text = String::from_utf8(output.unwrap().stdout).unwrap();
     assert!(
-        text.starts_with("--monitor\tshow the output afterwards"),
+        text.starts_with("--monitor\tthen show the output"),
         "{text}"
     );
 

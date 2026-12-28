@@ -153,6 +153,24 @@ pub fn bootloader_number<F: Flash>(flash: &mut F) -> Result<u32, F::Error> {
     Ok(auris_boot::bootloader_number(&mark))
 }
 
+/// Comes before the key of signed start.
+pub const START_KEY_MAGIC: &[u8; 8] = b"startkey";
+
+/// The SHA-256 of the key that programs have to be signed with, from the first bytes of a bootloader.
+/// None if signed start is off. It is behind the bootloader's number.
+pub fn start_key(bootloader: &[u8]) -> Option<[u8; 32]> {
+    let at = HEADER_LEN as usize + SEGMENT_HEADER_LEN as usize + BOOTLOADER_MARK_LEN;
+    let mark = bootloader.get(at..)?.strip_prefix(START_KEY_MAGIC)?;
+    mark.first_chunk().copied()
+}
+
+/// Whether these are the first bytes of an Auris bootloader. Not for one from before there were numbers.
+pub fn is_bootloader(bytes: &[u8]) -> bool {
+    let mark = bytes.get(HEADER_LEN as usize + SEGMENT_HEADER_LEN as usize..);
+    let mark = mark.and_then(|mark| mark.first_chunk());
+    bytes.first() == Some(&0xE9) && mark.is_some_and(|m| auris_boot::bootloader_number(m) != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +182,36 @@ mod tests {
         b[..4].copy_from_slice(&address.to_le_bytes());
         b[4..].copy_from_slice(&length.to_le_bytes());
         b
+    }
+
+    #[test]
+    fn the_start_key_is_behind_the_number() {
+        let at = 24 + 8 + 12;
+        let mut bootloader = [0x5A; 84];
+        assert_eq!(start_key(&bootloader), None);
+        bootloader[at..at + 8].copy_from_slice(START_KEY_MAGIC);
+        assert_eq!(start_key(&bootloader), Some([0x5A; 32]));
+        assert_eq!(start_key(&bootloader[..83]), None);
+        assert_eq!(start_key(&bootloader[..30]), None);
+    }
+
+    #[test]
+    fn an_erased_or_foreign_start_is_no_bootloader() {
+        let mut bytes = [0; 44];
+        bytes[0] = 0xE9;
+        assert!(!is_bootloader(&bytes));
+        for (to, word) in bytes[32..]
+            .chunks_mut(4)
+            .zip(auris_boot::bootloader_mark(1))
+        {
+            to.copy_from_slice(&word.to_ne_bytes());
+        }
+        assert!(is_bootloader(&bytes));
+        assert!(!is_bootloader(&bytes[..43]));
+        assert!(!is_bootloader(&[]));
+        assert!(!is_bootloader(&[0xFF; 4096]));
+        bytes[0] = 0xFF;
+        assert!(!is_bootloader(&bytes));
     }
 
     /// The segments that the bare start program had on the real board.

@@ -1,9 +1,12 @@
 //! Reaches the board through espflash.
 
 use std::{
+    env,
     ffi::OsStr,
+    fs,
+    ops::Range,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{self, Command, Output, Stdio},
 };
 
 use crate::{
@@ -65,6 +68,31 @@ pub fn run(
         output::print_error(&format!("try {attempt} of {TRIES} failed: {problem}"));
     }
     Err(Failure::device(lost(&problem)))
+}
+
+/// Reads a part of the flash, and restarts the board. `doing` is for the spinner.
+pub fn read(port: &Path, part: Range<u32>, doing: &str) -> Result<Vec<u8>, Failure> {
+    let file = env::temp_dir().join(format!("auris-read-{}.bin", process::id()));
+    let (start, size) = (
+        format!("{:#x}", part.start),
+        format!("{:#x}", part.end - part.start),
+    );
+    let args = [
+        OsStr::new("read-flash"),
+        OsStr::new(&start),
+        OsStr::new(&size),
+        file.as_os_str(),
+    ];
+    let result = run(port, "hard-reset", &args, doing, |problem| {
+        format!(
+            "cannot read from the board on {}: {problem}. Check the cable, hold the board's BOOT button if it has one, and try again",
+            port.display()
+        )
+    });
+    let bytes = fs::read(&file);
+    let _ = fs::remove_file(&file);
+    result?;
+    bytes.map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))
 }
 
 /// The lines that matter in an error of espflash, which breaks long lines, such as

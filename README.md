@@ -47,6 +47,7 @@ scripts/update_test.sh board load                     # measure that, and do it 
 scripts/update_test.sh board resets 5                 # reset the board at 5 random moments of updates
 scripts/update_test.sh board cuts                     # tell you when to pull the USB cable during 6 updates
 scripts/recovery_test.sh board                        # damage every slot, and bring a new program over the cable
+scripts/signed_start_board.sh                         # turn signed start on and off, and see what it refuses
 scripts/run.sh supervisor-test 60 "supervisor tests done"  # stop checking in and hang on purpose; restarts three times
 scripts/run.sh trial-test 180 "trial tests done"      # the self-test after an update, and the security epoch
 scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
@@ -57,6 +58,7 @@ scripts/benchmark.sh                                  # measure the kernel and s
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
 scripts/setup.sh emulator                             # optional: get Espressif's emulator
+scripts/signed_start_test.sh                          # signed start and the chip's secure boot there, never on a board
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 scripts/update_test.sh emulator                       # the updates over the cable, there
 scripts/recovery_test.sh emulator                     # the recovery over the cable, there, also after an end in the middle

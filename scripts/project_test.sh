@@ -13,6 +13,8 @@ project=$work/device
 # that the next run is quick.
 export CARGO_TARGET_DIR=$repo/target/project
 result=$CARGO_TARGET_DIR/auris
+# No key of a person signs this project, and none is made in their folder.
+export AURIS_HOME=$work/auris-home
 
 fail() { echo "FAILED: $*"; exit 1; }
 
@@ -598,6 +600,9 @@ fake=$work/bin: refuses 1 "is not a program that the ESP32 bootloader can load"
 # `auris flash` on a stand-in for the board: a file with the 4 MB of flash, full of old data.
 cat >"$work/bin/espflash" <<END
 #!/bin/bash
+if [ "\$1" = read-flash ]; then
+  exec dd if="$work/board" of="\${@: -1}" bs=4096 skip=\$((\${@: -3:1} / 4096)) count=\$((\${@: -2:1} / 4096)) 2>/dev/null
+fi
 [ "\$1" = write-bin ] || exec "$(command -v espflash)" "\$@"
 echo "\${*: -2:1}" >>"$work/writes"
 dd if="\${@: -1}" of="$work/board" bs=4096 seek=\$((\${@: -2:1} / 4096)) conv=notrunc 2>/dev/null
@@ -622,6 +627,39 @@ echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 if fake=$work/bin: auris flash --port "$work/port"; then fail "a broken program was written"; fi
 [ "$(wc -l <"$work/writes")" -eq 2 ] || fail "it wrote after a failed build"
 cp "$work/main.rs" src/main.rs
+
+# Signed start: on, kept without the option, off, and as before without the key.
+auris build >/dev/null
+command cp -f "$result/flash.bin" "$work/unsigned.bin"
+board_starts() { "$repo/target/host/debug/auris-pack" check micro "$work/board" >"$work/start"; }
+if fake=$work/bin: auris flash --signed-start on --port "$work/port" 2>"$work/other"; then fail "it needs a key"; fi
+grep -qF "\`auris start-key\` makes one" "$work/other" || { cat "$work/other"; fail "no reason"; }
+auris start-key >"$work/key-text"
+start_key=$(sed -n 's/^\( *[^ ]* \)\{0,1\}Made start key \([0-9a-f]*\) .*/\2/p' "$work/key-text")
+[ "${#start_key}" -eq 8 ] || { cat "$work/key-text"; fail "no key"; }
+for option in "--signed-start on" ""; do
+  fake=$work/bin: auris flash $option --port "$work/port"
+  { board_starts && grep -qF "slot A" "$work/start"; } || fail "the signed program does not start"
+  LC_ALL=C grep -qaF startkey "$result/bootloader.bin" || fail "signed start is not on after: $option"
+done
+# Another program on this board, without a signature: the bootloader has to refuse it.
+command cp -f "$work/board" "$work/kept"
+dd if="$work/unsigned.bin" of="$work/board" bs=4096 skip=32 seek=32 conv=notrunc 2>/dev/null
+if board_starts 2>/dev/null; then fail "an unsigned program starts"; fi
+command cp -f "$work/kept" "$work/board"
+fake=$work/bin: auris flash --signed-start off --port "$work/port"
+{ board_starts && grep -qF "slot A" "$work/start"; } || fail "the program does not start with signed start off"
+if LC_ALL=C grep -qaF startkey "$result/bootloader.bin"; then fail "signed start is not off"; fi
+# Off also works with a key file that is damaged, and the program is then as without a key.
+echo "no key" >"$AURIS_HOME/keys/device.start.pem"
+if auris build 2>"$work/other"; then fail "a build ignored a damaged key"; fi
+grep -qF "move it away to build without a signature" "$work/other" || { cat "$work/other"; fail "no way out"; }
+fake=$work/bin: auris flash --signed-start off --port "$work/port" 2>"$work/other"
+grep -qF "This program is not signed" "$work/other" || { cat "$work/other"; fail "no warning"; }
+cmp "$result/flash.bin" "$work/unsigned.bin" || fail "with a damaged key, the program is not as without one"
+rm "$AURIS_HOME/keys/device.start.pem"
+auris build >/dev/null
+cmp "$result/flash.bin" "$work/unsigned.bin" || fail "without the key, a build is not as before"
 
 # The compiler has to get the layout too, not only what puts the parts together. Its mark is a
 # number that the code compares with, so it is in the bootloader and in the program. A program for

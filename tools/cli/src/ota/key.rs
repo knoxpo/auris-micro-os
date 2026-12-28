@@ -26,14 +26,7 @@ pub struct PrivateKey {
 impl PrivateKey {
     /// Makes a new key. The file must not be there yet.
     pub fn create(file: &Path, id: u32) -> Result<Self, Failure> {
-        check_new(file)?;
-        let folder = match file.parent() {
-            Some(folder) if !folder.as_os_str().is_empty() => folder,
-            _ => Path::new("."),
-        };
-        create_folder(folder)
-            .map_err(|e| Failure::failed(format!("cannot create {}: {e}", folder.display())))?;
-        check_git(folder, file)?;
+        prepare(file)?;
         let mut bytes = Zeroizing::new([0; 32]);
         let key = loop {
             random(&mut bytes).map_err(|e| {
@@ -50,8 +43,7 @@ impl PrivateKey {
             let _ = write!(text, "{byte:02x}");
         }
         text.push('\n');
-        let mut new = open_new(file)
-            .map_err(|e| Failure::failed(format!("cannot create {}: {e}", file.display())))?;
+        let mut new = open(file)?;
         new.write_all(text.as_bytes())
             .and_then(|()| new.sync_all())
             .map_err(|e| {
@@ -125,6 +117,38 @@ impl PrivateKey {
     }
 }
 
+/// Makes the folder for a new private key, and refuses a place where it could get lost.
+fn prepare(file: &Path) -> Result<(), Failure> {
+    check_new(file)?;
+    let folder = match file.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder,
+        _ => Path::new("."),
+    };
+    create_folder(folder)
+        .map_err(|e| Failure::failed(format!("cannot create {}: {e}", folder.display())))?;
+    check_git(folder, file)
+}
+
+fn open(file: &Path) -> Result<File, Failure> {
+    open_new(file).map_err(|e| Failure::failed(format!("cannot create {}: {e}", file.display())))
+}
+
+/// A new, empty file for a private key, which only its owner can read.
+pub fn create(file: &Path) -> Result<File, Failure> {
+    prepare(file)?;
+    open(file)
+}
+
+pub fn check_rights_of(file: &Path) -> Result<(), Failure> {
+    let open = File::open(file).map_err(|e| {
+        Failure::failed(format!(
+            "cannot read the private key {}: {e}",
+            file.display()
+        ))
+    })?;
+    check_rights(file, &open)
+}
+
 /// A name is also that of two files.
 pub fn check_name(name: &str) -> Result<(), Failure> {
     let good = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
@@ -194,7 +218,7 @@ fn check_git(folder: &Path, file: &Path) -> Result<(), Failure> {
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "{} is in a Git repository that would take the private key. Leave out --file, choose a place outside, or add it to .gitignore first",
+        "{} is in a Git repository that would take the private key. Choose a place outside, or add it to .gitignore first",
         file.display()
     )))
 }
@@ -262,7 +286,7 @@ fn open_new(_: &Path) -> io::Result<File> {
 fn create_folder(_: &Path) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "`auris ota key` does not work on Windows yet, because it cannot keep the file from other people there. Make the key on macOS or Linux",
+        "keys cannot be made on Windows yet, because it cannot keep the file from other people there. Make the key on macOS or Linux",
     ))
 }
 

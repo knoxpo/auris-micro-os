@@ -3,6 +3,9 @@
 # device over its serial line, with the real `auris` command. Usage:
 #   update_test.sh emulator     in Espressif's emulator. Needs no board
 #   update_test.sh board        on the board. PORT chooses it if there are several
+#   update_test.sh emulator signed-start
+#                               the same in the emulator with signed start on: the programs in the releases
+#                               are signed for it, and one that is not is refused at its start
 # Another word after that runs other tests, with update_line.py between `auris` and the device:
 #   load                        measures a transfer, sends one beside text without a pause, and floods the
 #                               device with requests
@@ -20,9 +23,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
-usage() { echo "usage: update_test.sh emulator|board [load | resets [count] | cuts [count]]" >&2; exit 2; }
-[[ ${1:-} =~ ^(emulator|board)$ && ${2:-} =~ ^(load|resets|cuts)?$ && ${3:-1} =~ ^[1-9][0-9]*$ && $# -le 3 ]] || usage
+usage() {
+  echo "usage: update_test.sh emulator|board [load | resets [count] | cuts [count]], or update_test.sh emulator signed-start" >&2
+  exit 2
+}
+[[ ${1:-} =~ ^(emulator|board)$ && ${2:-} =~ ^(load|resets|cuts|signed-start)?$ && ${3:-1} =~ ^[1-9][0-9]*$ && $# -le 3 ]] || usage
 mode=${2:-}
+[ "$mode" != signed-start ] || [ "$1" = emulator ] || usage
 [ $# -lt 3 ] || [[ $mode =~ ^(resets|cuts)$ ]] || usage
 resets=${3:-$([ "$mode" = cuts ] && echo 6 || echo 15)}
 choose_layout
@@ -50,15 +57,33 @@ build() { # [feature]
 }
 release() { # <version>, of the last build
   scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-update-test" "$1" "$work/$1"
+  if [ "$mode" = signed-start ]; then
+    pack sign "$layout" "$work/keys/start.pem" "$work/$1/app.bin" "$1" "$work/$1/signed.bin"
+    pack flash "$layout" "$work/signed-start/boot.bin" "$work/$1/signed.bin" "$1" "$work/$1/all.img"
+  fi
   "$auris" ota sign --product update-test --file "$work/$1/all.img" --out "$work/$1.ota" \
     --key "$work/keys/update-test.key"
 }
+if [ "$mode" = signed-start ]; then
+  (umask 077 && openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$work/keys/start.pem")
+  build
+  # By itself, so that the option does not reach the programs.
+  AURIS_START_KEY=$(pack start-key "$work/keys/start.pem") cargo +esp build --locked --release \
+    --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 -p auris-bootloader-esp32 \
+    $layout_args --features auris-bootloader-esp32/signed-start
+  scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-update-test" 0.0.1 "$work/signed-start"
+fi
 case $mode in
-  "")
+  "" | signed-start)
     build
     release 0.0.1
     build second
     release 0.0.2
+    if [ "$mode" = signed-start ]; then
+      # Signed as a release, but not for the start.
+      mode='' release 0.0.6
+      mv "$work/0.0.6.ota" "$work/unsigned.ota"
+    fi
     build broken
     release 0.0.3
     build failing
@@ -96,7 +121,7 @@ SLOT_A=$(of_layout slot_a)
 SLOT_B=$(of_layout slot_b)
 export SLOT_A SLOT_B
 test=(scripts/update_test.py)
-[ -z "$mode" ] || test=(scripts/update_line.py "$mode" "$resets")
+[[ $mode =~ ^(signed-start)?$ ]] || test=(scripts/update_line.py "$mode" "$resets")
 if [ "$1" = emulator ]; then
   /usr/bin/python3 -I "${test[@]}" "$auris" "$work" "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$(of_layout size)"
 else

@@ -16,6 +16,7 @@ Builds the project, writes the program and the bootloader to the board, and rest
 |---|---|
 | `--port <PORT>` | The [serial port](index.md#which-port) of the board |
 | `--monitor` | Shows the output afterwards, as [`auris monitor`](monitor.md) does. Takes `--seconds`, `--until`, `--screen` and `--save` too |
+| `--signed-start <on\|off>` | Turns [signed start](../ota/signed-start.md) on or off. Without it, it stays as it is on the board |
 | `--no-build` | Writes the result of the last build |
 | `--dry-run` | Builds, then shows what would be written and what stays. Does not open the port, and does not go with `--monitor` |
 | `--locked` | As for [`auris build`](build.md) |
@@ -42,6 +43,10 @@ The program goes to slot A, and the slot choice is empty afterwards. So the boot
 Nothing beyond the flash of the [profile](../boards/profiles.md) is written. A project with the profile `lite` or `nano` has other addresses. [Nano](../boards/profiles.md#nano) has one slot and no slot choice.
 
 The bootloader comes last, when a complete program is in place. The board restarts only after both.
+
+## Signed start
+
+Before it writes, `auris flash` reads the start of the bootloader on the board, to see whether [signed start](../ota/signed-start.md) is on there. It then stays on. If the project has a start key and there is no whole Auris bootloader on the board, as after a write that was stopped or on a new board, it writes nothing and asks for `--signed-start on` or `off`. With `--dry-run` it does not look, and shows the same places as always.
 
 ## Another profile
 
