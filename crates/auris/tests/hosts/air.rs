@@ -23,6 +23,8 @@ pub struct Side {
     /// For the host.
     events: RefCell<VecDeque<Vec<u8>>>,
     data: RefCell<VecDeque<Vec<u8>>>,
+    /// The packets of data from the other side, if a test wants to see them.
+    pub heard: RefCell<Option<Vec<Vec<u8>>>>,
     waker: RefCell<Option<Waker>>,
     advertises: Cell<bool>,
     /// What everyone sees, and what the device tells to those who ask.
@@ -232,6 +234,9 @@ impl Link for Controller<'_> {
                 let failed = packet[5..].starts_with(&[2, 0, 6, 0, 5]);
                 if self.me == 0 || !failed {
                     let peer = self.peer(*connection);
+                    if let Some(heard) = &mut *peer.heard.borrow_mut() {
+                        heard.push(packet.clone());
+                    }
                     peer.data.borrow_mut().push_back(packet);
                     peer.wake();
                 }

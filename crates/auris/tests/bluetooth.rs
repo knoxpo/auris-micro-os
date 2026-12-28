@@ -1,6 +1,9 @@
-//! A Bluetooth device and two phones without a radio, on a simulated chip.
+//! A Bluetooth device and two phones without a radio, on a simulated chip. There is one kernel for each test
+//! file, so everything is in one test.
 #![deny(warnings)]
 
+#[path = "hosts/faults.rs"]
+mod faults;
 mod hosts;
 #[allow(dead_code, reason = "shared with the tests of the kernel")]
 #[path = "../../kernel/tests/sim/mod.rs"]
@@ -27,11 +30,12 @@ static DONE: AtomicBool = AtomicBool::new(false);
 #[auris::task]
 async fn all() {
     hosts::run().await;
+    faults::run().await;
     DONE.store(true, SeqCst);
 }
 
 #[test]
-fn a_device_and_two_phones() {
+fn a_device_and_two_phones_and_then_faults() {
     sim::boot(|cx: &ThreadCx| {
         sim::spawn("executor", 5, |cx| {
             auris::run_tasks(cx, |spawner| spawner.spawn(all().unwrap()))

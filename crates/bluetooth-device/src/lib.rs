@@ -4,7 +4,7 @@
 //! The Bluetooth host is TrouBLE. Only this package names it.
 #![no_std]
 
-use core::{fmt, marker::PhantomData, ops::Deref, pin::pin};
+use core::{fmt, future::poll_fn, marker::PhantomData, ops::Deref, pin::pin, task::Poll};
 
 use auris_bluetooth::Hci;
 pub use auris_bluetooth::Link;
@@ -12,7 +12,11 @@ use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::Instant;
 use trouble_host::{
-    Error as HostError, attribute::Service as NewService, config::CLIENT_ATT_TABLE_SIZE, prelude::*,
+    Error as HostError,
+    att::{AttClient, AttReq},
+    attribute::Service as NewService,
+    config::CLIENT_ATT_TABLE_SIZE,
+    prelude::*,
 };
 /// What the type of a value needs: how it becomes bytes, and how it is read from them. Numbers, `bool`,
 /// arrays of bytes, and the `Vec` and `String` of the package `heapless` have both.
@@ -195,6 +199,11 @@ impl<S: Services, const N: usize, const C: usize> Offer for Offered<'_, S, N, C>
         self.services.check(handle, bytes)
     }
     fn serve<'a>(&'a self, to: Connection<'a, Pool>) -> Result<Gatt<'a>, HostError> {
+        // The host knows phones by their address only. If this one was here before, and the program still has
+        // that `Phone`, both would share one list of subscriptions, and lose it with the older one.
+        if self.server.get_client_att_table(&to).is_some() {
+            return Err(HostError::Busy);
+        }
         to.with_attribute_server(&self.server)
     }
 }
@@ -217,7 +226,8 @@ impl<S, L: Link> Deref for Device<'_, S, L> {
 
 impl<'a, S: Services, L: Link> Device<'a, S, L> {
     /// Shows the device to everyone near, until a phone connects. Then nobody sees it any more, unless
-    /// this is called again. Giving it up, for example with `select`, ends it too.
+    /// this is called again. Giving it up, for example with `select`, ends it too, and a phone that connects
+    /// at that moment is disconnected.
     ///
     /// If several tasks call it at once, they get a phone one after the other. Each needs a connection of
     /// its own, see `connections` at the decorator of the device.
@@ -253,13 +263,21 @@ impl<'a, S: Services, L: Link> Device<'a, S, L> {
             let advertiser = peripheral
                 .advertise(&Default::default(), advertisement)
                 .await?;
-            // A phone can be gone before it is served. Then the next one gets its turn.
+            // A phone can be gone before it is served, or its older `Phone` is still there. Then the next one
+            // gets its turn.
             if let Ok(connection) = advertiser.accept().await
                 && let Ok(gatt) = self.offer.serve(connection)
             {
                 let offer = self.offer;
                 return Ok(Phone { gatt, offer });
             }
+        }
+    }
+
+    /// Ends connections that nobody asked for: the phone came while `advertise` was given up.
+    fn turn_away(&self) {
+        if let Ok(mut peripheral) = self.advertise.try_lock() {
+            drop(peripheral.try_accept());
         }
     }
 
@@ -295,7 +313,8 @@ pub enum Event<'a> {
     Paired,
     /// It tried to pair during the time for it, and that did not work. The connection may go on.
     PairingFailed,
-    /// The connection has ended. Nothing comes after this.
+    /// The connection has ended. Nothing comes after this. Drop the [`Phone`] now: the same phone cannot
+    /// come back before that.
     Disconnected(Reason),
 }
 
@@ -305,9 +324,23 @@ impl<'a> Phone<'a> {
     ///
     /// It can be given up while it waits, for example with `select`, and loses nothing. Only with many
     /// notifications still on their way, an answer to the phone can get lost.
+    ///
+    /// After a long pause between two calls, [`Event::Paired`] and [`Event::PairingFailed`] can be missing,
+    /// and the end can have the reason [`Reason::UNKNOWN`]. The end itself is never missing.
     pub async fn next(&self) -> Event<'a> {
         loop {
-            let event = match self.gatt.next().await {
+            // The host keeps only two events, and forgets the end if there is no room for it. So this looks at
+            // the connection too, but only when no event is left. While one can still get lost, there are
+            // others, and they wake this task.
+            let ended = poll_fn(|_| match self.gatt.raw().is_connected() {
+                true => Poll::Pending,
+                false => Poll::Ready(()),
+            });
+            let event = match select(self.gatt.next(), ended).await {
+                Either::First(event) => event,
+                Either::Second(()) => return Event::Disconnected(Reason::UNKNOWN),
+            };
+            let event = match event {
                 GattConnectionEvent::Disconnected { reason } => {
                     return Event::Disconnected(Reason(reason.into_inner()));
                 }
@@ -325,6 +358,11 @@ impl<'a> Phone<'a> {
                         // A subscription.
                         None => write.accept(),
                     }
+                }
+                // The host would compare the value without asking whether the phone may read it, so that the
+                // phone could guess it. Phones only need this to find a service.
+                event if guesses(event.payload().incoming()) => {
+                    event.reject(AttErrorCode::ATTRIBUTE_NOT_FOUND)
                 }
                 event => event.accept(),
             };
@@ -349,6 +387,12 @@ impl<'a> Phone<'a> {
         // The host puts a byte for the kind and two for the value in front of it.
         usize::from(self.gatt.raw().att_mtu()) - 3
     }
+}
+
+/// Whether a phone asks where a value with these bytes is, and it is not the UUID of a service.
+fn guesses(request: AttClient) -> bool {
+    const SERVICE: u16 = 0x2800;
+    matches!(request, AttClient::Request(AttReq::FindByTypeValue { att_type, .. }) if att_type != SERVICE)
 }
 
 async fn send(reply: Result<Reply<'_, Pool>, HostError>) {
@@ -386,10 +430,14 @@ impl Write<'_> {
 pub struct Reason(pub u8);
 
 impl Reason {
-    /// Neither side wanted it, for example because the phone is too far away.
+    /// The program was too slow to find out.
+    pub const UNKNOWN: Self = Self(0x1F);
+
+    /// Neither side wanted it, for example because the phone is too far away. An unknown reason does not
+    /// count.
     pub fn is_lost(self) -> bool {
         // Ended by the phone, in three ways, or by us.
-        !(0x13..=0x16).contains(&self.0)
+        !(0x13..=0x16).contains(&self.0) && self != Self::UNKNOWN
     }
 }
 
@@ -437,7 +485,14 @@ where
     };
     let mut runner = stack.runner();
     let host = pin!(runner.run());
-    match select(host, pin!(work(&device))).await {
+    let mut work = pin!(work(&device));
+    // The host is polled right before this, so nobody that it lets in stays unserved.
+    let work = poll_fn(|cx| {
+        let result = work.as_mut().poll(cx);
+        device.turn_away();
+        result
+    });
+    match select(host, work).await {
         Either::First(ended) => Err(ended
             .err()
             .map_or(Error::Host(HostError::Other), Error::from)),

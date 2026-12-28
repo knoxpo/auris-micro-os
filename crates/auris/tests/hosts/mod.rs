@@ -5,7 +5,7 @@
 
 extern crate alloc;
 
-mod air;
+pub mod air;
 
 use alloc::boxed::Box;
 use core::{cell::Cell, pin::Pin};
@@ -144,8 +144,40 @@ async fn one_phone(device: &TestDevice<'_, '_>, seen: &Seen, phone: &Phone<'_>) 
 
 // The phones.
 
-type PhoneController<'a> = ExternalController<&'a Hci<Controller<'a>>, 1>;
+pub type PhoneController<'a> = ExternalController<&'a Hci<Controller<'a>>, 1>;
 type Client<'s, 'a> = GattClient<'s, PhoneController<'a>, DefaultPacketPool, 10>;
+
+pub type PhoneStack<'s, 'a> = Stack<'s, PhoneController<'a>, DefaultPacketPool>;
+
+/// Runs the host of phone `me` for as long as `work` takes.
+pub async fn with_host(air: &Air, me: usize, work: impl AsyncFnOnce(&PhoneStack<'_, '_>)) {
+    let hci = Hci::new(Controller { air, me });
+    hci.allow_pairing_until(Instant::MAX);
+    let mut resources: HostResources<_, DefaultPacketPool, 1, 0> = HostResources::new();
+    let stack = trouble_host::new(PhoneController::new(&hci), &mut resources).build();
+    let mut runner = stack.runner();
+    let Either::Second(()) = select(runner.run(), work(&stack)).await else {
+        panic!("the phone's host has stopped");
+    };
+}
+
+pub async fn connect<'s>(stack: &'s PhoneStack<'_, '_>) -> Connection<'s, DefaultPacketPool> {
+    let config = ConnectConfig {
+        connect_params: Default::default(),
+        scan_config: ScanConfig {
+            filter_accept_list: &[Address::new(AddrKind::PUBLIC, BdAddr::new(address(0)))],
+            ..Default::default()
+        },
+    };
+    stack.central().connect(&config).await.unwrap()
+}
+
+pub async fn end(connection: &Connection<'_, DefaultPacketPool>) {
+    while !matches!(
+        connection.next().await,
+        ConnectionEvent::Disconnected { .. }
+    ) {}
+}
 
 /// Connects as phone `me`, runs `work`, and disconnects.
 async fn with_client(
@@ -154,37 +186,19 @@ async fn with_client(
     times: u32,
     work: impl AsyncFn(&Client<'_, '_>, &Connection<'_, DefaultPacketPool>),
 ) {
-    let hci = Hci::new(Controller { air, me });
-    hci.allow_pairing_until(Instant::MAX);
-    let mut resources: HostResources<_, DefaultPacketPool, 1, 0> = HostResources::new();
-    let stack = trouble_host::new(PhoneController::new(&hci), &mut resources).build();
-    let mut runner = stack.runner();
-    let mut central = stack.central();
-    let all = async {
+    let all = async |stack: &PhoneStack<'_, '_>| {
         for _ in 0..times {
-            let config = ConnectConfig {
-                connect_params: Default::default(),
-                scan_config: ScanConfig {
-                    filter_accept_list: &[Address::new(AddrKind::PUBLIC, BdAddr::new(address(0)))],
-                    ..Default::default()
-                },
-            };
-            let connection = central.connect(&config).await.unwrap();
-            let client = Client::new(&stack, &connection).await.unwrap();
+            let connection = connect(stack).await;
+            let client = Client::new(stack, &connection).await.unwrap();
             let work = work(&client, &connection);
             let Either::Second(()) = select(client.task(), work).await else {
                 panic!("the client has stopped");
             };
             connection.disconnect();
-            while !matches!(
-                connection.next().await,
-                ConnectionEvent::Disconnected { .. }
-            ) {}
+            end(&connection).await;
         }
     };
-    let Either::Second(()) = select(runner.run(), all).await else {
-        panic!("the phone's host has stopped");
-    };
+    with_host(air, me, all).await;
 }
 
 fn uuid(n: u128) -> Uuid {
@@ -198,7 +212,7 @@ fn refused<T>(result: Result<T, BleHostError<auris_bluetooth::Error>>, code: Att
 }
 
 /// Asks to pair, and says whether that worked.
-async fn pair(connection: &Connection<'_, DefaultPacketPool>) -> bool {
+pub async fn pair(connection: &Connection<'_, DefaultPacketPool>) -> bool {
     connection.request_security().unwrap();
     loop {
         match connection.next().await {
@@ -332,7 +346,7 @@ async fn second_phone(air: &Air) {
 
 /// The hosts are large. This way, not all of them are on the stack at once.
 #[inline(never)]
-fn boxed<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
+pub fn boxed<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
     Box::pin(make())
 }
 
