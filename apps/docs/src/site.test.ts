@@ -7,13 +7,14 @@ import * as flows from './flows';
 import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
 import { ecosystem, kernel, systems } from './compare';
-import { comparePage, products } from './products';
+import { downloads, release, ways as installs } from './install';
+import { comparePage, installPage, products } from './products';
 import { after, begin, press, running, step } from './scheduler';
 import { afterCut, phases } from './update';
 import { compared, programSize, variants } from './variants';
 
 test('every link of the home and product pages leads somewhere', async () => {
-  const known = new Set<string>(['/', comparePage.url, ...products.map(({ url }) => url)]);
+  const known = new Set<string>(['/', comparePage.url, installPage.url, ...products.map(({ url }) => url)]);
   // Every address is in the list as text, however deep its folder is.
   for (const [, page] of JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g))
     known.add(`/docs/${page}`.replace(/\/index$/, ''));
@@ -84,4 +85,15 @@ test('each way to a board names parts that exist, and leaves the kernel alone', 
     expect(needs.Kernel).toBeUndefined();
     expect(needs['Your program']).toBeUndefined();
   }
+});
+
+test('the install page has the commands of the guide, and the files that a release makes', async () => {
+  const file = (path: string) => Bun.file(`${import.meta.dir}/../../../${path}`);
+  expect(await file(`docs/releases/${release.version}.md`).exists()).toBe(true);
+  const guide = (await file('docs/install.md').text()).replaceAll('\\|', '|');
+  for (const { command } of installs) expect(guide).toContain(command);
+  const targets = [...(await file('scripts/release.py').text()).matchAll(/^    "(\w+-[\w-]+)": "/gm)];
+  expect(targets.length).toBe(downloads.length);
+  for (const [, target] of targets)
+    expect(downloads.some(({ file }) => file.includes(`-${target}.`))).toBe(true);
 });

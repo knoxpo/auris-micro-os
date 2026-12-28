@@ -123,9 +123,6 @@ h3 {
   display: none;
 }
 @media (min-width: 64rem) {
-  #nd-notebook-layout:has(> #nd-subnav) {
-    --fd-header-height: 4.25rem;
-  }
   #nd-subnav > [data-header-body] > div:first-child {
     flex: none;
   }
@@ -565,6 +562,24 @@ button.au-part:hover,
   stroke: none;
 }
 
+/* The name from the brand folder, and "Micro OS" on the same line and at a size to read. */
+.au-header-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+}
+.au-header-logo img {
+  width: auto;
+  max-width: none;
+  height: 1.625rem;
+}
+.au-header-logo > span {
+  color: var(--color-fd-foreground);
+  font: 600 1.0625rem / 1 var(--font-display);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
 /* The space that the brand guide asks for around the logo. */
 .au-logo {
   display: inline-flex;
@@ -599,7 +614,7 @@ button.au-part:hover,
     display: flex;
   }
   /* The header has the menu, so the sidebar does not repeat it. */
-  #nd-sidebar a.lg\:hidden:not([href^="https:"]) {
+  #nd-sidebar a.lg\:hidden:not([href^="https:"], :has(> .au-install-link)) {
     display: none;
   }
 }
@@ -642,21 +657,87 @@ button.au-part:hover,
   border-radius: 0.375rem;
 }
 
-/* Fumadocs draws its controls as pills. Here they have the corners of everything else. */
-:is(#nd-nav, #nd-subnav) :is([data-search-full], [data-theme-toggle], [data-theme-toggle] *) {
+/* The controls of the header have the corners of everything else. */
+:is(#nd-nav, #nd-subnav) [data-search-full] {
+  height: 2.125rem;
   border-radius: var(--auris-radius-control);
 }
+.au-theme {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: var(--auris-radius-control);
+  color: var(--color-fd-muted-foreground);
+  transition: color 150ms, background-color 150ms;
+}
+.au-theme:hover {
+  background: var(--color-fd-accent);
+  color: var(--color-fd-accent-foreground);
+}
+.au-theme svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+/* Fumadocs draws every link of this kind as a square for an icon. */
+a:has(> .au-install-link) {
+  width: auto;
+  height: 2.125rem;
+  margin-inline: 0.25rem 0;
+  padding: 0 0.875rem;
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+a:has(> .au-install-link):hover {
+  background: color-mix(in oklab, var(--color-fd-primary) 88%, var(--color-fd-foreground));
+  color: var(--color-fd-primary-foreground);
+}
+:is(.au-theme, a:has(> .au-install-link)):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
 
-/* Room for the logo at the size that the brand guide asks for. */
+/* The same order in the docs as elsewhere: theme, GitHub, Install. */
+@media (min-width: 48rem) {
+  #nd-subnav > [data-header-body] > div:last-child > div:last-child {
+    display: contents;
+  }
+  #nd-subnav .au-theme {
+    order: -1;
+  }
+}
+:is(#nd-nav, #nd-subnav) a[href^="https://github.com"]:not(:hover) {
+  color: var(--color-fd-muted-foreground);
+}
+
+/* One slim header for the whole site. */
+:root {
+  --au-header: 3.25rem;
+}
 #nd-notebook-layout:has(> #nd-subnav) {
-  --fd-header-height: 4.25rem;
+  --fd-header-height: var(--au-header);
 }
-#nd-subnav > [data-header-body] {
-  height: 4.25rem;
-}
-#nd-nav > *:first-child,
+#nd-subnav > [data-header-body],
+#nd-nav,
 #nd-nav nav {
-  min-height: 4.25rem;
+  height: var(--au-header);
+}
+/* At the top of a page outside the docs, the header is only its content, and what is behind it
+   starts at the edge of the window. The ground and the line come with the first scroll. */
+#nd-nav > div {
+  transition: background-color 250ms, border-color 250ms;
+}
+#nd-nav > div:not(.bg-fd-background\/80) {
+  border-color: transparent;
+  backdrop-filter: none;
+}
+.au-product,
+.au-board {
+  margin-top: calc(-1 * var(--au-header));
 }
 
 #nd-home-layout {
@@ -703,9 +784,9 @@ button.au-part:hover,
   align-items: center;
   width: 100%;
   max-width: 80rem;
-  min-height: min(46rem, calc(100svh - 4.25rem));
+  min-height: min(49.25rem, 100svh);
   margin-inline: auto;
-  padding: 3rem 1.25rem;
+  padding: calc(3rem + var(--au-header)) 1.25rem 3rem;
 }
 .au-scene {
   position: absolute;
@@ -749,7 +830,7 @@ button.au-part:hover,
 @media (max-width: 63.999rem) {
   .au-hero {
     min-height: 0;
-    padding-block: 2.5rem 1rem;
+    padding-block: calc(2.5rem + var(--au-header)) 1rem;
   }
   .au-scene:not([data-failed]) ~ .au-gap {
     display: block;
@@ -1408,7 +1489,7 @@ button.au-part:hover,
   display: grid;
   align-items: center;
   gap: 3rem;
-  padding-block: clamp(3rem, 7vw, 6rem);
+  padding-block: calc(clamp(3rem, 7vw, 6rem) + var(--au-header)) clamp(3rem, 7vw, 6rem);
 }
 @media (min-width: 64rem) {
   .au-product:not([data-wide]) > .au-wide {
@@ -4404,5 +4485,78 @@ button.au-part:hover,
   .au-candidates li {
     grid-template-columns: auto 1fr;
     padding-block: 0.375rem;
+  }
+}
+
+/* ---- the install page ---- */
+.au-install .au-choices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 0;
+}
+.au-install .au-choices button {
+  min-height: 2.75rem;
+}
+.au-install .au-command {
+  width: 100%;
+  margin-block: 1.25rem 1rem;
+  background: #1b1e2a;
+}
+.au-install .au-command svg {
+  margin-inline-start: auto;
+}
+/* The longest line fits, so nothing moves when another system is chosen. */
+.au-install [role="status"] {
+  min-height: 8.25rem;
+}
+.au-soon {
+  padding: 0.1875rem 0.5rem;
+  border-radius: 0.375rem;
+  background: #26284a;
+  color: #c6c7ff;
+}
+.au-section > header code {
+  font-size: 0.9375em;
+}
+.au-sources-lines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 1.25rem;
+}
+.au-lines pre {
+  display: grid;
+  overflow-x: auto;
+  margin-bottom: 1.25rem;
+  font: 0.875rem / 1.9 var(--font-mono);
+}
+.au-lines code::before {
+  content: "$ ";
+  color: #b0b1ff;
+}
+.au-downloads thead th {
+  color: var(--color-fd-foreground);
+}
+.au-downloads td:last-child {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+}
+.au-downloads a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-fd-primary);
+}
+.au-downloads a svg {
+  width: 1rem;
+}
+.au-facts dt {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+@media (max-width: 40rem) {
+  .au-install .au-choices {
+    grid-template-columns: 1fr 1fr;
+  }
+  .au-install [role="status"] {
+    min-height: 13rem;
   }
 }

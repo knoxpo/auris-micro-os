@@ -35,6 +35,7 @@ import {
 import { Illustration } from './blocks';
 import { Code, Snippets } from './code';
 import Compare from './compare-page';
+import Install from './install-page';
 import { Home } from './home';
 import Cli from './products/cli';
 import Connect from './products/connect';
@@ -44,7 +45,8 @@ import Ota from './products/ota';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
 import { type Aside, withIcons } from './marks';
-import { Copyright, DocsNav, Logo, menu, repository } from './site';
+import { repository } from './products';
+import { actions, Copyright, DocsNav, HeaderLogo, menu, ThemeButton } from './site';
 import './style.css';
 
 type Data = SiteData<PageTree.Root> & { asides: Aside[] };
@@ -219,10 +221,10 @@ function Documentation({ data }: { data: Data }) {
   return (
     <DocsLayout
       tree={tree}
-      nav={{ title: <Logo />, url: '/', mode: 'top', children: <DocsNav /> }}
+      nav={{ title: <HeaderLogo />, url: '/', mode: 'top', children: <DocsNav /> }}
       // On a narrow screen the same links are at the top of the sidebar.
-      links={menu.map((link) => ({ ...link, on: 'menu' }))}
-      githubUrl={repository}
+      links={[...menu.map((link) => ({ ...link, on: 'menu' as const })), ...actions]}
+      slots={{ themeSwitch: ThemeButton }}
     >
       {page ? <Article key={page.url} page={page} /> : <NotFound />}
     </DocsLayout>
@@ -249,6 +251,7 @@ function App({ data }: { data: Data }) {
         <Route path="/connect" element={<Connect />} />
         <Route path="/ota" element={<Ota />} />
         <Route path="/compare" element={<Compare />} />
+        <Route path="/install" element={<Install />} />
         <Route path="*" element={<Documentation data={data} />} />
       </Routes>
     </RootProvider>

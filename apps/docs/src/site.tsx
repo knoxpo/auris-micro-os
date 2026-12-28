@@ -1,13 +1,56 @@
-import type { ReactNode } from 'react';
+import { type LinkItemType, resolveLinkItems } from 'fumadocs-ui/layouts/shared';
+import { useTheme } from 'fumadocs-ui/provider/base';
+import { Monitor, Moon, Sun } from 'lucide-react';
+import { type ComponentProps, type ReactNode, useSyncExternalStore } from 'react';
 import { Link, NavLink } from 'react-router';
+import nameDark from '../../../brand/logos/auris-dark.svg';
+import nameLight from '../../../brand/logos/auris-light.svg';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
-import { products } from './products';
-
-export const repository = 'https://github.com/knoxpo/auris-micro-os';
+import { installPage, products, repository } from './products';
 
 /** The menu at the top of every page. Each of these pages leads to its part of the docs. */
 export const menu = products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url }));
+
+/** At the right end of the header: GitHub, then the way to get Auris. */
+export const actions: LinkItemType[] = [
+  ...resolveLinkItems({ githubUrl: repository }),
+  {
+    type: 'icon',
+    url: installPage.url,
+    label: 'Install',
+    text: 'Install',
+    icon: <span className="au-install-link">Install</span>,
+  },
+];
+
+const themes = [
+  { id: 'system', Icon: Monitor },
+  { id: 'light', Icon: Sun },
+  { id: 'dark', Icon: Moon },
+];
+const never = () => () => {};
+
+/** One button for the theme. Each press goes on: system, light, dark, and system again. */
+export function ThemeButton({ className = '' }: ComponentProps<'div'>) {
+  const { theme, setTheme } = useTheme();
+  const mounted = useSyncExternalStore(never, () => true, () => false);
+  const at = Math.max(0, themes.findIndex(({ id }) => mounted && id === theme));
+  const { id, Icon } = themes[at];
+  const next = themes[(at + 1) % themes.length].id;
+  const label = `Theme: ${id}. Change to ${next}`;
+  return (
+    <button
+      type="button"
+      className={`au-theme ${className}`}
+      aria-label={label}
+      title={label}
+      onClick={() => setTheme(next)}
+    >
+      <Icon aria-hidden="true" />
+    </button>
+  );
+}
 
 /** What follows the logo in the docs: a badge that says where the reader is, and the menu. */
 export function DocsNav() {
@@ -28,14 +71,25 @@ export function DocsNav() {
 }
 
 /**
- * The full lockup. In the header it is 88 px wide by choice of the project owner, below the 160 px
- * that the brand guide asks for. Everywhere else it keeps to the guide.
+ * The logo of the header. In the full lockup, "Micro OS" would be 5 px high at this size, so here it
+ * is text beside the lockup that has only the name.
  */
-export function Logo({ className = 'w-22' }: { className?: string }) {
+export function HeaderLogo() {
+  return (
+    <span className="au-header-logo" role="img" aria-label="Auris Micro OS">
+      <img src={nameLight} alt="" className="dark:hidden" />
+      <img src={nameDark} alt="" className="not-dark:hidden" />
+      <span aria-hidden="true">Micro OS</span>
+    </span>
+  );
+}
+
+/** The full lockup, in the footer. */
+function Logo() {
   return (
     <span className="au-logo">
-      <img src={light} alt="Auris Micro OS" className={`${className} dark:hidden`} />
-      <img src={dark} alt="Auris Micro OS" className={`${className} not-dark:hidden`} />
+      <img src={light} alt="Auris Micro OS" className="w-44 dark:hidden" />
+      <img src={dark} alt="Auris Micro OS" className="w-44 not-dark:hidden" />
     </span>
   );
 }
@@ -46,7 +100,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     'Start',
     [
       ['Overview', '/docs'],
-      ['Installation', '/docs/installation'],
+      ['Install', '/install'],
       ['Quick start', '/docs/quick-start'],
       ['How it works', '/docs/how-it-works'],
       ['Compare', '/compare'],
@@ -86,7 +140,7 @@ export function Footer() {
       <div className="au-wide">
         <div className="au-footer-top">
           <div>
-            <Logo className="w-44" />
+            <Logo />
             <p>A small real-time operating system in Rust, for constrained microcontrollers.</p>
           </div>
           {columns.map(([title, links]) => (

@@ -3,8 +3,8 @@ import { ArrowRight, Check, Circle, Copy } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ModuleMark } from './marks';
-import { type ProductName, products } from './products';
-import { Footer, Logo, menu, repository } from './site';
+import { type ProductName, products, repository } from './products';
+import { actions, Footer, HeaderLogo, menu, ThemeButton } from './site';
 
 /** The frame of the home page and of the product pages. */
 export function SiteLayout({ title, children }: { title: string; children: ReactNode }) {
@@ -13,9 +13,9 @@ export function SiteLayout({ title, children }: { title: string; children: React
   }, [title]);
   return (
     <HomeLayout
-      nav={{ title: <Logo />, url: '/' }}
-      links={menu}
-      githubUrl={repository}
+      nav={{ title: <HeaderLogo />, url: '/', transparentMode: 'top' }}
+      links={[...menu, ...actions]}
+      slots={{ themeSwitch: ThemeButton }}
     >
       {children}
       <Footer />
@@ -50,19 +50,40 @@ export function Section({
 }
 
 /** The address is the one in scripts/install.sh. */
-const command =
+const latest =
   'curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/latest/download/install.sh | sh';
 
-export function Command() {
+export function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    await navigator.clipboard.writeText(command);
+    await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
+  return [copied, copy] as const;
+}
+
+/** A line for the terminal. One that does not work yet is shown, but cannot be copied. */
+export function Command({
+  command = latest,
+  prompt = '$',
+  soon = false,
+}: {
+  command?: string;
+  prompt?: string;
+  soon?: boolean;
+}) {
+  const [copied, copy] = useCopy(command);
+  if (soon)
+    return (
+      <p className="au-command">
+        <span aria-hidden="true">{prompt}</span>
+        <code>{command}</code>
+      </p>
+    );
   return (
     <button type="button" className="au-command" onClick={copy} aria-label={`Copy: ${command}`}>
-      <span aria-hidden="true">$</span>
+      <span aria-hidden="true">{prompt}</span>
       <code>{command}</code>
       {copied ? <Check /> : <Copy />}
     </button>

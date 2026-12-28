@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { checked, ecosystem, kernel, others, systems } from './compare';
 import { comparePage } from './products';
 import { Points, Section, SiteLayout, Today, Traces } from './product';
-import { repository } from './site';
+import { repository } from './products';
 
 /** One system beside Auris: where it is ahead, what Auris does differently, and which to take. */
 function SideBySide() {

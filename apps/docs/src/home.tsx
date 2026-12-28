@@ -11,7 +11,7 @@ import { ModuleMark } from './marks';
 import { Command, Section, SiteLayout } from './product';
 import { Name } from './name';
 import { ProfilePanel } from './profiles';
-import { repository } from './site';
+import { repository } from './products';
 
 function Module({
   name,
@@ -283,7 +283,8 @@ export function Home() {
             <p>One line will install the auris command on macOS and Linux.</p>
             <Command />
             <p className="au-closing-note">
-              It works from the first normal release on. Until then, the quick start begins with the repository.
+              It works from the first normal release on. {' '}
+              <Link to="/install">All ways to install</Link>
             </p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link to="/docs/quick-start" className="au-button" data-primary>

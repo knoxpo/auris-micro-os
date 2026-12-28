@@ -53,6 +53,13 @@ address on GitHub, because links to files always lead to `main`.
 `src/compare.ts` holds what `/compare` says about other systems, with the sources of each. Read those again
 before you change a fact, then change the date in `checked`.
 
+## The install page
+
+`src/install.ts` holds the version, the commands and the files that `/install` shows. The commands are those of
+[docs/install.md](../../docs/install.md), and `src/site.test.ts` compares them. While `published` is false, the
+page says "Coming soon", and the commands cannot be copied. Once the release is public on GitHub, set it to
+true and publish the site again. For another release, change `version`.
+
 ## Figures and demos
 
 A fence named `layers` or `steps` makes a figure. `# * Name` highlights a group:
@@ -112,6 +119,10 @@ Code on these pages is in `src/snippets.ts`. `scripts/highlight.ts` colours it, 
 of the documentation, in the colours of the brand.
 
 ## Brand and home page
+
+The header shows the lockup with only the name, and "Micro OS" beside it as text, because that line of the
+full lockup cannot be read at this size. Outside the docs, the header has no ground until the reader
+scrolls. Its height is `--au-header` in `src/style.css`.
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change
 there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a

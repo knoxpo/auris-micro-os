@@ -1,3 +1,5 @@
+export const repository = 'https://github.com/knoxpo/auris-micro-os';
+
 /** The products, each with a page of its own beside the documentation. */
 export const products = [
   {
@@ -55,4 +57,11 @@ export const comparePage = {
   title: 'How Auris compares: Ariel OS, Embassy, FreeRTOS, ESP-IDF, Zephyr and Arduino',
   description:
     'Auris Micro OS beside other systems for small devices: the kernels, the hardware, radio, updates and tools, and when to take which.',
+};
+
+export const installPage = {
+  url: '/install',
+  title: 'Install Auris: the command for macOS, Linux and Windows',
+  description:
+    'How to get the auris command: build it from the repository today, and install it with one line once the first preview is out.',
 };
