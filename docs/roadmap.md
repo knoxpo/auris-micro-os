@@ -284,7 +284,11 @@ the same work as an item from the PRD, the two are joined then.
 
 ### M6 Auris Connect, over Bluetooth
 
-- [ ] Pairing
+- [ ] Pairing. *Partly done.*
+  Works on the computer: the rules and records in `crates/pairing`, step 1 of the [proposal](../proposals/connect-pairing.md#steps). Pairing is open for 60 seconds after the button, each try is in flash before anything is answered, waits after 10 wrong codes, one proof at a time, up to four phones, one owner, the name and the factory reset. `crates/pairing/tests/power_cut.rs` cuts the power in the settings of Micro and both sizes of Lite, with free flash and with flash that the program has filled: no try came back, there were never two owners, and no phone was there in part. Nano has no place for phones, and says so.
+  Also the device ID, the code on the label and the text of its QR code, from random numbers that the caller brings. No command makes them yet.
+  **It checks no code, so it lets no phone in.** The longest wait of 5 minutes is not decided.
+  Missing: the owner's decisions, the check of the label code, the stored Bluetooth keys, sealing, everything on the ESP32, and the security review.
 - [ ] Permissions
 - [ ] Reconnect
 - [ ] Protocol document. *Partly done.* The eight decisions at its end were agreed on 28 December 2026.

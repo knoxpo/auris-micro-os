@@ -1,6 +1,7 @@
 # Proposal: pairing, permissions and ownership
 
-Status: **proposal of 28 December 2026, not agreed.** Nothing here is built. It follows the [protocol of
+Status: **proposal of 28 December 2026, not agreed.** Only step 1 and the start of step 2 are built, in
+`crates/pairing`, which does not depend on the open questions. It follows the [protocol of
 Auris Connect](connect-protocol.md), whose eight decisions are agreed, and answers what was left open
 there: whether Auris uses the package `spake2plus`. [What the owner has to
 decide](#what-the-owner-has-to-decide) is at the end.
@@ -121,8 +122,8 @@ The test showed that the first four are needed with any library:
 3. **No random numbers, no proof.** `random::fill` leaves zeros when it fails. With them, shareV would give away
    `w0`.
 4. **Wipe.** The device clears its secrets and the stack that it used, also after a failure.
-5. **One proof at a time**, for the whole device. The other phone gets `Busy`. From shareP to confirmP it has 10
-   seconds.
+5. **One proof at a time**, for the whole device. The other phone gets `Busy`. A proof begins with shareP and has 10
+   seconds up to confirmP. While a person types the code, nobody is kept out.
 6. **The answer to shareP leaves after a fixed time**, for example 0.5 s. That hides most of the time
    differences.
 7. The calculation runs in three pieces of about 0.09 s (estimate), and Bluetooth goes on between them. So it needs
@@ -136,7 +137,7 @@ The test showed that the first four are needed with any library:
 | In a row | After 10, the device waits 1 minute, then twice as long after each further one, up to the longest wait |
 | After a restart | The 60 seconds are over. The whole wait starts again, because the device has no clock that goes on |
 | A right code | Stores the phone first, then sets the count to 0 |
-| The settings are damaged or cannot be read or written | No pairing with the label. Never “0 tries”. Only settings that are really empty count as 0 |
+| The settings are damaged or cannot be read or written | No pairing with the label. Never “0 tries”. Only settings that are really empty count as 0. The store remembers a loss through restarts, so this lasts until all settings are cleared. Who may do that, and how, is open |
 | A known phone with a wrong key | Does not count. Nobody can guess 256 bits, and strangers could block the owner like that |
 
 With a longest wait of 5 minutes, a year has room for about 105,000 tries, which find a code with a chance of
@@ -169,9 +170,11 @@ Sizes are calculated from the format of `crates/storage`, not measured.
   only reads it.
 - **A phone is one record**, with its role. So a power cut leaves the whole phone or none, and never an owner
   without a key. The owner is the phone with that role.
-- **`crates/storage` needs more room for the system.** It keeps two keys and 64 bytes free, and the lowest epoch of
-  updates takes all of it. Connect needs three more keys and 112 bytes in the settings, and five keys and 480 bytes
-  among the pairing keys. Otherwise a program with full settings could stop the counter.
+- **`crates/storage` has room for this.** Of each kind, it keeps six keys and 496 bytes for the system. The lowest epoch of
+  updates takes two keys and 64 bytes of the settings, Connect three keys and 112 bytes there, and five keys and 480 bytes
+  among the pairing keys. So a program with full settings cannot stop the counter.
+- If damage took one of the pairing keys and no owner is found, no new phone becomes the owner before a factory
+  reset. The lost one may have been the owner.
 - **On the phone:** the phone ID and key, in the key store of iOS or Android. The app stores them before it sends
   confirmP. If the connection breaks before `Proved`, it tries them the next time.
 
@@ -180,9 +183,10 @@ Sizes are calculated from the format of `crates/storage`, not measured.
 Someone holds the button while the device starts, or whatever the product chooses. No message does it.
 
 1. All phones are disconnected.
-2. All pairing keys are erased, with one write that counts.
-3. The name is removed, and then the settings of the product.
-4. The device restarts. If the power went after step 2, it finds a name without an owner, and goes on with step 3.
+2. A mark takes the place of the name. From this write on, the reset is finished after a power cut, also if
+   the device had no name.
+3. All pairing keys are erased, then the settings of the product, and the mark last.
+4. The device restarts. If it finds the mark, it does step 3 again.
 
 The product uses `clear_owner` for its own settings, and not `clear`, which would also remove the count of tries.
 Who knows the label can pair again after the button. The app has to say so to someone who sells the
