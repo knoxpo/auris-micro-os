@@ -153,7 +153,7 @@ cycles are from the emulator, which counts instructions. Nobody has measured the
 - **A small program pays more flash and memory for the log.** It takes less flash than `println!` from about 105
   messages on. A thread also needs about 200 bytes more stack to log than to print.
 - The gain is somewhere else: a thread never waits for the cable, an interrupt handler can write a message, and
-  each message has its time, level, file and line without extra bytes.
+  each message has its time in 6 bytes. Its level, file and line take none on the cable.
 - A program without the feature stays the same to the byte. `hello` and `buttons` show that.
 
 ## Not in the first version
