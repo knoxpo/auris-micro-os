@@ -293,6 +293,13 @@ fn nothing_but_a_request_to_pair_is_changed() {
         data(2, &[65, 0, 6, 0, 0x0C]),
         data(2, &[17, 0, 6, 0, 3]),
         data(2, &[2, 0, 6, 0, 5, 8]),
+        // About values: the shortest of a kind, the start of a longer one, and a limit that is high enough.
+        data(2, &[3, 0, 4, 0, 0x0A, 1, 0]),
+        data(2, &[7, 0, 4, 0, 0x06, 1]),
+        data(2, &[3, 0, 4, 0, 2, 23, 0]),
+        data(2, &[3, 0, 4, 0, 3, 0, 1]),
+        // The same as a bad one, but in the middle of a message.
+        data(1, &[3, 0, 4, 0, 2, 0, 0]),
     ];
     // The same length on other channels.
     others
@@ -300,5 +307,41 @@ fn nothing_but_a_request_to_pair_is_changed() {
     for packet in others {
         wires.arrives(&packet);
         assert_eq!(read(&hci), Some(Ok(packet)));
+    }
+}
+
+#[test]
+fn a_message_about_values_that_would_break_the_host_does_not_reach_it() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    let arrives = |bytes: &[u8]| {
+        wires.arrives(&data(2, bytes));
+        read(&hci).unwrap().unwrap()[5..].to_vec()
+    };
+    for kind in [2, 3] {
+        for low in [0, 3, 22] {
+            assert_eq!(
+                arrives(&[3, 0, 4, 0, kind, low, 0]),
+                [3, 0, 4, 0, kind, 23, 0]
+            );
+        }
+    }
+    let too_short: [&[u8]; 10] = [
+        &[0, 0, 4, 0],
+        &[1, 0, 4, 0, 2],
+        // Longer than it says.
+        &[2, 0, 4, 0, 2, 0, 0],
+        &[6, 0, 4, 0, 6, 1, 0, 9, 0, 0],
+        &[4, 0, 4, 0, 8, 1, 0, 9],
+        &[2, 0, 4, 0, 0x0A, 1],
+        &[2, 0, 4, 0, 0x52, 1],
+        &[1, 0, 4, 0, 0x18],
+        // The limit is not whole, and the kind is not there. The rest would come in the next packet.
+        &[3, 0, 4, 0, 2, 0],
+        &[3, 0, 4, 0],
+    ];
+    for bytes in too_short {
+        let dropped = [&bytes[..2], &[0, 0], &bytes[4..]].concat();
+        assert_eq!(arrives(bytes), dropped);
     }
 }

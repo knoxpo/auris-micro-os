@@ -1,7 +1,7 @@
 //! Between a Bluetooth host and the radio driver of a chip.
 //!
 //! [`Hci`] is a transport of the `bt-hci` package, which the TrouBLE host uses, on top of any
-//! [`Link`]. It passes packets on, and does three things that the host leaves out:
+//! [`Link`]. It passes packets on, and does four things that the host leaves out:
 //!
 //! - Flow control for incoming data. The controller may send only [`BUFFERS`] packets of data that
 //!   the host has not read, so a slow host cannot fill the memory of the driver. The controller
@@ -10,6 +10,8 @@
 //!   [`Link::fill_random`] instead, which fails rather than give a number that could be guessed.
 //! - A time for pairing. The host answers whoever asks to pair. Here nobody can start to pair, except
 //!   for as long as [`Hci::allow_pairing_until`] says.
+//! - A check of messages about values. TrouBLE 0.7.0 panics on one that is too short, and accepts a limit
+//!   for the length of messages that is below the least one of Bluetooth, even 0.
 #![no_std]
 
 use core::{
@@ -197,6 +199,7 @@ impl<L: Link> Hci<L> {
                     if starts_pairing(to) && Instant::now() >= self.pairing_until.get() {
                         refuse_pairing(to);
                     }
+                    check_values(to);
                     return Poll::Ready(Ok(packet.len()));
                 }
                 _ => return Poll::Ready(Ok(packet.len())),
@@ -243,10 +246,13 @@ const BEFORE_MESSAGE: usize = 9;
 /// sends there, no other is this long.
 const PAIRING_REQUEST: [u8; 4] = [7, 0, 6, 0];
 
+/// Whether this goes on with a message from an earlier packet.
+fn continues(packet: &[u8]) -> bool {
+    packet[2] >> 4 & 3 == 1
+}
+
 fn starts_pairing(packet: &[u8]) -> bool {
-    // The two bits say whether this goes on with a message from an earlier packet.
-    let continues = packet[2] >> 4 & 3 == 1;
-    !continues && packet.get(5..BEFORE_MESSAGE) == Some(&PAIRING_REQUEST)
+    !continues(packet) && packet.get(5..BEFORE_MESSAGE) == Some(&PAIRING_REQUEST)
 }
 
 /// Turns the request into something that the host does not know, so that the host itself refuses it and
@@ -256,8 +262,57 @@ fn refuse_pairing(packet: &mut [u8]) {
         // A message for pairing that does not exist. The other device gets the answer
         // "command not supported".
         Some(kind) => *kind = 0xFF,
-        // The message itself comes in the next packet. There is no channel 0, so the host takes neither.
-        None => packet[7] = 0,
+        // The message itself comes in the next packet.
+        None => drop_message(packet),
+    }
+}
+
+/// There is no channel 0, so the host takes neither this packet nor the rest of the message.
+fn drop_message(packet: &mut [u8]) {
+    packet[7..BEFORE_MESSAGE].fill(0);
+}
+
+/// The channel for values.
+const VALUES: [u8; 2] = [4, 0];
+/// The least limit for the length of a message about values.
+const LEAST_LIMIT: u16 = 23;
+
+/// Drops a message about values that is too short for its kind, and raises a limit that is too low.
+fn check_values(packet: &mut [u8]) {
+    if continues(packet) || packet.get(7..BEFORE_MESSAGE) != Some(&VALUES) {
+        return;
+    }
+    let length = u16::from_le_bytes([packet[5], packet[6]]);
+    let good = match &mut packet[BEFORE_MESSAGE..] {
+        // A request for a limit, or the answer to one. No controller cuts it in two without need.
+        [2 | 3, rest @ ..] => match rest {
+            [low, high, ..] if length >= 3 => {
+                let limit = u16::from_le_bytes([*low, *high]).max(LEAST_LIMIT);
+                [*low, *high] = limit.to_le_bytes();
+                true
+            }
+            _ => false,
+        },
+        [kind, ..] => length >= least_length(*kind),
+        [] => false,
+    };
+    if !good {
+        drop_message(packet);
+    }
+}
+
+/// How long a message about values has to be, with the byte for its kind.
+fn least_length(kind: u8) -> u16 {
+    match kind {
+        // Find values of a type.
+        0x06 => 7,
+        // Find or read in a range, read from a place on, and prepare a write.
+        0x04 | 0x08 | 0x0C | 0x10 | 0x16 => 5,
+        // Read, and write with and without an answer.
+        0x0A | 0x12 | 0x52 => 3,
+        // End a long write.
+        0x18 => 2,
+        _ => 1,
     }
 }
 
