@@ -1,6 +1,6 @@
 ---
 description: The macros app!, println! and board!, and what else the auris package adds to the kernel.
-branch: phase/4-ota-core
+branch: main
 code: [crates/auris/src/lib.rs, crates/macros/src/lib.rs, tools/board/src/module.rs]
 ---
 

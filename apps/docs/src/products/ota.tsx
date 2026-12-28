@@ -164,7 +164,7 @@ export default function Ota() {
     >
       <Section
         title="From your computer to a confirmed version"
-        text="The safe half of the way works today. Signed updates are tested by cable, and the way by radio is still to come."
+        text="By cable, the whole way works today, signature included. The way by radio is still to come."
       >
         <Path />
       </Section>
@@ -187,7 +187,7 @@ export default function Ota() {
       >
         <ul className="au-panels" data-count="3">
           {[
-            ['Works', 'By cable', 'auris flash writes slot A over serial. It is how you work at your desk. Tested, and next: auris ota install sends a signed update to a program that runs.'],
+            ['Works', 'By cable', 'auris flash writes slot A over serial. It is how you work at your desk. auris ota install sends a signed update to a program that runs.'],
             ['Planned for version 0.1', 'From a phone', 'Over Bluetooth, and it goes on where it stopped when the connection breaks. The goal is under 4 minutes for a full 704 KiB.'],
             ['Planned after version 0.1', 'Over Wi-Fi', 'Without a phone near by, and in stages: a few devices first, then the rest.'],
           ].map(([state, name, text]) => (
@@ -258,16 +258,15 @@ export default function Ota() {
           'Two slots, one trial, and the way back, shown on the first board',
           'A damaged image is refused',
           'Images written over serial. auris flash always writes slot A',
-        ]}
-        tested={[
           'Signed updates by cable that go on after a break, in Micro and Lite',
-          'A new version that confirms itself only when its own checks are good',
+          'With the supervisor, a new version that confirms itself only when its own checks are good',
           'A bootloader that takes a program by cable when no slot has a whole one',
+          'Signed start in Micro: a switch that lets the bootloader start only your own programs',
         ]}
         planned={[
           'Updates from a phone, over Bluetooth, that go on after a break',
-          'Cuts of the real power during an update. So far they are simulated, and the board was reset',
-          'A bootloader that starts only signed programs',
+          'Secure boot of the chip itself. It needs a second board to test',
+          'A cut of the real power at each single step. Six cuts at four stages passed on the board',
           'After version 0.1: updates over Wi-Fi, and in stages to many devices',
         ]}
       />

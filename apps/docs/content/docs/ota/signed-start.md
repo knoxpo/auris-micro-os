@@ -1,6 +1,6 @@
 ---
 description: Let the bootloader start only programs that are signed with your key, turn that off again, and know what it does not stop.
-branch: phase/4-ota-core
+branch: main
 code:
   - crates/boot/src/signed.rs
   - ports/esp32/chip/src/signed_start.rs

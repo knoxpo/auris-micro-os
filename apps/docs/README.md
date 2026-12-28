@@ -136,9 +136,10 @@ Two of them also show plans, always marked as such: `src/flows.ts` holds the ste
 connection, and `src/variants.ts` what each variant is meant to hold. `/micro-os/drivers` and `/packages` show the way to
 packages as steps, each with its state. The roadmap decides. When it changes, change these too.
 
-`src/status.ts` says how far a thing is: Planned, Tested on the board, or Works. Set `phase4` there to
-`Works` once phase 4 is in `main`, and the marks on all pages follow. Then read the sentences that say
-"tested" or "next" again.
+`src/status.ts` says how far a thing is: Planned, Tested on the board, or Works. Something
+works when it is in `main`, passed on the board, and a program or a person can use it. Set `settings`
+there to `Works` once the `auris` package offers the settings to programs, and the marks follow. Then
+read the sentences that say "tested" or "next" again.
 
 These pages speak of "your board" and "the first board", because Auris is meant for many. They name
 the ESP32 only where a reader needs to know what runs today. The documentation is exact about it.

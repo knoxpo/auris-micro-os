@@ -1,6 +1,6 @@
 ---
 description: A new version gets one start. If it does not confirm itself, the last good one comes back.
-branch: phase/4-ota-core
+branch: main
 code:
   - crates/boot/src/lib.rs
   - crates/boot/src/record.rs

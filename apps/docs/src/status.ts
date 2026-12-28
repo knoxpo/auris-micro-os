@@ -11,7 +11,7 @@ export const statusText: Record<Status, string> = {
 };
 
 /**
- * Nano and Lite, settings, signed updates by cable, recovery and the supervisor. They passed on the
- * ESP32 on 27 and 28 December 2026, but `main` does not have them. Make this 'Works' when it does.
+ * Settings that last. The store passed on the ESP32 in every profile, but the `auris` package does
+ * not offer it to programs yet. Make this 'Works' when it does.
  */
-export const phase4: Status = 'Tested' as Status;
+export const settings: Status = 'Tested';
