@@ -702,7 +702,7 @@ whether the controller of the ESP32, Bluetooth 4.2, does its part. One command t
 stored phones, Set Privacy Mode, came with Bluetooth 5.0, but the host goes on if it fails.
 
 **Two connections and their memory.** They work in the test: two phones, connected at once, one paired and
-one not. The host takes 832 bytes more for the second in the `bluetooth` example. They share the 16 packets
+one not. The host takes 896 bytes more for the second in the `bluetooth` example. They share the 16 packets
 of 255 bytes. The controller is set up for 3 connections already, also in the hour with the iPhone. How much of
 its heap of 48 KiB a second phone takes while it is connected needs the board. In that hour, one phone and the
 rest took at most 11,328 bytes.

@@ -24,6 +24,7 @@ These names are in the module `auris::bluetooth`, with the feature `bluetooth` o
 | `notify` | Subscribe, and then hears each new value from `Phone::notify` |
 
 - `uuid` always has to be there: a text such as `"6b2f0010-7f0a-4c39-9d3c-1f6a3d1c5e20"`, or a short number such as `0x180F` for one from the Bluetooth standard.
+- A device has at most 10 values with `notify`. More do not compile.
 - `paired` allows all of that only to a phone that has paired.
 - `initial = 7` is the first value. Without it, that is the default of the type.
 - The type is a number, `bool`, `[u8; N]`, or a `Vec<u8, N>` or `String<N>` of the package `heapless`. Numbers go out with the lowest byte first.

@@ -11,7 +11,7 @@ code:
 
 # What was measured
 
-All of this is from 27 December 2026, with the [`bluetooth` example](first-connection.md) unless a line says otherwise. The example was written anew since then, on the [interface for programs](device.md). Its image is 4,272 bytes smaller now, and only its size was measured again. Each result comes from one or a few runs on one board.
+All of this is from 27 December 2026, with the [`bluetooth` example](first-connection.md) unless a line says otherwise. The example was written anew since then, on the [interface for programs](device.md). Its image is 2,144 bytes smaller now, and only its size was measured again. Each result comes from one or a few runs on one board.
 
 ## An hour of one connection
 

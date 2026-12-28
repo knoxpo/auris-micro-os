@@ -4,6 +4,7 @@ branch: feature/connect-bluetooth
 code:
   - crates/bluetooth/src/lib.rs
   - crates/auris/tests/hosts/mod.rs
+  - crates/auris/tests/hosts/faults.rs
   - ports/esp32/radio/src/link.rs
   - Cargo.toml
 ---
@@ -18,13 +19,14 @@ Programs do not name any of these packages. They use [`auris::bluetooth`](device
 
 ## What it adds
 
-`Hci` passes packets between the two halves, and does three things that the host leaves out:
+`Hci` passes packets between the two halves, and does four things that the host leaves out:
 
 | | Why |
 |---|---|
 | **A limit for incoming data** | The controller may send at most 8 packets that the host has not read. So a slow host cannot fill the memory. The other device has to wait instead |
 | **Safe random numbers** | The host asks for them to make its keys. They come from [`random::fill`](random-numbers.md), which fails rather than give a number that somebody could work out |
 | **A time for pairing** | The host cannot refuse to pair. So a request outside the time that the program allows is made unreadable on its way, and the host answers the phone that it does not know such a request |
+| **A check of messages about values** | The host panics on one that is too short, so any phone near could restart the device. Such a message is dropped, and the phone gets no answer. A limit for the length of messages below 23 bytes, the least in Bluetooth, becomes 23 |
 
 ## What a chip has to bring
 
@@ -50,5 +52,5 @@ The host pairs with LE Secure Connections. The older way of pairing is switched 
 
 ## What was tested
 
-- **Without a radio**, a device and two phones, all with the real host, connect and exchange data through this package, on the computer and in the emulator. One phone pairs, and is refused before the time for it. 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait.
+- **Without a radio**, a device and two phones, all with the real host, connect and exchange data through this package, on the computer and in the emulator. One phone pairs, and is refused before the time for it. 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait. On the computer, a phone also sends bad messages, guesses a value that it may not read, and comes back too early.
 - **On the ESP32**, the host resets the controller and reads its version, which is Bluetooth 4.2. An iPhone and a Mac have connected and paired. [The numbers](measured.md)

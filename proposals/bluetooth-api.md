@@ -135,8 +135,15 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 
 - The decorators work out all sizes, so the program names none. A name that is too long, a wrong UUID, or
   a value that nobody can use does not compile.
+- A device has at most 10 values with `notify`, because the host has 64 bytes for what a phone has
+  subscribed to. More do not compile.
 - A write that does not fit the type is refused, and the program never sees it.
-- `advertise` stops when it is given up, so a program can advertise only while a button was pressed.
+- `advertise` stops when it is given up, so a program can advertise only while a button was pressed. A
+  phone that connects at that moment is disconnected.
+- After `Disconnected`, the program drops the `Phone`. Until then, the same phone is disconnected again
+  when it comes back, because the host has one list of subscriptions for each address.
+- If the program does not call `next` for a while, `Paired` can get lost, and the reason for the end. The
+  end itself does not.
 - With `connections = 2`, two tasks or two halves of a `join` each run a loop as above. While one has its
   phone, the other advertises.
 - The advertisement holds the UUID of the first service, and the answer to a scan holds the name, as the
@@ -160,12 +167,16 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
   computer with two real hosts and no radio.
 - `crates/bluetooth` is the transport as before. It now also refuses pairing outside the window, because
   every packet passes there.
+- Both packages work around four faults of TrouBLE 0.7.0, which nobody has reported to it yet. It panics on
+  a message about values that is too short. It accepts an MTU below 23. It compares a value that needs
+  pairing with a guess of a phone that has not paired. And it forgets the end of a connection if two
+  other events wait.
 - `auris::bluetooth` passes this on, with the radio of the chip filled in. The start package starts it.
 - The host stays TrouBLE, in the same version. No outside package is new.
 - `auris build` takes the feature as the wish for a radio, and counts the radio's heap in its budget.
 
-The `bluetooth` example written this way has 4,272 bytes less in flash than before, and 848 less in memory.
-A second connection takes 832 bytes. [The sizes](../benchmarks/bluetooth-api-125b27cdd7a7.txt)
+The `bluetooth` example written this way has 2,144 bytes less in flash than before, and 848 less in memory.
+A second connection takes 896 bytes. [The sizes](../benchmarks/bluetooth-api-564c289a34a7.txt)
 
 ## Left out
 

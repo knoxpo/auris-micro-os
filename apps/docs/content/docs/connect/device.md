@@ -77,6 +77,7 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 - **A service** is a group of values, and a **value** is what Bluetooth calls a characteristic. Each has a UUID, a long number that phones know it by. Make a random one for your service.
 - **`serve` runs as long as the device does.** It waits for a phone, handles what the phone does, and starts again.
 - **Call `next` again and again**, even if the program does not care about events. Reads are answered in there.
+- **Leave the inner loop after `Disconnected`**, so that `phone` is dropped. Until then, the same phone cannot come back.
 - **A write that does not fit the type is refused**, and the program never sees it. `write.refuse()` refuses one that fits.
 
 The project needs no other package. [All names and settings](../sdk/reference/bluetooth.md)
@@ -110,13 +111,13 @@ Two limits matter for a product:
 
 `#[bluetooth::device(name = "Auris lamp", connections = 2)]` allows two at once. Each needs its own loop, for example with `join(serve(lamp), serve(lamp))`. While one has its phone, the other one waits for the next.
 
-In the `bluetooth` example, a second connection takes 832 bytes more of the main data RAM. The controller allows 3, and more do not compile. What it needs itself for a second phone was not measured.
+In the `bluetooth` example, a second connection takes 896 bytes more of the main data RAM. The controller allows 3, and more do not compile. What it needs itself for a second phone was not measured.
 
 ## What it needs
 
 | | |
 |---|---|
-| Flash | 389 KiB for the whole `bluetooth` example |
+| Flash | 391 KiB for the whole `bluetooth` example |
 | Main data RAM | 50,044 bytes in that example, with all stacks |
 | Upper data RAM | 49,152 bytes, for the radio |
 | Stack of the thread | 16 KiB. The older version of the example used 12,352 bytes |
@@ -128,5 +129,6 @@ A program without the feature holds none of it. The first three are [from the bu
 - Stored keys, and addresses that change. So the device can be recognised by its address
 - A code to type in when pairing
 - Values over 248 bytes in one write or notification
+- More than 10 values with `notify` in one device. They do not compile
 - A name that changes while the program runs
 - The side of the phone: a device cannot connect to another one
