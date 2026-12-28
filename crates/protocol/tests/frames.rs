@@ -122,6 +122,22 @@ fn frames_that_are_none() {
 }
 
 #[test]
+fn the_last_message_stays_until_the_next_frame() {
+    let mut joiner = Joiner::<64>::new();
+    assert_eq!(joiner.message(), None, "nothing came");
+    joiner.put(&[0x80, 5, 0, 1, 2, 3, 4], 0).unwrap();
+    assert_eq!(joiner.message(), None, "not whole");
+    joiner.put(&[1, 5], 0).unwrap();
+    assert_eq!(joiner.message(), Some(&[1, 2, 3, 4, 5][..]));
+    joiner.put(&[1, 6], 0).unwrap_err();
+    assert_eq!(joiner.message(), None, "broken");
+    joiner.put(&[0x80, 4, 0, 1, 2, 3, 4], 0).unwrap();
+    assert_eq!(joiner.message(), Some(&[1, 2, 3, 4][..]));
+    joiner.put(&[0x80, 65, 0, 1, 2, 3, 4], 0).unwrap_err();
+    assert_eq!(joiner.message(), None, "too large");
+}
+
+#[test]
 fn a_message_that_stops_is_dropped() {
     let first = [0x80, 5, 0, 1, 2, 3, 4];
     // The clock wraps in between.

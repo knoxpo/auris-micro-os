@@ -168,6 +168,12 @@ impl<const N: usize> Joiner<N> {
             return Ok(None);
         }
         self.state = State::Idle;
-        Ok(Some(&self.buffer[..self.length]))
+        Ok(self.message())
+    }
+
+    /// The message that [`put`](Self::put) has given last, until the next frame comes.
+    pub fn message(&self) -> Option<&[u8]> {
+        let whole = self.state == State::Idle && self.filled > 0;
+        whole.then(|| &self.buffer[..self.length])
     }
 }
