@@ -91,11 +91,10 @@ script. A message names the file, the line and the reason:
 
 These are refused:
 
-- An unknown setting, a missing one, or one of the wrong kind. Also a kind, a
-  target, a profile, a type of binding or a version of the driver interface that this version of Auris
-  does not know.
-- A package that does not support the chip or the profile of the project, or a board for another target. That is HW-008, as for a
-  [board file](board-files.md#checks).
+- An unknown setting, a missing one, or a wrong value. Also a kind, a target, a profile, a type of
+  binding or a version of the driver interface that this version of Auris does not know.
+- A package that does not support the chip or the profile of the project, or a board for another
+  target. That is HW-008, as for a [board file](board-files.md#checks).
 - A driver that needs a bus or an analog input that the target does not have. That is HW-008 too.
 - A package that uses another version of an interface than the project has.
 
