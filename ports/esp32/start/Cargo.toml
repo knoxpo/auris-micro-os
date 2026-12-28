@@ -9,6 +9,8 @@ publish.workspace = true
 
 [features]
 panic-handler = []
+# Answers commands over the serial line.
+shell = ["dep:auris-link", "dep:auris-shell"]
 # Takes signed updates over the serial line.
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]
 nano = ["auris-chip-esp32/nano"]
@@ -29,4 +31,5 @@ auris-link = { workspace = true, optional = true }
 auris-ota = { workspace = true, optional = true }
 auris-ota-link = { workspace = true, optional = true }
 auris-runtime-esp32.workspace = true
+auris-shell = { workspace = true, optional = true }
 auris-supervisor.workspace = true

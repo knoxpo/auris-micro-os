@@ -1,0 +1,11 @@
+[package]
+name = "auris-shell"
+description = "Commands on a running device, over a serial line that also carries text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+auris-link.workspace = true

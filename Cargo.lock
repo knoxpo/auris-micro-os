@@ -268,6 +268,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-shell"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-link",
+]
+
+[[package]]
 name = "auris-sht3x"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -296,6 +303,7 @@ dependencies = [
  "auris-ota",
  "auris-ota-link",
  "auris-runtime-esp32",
+ "auris-shell",
  "auris-supervisor",
 ]
 
@@ -1015,6 +1023,14 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-radio-esp32",
+]
+
+[[package]]
+name = "example-esp32-shell-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]

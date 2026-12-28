@@ -58,10 +58,24 @@ const LOOK_AGAIN: Duration = Duration::from_millis(1000);
 /// to be quick, and again before the restart. Both wait until it agrees.
 ///
 /// The thread takes all serial input, so nothing else can read it. If another thread has it already, this
-/// one says so and ends. A thread that is more urgent and
-/// works for longer than 80 ms without a pause makes it miss some. Then the transfer takes longer.
+/// one says so and ends. A thread that is more urgent and works for longer than 80 ms without a pause makes
+/// it miss some. Then the transfer takes longer.
 pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), NotReady>) -> ! {
     run(cx, product, ready, |_, _| ())
+}
+
+/// The same with the shell beside it, in this one thread. The stack is [`STACK`] too.
+#[cfg(feature = "shell")]
+pub fn with_shell(
+    cx: ThreadCx,
+    product: &Product,
+    ready: fn() -> Result<(), NotReady>,
+    access: &crate::shell::Access,
+) -> ! {
+    let mut shell = auris_shell::Shell::new(access.product);
+    run(cx, product, ready, |cx, input| {
+        crate::shell::take(&mut shell, cx, input);
+    })
 }
 
 /// `beside` gets everything that arrives, also the requests of updates.

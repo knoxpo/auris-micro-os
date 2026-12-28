@@ -16,6 +16,9 @@ esp32 = ["dep:auris-start-esp32"]
 panic-handler = ["auris-start-esp32?/panic-handler"]
 # The module `update`, which takes signed updates over the serial line.
 update = ["auris-start-esp32?/update"]
+# The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, so
+# `auris ota sign` refuses a program that uses it.
+shell = ["auris-start-esp32?/shell"]
 # Async tasks inside a thread, an async main, and the packages of the Embassy project that they need.
 async = [
     "auris-macros/async",

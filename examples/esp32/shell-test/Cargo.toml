@@ -1,0 +1,22 @@
+[package]
+name = "example-esp32-shell-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["shell"]
+# Without it, the same program has no shell. The difference is what the shell costs.
+shell = ["auris/shell"]
+
+[[bin]]
+name = "example-esp32-shell-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+# Only for the clock of the emulator.
+auris-chip-esp32.workspace = true
