@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check } from 'lucide-react';
+import { ArrowUpRight, Check, Star } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { checked, ecosystem, kernel, leads, others, systems, type Verdict, verdict } from './compare';
@@ -80,7 +80,15 @@ const groups = [
   { title: 'Everything around it', text: 'Hardware, radio, updates and tools', rows: ecosystem },
 ];
 
-/** In how many points each one is ahead, for each area. */
+/** The badge of the better one. */
+const Best = () => (
+  <span className="au-best">
+    <Star aria-hidden="true" />
+    <span className="sr-only">Better: </span>
+  </span>
+);
+
+/** How many stars each one has, for each area. */
 function Tally({ system }: { system: System }) {
   const at = systems.indexOf(system);
   return (
@@ -88,9 +96,9 @@ function Tally({ system }: { system: System }) {
       {groups.map(({ title, rows }) => {
         const count = (which: Verdict) => rows.filter((row) => verdict(row, at) === which).length;
         const parts = [
-          ['auris', 'Auris ahead', count('auris')],
+          ['auris', 'Auris', count('auris')],
           ['even', 'Even', count('even')],
-          ['other', `${system.name} ahead`, count('other')],
+          ['other', system.name, count('other')],
         ] as const;
         return (
           <section key={title}>
@@ -101,7 +109,8 @@ function Tally({ system }: { system: System }) {
             <ul>
               {parts.map(([who, label, size]) => (
                 <li key={who} data-who={who}>
-                  <strong>{size}</strong> {label}
+                  {label} {who !== 'even' && <Star aria-label="stars" />}
+                  <strong>{size}</strong>
                 </li>
               ))}
             </ul>
@@ -111,8 +120,6 @@ function Tally({ system }: { system: System }) {
     </div>
   );
 }
-
-const outcomes: Partial<Record<Verdict, string>> = { even: 'Even', choice: 'Your choice', unknown: 'Cannot be said' };
 
 /**
  * Every point, for Auris and the chosen system, or for all of them. The roles are written out,
@@ -152,21 +159,16 @@ function Table({ system, all }: { system: System; all: boolean }) {
             </tr>
             {rows.map((row) => {
               const result = verdict(row, at);
-              const ahead = (cell: number) => (all ? leads(row, cell) : result === (cell ? 'other' : 'auris'));
+              const better = (cell: number) => (all ? leads(row, cell) : result === (cell ? 'other' : 'auris'));
               return (
                 <tr key={row.what} role="row">
                   <th scope="row" role="rowheader">
                     {row.what}
-                    {!all && outcomes[result] && <span className="au-outcome">{outcomes[result]}</span>}
                     {!all && <small>{row.why}</small>}
                   </th>
                   {[0, ...shown].map((cell) => (
-                    <td key={cell} role="cell" data-ahead={ahead(cell) || undefined}>
-                      {ahead(cell) && (
-                        <span className="au-ahead">
-                          <Check aria-hidden="true" /> Ahead
-                        </span>
-                      )}
+                    <td key={cell} role="cell" data-ahead={better(cell) || undefined}>
+                      {better(cell) && <Best />}
                       {row.cells[cell]}
                     </td>
                   ))}
@@ -201,7 +203,12 @@ export default function Compare() {
       <div className="au-wide au-sections">
         <Section
           title="Point by point"
-          text="Who is ahead where, and why it matters. It is our judgement, by what a program can use today. Where the pages of a project did not say something, nobody is ahead."
+          text={
+            <>
+              <Best /> marks the better one on each point, by what a program can use today. No star means that they
+              are even, that it is up to you, or that a project does not say. The stars are our own judgement.
+            </>
+          }
         >
           <div className="min-w-0">
             <div className="au-compared-choices" role="group" aria-label="Show beside Auris">
