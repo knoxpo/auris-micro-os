@@ -326,8 +326,8 @@ export function Home() {
             title="One family, five sizes"
             text={
               <>
-                A profile is a budget for the whole flash. Micro works today. Nano and Lite passed on the
-                board and come next. <Link to="/micro-os#family">See the family</Link>
+                A profile is a budget for the whole flash. Nano, Lite and Micro work today, on the
+                first board. <Link to="/micro-os#family">See the family</Link>
               </>
             }
           >

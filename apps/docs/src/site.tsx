@@ -200,7 +200,8 @@ export function Copyright({ children }: { children?: ReactNode }) {
         <span className="au-heart" role="img" aria-label="love">
           ♥
         </span>{' '}
-        in India · © 2026 <a href="https://knoxpo.com/">Knoxpo Solutions</a> · MIT or Apache-2.0
+        in India · © 2026 <a href="https://knoxpo.com/">Knoxpo Solutions</a> ·{' '}
+        <a href={`${repository}/blob/main/LICENSING.md`}>MPL-2.0</a>
       </p>
       {children}
     </div>

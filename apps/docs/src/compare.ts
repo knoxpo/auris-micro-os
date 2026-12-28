@@ -9,18 +9,18 @@ export const systems = [
   {
     id: 'ariel',
     name: 'Ariel OS',
-    kind: 'Threads and async tasks, on many chips',
-    what: 'An operating system in Rust for small connected devices. It builds on Embassy and esp-hal, and adds threads and one interface for many boards.',
+    kind: 'A Rust system for many chips',
+    what: 'An operating system in Rust for small connected devices. It builds on Embassy, and one program can run on many boards.',
     ahead: [
-      'Runs on Cortex-M, RISC-V and Xtensa chips. Auris runs on one',
-      'Wi-Fi, Ethernet over several ways, and Bluetooth LE on many boards',
-      'Uses both cores of the RP2040 and the RP235x',
+      'Runs on many chips from several makers. Auris runs on one',
+      'Wi-Fi, Ethernet and Bluetooth on many boards',
+      'Uses both processors on some chips',
       'Has numbered versions',
     ],
     auris: [
-      'Threads of equal priority take turns. In Ariel OS, one runs until it waits',
-      'The start, the clock and the drivers of the ESP32 are its own code, without esp-hal',
-      'Waiting in an interrupt handler does not compile. In Ariel OS, locking a mutex there panics',
+      'Equally important jobs take turns. In Ariel OS, one runs until it pauses',
+      'The start, the clock and the drivers of the ESP32 are its own code, not taken from another project',
+      'Some code that would freeze the device is refused while you build. In Ariel OS, it stops the device when it runs',
     ],
     them: 'you want Rust and need a network or another chip now.',
     us: 'you want to follow a small system down to the first instruction, on an ESP32.',
@@ -32,47 +32,49 @@ export const systems = [
       ['Networking', 'https://ariel-os.github.io/ariel-os/dev/docs/book/networking.html'],
       ['Bootloader', 'https://github.com/ariel-os/ariel-os/tree/main/src/ariel-os-bootloader'],
       ['Roadmap', 'https://github.com/ariel-os/ariel-os/blob/main/ROADMAP.md'],
+      ['Saving power', 'https://ariel-os.github.io/ariel-os/dev/docs/book/print.html'],
     ],
   },
   {
     id: 'embassy',
     name: 'Embassy',
-    kind: 'Async tasks that share one stack',
-    what: 'A framework in Rust built on async. Small tasks share one stack and hand over at each await, instead of threads with a stack each.',
+    kind: 'Many small tasks in Rust',
+    what: 'A framework in Rust. A program is made of many small tasks, and each lets the others run whenever it has to wait.',
     ahead: [
-      'Drivers for the STM32, nRF, RP2040 and other families',
-      'A network stack, USB, and Bluetooth through TrouBLE',
-      'A bootloader with trial starts, a way back and optional signatures',
+      'Runs on STM32, nRF, RP2040 and other chips',
+      'Networking, USB, and Bluetooth through an added package',
+      'Made for long battery life',
     ],
     auris: [
-      'An urgent thread interrupts any other. In Embassy, that takes a second executor',
-      'A long calculation in one thread does not hold up the more urgent ones',
-      'Threads and async tasks in one program. Auris runs the executor of Embassy in a thread of its own',
+      'Urgent work interrupts the rest by itself. In Embassy, you set up a second group of tasks for that',
+      'A long calculation does not hold up more urgent work',
+      'You can use the small tasks of Embassy inside Auris too, beside its own threads',
     ],
-    them: 'your program mostly waits for things, and async Rust suits you.',
-    us: 'you want threads with priorities, and async tasks beside them.',
+    them: 'your program mostly waits for things, or has to live on a battery.',
+    us: 'some of your work is urgent, and some of it takes long.',
     sources: [
       ['Embassy', 'https://embassy.dev/'],
       ['Repository', 'https://github.com/embassy-rs/embassy'],
       ['Executor', 'https://docs.rs/embassy-executor/latest/embassy_executor/'],
       ['Bootloader', 'https://docs.rs/embassy-boot/latest/embassy_boot/'],
+      ['Watchdog, in the code', 'https://github.com/embassy-rs/embassy/tree/main/embassy-stm32/src/wdg'],
       ['esp-rtos', 'https://github.com/esp-rs/esp-hal/tree/main/esp-rtos'],
     ],
   },
   {
     id: 'freertos',
     name: 'FreeRTOS',
-    kind: 'A kernel with libraries around it',
+    kind: 'The well-known kernel in C',
     what: 'A real-time kernel in C with libraries around it. It is also the kernel inside ESP-IDF.',
     ahead: [
-      'Runs on more than 40 architectures',
+      'Runs on more than 40 kinds of processor',
       'Open source for twenty years, and versions with long-term support',
-      'Can use several cores',
+      'Can use several processors at once',
     ],
     auris: [
-      'Waiting in an interrupt handler does not compile. FreeRTOS has separate functions for handlers, and you pick the right one',
-      'No periodic tick. FreeRTOS has one, and can pause it while nothing runs',
-      'Bootloader, board files and the command belong to it. FreeRTOS leaves those to you or to the chip maker',
+      'The build refuses some code that would freeze the device. In FreeRTOS, you have to pick the right function yourself',
+      'It wakes only when there is something to do. FreeRTOS wakes at a fixed beat, and can pause it while nothing runs',
+      'Safe updates, crash records and the tools belong to it. FreeRTOS leaves those to you or to the chip maker',
     ],
     them: 'you write C, or need a kernel that has proved itself in products.',
     us: 'you want Rust to catch mistakes, and the kernel and its tools from one place.',
@@ -81,6 +83,7 @@ export const systems = [
       ['Settings', 'https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/main/examples/template_configuration/FreeRTOSConfig.h'],
       ['Mutexes, in the code', 'https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/main/include/semphr.h'],
       ['Versions', 'https://github.com/FreeRTOS/FreeRTOS-Kernel/releases'],
+      ['Libraries', 'https://github.com/FreeRTOS/FreeRTOS'],
     ],
   },
   {
@@ -92,11 +95,11 @@ export const systems = [
       'Comes from the maker of the chips, and covers one family after another',
       'Wi-Fi and Bluetooth, both LE and Classic',
       'Updates over a network, with a way back and signatures',
-      'Uses both cores of the ESP32, and supports each version for 30 months',
+      'Uses both processors of the ESP32, and looks after each version for 30 months',
     ],
     auris: [
-      'Rust instead of C, and a kernel without a periodic tick',
-      'The kernel knows no chip, so it is not tied to one maker',
+      'Rust instead of C, so that many mistakes show up while you build',
+      'The kernel is not tied to one chip maker',
       'Small enough to read as a whole. Closed libraries come in only with the radio',
     ],
     them: 'you build a product on an Espressif chip today.',
@@ -105,6 +108,9 @@ export const systems = [
       ['Get started', 'https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/index.html'],
       ['Kernel', 'https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/freertos_idf.html'],
       ['Updates', 'https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/ota.html'],
+      ['Crash reports', 'https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/core_dump.html'],
+      ['Watchdogs', 'https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/wdts.html'],
+      ['Sleep', 'https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/sleep_modes.html'],
       ['Bluetooth', 'https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/bluetooth/index.html'],
       ['Support', 'https://github.com/espressif/esp-idf/blob/master/SUPPORT_POLICY.md'],
     ],
@@ -115,13 +121,13 @@ export const systems = [
     kind: 'A large system for many boards',
     what: 'A large open real-time system in C, for devices from small microcontrollers to 64-bit processors.',
     ahead: [
-      'More than 1,200 boards on over ten architectures',
+      'Runs on more than 1,200 boards',
       'Bluetooth, Wi-Fi, Thread, LoRa, USB and many protocols',
-      'Signed updates through MCUboot, and versions with long-term support',
+      'Signed updates over a network, and versions that are looked after for years',
     ],
     auris: [
-      'One short board file, checked by the build. Zephyr describes boards with devicetree and Kconfig, which can say far more',
-      'Rust from the first instruction. Zephyr is C, with Rust for programs through an extra module',
+      'One short file says what is wired where. In Zephyr, that takes more to learn, and can say far more',
+      'Rust throughout. Zephyr is C, with Rust for programs as an extra',
       'Much smaller, in what it offers and in what there is to learn',
     ],
     them: 'you need many boards, many protocols, or years of support.',
@@ -131,6 +137,10 @@ export const systems = [
       ['Scheduling', 'https://docs.zephyrproject.org/latest/kernel/services/scheduling/index.html'],
       ['Mutexes', 'https://docs.zephyrproject.org/latest/kernel/services/synchronization/mutexes.html'],
       ['Updates', 'https://docs.zephyrproject.org/latest/services/device_mgmt/dfu.html'],
+      ['Updates over a network', 'https://docs.zephyrproject.org/latest/services/device_mgmt/ota.html'],
+      ['Crash reports', 'https://docs.zephyrproject.org/latest/services/debugging/coredump.html'],
+      ['Watchdog', 'https://docs.zephyrproject.org/latest/services/task_wdt/index.html'],
+      ['Saving power', 'https://docs.zephyrproject.org/latest/services/pm/system.html'],
       ['Rust', 'https://docs.zephyrproject.org/latest/develop/languages/rust/index.html'],
       ['Async tasks, in the code', 'https://github.com/zephyrproject-rtos/zephyr-lang-rust/blob/main/zephyr/src/embassy.rs'],
       ['Versions', 'https://docs.zephyrproject.org/latest/releases/index.html'],
@@ -147,9 +157,9 @@ export const systems = [
       'On the ESP32, also Wi-Fi, Bluetooth and Zigbee',
     ],
     auris: [
-      'Several threads with priorities, instead of one loop in which everything waits for its turn',
-      'The program names a device, and the build checks its pins',
-      'A crash record says which thread failed, and why',
+      'Several things at once, and urgent work first. In one loop, everything waits for its turn',
+      'The build checks your wiring, and refuses a pin that cannot work',
+      'It notices a part that hangs, restarts, and notes which one it was',
     ],
     them: 'you want to see something move this afternoon.',
     us: 'your project has outgrown one loop, and timing matters.',
@@ -159,6 +169,9 @@ export const systems = [
       ['The loop, in the code', 'https://github.com/arduino/ArduinoCore-avr/blob/master/cores/arduino/main.cpp'],
       ['The loop on the ESP32', 'https://github.com/espressif/arduino-esp32/blob/master/cores/esp32/main.cpp'],
       ['Libraries on the ESP32', 'https://docs.espressif.com/projects/arduino-esp32/en/latest/libraries/index.html'],
+      ['Settings on the ESP32', 'https://github.com/espressif/esp32-arduino-lib-builder/blob/master/configs/defconfig.common'],
+      ['Updates on the ESP32', 'https://github.com/espressif/arduino-esp32/blob/master/cores/esp32/esp32-hal-misc.c'],
+      ['Sleep on the ESP32', 'https://docs.espressif.com/projects/arduino-esp32/en/latest/api/deepsleep.html'],
     ],
   },
 ] as const;
@@ -167,8 +180,9 @@ export const systems = [
 export const besides = (id: string) => `/compare?with=${id}`;
 
 export interface Row {
+  /** A question that somebody who builds a device would ask, without words from inside a kernel. */
   what: string;
-  /** Why it matters, for a reader who is new to this. */
+  /** Why it matters, with a moment from daily life where one fits. */
   why: string;
   /** Auris first, then the others in the order of `systems`. */
   cells: string[];
@@ -179,118 +193,136 @@ export interface Row {
   score: Array<number | null> | null;
 }
 
-export const kernel: Row[] = [
+/** What a program can do. The questions are those of somebody who builds a device, not a kernel. */
+export const device: Row[] = [
   {
-    what: 'Language',
-    why: 'Rust finds many memory mistakes while it builds. C has more examples, and more people who know it.',
+    what: 'Which chips and boards can I use?',
+    why: 'More choice, now and for your next device.',
+    cells: ['One chip so far: the ESP32, from revision 3.0', 'Many, from several makers', 'Many: STM32, nRF, RP2040 and more', 'Over 40 kinds of processor', "Espressif's chips", 'Over 1,200 boards', 'Its own boards, and many others through added cores'],
+    score: [0, 1, 1, 2, 1, 2, 1],
+  },
+  {
+    what: 'Can it do several things at once?',
+    why: 'Read a sensor, update a screen and watch a button, each as its own piece of the program.',
+    cells: ['Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'Not in the plain loop: one thing after another'],
+    score: [2, 2, 2, 2, 2, 2, 0],
+  },
+  {
+    what: 'Does urgent work go first?',
+    why: 'Somebody presses stop. The pump should stop now, also while the screen is being drawn.',
+    cells: ['Yes, at once', 'Yes, at once', 'Yes, if you set up a second group of tasks', 'Yes, at once', 'Yes, at once', 'Yes, at once', 'Not in the plain loop'],
+    score: [2, 2, 1, 2, 2, 2, 0],
+  },
+  {
+    what: 'Does everyone get a turn?',
+    why: 'Two jobs are equally important, and one takes long. The other should not have to wait for its end.',
+    cells: ['Yes, they swap every 10 ms', 'No, one runs until it pauses', 'No, one runs until it pauses', 'Yes, a setting', 'Yes', 'Yes, a setting', 'No, one runs until it ends'],
+    score: [2, 0, 0, 2, 2, 2, 0],
+  },
+  {
+    what: 'Can it save battery?',
+    why: 'A device that runs on a battery should sleep deeply between two jobs.',
+    cells: ['A little: the processor rests while it waits. Deep sleep is not there yet', 'A little: the processor rests while it waits', 'Yes, made for long battery life', 'Partly: it can rest longer. Deep sleep depends on the chip', 'Yes, light and deep sleep', 'Yes, it picks how deep to sleep', 'On the ESP32, deep sleep'],
+    score: [0, 0, 2, 1, 2, 2, 2],
+  },
+  {
+    what: 'Does it use both processors of a chip?',
+    why: 'Some chips, such as the ESP32, have two. Using both gets more done in the same time.',
+    cells: ['No, only one', 'On some chips', 'On some chips', 'Yes', 'Yes', 'Yes', 'On the ESP32'],
+    score: [0, 1, 1, 2, 2, 2, 2],
+  },
+  {
+    what: 'Can it use Bluetooth?',
+    why: 'To talk to a phone nearby. This is about what your own program can use today.',
+    cells: ['Not yet, only in an example', 'Yes, on many boards', 'Yes, through added packages', 'Not part of it', 'Yes', 'Yes', 'Yes, on the ESP32'],
+    score: [0, 2, 2, 0, 2, 2, 2],
+  },
+  {
+    what: 'Can it use Wi-Fi?',
+    why: 'To reach your network and the internet.',
+    cells: ['Not yet, planned', 'Yes, on many boards', 'Yes, on some chips', 'Networking yes. Wi-Fi comes from the chip maker', 'Yes', 'Yes', 'Yes, on the ESP32'],
+    score: [0, 2, 2, 1, 2, 2, 2],
+  },
+  {
+    what: 'Are there ready-made drivers?',
+    why: 'A driver is the code for a part that you connect, such as a sensor or a display.',
+    cells: ['Five, not yet tried with real parts. Many Rust drivers fit too', 'Some, and many Rust drivers fit', 'Many Rust drivers fit', 'Not part of it', 'Yes, in a public registry', 'Yes, many come with it', 'Yes, a very large choice'],
+    score: [0, 1, 1, 0, 2, 2, 2],
+  },
+];
+
+/** What happens when something breaks. */
+export const trouble: Row[] = [
+  {
+    what: 'Does it catch my mistakes early?',
+    why: 'A mistake found on your computer costs a minute. The same mistake in a finished device costs a visit.',
+    cells: ['Yes: many memory mistakes, wrong pins, and code that would freeze the device', 'Yes: many memory mistakes', 'Yes: many memory mistakes', 'Few. C leaves most of it to you', 'Few. C leaves most of it to you', 'Some: the board description is checked, C leaves the rest to you', 'Few. C++ leaves most of it to you'],
+    score: [2, 1, 1, 0, 0, 1, 0],
+  },
+  {
+    what: 'After a crash, can I find out why?',
+    why: 'The device is at a customer, and restarted at night. What happened?',
+    cells: ['Yes, it keeps a record: which part failed, and why', 'It prints the error. Nothing found about keeping it', 'Not found in its pages', 'Some checks. Keeping a record is up to you', 'Yes, it can keep a full picture of the memory', 'Yes, it can keep a full picture of the memory', 'On the ESP32, it keeps a full picture of the memory'],
+    score: [2, 1, null, 0, 2, 2, 2],
+  },
+  {
+    what: 'If a part hangs, does it recover?',
+    why: 'One piece of the program stands still. The device should notice, and restart by itself.',
+    cells: ['Yes, and it notes which part hung', 'Not found in its pages', 'Partly: your code uses the timer of the chip', 'Not part of it', 'Yes, a setting', 'Yes, you turn it on', 'On the ESP32, you turn it on'],
+    score: [2, null, 1, 0, 2, 2, 2],
+  },
+  {
+    what: 'Can I update it without a cable?',
+    why: 'Once a device hangs on a wall, nobody wants to plug it in.',
+    cells: ['Not yet, only by cable', 'In development', 'Partly: you fetch the update, it installs it', 'Partly: with an added library', 'Yes', 'Yes', 'Yes, on the ESP32'],
+    score: [0, 0, 1, 1, 2, 2, 2],
+  },
+  {
+    what: 'If an update is bad, does the old version return?',
+    why: 'A new version that does not start should not leave you with a dead device.',
+    cells: ['Yes, by itself', 'On some chips', 'Yes, by itself', 'Not part of it', 'Yes, by itself', 'Yes, by itself', 'On the ESP32, if you add a check'],
+    score: [2, 1, 2, 0, 2, 2, 1],
+  },
+  {
+    what: 'Does it refuse updates from strangers?',
+    why: 'Each update carries your digital signature. The device takes only those that are signed by you.',
+    cells: ['Yes', 'Not found in its pages', 'Yes, a setting', 'Not part of it', 'Yes, a setting', 'Yes', 'On the ESP32, a setting'],
+    score: [2, null, 2, 0, 2, 2, 2],
+  },
+];
+
+/** What matters before somebody builds on it. */
+export const choosing: Row[] = [
+  {
+    what: 'Can I build a product on it today?',
+    why: 'A finished, numbered version is a fixed point that you can rely on.',
+    cells: ['Not yet, there is no release', 'Early: version 0.6.0', 'Early: parts are at version 0.x', 'Yes: version 11.3.3', 'Yes: version 6.1.1', 'Yes: version 4.5.1', 'Yes: version 4.0.0 for the ESP32'],
+    score: [0, 1, 1, 2, 2, 2, 2],
+  },
+  {
+    what: 'How long is a version looked after?',
+    why: 'Devices stay in use for years, and need corrections for as long.',
+    cells: ['No promise yet', 'Not found in its pages', 'Not found in its pages', 'Two years', '30 months', 'Years: version 3.7 until July 2029', 'Not found in its pages'],
+    score: [0, null, null, 2, 2, 2, null],
+  },
+  {
+    what: 'Which language do I write in?',
+    why: 'Rust finds many mistakes for you. C and C++ have more examples, and more people who know them.',
     cells: ['Rust', 'Rust', 'Rust', 'C', 'C', 'C. Programs also in C++ or Rust', 'C++'],
     score: null,
   },
   {
-    what: 'What runs',
-    why: 'Threads suit work that computes, and async tasks suit work that waits. With both, you choose for each part.',
-    cells: ['Threads and async tasks', 'Threads and async tasks', 'Async tasks', 'Tasks, which are threads', 'Tasks of FreeRTOS', 'Threads. Async tasks through its Rust module', 'One loop. On the ESP32, in a FreeRTOS task'],
-    score: [2, 2, 1, 1, 1, 2, 0],
-  },
-  {
-    what: 'Urgent work interrupts the rest',
-    why: 'The pump stops now, also while something else is busy.',
-    cells: ['Yes', 'Yes', 'Between executors, not within one', 'Yes, a setting', 'Yes', 'Yes, unless a thread is cooperative', 'In the plain loop, only interrupt handlers'],
-    score: [2, 2, 1, 2, 2, 2, 0],
-  },
-  {
-    what: 'Equal priority',
-    why: 'With turns, one busy thread cannot hold up the others of its rank. Running on until it waits saves a few switches.',
-    cells: ['Turns of 10 ms', 'Runs until it waits', 'Runs until it awaits', 'Turns, a setting', 'Turns', 'Turns, a setting', 'Does not apply'],
-    score: [2, 1, 1, 2, 2, 2, null],
-  },
-  {
-    what: 'Mutex with priority inheritance',
-    why: 'An urgent thread that needs a lock is not held up by less important work.',
-    cells: ['Yes', 'Yes', 'Not found in its pages', 'Yes', 'Yes', 'Yes', 'Not in the language'],
-    score: [2, 2, null, 2, 2, 2, 0],
-  },
-  {
-    what: 'Periodic tick',
-    why: 'A tick wakes the chip again and again, also when there is nothing to do.',
-    cells: ['None', 'None', 'None while nothing runs', 'Yes. Can pause when idle', 'Yes, on each core', 'Not needed', 'Not found in its pages'],
-    score: [2, 2, 2, 1, 1, 2, null],
-  },
-  {
-    what: 'Memory of the kernel',
-    why: 'Memory that is fixed beforehand cannot run out later. All of these can work that way.',
-    cells: ['Never allocates', 'Stacks fixed by the build', 'Fixed by the build', 'Fixed or from a heap', 'Fixed or from a heap', 'Fixed or from a heap', 'Not found in its pages'],
-    score: [2, 2, 2, 2, 2, 2, null],
-  },
-  {
-    what: 'Second core',
-    why: 'Some chips have two processors. A system that uses both can do more at once.',
-    cells: ['Not used', 'On RP2040 and RP235x', 'On RP2040 and RP23xx, and on the ESP32 by esp-rtos', 'Yes', 'Yes', 'Yes', 'On the ESP32, from ESP-IDF'],
-    score: [0, 1, 2, 2, 2, 2, 2],
-  },
-  {
-    what: 'Waiting in an interrupt handler',
-    why: 'It would stop the device. The earlier the mistake shows, the better.',
-    cells: ['Does not compile', 'A mutex panics', 'Only async code can await', 'Separate functions for handlers', 'Separate functions for handlers', 'Only calls that do not wait', 'Not found in its pages'],
-    score: [2, 1, 2, 1, 1, 1, null],
+    what: 'May I use it in a product that I sell?',
+    why: 'All are open source. Read the terms before you sell something.',
+    cells: ['Yes. MPL-2.0: if you change Auris itself, you share those changes', 'Yes. MIT or Apache-2.0', 'Yes. MIT or Apache-2.0', 'Yes. MIT', 'Yes. Apache-2.0', 'Yes. Apache-2.0', 'Yes, with conditions. LGPL-2.1 for the core'],
+    score: null,
   },
 ];
 
-export const ecosystem: Row[] = [
-  {
-    what: 'Hardware',
-    why: 'More chips and boards mean more choice, now and for your next device.',
-    cells: ['One chip, the ESP32', 'Cortex-M, RISC-V, Xtensa', 'STM32, nRF, RP2040 and more', 'Over 40 architectures', "Espressif's chips", 'Over 1,200 boards', 'Its own boards, and others through added cores'],
-    score: [0, 1, 1, 2, 1, 2, 1],
-  },
-  {
-    what: 'The original ESP32',
-    why: 'This is the chip that Auris runs on, but not in its older revisions.',
-    cells: ['Yes, from revision 3.0', 'Yes', 'Through esp-hal', 'Through ESP-IDF', 'Yes', 'Yes', 'Yes'],
-    score: [1, 2, 2, 2, 2, 2, 2],
-  },
-  {
-    what: 'Bluetooth',
-    why: 'What your own program can use today.',
-    cells: ['In an example only', 'LE, by board', 'LE, through TrouBLE and others', 'Not part of it', 'LE and Classic', 'LE and Mesh', 'On the ESP32, LE and Classic'],
-    score: [0, 2, 2, 0, 2, 2, 2],
-  },
-  {
-    what: 'Wi-Fi and network',
-    why: 'What your own program can use today.',
-    cells: ['Planned', 'Wi-Fi and Ethernet, by board', 'Network stack, and drivers for some chips', 'TCP/IP library', 'Wi-Fi and Ethernet', 'Wi-Fi, Ethernet, Thread and more', 'On the ESP32, Wi-Fi and Ethernet'],
-    score: [0, 2, 2, 1, 2, 2, 2],
-  },
-  {
-    what: 'Updates',
-    why: 'A good update is signed, comes over the network, and goes back if it fails.',
-    cells: ['Two slots, one trial, way back. By cable. Signatures are tested, and come next', 'Way back, on some chips. By network in development', 'Trial and way back. Signatures optional', 'Not part of the kernel', 'By network, way back, signatures', 'Through MCUboot, signed', 'On the ESP32, by network'],
-    score: [1, 1, 2, 0, 2, 2, 1],
-  },
-  {
-    what: 'Tools',
-    why: 'Each has a command or an editor of its own. Try which one you like.',
-    cells: ['auris', 'laze, on top of cargo', 'cargo and probe-rs', 'Your own build, or CMake', 'idf.py', 'west', 'Arduino IDE or arduino-cli'],
-    score: null,
-  },
-  {
-    what: 'Newest version',
-    why: 'A released version is a fixed point that you can build a product on.',
-    cells: ['No normal release yet', '0.6.0, October 2026', 'Executor 0.10.0', '11.3.3, October 2026', '6.1.1, November 2026', '4.5.1, December 2026', 'ESP32 core 4.0.0, November 2026'],
-    score: [0, 1, 1, 2, 2, 2, 2],
-  },
-  {
-    what: 'Long-term support',
-    why: 'How long a version gets corrections.',
-    cells: ['None', 'Not found in its pages', 'Not found in its pages', 'Two years', '30 months for each version', 'Yes, 3.7 until July 2029', 'Not found in its pages'],
-    score: [0, null, null, 2, 2, 2, null],
-  },
-  {
-    what: 'Licence',
-    why: 'All are open source. Read the terms before you sell a product.',
-    cells: ['MIT or Apache-2.0', 'MIT or Apache-2.0', 'MIT or Apache-2.0', 'MIT', 'Apache-2.0', 'Apache-2.0', 'LGPL-2.1 for the core'],
-    score: null,
-  },
+export const groups = [
+  { title: 'What it can do', text: 'Your device on a normal day', rows: device },
+  { title: 'When something goes wrong', text: 'Mistakes, crashes and updates', rows: trouble },
+  { title: 'Before you choose', text: 'Versions, support, language and terms', rows: choosing },
 ];
 
 export type Verdict = 'auris' | 'other' | 'even' | 'choice' | 'unknown';

@@ -255,7 +255,7 @@ export default function MicroOs() {
 
       <Section
         title="Side by side"
-        text="Micro works today. Tested means that it passed on the board, and comes with a later version: you cannot get it yet. Planned is a direction, and open means that it is not decided."
+        text="Nano, Lite and Micro work today, on the first board. Tested means that it passed there, but your program cannot use it yet. Planned is a direction, and open means that it is not decided."
       >
         <Compared />
       </Section>
@@ -369,13 +369,10 @@ export default function MicroOs() {
           'Threads, time, primitives, interrupts and crash records',
           'Board files, and a program that names devices instead of pins',
           'A bootloader with two slots and a way back',
-          'The Micro variant',
-        ]}
-        tested={[
-          'The Nano and Lite variants, on a board with more flash than they use',
-          'Settings that last, in all three',
+          'The Nano, Lite and Micro variants. Nano and Lite ran on a board with more flash than they use',
           'A supervisor that restarts the device when a thread hangs, and names it',
         ]}
+        tested={['Settings that last. The store works on the board, but the auris package does not offer it yet']}
         planned={[
           'A release. Projects use a local copy of the repository',
           'The 24-hour stress run. The longest so far took 30 minutes and found no fault',

@@ -5,7 +5,7 @@ description = "Driver in C for the temperature and humidity sensors SHT30, SHT31
 links = "auris_sht3x"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
 rust-version.workspace = true
 publish.workspace = true
 

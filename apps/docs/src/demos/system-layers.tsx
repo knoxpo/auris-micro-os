@@ -3,11 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { GAP, offsets, progress, stretch } from '../chip';
 import { bundle } from '../lanes';
-import { phase4 } from '../status';
+import { settings } from '../status';
 
 type State = 'works' | 'tested' | 'simulated' | 'started' | 'planned';
-/** What phase 4 brings. */
-const next: State = phase4 === 'Works' ? 'works' : 'tested';
 interface Layer {
   id: string;
   name: string;
@@ -30,23 +28,23 @@ const layers: Layer[] = [
     name: 'Your program',
     text: 'The logic of your product: threads, and what they do.',
     url: '/docs/sdk/hello',
-    parts: [['Threads', 'works'], ['auris::main', 'started'], ['Board file', 'works']],
+    parts: [['Threads', 'works'], ['auris::main', 'works'], ['Board file', 'works']],
     bridge: 'One dependency. A program names auris, and nothing below it.',
   },
   {
     id: 'services',
     name: 'Services',
-    text: 'Optional parts that a program will be able to ask for. What it does not ask for stays out of the image.',
+    text: 'Optional parts that a program can ask for. What it does not ask for stays out of the image.',
     url: '/docs/status',
-    parts: [['Updates by cable', next], ['Settings', next], ['Supervisor', next], ['Connect', 'started'], ['Power', 'planned']],
-    bridge: 'Comes next. Today, programs go straight to the auris package.',
+    parts: [['Updates by cable', 'works'], ['Supervisor', 'works'], ['Settings', settings === 'Works' ? 'works' : 'tested'], ['Connect', 'started'], ['Power', 'planned']],
+    bridge: 'A program asks for them through the auris package.',
   },
   {
     id: 'auris',
     name: 'The auris package',
     text: 'Everything that a program may use, in one place. A new chip changes nothing here.',
     url: '/docs/sdk/package',
-    parts: [['Decorators', 'started'], ['println!', 'works'], ['Board module', 'works']],
+    parts: [['Decorators', 'works'], ['println!', 'works'], ['Board module', 'works']],
     bridge: 'The same types. auris passes on the threads and primitives of the kernel.',
     to: 'kernel',
   },
@@ -95,7 +93,7 @@ const layers: Layer[] = [
     name: 'Bootloader',
     text: 'Runs first, checks every byte of the program, and goes back if a new version fails.',
     url: '/docs/ota/slots',
-    parts: [['Two slots', 'works'], ['Trial', 'works'], ['Rescue by cable', next], ['Signed start', 'planned']],
+    parts: [['Two slots', 'works'], ['Trial', 'works'], ['Rescue by cable', 'works'], ['Signed start', 'works']],
     bridge: 'The ROM loads it from a fixed place in flash.',
   },
   {

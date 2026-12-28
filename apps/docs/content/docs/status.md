@@ -6,7 +6,7 @@ code: [docs/roadmap.md, docs/branches.md]
 
 # Where the project stands
 
-The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 28 December 2026.
+The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 29 December 2026.
 
 | Phase | State | Where |
 |---|---|---|
@@ -37,7 +37,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 - [The radio driver](connect/radio-copy.md) of the ESP32, with closed libraries from Espressif inside
 - [Measured](connect/measured.md) size, memory and start time
 
-## The update phase
+## In the update phase
 
 | Item | State |
 |---|---|
@@ -47,7 +47,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | Recovery with every slot damaged, U-04 | Done, in all four profiles |
 | [Signing](cli/ota.md) | Works. Missing: a key that is kept in hardware |
 | [Update](ota/updates.md), also [over the cable](ota/cable.md) | Works on the ESP32, also after [real power cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) |
-| [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. Only the security epoch uses them |
+| [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. The `auris` package does not offer them to programs yet, and only the security epoch uses them |
 | Diagnostics | [Crash records](kernel/crash-records.md) work on the ESP32. Missing: the compact log |
 | Power cuts at 11 points | Simulated on the computer. On the ESP32, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed. Missing: each point by itself |
 | Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. The [power service](sdk/power.md) of phase 5 is there. Missing: a program with both |
@@ -70,7 +70,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 ## What does not exist yet
 
 - **Bluetooth in the `auris` package.** Only [an example](connect/first-connection.md) can connect to a phone. It stores no keys, and anyone near can pair with it.
-- **Updates from a phone or a network.** Signed updates over the USB cable work.
+- **Updates from a phone or a network.** Signed updates work [over the USB cable](ota/cable.md).
 - **The second core.** Auris uses one core of the ESP32.
 - **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
 

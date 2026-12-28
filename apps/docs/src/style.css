@@ -2550,7 +2550,7 @@ a:has(> .au-install-link):hover {
 }
 @media (min-width: 64rem) {
   .au-tally {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 .au-points[data-count="4"] {
