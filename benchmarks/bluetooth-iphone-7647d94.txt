@@ -1,0 +1,20 @@
+An iPhone with the `bluetooth` example of phase 6 on the ESP32, 28 December 2026.
+settings program: commit 7647d9438f3d, unchanged, profile micro, stack of main 24576 bytes
+settings board: ESP32 DevKit V1, chip revision 3.1, 4 MB. App on the phone: nRF Connect
+One run with one iPhone and one board. It has the repair for the stack that pairing overran in 83756b6.
+
+The iPhone connected, read the value, paired and subscribed. After 271 s it disconnected, connected again
+and paired again, because this example stores no keys.
+                                 first   second   connection
+pairing                             ok       ok   0 failed
+lasted                           271 s    going on at the last report, after 53 s
+ended by                     the phone            0 lost
+numbers sent                       237       42   sent every second once subscribed, 60 in each full minute
+
+MEMORY, bytes, the same in every report from 60 s to 360 s unless a line says otherwise
+stack of main                    11872 of 24576   scripts/bluetooth_stack.py calculates 11920
+stack of btController             1632 of 5120
+heap of the radio                11216 of 49152   in use. The most was 11328, and 11336 after the second pairing
+The controller runs after 229 ms.
+
+Not tested: an hour with this version, two phones at once, stored keys, another phone, a change of the layout.

@@ -8,7 +8,7 @@ code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates
 
 With the feature `bluetooth`, a program can show itself to phones under a name, offer values to read and write, and send new ones.
 
-**An iPhone has paired with the `bluetooth` example in tests, but not with the version as it is now.** The version before it had 16 KiB of stack, and the ESP32 [restarted when the iPhone began to pair](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-83756b6.txt). The [repair](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt) has not been run on an ESP32 yet. It was tested on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. In the emulator, it passes only [with a change for the test](host.md#what-was-tested). The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
+**An iPhone [has paired with the `bluetooth` example](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-7647d94.txt) on the ESP32,** twice in one run of six minutes. A version before it had 16 KiB of stack, and the ESP32 [restarted when the iPhone began to pair](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-83756b6.txt). The [repair](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt) is in that run. Everything else on this page was tested only on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. In the emulator, it passes only [with a change for the test](host.md#what-was-tested). The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
 
 ## A lamp
 
@@ -170,7 +170,7 @@ Add a new value at the end of the last service. Then the older ones keep their n
 | Flash | 404 KiB for the whole `bluetooth` example. `remember` adds about 7 KiB, without the part that stores |
 | Main data RAM | 59,580 bytes in that example, with all stacks. `remember` adds 384 |
 | Upper data RAM | 49,152 bytes, for the radio |
-| Stack of the thread | 24 KiB. Pairing needs the most, about 12 KiB by calculation. An earlier version used 11,420 bytes [in the emulator](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt), without the radio. In a small device with one connection, the rest has room for a copy of the Bluetooth host that the compiler can put there. This version was not measured on the ESP32 yet. [Some need more](#when-24-kib-is-not-enough) |
+| Stack of the thread | 24 KiB. Pairing needs the most: 11,872 bytes in the example, [on the ESP32 with an iPhone](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-7647d94.txt). In a small device with one connection, the rest has room for a copy of the Bluetooth host that the compiler can put there. [Some need more](#when-24-kib-is-not-enough) |
 
 A program without the feature holds none of it. The first three are [from the build](https://github.com/knoxpo/auris-micro-os/tree/main/benchmarks).
 

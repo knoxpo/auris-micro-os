@@ -8,7 +8,7 @@ code: [docs/roadmap.md, docs/go-or-no-go.md, examples/esp32/bluetooth/src/main.r
 
 Auris Connect is the part of Auris for connections to phones and other devices, at first over Bluetooth LE.
 
-**An iPhone has paired with an example on the ESP32, and stayed connected for an hour.** That is the groundwork. Your own program can use it with the feature `bluetooth` of the `auris` package, but an iPhone has paired with that only in a test, and the version as it is now has not been tried with a phone.
+**An iPhone has paired with an example on the ESP32, and stayed connected for an hour.** That is the groundwork. Your own program can use it with the feature `bluetooth` of the `auris` package, and an iPhone [has paired with an example of that](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-7647d94.txt) too. The hour was not repeated with it.
 
 ## What works
 

@@ -1,8 +1,8 @@
 # Proposal: Bluetooth in the `auris` package
 
-Status: built on `feature/connect-bluetooth` and tested without a radio. Not agreed yet. An
-iPhone paired with the example in [a test](../benchmarks/bluetooth-iphone-83756b6.txt), but not since
-[pairing overran the stack](#how-much-stack-it-needs) and that was repaired. This is the first part of C1 in the
+Status: built, and tested on a computer. Not agreed yet. An iPhone
+[paired with the example](../benchmarks/bluetooth-iphone-7647d94.txt) on the ESP32, after
+[a repair for the stack](#how-much-stack-it-needs). This is the first part of C1 in the
 [roadmap](../docs/roadmap.md). Everything above it, such as pairing with a label code and messages, is in
 the [proposal for the protocol](connect-protocol.md).
 
@@ -254,7 +254,7 @@ numbers](../benchmarks/bluetooth-stack-f0bba32.txt)
 - A helper async function that takes a large struct by value still leads to copies. The documentation says to
   give it by reference.
 
-In the emulator, pairing needed 11,420 bytes before stored keys came in. Nobody has run the repair on an ESP32.
+On the ESP32, an iPhone paired with the repaired example, and [main used 11,872 bytes](../benchmarks/bluetooth-iphone-7647d94.txt).
 [The sizes with stored keys](../benchmarks/bluetooth-stored-keys-ee5298f52b74.txt)
 
 ## How it is built

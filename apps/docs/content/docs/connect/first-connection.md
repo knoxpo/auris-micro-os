@@ -60,7 +60,7 @@ The board forgets its keys. If the iPhone still has old ones, remove Auris in it
 
 ## If the board restarts when you pair
 
-Versions from 28 December 2026 can stop with `thread main has overrun its stack` when the iPhone starts to pair. The compiler had put a second copy of the Bluetooth host on the stack. This is [repaired](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt), and pairing passes in the emulator. **Nobody has run the repaired version on an ESP32 yet.**
+Some versions from 28 December 2026 can stop with `thread main has overrun its stack` when the iPhone starts to pair. The compiler had put a second copy of the Bluetooth host on the stack. This is [repaired](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt), and an iPhone [has paired with the repaired version](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-7647d94.txt) on the ESP32. So use the newest version.
 
 ## If the iPhone says that the handle is invalid
 
@@ -75,7 +75,7 @@ New versions tell phones that [the layout can change](device.md#when-you-change-
 - **Anyone near can pair, at any time.** The connection is encrypted, but nothing proves who is at the other end.
 - **It stores no keys.** The phone has to pair again on each connection. [Your program](device.md#let-a-phone-come-back) can store them.
 - **One phone at a time.** [Your program](device.md#more-than-one-phone) can have more.
-- It was tried with one iPhone and one Mac. There is no result with an Android phone. The example was written anew since then, on [`auris::bluetooth`](device.md), and an iPhone has paired with that version [in a test](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-83756b6.txt), but not with the version as it is now.
+- It was tried with one iPhone and one Mac. There is no result with an Android phone. The example was written anew since then, on [`auris::bluetooth`](device.md), and an iPhone [has paired with that version too](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-7647d94.txt). An hour of connection was only tried with the older one.
 
 ## How it is put together
 

@@ -3,7 +3,7 @@ settings program: commit 83756b6, plus prints of each request from the phone. Th
 settings the same prints and one more entry in the Generic Access service
 settings stack of main: 16384 bytes, as committed, unless a line says otherwise
 Each result is from one or two tries with one iPhone and one board.
-THE REPAIR THAT CAME AFTER THIS IS NOT IN IT. Nobody has run that on an ESP32.
+The repair that came after this is not in it. bluetooth-iphone-7647d94.txt has the run with it.
 
 THE REMEMBERED LAYOUT
 An iPhone that knew an older version said that the handle is invalid. After a restart of the iPhone it found
