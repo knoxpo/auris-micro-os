@@ -231,14 +231,19 @@ the same work as an item from the PRD, the two are joined then.
   The settings are those of the example in section 9.2 of the PRD. `profiles`, `uses`, `buffer_bytes`, `target` of a board, and the types `analog-input` and `i2c` were added to them.
   Not covered: what a driver says about its stack, buffers and heap is not compared with anything, and neither are `interrupt` and `exclusive`. Auris has no device interface yet, so that check was seen only with made-up packages. The checks for a missing bus or analog input were seen only with made-up targets. A board file cannot name the driver of another package yet.
 - [ ] Private registry
-- [ ] C driver
+- [ ] C driver. *Partly done.*
   Done when: a package with C source of its own, a build script and a Rust adapter builds with `auris build` in a project outside this repository, and passes its tests on the computer and on the ESP32. Between C and Rust there are only fixed-width types, opaque handles, explicit sizes and status codes. The adapter gives the C code its bus and its delay. The metadata, the build report and the page of the package say that it contains C, which shares the memory of the firmware and can corrupt it.
+  Works on the computer: `auris-sht3x`, a driver in C for a temperature and humidity sensor, with a simulated sensor. Every answer that a sensor can send, every damaged bit, each failed transfer, and each wrong pointer, length and size at the border has a test.
+  In programs: `scripts/project_test.sh` builds a project with such a package outside this repository. The report names it and its C file, and no path of the computer is in the program. The C library, C code without the mark in the metadata, and a missing C compiler are each refused.
+  In the emulator: `c-driver-test` passes, with two threads in the C code at once and one that comes in between about 600 times. A kernel that did not restore the chip's register for loops was noticed.
+  Missing: `c-driver-test` on the ESP32, and a real sensor. A [page](c-drivers.md) describes such packages. C++ is not built, and stays behind a wrapper in C.
 - [ ] Power service
 - [ ] **D-01** One native driver and one C driver installed as packages and tested
+  Open: both on the ESP32. The C driver is ready for that run.
 - [ ] **P-01** Battery and mains builds work, and turning power off removes its code
 - [ ] **R-01** The same source gives the same unsigned image on two computers
 
-  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench` and `bluetooth`, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and a start of the changed images on the ESP32.
+  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench`, `bluetooth` and `c-driver-test`, which has C code, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and a start of the changed images on the ESP32.
 
 ### M6 Auris Connect, over Bluetooth
 
