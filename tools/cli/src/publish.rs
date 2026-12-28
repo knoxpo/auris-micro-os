@@ -4,10 +4,12 @@
 //! from here.
 
 use std::{
-    env, fs,
+    fs,
     io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
 };
 
 use auris_board::{Problem, Refused};
@@ -17,8 +19,8 @@ use sha2::{Digest, Sha256};
 use crate::{
     commands::Options,
     doctor::new_folder,
-    output::{Failure, array, object, print_error, string},
-    project, prompt, toolchain, ui,
+    output::{CANCELLED, Failure, array, object, print_error, string},
+    project, prompt, serial, toolchain, ui,
 };
 
 /// The name of the registry in Cargo's settings and in every Cargo.toml. A working name. A macro,
@@ -49,6 +51,10 @@ const PREFIX_FILE: &str = "prefix";
 const CRATES_IO: &str = "https://github.com/rust-lang/crates.io-index";
 /// Cargo packs this file only if the package is in Git.
 const FROM_GIT: &str = ".cargo_vcs_info.json";
+/// Cargo makes these itself, so they do not have to be in the folder of the package.
+const FROM_CARGO: [&str; 3] = [FROM_GIT, "Cargo.toml.orig", "Cargo.lock"];
+/// Somebody pressed Ctrl-C.
+static STOP: AtomicBool = AtomicBool::new(false);
 /// Every package of the repository of Auris itself. Names in a registry can start with `auris-` too,
 /// so this list keeps the two apart. A test compares it with the repository.
 #[rustfmt::skip]
@@ -88,15 +94,19 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     if !pulled && !json {
         print_error("The checkout has no remote, so nothing was pulled.");
     }
-    let work = new_folder(&env::temp_dir(), "publish")?;
-    let added = publish(folder, &checkout, &work);
+    let work = work_folder("publish")?;
+    // From here on, Ctrl-C ends only Cargo or Git. Then everything is taken back.
+    serial::on_ctrl_c(&STOP);
+    let packed = pack(folder, &checkout, &work);
     let _ = fs::remove_dir_all(&work);
-    let added = added?;
+    let added = match packed {
+        _ if stopped() => return Err(cancelled()),
+        packed => packed?,
+    };
+    ui::step(3, 3, "the index");
+    let commit = checkout.add(&added)?;
 
-    let push = format!(
-        "git -C {} push",
-        ui::quoted(&checkout.folder.display().to_string())
-    );
+    let push = format!("{} push", checkout.command());
     if json {
         return Ok(object(&[
             ("ok", "true".into()),
@@ -105,9 +115,9 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             ("registry", string(REGISTRY)),
             ("checkout", string(&checkout.folder.display().to_string())),
             ("file", string(&added.file)),
-            ("bytes", added.bytes.to_string()),
+            ("bytes", added.content.len().to_string()),
             ("sha256", string(&added.sha256)),
-            ("commit", string(&added.commit)),
+            ("commit", string(&commit)),
             ("files", array(added.files.iter().map(|f| string(f)))),
             ("pulled", pulled.to_string()),
             ("pushed", "false".into()),
@@ -120,9 +130,9 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         added.version,
         checkout.folder.display(),
         added.file,
-        added.bytes,
+        added.content.len(),
         added.sha256,
-        added.commit,
+        commit,
         added.files.join("\n            "),
     );
     let next = if pulled {
@@ -141,22 +151,51 @@ pub fn checkout_folder(options: &Options, here: &Path) -> Result<PathBuf, Failur
     })
 }
 
-/// What was added to the checkout.
-struct Added {
+fn stopped() -> bool {
+    STOP.load(Ordering::Relaxed)
+}
+
+fn cancelled() -> Failure {
+    print_error(CANCELLED);
+    Failure::cancelled()
+}
+
+/// An empty folder for one run. It is in the Auris home and not in the one for temporary files,
+/// because Cargo takes settings from every folder above it too, and on some systems everybody can
+/// write there.
+pub fn work_folder(name: &str) -> Result<PathBuf, Failure> {
+    let parent = toolchain::auris_home()?.join("work");
+    fs::create_dir_all(&parent)
+        .map_err(|e| Failure::failed(format!("cannot create {}: {e}", parent.display())))?;
+    // A run that was killed leaves its folder, and nobody else cleans up here.
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    for entry in fs::read_dir(&parent).into_iter().flatten().flatten() {
+        let changed = entry.metadata().and_then(|m| m.modified()).ok();
+        let age = changed.and_then(|time| time.elapsed().ok());
+        if age.is_some_and(|age| age > DAY) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    new_folder(&parent, name)
+}
+
+/// A package that has passed all checks.
+struct Packed {
     name: String,
     version: String,
-    /// The package in the checkout.
+    /// The name of its file in the checkout.
     file: String,
-    bytes: usize,
+    content: Vec<u8>,
     sha256: String,
-    commit: String,
+    /// For the index.
+    line: String,
     /// What is in the package.
     files: Vec<String>,
 }
 
-/// `work` is an empty folder. The checkout stays as it is until all checks have passed.
-fn publish(folder: &Path, checkout: &Checkout, work: &Path) -> Result<Added, Failure> {
-    // In a folder of its own, so that a `.cargo` folder beside the package has no say.
+/// `work` is an empty folder. Changes nothing in the checkout and nothing in the package.
+fn pack(folder: &Path, checkout: &Checkout, work: &Path) -> Result<Packed, Failure> {
+    // In a folder of its own, so that a `.cargo` folder beside the package or above it has no say.
     let registry = Registry {
         address: address(work, work)??,
         owner: checkout.owner()?,
@@ -184,6 +223,12 @@ fn publish(folder: &Path, checkout: &Checkout, work: &Path) -> Result<Added, Fai
     texts.extend(check_dependencies(&package, &registry));
     let files = match packed_files(folder, name) {
         Ok(files) => files,
+        Err(said) if said.contains("--locked") => {
+            texts.push(
+                "Cargo.lock does not fit Cargo.toml. After a new version or another dependency, both have to be committed. Run `cargo update --workspace`, and commit Cargo.lock".into(),
+            );
+            Vec::new()
+        }
         // Then Cargo stumbled over the same.
         Err(_) if !(texts.is_empty() && problems.is_empty()) => Vec::new(),
         Err(said) => {
@@ -192,16 +237,19 @@ fn publish(folder: &Path, checkout: &Checkout, work: &Path) -> Result<Added, Fai
         }
     };
     if !files.is_empty() {
-        texts.extend(check_files(&files));
+        texts.extend(check_files(folder, &files));
     }
     problems.extend(texts.into_iter().map(|text| problem(&file, text)));
     refuse(problems)?;
+    check_committed(folder, name)?;
+    let problems = check_workspace_files(folder)?;
+    refuse(problems.into_iter().map(|t| problem(&file, t)).collect())?;
 
-    // Outside the package, so that nothing there changes and no workspace is above the copy.
+    // Outside the package, and with the Cargo.lock that is there, so that nothing there changes.
     let out = work.join("target");
     let mut cargo = toolchain::cargo();
     cargo.current_dir(folder).stdout(Stdio::null());
-    cargo.args(["package", "--package", name]);
+    cargo.args(["package", "--locked", "--package", name]);
     in_folder(&mut cargo, &out);
     let status = cargo
         .status()
@@ -222,24 +270,21 @@ fn publish(folder: &Path, checkout: &Checkout, work: &Path) -> Result<Added, Fai
     }
     refuse(problems)?;
 
-    ui::step(3, 3, "the index");
     let crate_file = format!("{name}-{version}.crate");
     let from = out.join("package").join(&crate_file);
-    let bytes = fs::read(&from)
+    let content = fs::read(&from)
         .map_err(|e| Failure::failed(format!("cannot read {}: {e}", from.display())))?;
-    let sha256: String = Sha256::digest(&bytes)
+    let sha256: String = Sha256::digest(&content)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    let line = index_line(&packed, &registry.address, &sha256);
-    let commit = checkout.add(name, version, &crate_file, &bytes, &line)?;
-    Ok(Added {
+    Ok(Packed {
         name: name.into(),
         version: version.into(),
         file: crate_file,
-        bytes: bytes.len(),
+        line: index_line(&packed, &registry.address, &sha256),
+        content,
         sha256,
-        commit,
         files,
     })
 }
@@ -265,8 +310,35 @@ pub fn refuse(problems: Vec<Problem>) -> Result<(), Failure> {
 
 fn cannot_pack(name: &str) -> Failure {
     Failure::failed(format!(
-        "Cargo cannot pack {name}. Its message is above. The registry was not changed. Commit all changes first, because `auris publish` has no --allow-dirty"
+        "Cargo cannot pack {name}. Its message is above. The registry was not changed"
     ))
+}
+
+/// Text of somebody else for a screen. Characters that move the cursor, hide text or turn its
+/// direction become visible, so that nobody can write lines of their own into a list.
+pub fn visible(text: &str) -> String {
+    let hides = |c: char| {
+        let more = [
+            '\u{ad}'..='\u{ad}',
+            '\u{61c}'..='\u{61c}',
+            '\u{180e}'..='\u{180e}',
+            '\u{200b}'..='\u{200f}',
+            '\u{2028}'..='\u{202e}',
+            '\u{2060}'..='\u{206f}',
+            '\u{feff}'..='\u{feff}',
+            '\u{e0000}'..='\u{e007f}',
+        ];
+        c.is_control() || more.iter().any(|range| range.contains(&c))
+    };
+    let mut out = String::new();
+    for c in text.chars() {
+        if hides(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 pub fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -275,6 +347,12 @@ pub fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 
 pub fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     value[key].as_array().into_iter().flatten()
+}
+
+/// As [`visible`], but keeps the ends of the lines.
+fn visible_lines(text: &str) -> String {
+    let lines: Vec<_> = text.lines().map(visible).collect();
+    lines.join("\n")
 }
 
 /// Lets Cargo put everything that it makes into this folder.
@@ -326,7 +404,7 @@ pub fn address(work: &Path, from: &Path) -> Result<Result<String, Failure>, Fail
         fs::write(folder.join("Cargo.toml"), manifest)
     };
     write().map_err(|e| Failure::failed(format!("cannot write to {}: {e}", folder.display())))?;
-    let output = toolchain::cargo()
+    let output = toolchain::cargo_to_look()?
         .current_dir(from)
         .args(["metadata", "--format-version=1", "--no-deps"])
         .arg("--manifest-path")
@@ -348,8 +426,10 @@ pub fn address(work: &Path, from: &Path) -> Result<Result<String, Failure>, Fail
 fn packed_files(folder: &Path, name: &str) -> Result<Vec<String>, String> {
     let output = toolchain::cargo()
         .current_dir(folder)
-        // Uncommitted changes are refused later, by the real run.
-        .args(["package", "--list", "--allow-dirty", "--package", name])
+        // Without --locked, this would already change Cargo.lock.
+        .args(["package", "--list", "--locked"])
+        // Changes that are not committed are refused later.
+        .args(["--allow-dirty", "--package", name])
         .output()
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
@@ -357,6 +437,70 @@ fn packed_files(folder: &Path, name: &str) -> Result<Vec<String>, String> {
     }
     let files = String::from_utf8_lossy(&output.stdout).into_owned();
     Ok(files.lines().map(str::to_owned).collect())
+}
+
+/// Cargo itself knows which files count: those that it packs.
+fn check_committed(folder: &Path, name: &str) -> Result<(), Failure> {
+    let output = toolchain::cargo()
+        .current_dir(folder)
+        .args(["package", "--list", "--locked", "--package", name])
+        .output()
+        .map_err(|e| toolchain::no_start("rustup", &e))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    print_error(String::from_utf8_lossy(&output.stderr).trim_end());
+    let hint = "Commit all changes first, because `auris publish` has no --allow-dirty";
+    Err(cannot_pack(name).with_hint(hint))
+}
+
+/// The Cargo.toml of the workspace that this folder belongs to. Without a workspace, its own.
+pub fn workspace_manifest(folder: &Path) -> Result<Option<PathBuf>, Failure> {
+    let output = toolchain::cargo()
+        .current_dir(folder)
+        .stderr(Stdio::inherit())
+        .args(["locate-project", "--workspace", "--message-format=plain"])
+        .output()
+        .map_err(|e| toolchain::no_start("rustup", &e))?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    Ok(output.status.success().then(|| path.into()))
+}
+
+/// A package can take its version, its dependencies and more from the Cargo.toml of its workspace,
+/// and Cargo makes the packed Cargo.lock from the one there. Cargo does not look whether these two
+/// are committed.
+fn check_workspace_files(folder: &Path) -> Result<Vec<String>, Failure> {
+    let manifest = workspace_manifest(folder)?.ok_or_else(|| {
+        Failure::failed(format!(
+            "Cargo cannot find the workspace of {}. Its message is above",
+            folder.display()
+        ))
+    })?;
+    let mut found = Vec::new();
+    for file in [manifest.with_file_name("Cargo.lock"), manifest] {
+        let shown = file.display();
+        let path = file
+            .to_str()
+            .ok_or_else(|| Failure::failed(format!("the path {shown} is not valid UTF-8 text")))?;
+        if file.is_symlink() {
+            found.push(format!("{shown} is a link. Put the file itself there"));
+        } else if !git(folder, &["ls-files", "--error-unmatch", "--", path])?
+            .status
+            .success()
+        {
+            found.push(format!(
+                "{shown} is not in the Git repository of the package, so nobody could make the same package again. Commit it first, also if .gitignore names it. `cargo generate-lockfile` makes a missing Cargo.lock"
+            ));
+        } else {
+            let status = git(folder, &["status", "--porcelain", "--", path])?;
+            if !status.status.success() || !status.stdout.is_empty() {
+                found.push(format!(
+                    "{shown} has changes that are not committed. Commit them first"
+                ));
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Whether the build script of the packed copy links C code or a finished library. Cargo has built
@@ -498,6 +642,10 @@ fn check_dependencies(package: &Value, registry: &Registry) -> Vec<String> {
             found.push(format!(
                 "the dependency {name} does not come from {REGISTRY}, but its name belongs there. Write registry = \"{REGISTRY}\" beside its version"
             ));
+        } else if ours && !registry.owner.names.contains(&plain(name)) {
+            found.push(format!(
+                "the dependency {name} is not in {REGISTRY} yet. Publish it first"
+            ));
         }
     }
     found
@@ -524,8 +672,37 @@ fn check_packed(package: &Value, packed: &Value) -> Vec<String> {
         .collect()
 }
 
-fn check_files(files: &[String]) -> Vec<String> {
+/// `files` are the paths in the package. Cargo follows links, and takes a readme or a licence from
+/// any folder, so the content of a file can come from outside the package.
+fn check_files(folder: &Path, files: &[String]) -> Vec<String> {
     let mut found = Vec::new();
+    if let Some(file) = files.iter().find(|file| visible(file) != **file) {
+        found.push(format!(
+            "the package would contain {}, a name with characters that a screen does not show. Give the file another name",
+            visible(file)
+        ));
+    }
+    let is_link = |file: &&String| {
+        let path = folder.join(file);
+        path.ancestors()
+            .take_while(|path| *path != folder)
+            .any(Path::is_symlink)
+    };
+    if let Some(file) = files.iter().find(is_link) {
+        found.push(format!(
+            "the package would contain {}, which is a link or in a linked folder. It can lead to a private file. Put the file itself there, or name it in exclude in [package]",
+            visible(file)
+        ));
+    }
+    let is_elsewhere = |file: &&String| {
+        !FROM_CARGO.contains(&file.as_str()) && folder.join(file).symlink_metadata().is_err()
+    };
+    if let Some(file) = files.iter().find(is_elsewhere) {
+        found.push(format!(
+            "the package would contain {}, which is not in its folder. readme or license-file in Cargo.toml can lead out of it. Copy the file into the package",
+            visible(file)
+        ));
+    }
     let is_settings = |file: &&String| {
         let mut parts = file.split(['/', '\\']);
         parts.any(|part| part.eq_ignore_ascii_case(".cargo"))
@@ -620,6 +797,35 @@ fn has_version(lines: &str, version: &str) -> bool {
         .any(|line| core(text(&line, "vers")) == core(version))
 }
 
+fn git(folder: &Path, args: &[&str]) -> Result<Output, Failure> {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(folder).args(args);
+    // A hook of another repository sets these, and they win over the folder.
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_COMMON_DIR",
+        "GIT_NAMESPACE",
+    ] {
+        command.env_remove(name);
+    }
+    if !prompt::allowed() {
+        command.env("GIT_TERMINAL_PROMPT", "0");
+        command.env("SSH_ASKPASS_REQUIRE", "force");
+        for asks in ["GIT_ASKPASS", "SSH_ASKPASS"] {
+            command.env(asks, "false");
+        }
+    }
+    command.output().map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => {
+            Failure::failed("git is not installed, or its folder is not in PATH")
+        }
+        _ => Failure::failed(format!("cannot run git: {e}")),
+    })
+}
+
 /// The Git repository that holds the registry.
 pub struct Checkout {
     folder: PathBuf,
@@ -652,39 +858,20 @@ impl Checkout {
         let changes = checkout.need(&["status", "--porcelain"], "cannot read its state")?;
         if !changes.is_empty() {
             return Err(Failure::failed(format!(
-                "{shown} has changes that are not committed. Commit them or take them back first:\n{changes}"
+                "{shown} has changes that are not committed:\n{changes}\nIf `auris publish` was killed there, they are half a package, so do not commit them. This puts all of them aside, where `git stash` keeps them:\n  {} stash --include-untracked",
+                checkout.command()
             )));
         }
         Ok(checkout)
     }
 
     fn git(&self, args: &[&str]) -> Result<Output, Failure> {
-        let mut command = Command::new("git");
-        command.arg("-C").arg(&self.folder).args(args);
-        // A hook of another repository sets these, and they win over the folder.
-        for name in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_COMMON_DIR",
-            "GIT_NAMESPACE",
-        ] {
-            command.env_remove(name);
-        }
-        if !prompt::allowed() {
-            command.env("GIT_TERMINAL_PROMPT", "0");
-            command.env("SSH_ASKPASS_REQUIRE", "force");
-            for asks in ["GIT_ASKPASS", "SSH_ASKPASS"] {
-                command.env(asks, "false");
-            }
-        }
-        command.output().map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => {
-                Failure::failed("git is not installed, or its folder is not in PATH")
-            }
-            _ => Failure::failed(format!("cannot run git: {e}")),
-        })
+        git(&self.folder, args)
+    }
+
+    /// The start of a command for the person, which works in the checkout.
+    fn command(&self) -> String {
+        format!("git -C {}", ui::quoted(&self.folder.display().to_string()))
     }
 
     /// Runs git and returns what it printed, or fails with what it said.
@@ -712,10 +899,51 @@ impl Checkout {
         {
             return Ok(false);
         }
-        let _busy = ui::Busy::new("Pulling the checkout");
-        // Stops if somebody rewrote the history, or if a commit here was never pushed.
-        self.need(&["pull", "--ff-only"], "cannot pull with --ff-only")?;
-        Ok(true)
+        let busy = ui::Busy::new("Pulling the checkout");
+        // Stops if somebody rewrote the history, or published while a commit here was not pushed.
+        let pulled = self.need(&["pull", "--ff-only"], "cannot pull with --ff-only");
+        drop(busy);
+        match pulled {
+            Ok(_) => Ok(true),
+            Err(failure) => Err(self.has_split()?.unwrap_or(failure)),
+        }
+    }
+
+    /// Says what to do if both the checkout and its remote have commits that the other one does not
+    /// have. Git itself advises a merge or a rebase, which is wrong for a registry.
+    fn has_split(&self) -> Result<Option<Failure>, Failure> {
+        let ask = |args: &[&str]| -> Result<Option<String>, Failure> {
+            let output = self.git(args)?;
+            let text = String::from_utf8_lossy(&output.stdout)
+                .trim_end()
+                .to_owned();
+            Ok(output.status.success().then_some(text))
+        };
+        let commits = |range: &str| ask(&["log", "--format=  %h %s", range]);
+        let (Some(mine), Some(theirs)) =
+            (commits("@{upstream}..HEAD")?, commits("HEAD..@{upstream}")?)
+        else {
+            return Ok(None);
+        };
+        // The last state of the remote that this checkout knew and built on.
+        let Some(known) = ask(&["merge-base", "--fork-point", "@{upstream}", "HEAD"])? else {
+            return Ok(None);
+        };
+        let is_kept = ask(&["merge-base", "--is-ancestor", &known, "@{upstream}"])?.is_some();
+        let shown = self.folder.display();
+        if !is_kept {
+            return Ok(Some(Failure::failed(format!(
+                "{shown}: somebody has rewritten the history of the remote, so a package that was published can be gone or another one now. Nothing was pulled into the files. Find out why before you publish or build anything with it"
+            ))));
+        }
+        if mine.is_empty() || theirs.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Failure::failed(format!(
+            "{shown}: somebody else has published in the meantime, and these commits here were never pushed:\n{}\nThrow them away, and then publish these packages again. This deletes everything in the checkout that is not pushed:\n  {} reset --hard '@{{upstream}}'",
+            visible_lines(&mine),
+            self.command()
+        ))))
     }
 
     pub fn owner(&self) -> Result<Owner, Failure> {
@@ -769,9 +997,32 @@ impl Checkout {
         Ok(names)
     }
 
+    /// Everybody who can push could put a link there, and writing would follow it out of the checkout.
+    fn index_file(&self, name: &str) -> Result<PathBuf, Failure> {
+        let file = self.folder.join(index_path(name));
+        let mut parts = file.ancestors().take_while(|path| *path != self.folder);
+        if let Some(link) = parts.find(|path| path.is_symlink()) {
+            return Err(Failure::failed(format!(
+                "{} is a link, which has no place in a registry. Find out who put it there, and take it out",
+                link.display()
+            )));
+        }
+        Ok(file)
+    }
+
+    /// Whether the index has this version. Names that no index can have are not there.
+    pub fn lists(&self, name: &str, version: &str) -> Result<bool, Failure> {
+        let name = name.to_lowercase();
+        Ok(name.is_ascii() && !name.is_empty() && has_version(&self.lines(&name)?, version))
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// What the index says about a package. Empty if it does not have it.
     fn lines(&self, name: &str) -> Result<String, Failure> {
-        let file = self.folder.join(index_path(name));
+        let file = self.index_file(name)?;
         match fs::read_to_string(&file) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
             read => {
@@ -787,17 +1038,12 @@ impl Checkout {
 
     /// Writes the package and its line, and makes one commit of them. Returns its short ID. If
     /// anything fails, both are gone again.
-    fn add(
-        &self,
-        name: &str,
-        version: &str,
-        crate_file: &str,
-        bytes: &[u8],
-        line: &str,
-    ) -> Result<String, Failure> {
+    fn add(&self, packed: &Packed) -> Result<String, Failure> {
+        let (name, crate_file) = (packed.name.as_str(), packed.file.as_str());
         let before = self.lines(name)?;
+        let head = self.need(&["rev-parse", "HEAD"], "cannot read its last commit")?;
         let index = index_path(name);
-        let index_file = self.folder.join(&index);
+        let index_file = self.index_file(name)?;
         let was_there = index_file.exists();
         let package = self.folder.join(crate_file);
         let folders: Vec<_> = index_file
@@ -813,9 +1059,9 @@ impl Checkout {
         if !lines.is_empty() && !lines.ends_with('\n') {
             lines.push('\n');
         }
-        lines += line;
+        lines += &packed.line;
         lines.push('\n');
-        let written = file.write_all(bytes).and_then(|()| {
+        let written = file.write_all(&packed.content).and_then(|()| {
             drop(file);
             fs::create_dir_all(index_file.parent().expect("it is in a folder"))?;
             fs::write(&index_file, lines)
@@ -826,13 +1072,15 @@ impl Checkout {
             .map_err(|e| Failure::failed(format!("cannot write to {}: {e}", self.folder.display())))
             .and_then(|()| {
                 self.need(&["add", "--", paths[0], paths[1]], "cannot add the package")?;
-                let message = format!("Add {name} {version}");
+                let message = format!("Add {name} {}", packed.version);
                 self.need(
                     &["commit", "-q", "-m", &message, "--", paths[0], paths[1]],
                     "cannot make the commit",
                 )
             });
         if let Err(failure) = committed {
+            // Ctrl-C can end Git after it has made the commit.
+            let _ = self.git(&["reset", "-q", "--soft", &head]);
             // A file that is not in the last commit makes git complain, which does not matter.
             let _ = self.git(&["reset", "-q", "--", paths[0], paths[1]]);
             let mut undone = fs::remove_file(&package);
@@ -846,7 +1094,14 @@ impl Checkout {
             for folder in folders.iter().filter(|f| f.exists()) {
                 undone = undone.and(fs::remove_dir(folder));
             }
+            let left = self.need(&["status", "--porcelain"], "cannot read its state");
+            let undone = undone.map_err(|e| e.to_string()).and_then(|()| match left {
+                Ok(left) if left.is_empty() => Ok(()),
+                Ok(left) => Err(format!("these are left:\n{left}")),
+                Err(failure) => Err(failure.message().to_owned()),
+            });
             return Err(match undone {
+                Ok(()) if stopped() => cancelled(),
                 Ok(()) => failure.with_hint("The checkout is as it was before"),
                 Err(e) => failure.with_hint(&format!(
                     "The checkout could not be cleaned up: {e}. `git status` there shows what is left"
@@ -870,7 +1125,7 @@ mod tests {
             address: ADDRESS.into(),
             owner: Owner {
                 prefix: "acme-".into(),
-                names: vec!["odd-one".into()],
+                names: vec!["odd-one".into(), "acme-bus".into()],
             },
         }
     }
@@ -964,6 +1219,15 @@ mod tests {
         for name in ["acme", "acmex", "odd", "odd-one-more", "embedded-hal"] {
             assert!(!owner.owns(name), "{name}");
         }
+    }
+
+    #[test]
+    fn what_a_screen_would_hide_becomes_visible() {
+        assert_eq!(visible("src/é ü.rs"), "src/é ü.rs");
+        assert_eq!(
+            visible("a\nb\rc\u{1b}[8md\u{9b}e\u{202e}f\u{200b}"),
+            "a\\u{a}b\\u{d}c\\u{1b}[8md\\u{9b}e\\u{202e}f\\u{200b}"
+        );
     }
 
     #[test]
@@ -1067,6 +1331,8 @@ mod tests {
         for (name, change, expected) in [
             ("embedded-hal", json!({}), ""),
             ("acme-bus", json!({"registry": ADDRESS}), ""),
+            ("acme_bus", json!({"registry": ADDRESS}), ""),
+            ("acme-new", json!({"registry": ADDRESS}), "Publish it first"),
             ("acme-bus", json!({}), "its name belongs there"),
             ("acme_bus", json!({"kind": "dev"}), "its name belongs there"),
             (

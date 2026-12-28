@@ -3,9 +3,17 @@
 
 mod common;
 
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::{
+    fs,
+    os::unix::fs::{PermissionsExt, symlink},
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
-use common::registry::{ADDRESS, METADATA, World, hex, manifest, run, write};
+use common::{
+    CTRL_C, Terminal,
+    registry::{ADDRESS, METADATA, World, hex, manifest, run, write},
+};
 use serde_json::{Value, json};
 
 /// What is refused stops before Cargo packs anything, so nothing has to be there.
@@ -396,9 +404,24 @@ fn it_pulls_and_never_pushes() {
     );
     world.git("other", &["push", "-q"]);
     world.package("b", &manifest("acme-b2", METADATA));
-    world.refuses("b", &["cannot pull with --ff-only. Git says:"]);
+    let reset = format!(
+        "git -C {} reset --hard '@{{upstream}}'",
+        world.0.join(mine).display()
+    );
+    let faster = "somebody else has published in the meantime";
+    let output = world.publish("b", &[]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    for text in [faster, "Add acme-b 1.0.0\n", &reset] {
+        assert!(said.contains(text), "{text:?} is not in {said}");
+    }
+    assert!(
+        !said.contains("rebase") && !said.contains("merge"),
+        "{said}"
+    );
+    assert!(!said.contains("acme-a2"), "{said}");
 
-    // Thrown away and made again, as the plan says. Then somebody rewrites the history.
+    // Thrown away and made again, as the message says. Then somebody rewrites the history.
     world.git(mine, &["reset", "-q", "--hard", "origin/main"]);
     let shown = world.publishes("b");
     assert_eq!(
@@ -410,7 +433,287 @@ fn it_pulls_and_never_pushes() {
     world.git("other", &["commit", "-q", "--amend", "-m", "Rewritten"]);
     world.git("other", &["push", "-q", "--force"]);
     world.package("b", &manifest("acme-b3", METADATA));
-    world.refuses("b", &["cannot pull with --ff-only"]);
+    let rewritten = "somebody has rewritten the history of the remote";
+    world.refuses("b", &[rewritten]);
+    // The next time too, when Git has already seen it, and with a commit that was not pushed.
+    world.refuses("b", &[rewritten]);
+    world.git(mine, &["commit", "-q", "--allow-empty", "-m", "Mine"]);
+    world.refuses("b", &[rewritten]);
+    // For any other reason, what Git says.
+    fs::rename(world.0.join("remote.git"), world.0.join("away.git")).unwrap();
+    world.git(mine, &["reset", "-q", "--hard", "origin/main"]);
+    world.refuses("b", &["cannot pull with --ff-only. Git says:"]);
+}
+
+#[test]
+fn files_from_outside_the_package_are_refused() {
+    let world = World::new("outside");
+    let secret = world.0.join("home/secret/credentials.toml");
+    write(secret.clone(), "token = \"SECRET\"\n");
+    let text = manifest("acme-x", METADATA);
+    world.package("x", &text);
+    let at = |name: &str| world.0.join("x").join(name);
+
+    symlink("../../home/secret/credentials.toml", at("src/notes.txt")).unwrap();
+    world.commit("x");
+    let link = "which is a link or in a linked folder";
+    world.refuses("x", &[&format!("src/notes.txt, {link}")]);
+    fs::remove_file(at("src/notes.txt")).unwrap();
+
+    symlink("../home/secret", at("data")).unwrap();
+    world.commit("x");
+    world.refuses("x", &[&format!("data/credentials.toml, {link}")]);
+    // Through a link, these two are inside at first sight.
+    fs::write(at(".gitignore"), "target\ndata\n").unwrap();
+    for key in ["license-file", "readme"] {
+        let through = format!("license = \"MIT\"\n{key} = \"data/credentials.toml\"");
+        world.package("x", &text.replace("license = \"MIT\"", &through));
+        fs::write(at(".gitignore"), "target\ndata\n").unwrap();
+        world.commit("x");
+        world.refuses("x", &[&format!("data/credentials.toml, {link}")]);
+    }
+    fs::remove_file(at("data")).unwrap();
+
+    for key in ["license-file", "readme"] {
+        let out = format!("license = \"MIT\"\n{key} = \"../home/secret/credentials.toml\"");
+        world.package("x", &text.replace("license = \"MIT\"", &out));
+        world.refuses("x", &["credentials.toml, which is not in its folder"]);
+    }
+
+    // On a screen, only the end of this name would be there.
+    let odd = at("src/credentials.toml\r            pins.rs");
+    write(odd.clone(), "");
+    world.package("x", &text);
+    world.refuses(
+        "x",
+        &["src/credentials.toml\\u{d}            pins.rs, a name with"],
+    );
+    fs::remove_file(odd).unwrap();
+    world.commit("x");
+    world.publishes("x");
+}
+
+#[test]
+fn what_the_workspace_says_has_to_be_committed_too() {
+    let world = World::new("workspace");
+    let root = |description: &str| {
+        write(
+            world.0.join("all/Cargo.toml"),
+            &format!(
+                "[workspace]\nmembers = [\"a\"]\nresolver = \"3\"\n[workspace.package]\ndescription = \"{description}\"\n"
+            ),
+        );
+    };
+    root("old");
+    let member = manifest("acme-a", METADATA);
+    let member = member.replace("description = \"A test\"", "description.workspace = true");
+    write(world.0.join("all/a/Cargo.toml"), &member);
+    write(world.0.join("all/a/src/lib.rs"), "");
+    write(world.0.join("all/.gitignore"), "target\n");
+    run(world.cargo("all").args(["generate-lockfile", "-q"]));
+    world.commit("all");
+    root("NEW");
+    world.refuses(
+        "all/a",
+        &["all/Cargo.toml has changes that are not committed"],
+    );
+    root("old");
+
+    // The one Cargo.lock is that of the workspace.
+    let lock = world.0.join("all/Cargo.lock");
+    let text = fs::read_to_string(&lock).unwrap();
+    fs::write(&lock, format!("{text}\n")).unwrap();
+    world.refuses(
+        "all/a",
+        &["all/Cargo.lock has changes that are not committed"],
+    );
+    fs::write(&lock, text).unwrap();
+
+    // The settings of the workspace are in no repository, or in another one.
+    fs::rename(world.0.join("all/.git"), world.0.join("away")).unwrap();
+    world.commit("all/a");
+    world.refuses(
+        "all/a",
+        &["all/Cargo.toml is not in the Git repository of the package"],
+    );
+    fs::remove_dir_all(world.0.join("all/a/.git")).unwrap();
+    fs::rename(world.0.join("away"), world.0.join("all/.git")).unwrap();
+    world.publishes("all/a");
+    assert_eq!(world.git("all", &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn cargo_lock_has_to_fit_and_to_be_committed() {
+    let world = World::new("lock");
+    let text = manifest("acme-x", METADATA);
+    world.package("x", &text);
+    // A new version, committed without the change in Cargo.lock.
+    write(
+        world.0.join("x/Cargo.toml"),
+        &text.replace("1.0.0", "1.1.0"),
+    );
+    world.commit("x");
+    world.refuses(
+        "x",
+        &[
+            "Cargo.lock does not fit Cargo.toml",
+            "`cargo update --workspace`",
+        ],
+    );
+    assert_eq!(world.git("x", &["status", "--porcelain"]), "");
+    run(world.cargo("x").args(["update", "-q", "--workspace"]));
+    world.refuses("x", &["Cargo.lock", "Commit all changes first"]);
+    world.commit("x");
+
+    let missing = "Cargo.lock is not in the Git repository of the package";
+    fs::write(world.0.join("x/.gitignore"), "target\nCargo.lock\n").unwrap();
+    world.git("x", &["rm", "-q", "--cached", "Cargo.lock"]);
+    world.commit("x");
+    world.refuses("x", &[missing]);
+    fs::remove_file(world.0.join("x/Cargo.lock")).unwrap();
+    world.refuses("x", &[missing]);
+    assert!(!world.0.join("x/Cargo.lock").exists());
+    world.package("x", &text.replace("1.0.0", "1.1.0"));
+    world.publishes("x");
+}
+
+#[test]
+fn only_changes_that_are_not_committed_get_that_advice() {
+    let world = World::new("advice");
+    write(world.0.join("x/src/lib.rs"), "fn broken(\n");
+    world.package("x", &manifest("acme-x", METADATA));
+    let output = world.publish("x", &[]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(said.contains("Cargo cannot pack acme-x"), "{said}");
+    assert!(!said.contains("Commit all changes"), "{said}");
+
+    // Another package of the owner that was not published yet.
+    world.package("bus", &manifest("acme-bus", METADATA));
+    let uses = format!(
+        "{METADATA}[dependencies]\nacme-bus = {{ path = \"../bus\", version = \"1\", registry = \"auris-private\" }}\n"
+    );
+    world.package("y", &manifest("acme-y", &uses));
+    world.refuses(
+        "y",
+        &["acme-bus is not in auris-private yet. Publish it first"],
+    );
+    world.publishes("bus");
+    world.publishes("y");
+}
+
+#[test]
+fn ctrl_c_takes_everything_back() {
+    let world = World::new("ctrl-c");
+    let begun = world.0.join("begun");
+    let slow = format!("echo begun > '{}'; sleep 60", begun.display());
+    let hook = world.0.join("home/auris-packages/.git/hooks/pre-commit");
+    write(hook.clone(), &format!("#!/bin/sh\n{slow}\n"));
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    world.package("x", &manifest("acme-x", METADATA));
+    let before = world.state();
+    let start = |folder: &str| {
+        let _ = fs::remove_file(&begun);
+        let screen = Terminal::start(world.auris(folder, &["publish"]), 40, 200);
+        let end = Instant::now() + Duration::from_secs(60);
+        while !begun.exists() {
+            assert!(Instant::now() < end, "the slow part did not begin");
+            sleep(Duration::from_millis(20));
+        }
+        screen
+    };
+
+    // While Git makes the commit, and after it has made it.
+    for name in ["pre-commit", "post-commit"] {
+        let other = hook.with_file_name(name);
+        if other != hook {
+            fs::rename(&hook, &other).unwrap();
+        }
+        let mut screen = start("x");
+        screen.press(CTRL_C);
+        assert_eq!(screen.end(), Some(130), "{}", screen.screen.text());
+        assert_eq!(screen.screen.count("Nothing was changed"), 1);
+        assert!(world.state() == before, "{name} left something");
+        world.leaves_nothing();
+    }
+    let hook = hook.with_file_name("post-commit");
+
+    // While Cargo builds the package.
+    let script = format!(
+        "fn main() {{ std::process::Command::new(\"sh\").args([\"-c\", {slow:?}]).status().unwrap(); }}\n"
+    );
+    write(world.0.join("y/build.rs"), &script);
+    world.package("y", &manifest("acme-y", METADATA));
+    let mut screen = start("y");
+    screen.press(CTRL_C);
+    assert_eq!(screen.end(), Some(130), "{}", screen.screen.text());
+    assert!(world.state() == before);
+    world.leaves_nothing();
+
+    // What a killed one leaves is named, and the command there puts it aside.
+    fs::remove_file(hook).unwrap();
+    let checkout = world.0.join("home/auris-packages");
+    write(checkout.join("acme-x-1.0.0.crate"), "half");
+    write(checkout.join("index/ac/me/acme-x"), "{}\n");
+    world.git("home/auris-packages", &["add", "index"]);
+    let stash = format!("git -C {} stash --include-untracked", checkout.display());
+    world.refuses("x", &["acme-x-1.0.0.crate", "do not commit them", &stash]);
+    world.git("", &stash.split(' ').skip(1).collect::<Vec<_>>());
+    assert!(world.state().0 == before.0);
+    world.publishes("x");
+}
+
+#[test]
+fn a_link_in_the_index_is_not_followed() {
+    let world = World::new("index-link");
+    let checkout = world.0.join("home/auris-packages");
+    let profile = world.0.join("home/profile");
+    write(profile.clone(), "mine\n");
+    world.package("x", &manifest("acme-x", METADATA));
+    // The file itself, and a folder above it.
+    fs::create_dir_all(checkout.join("index/ac/me")).unwrap();
+    symlink("../../../../profile", checkout.join("index/ac/me/acme-x")).unwrap();
+    world.commit("home/auris-packages");
+    world.refuses("x", &["index/ac/me/acme-x is a link"]);
+    fs::remove_dir_all(checkout.join("index/ac")).unwrap();
+    fs::create_dir(world.0.join("home/ac")).unwrap();
+    symlink("../../ac", checkout.join("index/ac")).unwrap();
+    world.commit("home/auris-packages");
+    world.refuses("x", &["index/ac is a link"]);
+    assert_eq!(fs::read_to_string(profile).unwrap(), "mine\n");
+    assert_eq!(fs::read_dir(world.0.join("home/ac")).unwrap().count(), 0);
+}
+
+#[test]
+fn settings_beside_the_temporary_files_have_no_say() {
+    let world = World::new("above");
+    let tool = world.0.join("tool.sh");
+    let ran = world.0.join("ran");
+    write(
+        tool.clone(),
+        &format!("#!/bin/sh\ntouch '{}'\nexec \"$@\"\n", ran.display()),
+    );
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    let settings = format!("[build]\nrustc-wrapper = {tool:?}\n");
+    write(world.0.join("tmp/.cargo/config.toml"), &settings);
+    write(world.0.join("x/build.rs"), "fn main() {}\n");
+    world.package("x", &manifest("acme-x", METADATA));
+    world.publishes("x");
+    assert!(!ran.exists());
+    fs::remove_dir_all(world.0.join("tmp/.cargo")).unwrap();
+    world.leaves_nothing();
+
+    // The next run deletes what a killed one has left, but not what another one uses now.
+    let work = |name: &str| world.0.join("auris/work").join(name).join("file");
+    write(work("auris-publish-1-0"), "");
+    write(work("auris-publish-2-0"), "");
+    let old = work("auris-publish-1-0").parent().unwrap().to_owned();
+    run(std::process::Command::new("touch")
+        .args(["-t", "202001010000"])
+        .arg(&old));
+    world.package("y", &manifest("acme-y", METADATA));
+    world.publishes("y");
+    assert!(!old.exists() && work("auris-publish-2-0").exists());
 }
 
 #[test]

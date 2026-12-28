@@ -5,23 +5,22 @@
 
 use std::{
     collections::HashSet,
-    env, fs, io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
 use auris_board::{Kind, Part};
-use serde_json::Value;
+use serde_json::{Value, json};
 use toml_edit::{DocumentMut, Item, Table, TableLike, value};
 
 use crate::{
     build,
     commands::Options,
-    doctor::new_folder,
     output::{Failure, array, object, print_error, string},
     packages::Packages,
     project::{self, Project},
     prompt,
-    publish::{self, Checkout, Owner, REGISTRY, list, plain, text},
+    publish::{self, Checkout, Owner, REGISTRY, list, plain, text, visible},
     toolchain, ui,
 };
 
@@ -45,11 +44,12 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         private: is_private(options),
     };
     let project = project::find(&here)?;
+    check_place(&here, &project.folder)?;
     let checkout = publish::checkout_folder(options, &here)?;
     // Without a checkout, packages from elsewhere can still be added.
     let needs_checkout = request.private || options.has("--checkout");
-    let owner = match Checkout::find(checkout) {
-        Ok(checkout) => Some(checkout.owner()?),
+    let registry = match Checkout::find(checkout) {
+        Ok(checkout) => Some((checkout.owner()?, checkout)),
         Err(failure) if needs_checkout => return Err(failure),
         Err(_) => {
             if !json {
@@ -61,8 +61,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         }
     };
     toolchain::check_compiler()?;
-    let work = new_folder(&env::temp_dir(), "add")?;
-    let done = add(&project, &request, owner.as_ref(), options, json, &work);
+    let work = publish::work_folder("add")?;
+    let done = add(&project, &request, registry.as_ref(), options, json, &work);
     let _ = fs::remove_dir_all(&work);
     done
 }
@@ -74,6 +74,19 @@ struct Request<'a> {
     /// For `cargo add`.
     args: Vec<String>,
     private: bool,
+}
+
+/// Cargo would add to the package that the person stands in, and this command to the project.
+fn check_place(here: &Path, project: &Path) -> Result<(), Failure> {
+    let mut inside = here.ancestors().take_while(|folder| *folder != project);
+    let Some(member) = inside.find(|folder| folder.join(MANIFEST).is_file()) else {
+        return Ok(());
+    };
+    Err(Failure::usage(format!(
+        "this folder belongs to the package {}, but `auris add` changes only the project in {}. Go there, or use `cargo add` for this package, which shows nothing first",
+        project::name(member),
+        project.display()
+    )))
 }
 
 /// The name in `name` or `name@version`.
@@ -141,35 +154,52 @@ fn cargo_arguments(word: &str, options: &Options, here: &Path) -> Result<Vec<Str
 fn add(
     project: &Project,
     request: &Request,
-    owner: Option<&Owner>,
+    registry: Option<&(Owner, Checkout)>,
     options: &Options,
     json: bool,
     work: &Path,
 ) -> Result<String, Failure> {
     let folder = &project.folder;
-    let address = match publish::address(work, folder)? {
-        Err(failure) if request.private => return Err(failure),
-        address => address.ok(),
-    };
     // Otherwise a project of somebody else could show its own packages under this name.
-    if let (Some(address), Ok(own)) = (&address, publish::address(work, work)?)
-        && *address != own
-    {
-        return Err(Failure::failed(format!(
-            "the settings for Cargo in this project give {REGISTRY} the address {address}, but yours is {own}. Nothing was added. Look at .cargo/config.toml in the project"
-        )));
-    }
+    let address = match (
+        publish::address(work, folder)?,
+        publish::address(work, work)?,
+    ) {
+        (Ok(address), Ok(own)) if address != own => {
+            return Err(Failure::failed(format!(
+                "the settings for Cargo in this project give {REGISTRY} the address {}, but yours is {own}. Nothing was added. Look at .cargo/config.toml in the project",
+                visible(&address)
+            )));
+        }
+        (Ok(address), Err(failure)) => {
+            return Err(failure.with_hint(&format!(
+                "Only this project names one, {}, and it can be from anybody. Nothing was added",
+                visible(&address)
+            )));
+        }
+        (Err(failure), _) if request.private => return Err(failure),
+        (address, _) => address.ok(),
+    };
     let before = Files::read(folder)?;
     let copy = Copy::new(folder, &before, work)?;
 
     ui::step(1, 2, "what comes along, in a copy of the project");
-    let known = metadata(folder, &copy.manifest)?;
-    let known: HashSet<_> = list(&known, "packages").map(|p| text(p, "id")).collect();
+    let known = metadata(folder, &copy.manifest, Systems::Used)?;
+    let known_lock = copy.locked()?;
     let manifest = read(&copy.manifest)?;
-    let unchanged = "The project was not changed";
-    cargo_add(folder, &copy.manifest, request).map_err(|f| f.with_hint(unchanged))?;
-    let all = metadata(folder, &copy.manifest)?;
-    let found = Found::new(&all, &known, request.name, address)?;
+    let cannot = format!("Cargo cannot add {}", request.name);
+    cargo_add(folder, &copy.manifest, request, &cannot).map_err(|failure| {
+        failure.with_hint(&if request.private {
+            format!(
+                "It was looked for in {REGISTRY}. If it is new there, pull the checkout first. For one from crates.io, add --registry crates-io. The project was not changed"
+            )
+        } else {
+            "The project was not changed".into()
+        })
+    })?;
+    let all = metadata(folder, &copy.manifest, Systems::Used)?;
+    let elsewhere = elsewhere(folder, &copy, &all, &known_lock)?;
+    let found = Found::new(&all, &known, &elsewhere, request.name, address)?;
     if read(&copy.manifest)? == manifest {
         let text = format!(
             "{} is in {MANIFEST} already, just like this. Nothing was changed",
@@ -183,10 +213,13 @@ fn add(
     }
     let fields = || found.fields(false).split_off(1);
     let manifest_of_project = folder.join(MANIFEST).display().to_string();
-    let names = check_names(&found, owner);
-    let names = names.into_iter();
+    let mut problems = check_names(&found, registry.map(|(owner, _)| owner));
+    if let Some((_, checkout)) = registry {
+        problems.extend(check_checkout(&found, checkout)?);
+    }
     publish::refuse(
-        names
+        problems
+            .into_iter()
             .map(|text| publish::problem(&manifest_of_project, text))
             .collect(),
     )?;
@@ -198,7 +231,7 @@ fn add(
     if !options.has(ALLOW) {
         if prompt::allowed() {
             ask(&found)?;
-        } else if found.runs_code().next().is_some() {
+        } else if found.has_code() {
             let message = format!(
                 "nothing was added, because packages run code on this computer when they are built. Look at them first. {ALLOW} adds them without a question"
             );
@@ -212,7 +245,8 @@ fn add(
             "{MANIFEST} or {LOCKFILE} was changed in the meantime, by an editor or another program. Nothing was added. Run it again"
         )));
     }
-    let done = cargo_add(folder, &folder.join(MANIFEST), request)
+    let cannot = "Cargo cannot change the project";
+    let done = cargo_add(folder, &folder.join(MANIFEST), request, cannot)
         .and_then(|()| check_lock(folder, &before, &copy));
     if let Err(failure) = done {
         return Err(match before.put_back(folder) {
@@ -239,9 +273,11 @@ fn add(
 }
 
 fn ask(found: &Found) -> Result<(), Failure> {
-    let runs_code = found.runs_code().next().is_some();
-    let yes = if runs_code {
+    let runs_code = found.has_code();
+    let yes = if found.runs_code().next().is_some() {
         "change the project. The next build runs this code"
+    } else if runs_code {
+        "change the project. A build on another system runs this code"
     } else {
         "change Cargo.toml and Cargo.lock"
     };
@@ -325,6 +361,10 @@ impl Copy {
             manifest: folder.join(MANIFEST),
             has_members,
         })
+    }
+
+    fn locked(&self) -> Result<HashSet<Locked>, Failure> {
+        locked(&read(&self.manifest.with_file_name(LOCKFILE))?)
     }
 }
 
@@ -442,24 +482,14 @@ fn in_line(item: &Item) -> String {
 
 /// The copy needs everything that the Cargo.toml of the workspace says, so this has to be the one.
 fn check_workspace(project: &Path) -> Result<(), Failure> {
-    let mut cargo = toolchain::cargo();
-    cargo
-        .current_dir(project)
-        .stderr(std::process::Stdio::inherit());
-    cargo.args(["locate-project", "--workspace", "--message-format=plain"]);
-    let output = cargo
-        .output()
-        .map_err(|e| toolchain::no_start("rustup", &e))?;
-    if !output.status.success() {
-        return Err(cannot_read(project));
-    }
-    let root = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let root = publish::workspace_manifest(project)?.ok_or_else(|| cannot_read(project))?;
     let real = |path: &Path| path.canonicalize().ok();
-    if real(Path::new(&root)) == real(&project.join(MANIFEST)) {
+    if real(&root) == real(&project.join(MANIFEST)) {
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "the project belongs to the Cargo workspace of {root}. `auris add` only works if the project has its own [workspace], as after `auris new`"
+        "the project belongs to the Cargo workspace of {}. `auris add` only works if the project has its own [workspace], as after `auris new`",
+        root.display()
     )))
 }
 
@@ -471,8 +501,13 @@ fn cannot_read(project: &Path) -> Failure {
 }
 
 /// Runs in the folder of the project, so that its settings for Cargo count for the copy too.
-fn cargo_add(project: &Path, manifest: &Path, request: &Request) -> Result<(), Failure> {
-    let mut cargo = toolchain::cargo();
+fn cargo_add(
+    project: &Path,
+    manifest: &Path,
+    request: &Request,
+    problem: &str,
+) -> Result<(), Failure> {
+    let mut cargo = toolchain::cargo_to_look()?;
     cargo.current_dir(project).args(["add", "--quiet"]);
     cargo.arg("--manifest-path").arg(manifest);
     let status = cargo
@@ -482,23 +517,19 @@ fn cargo_add(project: &Path, manifest: &Path, request: &Request) -> Result<(), F
     if status.success() {
         return Ok(());
     }
-    let hint = if request.private {
-        format!(
-            ". It was looked for in {REGISTRY}. If it is new there, pull the checkout first. For one from crates.io, add --registry crates-io"
-        )
-    } else {
-        String::new()
-    };
-    Err(Failure::failed(format!(
-        "Cargo cannot add {}. Its message is above{hint}",
-        request.name
-    )))
+    Err(Failure::failed(format!("{problem}. Its message is above")))
 }
 
-/// Everything that a build for the ESP32 on this computer can need. This downloads packages, but
-/// runs nothing of them.
-fn metadata(project: &Path, manifest: &Path) -> Result<Value, Failure> {
-    let mut cargo = toolchain::cargo();
+enum Systems {
+    /// The ESP32, and this computer for build scripts and macros.
+    Used,
+    All,
+}
+
+/// Everything that a build on these systems can need. This downloads packages, but runs nothing of
+/// them.
+fn metadata(project: &Path, manifest: &Path, systems: Systems) -> Result<Value, Failure> {
+    let mut cargo = toolchain::cargo_to_look()?;
     let output = cargo
         .current_dir(project)
         .arg("-vV")
@@ -506,14 +537,13 @@ fn metadata(project: &Path, manifest: &Path) -> Result<Value, Failure> {
         .map_err(|e| toolchain::no_start("rustup", &e))?;
     let version = String::from_utf8_lossy(&output.stdout).into_owned();
     let host = version.lines().find_map(|line| line.strip_prefix("host: "));
-    let mut cargo = toolchain::cargo();
+    let mut cargo = toolchain::cargo_to_look()?;
     cargo
         .current_dir(project)
         .args(["metadata", "--quiet", "--format-version=1"]);
     cargo.arg("--manifest-path").arg(manifest);
-    // Build scripts and macros need the packages for this computer. Without its name, Cargo lists
-    // the packages for all systems, which is too much, but never too little.
-    if let Some(host) = host {
+    // Without a name, Cargo lists the packages for all systems.
+    if let (Systems::Used, Some(host)) = (systems, host) {
         cargo.args(["--filter-platform", toolchain::TRIPLE]);
         cargo.args(["--filter-platform", host]);
     }
@@ -527,8 +557,56 @@ fn metadata(project: &Path, manifest: &Path) -> Result<Value, Failure> {
     toolchain::parse_metadata(&output.stdout)
 }
 
+/// What is new in the Cargo.lock of the copy, but not in `all`, which has the packages for the ESP32
+/// and this computer. A build on another system can use it, and run its build script there.
+fn elsewhere(
+    project: &Path,
+    copy: &Copy,
+    all: &Value,
+    known: &HashSet<Locked>,
+) -> Result<Vec<Value>, Failure> {
+    // Cargo.lock writes special characters in a Git address in another way.
+    let place = |source: &str| source.split(['?', '#']).next().map(str::to_owned);
+    let find = |all: &Value, [name, version, source, _]: &Locked| {
+        let mut packages = list(all, "packages");
+        let is_it = |p: &&Value| {
+            text(p, "name") == name
+                && text(p, "version") == version
+                && place(text(p, "source")) == place(source)
+        };
+        packages.find(is_it).cloned()
+    };
+    let now = copy.locked()?;
+    let mut new: Vec<_> = now
+        .difference(known)
+        .filter(|package| find(all, package).is_none())
+        .collect();
+    if new.is_empty() {
+        return Ok(Vec::new());
+    }
+    new.sort();
+    let every = metadata(project, &copy.manifest, Systems::All)?;
+    let row = |package: &Locked| {
+        let [name, version, source, _] = package;
+        let source = Some(source).filter(|source| !source.is_empty());
+        find(&every, package)
+            .unwrap_or_else(|| json!({"name": name, "version": version, "source": source}))
+    };
+    Ok(new.into_iter().map(row).collect())
+}
+
 fn label(package: &Value) -> String {
-    format!("{} {}", text(package, "name"), text(package, "version"))
+    visible(&format!(
+        "{} {}",
+        text(package, "name"),
+        text(package, "version")
+    ))
+}
+
+/// A Git address without its branch, tag or commit.
+fn git_address(package: &Value) -> Option<&str> {
+    let address = text(package, "source").strip_prefix("git+")?;
+    address.split(['?', '#']).next()
 }
 
 /// What of a package runs on this computer when Cargo builds it.
@@ -549,6 +627,10 @@ struct Found<'a> {
     wanted: &'a Value,
     /// Without `wanted`.
     others: Vec<&'a Value>,
+    /// What only other systems use.
+    elsewhere: &'a [Value],
+    /// What the project has already.
+    known: Vec<&'a Value>,
     /// Of the private registry, if Cargo knows it.
     address: Option<String>,
 }
@@ -556,10 +638,13 @@ struct Found<'a> {
 impl<'a> Found<'a> {
     fn new(
         metadata: &'a Value,
-        known: &HashSet<&str>,
+        known: &'a Value,
+        elsewhere: &'a [Value],
         name: &str,
         address: Option<String>,
     ) -> Result<Self, Failure> {
+        let known: Vec<_> = list(known, "packages").collect();
+        let ids: HashSet<_> = known.iter().map(|p| text(p, "id")).collect();
         let root = text(&metadata["resolve"], "root");
         let by_id = |id: &str| list(metadata, "packages").find(|p| text(p, "id") == id);
         let is_wanted = |p: &&Value| plain(text(p, "name")) == plain(name);
@@ -571,7 +656,7 @@ impl<'a> Found<'a> {
             .filter(is_wanted)
             .collect();
         // One name can be there twice, in two versions.
-        let new = direct.iter().find(|p| !known.contains(text(p, "id")));
+        let new = direct.iter().find(|p| !ids.contains(text(p, "id")));
         let wanted = new.or(direct.first()).copied().ok_or_else(|| {
             Failure::failed(format!(
                 "Cargo does not use {name}, although it is in {MANIFEST}. It may be optional there. Nothing was changed"
@@ -579,26 +664,39 @@ impl<'a> Found<'a> {
         })?;
         let others = list(metadata, "packages").filter(|p| {
             let id = text(p, "id");
-            id != text(wanted, "id") && !known.contains(id)
+            id != text(wanted, "id") && !ids.contains(id)
         });
         Ok(Self {
             wanted,
             others: others.collect(),
+            elsewhere,
+            known,
             address,
         })
     }
 
-    fn all(&self) -> impl Iterator<Item = &'a Value> {
+    /// For the ESP32 and this computer.
+    fn used(&self) -> impl Iterator<Item = &'a Value> {
         [self.wanted].into_iter().chain(self.others.iter().copied())
     }
 
+    fn all(&self) -> impl Iterator<Item = &'a Value> {
+        self.used().chain(self.elsewhere)
+    }
+
+    /// On this computer.
     fn runs_code(&self) -> impl Iterator<Item = (&'a Value, &'static str)> {
-        self.all().filter_map(|p| Some((p, code_of(p)?)))
+        self.used().filter_map(|p| Some((p, code_of(p)?)))
+    }
+
+    /// On any computer.
+    fn has_code(&self) -> bool {
+        self.all().any(|p| code_of(p).is_some())
     }
 
     /// Where a package comes from, for people.
     fn origin(&self, package: &Value) -> String {
-        match package["source"].as_str() {
+        visible(&match package["source"].as_str() {
             None => {
                 let folder = Path::new(text(package, "manifest_path")).parent();
                 format!("the folder {}", folder.unwrap_or(Path::new("")).display())
@@ -609,7 +707,7 @@ impl<'a> Found<'a> {
                 Some(address) => format!("Git, {address}"),
                 None => source.into(),
             },
-        }
+        })
     }
 
     /// Cargo writes `registry+` before the address of a registry with a Git index.
@@ -633,6 +731,14 @@ impl<'a> Found<'a> {
             .runs_code()
             .map(|(p, what)| format!("{}, with {what}", label(p)));
         lines.push(titled("Runs code on this computer when it is built", code));
+        if !self.elsewhere.is_empty() {
+            let rows = self.elsewhere.iter().map(|p| {
+                let code = code_of(p).map(|what| format!(", with {what}"));
+                let code = code.unwrap_or_default();
+                format!("{}, from {}{code}", label(p), self.origin(p))
+            });
+            lines.push(titled("Only for other systems", rows));
+        }
         let with_c = self
             .all()
             .filter(|p| p["metadata"]["auris"]["c_code"] == true)
@@ -655,11 +761,15 @@ impl<'a> Found<'a> {
                 ("from", string(&self.origin(package))),
             ]
         };
-        let code = self.runs_code().map(|(package, what)| {
+        let with_code = |package: &Value, what: String| {
             let mut row = row(package);
-            row.push(("what", string(what)));
+            row.push(("what", what));
             object(&row)
-        });
+        };
+        let code = self.runs_code();
+        let code = code.map(|(package, what)| with_code(package, string(what)));
+        let elsewhere = self.elsewhere.iter();
+        let elsewhere = elsewhere.map(|p| with_code(p, code_of(p).map_or("null".into(), string)));
         let mut fields = vec![("ok", "true".into())];
         fields.extend(row(self.wanted));
         fields.extend([
@@ -669,6 +779,7 @@ impl<'a> Found<'a> {
                 array(self.others.iter().map(|p| object(&row(p)))),
             ),
             ("runs_code", array(code)),
+            ("other_systems", array(elsewhere)),
         ]);
         fields
     }
@@ -732,31 +843,62 @@ fn describe(package: &Value, project: &Project) -> Result<String, Failure> {
     ))
 }
 
-/// What must not come from a registry of somebody else. The project's own packages are not new, so
-/// the ones of Auris that it has from Git or a folder are no fault.
+/// What must not come from somebody else. The project's own packages are not new, so the ones of
+/// Auris that it has from Git or a folder are no fault.
 fn check_names(found: &Found, owner: Option<&Owner>) -> Vec<String> {
+    let is_owned = |name: &str| owner.is_some_and(|owner| owner.owns(name));
+    // The person has chosen the place of the package that was asked for, and earlier that of Auris
+    // and of the owner's packages in the project.
+    let known = found.known.iter().copied();
+    let known = known.filter(|p| publish::is_auris(text(p, "name")) || is_owned(text(p, "name")));
+    let chosen: Vec<_> = known
+        .chain([found.wanted])
+        .filter_map(git_address)
+        .collect();
     let mut problems = Vec::new();
     for package in found.all() {
-        let name = text(package, "name");
-        // From a folder or from Git, somebody has chosen the place by hand.
-        let from_registry = package["source"]
-            .as_str()
-            .filter(|source| !source.starts_with("git+") && !found.is_private(source));
-        if from_registry.is_none() {
+        // Only a package in a folder can bring another one from a folder.
+        let Some(source) = package["source"].as_str() else {
+            continue;
+        };
+        let git = git_address(package);
+        if git.is_some_and(|address| chosen.contains(&address)) {
             continue;
         }
-        let origin = found.origin(package);
+        let (name, origin) = (text(package, "name"), found.origin(package));
         if publish::is_auris(name) {
+            let why = if git.is_some() {
+                "The project does not have Auris from there"
+            } else {
+                "Auris is in no registry"
+            };
             problems.push(format!(
-                "the package {name} from {origin} has the name of a package of Auris itself, which is in no registry"
+                "the package {name} from {origin} has the name of a package of Auris itself. {why}"
             ));
-        } else if owner.is_some_and(|owner| owner.owns(name)) {
+        } else if is_owned(name) && !found.is_private(source) {
             problems.push(format!(
-                "the package {name} comes from {origin}, but its name belongs to {REGISTRY}. Somebody else can have made it"
+                "the package {} comes from {origin}, but its name belongs to {REGISTRY}. Somebody else can have made it",
+                visible(name)
             ));
         }
     }
     problems
+}
+
+/// Cargo takes a package from the place in its own settings. If that is not the checkout, the names
+/// were compared with the wrong list.
+fn check_checkout(found: &Found, checkout: &Checkout) -> Result<Vec<String>, Failure> {
+    let mut problems = Vec::new();
+    for package in found.all().filter(|p| found.is_private(text(p, "source"))) {
+        if !checkout.lists(text(package, "name"), text(package, "version"))? {
+            problems.push(format!(
+                "{} comes from {REGISTRY}, but the checkout in {} does not have it. The settings for Cargo decide where it takes the package from, and that is another place. Name the checkout there with --checkout, or pull this one",
+                label(package),
+                checkout.folder().display()
+            ));
+        }
+    }
+    Ok(problems)
 }
 
 /// The same checks as in `auris build`. A message about the project itself names its real file.
@@ -779,7 +921,7 @@ fn check_metadata(
 
 /// Whether Cargo chose for the project what it chose for the copy.
 fn check_lock(project: &Path, before: &Files, copy: &Copy) -> Result<(), Failure> {
-    let shown = locked(&read(&copy.manifest.with_file_name(LOCKFILE))?)?;
+    let shown = copy.locked()?;
     let now = locked(&read(&project.join(LOCKFILE))?)?;
     // The copy does not know what the other packages of the workspace use.
     let old = match &before.lock {
@@ -801,8 +943,10 @@ fn check_lock(project: &Path, before: &Files, copy: &Copy) -> Result<(), Failure
     )))
 }
 
-/// Name, version, source and checksum of every package in a Cargo.lock.
-fn locked(text: &str) -> Result<HashSet<[String; 4]>, Failure> {
+/// Name, version, source and checksum of a package in a Cargo.lock.
+type Locked = [String; 4];
+
+fn locked(text: &str) -> Result<HashSet<Locked>, Failure> {
     let lock: DocumentMut = text
         .parse()
         .map_err(|e| Failure::failed(format!("cannot read {LOCKFILE}: {e}")))?;
@@ -931,22 +1075,60 @@ patch = { crates-io = { tiny = { path = "/p/tiny" } } }
             ("odd_one", Some(CRATES_IO), "belongs to auris-private"),
             ("embedded-hal", Some(CRATES_IO), ""),
             ("auris-kernel", Some(CRATES_IO), "a package of Auris itself"),
+            ("auris-kernel", Some(address), "a package of Auris itself"),
             // Somebody has written down the place by hand, as for Auris itself.
             ("auris-kernel", None, ""),
             ("auris-kernel", Some("git+https://example.com/x#1"), ""),
             ("acme-x", None, ""),
         ] {
             let package = package(name, source, &[]);
+            let elsewhere = [package.clone()];
             let found = Found {
                 wanted: &package,
                 others: vec![&package],
+                elsewhere: &elsewhere,
+                known: Vec::new(),
                 address: Some(address.into()),
             };
             let problems = check_names(&found, Some(&owner));
-            let count = if message.is_empty() { 0 } else { 2 };
+            let count = if message.is_empty() { 0 } else { 3 };
             assert_eq!(problems.len(), count, "{name} {source:?}");
             assert!(problems.iter().all(|p| p.contains(message)), "{problems:?}");
             assert!(check_names(&found, None).len() <= problems.len());
+        }
+    }
+
+    #[test]
+    fn a_package_from_git_brings_such_names_only_from_a_place_that_was_chosen() {
+        let owner = Owner {
+            prefix: "acme-".into(),
+            names: Vec::new(),
+        };
+        let git = |place: &str| format!("git+https://example.com/{place}");
+        let wanted = package("front", Some(&git("front?tag=v1#1")), &[]);
+        let auris = package("auris", Some(&git("auris?tag=v1#2")), &[]);
+        let tiny = package("tiny", Some(&git("tiny#3")), &[]);
+        for (name, place, right) in [
+            ("auris-kernel", "front#1", true),
+            ("auris-sht3x", "auris?tag=v2#4", true),
+            ("acme-x", "front?rev=5#5", true),
+            ("other", "far#6", true),
+            ("auris-kernel", "far#6", false),
+            ("Auris_kernel", "auris-2#6", false),
+            ("acme-x", "far#6", false),
+            // That the project uses something from there says nothing about Auris.
+            ("auris-kernel", "tiny#3", false),
+        ] {
+            let other = package(name, Some(&git(place)), &[]);
+            let found = Found {
+                wanted: &wanted,
+                others: vec![&other],
+                elsewhere: &[],
+                known: vec![&auris, &tiny],
+                address: None,
+            };
+            let problems = check_names(&found, Some(&owner));
+            assert_eq!(problems.is_empty(), right, "{name} {place}: {problems:?}");
         }
     }
 

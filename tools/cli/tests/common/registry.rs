@@ -72,7 +72,8 @@ impl World {
         write(
             at("bin/rustup"),
             &format!(
-                "#!/bin/sh\n[ \"$1 $2\" = \"run esp\" ] || exit 1\ncase $3 in\n  rustc) echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)' ;;\n  cargo) shift 3; exec '{}' \"$@\" ;;\n  *) exit 1 ;;\nesac\n",
+                "#!/bin/sh\n[ \"$1 $2\" = \"run esp\" ] || exit 1\ncase $3 in\n  rustc) [ \"$4\" = --print=sysroot ] && echo '{}' && exit\n    echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)' ;;\n  cargo) shift 3; exec '{}' \"$@\" ;;\n  *) exit 1 ;;\nesac\n",
+                cargo.parent().and_then(Path::parent).unwrap().display(),
                 cargo.display()
             ),
         );
@@ -116,6 +117,7 @@ impl World {
         command.env("PATH", env::join_paths(folders).unwrap());
         command.env("HOME", self.0.join("home"));
         command.env("CARGO_HOME", self.0.join("cargo"));
+        command.env("AURIS_HOME", self.0.join("auris"));
         command.env("TMPDIR", self.0.join("tmp"));
         command.env("GIT_CONFIG_NOSYSTEM", "1");
         for name in [
@@ -151,7 +153,8 @@ impl World {
         self.git(folder, &["commit", "-q", "--allow-empty", "-m", "Change"]);
     }
 
-    /// Writes and commits a package with this Cargo.toml.
+    /// Writes and commits a package with this Cargo.toml, and the Cargo.lock for it, if there can be
+    /// one.
     pub fn package(&self, folder: &str, manifest: &str) {
         write(self.0.join(folder).join("Cargo.toml"), manifest);
         write(self.0.join(folder).join(".gitignore"), "target\n");
@@ -159,6 +162,9 @@ impl World {
         if !code.exists() {
             write(code, "#![no_std]\npub const VALUE: u8 = 42;\n");
         }
+        let _ = fs::remove_file(self.0.join(folder).join("Cargo.lock"));
+        let mut lock = self.cargo(folder);
+        lock.args(["generate-lockfile", "-q"]).output().unwrap();
         self.commit(folder);
     }
 
@@ -215,6 +221,7 @@ impl World {
             assert!(said.contains(message), "{message:?} is not in {said}");
         }
         assert!(self.state() == before, "the checkout has changed: {said}");
+        self.leaves_nothing();
     }
 
     #[track_caller]
@@ -222,6 +229,16 @@ impl World {
         let output = self.publish(folder, &["--json"]);
         assert!(output.status.success(), "{output:?}");
         serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    /// No run has left its folder, neither in the Auris home nor among the temporary files.
+    #[track_caller]
+    pub fn leaves_nothing(&self) {
+        for folder in ["tmp", "auris/work"] {
+            let left = fs::read_dir(self.0.join(folder)).into_iter().flatten();
+            let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+            assert!(left.is_empty(), "{left:?}");
+        }
     }
 
     pub fn index(&self, path: &str) -> Vec<Value> {

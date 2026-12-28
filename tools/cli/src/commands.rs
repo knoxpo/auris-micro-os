@@ -381,7 +381,8 @@ Looks at a package in a copy of the project first: where it and every other new 
 whether they fit the project, and which of them run code on this computer when they are built.
 Then it asks. Before a yes, nothing of them runs and the project does not change. <package> is a
 name, or a name with a version, such as acme-pressure@1.2. Without a terminal it does not ask, and
-adds only packages that run no code, unless --allow-build-scripts is there.",
+adds only packages that run no code, unless --allow-build-scripts is there. The settings for Cargo
+decide where a package is taken from. --checkout only names the list of names to compare with.",
         options: &[
             flag("--registry", "<NAME>", publish::REGISTRY_HELP),
             flag(

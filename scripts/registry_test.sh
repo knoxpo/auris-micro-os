@@ -37,6 +37,8 @@ END
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$work/gitconfig
 printf '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n' >"$GIT_CONFIG_GLOBAL"
 commit() { (cd "$1" && git init -q && git add -A && git commit -q -m Start); }
+# Others can only make the same package again with its Cargo.lock.
+commit_package() { (cd "$1" && rustup run esp cargo generate-lockfile -q) && commit "$1"; }
 
 echo acme >"$packages/prefix"
 echo '{"dl":"https://packages.example.com/{crate}-{version}.crate"}' >"$packages/index/config.json"
@@ -51,14 +53,14 @@ cp drivers/vl53l0x/src/lib.rs "$work/distance/src"
   printf 'doctest = false\n[dependencies]\nembedded-hal = "1"\n'
 } >"$work/distance/Cargo.toml"
 echo target >"$work/distance/.gitignore"
-commit "$work/distance"
+commit_package "$work/distance"
 (cd "$work/distance" && "$auris" publish --checkout "$packages")
 
 # One whose build script leaves a file behind.
 printf '[package]\nname = "acme-script"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\ndescription = "A test"\npublish = ["auris-private"]\n[package.metadata.auris]\nschema = 1\nkind = "library"\n' >"$work/script/Cargo.toml"
 echo '#![no_std]' >"$work/script/src/lib.rs"
 echo "fn main() { std::fs::write(\"$work/ran\", \"\").unwrap() }" >"$work/script/build.rs"
-commit "$work/script"
+commit_package "$work/script"
 (cd "$work/script" && "$auris" publish --checkout "$packages")
 rm "$work/ran"
 
