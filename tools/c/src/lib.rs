@@ -114,11 +114,15 @@ impl Job {
         let common = self.options(&tools)?;
         let mut lines = String::from("cargo:rerun-if-changed=src\n");
         let mut objects = Vec::new();
-        for file in files {
-            // One folder for all, so the name says which it is.
-            let object = self.out.join(format!("{}.o", file.replace('/', "-")));
+        let read = self.out.join("read.d");
+        for (number, file) in files.iter().enumerate() {
+            // One folder for all. With the number, src/a/b.c and src/a-b.c do not get the same name.
+            let name = format!("{number}-{}.o", file.replace('/', "-"));
+            let object = self.out.join(name);
             let mut command = self.command(&tools.compiler);
             command.args(&common).args(options);
+            // Lists what it reads.
+            command.args(["-MD", "-MT", "object", "-MF"]).arg(&read);
             command.args(["-c", file, "-o"]).arg(&object);
             let output = self.start(&mut command, &tools)?;
             let text = String::from_utf8_lossy(&output.stderr);
@@ -132,7 +136,25 @@ impl Job {
             for line in text.lines() {
                 lines += &format!("cargo:warning={line}\n");
             }
+            let list = fs::read_to_string(&read)
+                .map_err(|e| format!("cannot read {}: {e}", read.display()))?;
+            self.only_from_src(&names_in(&list), &tools)?;
             objects.push(object);
+        }
+        // One object for all. From an archive, the linker takes only the objects that it still needs.
+        // If two packages had a function of the same name, it could give one the function of the
+        // other without a word. Now it takes all of a package or nothing, and refuses such a name.
+        let joined = self.out.join("all.o");
+        let mut command = self.command(&tools.compiler);
+        command.args(["-r", "-nostdlib"]).args(&objects);
+        command.arg("-o").arg(&joined);
+        let output = self.start(&mut command, &tools)?;
+        if !output.status.success() {
+            return Err(format!(
+                "the C files of the package {} do not fit together:\n{}",
+                self.name,
+                String::from_utf8_lossy(&output.stderr).trim_end()
+            ));
         }
 
         let library = format!("{}_c", self.name.replace('-', "_"));
@@ -147,7 +169,7 @@ impl Job {
         let mut command = self.command(&tools.archiver);
         // D leaves out dates and users. The one of macOS does not know it.
         command.arg(if self.is_chip() { "crsD" } else { "crs" });
-        command.arg(&archive).args(&objects);
+        command.arg(&archive).arg(&joined);
         let output = self.start(&mut command, &tools)?;
         if !output.status.success() {
             return Err(format!(
@@ -200,6 +222,31 @@ impl Job {
         Ok(options)
     }
 
+    /// Cargo compiles again only after a change inside `src`, so nothing else may be read, except the
+    /// headers of the compiler. This computer has those of its system in many places, so there any full
+    /// path is fine. A build for the ESP32 still finds a wrong one.
+    fn only_from_src(&self, read: &[String], tools: &Tools) -> Result<(), String> {
+        let real = |path: &Path| {
+            fs::canonicalize(path).map_err(|e| format!("cannot find {}: {e}", path.display()))
+        };
+        let folder = Path::new(&self.folder);
+        let mut allowed = vec![real(&folder.join("src"))?];
+        if self.is_chip() {
+            allowed.push(real(Path::new(&self.headers(tools)?))?);
+        }
+        let system = |name: &&String| !self.is_chip() && Path::new(name).is_absolute();
+        for name in read.iter().filter(|name| !system(name)) {
+            let path = real(&folder.join(name))?;
+            if !allowed.iter().any(|folder| path.starts_with(folder)) {
+                return Err(format!(
+                    "the C code of the package {} reads {name}, which is outside its folder src. A change there would not compile it again, so move it into src",
+                    self.name
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// The folder of the headers that belong to the compiler.
     fn headers(&self, tools: &Tools) -> Result<String, String> {
         let mut command = self.command(&tools.compiler);
@@ -238,6 +285,25 @@ impl Job {
             }
         })
     }
+}
+
+/// The files in a list that the compiler has written for `make`, such as `object: src/a.c src/a\ b.h`.
+fn names_in(list: &str) -> Vec<String> {
+    let list = list.strip_prefix("object:").unwrap_or(list);
+    let list = list.replace("\r\n", "\n").replace("\\\n", " ");
+    let mut names = vec![String::new()];
+    let mut letters = list.chars().peekable();
+    while let Some(letter) = letters.next() {
+        let next = letters.peek().copied();
+        let last = names.last_mut().unwrap();
+        match (letter, next) {
+            ('\\', Some(' ' | '#')) | ('$', Some('$')) => last.extend(letters.next()),
+            _ if letter.is_whitespace() => names.push(String::new()),
+            _ => last.push(letter),
+        }
+    }
+    names.retain(|name| !name.is_empty());
+    names
 }
 
 fn check_name(file: &str) -> Result<(), String> {
@@ -312,11 +378,64 @@ mod tests {
         let source = "const char *file(void) { return __FILE__; }\n";
         let job = job("paths", source);
         job.run(&["src/more/a.c"], &[]).unwrap();
-        let object = fs::read(job.out.join("src-more-a.c.o")).unwrap();
+        // Not all.o: the linker of macOS writes there where it has found this one. That stays here, and
+        // scripts/project_test.sh looks at a whole program for the ESP32.
+        let object = fs::read(job.out.join("0-src-more-a.c.o")).unwrap();
         let has = |text: &str| object.windows(text.len()).any(|w| w == text.as_bytes());
         assert!(!has(&job.folder));
         assert!(has("/cargo/deps/my-sensor-1.2.3"));
         fs::remove_dir_all(&job.folder).unwrap();
+    }
+
+    #[test]
+    fn files_with_similar_paths_are_all_in_the_library() {
+        let job = job("similar", "int one(void) { return 1; }\n");
+        let second = Path::new(&job.folder).join("src/more-a.c");
+        fs::write(&second, "int two(void) { return 2; }\n").unwrap();
+        let files = ["src/more/a.c", "src/more-a.c"];
+        job.run(&files, &[]).unwrap();
+        let library = fs::read(job.out.join("libmy_sensor_c.a")).unwrap();
+        for name in [&b"one"[..], b"two"] {
+            assert!(library.windows(3).any(|w| w == name));
+        }
+        // The same name twice in one package.
+        fs::write(&second, "int one(void) { return 2; }\n").unwrap();
+        let error = job.run(&files, &[]).unwrap_err();
+        assert!(
+            error.starts_with("the C files of the package my-sensor do not fit together:\n"),
+            "{error}"
+        );
+        fs::remove_dir_all(&job.folder).unwrap();
+    }
+
+    #[test]
+    fn headers_only_from_src() {
+        let job = job("headers", "#include \"b c#.h\"\nint a = B;\n");
+        let folder = Path::new(&job.folder);
+        fs::create_dir(folder.join("shared")).unwrap();
+        let run = |option| job.run(&["src/more/a.c"], &[option]);
+        for (place, option) in [("src", "-Isrc"), ("shared", "-Ishared")] {
+            let header = folder.join(place).join("b c#.h");
+            fs::write(&header, "#define B 1\n").unwrap();
+            let result = run(option);
+            fs::remove_file(header).unwrap();
+            if place == "src" {
+                result.unwrap();
+            } else {
+                assert_eq!(
+                    result.unwrap_err(),
+                    "the C code of the package my-sensor reads shared/b c#.h, which is outside its folder src. A change there would not compile it again, so move it into src"
+                );
+            }
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_list_of_the_compiler_is_read() {
+        let list = "object: src/a.c \\\n C:\\gcc\\stdint.h src/b\\ c.h \\\n src/\\#$$.h\n";
+        let names = ["src/a.c", "C:\\gcc\\stdint.h", "src/b c.h", "src/#$.h"];
+        assert_eq!(names_in(list), names);
     }
 
     #[test]
