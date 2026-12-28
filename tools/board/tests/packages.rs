@@ -2,8 +2,8 @@
 //! not. Each is the package below with one change.
 
 use auris_board::{
-    Binding, Interface, Kind, PROFILES, Package, Part, SETTINGS, TARGETS, Target, check_packages,
-    lines, read_with,
+    Binding, Interface, Kind, PROFILES, Package, Part, SETTINGS, TARGETS, Target, check_c_code,
+    check_packages, lines, read_with,
 };
 
 const DRIVER: &str = r#"[package]
@@ -125,6 +125,12 @@ fn each_rule_has_a_passing_and_a_failing_example() {
             "heap = true",
             "heaps = 1\nheap = false",
             "unknown setting heaps",
+        ),
+        (
+            "heap = false",
+            "heap = false\nc_code = true",
+            "c_code = 1\nheap = false",
+            "c_code in [package.metadata.auris] has to be true or false",
         ),
         (
             "kind = \"driver\"",
@@ -306,11 +312,17 @@ fn each_kind_has_its_own_settings() {
     for (kind, more, message) in [
         ("service", "uses = [\"a.v1\"]\n", ""),
         ("library", "", ""),
+        ("library", "c_code = true\n", ""),
+        (
+            "board",
+            "target = \"esp32-wroom-32\"\nc_code = true\n",
+            ":7: unknown setting c_code",
+        ),
         ("board", one, ""),
         (
             "library",
             "heap = true\n",
-            ":6: unknown setting heap in [package.metadata.auris]. The settings there are: schema, kind, profiles, chips, provides, uses",
+            ":6: unknown setting heap in [package.metadata.auris]. The settings there are: schema, kind, profiles, c_code, chips, provides, uses",
         ),
         (
             "board",
@@ -380,11 +392,23 @@ fn every_wrong_package_is_reported() {
 }
 
 #[test]
+fn c_code_has_to_be_marked() {
+    let found = |text: &str| check_c_code("a", text.to_owned()).map(|p| p.to_string());
+    let marked = DRIVER.replace("heap", "c_code = true\nheap");
+    assert_eq!(found(&marked), None);
+    let message = "the package pressure contains C code or a finished library, but does not say so. Write c_code = true";
+    assert_eq!(found(DRIVER), Some(format!("a:5: {message}")));
+    let denied = marked.replace("true", "false");
+    assert_eq!(found(&denied), Some(format!("a:14: {message}")));
+}
+
+#[test]
 fn everything_in_the_file_is_read() {
     let package = Package::read("a", DRIVER.to_owned()).unwrap();
     assert_eq!(package.name, "pressure");
     assert_eq!(package.chips, ["esp32"]);
     assert_eq!(package.profiles, ["micro"]);
+    assert!(!package.c_code);
     let expected = Kind::Driver {
         bind: vec![Binding {
             name: "bus".into(),

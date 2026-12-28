@@ -1,0 +1,11 @@
+[package]
+name = "auris-c"
+description = "Compiles the C source of a package, from its build script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false

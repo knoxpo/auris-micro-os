@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "drivers/*", "ports/*/*", "tools/*", "examples/*/*"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.
-default-members = ["crates/*", "drivers/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]
+default-members = ["crates/*", "drivers/*", "examples/packages/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]
 
 [workspace.package]
 version = "0.1.0-preview.1"
@@ -36,8 +36,12 @@ auris-radio-esp32 = { path = "ports/esp32/radio" }
 auris-runtime-esp32 = { path = "ports/esp32/runtime" }
 auris-start-esp32 = { path = "ports/esp32/start" }
 
-# These run on this computer: they check board files and pack images.
+# An example of a package with a driver in C.
+auris-sht3x = { path = "examples/packages/sht3x" }
+
+# These run on this computer: they check board files, compile the C source of packages and pack images.
 auris-board = { path = "tools/board" }
+auris-c = { path = "tools/c" }
 auris-pack = { path = "tools/pack" }
 
 # The traits between chip drivers and the drivers of components. They hold no code of their own.

@@ -95,6 +95,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-c"
+version = "0.1.0-preview.1"
+
+[[package]]
 name = "auris-chip-esp32"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -202,6 +206,14 @@ name = "auris-runtime-esp32"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-chip-esp32",
+]
+
+[[package]]
+name = "auris-sht3x"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-c",
+ "embedded-hal 1.0.0",
 ]
 
 [[package]]
@@ -803,6 +815,14 @@ name = "example-esp32-buttons"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
+]
+
+[[package]]
+name = "example-esp32-c-driver-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-sht3x",
 ]
 
 [[package]]

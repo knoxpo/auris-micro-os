@@ -44,7 +44,7 @@ riscv() {
 }
 esp32() {
   # Every crate in the workspace, except the tools for this computer.
-  build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board &&
+  build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
     no_paths_in_examples &&
     refuses_unoptimised &&
     scripts/own_code.sh

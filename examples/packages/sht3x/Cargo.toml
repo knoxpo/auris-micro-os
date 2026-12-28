@@ -1,0 +1,32 @@
+[package]
+name = "auris-sht3x"
+description = "Driver in C for the temperature and humidity sensors SHT30, SHT31 and SHT35"
+# Two versions of the C code cannot be in one program, and with this Cargo says so.
+links = "auris_sht3x"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+chips = ["esp32"]
+c_code = true
+stack_bytes = 176
+buffer_bytes = 6
+heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+
+[lib]
+doctest = false
+
+[dependencies]
+embedded-hal.workspace = true
+
+[build-dependencies]
+auris-c.workspace = true
