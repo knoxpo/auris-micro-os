@@ -32,9 +32,11 @@ dependencies = [
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
+ "auris-link",
  "auris-macros",
  "auris-mock-indicator",
  "auris-power",
+ "auris-shell",
  "auris-start-esp32",
  "auris-supervisor",
  "auris-vl53l0x",
@@ -837,6 +839,13 @@ name = "esp-wifi-sys-esp32"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a263f718a730e25be23d69aef9982b832a15400a3e8c60b02a31158679fed426"
+
+[[package]]
+name = "example-esp32-apps"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
 
 [[package]]
 name = "example-esp32-async-test"

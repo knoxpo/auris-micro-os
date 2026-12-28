@@ -21,6 +21,9 @@ use crate::{monitor, output::Failure, serial::Serial};
 const OPEN: (u32, Duration) = (8, Duration::from_millis(1000));
 const LIST: (u32, Duration) = (5, Duration::from_millis(1000));
 const RUN: (u32, Duration) = (10, Duration::from_millis(1500));
+/// How often to ask for the end of a command that has started. It answers after that end, however long the
+/// command takes, or says that it does not know it any more, if it has restarted.
+const STARTED: Duration = Duration::from_millis(3000);
 /// The rest of a frame does not come any more after this long.
 const QUIET: Duration = Duration::from_millis(1000);
 
@@ -51,6 +54,10 @@ pub enum End {
     Silent,
     /// The command was sent, and may have run or not.
     Unknown,
+    /// It has started, and nobody waits for it any more.
+    Running,
+    /// It has started, and the device does not know it any more.
+    Forgotten,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,17 +70,34 @@ pub struct Device {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
+    /// Empty if somebody types no app in front of the name.
+    pub app: String,
     pub name: String,
     pub arguments: String,
     pub help: String,
+}
+
+impl Command {
+    /// What somebody types, without the arguments.
+    pub fn call(&self) -> String {
+        match self.app.as_str() {
+            "" => self.name.clone(),
+            app => format!("{app} {}", self.name),
+        }
+    }
 }
 
 enum Step {
     /// With the line to run after that.
     Open(Option<String>),
     List(u8),
-    /// With the place in the output that comes next.
-    Run(String, u16),
+    Run {
+        line: String,
+        /// The place in the output that comes next.
+        next: u16,
+        /// The device has said so.
+        has_started: bool,
+    },
 }
 
 struct Asked {
@@ -143,10 +167,23 @@ impl Link {
         self.asked.is_some()
     }
 
+    /// Whether a command has started, and not ended yet.
+    pub fn is_running(&self) -> bool {
+        let step = self.asked.as_ref().map(|asked| &asked.step);
+        matches!(
+            step,
+            Some(Step::Run {
+                has_started: true,
+                ..
+            })
+        )
+    }
+
     /// Waits for no answer any more. Returns how the command ends with that.
     pub fn give_up(&mut self) -> End {
         match self.asked.take().map(|asked| asked.step) {
-            Some(Step::Run(..)) => End::Unknown,
+            Some(Step::Run { has_started, .. }) if has_started => End::Running,
+            Some(Step::Run { .. }) => End::Unknown,
             _ => End::Silent,
         }
     }
@@ -191,7 +228,7 @@ impl Link {
         let request = match &asked.step {
             Step::Open(_) => Request::Open { session },
             Step::List(command) => Request::List { command: *command },
-            Step::Run(line, _) => Request::Run { session, line },
+            Step::Run { line, .. } => Request::Run { session, line },
         };
         let mut buffer = [0; room(4 + MAX_LINE)];
         let bytes = encode(&mut buffer, request.kind(), asked.number, |to| {
@@ -211,7 +248,10 @@ impl Link {
         let (tries, wait) = match asked.step {
             Step::Open(_) => OPEN,
             Step::List(_) => LIST,
-            Step::Run(..) => RUN,
+            Step::Run {
+                has_started: true, ..
+            } => (u32::MAX, STARTED),
+            Step::Run { .. } => RUN,
         };
         if asked.since.elapsed() < wait {
             return Ok(());
@@ -266,20 +306,25 @@ impl Link {
                     version,
                 }));
                 match line.take() {
-                    Some(line) => self.ask(Step::Run(line, 0))?,
+                    Some(line) => self.ask(Step::Run {
+                        line,
+                        next: 0,
+                        has_started: false,
+                    })?,
                     None => self.asked = None,
                 }
             }
             (
                 Step::List(_),
                 Reply::Command {
+                    app,
                     name,
                     arguments,
                     help,
-                    ..
                 },
             ) => {
                 events.push(Event::Listed(Some(Command {
+                    app: app.to_owned(),
                     name: name.to_owned(),
                     arguments: arguments.to_owned(),
                     help: help.to_owned(),
@@ -290,7 +335,11 @@ impl Link {
                 events.push(Event::Listed(None));
                 self.asked = None;
             }
-            (Step::Run(_, next), Reply::Output { at, text }) => {
+            (Step::Run { has_started, .. }, Reply::Started) => {
+                *has_started = true;
+                asked.since = Instant::now();
+            }
+            (Step::Run { next, .. }, Reply::Output { at, text }) => {
                 // One that is behind came twice.
                 let ahead = at.wrapping_sub(*next) as i16;
                 if ahead > 0 {
@@ -303,7 +352,7 @@ impl Link {
                     events.push(Event::Output(text.to_owned()));
                 }
             }
-            (Step::Run(_, next), Reply::Ended { length, problem }) => {
+            (Step::Run { next, .. }, Reply::Ended { length, problem }) => {
                 let missing = length.wrapping_sub(*next);
                 if missing > 0 {
                     events.push(Event::Missing(missing.into()));
@@ -314,12 +363,13 @@ impl Link {
                 }));
                 self.asked = None;
             }
-            (Step::Run(..), Reply::Refused(why)) => {
+            (Step::Run { has_started, .. }, Reply::Refused(why)) => {
                 events.push(Event::End(match why {
                     Refusal::Unknown => End::UnknownCommand,
                     Refusal::Arguments => End::WrongArguments,
                     // It opened this session a moment ago. So it has restarted since, or another program
                     // talks to it. An earlier try may have run.
+                    Refusal::NoSession | Refusal::TooLate if *has_started => End::Forgotten,
                     Refusal::NoSession | Refusal::TooLate => End::Unknown,
                 }));
                 self.asked = None;

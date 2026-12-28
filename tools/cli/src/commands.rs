@@ -183,11 +183,24 @@ window, waits for a board that is unplugged, and connects again.",
         word: "<command>",
         details: "\
 Asks the running device, without a restart: which threads there are, how much of their stacks
-they used, what the last crashes left. The program needs the feature `shell` of Auris.
+they used, what the last crashes left. The program needs the feature `shell` of Auris, and can
+bring commands of its own.
 With <command>, in quotes if it has several words, it runs only that one. Then the exit code is
 0 if it worked, 1 if the device says no, 2 for a command or arguments that do not exist, and 3
-if no shell answers or nobody knows if the command ran.",
-        options: &[PORT],
+if no shell answers, the time is over, or nobody knows if the command ran.",
+        options: &[
+            PORT,
+            flag(
+                "--app",
+                "<NAME>",
+                "only this app: its commands, without its name, and what it prints",
+            ),
+            flag(
+                "--timeout",
+                "<N>",
+                "wait this many seconds for the end of <command>, and not 60",
+            ),
+        ],
         example: "auris shell \"priority 1 5\"",
         run: shell::run,
     },

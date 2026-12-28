@@ -831,7 +831,7 @@ use auris::{Duration, ThreadCx, shell::{self, Access}};
 const ACCESS: Access = Access { product: "device" };
 #[auris::thread(priority = 2, stack = shell::STACK)]
 fn console(cx: ThreadCx) -> ! {
-    shell::over_cable(cx, &ACCESS)
+    shell::over_cable(cx, &ACCESS, shell::commands![])
 }
 #[auris::main(priority = 5, stack = 4096, threads = [console])]
 fn main(cx: ThreadCx) -> ! {

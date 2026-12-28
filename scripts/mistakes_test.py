@@ -1,5 +1,5 @@
-"""Compiles each file in crates/auris/tests/mistakes, and in mistakes_async with the feature `async`, and
-compares what the compiler says about it with the comments in the file:
+"""Compiles each file in crates/auris/tests/mistakes, in mistakes_async with the feature `async` and in
+mistakes_shell with the feature `shell`, and compares what the compiler says about it with the comments in the file:
 
     //~ error at `prio`: there is no setting `prio`. There are `priority` and `stack`
     //~ also: a text that has to be somewhere in the same message
@@ -9,7 +9,8 @@ it. The first line of the message has to be equal, and there may be no other mes
 the comment `error` has to compile. It goes as far as `cargo check`. Argument: the folder for builds."""
 import json, os, re, subprocess, sys
 
-FOLDERS = {"crates/auris/tests/mistakes": [], "crates/auris/tests/mistakes_async": ["--features=async"]}
+FOLDERS = {"crates/auris/tests/mistakes": [], "crates/auris/tests/mistakes_async": ["--features=async"],
+           "crates/auris/tests/mistakes_shell": ["--features=shell"]}
 
 
 def libraries(target, features):

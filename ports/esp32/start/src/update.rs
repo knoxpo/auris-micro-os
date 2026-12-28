@@ -64,15 +64,17 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
     run(cx, product, ready, |_, _| ())
 }
 
-/// The same with the shell beside it, in this one thread. The stack is [`STACK`] too.
+/// The same with the shell beside it, in this one thread. The stack is [`STACK`] too. `commands` are those
+/// of the program, as for `shell::over_cable`. While one runs, no update goes on.
 #[cfg(feature = "shell")]
 pub fn with_shell(
     cx: ThreadCx,
     product: &Product,
     ready: fn() -> Result<(), NotReady>,
     access: &crate::shell::Access,
+    commands: &'static auris_shell::Commands,
 ) -> ! {
-    let mut shell = auris_shell::Shell::new(access.product);
+    let mut shell = auris_shell::Shell::new(access.product, commands);
     run(cx, product, ready, |cx, input| {
         crate::shell::take(&mut shell, cx, input);
     })

@@ -16,7 +16,10 @@ pub fn reply(reply: &Reply, number: u16, send: Send) {
     }
 }
 
-/// Collects text, and sends it in pieces.
+/// Takes what a command prints, with `write!` and `writeln!`. It goes to whoever has sent the command.
+///
+/// It takes any amount, and never fails. Once 113 bytes have come together, it sends them, and waits
+/// until the serial line has room.
 pub struct Out<'a> {
     send: Send<'a>,
     /// The number of the command, if it came in a frame. Otherwise this is a terminal.
@@ -28,7 +31,7 @@ pub struct Out<'a> {
 }
 
 impl<'a> Out<'a> {
-    pub fn new(send: Send<'a>, number: Option<u16>) -> Self {
+    pub(crate) fn new(send: Send<'a>, number: Option<u16>) -> Self {
         Self {
             send,
             number,
@@ -61,8 +64,15 @@ impl<'a> Out<'a> {
         self.sent = self.sent.wrapping_add(text.len() as u16);
     }
 
+    /// The command runs from now on. So the computer waits for its end, however long that takes.
+    pub(crate) fn start(&mut self) {
+        if let Some(number) = self.number {
+            reply(&Reply::Started, number, self.send);
+        }
+    }
+
     /// Sends the rest, and returns how much it was in all.
-    pub fn end(mut self) -> u16 {
+    pub(crate) fn end(mut self) -> u16 {
         self.flush();
         self.sent
     }

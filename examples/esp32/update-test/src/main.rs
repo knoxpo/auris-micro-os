@@ -63,7 +63,7 @@ fn updates(cx: ThreadCx) -> ! {
         const ACCESS: auris::shell::Access = auris::shell::Access {
             product: PRODUCT.name,
         };
-        update::with_shell(cx, &PRODUCT, ready, &ACCESS)
+        update::with_shell(cx, &PRODUCT, ready, &ACCESS, auris::shell::commands![])
     }
     #[cfg(not(feature = "shell"))]
     update::over_cable(cx, &PRODUCT, ready)

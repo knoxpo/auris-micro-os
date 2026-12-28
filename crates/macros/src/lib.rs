@@ -1,5 +1,6 @@
-//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]` and `#[auris::task]`.
+//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]` and `#[auris::command]`.
 
+mod command;
 mod entry;
 
 use std::{env, path::Path};
@@ -36,6 +37,12 @@ pub fn task(settings: TokenStream, item: TokenStream) -> TokenStream {
     let mut task = TokenStream::from(entry::task(settings.into()));
     task.extend(item);
     task
+}
+
+/// Described in the `auris` package, which passes it on with its feature `shell`.
+#[proc_macro_attribute]
+pub fn command(settings: TokenStream, item: TokenStream) -> TokenStream {
+    command::expand(settings.into(), item.into()).into()
 }
 
 fn module() -> Result<String, String> {

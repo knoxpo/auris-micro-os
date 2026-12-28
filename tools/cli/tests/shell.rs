@@ -5,6 +5,8 @@
 mod common;
 
 use std::{
+    any::Any,
+    fmt::Write as _,
     fs::File,
     io::{Read, Write},
     os::fd::AsRawFd,
@@ -21,7 +23,8 @@ use std::{
 use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
-    Activity, BUFFER, Device, MAX_FRAME, NotChanged, Reply, Request, Shell, State, Thread,
+    Activity, App, Arguments, BUFFER, Commands, Device, MAX_FRAME, NotChanged, Reply, Request,
+    Shell, State, Thread,
 };
 use common::{Board, CTRL_C, DOWN, ENTER, MAKING, Terminal, UP, auris};
 
@@ -42,6 +45,49 @@ enum Fate {
 use Fate::*;
 
 const FATES: [Fate; 6] = [Lost, Damaged, Doubled, Cut, Short, Late];
+
+const NONE: &Commands = &Commands::new(&[]);
+
+/// Two apps with a command of the same name.
+const APPS: &Commands = &Commands::new(&[
+    &App::new(
+        "lights",
+        &[
+            auris_shell::Command::new("level", "<percent>", "Sets the brightness", |cx, a| {
+                level(cx, "lights", a)
+            }),
+            // Says nothing for this many seconds.
+            auris_shell::Command::new("wait", "<seconds>", "Waits", |_, mut a| {
+                let seconds = a.take::<u8>()?;
+                let out = a.end()?;
+                sleep(Duration::from_secs(seconds.into()));
+                Some(writeln!(out, "waited {seconds} s").map_err(Into::into))
+            }),
+        ],
+    ),
+    &App::new(
+        "heater",
+        &[auris_shell::Command::new(
+            "level",
+            "<degrees>",
+            "Sets the temperature",
+            |cx, a| level(cx, "heater", a),
+        )],
+    ),
+]);
+
+fn level(cx: &dyn Any, app: &str, mut arguments: Arguments) -> Option<auris_shell::Result> {
+    let value = arguments.take::<u8>()?;
+    let out = arguments.end()?;
+    let levels = cx.downcast_ref::<Levels>().unwrap();
+    let line = format!("{app} at {value}");
+    let _ = writeln!(out, "{line}");
+    levels.lock().unwrap().push(line);
+    Some(Ok(()))
+}
+
+/// What the commands of the apps have set.
+type Levels = Mutex<Vec<String>>;
 
 /// What the commands reach.
 struct Hardware {
@@ -109,7 +155,9 @@ impl Device for Hardware {
 
 struct Chip {
     hardware: Hardware,
+    levels: Levels,
     line: Reader<BUFFER>,
+    commands: &'static Commands,
     shell: Shell,
     /// A program without a shell.
     has_none: bool,
@@ -138,8 +186,10 @@ impl Chip {
                 outputs_on: true,
                 restarts: Vec::new(),
             },
+            levels: Levels::default(),
             line: Reader::new(),
-            shell: Shell::new("lamp"),
+            commands: NONE,
+            shell: Shell::new("lamp", NONE),
             has_none: false,
             requests: 0,
             replies: 0,
@@ -152,56 +202,64 @@ impl Chip {
         }
     }
 
-    fn reset(&mut self) {
-        self.line = Reader::new();
-        self.shell = Shell::new("lamp");
+    fn with_apps() -> Self {
+        Self {
+            commands: APPS,
+            shell: Shell::new("lamp", APPS),
+            ..Self::new()
+        }
     }
 
-    /// Takes one frame from the computer, and returns what the chip sends.
-    fn take(&mut self, frame: &[u8]) -> Vec<u8> {
+    fn reset(&mut self) {
+        self.line = Reader::new();
+        self.shell = Shell::new("lamp", self.commands);
+    }
+
+    /// Takes one frame from the computer. What the chip sends goes out at once, as on a real line.
+    fn take(&mut self, frame: &[u8], out: &mut dyn FnMut(&[u8])) {
+        const RESET: &[u8] = b"ets Jul 29 2019\r\nstarting\n";
         let number = self.requests;
         self.requests += 1;
         if self.has_none {
-            return self.prints.to_vec();
+            return out(self.prints);
         }
         if self.resets_at == Some((number, false)) {
             self.reset();
-            return b"ets Jul 29 2019\r\nstarting\n".to_vec();
+            return out(RESET);
         }
+        let resets_after = self.resets_at == Some((number, true));
+        let is_mute = number >= self.mute_from;
         let (at, fate) = self.to_device;
         let fate = if at == number { fate } else { Arrives };
-        let arrives = bend(frame, fate, &mut self.late[0]);
-        let mut out = Vec::new();
-        for byte in arrives {
+        for byte in bend(frame, fate, &mut self.late[0]) {
             let Some(input) = self.line.take(byte) else {
                 continue;
             };
-            let mut sent = Vec::new();
             let before = self.hardware.restarts.len();
-            self.shell.take(&input, &mut self.hardware, &mut |bytes| {
-                sent.push(bytes.to_vec());
-            });
-            for reply in sent {
+            let mut send = |reply: &[u8]| {
                 let (at, fate) = self.to_computer;
                 let fate = match () {
-                    () if number >= self.mute_from => Lost,
+                    () if is_mute => Lost,
                     () if at == self.replies => fate,
                     () => Arrives,
                 };
                 self.replies += 1;
-                out.extend(self.prints);
-                out.extend(bend(&reply, fate, &mut self.late[1]));
-            }
-            out.extend(self.prints);
+                let reply = bend(reply, fate, &mut self.late[1]);
+                if !resets_after {
+                    out(&[self.prints, &reply].concat());
+                }
+            };
+            self.shell
+                .take(&input, &self.levels, &mut self.hardware, &mut send);
+            out(self.prints);
             if self.hardware.restarts.len() > before {
                 self.reset();
             }
         }
-        if self.resets_at == Some((number, true)) {
+        if resets_after {
             self.reset();
-            return b"ets Jul 29 2019\r\nstarting\n".to_vec();
+            out(RESET);
         }
-        out
     }
 }
 
@@ -402,9 +460,10 @@ fn play(line: &mut File, chip: &Mutex<Chip>, stop: &AtomicBool) {
             // Everything from the computer is a frame, with a zero at both ends.
             frame.push(byte);
             if byte == 0 && frame.len() > 1 {
-                let out = chip.lock().unwrap().take(&frame);
+                chip.lock().unwrap().take(&frame, &mut |out| {
+                    let _ = line.write_all(out);
+                });
                 frame.clear();
-                let _ = line.write_all(&out);
             }
         }
     }
@@ -493,6 +552,11 @@ fn a_line_that_no_device_takes_is_refused_at_once() {
         (&["threads\nrestart"], "only ASCII"),
         (&[&long], "at most 120"),
         (&["--json"], "needs a command"),
+        (&["--timeout", "5"], "--timeout needs a command"),
+        (&["threads", "--timeout", "0"], "from 1 to 86400"),
+        (&["threads", "--timeout", "1.5"], "from 1 to 86400"),
+        (&["threads", "--app", "my lights"], "has no space"),
+        (&["threads", "--app", &long], "at most 120"),
         (&[], "nobody can type here"),
     ] {
         let output = board.run(args);
@@ -507,8 +571,8 @@ fn a_line_that_no_device_takes_is_refused_at_once() {
 /// once, and the computer says that it worked and what is missing.
 #[test]
 fn a_command_runs_once_whatever_happens_to_a_frame() {
-    // Open and Run, then two more that are asked again. And Opened, Output and Ended.
-    let places = [(true, 3), (false, 4)].map(|(to_device, count)| {
+    // Open and Run, then two more that are asked again. And Opened, Started, Output and Ended.
+    let places = [(true, 3), (false, 5)].map(|(to_device, count)| {
         (0..count).flat_map(move |at| FATES.map(|fate| (to_device, at, fate)))
     });
     let cases: Vec<_> = places.into_iter().flatten().collect();
@@ -529,7 +593,7 @@ fn a_command_runs_once_whatever_happens_to_a_frame() {
         let said = text(&output.stderr).contains("bytes of the output got lost here");
         assert!(whole != said, "{case:?}: {output:?}");
         // Only the frame with the output can be missing.
-        assert!(whole || (!to_device && at == 1), "{case:?}");
+        assert!(whole || (!to_device && at == 2), "{case:?}");
     });
 }
 
@@ -537,7 +601,7 @@ fn a_command_runs_once_whatever_happens_to_a_frame() {
 #[test]
 fn a_restart_happens_once() {
     let mut cases = vec![(0, Arrives)];
-    cases.extend((0..3).flat_map(|at| FATES.map(|fate| (at, fate))));
+    cases.extend((0..4).flat_map(|at| FATES.map(|fate| (at, fate))));
     all(cases.len(), |number| {
         let (at, fate) = cases[number];
         let mut chip = Chip::new();
@@ -545,7 +609,7 @@ fn a_restart_happens_once() {
         let board = Running::new(chip);
         let output = board.run(&["restart"]);
         assert_eq!(board.chip().hardware.restarts, [true], "{at}, {fate:?}");
-        let known = at != 2 || fate == Doubled;
+        let known = at != 3 || fate == Doubled;
         let expected = if known { 0 } else { 3 };
         assert_eq!(
             output.status.code(),
@@ -762,8 +826,8 @@ fn nothing_from_the_device_steers_the_terminal() {
 #[test]
 fn a_person_sees_what_is_missing_or_not_known() {
     let mut chip = Chip::new();
-    // Opened, seven commands, then Opened, and the second part of the output.
-    chip.to_computer = (10, Lost);
+    // Opened, seven commands, then Opened, Started, and the second part of the output.
+    chip.to_computer = (11, Lost);
     let board = Running::new(chip);
     let mut terminal = board.open();
     terminal.press("threads\r");
@@ -890,7 +954,11 @@ fn old_output_does_not_keep_it_waiting() {
 /// New output that never ends: a little at a time, and as much as the line takes.
 #[test]
 fn a_command_for_a_script_has_limits() {
-    for (size, why) in [(1, "did not end in 60 seconds"), (113, "more than 1 MiB")] {
+    for (size, args, why) in [
+        (1, &["x", "--timeout", "2"][..], "did not end in 2 seconds"),
+        (113, &["x"], "more than 1 MiB"),
+        (113, &["x", "--timeout", "61"], "more than 2 MiB"),
+    ] {
         let mut running = None;
         let mut at = 0u16;
         let device = Played::new(move |request| {
@@ -910,11 +978,7 @@ fn a_command_for_a_script_has_limits() {
             }
             out
         });
-        let mut command = command(&device.board, &["x"]);
-        if size == 1 {
-            command.env("AURIS_TEST_SECONDS", "2");
-        }
-        let output = run(command);
+        let output = run(command(&device.board, args));
         assert_eq!(output.status.code(), Some(3), "{size}");
         let said = text(&output.stderr);
         let end = &said[said.len().saturating_sub(300)..];
@@ -1049,4 +1113,153 @@ fn ctrl_c_has_an_exit_code_of_its_own() {
         let text = terminal.screen.text();
         assert!(text.contains(why), "{text}");
     }
+}
+
+#[test]
+fn each_app_runs_its_own_command() {
+    let board = Running::new(Chip::with_apps());
+    assert_ends(&board.run(&["lights level 40"]), 0, "lights at 40\n", "");
+    assert_ends(&board.run(&["heater level 60"]), 0, "heater at 60\n", "");
+    let only = |app, line| board.run(&["--app", app, line]);
+    assert_ends(&only("lights", "level 41"), 0, "lights at 41\n", "");
+    assert_ends(&only("heater", " level  61 "), 0, "heater at 61\n", "");
+    let expected = [
+        "lights at 40",
+        "heater at 60",
+        "lights at 41",
+        "heater at 61",
+    ];
+    assert_eq!(*board.chip().levels.lock().unwrap(), expected);
+
+    let help = text(&board.run(&["help"]).stdout);
+    for part in [
+        "\nlights level <percent>       Sets the brightness\n",
+        "\nheater level <degrees>       Sets the temperature\n",
+    ] {
+        assert!(help.contains(part), "{help}");
+    }
+    let heater = "level <degrees>              Sets the temperature\n";
+    assert_ends(&only("heater", "help"), 0, heater, "");
+    assert_ends(&only("lights", "level x"), 2, "", "does not take these");
+    // Nothing else is there, so nobody restarts the device by a mistake.
+    let output = only("lights", "restart");
+    assert_ends(&output, 2, "", "there are only the commands of the app");
+    assert_ends(&only("fan", "level 1"), 2, "", "has no app `fan`");
+    assert_ends(&only("fan", "help"), 2, "", "has no app `fan`");
+    assert_ends(&board.run(&["level 1"]), 2, "", "no such command");
+    assert_eq!(board.chip().levels.lock().unwrap().len(), 4);
+    assert!(board.chip().hardware.restarts.is_empty());
+}
+
+#[test]
+fn a_person_sees_only_one_app() {
+    let mut chip = Chip::with_apps();
+    chip.prints = b"";
+    let mut board = Running::new(chip);
+    let mut terminal = Terminal::start(board.command(&["--app", "lights"]), 24, 100);
+    terminal.wait_for("confirmed. Only the app lights. Tab");
+    terminal.wait_for("\nlamp lights>");
+    terminal.press("\t");
+    terminal.wait_for("level <percent>              Sets the brightness\n");
+    let seen = terminal.screen.text();
+    assert!(
+        seen.contains("help                         Lists the"),
+        "{seen}"
+    );
+    assert!(
+        !seen.contains("degrees") && !seen.contains("restart"),
+        "{seen}"
+    );
+    terminal.press("l\t40\r");
+    terminal.wait_for("lamp lights> level 40\nlights at 40\n");
+
+    board.board.print(b"heater: warm\nlights: dark\ntick\nheat");
+    board.board.print(b"er: hot\nlights: bri");
+    terminal.wait_for("lights: dark\nlights: bri\nlamp lights>");
+    board.board.print(b"ght\n");
+    terminal.wait_for("lights: bright\n");
+    let seen = terminal.screen.text();
+    assert!(!seen.contains("warm") && !seen.contains("hot"), "{seen}");
+    assert!(!seen.contains("tick"), "{seen}");
+    // What happens to the whole device is there.
+    board
+        .board
+        .print(b"\npanic at src/heater.rs:7: too hot\nstack: 1 2 3\n");
+    terminal.wait_for("panic at src/heater.rs:7: too hot\nstack: 1 2 3\n");
+
+    terminal.press("restart\r");
+    terminal.wait_for("the device has no app `lights`, or that app has no such command");
+    terminal.press("help\r");
+    terminal.wait_for("lamp lights> help\nlevel <percent>");
+    terminal.press("\x04");
+    assert_eq!(terminal.end(), Some(0));
+
+    // Without the option, everything is there.
+    let mut terminal = board.open();
+    terminal.press("heat\t");
+    assert!(terminal.screen.text().ends_with("lamp> heater level"));
+    terminal.press("7\r");
+    terminal.wait_for("heater at 7\n");
+    board.board.print(b"heater: warm\ntick\n");
+    terminal.wait_for("heater: warm\ntick\n");
+}
+
+#[test]
+fn an_app_that_is_not_there_is_named() {
+    for (chip, why) in [
+        (Chip::with_apps(), "no app `fan`. It has lights, heater"),
+        (Chip::new(), "no app `fan`, and no other app"),
+    ] {
+        let board = Running::new(chip);
+        let mut terminal = Terminal::start(board.command(&["--app", "fan"]), 24, 100);
+        assert_eq!(terminal.end(), Some(2));
+        let text = terminal.screen.text();
+        assert!(text.contains(why), "{text}");
+    }
+}
+
+/// Longer than `auris` asks a device that says nothing at all.
+#[test]
+fn a_command_may_take_long() {
+    let board = Running::new(Chip::with_apps());
+    let output = board.run(&["lights wait 20"]);
+    assert_ends(&output, 0, "waited 20 s\n", "");
+    let start = Instant::now();
+    let output = board.run(&["lights wait 6", "--timeout", "2"]);
+    assert_ends(&output, 3, "", "did not end in 2 seconds");
+    assert!(start.elapsed() < Duration::from_secs(6));
+}
+
+#[test]
+fn nobody_has_to_wait_for_a_command() {
+    let board = Running::new(Chip::with_apps());
+    let mut terminal = board.open();
+    terminal.press("lights wait 25\r");
+    terminal.wait_for("the command runs. Ctrl-C stops waiting");
+    terminal.press(CTRL_C);
+    terminal.wait_for("nobody waits for its end now. It may still run");
+    terminal.press("uptime\r");
+    terminal.wait_for("Perhaps the earlier one still runs");
+    sleep(Duration::from_secs(17));
+    terminal.press("uptime\r");
+    terminal.wait_for("1 min 1 s\n");
+}
+
+/// It has started, and then the device restarts.
+#[test]
+fn a_restart_in_the_middle_of_a_command_is_no_success() {
+    let mut started = false;
+    let device = Played::new(move |request| match request {
+        Some((number, Request::Open { session })) => opened(number, session, 3, 0),
+        Some((number, Request::Run { .. })) if started => {
+            frame(number, Reply::Refused(auris_shell::Refusal::NoSession))
+        }
+        Some((number, _)) => {
+            started = true;
+            frame(number, Reply::Started)
+        }
+        None => Vec::new(),
+    });
+    let output = run(command(&device.board, &["x"]));
+    assert_ends(&output, 3, "", "nobody knows if it ended");
 }

@@ -12,6 +12,8 @@ default = ["shell"]
 shell = ["auris/shell"]
 # Crashes once, so that there is a crash record to show. By itself, so that it is not part of the size.
 crash-once = []
+# Commands of the program itself, for the same reason.
+commands = ["shell"]
 
 [[bin]]
 name = "example-esp32-shell-test"

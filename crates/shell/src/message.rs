@@ -12,10 +12,13 @@
 //! | Kind | Reply | Holds |
 //! |---|---|---|
 //! | 144 | Opened | The session, 4 bytes. Version, 3 times 2 bytes. State, 1 byte. How many commands there are, 1 byte. Then the name as text, up to 32 |
-//! | 145 | Command | The lengths of app, name and arguments, 1 byte each. Then these three and the help as text. The app is empty for a built-in command |
+//! | 145 | Command | The lengths of app, name and arguments, 1 byte each. Then these three and the help as text. The app is empty for a built-in command, and for those of a program that is a single app |
 //! | 146 | Output | Its place in the output of this command, 2 bytes. Then 1 to 113 bytes of text |
-//! | 147 | Ended | How long the output was, 2 bytes. 1 if it worked and 0 if not, 1 byte. Then the reason if it did not, as text |
+//! | 147 | Ended | How long the output was, 2 bytes. 1 if it worked and 0 if not, 1 byte. Then the reason if it did not, as text, up to 112 |
 //! | 148 | Refused | Why the command did not run, 1 byte |
+//! | 150 | Started | Nothing. The command runs, so the device answers nothing else until it has ended |
+//!
+//! 149 is kept for signing in.
 //!
 //! No frame of the device is longer than 126 bytes, so that it fits into the send buffer at once.
 //! The place and the length of the output start again at 0 after 65,535.
@@ -33,7 +36,7 @@ pub const MAX_OUTPUT: usize = MAX_MESSAGE - 2;
 pub const BUFFER: usize = room(4 + MAX_LINE);
 
 /// The frame adds 8 bytes, 1 for COBS and 2 zeros.
-const MAX_MESSAGE: usize = MAX_FRAME - 11;
+pub(crate) const MAX_MESSAGE: usize = MAX_FRAME - 11;
 pub(crate) const REPLY: usize = room(MAX_MESSAGE);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +75,8 @@ pub enum Reply<'a> {
         problem: Option<&'a str>,
     },
     Refused(Refusal),
+    /// The command runs now. It can take any time, and only its output comes meanwhile.
+    Started,
 }
 
 /// How the running version is doing.
@@ -165,6 +170,7 @@ impl<'a> Reply<'a> {
             Self::Output { .. } => 146,
             Self::Ended { .. } => 147,
             Self::Refused(_) => 148,
+            Self::Started => 150,
         }
     }
 
@@ -200,11 +206,16 @@ impl<'a> Reply<'a> {
                 to.put(text);
             }
             Self::Ended { length, problem } => {
-                to.put(&length.to_le_bytes());
-                to.put(&[u8::from(problem.is_none())]);
-                to.put(problem.unwrap_or_default().as_bytes());
+                let [low, high] = length.to_le_bytes();
+                to.put(&[low, high, u8::from(problem.is_none())]);
+                // A program can write anything into this, and the computer takes only this much.
+                let problem = problem.unwrap_or_default().bytes();
+                for byte in problem.take(MAX_MESSAGE - 3) {
+                    to.put(&[if is_visible(byte) { byte } else { b'?' }]);
+                }
             }
             Self::Refused(why) => to.put(&[*why as u8]),
+            Self::Started => {}
         }
     }
 
@@ -260,6 +271,7 @@ impl<'a> Reply<'a> {
                 let known = Refusal::ALL.into_iter().find(|r| *r as u8 == why);
                 Some(Self::Refused(known?))
             }
+            (150, []) => Some(Self::Started),
             _ => None,
         }
     }

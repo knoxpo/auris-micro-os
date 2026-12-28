@@ -1,6 +1,6 @@
 //! Commands on the running device, over the serial line, beside the text that the program prints.
 
-use core::cell::Cell;
+use core::{cell::Cell, fmt};
 
 use auris_boot::{Flash, IMAGE_RECORD_LEN, ImageRecord};
 use auris_chip_esp32::{
@@ -13,7 +13,10 @@ use auris_crash::Record;
 use auris_kernel::{Duration, MAX_THREADS, Priority, ThreadCx, current_index, find, info};
 use auris_kernel_esp32::{crash, flash::WindowedFlash};
 use auris_link::Input;
-use auris_shell::{Activity, BUFFER, Device, NotChanged, Shell, State, Thread, latest_before};
+use auris_shell::{
+    Activity, BUFFER, Commands, Device, MAX_FRAME, Named, NotChanged, Shell, State, Thread,
+    latest_before,
+};
 
 use crate::cable::Cable;
 
@@ -33,15 +36,17 @@ const PAUSE: Duration = Duration::from_millis(3);
 /// Answers commands that come over the cable, from a program on the computer or from a person at a
 /// serial terminal, who presses Enter first. Before that, it prints nothing.
 ///
-/// The commands are `crashes`, `help`, `priority`, `restart`, `threads`, `uptime` and `version`.
+/// The built-in commands are `crashes`, `help`, `priority`, `restart`, `threads`, `uptime` and `version`.
+/// `commands` are those of the program, from `shell::commands!` or `shell::apps!`. They run in this
+/// thread, on its stack, and nothing else gets an answer until one has ended.
 ///
 /// The thread takes all serial input, so nothing else can read it. If another thread has it already, this
 /// one says so and ends. For a program that takes updates too, there is `update::with_shell`.
-pub fn over_cable(cx: ThreadCx, access: &Access) -> ! {
+pub fn over_cable(cx: ThreadCx, access: &Access, commands: &'static Commands) -> ! {
     let Some(mut cable) = Cable::<BUFFER>::take(&cx) else {
         cx.exit()
     };
-    let mut shell = Shell::new(access.product);
+    let mut shell = Shell::new(access.product, commands);
     loop {
         cable.read(&cx, |input| {
             take(&mut shell, &cx, &input);
@@ -59,20 +64,19 @@ pub(crate) fn take(shell: &mut Shell, cx: &ThreadCx, input: &Input) {
         cx,
         stopped: &stopped,
     };
-    shell.take(input, &mut chip, &mut |bytes| {
-        if stopped.get() {
-            // No thread runs any more, so none can fill the buffer again, and a sleep would never end.
-            while !Console::send_together(bytes) {}
-        } else {
-            send(cx, bytes);
-        }
-    });
+    shell.take(input, cx, &mut chip, &mut |bytes| send(cx, &stopped, bytes));
 }
 
 /// Nothing that another thread prints gets into the middle of these bytes.
-fn send(cx: &ThreadCx, bytes: &[u8]) {
-    // The buffer needs 11 ms to run empty. Less urgent threads can use that time.
+// Otherwise, each place that sends something gets a copy, which are 1 KB.
+#[inline(never)]
+fn send(cx: &ThreadCx, stopped: &Cell<bool>, bytes: &[u8]) {
+    // The buffer needs 11 ms to run empty. Less urgent threads can use that time. Once they have stopped,
+    // none can fill the buffer again, and a sleep would never end.
     for _ in 0..6 {
+        if stopped.get() {
+            break;
+        }
         if Console::send_together(bytes) {
             return;
         }
@@ -80,6 +84,42 @@ fn send(cx: &ThreadCx, bytes: &[u8]) {
     }
     // One of them prints without a pause, and fills the buffer again each time.
     while !Console::send_together(bytes) {}
+}
+
+/// Behind `shell::println!`. Each line goes out at once if it has room in the send buffer, so nothing that
+/// another thread prints gets into it.
+#[doc(hidden)]
+pub fn print(app: &str, text: fmt::Arguments) {
+    struct Line {
+        text: [u8; MAX_FRAME],
+        length: usize,
+    }
+    impl Line {
+        fn flush(&mut self) {
+            let text = &self.text[..core::mem::take(&mut self.length)];
+            while !Console::send_together(text) {}
+        }
+    }
+    impl fmt::Write for Line {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            for byte in text.bytes() {
+                if self.length == MAX_FRAME {
+                    self.flush();
+                }
+                self.text[self.length] = byte;
+                self.length += 1;
+                if byte == b'\n' {
+                    self.flush();
+                }
+            }
+            Ok(())
+        }
+    }
+    let mut line = Line {
+        text: [0; MAX_FRAME],
+        length: 0,
+    };
+    let _ = fmt::write(&mut line, format_args!("{}\n", Named(app, text)));
 }
 
 struct Chip<'a> {

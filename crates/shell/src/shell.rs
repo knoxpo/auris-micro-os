@@ -1,19 +1,20 @@
 //! Both ways in.
 
-use core::fmt::Write;
+use core::{any::Any, fmt::Write};
 
 use auris_link::{Frame, Input};
 
 use crate::{
-    commands::{BUILT_IN, Call, Device, Ready, find},
+    commands::{self, BUILT_IN, Call, Device},
     mark,
     message::{MAX_LINE, MAX_NAME, Refusal, Reply, Request, State, is_visible},
     out::{Out, Send, reply},
+    program::{Commands, Error},
 };
 
 /// Takes what the one reader of the line brings, and runs the commands in it.
 pub struct Shell {
-    name: &'static str,
+    program: Program,
     session: Option<u32>,
     last: Option<Run>,
     prompt: Prompt,
@@ -21,11 +22,37 @@ pub struct Shell {
     restart: bool,
 }
 
+/// Apart from the rest, so that a command can run while the shell holds its line.
+struct Program {
+    name: &'static str,
+    commands: &'static Commands,
+}
+
+impl Program {
+    /// Sets `restart` if the device has to restart after the reply.
+    fn call(
+        &self,
+        line: &str,
+        cx: &dyn Any,
+        device: &mut dyn Device,
+        out: &mut Out,
+        restart: &mut bool,
+    ) -> Result<Result<(), Error>, Refusal> {
+        let mut call = Call {
+            name: self.name,
+            device,
+            out,
+            restart,
+        };
+        commands::run(line, cx, self.commands, &mut call)
+    }
+}
+
 /// The last command of the session, for a computer that did not hear of its end.
 struct Run {
     number: u16,
     length: u16,
-    problem: Option<&'static str>,
+    problem: Option<Error>,
 }
 
 /// The line that somebody types in a terminal.
@@ -41,11 +68,11 @@ struct Prompt {
 }
 
 impl Shell {
-    /// `name` is that of the program.
+    /// `name` is that of the program, and `commands` are its own.
     ///
     /// # Panics
     /// If the name does not have 1 to 32 visible ASCII characters.
-    pub fn new(name: &'static str) -> Self {
+    pub fn new(name: &'static str, commands: &'static Commands) -> Self {
         // Whoever starts a shell has the mark in the program.
         core::hint::black_box(&mark::OPEN);
         let fits = (1..=MAX_NAME).contains(&name.len()) && name.bytes().all(is_visible);
@@ -54,7 +81,7 @@ impl Shell {
             "the name for the shell needs 1 to 32 visible ASCII characters"
         );
         Self {
-            name,
+            program: Program { name, commands },
             session: None,
             last: None,
             prompt: Prompt {
@@ -68,19 +95,19 @@ impl Shell {
         }
     }
 
-    /// Takes the next input. A command in it runs before this returns.
+    /// Takes the next input. A command in it runs before this returns. One of the program gets `cx`.
     ///
     /// `send` gets at most [`MAX_FRAME`](crate::MAX_FRAME) bytes at once, and nothing else may get
     /// between them.
-    pub fn take(&mut self, input: &Input, device: &mut dyn Device, send: Send) {
+    pub fn take(&mut self, input: &Input, cx: &dyn Any, device: &mut dyn Device, send: Send) {
         match input {
             Input::Frame(frame) => {
                 // A program on the computer has the line now, and not a person. The next Enter only opens an
                 // empty prompt, so half a line from before never runs.
                 self.prompt.open = false;
-                self.frame(frame, device, send);
+                self.frame(frame, cx, device, send);
             }
-            Input::Text(key) => self.key(*key, device, send),
+            Input::Text(key) => self.key(*key, cx, device, send),
             // Also if nothing of the line has come yet: it may be its start that is gone.
             Input::Cut => self.prompt.problem = Some("some of this line got lost"),
         }
@@ -89,7 +116,7 @@ impl Shell {
         }
     }
 
-    fn frame(&mut self, frame: &Frame, device: &mut dyn Device, send: Send) {
+    fn frame(&mut self, frame: &Frame, cx: &dyn Any, device: &mut dyn Device, send: Send) {
         let number = frame.number;
         let answer = match Request::read(frame) {
             None => return,
@@ -103,29 +130,44 @@ impl Shell {
                     session,
                     version,
                     state,
-                    commands: BUILT_IN.len() as u8,
-                    name: self.name,
+                    commands: (BUILT_IN.len() + self.program.commands.count()) as u8,
+                    name: self.program.name,
                 }
             }
-            Some(Request::List { command }) => match BUILT_IN.get(usize::from(command)) {
-                Some(command) => Reply::Command {
-                    app: "",
-                    name: command.name,
-                    arguments: command.arguments,
-                    help: command.help,
-                },
-                None => Reply::Refused(Refusal::Unknown),
-            },
+            Some(Request::List { command }) => self.describe(command.into()),
             Some(Request::Run { session, line }) => {
-                match self.run(session, number, line, device, send) {
+                match self.run(session, number, line, cx, device, send) {
                     Ok(&Run {
                         length, problem, ..
-                    }) => Reply::Ended { length, problem },
+                    }) => Reply::Ended {
+                        length,
+                        problem: problem.map(|Error(text)| text),
+                    },
                     Err(refusal) => Reply::Refused(refusal),
                 }
             }
         };
         reply(&answer, number, send);
+    }
+
+    fn describe(&self, number: usize) -> Reply<'static> {
+        if let Some(c) = BUILT_IN.get(number) {
+            return Reply::Command {
+                app: "",
+                name: c.name,
+                arguments: c.arguments,
+                help: c.help,
+            };
+        }
+        match self.program.commands.get(number - BUILT_IN.len()) {
+            Some((app, c)) => Reply::Command {
+                app,
+                name: c.name,
+                arguments: c.arguments,
+                help: c.help,
+            },
+            None => Reply::Refused(Refusal::Unknown),
+        }
     }
 
     /// Runs the line, unless that has happened before.
@@ -134,6 +176,7 @@ impl Shell {
         session: u32,
         number: u16,
         line: &str,
+        cx: &dyn Any,
         device: &mut dyn Device,
         send: Send,
     ) -> Result<&Run, Refusal> {
@@ -149,9 +192,10 @@ impl Shell {
             return Err(Refusal::TooLate);
         }
         if ahead > 0 {
-            let command = find(line)?;
             let mut out = Out::new(send, Some(number));
-            let result = self.call(&command, device, &mut out);
+            let result = self
+                .program
+                .call(line, cx, device, &mut out, &mut self.restart)?;
             self.last = Some(Run {
                 number,
                 length: out.end(),
@@ -161,24 +205,7 @@ impl Shell {
         self.last.as_ref().ok_or(Refusal::NoSession)
     }
 
-    fn call(
-        &mut self,
-        command: &Ready,
-        device: &mut dyn Device,
-        out: &mut Out,
-    ) -> Result<(), &'static str> {
-        let mut call = Call {
-            name: self.name,
-            device,
-            out,
-            restart: false,
-        };
-        let result = command.run(&mut call);
-        self.restart = call.restart;
-        result
-    }
-
-    fn key(&mut self, key: u8, device: &mut dyn Device, send: Send) {
+    fn key(&mut self, key: u8, cx: &dyn Any, device: &mut dyn Device, send: Send) {
         let second = core::mem::take(&mut self.prompt.returned) && key == b'\n';
         match key {
             _ if second => {}
@@ -186,7 +213,7 @@ impl Shell {
                 self.prompt.returned = key == b'\r';
                 send(b"\r\n");
                 if self.prompt.open {
-                    self.enter(device, send);
+                    self.enter(cx, device, send);
                 }
                 self.prompt.open = true;
                 self.prompt.clear();
@@ -229,27 +256,28 @@ impl Shell {
     }
 
     /// Runs the line that was typed.
-    fn enter(&mut self, device: &mut dyn Device, send: Send) {
+    fn enter(&mut self, cx: &dyn Any, device: &mut dyn Device, send: Send) {
         let line = &self.prompt.line[..self.prompt.length];
+        let line = str::from_utf8(line).unwrap_or_default();
         let mut out = Out::new(send, None);
-        let found = match (self.prompt.problem, str::from_utf8(line)) {
-            (Some(problem), _) => Err(problem),
-            (None, Ok(line)) if !line.trim_ascii().is_empty() => {
-                find(line).map(Some).map_err(|refusal| match refusal {
+        let result = if let Some(problem) = self.prompt.problem {
+            Err(Error(problem))
+        } else if line.trim_ascii().is_empty() {
+            Ok(())
+        } else {
+            let ran = self
+                .program
+                .call(line, cx, device, &mut out, &mut self.restart);
+            ran.unwrap_or_else(|why| {
+                Err(Error(match why {
                     Refusal::Arguments => {
                         "this command does not take these arguments. Type help to see them"
                     }
                     _ => "there is no such command. Type help to see them",
-                })
-            }
-            _ => Ok(None),
+                }))
+            })
         };
-        let result = match found {
-            Ok(Some(command)) => self.call(&command, device, &mut out),
-            Ok(None) => Ok(()),
-            Err(problem) => Err(problem),
-        };
-        if let Err(problem) = result {
+        if let Err(Error(problem)) = result {
             let _ = writeln!(out, "{problem}");
         }
         out.end();
@@ -258,7 +286,7 @@ impl Shell {
     /// Shows the prompt, and what was typed so far.
     fn show(&self, send: Send) {
         let line = &self.prompt.line[..self.prompt.length];
-        send(self.name.as_bytes());
+        send(self.program.name.as_bytes());
         send(b"> ");
         if !line.is_empty() {
             send(line);

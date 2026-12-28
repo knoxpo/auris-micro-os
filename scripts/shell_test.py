@@ -1,6 +1,7 @@
 """Talks to the shell of examples/esp32/shell-test: with the real `auris` command, in frames, and as somebody
-types in any terminal. shell_test.sh starts it. Arguments: `auris`, the flash image, and then either the port
-of the board, or the emulator, the size of the profile, and an image that starts on trial or nothing.
+types in any terminal. Then with the real command to examples/esp32/apps. shell_test.sh starts it. Arguments:
+`auris`, the flash images of both, and then either the port of the board, or the emulator, the size of the
+profile, and an image that starts on trial or nothing.
 It ends by itself after LIMIT seconds, whatever the device does."""
 import json, os, pty, random, re, select, signal, subprocess, sys, tempfile, threading, time, tty
 
@@ -9,15 +10,19 @@ import qemu, serial_port
 from frames import decode, encode
 
 OPEN, LIST, RUN = 16, 17, 18
-OPENED, COMMAND, OUTPUT, ENDED, REFUSED = 144, 145, 146, 147, 148
+OPENED, COMMAND, OUTPUT, ENDED, REFUSED, STARTED = 144, 145, 146, 147, 148, 150
 NAMES = ["crashes", "help", "priority", "restart", "threads", "uptime", "version"]
 SESSION = b"\x11\x22\x33\x44"
-LIMIT = 15 * 60
+# Those of the program.
+OWN = ["count", "fail", "repeat", "wait"]
+LIMIT = 20 * 60
 
 
 class Line:
     """The port, for the tests that do not use `auris`. Closed while `auris` has it."""
     fd = None
+    # `auris` has the port.
+    is_lent = False
 
     def open(self, reset=False):
         self.free()
@@ -87,7 +92,7 @@ class Emulator(Line):
         try:
             while data := os.read(source, 256):
                 # Nobody reads while the port is closed, and then a full line must not stop the device.
-                wait = 0 if self.fd is None else 1
+                wait = 0 if self.fd is None and not self.is_lent else 1
                 if target != self.inside or select.select([], [target], [], wait)[1]:
                     os.write(target, data)
         except OSError:
@@ -110,6 +115,7 @@ def auris_command(*args):
     """The command and its environment."""
     device.close()
     device.free()
+    device.is_lent = True
     # Without `lsof`, which would find this script at the end of the emulator.
     path = "" if isinstance(device, Emulator) else os.environ["PATH"]
     env = {**os.environ, "PATH": path, "TERM": "xterm-256color"}
@@ -119,25 +125,27 @@ def auris_command(*args):
 
 
 def shell(*args):
-    """Exit code and output of `auris shell` with this command."""
+    """Exit code and output of `auris shell` with this command and these options."""
     command, env = auris_command(*args)
-    done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace", timeout=90,
+    done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace", timeout=400,
                           stdin=subprocess.DEVNULL)
+    device.is_lent = False
     return done.returncode, done.stdout, done.stderr
 
 
-def ends(what, line, code, text):
+def ends(what, line, code, text, *options):
     """Runs a command, and compares its end."""
-    status, out, err = shell(line)
-    check(f"auris shell \"{line}\": {what or text.strip()}", status == code and text in out + err, (status, out, err))
+    status, out, err = shell(line, *options)
+    call = " ".join([f'"{line}"', *options])
+    check(f"auris shell {call}: {what or text.strip()}", status == code and text in out + err, (status, out, err))
     return out
 
 
 class Person:
     """`auris shell` in a terminal, with somebody who types."""
 
-    def __init__(self):
-        command, env = auris_command()
+    def __init__(self, *options):
+        command, env = auris_command(*options)
         self.process, self.fd = pty.fork()
         if self.process == 0:
             os.execve(command[0], command, env)
@@ -151,7 +159,7 @@ class Person:
         os.write(self.fd, keys)
         end = time.monotonic() + seconds
         while time.monotonic() < end:
-            if expected in re.sub(rb"\x1b\[[0-9;]*m", b"", self.seen[start:]):
+            if expected in self.text(start):
                 return True
             if select.select([self.fd], [], [], 0.1)[0]:
                 try:
@@ -160,9 +168,13 @@ class Person:
                     break
         return False
 
+    def text(self, start=0):
+        return re.sub(rb"\x1b\[[0-9;]*m", b"", self.seen[start:])
+
     def end(self):
         """The exit code after Ctrl-D, or nothing if it does not end."""
         self.types(b"\x04", b"\r\n", 10)
+        device.is_lent = False
         end = time.monotonic() + 10
         while time.monotonic() < end:
             done, status = os.waitpid(self.process, os.WNOHANG)
@@ -206,16 +218,16 @@ def messages(data):
 
 
 def ask(kind, number, message, seconds=60):
-    """All replies to this request. The last one is no output."""
+    """All replies to this request. The last one is its end."""
     device.write(encode(kind, number, message))
     mine = lambda data: [m for m in messages(data) if m[1] == number and m[0] >= OPENED]
-    return mine(listen(seconds, lambda data: any(m[0] != OUTPUT for m in mine(data))))
+    return mine(listen(seconds, lambda data: any(m[0] not in (OUTPUT, STARTED) for m in mine(data))))
 
 
 def run(number, line):
     """The output of a command, and whether nothing of it is missing."""
-    *parts, end = ask(RUN, number, SESSION + line.encode()) or [(None, 0, b"")]
-    text, whole = b"", all(part[0] == OUTPUT for part in parts)
+    first, *parts, end = ask(RUN, number, SESSION + line.encode()) or [(None, 0, b"")] * 2
+    text, whole = b"", first == (STARTED, number, b"") and all(part[0] == OUTPUT for part in parts)
     for part in parts:
         whole = whole and int.from_bytes(part[2][:2], "little") == len(text)
         text += part[2][2:]
@@ -281,14 +293,120 @@ def on_trial(program, image, size):
         device.end()
 
 
+def used_stack(what, text, thread):
+    """Checks that a quarter of the stack was never used."""
+    if row := threads(text).get(thread):
+        used, size = (int(row[n].replace(",", "")) for n in (5, 6))
+        check(f"{what}, the shell used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4)
+    else:
+        check(f"{what}, the stack of the shell", False, text)
+
+
+def own_commands():
+    """Those of the program `shell-test`, which is a single app."""
+    ends("", 'repeat "two words" 2 true', 0, "two words!\ntwo words!\n")
+    ends("", "fail", 1, "this command never works")
+    for wrong in ("repeat x 2", "repeat x 256 true", "repeat x 2 yes", "repeat two words 2 true"):
+        ends("", wrong, 2, "does not take these arguments")
+    status, out, err = shell("count 1000", "--timeout", "300", "--json")
+    good = status == 0 and json.loads(out) == {
+        "ok": True, "output": "\n".join(f"{line:099}" for line in range(1, 1001)), "missing_bytes": 0}
+    check("auris shell \"count 1000\": all of 100,000 bytes arrive", good, (status, out[-300:], err[-300:]))
+    # Longer than the 15 seconds in which `auris` asks a device that says nothing. `auris` has a real clock, and
+    # that of the emulator can be much faster, and changes with what else runs here. Then the next one is longer.
+    long = 25
+    for _ in range(4):
+        start = time.monotonic()
+        status, out, err = shell(f"wait {long}", "--timeout", "300")
+        took = time.monotonic() - start
+        if status != 0 or took > 16:
+            break
+        long = min(int(long * 25 / took), 60_000)
+    good = status == 0 and out == f"waited {long} s\n" and took > 16
+    check(f'auris shell "wait {long}" --timeout 300: it waits, though nothing comes for {took:.0f} seconds', good,
+          (status, out, err))
+    ends("", f"wait {long}", 3, "did not end in 3 seconds", "--timeout", "3")
+    end, status = time.monotonic() + 240, None
+    while status != 0 and time.monotonic() < end:
+        status, out, err = shell("uptime")
+    check("once that command has ended, the next one runs", status == 0, (status, out, err))
+
+
+def two_apps():
+    """The program `apps`."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    both = lambda data: b"\nlights: brightness 0 %\n" in data and b"\nheater: 20 degrees\n" in data
+    start = listen(120, both)
+    check("two apps: both print with their names", both(start), start)
+    name = "example-esp32-apps"
+    ends("", "version", 0, f"{name} 0.0.1, confirmed")
+    ends("", "lights level 40", 0, "the lights are at 40 %\n")
+    ends("", "heater level 25", 0, "the heater is at 25 degrees\n")
+    device.open()
+    changed = lambda data: b"\nlights: brightness 40 %\n" in data and b"\nheater: 25 degrees\n" in data
+    heard = listen(60, changed)
+    check("each has changed only its own", changed(heard), heard)
+    ends("", "level 41", 0, "the lights are at 41 %\n", "--app", "lights")
+    ends("", "level 26", 0, "the heater is at 26 degrees\n", "--app", "heater")
+    ends("40 is good for the other app only", "heater level 40", 1, "the temperature is 5 to 30")
+    ends("", "level 40", 2, "no such command")
+    ends("", "off", 2, "that app has no such command", "--app", "heater")
+    ends("no built-in command is there", "restart", 2, "that app has no such command", "--app", "lights")
+    ends("", "level 1", 2, "has no app `fan`", "--app", "fan")
+    out = ends("", "help", 0, "lights level <percent>")
+    check("help lists all", all(part in out for part in ("lights off ", "heater level <degrees>", "crashes ")), out)
+    out = ends("", "help heater", 0, "level <degrees>              Sets the temperature, 5 to 30\n")
+    check("and only one app", out.count("\n") == 1, out)
+
+    person = Person("--app", "lights")
+    good = person.types(b"", b"Only the app lights. Tab shows the commands, Ctrl-D ends")
+    check("auris shell --app lights: a person opens it", good, person.seen)
+    good = person.types(b"\t", b"Switches the lights off") and person.types(b"le\t42\r", b"the lights are at 42 %")
+    check("Tab lists and completes its commands, and Enter runs one", good, person.seen)
+    good = person.types(b"", b"lights: brightness 42 %", 60) and person.types(b"", b"lights: brightness 42 %", 60)
+    seen = person.text()
+    check("it shows what this app prints", good, seen)
+    check("and nothing of the other app or of the system", not re.search(b"heater|temperature|crashes", seen), seen)
+    check("Ctrl-D ends it", person.end() == 0, person.seen)
+
+    person = Person()
+    good = person.types(b"heat\t27\r", b"the heater is at 27 degrees")
+    good = good and person.types(b"", b"lights: ") and person.types(b"", b"heater: 27 degrees")
+    check("auris shell: without the option, both are there", good, person.seen)
+    person.end()
+    used_stack("two apps", ends("", "threads", 0, "console"), "console")
+    ends("", "restart", 0, "the outputs are off, and the device restarts")
+    device.open()
+    check("after a restart, both start again", both(listen(120, both)))
+    panics = re.findall(rb"\n((?:panic in thread|exception: )[^\n]*)", everything)
+    check("nothing crashed", not panics, panics)
+
+
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 signal.signal(signal.SIGALRM, out_of_time)
 signal.alarm(LIMIT)
-auris, image = sys.argv[1:3]
-if len(sys.argv) > 5 and sys.argv[5]:
-    on_trial(sys.argv[3], sys.argv[5], int(sys.argv[4]))
+auris, image, apps, *rest = sys.argv[1:]
+if len(rest) > 2 and rest[2]:
+    on_trial(rest[0], rest[2], int(rest[1]))
     everything = b""
-device = Board(sys.argv[3], image) if len(sys.argv) == 4 else Emulator(sys.argv[3], image, int(sys.argv[4]))
+
+
+def start_with(image):
+    return Board(rest[0], image) if len(rest) == 1 else Emulator(rest[0], image, int(rest[1]))
+
+
+def ended():
+    """Takes the device away, and looks at what it left."""
+    kept = device.end()
+    if kept is None:
+        print("skip  nothing behind the profile was written: only the emulator shows that")
+    else:
+        check("nothing behind the profile was written", kept)
+
+
+device = start_with(image)
 try:
     device.open(reset=True)
     start = listen(120, lambda data: b"running for 3000 ms\n" in data)
@@ -301,15 +419,16 @@ try:
     refused = ask(RUN, 1, SESSION + b"help")
     check("without a session nothing runs", refused == [(REFUSED, 1, b"\1")], refused)
     opened = ask(OPEN, 2, SESSION)
-    expected = SESSION + bytes([0, 0, 0, 0, 1, 0]) + b"\0\7shell-test"
+    expected = SESSION + bytes([0, 0, 0, 0, 1, 0, 0, len(NAMES + OWN)]) + b"shell-test"
     check("a session opens, and says name, version and state", opened == [(OPENED, 2, expected)], opened)
-    names = []
-    for number in range(len(NAMES)):
+    names, begin = [], time.monotonic()
+    for number in range(len(NAMES + OWN)):
         for reply in ask(LIST, 3, bytes([number])):
             names.append(reply[2][3:3 + reply[2][1]].decode())
-    check("it lists its commands", names == NAMES, names)
+    took = (time.monotonic() - begin) / len(NAMES + OWN)
+    check(f"it lists its commands, in {took * 1000:.0f} ms for each", names == NAMES + OWN, names)
     text, whole = run(4, "help")
-    check("help", whole and [line.split()[0] for line in text.splitlines()] == NAMES, text)
+    check("help", whole and [line.split()[0] for line in text.splitlines()] == NAMES + OWN, text)
     text, whole = run(5, "version")
     check("version", whole and text == "shell-test 0.0.1, confirmed\n", text)
     text, whole = run(6, "threads")
@@ -348,7 +467,9 @@ try:
         (b"vex\x08rsion\r\n", b"shell-test 0.0.1, confirmed\r\nshell-test> "),
         (b"thread\r", b"there is no such command. Type help to see them\r\nshell-test> "),
         (b"threads\r", b" of 4,096\r\nshell-test> "),
-        (b"help\r", b"if it is on trial\r\nshell-test> "),
+        (b"help\r", b"and then how long it was\r\nshell-test> "),
+        (b"repeat \"a b\" 2 false\r", b"a b\r\na b\r\nshell-test> "),
+        (b"fail\r", b"this command never works\r\nshell-test> "),
         (b"threads\x03", b"threads^C\r\nshell-test> "),
     ]:
         good = any(typed(keys, expected, 15)[0] for _ in range(6))
@@ -363,11 +484,7 @@ try:
     check(f"20,000 bytes of noise get no answer (SEED={seed})", not messages(quiet), messages(quiet))
     text, whole = run(13, "threads")
     check("and the shell still works", whole, text)
-    if match := re.search(r"console .* ([\d,]+) of ([\d,]+)$", text, re.M):
-        used, size = (int(n.replace(",", "")) for n in match.groups())
-        check(f"the shell used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4)
-    else:
-        check("the stack of the shell", False, text)
+    used_stack("so far", text, "console")
     starts = everything.count(b"Auris bootloader ")
 
     # The real command, beside the same text.
@@ -387,6 +504,9 @@ try:
     ends("", "thread", 2, "no such command")
     status, out, _ = shell("uptime", "--json")
     check("auris shell \"uptime\" --json", status == 0 and json.loads(out)["ok"], out)
+
+    own_commands()
+    used_stack("with commands of the program", ends("", "threads", 0, "console"), "console")
 
     person = Person()
     good = person.types(b"", b"shell-test 0.0.1, confirmed. Tab shows the commands, Ctrl-D ends")
@@ -419,10 +539,11 @@ try:
     good = starts <= 2 and all(b"made for this test" in panic for panic in panics)
     check("nothing else crashed or restarted", good, (starts, panics))
 finally:
-    kept = device.end()
-if kept is None:
-    print("skip  nothing behind the profile was written: only the emulator shows that")
-else:
-    check("nothing behind the profile was written", kept)
+    ended()
+device = start_with(apps)
+try:
+    two_apps()
+finally:
+    ended()
 print(f"{device.name}: shell tests done, {'FAILED' if failed else 'all passed'}")
 sys.exit(1 if failed else 0)

@@ -18,7 +18,7 @@ panic-handler = ["auris-start-esp32?/panic-handler"]
 update = ["auris-start-esp32?/update"]
 # The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, so
 # `auris ota sign` refuses a program that uses it.
-shell = ["auris-start-esp32?/shell"]
+shell = ["dep:auris-shell", "auris-start-esp32?/shell"]
 # Async tasks inside a thread, an async main, and the packages of the Embassy project that they need.
 async = [
     "auris-macros/async",
@@ -41,6 +41,10 @@ test = false
 name = "decorators_async"
 required-features = ["async"]
 
+[[test]]
+name = "decorators_shell"
+required-features = ["shell"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
@@ -51,6 +55,7 @@ auris-kernel.workspace = true
 auris-macros.workspace = true
 auris-mock-indicator.workspace = true
 auris-power.workspace = true
+auris-shell = { workspace = true, optional = true }
 auris-start-esp32 = { workspace = true, optional = true }
 auris-supervisor.workspace = true
 auris-vl53l0x.workspace = true
@@ -61,4 +66,5 @@ embassy-time = { workspace = true, optional = true }
 embedded-hal.workspace = true
 
 [dev-dependencies]
+auris-link.workspace = true
 critical-section.workspace = true
