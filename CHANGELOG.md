@@ -11,6 +11,10 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - `auris build` makes the same program from the same source and `Cargo.lock`, whatever folder it is in. [How this is checked](docs/same-image.md)
 - A package can say in its `Cargo.toml` what kind it is, which chips and profiles it supports, and what a driver needs. `auris build` refuses one that does not fit the project. See [packages](docs/packages.md).
 
+### Boards and drivers
+
+- `[services.power]` in `auris.toml` turns on the power service, on a battery or on mains. `board.power` measures the voltage, and `board::enough_power()` says whether there is enough for something like an update. It never shows a percentage. Not tested on a board yet. See [power](docs/power.md).
+
 ## 0.1.0-preview.1
 
 Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.

@@ -9,7 +9,7 @@ Each fact has one place:
 |---|---|
 | `targets/<id>.toml` | What the module has: pins, buses, flash, and the faults of its chip |
 | The board file | The wiring, and the target that it is for |
-| `auris.toml` | The profile, and which board file the project uses |
+| `auris.toml` | The profile, which board file the project uses, and the [power service](power.md) |
 
 ```toml
 schema = 1                      # version of this format
@@ -154,7 +154,8 @@ measured_mv = 4180
 ```
 
 These numbers belong to one board, so another one needs its own file. `reading.value.calibrated` says
-whether there was one. The result is a voltage and not how full a battery is.
+whether there was one. The result is a voltage and not how full a battery is. The
+[power service](power.md) can say whether it is enough.
 
 ### Any other device on a bus
 
@@ -242,4 +243,4 @@ standard, for a bus with 50 pF. Longer wires need lower values than the check as
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to
   this board.
 - `test_only` boards in a release, because there is no release build yet.
-- Whether `wake` works on the pin. That needs the power service.
+- Whether `wake` works on the pin. That needs sleep, which Auris does not have yet.

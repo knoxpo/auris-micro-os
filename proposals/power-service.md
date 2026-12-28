@@ -49,7 +49,7 @@ neither, so there is no field, no function and no setting for one. A program get
 `monitor` names, so that two parts of a program never measure the same pin.
 
 ```rust
-let supply = board.power.measure(&cx);      // from any thread, every few seconds
+let supply = board.power.measure(&cx);      // in one thread, every few seconds
 if board::enough_power() { /* ... */ }      // from anywhere, at once
 ```
 
