@@ -57,7 +57,8 @@ embedded-hal-async = "=1.0.0"
 sha2 = { version = "=0.11.3", default-features = false }
 # Checks the signature of an update, for the same reason. It brings ecdsa, signature and rfc6979.
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
-# Clears keys from memory, on this computer and on a device. p256 uses the same one.
+# Clears a private key from the memory of this computer, and the secrets of pairing from that of a device. p256
+# uses the same one.
 zeroize = { version = "=1.9.2", default-features = false }
 # Lists, text input and the spinner of the auris command. It draws again in place, and gives the
 # terminal back after Ctrl-C.

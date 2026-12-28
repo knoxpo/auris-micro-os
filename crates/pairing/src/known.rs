@@ -4,7 +4,7 @@
 //! choice comes from, and what this does not give.
 //!
 //! **No outside expert has reviewed this code or its messages.** Until messages are sealed with
-//! [`ConnectionKeys`], which is not built, somebody who relays all messages between the phone and the device can
+//! the keys in [`Proved`], which is not built, somebody who relays all messages between the phone and the device can
 //! change what comes after the proof.
 
 use core::{fmt, hint::black_box};
@@ -73,31 +73,19 @@ impl KnownPhones {
     }
 }
 
-/// The two keys of one connection, one for each direction. They are for sealing messages, which does not exist
-/// yet. Never print or store them.
-pub struct ConnectionKeys {
-    pub to_app: [u8; 32],
-    pub to_device: [u8; 32],
-}
-
-impl Drop for ConnectionKeys {
-    fn drop(&mut self) {
-        self.to_app.zeroize();
-        self.to_device.zeroize();
-    }
-}
-
 /// A phone that has shown its key in this connection. Only [`KnownProof::finish`] makes one. It cannot be copied,
 /// and it ends with its [`KnownProof`].
 ///
 /// ```compile_fail,E0451
 /// use auris_pairing::{PhoneId, Proved, Role};
-/// let proved = Proved { id: PhoneId([1; 16]), role: Role::Owner, keys: todo!() };
+/// let (id, role) = (PhoneId([1; 16]), Role::Owner);
+/// let proved = Proved { id, role, to_app: [2; 32], to_device: [3; 32] };
 /// ```
 pub struct Proved {
     id: PhoneId,
     role: Role,
-    keys: ConnectionKeys,
+    to_app: [u8; 32],
+    to_device: [u8; 32],
 }
 
 impl Proved {
@@ -111,8 +99,15 @@ impl Proved {
         self.role
     }
 
-    pub fn keys(&self) -> &ConnectionKeys {
-        &self.keys
+    /// The key of this connection for what the device sends. It is for sealing messages, which does not exist yet.
+    /// Never print, store or copy it.
+    pub fn to_app(&self) -> &[u8; 32] {
+        &self.to_app
+    }
+
+    /// The same for what the app sends.
+    pub fn to_device(&self) -> &[u8; 32] {
+        &self.to_device
     }
 
     /// Stores the new Bluetooth keys of this phone in place of its old ones, because it has forgotten the device
@@ -148,6 +143,13 @@ impl Proved {
             let stored = phone.store(storage, flash, place);
             stored.map_err(|_| Refusal::Failed)
         })
+    }
+}
+
+impl Drop for Proved {
+    fn drop(&mut self) {
+        self.to_app.zeroize();
+        self.to_device.zeroize();
     }
 }
 
@@ -306,10 +308,8 @@ impl KnownProof {
             self.0 = State::Proved(Proved {
                 id: said.phone,
                 role: said.role,
-                keys: ConnectionKeys {
-                    to_app: said.hmac(key, TO_APP, &[1]),
-                    to_device: said.hmac(key, TO_DEVICE, &[1]),
-                },
+                to_app: said.hmac(key, TO_APP, &[1]),
+                to_device: said.hmac(key, TO_DEVICE, &[1]),
             });
             Ok(())
         })?;

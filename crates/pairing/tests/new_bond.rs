@@ -1,10 +1,9 @@
 //! The new Bluetooth keys of a known phone after its proof: who may replace them, and a power cut at every write
 //! and erase of it.
 
-mod app;
 mod common;
+mod known_app;
 
-use app::{App, Kept};
 use auris_chip_esp32::layout::FlashLayout;
 use auris_pairing::*;
 use auris_storage::{Error, Kind};
@@ -12,17 +11,18 @@ use common::{
     sim::{Damage, Rng},
     *,
 };
+use known_app::{App, Kept, all, pair, phone};
 
 const NEW: [u8; 40] = [0x11; 40];
 
 /// The proof of this phone, up to the end.
 fn prove(d: &mut Device, n: u8) -> KnownProof {
-    let Proof { id, key, .. } = proof(n);
+    let phone = phone(n, Role::User);
     let device = [0xD1; 16];
     let kept = Kept {
         device,
-        id: id.0,
-        key,
+        id: phone.id.0,
+        key: phone.key,
     };
     let app = App::new(&kept, b"hello", b"welcome", [n; 32]);
     let mut known = KnownPhones::new(DeviceId::from_random(device).unwrap());
@@ -50,18 +50,13 @@ fn replace(
     proved.replace_bond(&mut d.storage, &mut d.flash, taken, bond)
 }
 
-/// All that is stored of all phones.
-fn all(d: &mut Device) -> [Option<Phone>; PHONES] {
-    phones(&d.storage, &mut d.flash).unwrap()
-}
-
 #[test]
 fn only_the_bluetooth_keys_of_this_phone_change() {
     for mut d in devices() {
         for n in 1..=4 {
-            d.pair(n).unwrap();
+            pair(&mut d, n);
         }
-        let old = proof(3).bond;
+        let old = phone(3, Role::User).bond;
         let proof = prove(&mut d, 3);
         let mut expected = all(&mut d);
         let count = d.count();
@@ -97,13 +92,13 @@ fn only_the_bluetooth_keys_of_this_phone_change() {
 fn a_phone_that_is_gone_since_its_proof_is_not_stored_again() {
     for mut d in devices() {
         for n in 1..=3 {
-            d.pair(n).unwrap();
+            pair(&mut d, n);
         }
         let owner = prove(&mut d, 1);
         let user = prove(&mut d, 2);
-        d.forget_others(&id(1)).unwrap();
+        d.forget_others(&PhoneId([1; 16])).unwrap();
         // Another phone is in its place now.
-        d.pair(4).unwrap();
+        pair(&mut d, 4);
         let before = all(&mut d);
         for taken in [None, Some(1)] {
             let refused = replace(&mut d, &user, taken, &NEW);
@@ -113,9 +108,9 @@ fn a_phone_that_is_gone_since_its_proof_is_not_stored_again() {
         d.reset().unwrap();
         let refused = replace(&mut d, &owner, None, &NEW);
         assert_eq!(refused, Err(Refusal::NotProved));
-        assert_eq!(d.phones(), []);
+        assert_eq!(all(&mut d), [const { None }; PHONES]);
         // A reset that is not finished.
-        d.pair(1).unwrap();
+        pair(&mut d, 1);
         let owner = prove(&mut d, 1);
         let failed = d
             .pairing
@@ -131,7 +126,7 @@ fn cuts_in(profile: &FlashLayout, full: bool) {
     let mut rng = Rng(2027);
     let mut d = Device::new(profile);
     for n in 1..=4 {
-        d.pair(n).unwrap();
+        pair(&mut d, n);
     }
     if full {
         d.fill(256);

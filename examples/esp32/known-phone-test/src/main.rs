@@ -18,7 +18,7 @@ use auris::{
 use auris_boot::Flash;
 use auris_chip_esp32::cpu::cycles;
 use auris_pairing::*;
-use auris_storage::{Area, Layout, Storage};
+use auris_storage::{Area, Key, Layout, Owner, SYSTEM_OWNERS, Storage};
 use sha2::block_api::compress256;
 
 const VALUES: &str = include_str!("../../../../crates/pairing/tests/known_phone.txt");
@@ -171,17 +171,13 @@ fn found(memory: *const u8, length: usize, secret: &[u8]) -> usize {
 fn check(cx: ThreadCx) -> ! {
     let mut flash = Memory([0xFF; 6 * SECTOR]);
     let mut storage = Storage::open(&mut flash, &LAYOUT).unwrap();
-    let mut pairing = Pairing::open(&mut storage, &mut flash, 0, |_, _| Ok(())).unwrap();
-    pairing.button(0);
-    let of = pairing.start(&mut storage, &mut flash, 1, None, 0).unwrap();
-    let phone = Proof {
-        id: PhoneId(value("phone")),
-        key: value("key"),
-        bond: BOND,
-    };
-    pairing
-        .finish(&mut storage, &mut flash, of, Some(phone), 0)
-        .unwrap();
+    // The record of a phone, as the proof of the label code would store it.
+    let key = Key::pairing(Owner::new(SYSTEM_OWNERS + 2, 1), 1, 89);
+    let mut record = [Role::Owner as u8; 89];
+    record[1..17].copy_from_slice(&value::<16>("phone"));
+    record[17..49].copy_from_slice(&value::<32>("key"));
+    record[49..].copy_from_slice(&BOND);
+    storage.set(&mut flash, &key, &record).unwrap();
     let (hello, welcome): ([u8; 10], [u8; 11]) = (value("hello"), value("welcome"));
     *WORLD.lock(&cx, Deadline::NEVER).unwrap() = Some(World {
         flash,

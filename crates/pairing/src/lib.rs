@@ -28,8 +28,7 @@ use auris_boot::Flash;
 use auris_storage::{Error, Kind, Storage};
 
 pub use known::{
-    CONTINUE, ConnectionKeys, FIRST, FIRST_PROVE, KnownPhones, KnownProof, Proved, SECOND,
-    SECOND_PROVE,
+    CONTINUE, FIRST, FIRST_PROVE, KnownPhones, KnownProof, Proved, SECOND, SECOND_PROVE,
 };
 pub use label::{DeviceId, LabelCode};
 pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, phones, set_name};

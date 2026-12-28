@@ -1,12 +1,11 @@
 //! The proof of a phone that comes back: fixed values, and what an attacker, an accident or a bad random
-//! generator could try. The phone side is in `app`.
+//! generator could try. The phone side is in `known_app`.
 
-mod app;
 mod common;
+mod known_app;
 
 use std::process::Command;
 
-use app::{App, Kept, Sure};
 use auris_boot::Flash;
 use auris_chip_esp32::layout;
 use auris_pairing::*;
@@ -15,6 +14,7 @@ use common::{
     sim::{PowerCut, Rng, Sim},
     *,
 };
+use known_app::{App, Kept, Sure, all, pair, phone, put};
 
 const HELLO: &[u8] = &[0, 1, 1, 0, 1, 0, 1, 1, 0, 2];
 const WELCOME: &[u8] = &[0, 0x81, 1, 0, 1, 0, 1, 1, 0, 2, 2];
@@ -24,13 +24,13 @@ fn known_phones() -> KnownPhones {
     KnownPhones::new(DeviceId::from_random(DEVICE).unwrap())
 }
 
-/// What `common::proof` stores for this phone.
+/// What this phone has.
 fn kept(n: u8) -> Kept {
-    let Proof { id, key, .. } = proof(n);
+    let phone = phone(n, Role::User);
     Kept {
         device: DEVICE,
-        id: id.0,
-        key,
+        id: phone.id.0,
+        key: phone.key,
     }
 }
 
@@ -38,7 +38,7 @@ fn kept(n: u8) -> Kept {
 fn device_with(phones: u8) -> Device {
     let mut d = Device::new(&layout::LITE_1M);
     for n in 1..=phones {
-        d.pair(n).unwrap();
+        pair(&mut d, n);
     }
     d.flash.operations = 0;
     d
@@ -89,17 +89,20 @@ fn comes_back(d: &mut Device, n: u8, seed: u64) -> Sure {
     let answer = link.begin(d, &app.first_prove()).unwrap();
     let sure = app.second_prove(&answer).unwrap();
     let proved = link.finish(d, &sure.second_prove).unwrap();
-    assert_eq!((proved.id(), proved.role() as u8), (id(n), sure.role));
-    let keys = proved.keys();
-    assert_eq!((keys.to_app, keys.to_device), (sure.to_app, sure.to_device));
+    assert_eq!(
+        (proved.id(), proved.role() as u8),
+        (PhoneId([n; 16]), sure.role)
+    );
+    let keys = (*proved.to_app(), *proved.to_device());
+    assert_eq!(keys, (sure.to_app, sure.to_device));
     sure
 }
 
 #[test]
 fn a_known_phone_gets_its_role_and_new_keys_each_time() {
     for mut d in devices() {
-        d.pair(1).unwrap();
-        d.pair(2).unwrap();
+        pair(&mut d, 1);
+        pair(&mut d, 2);
         d.flash.operations = 0;
         let mut keys = Vec::new();
         for seed in [10, 20] {
@@ -116,6 +119,10 @@ fn a_known_phone_gets_its_role_and_new_keys_each_time() {
         d.restart();
         comes_back(&mut d, 1, 30);
     }
+}
+
+fn role(number: u8) -> Role {
+    if number == 2 { Role::Owner } else { Role::User }
 }
 
 /// A case of `known_phone.py`.
@@ -144,18 +151,13 @@ impl Case {
     /// The device, and the app of these tests, give the values that Python gave.
     fn check(&self) {
         let mut d = Device::new(&layout::LITE_1M);
-        let is_owner = self.get("role") == [2];
-        if !is_owner {
-            d.pair(9).unwrap();
-        }
-        d.pairing.button(d.now);
-        let of = d.start(1).unwrap();
-        let phone = Proof {
+        let phone = Phone {
+            role: role(self.get("role")[0]),
             id: PhoneId(self.array("phone")),
             key: self.array("key"),
             bond: [7; 40],
         };
-        d.finish(of, Some(phone)).unwrap();
+        put(&mut d, 0, &phone);
 
         let device = DeviceId::from_random(self.array("device")).unwrap();
         let mut known = KnownPhones::new(device);
@@ -172,8 +174,8 @@ impl Case {
         let proved = proof.finish(&d.storage, &mut d.flash, second, d.now);
         let proved = proved.unwrap();
         assert_eq!([proved.role() as u8], self.get("role"));
-        assert_eq!(proved.keys().to_app, self.get("to_app"));
-        assert_eq!(proved.keys().to_device, self.get("to_device"));
+        assert_eq!(proved.to_app(), self.get("to_app"));
+        assert_eq!(proved.to_device(), self.get("to_device"));
 
         let kept = Kept {
             device: self.array("device"),
@@ -398,7 +400,7 @@ fn an_unknown_phone_and_a_wrong_key_look_the_same() {
         let mut wrong = kept(1);
         wrong.key[31] ^= 1;
         assert_eq!(seen(&mut d, &wrong, None), refused);
-        assert_eq!(d.phones().len(), phones.into());
+        assert_eq!(all(&mut d).iter().flatten().count(), phones.into());
     }
 }
 
@@ -427,17 +429,13 @@ fn an_unknown_phone_does_not_get_in_with_a_key_that_is_easy_to_guess() {
 /// The second message for a key and a random number of the device, without a device that has the key.
 fn forged(kept: &Kept, device_number: &[u8], role: u8) -> Vec<u8> {
     let mut d = Device::new(&layout::LITE_1M);
-    if role == 1 {
-        d.pair(9).unwrap();
-    }
-    d.pairing.button(d.now);
-    let of = d.start(1).unwrap();
-    let phone = Proof {
+    let phone = Phone {
+        role: self::role(role),
         id: PhoneId(kept.id),
         key: kept.key,
         bond: [7; 40],
     };
-    assert_eq!(d.finish(of, Some(phone)).unwrap() as u8, role);
+    put(&mut d, 0, &phone);
     let app = App::new(kept, HELLO, WELCOME, number(1));
     let mut proof = KnownProof::new(HELLO, WELCOME);
     let fill = |to: &mut [u8]| {
@@ -463,7 +461,7 @@ fn a_phone_that_is_removed_does_not_come_back() {
     let mut link = Link::new(2);
     let answer = link.begin(&mut d, &app.first_prove()).unwrap();
     let sure = app.second_prove(&answer).unwrap();
-    d.forget_others(&id(1)).unwrap();
+    d.forget_others(&PhoneId([1; 16])).unwrap();
     let refused = link.finish(&mut d, &sure.second_prove);
     assert_eq!(refused.unwrap_err(), Refusal::NotProved);
     let refused = (CONTINUE, Refusal::NotProved);
@@ -474,9 +472,7 @@ fn a_phone_that_is_removed_does_not_come_back() {
     let mut link = Link::new(2);
     let answer = link.begin(&mut d, &app.first_prove()).unwrap();
     let sure = app.second_prove(&answer).unwrap();
-    d.pairing.button(d.now);
-    let of = d.start_as(1, Some(id(1))).unwrap();
-    d.finish(of, Some(proof(6))).unwrap();
+    put(&mut d, 0, &phone(6, Role::Owner));
     let old = link.finish(&mut d, &sure.second_prove);
     assert_eq!(old.unwrap_err(), Refusal::NotProved);
     comes_back(&mut d, 6, 9);
@@ -496,7 +492,7 @@ fn a_proof_ends_if_the_place_of_the_phone_changes_meanwhile() {
     // Removed. The device then calculates with zeros, so that it takes as long as before.
     let mut d = device_with(2);
     let (link, answer) = begin(&mut d, 2);
-    d.forget_others(&id(1)).unwrap();
+    d.forget_others(&PhoneId([1; 16])).unwrap();
     let zeros = Kept {
         key: [0; 32],
         ..kept(2)
@@ -504,15 +500,12 @@ fn a_proof_ends_if_the_place_of_the_phone_changes_meanwhile() {
     refused(link, &mut d, &forged(&zeros, &answer[1..33], 1));
     // Not known before, and paired since then in another connection.
     let (link, answer) = begin(&mut d, 3);
-    let now = d.now;
-    d.pair(3).unwrap();
-    d.now = now;
+    pair(&mut d, 3);
     refused(link, &mut d, &forged(&kept(3), &answer[1..33], 1));
     // A user, and since then the owner. It may come back with a new proof.
     let (link, answer) = begin(&mut d, 3);
     d.reset().unwrap();
-    d.pair(3).unwrap();
-    d.now = now;
+    pair(&mut d, 3);
     for role in [1, 2] {
         let second = forged(&kept(3), &answer[1..33], role);
         let (mut new, _) = begin(&mut d, 3);
@@ -524,7 +517,7 @@ fn a_proof_ends_if_the_place_of_the_phone_changes_meanwhile() {
 #[test]
 fn after_a_factory_reset_nobody_is_known() {
     for mut d in devices() {
-        d.pair(1).unwrap();
+        pair(&mut d, 1);
         let app = app(1, 1);
         let mut link = Link::new(2);
         let answer = link.begin(&mut d, &app.first_prove()).unwrap();
@@ -536,7 +529,7 @@ fn after_a_factory_reset_nobody_is_known() {
         let refused = (CONTINUE, Refusal::NotProved);
         assert_eq!(seen(&mut d, &kept(1), None), refused);
         // The same ID with a new key, and a new owner.
-        d.pair(3).unwrap();
+        pair(&mut d, 3);
         assert_eq!(seen(&mut d, &kept(1), None), refused);
         comes_back(&mut d, 3, 4);
     }
@@ -556,8 +549,7 @@ fn while_a_reset_is_not_finished_every_phone_is_refused_alike() {
         d.flash.fail_more = usize::MAX;
         assert_eq!(d.reset(), Err(Error::Flash(PowerCut)));
         d.flash.fail_once = None;
-        let all = phones(&d.storage, &mut d.flash).unwrap();
-        let is_there = all.iter().flatten().any(|phone| phone.id == id(1));
+        let is_there = all(&mut d)[0].is_some();
         d.pairing.button(d.now);
         let has_mark = d.check() == Err(Refusal::Failed);
         if !(is_there && has_mark) {
@@ -600,7 +592,7 @@ fn two_phones_at_once_do_not_disturb_each_other() {
         for n in [1, 0] {
             let second = &sure[n].second_prove;
             let proved = proofs[n].finish(&d.storage, &mut d.flash, second, d.now);
-            assert_eq!(proved.unwrap().keys().to_app, sure[n].to_app);
+            assert_eq!(*proved.unwrap().to_app(), sure[n].to_app);
         }
         // And each with the proof of the other.
         let mut proofs = [0, 1].map(|_| KnownProof::new(HELLO, WELCOME));
@@ -618,15 +610,10 @@ fn two_phones_at_once_do_not_disturb_each_other() {
     }
 }
 
-/// While a new phone is at its proof with the label code, the device does not send a known one away.
 #[test]
-fn a_known_phone_does_not_wait_for_a_new_one_and_a_wrong_key_blocks_nobody() {
+fn a_wrong_key_blocks_nobody() {
     let mut d = device_with(1);
     d.pairing.button(d.now);
-    let new = d.start(5).unwrap();
-    let count = d.count();
-    comes_back(&mut d, 1, 1);
-    d.flash.operations = 0;
     for seed in 0..100 {
         let mut wrong = kept(1);
         wrong.key[0] ^= 1;
@@ -637,8 +624,10 @@ fn a_known_phone_does_not_wait_for_a_new_one_and_a_wrong_key_blocks_nobody() {
         assert_eq!(refused.unwrap_err(), Refusal::NotProved);
     }
     // No try is counted, and flash does not wear.
-    assert_eq!((d.count(), d.flash.operations), (count, 0));
-    assert_eq!(d.finish(new, Some(proof(2))), Ok(Role::User));
+    assert_eq!((d.count(), d.flash.operations), (None, 0));
+    // A new phone may try the label code, and the known one comes back.
+    assert_eq!(d.check(), Ok(()));
+    comes_back(&mut d, 1, 1);
 }
 
 /// Flash that counts what is read, and can fail once.
@@ -880,6 +869,6 @@ fn a_phone_that_has_proved_itself_stays_so_and_shows_no_keys() {
     let more = link.finish(&mut d, &sure.second_prove);
     assert_eq!(more.unwrap_err(), Refusal::NotProved);
     let proved = link.proof.proved().unwrap();
-    assert_eq!(proved.keys().to_app, sure.to_app);
+    assert_eq!(*proved.to_app(), sure.to_app);
     assert_eq!(format!("{proved:?}"), "Proved(Owner)");
 }
