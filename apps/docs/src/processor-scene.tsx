@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Layout } from './circuit';
-import { arrive, begin, waiting } from './intro';
+import { arrive, begin, release, waiting } from './intro';
 import type { Outlets } from './lanes';
 import type { Scene } from './processor';
 
@@ -42,6 +42,7 @@ export function ProcessorScene({
         made = createProcessor(canvas.current, gap.current, still, outlets, layout, waiting() ? {
           begin: () => begin(() => made?.hurry()),
           arrive,
+          release,
         } : undefined);
         setScene(made);
         return made.ready.then(() => !gone && setReady(true));

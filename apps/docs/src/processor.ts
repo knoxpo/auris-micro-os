@@ -199,14 +199,14 @@ const glowVertex = /* glsl */ `
 const glowFragment = /* glsl */ `
   precision highp float;
   varying vec2 at;
-  uniform float time, ratio, strength, core, size;
+  uniform float time, ratio, strength, core, size, tall, foot;
   uniform vec2 pointer, middle;
   uniform vec3 tint;
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   void main() {
-    vec2 p = vec2((at.x - middle.x) * ratio, at.y - middle.y);
+    vec2 p = vec2((at.x - middle.x) * ratio, (at.y - middle.y) * tall);
     float ring = length(p) / size;
-    vec2 q = vec2((at.x - pointer.x) * ratio, at.y - pointer.y);
+    vec2 q = vec2((at.x - pointer.x) * ratio, (at.y - pointer.y) * tall);
     p += q * exp(-dot(q, q) * 7.0) * 0.45;
     float wave = sin(p.x * 3.1 + time * 0.16) * 0.05 + sin(p.x * 1.7 - time * 0.11 + 2.0) * 0.07;
     float light = exp(-dot(p, p) * 3.2) * 0.5;
@@ -215,7 +215,7 @@ const glowFragment = /* glsl */ `
     light += exp(-dot(q, q) * 16.0) * 0.1;
     light = light * strength + core * (exp(-ring * ring * 3.0) * 0.6 + exp(-ring * 1.3) * 0.35);
     light = clamp(light + (hash(at * 917.0 + fract(time)) - 0.5) * 0.02, 0.0, 1.0);
-    light *= smoothstep(0.0, 0.25, at.y);
+    light *= smoothstep(0.0, 0.25, 1.0 - (1.0 - at.y) * foot);
     gl_FragColor = vec4(tint * light, light);
   }
 `;
@@ -256,6 +256,8 @@ export interface Intro {
   begin(): boolean;
   /** The text can come. */
   arrive(): void;
+  /** The processor is in its place. */
+  release(): void;
 }
 
 /**
@@ -426,6 +428,8 @@ export function createProcessor(
       strength: { value: 0.5 },
       core: { value: 0 },
       size: { value: 1 },
+      tall: { value: 1 },
+      foot: { value: 1 },
       pointer: { value: new THREE.Vector2(0.7, 0.5) },
       middle: { value: new THREE.Vector2(0.72, 0.5) },
       tint: { value: new THREE.Vector3() },
@@ -464,19 +468,27 @@ export function createProcessor(
     distance: number;
     middle: [x: number, y: number];
   }
+  const stage = canvas.parentElement as HTMLElement;
+  /** The height of the section, and of the picture. In the opening, that fills the window. */
+  const size = { height: 1, shown: 1 };
   let first: View = { distance: 40, middle: [0.5, 0.5] };
   let last: View = first;
   /** The camera looks from straight above at first, and from the front in the end. */
   const look = (move: number) => {
-    const { clientWidth: width, clientHeight: height } = canvas;
+    const width = canvas.clientWidth;
+    const { height, shown } = size;
     const mix = (from: number, to: number) => from + (to - from) * move;
     const [x, y] = [mix(first.middle[0], last.middle[0]), mix(first.middle[1], last.middle[1])];
     const angle = mix(0.004, Math.atan2(0.6, 0.8));
     camera.position.set(0, Math.cos(angle), Math.sin(angle)).multiplyScalar(mix(first.distance, last.distance));
     camera.lookAt(0, 0, 0);
-    camera.setViewOffset(width, height, (0.5 - x) * width, (0.5 - y) * height, width, height);
+    camera.setViewOffset(width, height, (0.5 - x) * width, (0.5 - y) * height, width, shown);
     camera.updateMatrixWorld();
-    glow.uniforms.middle.value.set(x, 1 - y);
+    glow.uniforms.middle.value.set(x, 1 - (y * height) / shown);
+    // The picture ends at the lower edge of the window at first, and of its section in the end.
+    const end = mix(shown, height);
+    glow.uniforms.foot.value = shown / end;
+    if (opening < END) stage.style.maskImage = `linear-gradient(#000 ${end * 0.82}px, transparent ${end}px)`;
   };
   const tilt = ({ x, y }: THREE.Vector2, move: number) => {
     model.rotation.set(-y * 0.035 * move, (0.62 + x * 0.06) * move, 0);
@@ -500,8 +512,13 @@ export function createProcessor(
       const before = opening;
       opening += step * (hurried ? 5 : 1);
       now = momentAt(opening);
-      look(now.move);
       if (before < ARRIVE && opening >= ARRIVE) intro?.arrive();
+      if (opening >= END) {
+        intro?.release();
+        resize();
+        return;
+      }
+      look(now.move);
     }
     for (const part of parts) there[part].value = now[part];
     shared.surge.value = now.surge;
@@ -527,9 +544,14 @@ export function createProcessor(
   }
 
   const resize = () => {
-    const { clientWidth: width, clientHeight: height } = canvas;
+    const height = (stage.offsetParent ?? stage).clientHeight;
+    const shown = opening < END ? Math.max(height, innerHeight - stage.getBoundingClientRect().top) : height;
+    if (opening < END) Object.assign(stage.style, { bottom: 'auto', height: `${shown}px` });
+    else Object.assign(stage.style, { bottom: '', height: '', maskImage: '' });
+    const width = canvas.clientWidth;
     if (!width || !height) return;
-    renderer.setSize(width, height, false);
+    Object.assign(size, { height, shown });
+    renderer.setSize(width, shown, false);
     camera.aspect = width / height;
     const free = gap.getBoundingClientRect();
     let distance = Math.max(24, 42 / Math.min(camera.aspect, 2.2));
@@ -539,6 +561,7 @@ export function createProcessor(
       middle = [0.5, (free.top + free.height / 2 - canvas.getBoundingClientRect().top) / height];
     }
     glow.uniforms.ratio.value = camera.aspect;
+    glow.uniforms.tall.value = shown / height;
     last = { distance, middle };
     // In the opening, the package takes this share of the shorter side of the window.
     const wide = 0.4 * Math.min(width, innerHeight);
