@@ -483,7 +483,10 @@ done
 /usr/bin/python3 -I "$repo/scripts/same_bytes.py" "$work/by_hand.elf" "$work/decorators.elf"
 cp "$work/main.rs" src/main.rs
 
-# Async tasks need the feature `async`, and no package beside `auris`.
+# Async tasks need the feature `async`, and no package beside `auris`. The first build has dropped what
+# they need from the project's Cargo.lock, so it starts from that of Auris again.
+cp Cargo.lock "$work/Cargo.lock"
+cp "$repo/Cargo.lock" Cargo.lock
 sed 's/"esp32"/"esp32", "async"/' "$work/Cargo.toml" >Cargo.toml
 cat >src/main.rs <<'END'
 #![no_std]
@@ -505,7 +508,7 @@ async fn blink() {
     }
 }
 END
-auris build --locked
+CARGO_NET_OFFLINE=true auris build
 no_paths_in_report
 /usr/bin/python3 -I - "$result/report.json" <<'END'
 import json, sys
@@ -514,6 +517,7 @@ used = {p["name"] for p in report["packages"] if p["in_image"]}
 assert {"auris-async", "embassy-executor"} <= used, used
 assert report["budgets"][0]["bytes"] < 50 * 1024, report["budgets"]
 END
+cp "$work/Cargo.lock" Cargo.lock
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs
 

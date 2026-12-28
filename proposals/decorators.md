@@ -680,6 +680,11 @@ program has 43,700 bytes of flash. With D3 in the `auris` package but the featur
 Bluetooth hosts is a file that it shares with `crates/bluetooth`, which does not know the `auris` package.
 `bluetooth` names none.
 
+A project that turns the feature on later does not have Embassy's packages in its `Cargo.lock`, because the first
+build drops what the project does not use. The versions of Embassy itself are fixed, but Cargo would choose those of
+the smaller packages below anew. Copying the file from the repository again keeps the tested ones, and the page
+about async tasks says so.
+
 In the emulator, with the decorators:
 
 - `supervisor-test` passes, except the hang that needs the hardware watchdog, as before.

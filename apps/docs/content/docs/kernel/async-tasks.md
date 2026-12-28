@@ -41,7 +41,9 @@ async fn blink() {
 - **`#[auris::task]`** is Embassy's decorator, and takes the same settings. With `#[auris::task(pool_size = 2)]`, two of the task can run at once.
 - `blink()` only makes the task, and `spawn` starts it. `unwrap` panics if as many as `pool_size` run already.
 
-Embassy's packages come through `auris`, in the versions that were tested together: `auris::embassy_time`, `auris::embassy_sync` and `auris::embassy_futures`. `embassy_time` has a `Duration` of its own, which is not `auris::Duration`.
+Embassy's packages come through `auris`, in the versions that were tested together: `auris::embassy_time`, `auris::embassy_sync` and `auris::embassy_futures`. The small packages below them are in the `Cargo.lock` of the repository. The first build of a project drops from its own copy what the project does not use. So if you turn the feature on later, copy that file into the project again, and build once without `--locked`.
+
+`embassy_time` has a `Duration` of its own, which is not `auris::Duration`.
 
 ## Tasks in a plain thread
 
