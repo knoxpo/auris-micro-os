@@ -246,6 +246,25 @@ cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs
 cp "$work/build.rs" build.rs
 
+# A package says what it supports, and the message names its file and line. It comes through another
+# package, and is refused before Cargo compiles anything, so its code may be wrong.
+mkdir -p "$work/pressure/src" "$work/sensors/src"
+printf '[package]\nname = "sensors"\nversion = "1.0.0"\nedition = "2024"\n[dependencies]\npressure = { path = "../pressure" }\n' >"$work/sensors/Cargo.toml"
+echo '#![no_std]' | tee "$work/sensors/src/lib.rs" >"$work/pressure/src/lib.rs"
+sed "s|^auris = .*|&\nsensors = { path = \"$work/sensors\" }|" "$work/Cargo.toml" >Cargo.toml
+metadata() {
+  printf '[package]\nname = "pressure"\nversion = "1.0.0"\nedition = "2024"\n[package.metadata.auris]\nschema = 1\nkind = "driver"\nadi = 1\n%s\nstack_bytes = 200\nheap = false\n[package.metadata.auris.bind.bus]\ntype = "i2c"\n' "$1" >"$work/pressure/Cargo.toml"
+}
+metadata 'chips = ["esp32"]'
+auris build >/dev/null
+echo 'compile_error!("too late");' >>"$work/pressure/src/lib.rs"
+metadata 'profiles = ["edge"]'
+refuses 1 "pressure/Cargo.toml:9: HW-008: the package pressure does not support the profile micro of this project, only: edge"
+refuses 1 '"line":9,"code":"HW-008"' --json
+metadata 'chip = "esp32"'
+refuses 1 "pressure/Cargo.toml:9: unknown setting chip in [package.metadata.auris]"
+cp "$work/Cargo.toml" Cargo.toml
+
 echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 refuses 1 "error[E0308]: mismatched types"
 cp "$work/main.rs" src/main.rs

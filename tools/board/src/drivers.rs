@@ -1,7 +1,7 @@
 //! What each driver needs from the board. The drivers are in the folder drivers/, and `auris::wiring`
 //! connects them to the chip. Only `auris-i2c-device` is none: it hands out the bus, for any device
-//! whose driver the program brings. Once drivers are packages, this comes from the metadata of the
-//! package.
+//! whose driver the program brings. The metadata of each package says what it binds as well, for
+//! those who read only the package, and a test keeps the two the same.
 
 pub struct Driver {
     pub name: &'static str,
@@ -127,3 +127,45 @@ pub const DRIVERS: &[Driver] = &[
         ],
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeSet, fs, path::Path};
+
+    use super::*;
+    use crate::{Binding, Kind, Package, Part};
+
+    #[test]
+    fn the_metadata_of_each_driver_package_agrees() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../drivers");
+        let mut found = BTreeSet::from(["auris-i2c-device".to_owned()]);
+        for package in fs::read_dir(folder).unwrap() {
+            let file = package.unwrap().path().join("Cargo.toml");
+            let text = fs::read_to_string(&file).unwrap();
+            let name = file.display().to_string();
+            let package = Package::read(&name, text).unwrap_or_else(|p| panic!("{p}"));
+            let Kind::Driver { bind, .. } = package.kind else {
+                panic!("{name} is no driver");
+            };
+            let driver = DRIVERS.iter().find(|d| d.name == package.name);
+            let (key, needs) = driver.expect(&name).bind;
+            let needs = match needs {
+                Bind::Input => Part::Input,
+                Bind::Output => Part::Output,
+                Bind::Analog => Part::Analog,
+                Bind::Bus("i2c") => Part::I2c,
+                Bind::Bus(other) => panic!("the metadata has no word for the bus {other}"),
+            };
+            let needs = Binding {
+                name: key.to_owned(),
+                part: needs,
+                exclusive: false,
+                interrupt: false,
+                optional: false,
+            };
+            assert_eq!(bind, [needs], "{name}");
+            found.insert(package.name);
+        }
+        assert_eq!(found, DRIVERS.iter().map(|d| d.name.to_owned()).collect());
+    }
+}

@@ -19,17 +19,34 @@ impl File {
         name: &str,
         open: impl Fn(&str) -> Result<String, String>,
     ) -> Result<Self, Problem> {
+        let file = Self::open_any(name, open)?;
+        file.root().schema()?;
+        Ok(file)
+    }
+
+    /// A file whose format is not only ours, such as Cargo.toml.
+    pub fn open_any(
+        name: &str,
+        open: impl Fn(&str) -> Result<String, String>,
+    ) -> Result<Self, Problem> {
         let text = open(name).map_err(|e| Problem {
             file: name.into(),
             line: None,
             code: None,
             text: format!("cannot read this file: {e}"),
         })?;
-        Self::parse(name, text)
+        Self::parse_any(name, text)
     }
 
     /// Also checks the version of the format.
     pub fn parse(name: &str, text: String) -> Result<Self, Problem> {
+        let file = Self::parse_any(name, text)?;
+        file.root().schema()?;
+        Ok(file)
+    }
+
+    /// As [`open_any`](Self::open_any), with the text.
+    pub fn parse_any(name: &str, text: String) -> Result<Self, Problem> {
         let document = Document::parse(text.clone()).map_err(|e| Problem {
             file: name.into(),
             line: e.span().map(|span| line(&text, &span)),
@@ -39,28 +56,10 @@ impl File {
                 e.message().replace('\n', ", ")
             ),
         })?;
-        let file = Self {
+        Ok(Self {
             name: name.into(),
             document,
-        };
-        let root = file.root();
-        match root.get("schema").map(|(_, item)| item.as_integer()) {
-            Some(Some(SCHEMA)) => {}
-            None => {
-                let text = format!("schema is missing. Add `schema = {SCHEMA}` as the first line");
-                return Err(root.problem("schema", None, text));
-            }
-            Some(other) => {
-                let text = match other {
-                    Some(other) => format!(
-                        "this file has schema = {other}, but this version of Auris knows only {SCHEMA}. Use the `auris` command of the release that the project uses"
-                    ),
-                    None => format!("schema has to be a number. Write `schema = {SCHEMA}`"),
-                };
-                return Err(root.problem("schema", None, text));
-            }
-        }
-        Ok(file)
+        })
     }
 
     pub fn root(&self) -> Section<'_> {
@@ -117,6 +116,30 @@ impl<'a> Section<'a> {
             code,
             text,
         }
+    }
+
+    /// Checks the version of the format.
+    pub fn schema(&self) -> Result<(), Problem> {
+        let place = self.place();
+        let text = match self.get("schema").map(|(_, item)| item.as_integer()) {
+            Some(Some(SCHEMA)) => return Ok(()),
+            None => {
+                format!("schema{place} is missing. Add `schema = {SCHEMA}` as the first line")
+            }
+            Some(Some(other)) => {
+                let fix = match self.name.as_str() {
+                    "" => "Use the `auris` command of the release that the project uses",
+                    _ => "Use a version of the package that was made for this one",
+                };
+                format!(
+                    "this file has schema = {other}{place}, but this version of Auris knows only {SCHEMA}. {fix}"
+                )
+            }
+            Some(None) => {
+                format!("schema{place} has to be a number. Write `schema = {SCHEMA}`")
+            }
+        };
+        Err(self.problem("schema", None, text))
     }
 
     fn place(&self) -> String {
@@ -199,6 +222,16 @@ impl<'a> Section<'a> {
     /// `None` if it is not there, or no text.
     pub fn word(&self, key: &str) -> Option<&'a str> {
         self.get(key).and_then(|(_, item)| item.as_str())
+    }
+
+    /// A list with at least one text.
+    pub fn texts(&self, key: &str) -> Result<Vec<&'a str>, Problem> {
+        let found = self
+            .get(key)
+            .and_then(|(_, item)| item.as_array()?.iter().map(Value::as_str).collect());
+        found
+            .filter(|list: &Vec<_>| !list.is_empty())
+            .ok_or_else(|| self.wrong(key, "a list of texts, such as [\"a\", \"b\"]"))
     }
 
     /// A list of pin numbers.

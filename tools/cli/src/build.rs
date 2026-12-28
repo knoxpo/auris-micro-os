@@ -91,6 +91,7 @@ fn compile(
     let name = root["name"].as_str().unwrap_or_default();
     let version = root["version"].as_str().unwrap_or_default();
     let numbers = version_numbers(version)?;
+    check_packages(&packages.with_metadata(root), project)?;
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
         cargo.args(locked.then_some("--locked"));
@@ -275,6 +276,18 @@ fn program_of(package: &Value) -> Result<&str, Failure> {
             names.join(", ")
         ))),
     }
+}
+
+/// What the packages of the program say about themselves. Before Cargo compiles or runs any of them.
+fn check_packages(manifests: &[&str], project: &Project) -> Result<(), Failure> {
+    let open = |file: &str| fs::read_to_string(file).map_err(|e| e.to_string());
+    let files = &project.files;
+    let problems = auris_board::check_packages(manifests, open, &files.target, files.profile);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let failure = Failure::failed(auris_board::lines(&problems));
+    Err(failure.with_field("problems", problems_json(&problems)))
 }
 
 /// `found` leaves out what the radio driver may use.

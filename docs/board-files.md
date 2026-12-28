@@ -217,7 +217,7 @@ another pin, such as GPIO4`.
 | HW-005 | An analog input on ADC2, also without the radio |
 | HW-006 | Two edge interrupts in one group of pins, which chip fault 3.14 does not allow |
 | HW-007 | A binding that is missing or of the wrong kind, or a pin that the module does not have |
-| HW-008 | A driver, bus or profile that does not fit the target, or an address that the device cannot have |
+| HW-008 | A driver, bus or profile that does not fit the target, a [package](packages.md) that does not fit the target or the profile, or an address that the device cannot have |
 | HW-009 | Pull-up resistors that are too low or too high for the bus |
 | HW-101 | Only warns: a pin that decides how the chip starts |
 | HW-102 | Only warns: an input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |
@@ -236,7 +236,8 @@ standard, for a bus with 50 pF. Longer wires need lower values than the check as
 ## Not checked yet
 
 - Whether a driver really uses an edge interrupt. HW-006 believes the setting `edge_interrupt`.
-- What a driver from a package needs. The list above is part of Auris until drivers are packages.
+- A driver from another package, because a board file cannot name one yet. The list above is part of
+  Auris. What a package says about itself is [checked](packages.md).
 - Whether the resistors are really there, and how long the wires are.
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to
   this board.
