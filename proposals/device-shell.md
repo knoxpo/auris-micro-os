@@ -173,6 +173,57 @@ fn cable(cx: ThreadCx) -> ! {
 }
 ```
 
+## Several apps in one project
+
+The apps of a project are parts of one program, each in its own module or package. They have their own threads,
+and share one console. **Each app brings its own shell commands:**
+
+```rust
+// src/lights.rs
+pub static SHELL: shell::App = shell::app!("lights", [level, scene]);
+
+/// Sets the brightness, 0 to 100.
+#[auris::command]
+fn level(_cx: &ThreadCx, out: &mut Out, percent: u8) -> shell::Result { ... }
+```
+
+```rust
+// src/main.rs
+#[auris::thread(priority = 2, stack = shell::STACK)]
+fn console(cx: ThreadCx) -> ! {
+    shell::over_cable(cx, &ACCESS, shell::apps![lights::SHELL, heater::SHELL])
+}
+```
+
+`shell::commands!` stays for a program that is a single app, and goes in the same place.
+
+```
+lamp> lights level 40
+brightness is 40
+lamp> heater level 60
+heating to 60
+lamp> help heater
+level <degrees>   Sets the temperature
+off               Switches the heater off
+```
+
+- **The name of the app comes first.** So two apps can both have a `level`. Built-in commands have no app.
+- **An app keeps its commands to itself.** `main` names the apps, not their commands. Leaving an app out there
+  leaves out its commands too.
+- **Two apps with one name, or an app called like a built-in command, do not compile.** A small trial on a
+  computer, with a stand-in for the `auris` package, showed both, and ran a `level` of each of two apps.
+- **A console for one app:** `auris shell --app lights` takes `level 40` without the name in front. It shows
+  only what that app prints, and hides the rest. Two of them at once on one cable are not possible.
+- **Output with a name:** what an app prints through its `SHELL` starts with `lights: `. A plain `println!` has
+  no name, so `--app` hides it. Panics and restarts always show.
+- **From the shell to the app:** the command runs in the thread of the console. It hands its request to the
+  app through a `Queue`, a `Mutex` or an atomic. A command that waits long holds up the shell for every app.
+- **One owner for each device.** If the heater app wants the light on, it asks the lights app.
+
+The apps are not separated from each other. They share memory, and a panic in one restarts the device. They
+also share one version, one update, one signature and the shell key: whoever may sign in can use the commands
+of every app. Apps that never run together belong in projects of their own.
+
 ## The built-in commands
 
 | Group | Commands | What has to exist first |
@@ -238,7 +289,7 @@ answer and says that the program has no shell.
 | Kind | From the device | Holds |
 |---|---|---|
 | 144 | Opened | The session, version and name. Then the number of commands, or in a release the address and the random bytes to sign |
-| 145 | Command | Name, arguments and help |
+| 145 | Command | Its app if it has one, name, arguments and help |
 | 146 | Output | Its place in the output, 2 bytes, then up to 113 bytes of text |
 | 147 | Ended | Whether it worked, how much output there was, and the reason if it did not |
 | 148 | Refused | Why it did not run |
@@ -269,7 +320,7 @@ Whoever needs more uses `auris shell`.
 - **In a release, there is no shell, or one that needs a key.** With secure boot, an open shell would be a way
   in that is otherwise closed.
 - **Off by default.** Without the feature, a program has to stay the same to the byte. With it, the build
-  report says that the program has a shell, whether it is open or signed, and which groups of commands.
+  report says that the program has a shell, whether it is open or signed, and which groups and apps it has.
 - **Never reachable,** whatever else is allowed: pairing keys, the secret of the label code, fuses, the
   bootloader, the slot choice, and raw memory and flash. The PRD says that the device never sends the label
   code, and raw memory could show that and every other secret.
@@ -298,7 +349,7 @@ need them.
 |---|---|---|
 | 1 | `crates/link`, the one reader, and `help`, `version` and `threads` | Size and stack are measured on the ESP32. `scripts/update_test.sh` still passes in the emulator and on the ESP32. Without the feature, `hello` is the same to the byte |
 | 2 | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
-| 3 | `#[auris::command]`, an example and the documentation | Each mistake in a program has a tested message |
+| 3 | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
 | 4 | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
 | 5 | Pins | A test tries every pin of a board file, and none can be changed |
 | 6 | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
@@ -316,7 +367,7 @@ running program cannot say which threads it has. It would work only with program
 
 - Moving files between the computer and the device
 - Several commands in one line, variables and scripts on the device
-- Roles for single commands, hidden answers, and the shell over Bluetooth
+- Roles for single commands or apps, hidden answers, and the shell over Bluetooth
 - A serial terminal with history and Tab on the device
 
 ## Decided on 28 December 2026
@@ -332,3 +383,5 @@ running program cannot say which threads it has. It would work only with program
   shell could also replace the program.
 - **Signed, not hidden.** It keeps strangers out with code that is there already. No built-in command shows a
   secret, so hiding can wait for a review.
+- **Each app has its own commands,** behind its name. How that looks is in
+  [Several apps in one project](#several-apps-in-one-project).
