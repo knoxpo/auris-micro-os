@@ -130,7 +130,7 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 | `#[value(uuid, read, write, write_without_response, notify, paired, initial)]` | What a phone may do with it. With `paired`, only over an encrypted link |
 | `bluetooth::start` | Starts the radio. It blocks, so it belongs in a plain main |
 | `Device` | `advertise`, `set` a value, `allow_pairing_until`, and `know` with `remember`. It also has the services |
-| `Phone` | One connection: `next` event, `notify`, `longest`, `known`, `key`. Dropping it disconnects |
+| `Phone` | One connection: `next` event, `notify`, `has_subscribed`, `longest`, `known`, `key`, `has_ended`. Dropping it disconnects |
 | `Key` | What the program stores of a phone, in 40 bytes |
 | `Event` | `Write`, `Paired`, `Known`, `PairingFailed`, `Disconnected` |
 
@@ -235,6 +235,81 @@ rely on that.
 The example has 3,184 bytes more in flash and 640 more in memory.
 [The sizes](../benchmarks/bluetooth-layout-6fe5c7dd6c69.txt)
 
+## When a phone takes nothing
+
+TrouBLE 0.7.0 has one queue for what goes to all phones, one memory for packets, and lets one phone use all places
+in the controller. When a phone took nothing, the queue stopped at its next packet. A phone that had not even paired
+could do that with about 20 questions. The others got no answer, and the program could not see who the cause was.
+
+`crates/bluetooth` sees every packet and every report of the controller about packets that a phone has taken. So it
+counts them for each phone. This is in every device, not only in those with Auris Connect:
+
+| Rule | Why |
+|---|---|
+| Each phone has a share of the places in the controller: all places, divided by `connections`, and at least 3 | One phone can never use them up |
+| The program sends a message only when the phone has room in its share, and one in each turn | Then no packet in the queue of the host has to wait for its phone |
+| Two places of the share are kept for what the host answers by itself. An answer of the program can use one of them | The program does not see those answers. And a program that always has news does not keep a question waiting |
+| A phone that takes nothing for **4 seconds**, while something is there for it, is disconnected | See below |
+| A phone that asks more and more without waiting for its answers is disconnected at once | Bluetooth allows one open question. A good phone never gets there |
+| Only so many messages of one phone wait for the program: 8, 7, 4 or 3, for 1, 2, 3 or 4 phones | They wait in the memory that all share. Writes without an answer beyond that are lost, as before when the queue was full. Two places are kept for questions |
+
+The reason for such an end is `Reason::STUCK`, 0x22.
+
+**Why 4 seconds.** Apple wants a phone and a device to meet at least every 2 seconds. A packet that just misses one
+meeting goes out at the next, and the one after that confirms it. So a slow but good phone needs up to 4 seconds. It
+is also less than the 5 seconds that Auris Connect gives a frame. The time starts again with each packet that the
+phone takes. So a phone that takes one packet every few seconds can stay. It fills only its own share.
+
+**What else was possible.** A time limit alone, without a share, would stop the good phones for 4 seconds each time,
+and the bad one could come back. Limits only in Auris Connect would not help other programs. A changed host would do
+it best, but Auris uses the released one as it is.
+
+**What it costs.** With more `connections`, each phone has fewer packets on their way at once, also while it is
+alone. So one phone may get fewer notifications in a second than before. That was not measured. With fewer than 3
+places for each phone in the controller, a phone that takes nothing can still hold up the others, for 4 seconds
+at most. How many places the ESP32 has is not known yet.
+
+**What a bad phone can still do:** take its place among the `connections`, and come back at once.
+
+### No answer gets lost
+
+A phone that misses the answer to a write can write nothing more on that connection. An answer could get lost when
+the program gave up `next`, `accept` or `refuse` while the queue was full.
+
+- `next` takes a question of the phone only when there is room for the answer. Then it answers in the same step, so
+  there is no moment at which it can be given up.
+- `Write` answers when it is dropped, in whatever way. `accept` and `refuse` only wait for room before that. A
+  refusal counts from the moment of the call. Before, `refuse` that was given up accepted the write.
+- If there is no memory for an answer at that moment, the connection ends with `Reason::STUCK`. So the phone knows
+  that something is wrong, and does not wait for ever.
+
+The other way was to keep lost answers in a list of its own and send them later. That needs memory for each phone,
+and the program could still not know when an answer has gone.
+
+### The end of a phone
+
+`next`, `notify` and `accept` return at once when the phone has gone, also while they wait for room.
+`Phone::has_ended` waits only for the end and reads nothing. A program needs it if it cannot take the next event yet.
+The first idea was to ask the host again every few milliseconds. That is not needed, because the program has a turn
+after each packet of the radio.
+
+### What was tested
+
+On the computer, with the real host for a device with three phones, and a simulated radio with 10 places:
+
+- One or two phones attack in 11 ways while another one is good: questions about values, questions that the host
+  answers, pairing, writes without an answer, and all together. Each good answer came within 5 ms. A phone that asked
+  twice and took nothing went after 4 seconds, and one that went on asking within 50 ms.
+- Phones that do not even confirm the end.
+- Slow phones that take one packet in 1, 30, 500, 2,000 and 3,900 ms. They stay and miss nothing.
+- A program that gives up everything after random times, one that does nothing for a while, and full memory.
+- Phones that come, attack and go at random, for 2 minutes in the test. By hand, that also ran seven times for
+  about 22 minutes, each with other random numbers. All these minutes are on the clock of the simulation.
+
+30 rules were broken on purpose, one at a time. Eight times no test failed at first, so tests were added. Now one
+fails each time. `crates/auris/tests/stuck_phones.rs` has them, and `crates/bluetooth/src/tests/packets.rs`.
+**Nothing of this has run on an ESP32 or with a real phone.** [The sizes](../benchmarks/bluetooth-stuck-phones-dc2a280d3f82.txt)
+
 ## The stack
 
 What `run` returns is one future of about 7.5 KiB. The compiler copies it on the stack while a program builds it, and
@@ -252,7 +327,8 @@ no phone has paired with these versions on an ESP32 yet.
   computer with two real hosts and no radio.
 - `crates/bluetooth` is the transport as before. It now also refuses pairing outside the window, because
   every packet passes there.
-- Both packages work around five faults of TrouBLE 0.7.0. It panics on a message about values that is too
+- Both packages work around six faults of TrouBLE 0.7.0. The largest is that [one phone can stop all
+  others](#when-a-phone-takes-nothing). It panics on a message about values that is too
   short, and on a search for groups by a long UUID. It accepts an MTU below 23. It compares a value that
   needs pairing with a guess of a phone that has not paired. It forgets the end of a connection if two other
   events wait. And it keeps answers that a device never asked for, even after the connection has ended.
