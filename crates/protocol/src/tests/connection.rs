@@ -103,6 +103,7 @@ fn nothing_works_without_a_proof() {
 fn the_remembered_role_allows_nothing() {
     let mut phone = Connection::new(1, MINE, Role::Owner);
     let welcome = say_hello(&mut phone, [1, 0], MINE);
+    assert!(!phone.is_proved());
     let remembered = Role::Owner;
     let expected = Welcome {
         protocol: [1, 0],
@@ -132,6 +133,7 @@ const PLACE: Place = Place {
 fn a_verified_phone_needs_a_role_and_a_hello() {
     let mut phone = connection();
     phone.verify(Verified::without_proof_in_a_test(Role::Owner));
+    assert!(phone.is_proved());
     assert_eq!(
         ask(&mut phone, &bytes(2, &GetDevice)),
         no(1, 2, Reason::NotProved)

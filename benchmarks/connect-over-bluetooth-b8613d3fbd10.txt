@@ -1,0 +1,29 @@
+The messages of Connect over Bluetooth, for two phones at once. Built on 28 December 2026.
+settings builds: before at 49642a10feed, after at b8613d3fbd10, profile micro
+settings compiler and image: as in bluetooth-api-125b27cdd7a7.txt
+NOT RUN ON A BOARD. These are sizes from the build
+
+SIZES in bytes
+                               frames only  connect  more
+image                               396832   405568  8736
+code in flash                       293828   302004  8176
+constants in flash                   40080    40632   552
+main data RAM, zeroed at start       44996    47876  2880
+largest frame of the task             4544     4560    16  of the 16384 bytes of stack
+`connect` is the example. "Frames only" is the same program without this package: the same service with the same
+three values, for two phones, but it sends each frame back without reading it. It is not in the repository.
+So each phone takes 1440 bytes more of RAM. Most of that is room for a message of 512 bytes each way.
+
+PROGRAMS WITHOUT the feature `connect`
+                                    before    after
+image of `bluetooth`               400496   400496
+image of `hello`                    41856    41856
+
+IN THE EMULATOR, not hardware
+`async-test` hangs after this change, while two phones are connected, and passed before it. This change only
+gave its simulated phones two more fields. The version before hangs too, if a time in the test is 701, 710 or
+750 microseconds instead of 700. The new one passes with 690, 701 and 710, and hangs with 700 and 750.
+The registers of a program that hangs show an alarm that is switched on and 3 seconds late, and no
+interrupt. With a trial version of the clock driver, which looks again whether the time has passed after it has
+set the alarm, all five that were tried and had hung before passed. That version is not in the repository.
+Whether the real chip also loses such an alarm is NOT KNOWN.

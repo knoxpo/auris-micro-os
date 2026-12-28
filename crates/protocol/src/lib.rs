@@ -73,6 +73,15 @@ pub mod limits {
     pub const BUSY_MS: u32 = 100;
     /// The longest time between two frames of a message.
     pub const FRAME_MS: u32 = 5_000;
+    /// How long a phone has to encrypt the connection. Whoever has a clock and the connection measures this
+    /// and the next three, and disconnects the phone. This package does not.
+    pub const ENCRYPTION_MS: u32 = 30_000;
+    /// From then on to Hello.
+    pub const HELLO_MS: u32 = 5_000;
+    /// From Welcome to the end of the proof.
+    pub const PROOF_MS: u32 = 60_000;
+    /// How long a frame for the phone may wait until it can be sent.
+    pub const SEND_MS: u32 = 5_000;
     /// The longest time of a lease.
     pub const LEASE_MS: u16 = 10_000;
 }

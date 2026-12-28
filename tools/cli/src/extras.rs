@@ -12,8 +12,8 @@ pub struct Extra {
     words: &'static [&'static str],
     /// Packages whose names do not say it.
     known: &'static [&'static str],
-    /// The feature of the `auris` package that asks for it.
-    feature: Option<&'static str>,
+    /// The features of the `auris` package that ask for it.
+    features: &'static [&'static str],
 }
 
 pub const EXTRAS: [Extra; 4] = [
@@ -29,25 +29,25 @@ pub const EXTRAS: [Extra; 4] = [
             "bluedroid",
         ],
         known: &["trouble-host", "esp-phy"],
-        feature: Some("bluetooth"),
+        features: &["bluetooth", "connect"],
     },
     Extra {
         name: "ADC",
         words: &["adc"],
         known: &[],
-        feature: None,
+        features: &[],
     },
     Extra {
         name: "update",
         words: &["update", "updates", "updater", "ota"],
         known: &[],
-        feature: Some("update"),
+        features: &["update"],
     },
     Extra {
         name: "battery",
         words: &["battery", "power", "charger"],
         known: &[],
-        feature: None,
+        features: &[],
     },
 ];
 
@@ -119,7 +119,7 @@ impl Extra {
         }
         found.sort();
         found.dedup();
-        if let Some(feature) = self.feature {
+        for feature in self.features {
             let asks = |(user, features): &(String, Vec<String>)| {
                 user == root && features.iter().any(|f| f == feature)
             };
@@ -284,9 +284,10 @@ mod tests {
             ("radio", "auris-radio-esp32", "bluetooth.rs"),
         ] {
             let extra = EXTRAS.iter().find(|e| e.name == name).unwrap();
-            let feature = extra.feature.unwrap();
+            let feature = extra.features[0];
             for (user, feature, wanted) in [
                 ("battery-lamp", feature, true),
+                ("battery-lamp", extra.features.last().unwrap(), true),
                 ("battery-lamp", "print", false),
                 ("other", feature, false),
             ] {

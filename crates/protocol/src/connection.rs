@@ -154,6 +154,11 @@ impl Connection {
         self.role = proof.0;
     }
 
+    /// Whether the phone has proved who it is. Without that, it gets nothing but Welcome and refusals.
+    pub fn is_proved(&self) -> bool {
+        self.role != Role::None
+    }
+
     /// Checks one message of the phone, in this order: length, header and number, version, group
     /// and kind, Hello and proof, role, fields, lease, room for a request that waits. The first that
     /// fails decides the answer.
@@ -217,7 +222,7 @@ impl Connection {
         if (group, kind) == (Prove::GROUP, Prove::KIND) {
             return Err(Reason::Unknown);
         }
-        if self.role == Role::None {
+        if !self.is_proved() {
             return Err(Reason::NotProved);
         }
         if (self.role as u8) < rule.role as u8 {
@@ -369,7 +374,7 @@ impl Connection {
             Agreed::OnlyAuris => group < 0x40,
             Agreed::NoHello | Agreed::Nothing => false,
         };
-        agreed && self.role != Role::None
+        agreed && self.is_proved()
     }
 
     /// Whether the phone may see state and telemetry.

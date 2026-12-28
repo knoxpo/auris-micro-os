@@ -41,12 +41,18 @@ pub struct Side {
     pub most_unread: Cell<u16>,
     /// The test makes the host slow by keeping its data back.
     pub slow: Cell<bool>,
+    /// The test itself reads the messages about values from `heard`, and the host does not see them.
+    pub by_hand: Cell<bool>,
+    /// The phone takes no packets, but stays connected. They wait here, in the controller of the sender.
+    pub held: RefCell<Option<Vec<Vec<u8>>>>,
+    /// The phone does not confirm that the device ends the connection, so it goes on.
+    pub ignores_end: Cell<bool>,
     key: Cell<Option<[u8; 16]>>,
     random: Cell<u8>,
 }
 
 impl Side {
-    fn event(&self, bytes: &[u8]) {
+    pub fn event(&self, bytes: &[u8]) {
         self.events.borrow_mut().push_back(bytes.into());
         self.wake();
     }
@@ -58,6 +64,15 @@ impl Side {
     fn complete(&self, command: [u8; 2], result: &[u8]) {
         let length = 3 + result.len() as u8;
         self.event(&[&[4, 0x0E, length, 1], &command[..], result].concat());
+    }
+    pub fn take(&self, packet: Vec<u8>) {
+        if let Some(heard) = &mut *self.heard.borrow_mut() {
+            heard.push(packet.clone());
+        }
+        if !self.deaf.get() && (!self.by_hand.get() || packet[7..9] != [4, 0]) {
+            self.data.borrow_mut().push_back(packet);
+            self.wake();
+        }
     }
     /// How many packets of data the controller may pass to the driver now.
     fn room(&self) -> u16 {
@@ -181,6 +196,9 @@ impl Controller<'_> {
                 status();
                 let connection = settings[0];
                 let peer = self.peer(connection);
+                if peer.ignores_end.get() {
+                    return;
+                }
                 if [me, peer].iter().any(|side| side.connected.replace(false)) {
                     let gone = |reason| [4, 0x05, 4, 0, connection, 0, reason];
                     me.event(&gone(0x16));
@@ -236,13 +254,11 @@ impl Link for Controller<'_> {
                 let failed = packet[5..].starts_with(&[2, 0, 6, 0, 5]);
                 if self.me == 0 || !failed {
                     let peer = self.peer(*connection);
-                    if let Some(heard) = &mut *peer.heard.borrow_mut() {
-                        heard.push(packet.clone());
+                    if let Some(held) = &mut *peer.held.borrow_mut() {
+                        held.push(packet);
+                        return Poll::Ready(Ok(()));
                     }
-                    if !peer.deaf.get() {
-                        peer.data.borrow_mut().push_back(packet);
-                        peer.wake();
-                    }
+                    peer.take(packet);
                 }
                 self.me().event(&[4, 0x13, 5, 1, *connection, 0, 1, 0]);
             }

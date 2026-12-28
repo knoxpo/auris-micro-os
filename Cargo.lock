@@ -30,12 +30,14 @@ dependencies = [
  "auris-async",
  "auris-bluetooth",
  "auris-bluetooth-device",
+ "auris-connect",
  "auris-crash",
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
  "auris-macros",
  "auris-mock-indicator",
+ "auris-protocol",
  "auris-start-esp32",
  "auris-supervisor",
  "auris-vl53l0x",
@@ -144,6 +146,18 @@ dependencies = [
  "unicode-width",
  "windows-sys 0.101.0",
  "zeroize",
+]
+
+[[package]]
+name = "auris-connect"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-bluetooth-device",
+ "auris-protocol",
+ "embassy-futures",
+ "embassy-time",
+ "embassy-time-driver",
+ "heapless",
 ]
 
 [[package]]
@@ -922,6 +936,14 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-connect"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-protocol",
 ]
 
 [[package]]

@@ -159,7 +159,12 @@ async fn phone_steps(air: &Air, stack: &PhoneStack<'_, '_>) {
         assert_eq!(say(air, &[3, limit, 0]).await, []);
     }
     let too_short: [&[u8]; 7] = [&[], &[2], &[6, 1], &[8, 1, 0], &[0x0A], &[0x12, 1], &[0x52]];
-    for message in too_short {
+    // An error without its last byte, a question for several values without a whole one, and one for groups
+    // with a long UUID.
+    let error = [1, 0x0A, 3, 0];
+    let groups = [&[0x10, 1, 0, 0xFF, 0xFF][..], &[7; 16]].concat();
+    let others: [&[u8]; 4] = [&error, &[0x20], &[0x20, 3], &groups];
+    for message in too_short.into_iter().chain(others) {
         assert_eq!(say(air, message).await, []);
     }
     phone.disconnect();
