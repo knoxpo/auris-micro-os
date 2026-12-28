@@ -21,12 +21,12 @@ use crate::{
     project::{self, Project},
     prompt,
     publish::{self, Checkout, Owner, REGISTRY, list, plain, text, visible},
-    toolchain, ui,
+    sources, toolchain, ui,
 };
 
-const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
-const MANIFEST: &str = "Cargo.toml";
-const LOCKFILE: &str = "Cargo.lock";
+pub const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+pub const MANIFEST: &str = "Cargo.toml";
+pub const LOCKFILE: &str = "Cargo.lock";
 const ALLOW: &str = "--allow-build-scripts";
 /// These go on to Cargo as they are.
 const FOR_CARGO: [&str; 4] = ["--git", "--tag", "--rev", "--features"];
@@ -47,7 +47,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     check_place(&here, &project.folder)?;
     let checkout = publish::checkout_folder(options, &here)?;
     // Without a checkout, packages from elsewhere can still be added.
-    let needs_checkout = request.private || options.has("--checkout");
+    let is_named = options.has("--checkout") || publish::checkout_in_variable(&here).is_some();
+    let needs_checkout = request.private || is_named;
     let registry = match Checkout::find(checkout) {
         Ok(checkout) => Some((checkout.owner()?, checkout)),
         Err(failure) if needs_checkout => return Err(failure),
@@ -224,6 +225,14 @@ fn add(
             .collect(),
     )?;
     check_metadata(&all, &copy.manifest, &manifest_of_project, project)?;
+    if project.files.refuses_build_scripts {
+        const ELSEWHERE: &str =
+            ". No such package is added, also if only a test or another system needs it";
+        let code = sources::with_code(&all, found.all());
+        let problem =
+            |(p, what)| sources::code_problem(p, what, found.address.as_deref(), ELSEWHERE);
+        publish::refuse(code.map(problem).collect())?;
+    }
 
     if !json {
         print_error(&found.text(project)?);
@@ -291,7 +300,7 @@ fn ask(found: &Found) -> Result<(), Failure> {
     Err(Failure::failed("nothing was added"))
 }
 
-fn read(file: &Path) -> Result<String, Failure> {
+pub fn read(file: &Path) -> Result<String, Failure> {
     fs::read_to_string(file)
         .map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))
 }
@@ -595,7 +604,7 @@ fn elsewhere(
     Ok(new.into_iter().map(row).collect())
 }
 
-fn label(package: &Value) -> String {
+pub fn label(package: &Value) -> String {
     visible(&format!(
         "{} {}",
         text(package, "name"),
@@ -604,13 +613,63 @@ fn label(package: &Value) -> String {
 }
 
 /// A Git address without its branch, tag or commit.
-fn git_address(package: &Value) -> Option<&str> {
+pub fn git_address(package: &Value) -> Option<&str> {
     let address = text(package, "source").strip_prefix("git+")?;
     address.split(['?', '#']).next()
 }
 
+/// Where a package comes from, for people. `address` is that of the private registry.
+pub fn origin(package: &Value, address: Option<&str>) -> String {
+    visible(&match package["source"].as_str() {
+        None => {
+            let folder = Path::new(text(package, "manifest_path")).parent();
+            format!("the folder {}", folder.unwrap_or(Path::new("")).display())
+        }
+        Some(CRATES_IO) => "crates.io".into(),
+        Some(source) if is_from(source, address) => REGISTRY.into(),
+        Some(source) => match source.strip_prefix("git+") {
+            Some(address) => format!("Git, {address}"),
+            None => source.into(),
+        },
+    })
+}
+
+/// Cargo writes `registry+` before the address of a registry with a Git index.
+fn is_from(source: &str, address: Option<&str>) -> bool {
+    address.is_some_and(|address| {
+        source == address || source.strip_prefix("registry+") == Some(address)
+    })
+}
+
+/// Why a package with this name must not come from there. A folder is always right.
+pub fn name_problem(
+    package: &Value,
+    owner: Option<&Owner>,
+    address: Option<&str>,
+) -> Option<String> {
+    let source = package["source"].as_str()?;
+    let (name, origin) = (text(package, "name"), origin(package, address));
+    if publish::is_auris(name) {
+        let why = if source.starts_with("git+") {
+            "The project does not have Auris from there"
+        } else {
+            "Auris is in no registry"
+        };
+        return Some(format!(
+            "the package {name} from {origin} has the name of a package of Auris itself. {why}"
+        ));
+    }
+    let is_owned = owner.is_some_and(|owner| owner.owns(name));
+    (is_owned && !is_from(source, address)).then(|| {
+        format!(
+            "the package {} comes from {origin}, but its name belongs to {REGISTRY}. Somebody else can have made it",
+            visible(name)
+        )
+    })
+}
+
 /// What of a package runs on this computer when Cargo builds it.
-fn code_of(package: &Value) -> Option<&'static str> {
+pub fn code_of(package: &Value) -> Option<&'static str> {
     let has = |wanted: &str| {
         list(package, "targets").any(|target| list(target, "kind").any(|kind| kind == wanted))
     };
@@ -694,27 +753,12 @@ impl<'a> Found<'a> {
         self.all().any(|p| code_of(p).is_some())
     }
 
-    /// Where a package comes from, for people.
     fn origin(&self, package: &Value) -> String {
-        visible(&match package["source"].as_str() {
-            None => {
-                let folder = Path::new(text(package, "manifest_path")).parent();
-                format!("the folder {}", folder.unwrap_or(Path::new("")).display())
-            }
-            Some(CRATES_IO) => "crates.io".into(),
-            Some(source) if self.is_private(source) => REGISTRY.into(),
-            Some(source) => match source.strip_prefix("git+") {
-                Some(address) => format!("Git, {address}"),
-                None => source.into(),
-            },
-        })
+        origin(package, self.address.as_deref())
     }
 
-    /// Cargo writes `registry+` before the address of a registry with a Git index.
     fn is_private(&self, source: &str) -> bool {
-        self.address.as_deref().is_some_and(|address| {
-            source == address || source.strip_prefix("registry+") == Some(address)
-        })
+        is_from(source, self.address.as_deref())
     }
 
     fn text(&self, project: &Project) -> Result<String, Failure> {
@@ -855,34 +899,11 @@ fn check_names(found: &Found, owner: Option<&Owner>) -> Vec<String> {
         .chain([found.wanted])
         .filter_map(git_address)
         .collect();
-    let mut problems = Vec::new();
-    for package in found.all() {
-        // Only a package in a folder can bring another one from a folder.
-        let Some(source) = package["source"].as_str() else {
-            continue;
-        };
-        let git = git_address(package);
-        if git.is_some_and(|address| chosen.contains(&address)) {
-            continue;
-        }
-        let (name, origin) = (text(package, "name"), found.origin(package));
-        if publish::is_auris(name) {
-            let why = if git.is_some() {
-                "The project does not have Auris from there"
-            } else {
-                "Auris is in no registry"
-            };
-            problems.push(format!(
-                "the package {name} from {origin} has the name of a package of Auris itself. {why}"
-            ));
-        } else if is_owned(name) && !found.is_private(source) {
-            problems.push(format!(
-                "the package {} comes from {origin}, but its name belongs to {REGISTRY}. Somebody else can have made it",
-                visible(name)
-            ));
-        }
-    }
-    problems
+    let is_chosen = |p: &&Value| git_address(p).is_some_and(|address| chosen.contains(&address));
+    let packages = found.all().filter(|p| !is_chosen(p));
+    packages
+        .filter_map(|p| name_problem(p, owner, found.address.as_deref()))
+        .collect()
 }
 
 /// Cargo takes a package from the place in its own settings. If that is not the checkout, the names
@@ -944,9 +965,9 @@ fn check_lock(project: &Path, before: &Files, copy: &Copy) -> Result<(), Failure
 }
 
 /// Name, version, source and checksum of a package in a Cargo.lock.
-type Locked = [String; 4];
+pub type Locked = [String; 4];
 
-fn locked(text: &str) -> Result<HashSet<Locked>, Failure> {
+pub fn locked(text: &str) -> Result<HashSet<Locked>, Failure> {
     let lock: DocumentMut = text
         .parse()
         .map_err(|e| Failure::failed(format!("cannot read {LOCKFILE}: {e}")))?;

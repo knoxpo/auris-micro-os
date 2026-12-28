@@ -83,7 +83,23 @@ fn wrong_settings() {
         (
             "[app]",
             "[apps]",
-            "unknown setting apps. The settings there are: schema, app, services",
+            "unknown setting apps. The settings there are: schema, build_scripts, app, services",
+        ),
+        (
+            "[app]",
+            "build_scripts = \"allow\"\n[app]",
+            "auris.toml:2: build_scripts is allow, but only \"refuse\" is known",
+        ),
+        (
+            "[app]",
+            "build_scripts = false\n[app]",
+            "auris.toml:2: build_scripts has to be text in quotes",
+        ),
+        // Behind [app], it would belong to that.
+        (
+            "profile =",
+            "build_scripts = \"refuse\"\nprofile =",
+            "auris.toml:3: unknown setting build_scripts in [app]",
         ),
         ("profile =", "version =", "unknown setting version in [app]"),
         (

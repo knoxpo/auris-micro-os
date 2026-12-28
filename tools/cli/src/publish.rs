@@ -4,7 +4,7 @@
 //! from here.
 
 use std::{
-    fs,
+    env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -42,8 +42,12 @@ macro_rules! checkout {
         "auris-packages"
     };
 }
-pub const CHECKOUT_HELP: &str =
-    concat!("the checkout of the registry. Without it, ~/", checkout!());
+/// It counts for `auris build` and all commands that build too, so that one place is enough.
+const CHECKOUT_VARIABLE: &str = "AURIS_CHECKOUT";
+pub const CHECKOUT_HELP: &str = concat!(
+    "the registry's checkout. Without it, AURIS_CHECKOUT or ~/",
+    checkout!()
+);
 /// The file in the checkout that holds the word before every package name.
 const PREFIX_FILE: &str = "prefix";
 /// How an index names crates.io. `cargo metadata` writes null for it, but in an index null means
@@ -146,10 +150,27 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
 
 /// Where the checkout is, or would be.
 pub fn checkout_folder(options: &Options, here: &Path) -> Result<PathBuf, Failure> {
-    Ok(match options.value("--checkout") {
-        Some(folder) => here.join(folder),
-        None => toolchain::home()?.join(checkout!()),
-    })
+    let named = options.value("--checkout").map(|folder| here.join(folder));
+    match named.or_else(|| checkout_in_variable(here)) {
+        Some(folder) => Ok(folder),
+        None => Ok(toolchain::home()?.join(checkout!())),
+    }
+}
+
+pub fn checkout_in_variable(here: &Path) -> Option<PathBuf> {
+    let folder = env::var_os(CHECKOUT_VARIABLE).filter(|folder| !folder.is_empty())?;
+    Some(here.join(folder))
+}
+
+/// The checkout for a command that has no option for it. Most people have none, and that is no
+/// failure. But one that somebody has named has to be there.
+pub fn checkout(here: &Path) -> Result<Option<Checkout>, Failure> {
+    match checkout_in_variable(here) {
+        Some(folder) => Checkout::find(folder).map(Some),
+        None => Ok(toolchain::home()
+            .and_then(|home| Checkout::find(home.join(checkout!())))
+            .ok()),
+    }
 }
 
 fn stopped() -> bool {
@@ -839,7 +860,7 @@ impl Checkout {
             return Ok(Self { folder });
         }
         Err(Failure::failed(format!(
-            "there is no checkout of {REGISTRY} in {}. Clone the repository of the registry there, or name its folder with --checkout",
+            "there is no checkout of {REGISTRY} in {}. Clone the repository of the registry there, or name its folder with --checkout or in {CHECKOUT_VARIABLE}",
             folder.display()
         )))
     }

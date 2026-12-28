@@ -21,9 +21,11 @@ pub use power::Power;
 pub use profile::{FlashSize, PROFILES, Profile, profile};
 pub use rules::{RULES, Rule};
 pub use target::{Target, flash_kib};
-use toml::File;
+use toml::{File, Section};
 
 pub const SETTINGS: &str = "auris.toml";
+/// The setting that lets no package run code on this computer.
+pub const BUILD_SCRIPTS: &str = "build_scripts";
 
 /// ID and file.
 pub const TARGETS: &[(&str, &str)] = &[(
@@ -94,6 +96,9 @@ pub struct Project {
     pub profile: &'static Profile,
     /// How much of the target's flash the profile may use.
     pub flash_size: &'static FlashSize,
+    /// Whether the settings say `build_scripts = "refuse"`. Only `auris add` and `auris build` can
+    /// follow that.
+    pub refuses_build_scripts: bool,
     /// The paths of all files that were read, as in the settings.
     pub files: Vec<String>,
     /// Path of the board file, as in the settings.
@@ -137,7 +142,12 @@ pub fn read_with(
     };
     let settings = File::open(SETTINGS, open).map_err(one)?;
     let root = settings.root();
-    root.only(&["schema", "app", "services"]).map_err(one)?;
+    root.only(&["schema", BUILD_SCRIPTS, "app", "services"])
+        .map_err(one)?;
+    let refuses_build_scripts = root.has(BUILD_SCRIPTS);
+    if refuses_build_scripts {
+        check_build_scripts(&root).map_err(one)?;
+    }
     let app = root.table("app").map_err(one)?;
     app.only(&["profile", "flash_size", "board"]).map_err(one)?;
     let id = app.text("profile").map_err(one)?;
@@ -193,6 +203,7 @@ pub fn read_with(
         Some(board) if problems.is_empty() => Ok(Project {
             profile,
             flash_size,
+            refuses_build_scripts,
             files: files.take(),
             board_file: board_file.to_owned(),
             board,
@@ -200,6 +211,19 @@ pub fn read_with(
             warnings,
         }),
         _ => Err(Refused { problems, warnings }),
+    }
+}
+
+/// Whoever writes another word expects something of it, so it is no way to turn this off.
+fn check_build_scripts(root: &Section) -> Result<(), Problem> {
+    match root.text(BUILD_SCRIPTS)? {
+        "refuse" => Ok(()),
+        other => {
+            let text = format!(
+                "{BUILD_SCRIPTS} is {other}, but only \"refuse\" is known. Without this line, packages may have build scripts and macros"
+            );
+            Err(root.problem(BUILD_SCRIPTS, None, text))
+        }
     }
 }
 

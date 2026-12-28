@@ -34,6 +34,8 @@ The address goes into every `Cargo.lock`, so take one on a domain that you keep.
 
 The checkout needs two things: the folder `index` with its `config.json`, and the file `prefix`. It holds the word that every package name starts with, such as `acme`.
 
+If your checkout is in another folder, set the variable `AURIS_CHECKOUT` to it. Then `auris add`, `auris build` and `auris publish` find it. The path for Cargo above has to be the same.
+
 ## The package
 
 ```toml
@@ -89,7 +91,7 @@ git -C ~/auris-packages stash --include-untracked
 
 | Option | Meaning |
 |---|---|
-| `--checkout <DIR>` | The checkout of the registry. Without it, `~/auris-packages` |
+| `--checkout <DIR>` | The checkout of the registry. Without it, the folder in the variable `AURIS_CHECKOUT`, or `~/auris-packages` |
 
 ## What it refuses
 
@@ -133,8 +135,14 @@ If it says that somebody has rewritten the history of the remote, do not do that
 auris add acme-pressure
 ```
 
-[`auris add`](add.md) shows first what comes along with it. With plain Cargo, always write `cargo add acme-pressure --registry auris-private`. Without `--registry`, Cargo looks on crates.io, where somebody else can have a package of the same name.
+[`auris add`](add.md) shows first what comes along with it. With plain Cargo, always write `cargo add acme-pressure --registry auris-private`. Without `--registry`, Cargo looks on crates.io, where somebody else can have a package of the same name. [`auris build`](build.md#packages-that-it-refuses) refuses that one, but `cargo build` and editors do not.
+
+## If a version is bad
+
+There is no command for this yet. In the checkout, open the file of the package below `index`, such as `index/ac/me/acme-pressure`. Write `"yanked":true` in place of `"yanked":false` in the line of the version, then commit and push.
+
+Projects that have this version in `Cargo.lock` still build. New ones do not get it, and `cargo update` goes back to an older one that fits. The package file stays where it is.
 
 ## What is tested
 
-On one Mac, with registries that the tests make themselves: each refusal above, Ctrl-C while Cargo builds and while Git commits, a remote in another folder, and that Cargo finds, unpacks and builds the published package. Not tried: a registry on a real host, Windows and Linux.
+On one Mac, with registries that the tests make themselves: each refusal above, Ctrl-C while Cargo builds and while Git commits, a remote in another folder, that Cargo finds, unpacks and builds the published package, a yanked version, and a package that was changed afterwards. Not tried: a registry on a real host, Windows and Linux.

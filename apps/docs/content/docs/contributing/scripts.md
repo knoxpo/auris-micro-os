@@ -20,7 +20,8 @@ code:
 | Command | What it does |
 |---|---|
 | `scripts/setup.sh` | [Installs the tools](../installation.md) |
-| `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, compiles the `auris` command for other systems, and tests the installers |
+| `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, takes a package through a private registry, compiles the `auris` command for other systems, and tests the installers |
+| `scripts/registry_test.sh` | Makes a private registry, publishes a driver, adds it to a new project, builds that and runs it in the emulator. Then it yanks a version and changes a package. Uses no network. Without the emulator, it says `SKIPPED` for that part. Part of `check.sh` |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](../connect/radio-copy.md). Part of `check.sh` |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
 | `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |

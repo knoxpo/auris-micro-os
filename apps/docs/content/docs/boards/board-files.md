@@ -18,7 +18,7 @@ Each fact has one place:
 |---|---|
 | `targets/<id>.toml` | What the module has: pins, buses, flash, and the faults of its chip |
 | The board file | The wiring, and the target that it is for |
-| `auris.toml` | The [profile](profiles.md), its flash size if it has several, and which board file the project uses |
+| `auris.toml` | The [profile](profiles.md), its flash size if it has several, which board file the project uses, and whether packages may [run code on your computer](../cli/build.md#packages-that-it-refuses) |
 
 ```steps From a file to a device in your program
 # You describe the wiring | In the board file

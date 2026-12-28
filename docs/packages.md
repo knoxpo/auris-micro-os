@@ -125,9 +125,26 @@ compiler puts functions together in other ways.
   compare them with.
 - Whether a package really has the interfaces that it names.
 - Anything, with plain `cargo build`. Only `auris build` reads the metadata.
-- Whether a package has a build script. Cargo runs it on your computer, so look at a package before
-  you use it. `auris add` shows which new packages have one, and asks before it adds them. A build
-  itself never asks.
+
+## Packages that run code on your computer
+
+A package can have a build script or macros. Cargo runs both on your computer, so look at a package
+before you use it. `auris add` shows which new packages have them, and asks before it adds them. A build
+never asks. But a project can refuse all of them, with one line in `auris.toml` above `[app]`:
+
+```toml
+schema = 1
+build_scripts = "refuse"
+```
+
+`auris build` then stops before it compiles anything, and names each such package that this build needs and
+who uses it. It says nothing about packages only for tests or for other programs. The
+project itself may still have a build script, and so may what Auris brings. Drivers in C need a build
+script, so they are refused too. **`cargo build`, `cargo test` and editors do not know this setting.**
+
+`auris build` also refuses a package from crates.io that has a name of your
+[private registry](../proposals/private-registry.md#auris-build), and one from Git if the project does not
+name its address.
 
 ## A package with C code
 

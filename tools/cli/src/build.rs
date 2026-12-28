@@ -21,11 +21,12 @@ use crate::{
     program::Program,
     project::{self, Project, problems_json},
     report::{Budget, Report},
-    start_key,
+    sources, start_key,
     toolchain::Toolchain,
     ui,
 };
 
+pub const LOCKED: &str = "--locked";
 const FLASH_FILE: &str = "flash.bin";
 const REPORT_FILE: &str = "report.json";
 /// Says what `flash.bin` was built for, and holds its checksum.
@@ -145,7 +146,8 @@ fn compile(
     let toolchain = Toolchain::find()?;
 
     ui::step(1, 3, "the program");
-    let metadata = toolchain.metadata(&project.folder, locked, &feature("auris", layout))?;
+    let mut arguments = feature("auris", layout);
+    let metadata = toolchain.metadata(&project.folder, locked, &arguments)?;
     let packages = Packages::new(&metadata);
     let out = packages.target_folder().join("auris");
     let flash_file = out.join(FLASH_FILE);
@@ -155,6 +157,12 @@ fn compile(
     remove(&report_file)?;
     fs::create_dir_all(&out)
         .map_err(|e| Failure::failed(format!("cannot create {}: {e}", out.display())))?;
+    arguments.extend(locked.then(|| LOCKED.into()));
+    // The report reads names and source files from the program. They never reach the board.
+    for setting in ["debug=2", "strip='none'"] {
+        arguments.extend(["--config".into(), format!("profile.release.{setting}")]);
+    }
+    sources::check(here, project, &toolchain, &metadata, &mut arguments, json)?;
     let system = packages.system()?;
     let root = packages.root()?;
     let name = root["name"].as_str().unwrap_or_default();
@@ -181,12 +189,7 @@ fn compile(
     };
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
-        cargo.args(locked.then_some("--locked"));
-        cargo.args(feature("auris", layout));
-        // The report reads names and source files from the program. They never reach the board.
-        for setting in ["debug=2", "strip='none'"] {
-            cargo.args(["--config", &format!("profile.release.{setting}")]);
-        }
+        cargo.args(&arguments);
     })?;
     let driver = |p: &Value| packages::is_radio_driver(p, &system.folder);
     check_espressif(&packages.espressif(root, &built.for_chip, driver))?;
@@ -415,7 +418,7 @@ fn remove(file: &Path) -> Result<(), Failure> {
 }
 
 /// The name of the one program in this package.
-fn program_of(package: &Value) -> Result<&str, Failure> {
+pub fn program_of(package: &Value) -> Result<&str, Failure> {
     let targets = package["targets"].as_array().into_iter().flatten();
     let is_program = |t: &&Value| t["kind"].as_array().is_some_and(|k| k[0] == "bin");
     let names: Vec<_> = targets
@@ -458,7 +461,7 @@ fn check_c_code(manifests: &[&str]) -> Result<(), Failure> {
     refuse(problems)
 }
 
-fn refuse(problems: Vec<auris_board::Problem>) -> Result<(), Failure> {
+pub fn refuse(problems: Vec<auris_board::Problem>) -> Result<(), Failure> {
     if problems.is_empty() {
         return Ok(());
     }

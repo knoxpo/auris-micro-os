@@ -21,7 +21,12 @@ fail() { echo "FAILED: $*"; exit 1; }
 # `auris build` has to find the linker itself, so take away what export-esp.sh has set.
 plain_path=$(tr : '\n' <<<"$PATH" | grep -v xtensa-esp-elf | paste -sd : -)
 if PATH=$plain_path command -v xtensa-esp32-elf-gcc; then fail "the linker is still in PATH"; fi
-auris() { env -u LIBCLANG_PATH PATH="${fake:-}$plain_path" "$repo/target/host/debug/auris" "$@"; }
+# In a home folder of its own, so that it does not find a private registry of this computer.
+auris() {
+  env -u LIBCLANG_PATH -u AURIS_CHECKOUT PATH="${fake:-}$plain_path" HOME="$work/home" \
+    CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+    "$repo/target/host/debug/auris" "$@"
+}
 
 # Runs `auris build` and expects this exit code and text. Usage: refuses <code> <text> [option]
 refuses() {
@@ -45,7 +50,7 @@ no_paths() {
 
 cargo build --locked -p auris-cli -p auris-pack --target-dir target/host
 rm -rf "$work" "$result/flash.bin"
-mkdir "$work"
+mkdir -p "$work/home"
 cd "$work"
 auris new device --profile micro --target esp32-wroom-32 --os-path "$repo"
 cd "$project"

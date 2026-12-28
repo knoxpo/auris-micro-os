@@ -16,6 +16,9 @@ use sha2::{Digest, Sha256};
 pub const ADDRESS: &str = "sparse+https://packages.example.com/index/";
 pub const METADATA: &str = "\n[package.metadata.auris]\nschema = 1\nkind = \"library\"\n";
 
+/// Ends the registry in a Cargo.toml.
+pub const PRIVATE: &str = "registry = \"auris-private\"";
+
 /// A folder with everything that a test needs, away from the workspace of this repository. It is
 /// gone at the end.
 pub struct World(pub PathBuf);
@@ -46,6 +49,17 @@ pub fn manifest(name: &str, rest: &str) -> String {
 /// Of a package that is not from the owner of the registry.
 pub fn plain_manifest(name: &str) -> String {
     manifest(name, "").replace("auris-private", "crates-io")
+}
+
+pub fn from_crates_io(name: &str) -> Value {
+    json!([{
+        "name": name, "req": "^1", "features": [], "optional": false, "default_features": true,
+        "target": null, "kind": "normal", "registry": null, "package": null,
+    }])
+}
+
+pub fn private(name: &str) -> String {
+    format!("{name} = {{ version = \"1\", {PRIVATE} }}\n")
 }
 
 impl World {
@@ -90,6 +104,86 @@ impl World {
         write(at("home/auris-packages/.gitattributes"), "* -text\n");
         world.commit("home/auris-packages");
         world
+    }
+
+    /// With a project in `device`. It uses `tiny`, and this computer can build it.
+    pub fn with_project(test: &str) -> Self {
+        let world = Self::new(test);
+        let at = |name: &str| world.0.join("device").join(name);
+        write(
+            at("Cargo.toml"),
+            "# Mine\n[package]\nname = \"device\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n\n[dependencies]\ntiny = \"1\" # small\n",
+        );
+        write(at("src/main.rs"), "fn main() {}\n");
+        write(
+            at("auris.toml"),
+            "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n",
+        );
+        write(
+            at("boards/device.toml"),
+            "schema = 1\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
+        );
+        run(world.cargo("device").arg("generate-lockfile"));
+        world
+    }
+
+    /// Publishes a package whose build script writes the file `ran`. Then it is as if it was never
+    /// built here.
+    pub fn publish_with_script(&self, name: &str, rest: &str) {
+        write(self.0.join(name).join("build.rs"), &self.script());
+        self.package(name, &manifest(name, rest));
+        self.publishes(name);
+        fs::remove_file(self.0.join("ran")).unwrap();
+    }
+
+    pub fn script(&self) -> String {
+        format!(
+            "fn main() {{ std::fs::write({:?}, \"\").unwrap() }}\n",
+            self.0.join("ran")
+        )
+    }
+
+    pub fn ran(&self) -> bool {
+        self.0.join("ran").exists()
+    }
+
+    /// The two files of the project that may change.
+    pub fn files(&self) -> [String; 2] {
+        ["Cargo.toml", "Cargo.lock"]
+            .map(|name| fs::read_to_string(self.0.join("device").join(name)).unwrap())
+    }
+
+    /// Turns the setting on in the project.
+    pub fn refuse_build_scripts(&self) {
+        let file = self.0.join("device/auris.toml");
+        let text = fs::read_to_string(&file).unwrap();
+        let text = text.replace("[app]", "build_scripts = \"refuse\"\n[app]");
+        fs::write(file, text).unwrap();
+    }
+
+    /// Stand-ins for the tools that `auris build` looks for before it asks Cargo. From here on, the
+    /// file `calls` has a line for every start of Cargo or the compiler. Only the Cargo for the ESP32 can
+    /// list what it would compile, so this one gets a variable for that.
+    pub fn with_build_tools(&self) {
+        let program = |file: &str, text: &str| {
+            let file = self.0.join(file);
+            write(file.clone(), &format!("#!/bin/sh\n{text}\n"));
+            fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let tools = Path::new(env!("CARGO")).parent().unwrap().display();
+        let here = self.0.display();
+        program("bin/espflash", "echo espflash 4.7.0");
+        program("esp/bin/rustc", &format!("exec '{tools}/rustc' \"$@\""));
+        program(
+            "esp/xtensa-esp-elf/1/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc",
+            "exit 1",
+        );
+        program(
+            "bin/rustup",
+            &format!(
+                "shift 2\necho \"$*\" >>'{here}/calls'\ncase \"$*\" in\n  'rustc --print=sysroot') echo '{here}/esp' ;;\n  rustc*) echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)' ;;\n  *) shift\n    case \"$*\" in *--unit-graph*) export RUSTC_BOOTSTRAP=1 ;; esac\n    exec '{tools}/cargo' \"$@\" ;;\nesac"
+            ),
+        );
     }
 
     /// Puts a package on the stand-in for crates.io, with these lines about its dependencies.

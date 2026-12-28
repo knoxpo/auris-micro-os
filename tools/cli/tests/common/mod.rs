@@ -36,6 +36,7 @@ pub fn auris(folder: &Path) -> Command {
     }
     for name in [
         "AURIS_PORT",
+        "AURIS_CHECKOUT",
         "AURIS_NO_INPUT",
         "CI",
         "NO_COLOR",
