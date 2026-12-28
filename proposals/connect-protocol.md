@@ -691,12 +691,14 @@ More roles than two, handing over ownership, a list of the known phones, guests 
 lists and 64-bit numbers in messages, several schemas in one device, and a way to reach a phone that
 is not connected. Each can come later with a higher minor version. Wi-Fi and other links are M9.
 
-## What the owner has to decide
+## What the owner decided
 
-| | Question | Recommendation |
+Agreed on 28 December 2026, all eight as recommended.
+
+| | Question | Decision |
 |---|---|---|
 | 1 | Which method proves the label code? | SPAKE2+ on P-256, after its review and a size test |
-| 2 | May its crate be added? It is new, and has had no outside review | Try it in a throwaway spike first, then decide |
+| 2 | May its crate be added? It is new, and has had no outside review | Only in a throwaway spike for now. Whether Auris uses it is decided after that |
 | 3 | Are messages sealed between app and device as well? | Yes. Without it, C-04 does not hold against a relay |
 | 4 | How long is the code? | 8 characters, 40 bits, and a QR code |
 | 5 | Which encoding? | The fixed one, made from the schema |
