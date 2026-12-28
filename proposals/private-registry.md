@@ -137,14 +137,18 @@ computer with `pull.rebase` set takes the new history and says that all is well.
    `cargo add` there. The copy leaves out the code of the project and its settings for the compiler,
    and has all paths in full. Cargo itself runs in the folder of the project, so the project's own
    settings for Cargo count for the copy too. If they give the registry another address than the
-   person's own settings do, `auris add` stops before anything is asked for there. `--registry` is
+   person's own settings do, or if only they give it one, `auris add` stops before anything is asked
+   for there. `--registry` is
    always written out, `auris-private` unless something else is asked for. `--registry crates-io`,
    `--git` and `--path` go on to Cargo, a path as a full one.
-2. Reads `cargo metadata` there. This downloads the new packages, but runs nothing of them.
+2. Reads `cargo metadata` there. This downloads the new packages, but runs nothing of them. Cargo asks
+   a compiler about the computer even for that. It is always the one of `esp`, without a wrapper and
+   without flags, because the settings of the project could name any program.
 3. Shows every new package with the place that it comes from, and the ones that run code on this
    computer. That is a build script, which Cargo calls `custom-build`, and also a macro package,
    `proc-macro`. Packages that come along with the named one count too, and packages for build
-   scripts only.
+   scripts only. What is new in `Cargo.lock`, but only for other systems, has a line of its own. The
+   text of packages is shown without characters that move the cursor or hide something.
 4. Runs the [checks of the metadata](../docs/packages.md#checks) that `auris build` has already.
 5. Asks. If a package runs code, the first answer is no. Without a terminal, such a package needs
    `--allow-build-scripts`, and any other is added. With this option it never asks.
@@ -152,7 +156,14 @@ computer with `pull.rebase` set takes the new history and says that all is well.
    or a checksum that the throwaway project does not have, it puts `Cargo.toml` and `Cargo.lock` back
    and stops. It also stops if one of the two files changed while the question was open.
 
-It does not pull the checkout, and changes nothing there. A project that is only one part of a larger
+The throwaway project is in `~/.auris/work`, and not among the temporary files. Cargo also takes settings
+from every folder above, and on some systems everybody can write to the one for temporary files.
+`auris publish` works there too.
+
+It does not pull the checkout, and changes nothing there. Cargo's own settings say where a package of
+the registry comes from. If the checkout does not have it, the names were compared with the wrong
+list, and `auris add` stops. In the folder of another package inside the project it stops too, because
+`cargo add` there would mean that package. A project that is only one part of a larger
 Cargo workspace is refused, because its `Cargo.toml` is not complete.
 
 The throwaway project is needed because an editor with Rust support usually builds as soon as
@@ -171,6 +182,10 @@ see the new package in the short moment before the files are put back. And Ctrl-
 the project can leave the two files half done. A project whose own settings keep the address, but
 replace the source behind it, is not noticed either.
 
+`auris add` in somebody else's project uses its settings for Cargo. They cannot name the compiler any
+more, but others can still start a program or load a library: one for passwords, a program for Git, or
+a variable in `[env]`. So `.cargo/config.toml` of such a project has to be read first.
+
 ### `auris publish`
 
 It pulls the checkout first. Then it refuses, before it writes anything:
@@ -185,8 +200,17 @@ It pulls the checkout first. Then it refuses, before it writes anything:
   Cargo leaves it out.
 - A dependency from crates.io whose name belongs to the owner, by the rules below.
 - A `.cargo` folder in the package. Cargo packs it, and a token can be in it.
+- A link in the package, a file in a linked folder, and a `readme` or `license-file` outside the
+  package. Cargo packs the content that they lead to, which can be a token too. A licence that several
+  packages of a workspace share has to be copied into each.
+- A file name with characters that a screen does not show. The list of packed files is the last look
+  before the push.
 - A name that breaks the rules below, or that belongs to Auris itself.
 - Changes that are not committed, as `cargo package` does. Also a package that is in no Git repository.
+  The `Cargo.toml` and `Cargo.lock` of the workspace count too, which Cargo itself does not look at.
+- A `Cargo.lock` that is not in Git or does not fit `Cargo.toml`. So a new version needs both files.
+- A dependency from the registry that is not there yet.
+- A link in the index of the checkout. Somebody who can push could lead the new line to another file.
 - A checkout with changes that are not committed. They could end up in the commit.
 - C code or a finished library without `c_code = true`. This shows only after Cargo has built the
   package, but still before anything is written.
@@ -196,14 +220,18 @@ adds the line to the index, makes the commit and shows the list of packed files.
 metadata` writes `null` for crates.io, but in an index `null` means "this registry". It has to be
 translated.
 
-If something fails, the package and its line are taken back. What the pull brought stays. A checkout
+If something fails, or at Ctrl-C, the package and its line are taken back. What the pull brought stays.
+Only a killed program or a power cut in the moment of writing can leave half a package. The next run
+refuses to go on, and names a command that puts it aside with `git stash`. A checkout
 without a remote works too: nothing is pulled then, and `auris publish` says so.
 
 It looks only at the dependencies that the package names itself. Those that a package from crates.io
 brings along are left to the check in `auris build`, step 4.
 
 If somebody else published in the meantime, Git refuses the push. Two new versions of one package
-collide in its index file. In that case the commit is thrown away and `auris publish` runs again.
+collide in its index file. In that case the commit is thrown away and `auris publish` runs again. The
+next run says so, lists the commits that were never pushed, and gives the command. If somebody rewrote
+the history instead, it says that, and gives no command.
 
 ### Names
 
@@ -219,6 +247,9 @@ in the trial. So:
   package there cannot be forgotten.
 - `auris add` always writes the registry down, and shows where each package comes from. It also refuses
   a package from any registry that has the name of one of Auris itself, whatever the prefix is.
+- A package from Git can bring one of these names from an address that nobody here has chosen.
+  `auris add` refuses that too, for names of Auris and of the owner. It is right if the package that was
+  asked for is from the same address, or if the project has such a package from there already.
 - `auris add`, `auris publish` and `auris build` refuse a package from crates.io if its name is also in
   the checkout, or starts with the prefix. So a name with a typing mistake is refused too. The prefix
   stands in the file `prefix` in the checkout. `auris add` also works for crates.io, Git and folders
@@ -274,7 +305,7 @@ A project that uses a private package can hardly be public. Nobody else can buil
 So the push is the place to protect. Force pushes are off, and somebody looks at every publish. A
 `.crate` cannot be read in a pull request, but it can be compared: it holds the Git commit that it was
 made from, and `cargo package` in another clone at that commit gave the same file, byte for byte. For
-that, the package needs its `Cargo.lock` in Git.
+that, the package needs its `Cargo.lock` in Git, so `auris publish` refuses one without it.
 
 `cargo vendor` can also put all packages into a project. For an Auris project that is not enough by
 itself: the packages of Rust's own library are missing, and the build stops.

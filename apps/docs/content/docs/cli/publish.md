@@ -48,7 +48,13 @@ schema = 1
 kind = "library"
 ```
 
-[Packages](https://github.com/knoxpo/auris-micro-os/blob/phase/5-packages-and-power/docs/packages.md) describes the last table. Commit everything first, also `Cargo.lock`. Then others can make the same package again and compare it.
+[Packages](https://github.com/knoxpo/auris-micro-os/blob/phase/5-packages-and-power/docs/packages.md) describes the last table. Commit everything first, also `Cargo.lock`. Then others can make the same package again and compare it. Without that file in Git, the package is refused.
+
+A new version changes two files. After you raise `version`, run this and commit both:
+
+```bash
+cargo update --workspace
+```
 
 ## What it does
 
@@ -73,7 +79,13 @@ Nobody else has it yet. Look at the packed files, and then push:
   git -C /Users/you/auris-packages push
 ```
 
-If something fails, the package is not added. What the pull brought stays.
+If something fails, the package is not added. What the pull brought stays. The same goes for Ctrl-C from step 2 on: the command takes back what it has begun, and ends with exit code 130.
+
+If the command is killed or the computer goes off in the short moment of step 3, half a package can stay in the checkout. The next `auris publish` then refuses to go on and lists it. Do not commit it. This puts it aside:
+
+```bash
+git -C ~/auris-packages stash --include-untracked
+```
 
 | Option | Meaning |
 |---|---|
@@ -94,19 +106,26 @@ These end with exit code 1 and change nothing in the checkout, except for what t
 | A dependency from crates.io whose name has the prefix, or is in the registry | It is somebody else's package, or `registry` was forgotten |
 | A dependency on Auris itself | Auris is in no registry yet. Such a package stays a Git package |
 | A `.cargo` folder in the package | It can hold a token |
-| Changes that are not committed, in the package or in the checkout | Nobody could compare the package with its source, or they would end up in the commit |
+| A link in the package, a file in a linked folder, and a `readme` or `license-file` outside the package | Cargo packs what they lead to. That can be a private file |
+| A file name with characters that a screen does not show | You could not see in the list what is packed |
+| Changes that are not committed, in the package, in the `Cargo.toml` and `Cargo.lock` of its workspace, or in the checkout | Nobody could compare the package with its source, or they would end up in the commit |
+| A `Cargo.lock` that is not in Git, or does not fit `Cargo.toml` | Nobody could make the same package again |
+| A dependency from `auris-private` that is not there yet | Publish that one first |
+| A link in the index of the checkout | Writing would follow it out of the checkout |
 | C code without `c_code = true` | Users have to know about it |
 
 A dependency only for tests may come from Git or a folder, if it has no version. Cargo leaves it out of the package.
 
 ## If somebody else was faster
 
-Git then refuses your push, and the next `auris publish` cannot pull. Throw your commit away and publish again. **The first command deletes everything in the checkout that is not pushed:**
+Git then refuses your push. The next `auris publish` cannot pull, and lists your commits that were never pushed. Throw them away and publish again. **The first command deletes everything in the checkout that is not pushed:**
 
 ```bash
-git -C ~/auris-packages reset --hard @{upstream}
+git -C ~/auris-packages reset --hard '@{upstream}'
 auris publish
 ```
+
+If it says that somebody has rewritten the history of the remote, do not do that. A package that was published can be another one now. Find out first what happened.
 
 ## Use the package
 
@@ -118,4 +137,4 @@ auris add acme-pressure
 
 ## What is tested
 
-On one Mac, with registries that the tests make themselves: each refusal above, a remote in another folder, and that Cargo finds, unpacks and builds the published package. Not tried: a registry on a real host, Windows and Linux.
+On one Mac, with registries that the tests make themselves: each refusal above, Ctrl-C while Cargo builds and while Git commits, a remote in another folder, and that Cargo finds, unpacks and builds the published package. Not tried: a registry on a real host, Windows and Linux.
