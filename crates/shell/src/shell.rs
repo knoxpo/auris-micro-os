@@ -81,10 +81,8 @@ impl Shell {
                 self.frame(frame, device, send);
             }
             Input::Text(key) => self.key(*key, device, send),
-            Input::Cut if self.prompt.length > 0 => {
-                self.prompt.problem = Some("some of this line got lost");
-            }
-            Input::Cut => {}
+            // Also if nothing of the line has come yet: it may be its start that is gone.
+            Input::Cut => self.prompt.problem = Some("some of this line got lost"),
         }
         if core::mem::take(&mut self.restart) {
             device.restart();

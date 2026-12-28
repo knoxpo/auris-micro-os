@@ -638,6 +638,29 @@ fn a_line_that_is_not_whole_does_not_run() {
     assert_eq!(device.chip.runs, 2);
 }
 
+/// What is left of a line can be a command too, and must not pass for the whole one.
+#[test]
+fn a_line_that_lost_its_start_does_not_run() {
+    let zero = |device: &mut Running| _ = device.send(b"\0heater");
+    let lost = |device: &mut Running| {
+        let cut = device.reader.lost().unwrap();
+        device.shell.take(&cut, &mut device.chip, &mut |_| ());
+        device.type_in("x");
+    };
+    for lose in [&zero as &dyn Fn(&mut Running), &lost] {
+        let mut device = Running::new();
+        device.type_in("\r");
+        lose(&mut device);
+        device.reader.quiet();
+        let text = device.type_in(" restart\r");
+        assert!(text.contains("some of this line got lost"), "{text}");
+        assert_eq!(device.chip.done, []);
+        // The next one is whole.
+        device.type_in("restart\r");
+        assert_eq!(device.chip.done, [Done::Stop, Done::Restart]);
+    }
+}
+
 /// A program on the computer takes over, so half a line of a person must not stay.
 #[test]
 fn a_frame_closes_the_prompt() {
