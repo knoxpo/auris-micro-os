@@ -482,6 +482,45 @@ fn a_phone_that_is_removed_does_not_come_back() {
     comes_back(&mut d, 6, 9);
 }
 
+/// The list changes in the middle of a proof, and the phone knows what the device calculates with now.
+#[test]
+fn a_proof_ends_if_the_place_of_the_phone_changes_meanwhile() {
+    let begin = |d: &mut Device, n: u8| {
+        let mut link = Link::new(2);
+        let answer = link.begin(d, &app(n, 1).first_prove()).unwrap();
+        (link, answer)
+    };
+    let refused = |mut link: Link, d: &mut Device, second: &[u8]| {
+        assert_eq!(link.finish(d, second).unwrap_err(), Refusal::NotProved);
+    };
+    // Removed. The device then calculates with zeros, so that it takes as long as before.
+    let mut d = device_with(2);
+    let (link, answer) = begin(&mut d, 2);
+    d.forget_others(&id(1)).unwrap();
+    let zeros = Kept {
+        key: [0; 32],
+        ..kept(2)
+    };
+    refused(link, &mut d, &forged(&zeros, &answer[1..33], 1));
+    // Not known before, and paired since then in another connection.
+    let (link, answer) = begin(&mut d, 3);
+    let now = d.now;
+    d.pair(3).unwrap();
+    d.now = now;
+    refused(link, &mut d, &forged(&kept(3), &answer[1..33], 1));
+    // A user, and since then the owner. It may come back with a new proof.
+    let (link, answer) = begin(&mut d, 3);
+    d.reset().unwrap();
+    d.pair(3).unwrap();
+    d.now = now;
+    for role in [1, 2] {
+        let second = forged(&kept(3), &answer[1..33], role);
+        let (mut new, _) = begin(&mut d, 3);
+        assert_eq!(new.finish(&mut d, &second).is_ok(), role == 2);
+    }
+    refused(link, &mut d, &forged(&kept(3), &answer[1..33], 1));
+}
+
 #[test]
 fn after_a_factory_reset_nobody_is_known() {
     for mut d in devices() {
@@ -602,18 +641,21 @@ fn a_known_phone_does_not_wait_for_a_new_one_and_a_wrong_key_blocks_nobody() {
     assert_eq!(d.finish(new, Some(proof(2))), Ok(Role::User));
 }
 
-/// Flash that counts what is read, and can stop working.
+/// Flash that counts what is read, and can fail once.
 struct Counted<'a> {
     flash: &'a mut Sim,
     reads: usize,
-    left: usize,
+    /// The number of the read that fails. All others work.
+    fails: usize,
 }
 
 impl Flash for Counted<'_> {
     type Error = PowerCut;
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), PowerCut> {
         self.reads += 1;
-        self.left = self.left.checked_sub(1).ok_or(PowerCut)?;
+        if self.reads == self.fails {
+            return Err(PowerCut);
+        }
         self.flash.read(offset, buf)
     }
     fn program(&mut self, _: u32, _: &[u8]) -> Result<(), PowerCut> {
@@ -642,7 +684,7 @@ fn a_connection_gets_one_proof_and_then_the_device_does_not_work_for_it() {
         let flash = &mut Counted {
             flash: &mut d.flash,
             reads: 0,
-            left: usize::MAX,
+            fails: 0,
         };
         let fill = |to: &mut [u8]| {
             to.copy_from_slice(&rng.bytes(64));
@@ -678,7 +720,7 @@ fn the_reads_do_not_say_whether_a_phone_is_known() {
         let flash = &mut Counted {
             flash: &mut d.flash,
             reads: 0,
-            left: usize::MAX,
+            fails: 0,
         };
         let fill = |to: &mut [u8]| {
             to.copy_from_slice(&Rng(2).bytes(64));
@@ -702,7 +744,7 @@ fn flash_that_cannot_be_read_lets_nobody_in() {
     let mut d = device_with(1);
     let app = app(1, 1);
     let mut proof;
-    let mut left = 0;
+    let mut fails = 1;
     let mut failed = [0, 0];
     loop {
         let mut known = known_phones();
@@ -710,13 +752,13 @@ fn flash_that_cannot_be_read_lets_nobody_in() {
         let flash = &mut Counted {
             flash: &mut d.flash,
             reads: 0,
-            left,
+            fails,
         };
         let fill = |to: &mut [u8]| {
             to.copy_from_slice(&Rng(2).bytes(64));
             true
         };
-        left += 1;
+        fails += 1;
         let first = &app.first_prove();
         let answer = match proof.begin(&mut known, &d.storage, flash, first, fill, d.now) {
             Ok(answer) => answer,
@@ -758,13 +800,17 @@ fn without_good_random_numbers_there_is_no_answer() {
             true
         }
     };
-    let bad: [(&str, Fill); 6] = [
+    let bad: [(&str, Fill); 7] = [
         ("fails, and leaves zeros", &|_| false),
         ("fails, and leaves something", &|to| {
             to.copy_from_slice(&Rng(5).bytes(64));
             false
         }),
         ("leaves zeros, and says that it works", &|_| true),
+        ("begins with zeros", &|to| {
+            to[32..].copy_from_slice(&Rng(5).bytes(32));
+            true
+        }),
         ("stands still", &|to| {
             to.fill(0xFF);
             true
@@ -798,6 +844,9 @@ fn without_good_random_numbers_there_is_no_answer() {
             assert_eq!(begin(fill), Err(Refusal::Failed), "{what}");
         }
         assert_eq!(begin(&good(1)), Ok(()));
+        for (what, fill) in bad {
+            assert_eq!(begin(fill), Err(Refusal::Failed), "{what}, later");
+        }
         // The same number twice, in another connection.
         assert_eq!(begin(&good(1)), Err(Refusal::Failed));
         assert_eq!(begin(&good(2)), Ok(()));
