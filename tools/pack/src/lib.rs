@@ -614,13 +614,8 @@ mod tests {
     }
 
     fn crash(message: &str) -> auris_crash::Record {
-        auris_crash::Record {
-            kind: auris_crash::Kind::Panic,
-            sequence: 0,
-            uptime_us: 1,
-            thread: auris_crash::Text::new("main"),
-            message: auris_crash::Text::new(message),
-        }
+        let thread = auris_crash::Text::new("main");
+        auris_crash::Record::new(auris_crash::Kind::Panic, 1, thread, message)
     }
 
     /// Such a program would look for its slot and its crash records in the wrong places.

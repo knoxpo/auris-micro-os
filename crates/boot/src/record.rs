@@ -45,6 +45,9 @@ pub struct ImageRecord {
 }
 
 impl ImageRecord {
+    /// Where the hash is in the record.
+    pub const SHA256_AT: u32 = 24;
+
     pub fn to_bytes(&self) -> [u8; IMAGE_RECORD_LEN] {
         let mut b = [0; IMAGE_RECORD_LEN];
         b[0..4].copy_from_slice(&IMAGE_MAGIC.to_le_bytes());
@@ -55,7 +58,7 @@ impl ImageRecord {
             b[16 + i * 2..18 + i * 2].copy_from_slice(&part.to_le_bytes());
         }
         // 22..24 is reserved and stays zero.
-        b[24..56].copy_from_slice(&self.sha256);
+        b[Self::SHA256_AT as usize..56].copy_from_slice(&self.sha256);
         let crc = crc32(&b[..56]);
         b[56..60].copy_from_slice(&crc.to_le_bytes());
         b
@@ -67,7 +70,7 @@ impl ImageRecord {
         }
         let part = |at: usize| u16::from_le_bytes([b[at], b[at + 1]]);
         let mut sha256 = [0; 32];
-        sha256.copy_from_slice(&b[24..56]);
+        sha256.copy_from_slice(&b[Self::SHA256_AT as usize..56]);
         Some(Self {
             target: word(b, 8),
             length: word(b, 12),

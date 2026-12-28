@@ -2,7 +2,7 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, build, completion, doctor, explain, flash, inspect, monitor, new, ota,
+    IS_RELEASE, build, completion, crashes, doctor, explain, flash, inspect, monitor, new, ota,
     output::Failure, recover, setup, wiring,
 };
 
@@ -62,7 +62,10 @@ const SAVE: Flag = flag(
 /// The first word of the commands that have two, and what they are about.
 pub const GROUPS: [(&str, &str); 3] = [
     ("board", "Check a board file, or start a new one"),
-    ("inspect", "Show the pins or the memory of a project"),
+    (
+        "inspect",
+        "Show the pins, the memory or the crashes of a project",
+    ),
     ("ota", "Sign an update and send it, or recover a device"),
 ];
 
@@ -218,6 +221,19 @@ measured in the finished program, and not on a running board.",
         options: &[LOCKED],
         example: "auris inspect memory --json",
         run: inspect::memory,
+    },
+    Command {
+        name: "inspect crashes",
+        about: "Show the crash records of the board",
+        word: "",
+        details: "\
+Reads the records of the last crashes from the board, the latest first. Each one says which thread
+it was, why, and when. The build ID is the one that `auris build` shows. The program on the board
+does not have to run. It writes nothing there, but it restarts the board. If a new version is still
+on trial, that ends the trial, and the old version comes back.",
+        options: &[PORT],
+        example: "auris inspect crashes",
+        run: crashes::run,
     },
     Command {
         name: "ota key",
@@ -714,7 +730,7 @@ mod tests {
             ),
             (
                 "inspect --json",
-                "Use `auris inspect pins` or `auris inspect memory`",
+                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes`",
             ),
             (
                 "board chek",

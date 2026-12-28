@@ -1,6 +1,6 @@
 ---
 description: A new version gets one start. If it does not confirm itself, the last good one comes back.
-branch: main
+branch: phase/4-ota-core
 code:
   - crates/boot/src/lib.rs
   - crates/boot/src/record.rs
@@ -65,3 +65,5 @@ A test cuts the power at every write and erase, with four kinds of damage each t
 ## What counts as working
 
 With the `auris` package, a version confirms itself after it has run for five seconds. The trial notices a panic, and a hang that stops the whole system, for example with interrupts masked. It does not notice threads that loop or wait forever, even if all of them do.
+
+A program with a [supervisor](../sdk/supervisor.md) decides more strictly: its threads have to check in, and its own checks have to pass, within 60 seconds. Otherwise the device goes back. So far, this has run only in the emulator.

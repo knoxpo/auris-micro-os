@@ -4,6 +4,7 @@ mod board;
 mod build;
 mod commands;
 mod completion;
+mod crashes;
 mod doctor;
 mod explain;
 mod extras;

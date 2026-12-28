@@ -4,7 +4,7 @@
 use auris_boot::Flash;
 
 use crate::{
-    Area, Error, MAX_KEYS, Owner,
+    Area, Error, MAX_KEYS, Owner, SYSTEM_KEYS, SYSTEM_OWNERS, SYSTEM_ROOM,
     record::{
         BANK_HEADER, Bank, DONE, ERASED, GRAIN, Header, RECORD_MAX, STARTED_AT, VALID_AT, is_done,
         is_intact, place, size, valid,
@@ -50,7 +50,7 @@ pub struct Log {
     sequence: u32,
     /// Everything from here to the end of the bank is erased.
     end: usize,
-    entries: [Entry; MAX_KEYS + SPARE_KEYS],
+    entries: [Entry; MAX_KEYS + SYSTEM_KEYS + SPARE_KEYS],
     count: usize,
     /// A call failed, so flash may hold more than this list says: a record or a whole bank that
     /// would count at the next start, or a value that should be erased.
@@ -101,7 +101,7 @@ impl Log {
             bank,
             sequence,
             end: BANK_HEADER,
-            entries: [Entry::EMPTY; MAX_KEYS + SPARE_KEYS],
+            entries: [Entry::EMPTY; MAX_KEYS + SYSTEM_KEYS + SPARE_KEYS],
             count: 0,
             unsure: false,
             damaged: false,
@@ -245,20 +245,29 @@ impl Log {
     /// Whether a value fits behind the last record. If not, it fits after a rewrite. An error
     /// says that it would not fit then either.
     pub fn has_room<E>(&self, owner: u16, id: u16, length: usize) -> Result<bool, Error<E>> {
-        let others = self.entries().iter().filter(|e| !e.is(owner, id));
+        // A quarter stays free for changes. A bank that is nearly full would be rewritten for
+        // each of them, which wears it out.
+        let system = owner >= SYSTEM_OWNERS;
+        let (max_keys, max_live) = if system {
+            (SYSTEM_KEYS, SYSTEM_ROOM)
+        } else {
+            (MAX_KEYS, (self.area.bank_size() - BANK_HEADER) / 4 * 3)
+        };
+        let others = self
+            .entries()
+            .iter()
+            .filter(|e| (e.owner >= SYSTEM_OWNERS) == system && !e.is(owner, id));
         let mut count = others.clone().count() + 1;
         let mut add = size(length);
         if !self.has(owner, VERSION) {
             count += 1;
             add += size(VERSION_LEN);
         }
-        if count > MAX_KEYS && !self.has(owner, id) {
+        if count > max_keys && !self.has(owner, id) {
             return Err(Error::TooManyKeys);
         }
-        // A quarter stays free for changes. A bank that is nearly full would be rewritten for
-        // each of them, which wears it out.
         let live: usize = others.map(Entry::size).sum();
-        if live + add > (self.area.bank_size() - BANK_HEADER) / 4 * 3 {
+        if live + add > max_live {
             return Err(Error::Full);
         }
         Ok(self.end + add <= self.area.bank_size())

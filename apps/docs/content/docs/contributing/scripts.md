@@ -46,6 +46,8 @@ code:
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits. Has not run on the ESP32 yet |
+| `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
+| `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
@@ -63,6 +65,8 @@ Some tests also erase flash behind slot A. In `micro`:
 | `crash-test` | The crash records from `0x1F0000` |
 | `flash-test` | All of slot B |
 | `ota-test` | All of slot B. Below 1 MiB, it also writes slot A, the slot choice, the progress of updates and the reserved 4 KiB at `0x019000` |
+| `trial-test` | The same without the reserved 4 KiB, and all settings |
+| `supervisor-test` | Adds up to three crash records |
 
 `recovery_test.sh board` erases and writes from the start of flash to the end of the last slot: to `0x1E0000` in `micro`, `0x0F0000` and `0x070000` in the two sizes of `lite`, and `0x040000` in `nano`.
 
@@ -81,6 +85,7 @@ AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
 | `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
 | `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |
 | `ota-test` | Both slots, the slot choice, the progress of updates, and the first 4 KiB of the settings | Does not build, because there is one slot |
+| `trial-test` | Slot B, the slot choice, the progress of updates, and all settings | Does not build, because there is one slot |
 
 The [layouts](../boards/profiles.md#lite) say where each part is.
 

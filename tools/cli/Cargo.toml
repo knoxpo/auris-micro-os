@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 auris-board.workspace = true
 auris-boot.workspace = true
+auris-crash.workspace = true
 auris-ota.workspace = true
 auris-ota-link.workspace = true
 auris-pack.workspace = true

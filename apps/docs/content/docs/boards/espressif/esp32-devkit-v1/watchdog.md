@@ -1,10 +1,11 @@
 ---
 description: The watchdog that resets a hanging chip, and when it runs.
-branch: main
+branch: phase/4-ota-core
 code:
   - ports/esp32/chip/src/watchdog.rs
   - ports/esp32/bootloader/src/main.rs
   - ports/esp32/start/src/lib.rs
+  - ports/esp32/start/src/supervisor.rs
 ---
 
 # Watchdog
@@ -35,6 +36,8 @@ A watchdog resets the chip unless the program shows in time that it still works.
 ```
 
 After the trial, no watchdog runs in a program that uses the `auris` package. The profile `nano` has no trial, so there it stops as soon as the program starts.
+
+With a [supervisor](../../../sdk/supervisor.md), it is different in every profile: the watchdog runs for good, with 3 seconds, and the supervisor feeds it at least once a second. That has not run on the ESP32 yet.
 
 ## Functions
 

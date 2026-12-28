@@ -33,6 +33,7 @@
             "sdk/package",
             "sdk/hello",
             "sdk/failures",
+            "sdk/supervisor",
             "sdk/board-module",
             "sdk/devices"
           ]
@@ -97,6 +98,7 @@
             "cli/flash",
             "cli/monitor",
             "cli/ota",
+            "cli/crashes",
             "cli/doctor"
           ]
         },

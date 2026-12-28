@@ -83,11 +83,56 @@ pub use auris_start_esp32::update;
 #[cfg(all(target_os = "none", not(feature = "esp32")))]
 compile_error!("choose the chip as a feature of the auris package, such as features = [\"esp32\"]");
 
+/// What the last crashes left behind.
+pub use auris_crash::{Kind as CrashKind, Record as CrashRecord, StackUse};
+pub use auris_supervisor::{Check, CheckIn, Supervisor};
+
+/// Reads a crash record from flash. 0 is the latest one, 1 the one before it, and so on. `None` if
+/// there are not so many. The device keeps the last 16 in Micro, 4 in Lite and 2 in Nano.
+///
+/// ```ignore
+/// for record in (0..).map_while(|n| auris::crash_record(&cx, n)) {
+///     println!("{:?} in {:?}: {:?}", record.kind, record.thread, record.message);
+/// }
+/// ```
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub use auris_start_esp32::crash_record;
+
 /// The most threads that [`app!`] takes. The system keeps two for itself.
 pub const MAX_APP_THREADS: usize = MAX_THREADS - 2;
 
 /// Names the threads of the program. The system starts all of them once the chip is ready.
 /// Use it once, outside any function.
+///
+/// With a [`Supervisor`], the hardware watchdog stays on for as long as the program runs. A thread
+/// that does not check in before its limit resets the device, and leaves a record with its name.
+/// So does a new version that does not pass its self-test within 60 seconds after an update, and
+/// then the device goes back to the version before. Without a supervisor, a new version counts as
+/// working after 5 seconds, and nothing watches the program after that.
+///
+/// ```
+/// # fn main() {}
+/// use auris::{CheckIn, Duration, Priority, Stack, Supervisor, Thread, ThreadCx};
+///
+/// static STACK: Stack<4096> = Stack::new();
+/// static SENSOR: Thread = Thread::new("sensor", Priority::new(5), &STACK, sensor);
+/// static ALIVE: CheckIn = CheckIn::new("sensor", Duration::from_millis(500));
+/// static SUPERVISOR: Supervisor = Supervisor::new(&[&ALIVE]).self_test(&[("sensor", works)]);
+///
+/// auris::app!(SENSOR; supervisor = SUPERVISOR);
+///
+/// fn sensor(cx: ThreadCx) -> ! {
+///     loop {
+///         ALIVE.check_in(&cx);
+///         cx.sleep(Duration::from_millis(100));
+///     }
+/// }
+///
+/// /// Runs only while a new version is on trial, and has to answer at once.
+/// fn works() -> bool {
+///     true
+/// }
+/// ```
 ///
 /// Too many threads do not compile:
 ///
@@ -103,15 +148,28 @@ pub const MAX_APP_THREADS: usize = MAX_THREADS - 2;
 #[macro_export]
 macro_rules! app {
     ($($thread:path),+ $(,)?) => {
+        $crate::__app!(::core::option::Option::None; $($thread),+);
+    };
+    ($($thread:path),+ $(,)?; supervisor = $supervisor:path $(,)?) => {
+        $crate::__app!(::core::option::Option::Some(&$supervisor); $($thread),+);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __app {
+    ($supervisor:expr; $($thread:path),+) => {
         const _: () = {
             const THREADS: &[&$crate::Thread] = &[$(&$thread),+];
             assert!(
                 THREADS.len() <= $crate::MAX_APP_THREADS,
                 "app! has more threads than auris::MAX_APP_THREADS"
             );
-            // The port to the chip looks for this name.
+            // The port to the chip looks for these names.
             #[unsafe(no_mangle)]
             static AURIS_APP_THREADS: &[&$crate::Thread] = THREADS;
+            #[unsafe(no_mangle)]
+            static AURIS_APP_SUPERVISOR: ::core::option::Option<&$crate::Supervisor> = $supervisor;
         };
     };
 }

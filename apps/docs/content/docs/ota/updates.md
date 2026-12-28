@@ -6,6 +6,7 @@ code:
   - crates/ota/src/keys.rs
   - crates/ota/src/manifest.rs
   - crates/ota/src/progress.rs
+  - crates/ota/src/epoch.rs
   - crates/boot/src/region.rs
   - examples/esp32/ota-test/src/main.rs
 ---
@@ -54,6 +55,35 @@ let verifier = Keys(KEYS);
 An unknown ID, a key that is not a point on the curve and a wrong signature are all refused in the same way. With an empty list, every update is refused.
 
 The mathematics comes from the packages `p256` and `ecdsa` of RustCrypto. Only a program that uses `auris-ota` or `auris-signature` gets the signature check. `hello` holds none of it. Pairing over Bluetooth also uses `p256`. [`auris ota`](../cli/ota.md) makes keys and signs releases.
+
+## When the device is busy
+
+The last argument of `begin` lets the program refuse. It is asked after the signature and all other checks, and before anything is written:
+
+```rust
+let mut update = device.begin(&mut flash, manifest, &signature, |_| {
+    if output_is_on() { Err(NotReady::OutputActive) } else { Ok(()) }
+})?;
+```
+
+The reasons are `Busy`, `Power` and `OutputActive`.
+
+## The security epoch
+
+A release that fixes a security problem gets a higher epoch in its manifest than all before it. The device keeps the lowest epoch that it accepts in its [settings](../../../../../docs/storage.md), and refuses an update with a lower one.
+
+```rust
+let epoch = auris_ota::epoch::raise(&mut storage, &mut flash, &LAYOUT, running, OWN_EPOCH)?;
+let device = Device { epoch, /* ... */ };
+```
+
+Call it at each start. It raises the number only if the running version is confirmed, so while a version is on trial, the one before it stays welcome. Tests on the computer cut the power at every write and erase, together with the confirmation. The number never goes down, and never goes up before the confirmation. If the power goes between the two, the next start makes up for it.
+
+The store keeps 64 bytes for this number that no other value can take, so it has room also when the program has filled the store. An error means that flash does not work, or that another version of Auris wrote the settings. Then the device takes no update until the settings are repaired, for example over the cable.
+
+**This stops accidents, and nobody who has the board in hand.** The number lies in ordinary flash, and with a cable everybody can erase it or write any old program. Clearing all settings removes it too, until the next start.
+
+It has run in the emulator, not on the ESP32 yet.
 
 ## Limited flash
 

@@ -28,3 +28,4 @@ auris-kernel-esp32.workspace = true
 auris-ota = { workspace = true, optional = true }
 auris-ota-link = { workspace = true, optional = true }
 auris-runtime-esp32.workspace = true
+auris-supervisor.workspace = true

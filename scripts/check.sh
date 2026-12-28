@@ -42,7 +42,7 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
-    -p auris-ota -p auris-ota-link -p auris-signature -p auris-storage \
+    -p auris-ota -p auris-ota-link -p auris-signature -p auris-storage -p auris-supervisor \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
@@ -55,15 +55,15 @@ esp32() {
     scripts/own_code.sh
 }
 # The bootloader and the tests that run on the board, in both layouts of Lite and in
-# Nano. Each has to fit. `ota-test` and `update-test` need a second slot, so for Nano their
-# builds have to stop.
+# Nano. Each has to fit. `ota-test`, `update-test` and `trial-test` need a second slot, so for Nano
+# the builds of these have to stop.
 small() {
   local AURIS_PROFILE test tests out built=target/esp32/xtensa-esp32-none-elf/release
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test"
-    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test"
+    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
     for test in $tests; do
       cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
         --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
@@ -71,15 +71,20 @@ small() {
           "target/flash/$AURIS_PROFILE-$test" || return
     done
   done
-  for test in ota-test update-test; do
-    out=$(cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-      --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args 2>&1)
-    if [ $? -eq 0 ] || ! grep -qF "a program there cannot update itself" <<<"$out"; then
-      echo "$out"
-      echo "a build of $test for Nano did not stop with its message"
-      return 1
-    fi
-  done
+  stops_for_nano ota-test "a program there cannot update itself" &&
+    stops_for_nano update-test "a program there cannot update itself" &&
+    stops_for_nano trial-test "this layout has one slot, so there is no trial"
+}
+# Usage: stops_for_nano <example> <message>
+stops_for_nano() {
+  local out
+  out=$(cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
+    --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$1" $layout_args 2>&1)
+  if [ $? -eq 0 ] || ! grep -qF "$2" <<<"$out"; then
+    echo "$out"
+    echo "a build of $1 for Nano did not stop with its message"
+    return 1
+  fi
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {

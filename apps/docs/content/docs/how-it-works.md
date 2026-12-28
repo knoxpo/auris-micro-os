@@ -68,7 +68,7 @@ The packages of the port use some of the lower ones directly too. The map leaves
 
 **The kernel does not know the chip.** It needs a short list of functions from a [port](#ports), such as reading the clock and switching the stack.
 
-**A failure leaves a trace.** A panic or an overrun stack ends in a reset and a [record](kernel/crash-records.md) of what happened. So does a hang of the whole system in the first five seconds. After that, no watchdog runs yet.
+**A failure leaves a trace.** A panic or an overrun stack ends in a reset and a [record](kernel/crash-records.md) of what happened. So does a hang of the whole system in the first five seconds. After that, no watchdog runs, unless the program has a [supervisor](sdk/supervisor.md).
 
 ## Ports
 

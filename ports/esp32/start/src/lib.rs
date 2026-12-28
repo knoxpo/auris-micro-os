@@ -1,21 +1,25 @@
 //! Starts a program that is written with the `auris` package: stores the record of the last
 //! crash, and starts the threads that `app!` names. Once the program has run for a while, it
-//! confirms a new version to the bootloader, if there are two slots. `auris-runtime-esp32` has set
-//! up the chip before.
+//! confirms a new version to the bootloader, if there are two slots. With a supervisor, that
+//! decides when. `auris-runtime-esp32` has set up the chip before.
 #![no_std]
 #![cfg(target_arch = "xtensa")]
 
 use auris_boot::Error;
 use auris_chip_esp32::{
     LAYOUT,
-    flash::{self, RomFlash},
+    flash::{self, FlashError, RomFlash},
     watchdog,
 };
-use auris_kernel::{Duration, Priority, Stack, Thread, ThreadCx, spawn_raw, start};
+use auris_crash::Record;
+use auris_kernel::{Priority, Stack, Thread, ThreadCx, spawn_raw, start};
 use auris_kernel_esp32::{crash, flash::WindowedFlash};
 #[doc(hidden)]
 pub use auris_runtime_esp32::print;
 use auris_runtime_esp32::println;
+use auris_supervisor::{Supervisor, TRIAL};
+
+mod supervisor;
 
 #[cfg(feature = "update")]
 pub mod update;
@@ -55,14 +59,14 @@ pub mod wiring {
 
 auris_runtime_esp32::entry!(main);
 
-/// How long a program must run before it counts as working.
-const TRIAL: Duration = Duration::from_millis(5000);
 /// The chip resets if the trial has not ended by then.
 const TRIAL_LIMIT_SECONDS: u32 = 10;
 
 unsafe extern "Rust" {
     /// Defined by `app!` in the program.
     static AURIS_APP_THREADS: &'static [&'static Thread];
+    /// So is this. The linker sees that it is `None`, and leaves the supervisor out.
+    static AURIS_APP_SUPERVISOR: Option<&'static Supervisor>;
 }
 
 #[cfg(feature = "panic-handler")]
@@ -90,25 +94,46 @@ fn main() -> ! {
         Err(e) => println!("could not store the crash record: {e:?}"),
     }
 
-    if TRIALS {
+    // SAFETY: `app!` defines it with this type.
+    if unsafe { AURIS_APP_SUPERVISOR }.is_some() {
+        // It feeds the watchdog as soon as the kernel runs.
+        watchdog::start(TRIAL_LIMIT_SECONDS);
+        static STACK: Stack<3072> = Stack::new();
+        spawn("auris supervisor", &STACK, supervise);
+    } else if TRIALS {
         static STACK: Stack<2048> = Stack::new();
-        // SAFETY: only this thread gets the stack, because `main` runs once.
-        unsafe {
-            spawn_raw(
-                "auris trial",
-                Priority::MAX,
-                (&raw const STACK).cast_mut().cast(),
-                size_of_val(&STACK),
-                end_trial,
-                0,
-            )
-        }
-        .expect("the first thread has room");
+        spawn("auris trial", &STACK, end_trial);
     } else {
         watchdog::stop();
     }
     // SAFETY: `app!` defines it with this type.
     start(unsafe { AURIS_APP_THREADS })
+}
+
+/// Adds the thread of the system. `main` calls this once, and gives it a stack of its own.
+fn spawn<const N: usize>(
+    name: &'static str,
+    stack: &'static Stack<N>,
+    entry: extern "C" fn(usize) -> !,
+) {
+    // SAFETY: only this thread gets the stack, because `main` runs once.
+    unsafe {
+        spawn_raw(
+            name,
+            Priority::MAX,
+            core::ptr::from_ref(stack).cast_mut().cast(),
+            N,
+            entry,
+            0,
+        )
+    }
+    .expect("the first thread has room");
+}
+
+extern "C" fn supervise(_: usize) -> ! {
+    // SAFETY: the entry function of a thread, and `app!` defines the static with this type.
+    let (cx, supervisor) = unsafe { (ThreadCx::new(), AURIS_APP_SUPERVISOR) };
+    supervisor::run(cx, supervisor.expect("`main` has seen it"))
 }
 
 /// Tells the bootloader that this version works, if it is on trial. A program that panics
@@ -117,14 +142,28 @@ extern "C" fn end_trial(_: usize) -> ! {
     // SAFETY: the entry function of a thread.
     let cx = unsafe { ThreadCx::new() };
     cx.sleep(TRIAL);
-    if let Some(slot) = flash::running_slot() {
-        // SAFETY: all other users of flash, such as `update`, go through a `WindowedFlash` too.
-        let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
-        match auris_boot::confirm(&mut flash, &LAYOUT, slot) {
-            Ok(()) | Err(Error::NotOnTrial) => {}
-            Err(e) => println!("could not confirm this version: {e:?}"),
-        }
+    if let Err(e) = confirm(&cx) {
+        println!("could not confirm this version: {e:?}");
     }
     watchdog::stop();
     cx.exit()
+}
+
+fn confirm(cx: &ThreadCx) -> Result<(), Error<FlashError>> {
+    let Some(slot) = flash::running_slot() else {
+        return Ok(());
+    };
+    // SAFETY: every other user of flash goes through a `WindowedFlash` too.
+    let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
+    match auris_boot::confirm(&mut flash, &LAYOUT, slot) {
+        Err(Error::NotOnTrial) => Ok(()),
+        result => result,
+    }
+}
+
+/// See `auris::crash_record`.
+pub fn crash_record(cx: &ThreadCx, newer: u32) -> Option<Record> {
+    // SAFETY: every other user of flash goes through a `WindowedFlash` too.
+    let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
+    crash::AREA.nth_latest(&mut flash, newer).ok().flatten()
 }

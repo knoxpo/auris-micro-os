@@ -27,12 +27,14 @@ name = "auris"
 version = "0.0.0"
 dependencies = [
  "auris-adc-voltage",
+ "auris-crash",
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
  "auris-macros",
  "auris-mock-indicator",
  "auris-start-esp32",
+ "auris-supervisor",
  "auris-vl53l0x",
  "embedded-hal 1.0.0",
 ]
@@ -111,6 +113,7 @@ dependencies = [
  "auris-board",
  "auris-boot",
  "auris-chip-esp32",
+ "auris-crash",
  "auris-ota",
  "auris-ota-link",
  "auris-pack",
@@ -187,6 +190,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-signature",
+ "auris-storage",
  "p256",
  "sha2 0.11.3",
 ]
@@ -253,6 +257,7 @@ dependencies = [
  "auris-ota",
  "auris-ota-link",
  "auris-runtime-esp32",
+ "auris-supervisor",
 ]
 
 [[package]]
@@ -262,6 +267,13 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "auris-supervisor"
+version = "0.0.0"
+dependencies = [
+ "auris-kernel",
 ]
 
 [[package]]
@@ -997,6 +1009,26 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-supervisor-test"
+version = "0.0.0"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+]
+
+[[package]]
+name = "example-esp32-trial-test"
+version = "0.0.0"
+dependencies = [
+ "auris",
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel-esp32",
+ "auris-ota",
+ "auris-storage",
 ]
 
 [[package]]
