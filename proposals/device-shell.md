@@ -1,7 +1,7 @@
 # Proposal: a shell on the device
 
 Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-28-december-2026).
-**[Steps 1 and 2](#built-so-far) are built and work in the emulator. They have not run on the ESP32.** So a
+**[Steps 1 and 2](#built-so-far) are built, and work in the emulator and [on the ESP32](../benchmarks/shell-esp32.txt).** So a
 program can have all commands of the groups Look and Control, with `auris shell` and at the plain prompt.
 Nothing else of this page exists yet.
 
@@ -66,7 +66,7 @@ Where this differs from the plan below:
 - **`crashes` reads the records in its own way.** The way of `auris::crash_record` has several records on the
   stack at once, and overran the 4 KiB of the shell. The test in the emulator found that.
 
-To run it on the ESP32, which nobody has done yet: `scripts/shell_test.sh board`, and
+To run it on the ESP32: `scripts/shell_test.sh board`, and
 `scripts/update_test.sh board shell` for the shell beside updates. Both write the bootloader and slot A,
 and the second one also erases slot B and all settings.
 
@@ -410,8 +410,8 @@ the shell does not need them.
 
 | Step | Work | Done when |
 |---|---|---|
-| 1, built, not run on the ESP32 | `crates/link`, the one reader, and `help`, `version` and `threads` | Size and stack are measured on the ESP32. `scripts/update_test.sh` still passes in the emulator and on the ESP32. Without the feature, `hello` is the same to the byte |
-| 2, built, not run on the ESP32 | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
+| 1, built | `crates/link`, the one reader, and `help`, `version` and `threads` | Size and stack are measured on the ESP32. `scripts/update_test.sh` still passes in the emulator and on the ESP32. Without the feature, `hello` is the same to the byte |
+| 2, built | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
 | 3 | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
 | 4 | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
 | 5 | Pins | A test tries every pin of a board file, and none can be changed |

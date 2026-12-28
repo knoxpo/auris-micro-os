@@ -18,7 +18,7 @@ Asks the program on the board while it runs: which threads there are, how deep t
 
 The program needs [a thread for the shell](../sdk/shell.md). It is for development, because whoever has the cable can use it.
 
-**It works in the emulator. Nobody has run it on the ESP32 yet.** It compiles for Windows and Linux, and has not run there.
+It works in the emulator and [on the ESP32](../../../../../benchmarks/shell-esp32.txt). It compiles for Windows and Linux, and has not run there.
 
 ```
 lamp 0.3.0, confirmed. Tab shows the commands, Ctrl-D ends

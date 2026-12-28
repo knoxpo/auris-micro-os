@@ -11,7 +11,7 @@ code:
 
 # The shell
 
-A program can answer commands over the USB cable while it runs. These are the first two steps of [a larger plan](../../../../../proposals/device-shell.md). It works in the emulator. **Nobody has run it on the ESP32 yet.**
+A program can answer commands over the USB cable while it runs. These are the first two steps of [a larger plan](../../../../../proposals/device-shell.md). It works in the emulator and [on the ESP32](../../../../../benchmarks/shell-esp32.txt).
 
 **It is open to whoever has the cable,** so it is only for development. [`auris ota sign`](../cli/ota.md#auris-ota-sign) refuses a program that has it. `auris build` and `auris flash` do not: they say that the shell is there, and warn if the program is signed for [signed start](../ota/signed-start.md).
 
@@ -82,6 +82,6 @@ A program cannot add commands of its own yet.
 
 ## What it takes
 
-Alone in a program, 13 KB of flash, 2 KB of it also in instruction memory, and 5 KiB of data memory, 4 KiB of it for the stack. Beside updates, 10 KB of flash and no more data memory. These numbers are from the build for `micro`. In `nano`, it takes 16 KB of flash. In the emulator, the thread used 2,848 bytes of its stack.
+Alone in a program, 13 KB of flash, 2 KB of it also in instruction memory, and 5 KiB of data memory, 4 KiB of it for the stack. Beside updates, 10 KB of flash and no more data memory. These numbers are from the build for `micro`. In `nano`, it takes 16 KB of flash. In the emulator and on the ESP32, the thread used 2,848 bytes of its stack.
 
 A more urgent thread that never rests keeps the shell from answering.

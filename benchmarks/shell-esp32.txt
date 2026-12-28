@@ -1,0 +1,18 @@
+The shell on the ESP32, steps 1 and 2, 29 December 2026, profile micro.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it. One run of each unless a line says so.
+
+scripts/shell_test.sh board          54 passed, 0 failed, at commit b1c34ba
+  The first run, at commit 25c89bc, had 53 passed and 1 failed. The test took a crash record for a new crash.
+  The command `crashes` had shown it, and the device had not restarted. The test now tells them apart.
+scripts/update_test.sh board shell   all passed, at commit 25c89bc
+
+STACK, bytes
+the shell alone                       2848 of 4096
+updates and shell in one thread       9952 of 16384
+
+SIZE, bytes, the same program without and with a shell
+flash                                42144   55552   13408 more
+instruction memory                   11856   13924    2068 more
+data memory                          15176   24396    9220 more, with its stack and the one of a second thread, 4096 each
+
+Not tested: the level of a pin before a restart, a serial terminal that a person uses, Lite and Nano on the ESP32.
