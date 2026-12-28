@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Layout } from './circuit';
+import { arrive, begin } from './intro';
 import type { Outlets } from './lanes';
 import type { Scene } from './processor';
 
@@ -37,10 +38,14 @@ export function ProcessorScene({
       .then(({ createProcessor }) => {
         if (gone || !canvas.current || !gap.current) return;
         const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        made = createProcessor(canvas.current, gap.current, still, outlets, layout);
+        const opens = begin(() => made?.hurry());
+        made = createProcessor(canvas.current, gap.current, still, outlets, layout, opens ? arrive : undefined);
         setScene(made);
       })
-      .catch(() => setFailed(true));
+      .catch(() => {
+        setFailed(true);
+        arrive();
+      });
     return () => {
       gone = true;
       made?.dispose();

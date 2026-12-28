@@ -19,6 +19,7 @@ import {
   WIRES,
   wireAt,
 } from './circuit';
+import { ARRIVE, END, momentAt, rest as settled } from './intro';
 import type { Outlet, Outlets } from './lanes';
 
 /*
@@ -30,6 +31,8 @@ import type { Outlet, Outlets } from './lanes';
 
 export interface Scene {
   colour(accent: string, dark: boolean): void;
+  /** Goes through the rest of the opening quickly. */
+  hurry(): void;
   dispose(): void;
 }
 
@@ -47,7 +50,48 @@ const shared = {
   power: { value: 1 },
   /** 1 on a bright board, where a signal colours its path instead of glowing. */
   ink: { value: 0 },
+  /** From the opening of the home page, see intro.ts. */
+  wake: { value: settled.wake },
+  rim: { value: settled.rim },
+  surge: { value: settled.surge },
 };
+
+/* Only what is closer to the middle than `wake` is there, and its edge is light. */
+const awake = /* glsl */ `
+  float reach = length(place.xz);
+  if (reach > wake) discard;
+  float edge = rim * exp(-pow((wake - reach) * 4.0, 2.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, accent, edge * ink);
+`;
+
+/** A material without paths, for the parts on the board. */
+function plain<M extends THREE.MeshStandardMaterial>(material: M): M {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, shared);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 place;')
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `#include <project_vertex>
+        vec4 own = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          own = instanceMatrix * own;
+        #endif
+        place = (modelMatrix * own).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 place;\nuniform float wake, rim, ink;\nuniform vec3 accent;',
+      )
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${awake}`)
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += accent * edge * (1.0 - ink) * 2.0;',
+      );
+  };
+  return material;
+}
 
 /** A material that shows a map of paths, and moves light along them. */
 function withPaths(
@@ -71,7 +115,7 @@ function withPaths(
         /* glsl */ `#include <common>
         varying vec3 place;
         uniform sampler2D paths;
-        uniform float time, idle, power, ink;
+        uniform float time, idle, power, ink, wake, rim, surge;
         uniform vec3 accent, path, spark, pointer;`,
       )
       .replace(
@@ -88,7 +132,8 @@ function withPaths(
         vec2 away = place.xz - pointer.xz;
         float close = exp(-dot(away, away) * 0.55);
         diffuseColor.rgb = mix(diffuseColor.rgb, path, covered * 0.85);
-        diffuseColor.rgb = mix(diffuseColor.rgb, accent * 0.55, covered * ink * min(1.0, signal * 1.4 + close * 0.6));`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, accent * 0.55, covered * ink * min(1.0, signal * 1.4 * surge + close * 0.6));
+        ${awake}`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
@@ -97,7 +142,7 @@ function withPaths(
       .replace(
         '#include <emissivemap_fragment>',
         /* glsl */ `#include <emissivemap_fragment>
-        totalEmissiveRadiance += covered * power * (
+        totalEmissiveRadiance += accent * edge * (1.0 - ink) * 2.0 + covered * power * surge * (
           accent * (idle * (0.35 + busy) + signal * 1.5 + close * 0.55)
           + spark * pow(behind, 46.0) * busy * 1.6);`,
       );
@@ -118,12 +163,13 @@ const glowVertex = /* glsl */ `
 const glowFragment = /* glsl */ `
   precision highp float;
   varying vec2 at;
-  uniform float time, ratio, strength;
+  uniform float time, ratio, strength, core, size;
   uniform vec2 pointer, middle;
   uniform vec3 tint;
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   void main() {
     vec2 p = vec2((at.x - middle.x) * ratio, at.y - middle.y);
+    float ring = length(p) / size;
     vec2 q = vec2((at.x - pointer.x) * ratio, at.y - pointer.y);
     p += q * exp(-dot(q, q) * 7.0) * 0.45;
     float wave = sin(p.x * 3.1 + time * 0.16) * 0.05 + sin(p.x * 1.7 - time * 0.11 + 2.0) * 0.07;
@@ -131,7 +177,8 @@ const glowFragment = /* glsl */ `
     float line = p.y - wave - p.x * 0.22;
     light += exp(-line * line * 26.0) * exp(-p.x * p.x * 0.9) * 0.42;
     light += exp(-dot(q, q) * 16.0) * 0.1;
-    light = clamp(light * strength + (hash(at * 917.0 + fract(time)) - 0.5) * 0.02, 0.0, 1.0);
+    light = light * strength + core * (exp(-ring * ring * 3.0) * 0.6 + exp(-ring * 1.3) * 0.35);
+    light = clamp(light + (hash(at * 917.0 + fract(time)) - 0.5) * 0.02, 0.0, 1.0);
     light *= smoothstep(0.0, 0.25, at.y);
     gl_FragColor = vec4(tint * light, light);
   }
@@ -172,9 +219,17 @@ function frame(inner: number, width: number, height: number) {
  * Draws on `canvas` until `dispose`. If `gap` has a height, the processor goes there, and
  * otherwise to the right half. With `still`, nothing moves by itself. `outlets` is told where the
  * lanes that leave the board begin.
+ * With `arrive`, it plays the opening of the home page, and calls that when the text can come.
  * Throws if the browser has no WebGL.
  */
-export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, still: boolean, outlets: Outlets, layout: Layout): Scene {
+export function createProcessor(
+  canvas: HTMLCanvasElement,
+  gap: HTMLElement,
+  still: boolean,
+  outlets: Outlets,
+  layout: Layout,
+  arrive?: () => void,
+): Scene {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -233,11 +288,13 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
     maps.die,
     { pace: 0.3, fade: false },
   );
-  const edge = new THREE.MeshStandardMaterial({ metalness: 0.5, roughness: 0.4 });
-  const gold = new THREE.MeshStandardMaterial({ color: '#d3ab62', metalness: 1, roughness: 0.26 });
-  const steel = new THREE.MeshStandardMaterial({ metalness: 1, roughness: 0.2 });
-  const plastic = new THREE.MeshStandardMaterial({ metalness: 0.1, roughness: 0.5 });
-  const ceramic = new THREE.MeshStandardMaterial({ metalness: 0, roughness: 0.6 });
+  // Its own link to the surroundings: from straight above it would mirror only their lamps.
+  silicon.envMap = environment.texture;
+  const edge = plain(new THREE.MeshStandardMaterial({ metalness: 0.5, roughness: 0.4 }));
+  const gold = plain(new THREE.MeshStandardMaterial({ color: '#d3ab62', metalness: 1, roughness: 0.26 }));
+  const steel = plain(new THREE.MeshStandardMaterial({ metalness: 1, roughness: 0.2 }));
+  const plastic = plain(new THREE.MeshStandardMaterial({ metalness: 0.1, roughness: 0.5 }));
+  const ceramic = plain(new THREE.MeshStandardMaterial({ metalness: 0, roughness: 0.6 }));
 
   const flat = (half: number) => new THREE.PlaneGeometry(half * 2, half * 2).rotateX(-Math.PI / 2);
   add(flat(BOARD), board).castShadow = false;
@@ -316,6 +373,8 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
       time: shared.time,
       ratio: { value: 1 },
       strength: { value: 0.5 },
+      core: { value: 0 },
+      size: { value: 1 },
       pointer: { value: new THREE.Vector2(0.7, 0.5) },
       middle: { value: new THREE.Vector2(0.72, 0.5) },
       tint: { value: new THREE.Vector3() },
@@ -343,8 +402,33 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
     );
   };
 
-  const tilt = ({ x, y }: THREE.Vector2) => {
-    model.rotation.set(-y * 0.035, 0.62 + x * 0.06, 0);
+  /** The light of the theme, which the opening turns down. */
+  const light = { glow: 0.5, around: 1 };
+  /** Seconds into the opening. */
+  let opening = arrive ? 0 : END;
+  let hurried = false;
+  let now = momentAt(opening);
+  /** The way of the opening: from the middle of the window to the place of the processor. */
+  interface View {
+    distance: number;
+    middle: [x: number, y: number];
+  }
+  let first: View = { distance: 40, middle: [0.5, 0.5] };
+  let last: View = first;
+  /** The camera looks from straight above at first, and from the front in the end. */
+  const look = (move: number) => {
+    const { clientWidth: width, clientHeight: height } = canvas;
+    const mix = (from: number, to: number) => from + (to - from) * move;
+    const [x, y] = [mix(first.middle[0], last.middle[0]), mix(first.middle[1], last.middle[1])];
+    const angle = mix(0.004, Math.atan2(0.6, 0.8));
+    camera.position.set(0, Math.cos(angle), Math.sin(angle)).multiplyScalar(mix(first.distance, last.distance));
+    camera.lookAt(0, 0, 0);
+    camera.setViewOffset(width, height, (0.5 - x) * width, (0.5 - y) * height, width, height);
+    camera.updateMatrixWorld();
+    glow.uniforms.middle.value.set(x, 1 - y);
+  };
+  const tilt = ({ x, y }: THREE.Vector2, move: number) => {
+    model.rotation.set(-y * 0.035 * move, (0.62 + x * 0.06) * move, 0);
     model.updateMatrixWorld();
   };
   const rest = eased.clone();
@@ -361,9 +445,24 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
     );
 
   function draw(step: number) {
-    shared.time.value += step;
+    if (opening < END) {
+      const before = opening;
+      opening += step * (hurried ? 5 : 1);
+      now = momentAt(opening);
+      look(now.move);
+      if (before < ARRIVE && opening >= ARRIVE) arrive?.();
+    }
+    shared.wake.value = now.wake;
+    shared.rim.value = now.rim;
+    shared.surge.value = now.surge;
+    glow.uniforms.core.value = now.core;
+    glow.uniforms.strength.value = light.glow * (0.15 + 0.85 * now.move);
+    silicon.envMapIntensity = light.around * (0.04 + 0.96 * now.move);
+    scene.environmentIntensity = light.around * (0.55 + 0.45 * now.move);
+    // The signals run faster while the light goes out.
+    shared.time.value += step * now.surge;
     eased.lerp(wanted, still ? 1 : 1 - Math.exp(-step * 4));
-    tilt(eased);
+    tilt(eased, now.move);
     outlets.now = findOutlets();
     outlets.changed?.();
     ray.setFromCamera(eased, camera);
@@ -389,31 +488,36 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
       distance = (22 / camera.aspect) * (width / Math.min(width, free.height * 1.25));
       middle = [0.5, (free.top + free.height / 2 - canvas.getBoundingClientRect().top) / height];
     }
-    camera.position.set(0, 0.8, 0.6).normalize().multiplyScalar(distance);
-    camera.lookAt(0, 0, 0);
-    camera.setViewOffset(width, height, (0.5 - middle[0]) * width, (0.5 - middle[1]) * height, width, height);
-    camera.updateProjectionMatrix();
     glow.uniforms.ratio.value = camera.aspect;
-    glow.uniforms.middle.value.set(middle[0], 1 - middle[1]);
-    camera.updateMatrixWorld();
-    tilt(rest);
+    last = { distance, middle };
+    // In the opening, the package takes this share of the shorter side of the window.
+    const wide = 0.4 * Math.min(width, innerHeight);
+    first = {
+      distance: (height * PACKAGE) / (wide * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))),
+      middle: [0.5, (innerHeight / 2 - canvas.getBoundingClientRect().top) / height],
+    };
+    glow.uniforms.size.value = wide / height;
+    // The lanes are laid out for the place in the end.
+    look(1);
+    tilt(rest, 1);
     outlets.rest = findOutlets();
+    look(now.move);
     draw(0);
   };
 
   // Draws only while the canvas is on the screen.
   let request = 0;
-  let last = 0;
+  let drawn = 0;
   const loop = (now: number) => {
     request = requestAnimationFrame(loop);
-    draw(Math.min((now - last) / 1000, 0.05));
-    last = now;
+    draw(Math.min((now - drawn) / 1000, 0.05));
+    drawn = now;
   };
   const watch = new IntersectionObserver(([entry]) => {
     cancelAnimationFrame(request);
     if (!entry.isIntersecting) return;
     if (still) return draw(0);
-    last = performance.now();
+    drawn = performance.now();
     request = requestAnimationFrame(loop);
   });
   const measure = new ResizeObserver(resize);
@@ -438,13 +542,16 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
       lamp.color.set(hex).lerp(new THREE.Color('#ffffff'), 0.5);
       lamp.intensity = dark ? 34 : 14;
       key.intensity = dark ? 1.5 : 2.1;
-      scene.environmentIntensity = dark ? 0.55 : 0.85;
+      light.around = dark ? 0.55 : 0.85;
       glow.uniforms.tint.value = screen(hex);
-      glow.uniforms.strength.value = dark ? 0.62 : 0.34;
+      light.glow = dark ? 0.62 : 0.34;
       renderer.shadowMap.needsUpdate = true;
       watch.observe(canvas);
       measure.observe(canvas);
       resize();
+    },
+    hurry() {
+      hurried = true;
     },
     dispose() {
       cancelAnimationFrame(request);

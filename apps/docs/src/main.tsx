@@ -280,6 +280,8 @@ function App({ data }: { data: Data }) {
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing root element');
 const root = createRoot(container);
+// The home page opens with the processor, so that loads together with the text.
+if (location.pathname === base) import('./processor').catch(() => {});
 try {
   const response = await fetch(`${base}reference.json`);
   if (!response.ok) throw new Error(`Could not load the documentation (HTTP ${response.status})`);
