@@ -38,7 +38,8 @@ library's stack, while advertising and listening, [without a connection](../benc
 
 The [`bluetooth` example](../benchmarks/bluetooth-fa7c9ffdc383.txt) also has the host. Its static data takes 50,892 bytes
 of the main data RAM, among them 29,696 for all stacks and 11,508 for the host. These numbers are
-from the build.
+from the build. Written with the `auris` package, the example takes 848 bytes less, and [each further
+connection](../benchmarks/bluetooth-api-125b27cdd7a7.txt) between 832 and 896 more.
 
 During [an hour with an iPhone](../benchmarks/bluetooth-hour-iphone-227fd1c.txt), which had paired, that example
 used at most 11,328 bytes of the heap, 12,352 of the 16,384 bytes of the stack with the host, and

@@ -13,7 +13,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
-| M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
+| M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package can use it with the feature `bluetooth`, but no phone has tried that yet |
 | M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 4 of 12 | The flash driver, the supervisor, and recovery with U-04 are done. The signature check, the update, the settings store, the crash records, the tests of power cuts, and O0 to O2 with O5 are partly done, on `phase/4-ota-core`. Signed updates over the cable work on the ESP32, also after resets at random moments. A real power cut was not tried |
 | M5 to M10 | none | Not started |
@@ -291,7 +291,10 @@ the same work as an item from the PRD, the two are joined then.
   The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes that a script on the computer checked. Nothing of it is built.
   Missing: the decisions at its end, above all how the label code is proved, a comparison with the Auris Connect plan, which could not be read, and the security review.
 - [ ] Second core, steps 1 and 2
-- [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases
+- [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases. *C1 is built without the parts that need stored keys. The others are not started.*
+  Built for C1: the feature `bluetooth` of the `auris` package, off by default, with `#[bluetooth::device]` and `#[bluetooth::service]`, as in the [proposal](../proposals/bluetooth-api.md). A program advertises under a name, offers values, sends and receives them, and says when a phone may pair. `auris build` knows the feature. The `bluetooth` example is written with it, and is [4,272 bytes smaller](../benchmarks/bluetooth-api-125b27cdd7a7.txt).
+  Tests: a device and two phones, all with the real Bluetooth host and without a radio, on the computer and in the emulator. A project outside the repository builds with only this feature. The [answers](../proposals/connect-protocol.md#what-c1-has-to-find-out-first) say how pairing is refused, and what is known about private addresses and two connections.
+  Missing in C1: a run on the ESP32 with a phone, with the heap of the radio for two of them. Stored pairing keys and private addresses, which need each other. Pairing does not prove who the phone is, until the owner has chosen a method for that.
 - [ ] **C-01** 200 disconnects and reconnects with state restored, and unpaired requests refused
 
 ### M7 Auris OTA, over Bluetooth
