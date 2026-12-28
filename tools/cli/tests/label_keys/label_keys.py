@@ -116,18 +116,36 @@ def point(value):
 # The label
 
 
-def from_typed(typed):
-    """What the app makes of what a person typed or what was in the QR code. None if it is no code."""
-    if typed.startswith("AURIS:"):
-        # Exactly as the label tool writes it. Nothing is repaired here.
-        code = typed[8:]
-        good = typed.startswith("AURIS:1:") and len(code) == 8 and all(c in ALPHABET for c in code)
-        return code if good else None
+def from_typed(text):
+    """What the app makes of what a person typed or pasted. None if it is no code."""
     left_out = " \t\r\n\u00a0\u202f-\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
-    code = "".join(c for c in typed if c not in left_out)
+    code = "".join(c for c in text if c not in left_out)
     # Only a to z, and never by the rules of a language: in Turkish, the capital of i is another letter.
     code = "".join(chr(ord(c) - 32) if "a" <= c <= "z" else c for c in code)
     return code if len(code) == 8 and all(c in ALPHABET for c in code) else None
+
+
+def from_scanned(text):
+    """What the app makes of the text of a QR code: the code, "newer", or None. Nothing is repaired here."""
+    name, _, rest = text.partition(":")
+    form, colon, code = rest.partition(":")
+    if name != "AURIS" or not colon or not form or form[0] == "0" or any(c not in "0123456789" for c in form):
+        return None
+    if form != "1":
+        return "newer"
+    return code if len(code) == 8 and all(c in ALPHABET for c in code) else None
+
+
+def from_answer(answer):
+    """What the app makes of the first answer of a device: "taken", "newer", or None."""
+    if answer[:1] != b"\x00":
+        return "newer" if answer else None
+    if len(answer) != 20:
+        return None
+    cost = answer[1:4]
+    if any(theirs > ours for theirs, ours in zip(cost, COST)):
+        return "newer"
+    return "taken" if cost == COST else None
 
 
 def password(code):
@@ -169,9 +187,23 @@ def from_output(w0s, w1s):
     return {"kind": b"output", "output": output, **(keys(output) or {"refused": b"\x01"})}
 
 
+def result(value):
+    if value in ("taken", "newer"):
+        return {value: b"\x01"}
+    return {"code": value.encode()} if value else {"refused": b"\x01"}
+
+
 def typed(text):
-    code = from_typed(text)
-    return {"kind": b"typed", "typed": text.encode(), **({"code": code.encode()} if code else {"refused": b"\x01"})}
+    return {"kind": b"typed", "typed": text.encode(), **result(from_typed(text))}
+
+
+def scanned(text):
+    return {"kind": b"scanned", "scanned": text.encode(), **result(from_scanned(text))}
+
+
+def answer(first, cost, salt):
+    whole = first + cost + salt
+    return {"kind": b"answer", "answer": whole, **result(from_answer(whole))}
 
 
 def show(case):
@@ -211,11 +243,29 @@ def fixed_cases():
         show(from_output(2, near))
     for text in (
         "K7RM-4XPC", "K7RM4XPC", "k7rm-4xpc", "k7Rm 4xPc", " K7RM - 4XPC\n", "K7RM\u20134XPC", "K7RM\u00a04XPC",
-        "AURIS:1:K7RM4XPC", "llllllll", "K7RM-4XP", "K7RM-4XPCC", "", "K7RM-4XP0", "K7RM-4XPO", "K7RM-4XP1",
-        "K7RM-4XPI", "K7RM-4XPi", "K7RM-4XPo", "K7RM-4XP\u0131", "\uff2b7RM-4XPC", "K7RM_4XPC", "AURIS:2:K7RM4XPC",
-        "AURIS:1:k7rm4xpc", "AURIS:1:K7RM-4XPC", "auris:1:K7RM4XPC", "AURIS:1:K7RM4XPC ",
+        "llllllll", "K7RM-4XP", "K7RM-4XPCC", "", "K7RM-4XP0", "K7RM-4XPO", "K7RM-4XP1", "K7RM-4XPI", "K7RM-4XPi",
+        "K7RM-4XPo", "K7RM-4XP\u0131", "\uff2b7RM-4XPC", "K7RM_4XPC", "K7RM:4XPC", "AURIS:1:K7RM4XPC", "AURIS:2:K7RM4XPC",
     ):
         show(typed(text))
+    for text in (
+        "AURIS:1:K7RM4XPC", "AURIS:1:99999999", "K7RM4XPC", "K7RM-4XPC", "k7rm-4xpc", "AURIS:1:k7rm4xpc",
+        "AURIS:1:K7RM-4XPC", "auris:1:K7RM4XPC", "AURIS:1:K7RM4XPC ", "AURIS:1:K7RM4XPC\n", " AURIS:1:K7RM4XPC",
+        "AURIS:1:K7RM4XP", "AURIS:1:K7RM4XPCC", "AURIS:1:K7RM4XP0", "AURIS:1:", "AURIS:1", "AURIS:", "",
+        "https://example.com/", "AURIS:2:K7RM4XPC", "AURIS:2:", "AURIS:10:K7RM4XPCAB", "AURIS:2", "AURIS:0:K7RM4XPC",
+        "AURIS:01:K7RM4XPC", "AURIS::K7RM4XPC", "AURIS:x:K7RM4XPC", "AURIS:\u0662:K7RM4XPC",
+    ):
+        show(scanned(text))
+    # The real cost; one part higher; one part lower; one of each; another first byte; a wrong length.
+    zero = b"\x00"
+    for cost in ((16, 8, 1), (17, 8, 1), (16, 9, 1), (16, 8, 2), (255, 255, 255), (15, 8, 1), (16, 7, 1), (16, 8, 0),
+                 (4, 8, 1), (0, 0, 0), (17, 8, 0), (15, 8, 2)):
+        show(answer(zero, bytes(cost), first))
+    show(answer(b"\x20", COST, first))
+    show(answer(b"\x20", b"", b""))
+    show(answer(zero, COST, first[:15]))
+    show(answer(zero, COST, first + zero))
+    show(answer(zero, b"", b""))
+    show(answer(b"", b"", b""))
 
 
 def rfc_7914(all_of_them):

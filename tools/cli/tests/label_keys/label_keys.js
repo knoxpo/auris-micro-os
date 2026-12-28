@@ -23,18 +23,38 @@ function password(code) {
 }
 
 function fromTyped(text) {
-  if (text.startsWith("AURIS:")) return text.match(/^AURIS:1:([A-HJ-NP-Z2-9]{8})$(?!\n)/)?.[1];
   const code = text.replace(/[ \t\r\n\u00a0\u202f\u2010-\u2015\u2212-]/g, "").replace(/[a-z]/g, (c) => c.toUpperCase());
   return code.match(/^[A-HJ-NP-Z2-9]{8}$/)?.[0];
 }
+
+function fromScanned(text) {
+  if (/^AURIS:([2-9]|[1-9][0-9]+):/.test(text)) return "newer";
+  return text.match(/^AURIS:1:([A-HJ-NP-Z2-9]{8})$/)?.[1];
+}
+
+function fromAnswer(answer) {
+  if (answer.length > 0 && answer[0] !== 0) return "newer";
+  if (answer.length !== 20) return undefined;
+  const [, exponent, r, p] = answer;
+  if (exponent > 16 || r > 8 || p > 1) return "newer";
+  return exponent === 16 && r === 8 && p === 1 ? "taken" : undefined;
+}
+
+const read = {
+  typed: (one) => fromTyped(one.typed.toString()),
+  scanned: (one) => fromScanned(one.scanned.toString()),
+  answer: (one) => fromAnswer(one.answer),
+};
 
 const count = {};
 for (const one of cases) {
   const kind = one.kind.toString();
   count[kind] = (count[kind] ?? 0) + 1;
-  if (kind === "typed") {
-    const code = fromTyped(one.typed.toString());
-    code ? same("code", code, one.code) : same("refused", [1], one.refused);
+  if (read[kind]) {
+    const result = read[kind](one) ?? "refused";
+    const word = ["taken", "newer", "refused"].includes(result);
+    word ? same(result, [1], one[result]) : same("code", result, one.code);
+    if (Object.keys(one).length !== 3) throw new Error("more than one result");
     continue;
   }
   if (kind === "code") {

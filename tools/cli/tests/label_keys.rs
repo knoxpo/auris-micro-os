@@ -108,26 +108,78 @@ fn the_fixed_values_are_right() {
     assert_eq!((used.count(), of_kind(&cases, "output").count()), (18, 27));
 }
 
-/// What a person types, or scans. The app has to give the same.
-#[test]
-fn what_a_person_types_is_a_code_or_refused() {
-    let cases = fixed();
-    let mut good = 0;
-    for case in of_kind(&cases, "typed") {
-        let typed = String::from_utf8(case["typed"].clone()).unwrap();
-        assert_ne!(case.contains_key("code"), case.contains_key("refused"));
-        if let Some(code) = case.get("code") {
-            good += 1;
-            assert!(code.len() == 8 && code.iter().all(|c| ALPHABET.contains(c)));
-            let end = typed.strip_prefix("AURIS:1:").unwrap_or(&typed);
-            let left = end.chars().filter(char::is_ascii_alphanumeric);
-            assert_eq!(
-                left.collect::<String>().to_ascii_uppercase().as_bytes(),
-                code
-            );
+fn code(text: &str) -> &str {
+    let good = text.len() == 8 && text.bytes().all(|c| ALPHABET.contains(&c));
+    if good { text } else { "refused" }
+}
+
+fn from_typed(text: &str) -> String {
+    let left_out = " \t\r\n\u{a0}\u{202f}-\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}\u{2015}\u{2212}";
+    let kept = text.chars().filter(|c| !left_out.contains(*c));
+    code(&kept.collect::<String>().to_ascii_uppercase()).into()
+}
+
+fn from_scanned(text: &str) -> String {
+    let form = text
+        .strip_prefix("AURIS:")
+        .and_then(|rest| rest.split_once(':'));
+    match form {
+        Some(("1", rest)) => code(rest).into(),
+        Some((form, _))
+            if !form.is_empty()
+                && !form.starts_with('0')
+                && form.bytes().all(|c| c.is_ascii_digit()) =>
+        {
+            "newer".into()
         }
+        _ => "refused".into(),
     }
-    assert_eq!((good, of_kind(&cases, "typed").count()), (9, 26));
+}
+
+fn from_answer(answer: &[u8]) -> &'static str {
+    match answer {
+        [] => "refused",
+        [0, 16, 8, 1, salt @ ..] if salt.len() == 16 => "taken",
+        [0, exponent, r, p, salt @ ..]
+            if salt.len() == 16 && (*exponent > 16 || *r > 8 || *p > 1) =>
+        {
+            "newer"
+        }
+        [0, ..] => "refused",
+        _ => "newer",
+    }
+}
+
+/// The result in the file: the code, or the one word that is there.
+fn expected(case: &Case) -> String {
+    // The kind, what goes in, and one result.
+    assert_eq!(case.len(), 3);
+    if let Some(code) = case.get("code") {
+        return String::from_utf8(code.clone()).unwrap();
+    }
+    let mut words = ["taken", "newer", "refused"].into_iter();
+    let word = words.find(|word| case.contains_key(*word)).unwrap();
+    assert_eq!(case[word], [1]);
+    word.into()
+}
+
+/// Typed and scanned text have rules of their own, and so has the first answer of a device. The rules here were
+/// written from the page once more. The app has to give the same.
+#[test]
+fn typed_and_scanned_text_and_the_first_answer_follow_the_page() {
+    let cases = fixed();
+    let text = |case: &Case, name: &str| String::from_utf8(case[name].clone()).unwrap();
+    for (kind, count) in [("typed", 23), ("scanned", 28), ("answer", 18)] {
+        for case in of_kind(&cases, kind) {
+            let result = match kind {
+                "typed" => from_typed(&text(case, kind)),
+                "scanned" => from_scanned(&text(case, kind)),
+                _ => from_answer(&case[kind]).into(),
+            };
+            assert_eq!(result, expected(case), "{kind} {:?}", case[kind]);
+        }
+        assert_eq!(of_kind(&cases, kind).count(), count);
+    }
 }
 
 /// With a cheap hash, because the one in Python takes over a minute with the real cost.

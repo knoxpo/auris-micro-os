@@ -39,22 +39,43 @@ new pairing, and `auris provision` once for each device. Neither exists yet. The
 | Into the calculation | `K7RM4XPC`, 8 bytes of ASCII: `4b 37 52 4d 34 58 50 43`. Capital letters, no hyphen, nothing of `AURIS:1:` |
 | Alphabet | `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, 32 characters |
 
-What the app does with **typed** text, in this order:
+Typed text and scanned text have **two rules, and the app needs two functions**. What it does with **typed or pasted** text, in
+this order:
 
 1. It leaves out spaces, tabs, line ends, the two spaces that do not break (U+00A0, U+202F), the hyphen, and the dashes that
    a phone may put in its place (U+2010 to U+2015, U+2212).
 2. It makes `A` to `Z` out of `a` to `z`, and of nothing else. It must not use the language of the phone for that: in
    Turkish, the capital of `i` is another letter.
 3. If 8 characters of the alphabet are left, that is the code. Otherwise it is none, and the app says so without asking
-   the device. That costs no try.
+   the device. That costs no try. With more than 8, it also says that the label may be newer than the app.
+
+So the whole QR text `AURIS:1:K7RM4XPC` is no code here, because `:` and `1` are left.
 
 **It repairs nothing.** `0`, `O`, `1` and `I` never occur, so the app can say which character is wrong, but not which one was
 meant. `B` and `8`, `S` and `5`, `Z` and `2`, `G` and `6`, `U` and `V` can be mixed up too. All of these are in the
 alphabet, so the app cannot notice it, and a wrong one costs a try. An app may show such pairs after a wrong code. It must not
 try others by itself.
 
-**A scanned text** has to be exactly `AURIS:1:` and 8 characters of the alphabet. Another number than `1` means that the
-label is newer than the app. The app should say that it needs an update.
+**A scanned text** gives one of three results. Nothing is left out or repaired:
+
+| Text | Result |
+|---|---|
+| Exactly `AURIS:1:` and 8 characters of the alphabet | The code |
+| `AURIS:`, a number from 2 up in the digits `0` to `9`, without a zero in front, then `:` and anything | The label is newer than the app, which says that it needs an update |
+| Everything else, also `K7RM4XPC` alone or with small letters | Not a label of Auris |
+
+### Two versions that are not the same
+
+- **The number in the QR text** says only how the label is made: the alphabet, the length, and what follows.
+- **The version of the record** says how the code becomes the keys. The app learns that only from the
+  [first answer](#what-the-app-accepts) of the device, and never from the QR text.
+
+So a new hash does not change the number on the label. If a factory writes a new record with a rule 2 for an old label, the label
+still says 1, and the app follows the device.
+
+**Typed text has no version.** So that an old app can notice a later label, this is fixed now: **a label with another number must
+have more than 8 characters** after step 1. Then the old app refuses the typed text, and says that it may need an update. A
+second kind of label with 8 characters is not allowed, because an old app would take its code as one of today.
 
 ### The names
 
@@ -98,7 +119,7 @@ By chance this happens once in about 2²⁵⁵ codes, so no test will ever meet 
 
 | Fixed | From when | Until |
 |---|---|---|
-| The 8 characters, the alphabet, the text `AURIS:1:` | The label is printed | As long as the label exists |
+| The 8 characters, the alphabet, the text `AURIS:1:`, and that there is [no check character](#a-check-character) | The label is printed | As long as the label exists |
 | Salt, cost, names, the order of the bytes, 80 bytes, the reduction, `M` and `N` | The record is written | As long as the device has this record |
 
 **Nobody can calculate the record again without the code, and the device does not have the code.** So an update of the
@@ -116,12 +137,25 @@ of its secrets:
 **One gap: the device does not send the version.** Its first answer is `00 ‖ cost ‖ salt`. So an app cannot see that a
 device has a rule 2, would calculate with rule 1, and use up a try. Nothing has to change now if this is agreed: **a
 device with another version than 1 gives its first answer with another first byte than `00`**, and an app that does
-not know this byte says that it needs an update. This page does not change `crates/pairing`.
+not know this byte says that it needs an update. The new byte must not be one that the messages use already (`00`, `01`, `02`,
+`10`, `11`). This page does not change `crates/pairing`.
 
 ### What the app accepts
 
 In version 1 only the cost `10 08 01`, and 16 bytes of salt. Everything else ends the pairing before anything is
-calculated:
+calculated and before the app sends its share, so it costs no try. What the app says, checked in this order:
+
+| First answer of the device | The app says |
+|---|---|
+| Another first byte than `00` | This app may be too old for this device. Look for an update |
+| `00`, but not 20 bytes in all | The device gave a wrong answer |
+| One of the three bytes of the cost is higher than ours | This app may be too old for this device. Look for an update |
+| None is higher, but one is lower | A warning: this may not be a real device. Do not go on |
+
+It says “may”, because a false device can send a higher cost too. The app cannot tell the two apart. This table follows the
+recommendations for questions 3 and 4 [below](#to-decide).
+
+Why there are limits:
 
 - **Lower:** as far as we can see, a false device gains nothing from a cheap hash, because the app never confirms first. The
   limit is there in case we are wrong, or an app makes that mistake.
@@ -185,7 +219,9 @@ Two more, to show what a change does:
 |---|---|---|
 | `code` | 4 with the real cost, 8 random ones with a cheap one | Everything from the code to the record of 247 bytes. The app must be able to calculate the cheap ones in its tests, but [refuse](#what-the-app-accepts) them from a device |
 | `output` | 27: 8 random, 9 with a zero, 10 next to a limit | From the 80 bytes on. `refused` stands where a number is 0 |
-| `typed` | 26 | What a person types or scans, in UTF-8, and the code that comes out, or `refused` |
+| `typed` | 23 | What a person types or pastes, in UTF-8, and the code that comes out, or `refused` |
+| `scanned` | 28 | The text of a QR code, and the code, `newer` or `refused` |
+| `answer` | 18 | The first answer of a device, and `taken`, `newer` or `refused` |
 
 They come from a [second version in Python](../tools/cli/tests/label_keys/label_keys.py), which has its own `scrypt` and P-256
 and needs nothing but Python. So far it is the only version that does all steps. These checked it:
@@ -193,14 +229,15 @@ and needs nothing but Python. So far it is the only version that does all steps.
 | What | With |
 |---|---|
 | `scrypt` in it | Three test values of RFC 7914, section 12. The fourth, with 1 GiB, was not tried |
-| `password`, all `output`, `w0`, `w1`, `L`, and the typed texts | [A program for bun](../tools/cli/tests/label_keys/label_keys.js), whose `scrypt` and P-256 are not from us. The fixed file and 1,000 random cases |
+| `password`, all `output`, `w0`, `w1`, `L`, and the cases `typed`, `scanned` and `answer` | [A program for bun](../tools/cli/tests/label_keys/label_keys.js), whose `scrypt` and P-256 are not from us. The fixed file and 1,000 random cases |
 | All `output` that come from a code | OpenSSL 4.1.1, by hand |
-| `password`, `w0`, `w1`, all points and the record | `p256` 0.13.2, the package of the device, in [`label_keys.rs`](../tools/cli/tests/label_keys.rs). It runs with all other tests. It does not calculate `scrypt` |
+| `password`, `w0`, `w1`, all points, the record, and the cases `typed`, `scanned` and `answer` | [`label_keys.rs`](../tools/cli/tests/label_keys.rs), with `p256` 0.13.2, the package of the device. It runs with all other tests. It does not calculate `scrypt` |
 | `w0`, `w1`, `L`, and what is refused | The package `spake2plus` 0.1.0, by hand, outside the repository |
 | Whole proofs | By hand, outside the repository: the device side of `feature/pairing-code` at commit `779b346`, with `spake2plus` as the phone. Each of the 12 records took its own code. In the 132 other pairs the proof failed, and one try was counted |
 
 Ten steps in the Python were made wrong on purpose, one at a time: the lengths, the names, the order of the bytes, the halves, the
-hash, the reduction, the points and the order of the record. Each time at least one of the two programs noticed it.
+hash, the reduction, the points and the order of the record. Each time at least one of the two programs noticed it. Nine more in
+the rules for typed text, scanned text and the first answer were all noticed by the program for bun.
 
 RFC 9383 has test values, but they begin with `w0` and `w1`. **So no published value checks steps 1 to 3 and 5.** That
 is a question for the review.
@@ -220,12 +257,17 @@ him nothing.
 | With | Codes in a second | All codes | Assumption |
 |---|---|---|---|
 | One core of our computer | 6.7 | 5,200 years | 0.15 s for each, OpenSSL |
-| One graphics card, RTX 4090 | About 450 to 1,800 | **20 to 80 years** | [A public measurement](https://gist.github.com/Chick3nman/32e662a5bb63bc4f51b847bb422222fd) gives 7,126 in a second with 16 MiB. With four times the memory, the work is four times as much. If its memory becomes the limit, it can be up to sixteen times |
+| One graphics card, RTX 4090, program of 2022 | About 450 to 1,800 | 20 to 80 years | [A public measurement](https://gist.github.com/Chick3nman/32e662a5bb63bc4f51b847bb422222fd) with hashcat 6.2.6 of October 2022 gives 7,126 in a second with 16 MiB. With four times the memory, the work is four times as much. If its memory becomes the limit, it can be up to sixteen times |
+| The same card, program of today | About 1,000 to 5,700 | **6 to 34 years** | [hashcat 8.1.0](https://github.com/hashcat/hashcat/releases/tag/v8.1.0) of 30 November 2026 says that it is 2.3 to 3.2 times as fast at `scrypt` on this card. It does not say than which version. We take the one of 2022. If it means a later one, the card is faster still |
 | The same, at the limit of its memory | At most 7,500 | 5 years | It moves 1,008 GB in a second, and each code needs 128 MiB of that. Tricks that use less memory and more calculation are not counted |
-| 100 such cards | | **2 to 10 months** | 100 times as fast as the second line |
+| 100 such cards | | **3 weeks to 10 months** | 100 times as fast as both lines for one card |
 
-At an assumed rent of 0.40 dollars for each card and hour, all codes cost about **70,000 to 270,000 dollars**, and half of that on
-average. Chips made only for this would be cheaper to run. We did not calculate them. In some years, all of this will cost less.
+At an assumed rent of 0.40 dollars for each card and hour, all codes cost about **20,000 to 270,000 dollars**, and half of that on
+average. **Count with the lower end:** about 21,000 dollars for all, 11,000 on average. Chips made only for this would be cheaper to
+run. We did not calculate them.
+
+**This number falls during the life of a label.** Better software alone made the same card two to three times as fast. Nobody has
+measured our cost of 64 MiB with a program of today. That should be done before the decision about the 8 characters.
 
 The [proposal for pairing](connect-pairing.md#if-someone-copies-the-flash) says 5,300 years for one core. That is right, but it is not
 the number that counts.
@@ -236,7 +278,8 @@ in about a minute. Twice the memory costs an attacker two to four times as much.
 **What they do not give:** safety against somebody with money and patience. They only delay him. And they do nothing against
 these, for which no code has to be tried:
 
-- Who has the record can **pretend to be this device** to a phone that pairs. He needs only `w0` and `L`.
+- Who has the record can **pretend to be this device** to a phone that pairs. He needs only `w0` and `L`. Who has the
+  code can do that [without any record](#a-label-that-was-photographed).
 - Who can read the record from flash can read the keys of all known phones there too.
 - Who holds the device can often just read the label.
 
@@ -246,12 +289,42 @@ a stolen record they are few. Each further character makes it 32 times as hard:
 
 | Characters | Bits | One card, all codes | |
 |---|---|---|---|
-| 8 | 40 | 20 to 80 years | Agreed |
-| 10 | 50 | 20,000 to 80,000 years | Two more characters to type |
-| 12 | 60 | 20 to 80 million years | |
+| 8 | 40 | 6 to 80 years | Agreed |
+| 10 | 50 | 6,000 to 80,000 years | Two more characters to type |
+| 12 | 60 | 6 to 80 million years | |
 
-What he gains with the code: he can pair as a new phone, when somebody presses the button. Until then the code gives him nothing,
-and a factory reset does not change it. Encrypted flash would protect the record itself. Auris does not have that.
+Once he has found the code, he can do all that is in the next part. Encrypted flash would protect the record itself. Auris does not
+have that.
+
+## A label that was photographed
+
+Who knows only the code needs no record, no `scrypt` for many codes and no money. He can do this:
+
+- **At once, without the real device and without its button: pretend to be this device** to a phone that pairs. The app takes the
+  salt from whoever answers. So he invents one, and makes a record of his own from the code. We calculated this once with the
+  Python of this page and a cheap hash, not over Bluetooth: the false device and the app got the same shared numbers, so the app
+  would believe it. He has to be near when the person pairs, and the phone has to connect to him.
+- **When somebody presses the button: pair with the real device** as a new phone.
+- **Both together:** stand between the phone and the device during the pairing, and read and change everything. Sealing does not help
+  then, because he has the keys of both sides.
+- If he passed on the first pairing of the owner and learns the code later, he can take the place of the owner. The branch
+  `feature/pairing-code` describes that in the [proposal for pairing](connect-pairing.md), under “Known weaknesses”.
+
+It does not give him the keys of phones that have paired already without him. By their proof they still notice a false device.
+
+**This lasts as long as the label.** A factory reset does not help, because the code stays. Only a new code with a new record and a
+new label does, and the old label has to be destroyed. So the label should not be where strangers see it, and the app should say
+that nobody should share a picture of it.
+
+## A label that is lost or cannot be read
+
+- Phones that are known go on working. They have keys of their own.
+- **No new phone can pair**, and also no phone whose app was installed again. The device does not have the code and cannot show it.
+- If the label file still has the code, the same label can be printed again.
+- Otherwise the only way back is a new code, record and label, written over the cable. No tool for that exists.
+
+**Whether the label file is kept is open** ([question 6](#to-decide)). Kept, it is a list of the codes of all devices. Each of them is
+enough to pretend to be that device. Deleted, a lost label means the cable.
 
 ## What `auris provision` still needs
 
@@ -267,7 +340,8 @@ The first half is in `crates/pairing/src/label.rs`: ID, code and QR text from ra
 5. **Reading it on the device**, with the choice of the good copy. It gives the 247 bytes to `CodeRecord`.
 6. **Writing it over the cable**, reading it back, and comparing. A device that has a record keeps it, unless the
    person says otherwise: a new one makes the printed label worthless.
-7. **The label file.** The only place with the code, readable only by its owner, with the text and the QR text. Whether
+7. **The label file.** The only place with the code besides the label, readable only by its owner, with the text and the QR text. How long
+   it is kept is [open](#to-decide). Whether
    it also has the QR code as a picture is open. That would need a package or code of our own.
 8. **The order after a power cut or a break.** First the label file, then the device. Otherwise there can be a device whose code nobody
    knows.
@@ -307,20 +381,41 @@ The app needs an implementation of its own. We have not looked for one in Dart.
 1. **The speed test on the oldest phone that we support.** Nobody has done it. If 64 MiB are too slow or too much there, the cost
    changes, and all fixed values on this page with it.
 2. The outside review of this rule, together with the check on the device.
-3. A decision about the [questions](#to-decide).
+3. A decision about the [questions](#to-decide). Before the one about 8 characters, a measurement of the cost `10 08 01` with the
+   newest hashcat on a rented card.
 4. `auris provision` and the app both give the test values, and a real phone has paired with a real device by its label.
+
+## A check character
+
+Today the app cannot notice a letter that was mixed up inside the alphabet. The ten characters `B 8 S 5 Z 2 G 6 U V` are easy to mix
+up, and about 95% of all codes have at least one of them. Each such mistake costs one of 3 tries, and the person only reads
+“wrong code”.
+
+A ninth character, calculated from the other eight, would change that. The app would notice **every single wrong character**
+without asking the device and without using up a try. With the right formula, it would also notice two neighbours that changed places.
+Two wrong characters would get through once in about 32 times.
+
+- **It gives no safety against a stolen record or a photographed label**, because it is not random.
+- **Its price:** one more character to type, and 17 characters in the QR code instead of 16. They still fit into the smallest one, but
+  with less room to repair damage (level M instead of Q).
+- **It cannot be added to labels that are printed.** If it comes, it comes before the first label, and this page, the test values
+  and `crates/pairing/src/label.rs` change.
 
 ## To decide
 
 | | Question | Recommendation |
 |---|---|---|
-| 1 | Do 8 characters stay, now that a stolen record costs about 70,000 to 270,000 dollars and not 5,300 years? | Yes, if a stolen record is a loss that the product can bear, because it needs the opened device. 10 characters make it 1,000 times as hard, for two more to type. It cannot change for printed labels |
+| 1 | Do 8 characters stay, now that a stolen record may cost only about 20,000 dollars to break, and less each year? | First measure it on a rented card. Then yes, if a stolen record is a loss that the product can bear, because it needs the opened device. 10 characters make it 1,000 times as hard, for two more to type. It cannot change for printed labels |
 | 2 | May the `auris` command use `scrypt` 0.12.0? | Yes, after a trial outside the repository |
 | 3 | Does another version of the record get another first byte in the first answer? | Yes. It changes nothing for version 1 |
 | 4 | Does the app of version 1 take only the cost `10 08 01`? | Yes |
+| 5 | Does the label get a [check character](#a-check-character)? | Yes, if people will often type the code. No, if nearly all scan it. It cannot be added later |
+| 6 | Is the [label file](#a-label-that-is-lost-or-cannot-be-read) deleted after printing, or kept? | Deleted, once the printed label was scanned and has paired with its device. The price is that a lost label needs the cable |
 
 ## Questions for the outside review
 
 - Is the rule that of RFC 9383, and are the choices that the RFC leaves open right: salt, order of the bytes, zero?
 - Is it enough that the names are the same for all devices, and only the salt tells them apart?
 - Is the cost right for 40 bits?
+- Who knows the code can [pretend to be the device](#a-label-that-was-photographed), with a salt of his own. Is it enough to say so, or
+  should the app be able to notice it?
