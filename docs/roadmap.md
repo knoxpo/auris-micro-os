@@ -7,7 +7,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 ## Where we are now
 
-*Updated 28 December 2026.*
+*Updated 29 December 2026.*
 
 | Phase | Items done | State |
 |---|---|---|
@@ -16,7 +16,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 7 of 13 | The flash driver, the supervisor, the update, the settings store, and recovery with U-04 are done. The signature check, the crash records, the tests of power cuts, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 6 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
-| M5 Packages and power | 3 of 9 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done, and so is a shell on the device |
+| M5 Packages and power | 3 of 14 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done, and so is a shell on the device. UART, SPI, PWM, pulse capture and 1-Wire are designed and not built |
 | M6 to M10 | none | Not started |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
@@ -33,6 +33,7 @@ A branch is created when its work starts. How branches work is described in
 | Item | Branch | Merges into |
 |---|---|---|
 | K-02 Emulator and 24-hour run | `feature/long-tests`, merged. The result of the long run is still to come | `phase/1-kernel`, in `main` |
+| M5 UART, SPI, PWM, pulse capture and 1-Wire | `feature/io-drivers` | `phase/5-packages-and-power` |
 | M3 I2C and ADC drivers, test bench drivers, H-01 | `feature/bench-devices`, merged. The tests with real parts are still to come | `phase/3-boards-and-sdk`, in `main` |
 
 ## M0 Facts
@@ -318,6 +319,21 @@ the same work as an item from the PRD, the two are joined then.
   Works in the emulator, steps 1 and 2 of 7: one reader takes the cable and tells frames from text. A program can have `help`, `version`, `uptime`, `threads`, `crashes`, `restart` and `priority`, with `auris shell` and in any serial terminal, alone or beside updates. `scripts/shell_test.sh emulator` drives both with the real `auris` command and passes in all four profiles, and `scripts/update_test.sh emulator shell` passes in Micro. Without the feature `shell`, `hello` is the same to the byte as before.
   Tests on the computer lose, damage, double and cut frames at every place, with text between them, also with the real `auris shell`, and each command runs once. Codes from the device that steer a terminal are dropped. `auris ota sign` refuses every program with a shell, until signing in exists. `auris build` and `auris flash` only warn of a signed one.
   Missing: steps 1 and 2 on the ESP32, where the stack was not measured either, and nobody has seen the outputs go off before `restart`. `auris shell` on Windows and Linux only compiles. Commands of a program, release builds with signing in, pins, settings, and files. The build report does not name the shell yet.
+- [ ] UART driver
+  Done when: a program sends and receives with a deadline on UART1 and UART2, through the board file and the traits of `embedded-io`. On the ESP32, with TX read back inside the chip, every byte value arrives at 300 to 921,600 baud with each parity, no byte is lost at 115,200 baud while flash is written, and lost or damaged bytes are reported.
+  The [proposal](../proposals/io-drivers.md) has the details. The board file and its checks know it, and the build refuses it as planned. The driver itself is not written.
+- [ ] SPI driver
+  Done when: devices in two threads share SPI2 or SPI3 through `SpiDevice` of `embedded-hal`. On the ESP32, with MOSI read back inside the chip, transfers of 0 to 1000 bytes are right in all four modes at 100 kHz and 10 MHz, a long one lets other threads run, and only one chip select is ever low.
+  The [proposal](../proposals/io-drivers.md) has the details. The board file and its checks know it, and the build refuses it as planned. The driver itself is not written.
+- [ ] PWM driver
+  Done when: a program sets the duty of up to eight outputs through `SetDutyCycle` of `embedded-hal`. On the ESP32, the pulse capture measures the right period and duty from 50 Hz to 40 kHz, nothing and full are steady levels, and the output is off at the start, after a drop and after a panic.
+  The [proposal](../proposals/io-drivers.md) has the details. The board file and its checks know it, and the build refuses it as planned. The driver itself is not written.
+- [ ] Pulse capture driver
+  Done when: a thread sleeps until a signal has ended, and gets how long each level lasted. On the ESP32, lengths from 10 us to 98 ms are right to one step, also while the radio or another thread is busy, and a signal that is missing, too long or endless is an error.
+  The [proposal](../proposals/io-drivers.md) has the details. The board file and its checks know it, and the build refuses it as planned. The driver itself is not written.
+- [ ] 1-Wire driver
+  Done when: reset, bytes, checksum and the search for addresses work on two buses, and the thread sleeps meanwhile. On the ESP32, a pretended device on the same pin answers, and a missing device and a shorted line are errors.
+  The [proposal](../proposals/io-drivers.md) has the details. The board file and its checks know it, and the build refuses it as planned. The driver itself is not written.
 - [x] **D-01** One native driver and one C driver installed as packages and tested
   Proof: `scripts/package_test.sh board` makes a project outside this repository with a driver in Rust and one in C as packages, and passes on the ESP32, with [these results](../benchmarks/phase-5-esp32.txt). Each driver measures with a simulated sensor, and says on the real bus that nobody answers.
   Not covered: a real sensor of either kind. H-01 has the real parts.
