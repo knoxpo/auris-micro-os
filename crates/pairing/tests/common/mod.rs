@@ -1,10 +1,16 @@
 //! A device with simulated flash. The flash is that of the tests of `crates/storage`.
 #![allow(dead_code, reason = "each test file uses a part")]
 
+pub mod app;
+pub mod cases;
 #[path = "../../../storage/tests/sim/mod.rs"]
 pub mod sim;
 
-use std::ops::Range;
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{LazyLock, Mutex},
+};
 
 use auris_chip_esp32::layout::{self, FlashLayout};
 use auris_pairing::*;
@@ -24,16 +30,26 @@ pub const EPOCH: Key = Key::setting(Owner::new(SYSTEM_OWNERS + 1, 1), 1, 8);
 pub type Outcome = Result<(), Error<PowerCut>>;
 
 pub fn id(n: u8) -> PhoneId {
-    PhoneId([n; 16])
+    app::id(n)
 }
 
-/// What the code that checks the label code will give.
-pub fn proof(n: u8) -> Proof {
-    Proof {
-        id: id(n),
-        key: [n ^ 0x55; 32],
-        bond: [n ^ 0xAA; 40],
-    }
+/// The Bluetooth keys of a phone.
+pub fn bond(n: u8) -> [u8; 40] {
+    [n ^ 0xAA; 40]
+}
+
+/// The key that this phone has. It is that of its first proof, and the same after each other one.
+pub fn key(n: u8) -> [u8; 32] {
+    static KEYS: LazyLock<Mutex<HashMap<u8, [u8; 32]>>> = LazyLock::new(Mutex::default);
+    let mut keys = KEYS.lock().unwrap();
+    *keys.entry(n).or_insert_with(|| {
+        let mut d = Device::new(&layout::LITE_512K);
+        assert_eq!(d.pair(n), Ok(Role::Owner));
+        let [Some(phone), ..] = phones(&d.storage, &mut d.flash).unwrap() else {
+            panic!("it is not stored");
+        };
+        phone.key
+    })
 }
 
 /// The factory reset of the product.
@@ -105,27 +121,45 @@ impl Device {
             .check(&self.storage, &mut self.flash, None, self.now)
     }
 
-    pub fn start(&mut self, connection: u32) -> Result<Try, Refusal> {
-        self.start_as(connection, None)
+    /// The share of this phone comes.
+    pub fn start(&mut self, connection: u32, n: u8) -> Result<(), Refusal> {
+        self.start_as(connection, None, n)
     }
 
-    pub fn start_as(&mut self, connection: u32, known: Option<PhoneId>) -> Result<Try, Refusal> {
-        let (storage, flash) = (&mut self.storage, &mut self.flash);
-        self.pairing
-            .start(storage, flash, connection, known, self.now)
+    pub fn start_as(
+        &mut self,
+        connection: u32,
+        known: Option<PhoneId>,
+        n: u8,
+    ) -> Result<(), Refusal> {
+        let place = (&mut self.storage, &mut self.flash);
+        app::start(&mut self.pairing, place, connection, known, n, self.now)
     }
 
-    pub fn finish(&mut self, of: Try, proof: Option<Proof>) -> Result<Role, Refusal> {
+    /// The rest of its proof. It takes no time, but the answer of the device does not leave before its time.
+    pub fn finish(&mut self, connection: u32, n: u8) -> Result<Role, Refusal> {
+        let place = (&mut self.storage, &mut self.flash);
+        let now = self.now;
+        let paired = app::finish(&mut self.pairing, place, connection, n, &bond(n), now)?;
+        Ok(paired.role())
+    }
+
+    /// The phone does not know the code, and sends something else in place of the last message.
+    pub fn fail(&mut self, connection: u32) {
         let (storage, flash) = (&mut self.storage, &mut self.flash);
-        self.pairing.finish(storage, flash, of, proof, self.now)
+        let wrong = [CODE_CONFIRM; 33];
+        let result = self
+            .pairing
+            .finish(storage, flash, connection, &wrong, &bond(0), self.now);
+        assert_eq!(result.unwrap_err(), Refusal::NotProved);
     }
 
     /// The button and a right code.
     pub fn pair(&mut self, n: u8) -> Result<Role, Refusal> {
         self.now += LONGEST_WAIT_MS;
         self.pairing.button(self.now);
-        let of = self.start(n.into())?;
-        self.finish(of, Some(proof(n)))
+        self.start(n.into(), n)?;
+        self.finish(n.into(), n)
     }
 
     pub fn forget_others(&mut self, owner: &PhoneId) -> Result<(), Refusal> {
@@ -142,9 +176,8 @@ impl Device {
     pub fn phones(&mut self) -> Vec<(u8, Role)> {
         let phones = phones(&self.storage, &mut self.flash).unwrap();
         let all = phones.into_iter().flatten().map(|phone| {
-            let n = phone.id.0[0];
-            let Proof { id, key, bond } = proof(n);
-            assert_eq!((phone.id, phone.key, phone.bond), (id, key, bond));
+            let n = phone.bond[0] ^ 0xAA;
+            assert_eq!((phone.id, phone.key, phone.bond), (id(n), key(n), bond(n)));
             (n, phone.role)
         });
         all.collect()

@@ -56,8 +56,12 @@ embedded-hal-async = "=1.0.0"
 sha2 = { version = "=0.11.3", default-features = false }
 # Checks the signature of an update, for the same reason. It brings ecdsa, signature and rfc6979.
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
-# Clears a private key from the memory of this computer. p256 uses the same one.
+# Clears a private key from the memory of this computer, and the secrets of pairing from that of a device. p256
+# uses the same one.
 zeroize = "=1.9.2"
+# The app in tests of pairing. Only for tests on this computer: it brings a second P-256, and nobody outside has
+# reviewed it.
+spake2plus = "=0.1.0"
 # Lists, text input and the spinner of the auris command. It draws again in place, and gives the
 # terminal back after Ctrl-C.
 cliclack = "=0.5.8"
@@ -102,6 +106,15 @@ bt-hci = "=0.9.0"
 embedded-io = "=0.7.1"
 heapless = "=0.9.4"
 trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "default-packet-pool-mtu-255", "derive", "gatt", "peripheral", "security"] }
+
+# Without this, the P-256 of the tests is about ten times slower. It changes no program for a device.
+[profile.dev.package]
+"p256@0.13.2".opt-level = 3
+"p256@0.14.0".opt-level = 3
+"primeorder@0.13.6".opt-level = 3
+"primeorder@0.14.0".opt-level = 3
+"crypto-bigint@0.5.5".opt-level = 3
+"crypto-bigint@0.7.12".opt-level = 3
 
 [profile.release]
 debug = 2

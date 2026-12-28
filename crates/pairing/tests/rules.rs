@@ -14,22 +14,22 @@ fn wrong(d: &mut Device, tries: u8) {
     for _ in 0..tries {
         d.now += LONGEST_WAIT_MS;
         d.pairing.button(d.now);
-        let of = d.start(1).unwrap();
-        assert_eq!(d.finish(of, None), Err(Refusal::NotProved));
+        d.start(1, 1).unwrap();
+        d.fail(1);
     }
 }
 
 #[test]
 fn without_the_button_or_after_60_seconds_it_is_closed() {
     for mut d in devices() {
-        assert_eq!(d.start(1).unwrap_err(), Refusal::Closed);
+        assert_eq!(d.start(1, 1).unwrap_err(), Refusal::Closed);
         d.pairing.button(d.now);
         d.now += OPEN_MS - 1;
         assert_eq!(d.check(), Ok(()));
         d.now += 1;
         assert!(!d.pairing.is_open(d.now));
         assert_eq!(d.check(), Err(Refusal::Closed));
-        assert_eq!(d.start(1).unwrap_err(), Refusal::Closed);
+        assert_eq!(d.start(1, 1).unwrap_err(), Refusal::Closed);
         assert_eq!(d.count(), None);
         // A restart closes it too.
         d.pairing.button(d.now);
@@ -43,13 +43,13 @@ fn nobody_gets_a_role_without_a_proof() {
     for mut d in devices() {
         d.pairing.button(d.now);
         for left in [2, 1, 0] {
-            let of = d.start(1).unwrap();
+            d.start(1, 1).unwrap();
             assert_eq!(d.count(), Some(3 - left));
-            assert_eq!(d.finish(of, None), Err(Refusal::NotProved));
+            d.fail(1);
             assert_eq!(d.phones(), []);
         }
         // Three for each press.
-        assert_eq!(d.start(1).unwrap_err(), Refusal::Closed);
+        assert_eq!(d.start(1, 1).unwrap_err(), Refusal::Closed);
         d.pairing.button(d.now);
         assert_eq!(d.check(), Ok(()));
     }
@@ -75,7 +75,7 @@ fn after_ten_wrong_codes_it_waits_longer_each_time() {
             d.pairing.button(d.now);
             assert_eq!(d.check(), blocked(wait - wait / 2));
             let count = d.count();
-            assert_eq!(d.start(1).map(drop), blocked(wait - wait / 2));
+            assert_eq!(d.start(1, 1), blocked(wait - wait / 2));
             assert_eq!(d.count(), count);
             d.restart();
             d.pairing.button(d.now);
@@ -107,26 +107,26 @@ fn the_count_stops_at_its_highest_number() {
 fn only_one_phone_at_a_time_is_at_its_proof() {
     for mut d in devices() {
         d.pairing.button(d.now);
-        let first = d.start(1).unwrap();
+        d.start(1, 1).unwrap();
         d.now += 1_000;
         let busy = Refusal::Busy { wait_ms: 9_000 };
-        assert_eq!(d.start(2).unwrap_err(), busy);
+        assert_eq!(d.start(2, 2).unwrap_err(), busy);
         assert_eq!(d.count(), Some(1));
         // Another connection that ends changes nothing.
         d.pairing.gone(2);
         assert_eq!(d.check(), Err(busy));
-        assert_eq!(d.finish(first, Some(proof(1))), Ok(Role::Owner));
+        assert_eq!(d.finish(1, 1), Ok(Role::Owner));
 
         // One that breaks off is counted, and the next may start at once.
         d.pairing.button(d.now);
-        let broken = d.start(1).unwrap();
-        d.pairing.gone(1);
-        let second = d.start(2).unwrap();
+        d.start(3, 2).unwrap();
+        d.pairing.gone(3);
+        d.start(4, 3).unwrap();
         assert_eq!(d.count(), Some(2));
         // The right code comes from a connection that is gone. It does not end the other one's try.
-        assert_eq!(d.finish(broken, Some(proof(2))), Err(Refusal::NotProved));
+        assert_eq!(d.finish(3, 2), Err(Refusal::NotProved));
         assert!(matches!(d.check(), Err(Refusal::Busy { .. })));
-        assert_eq!(d.finish(second, Some(proof(3))), Ok(Role::User));
+        assert_eq!(d.finish(4, 3), Ok(Role::User));
         assert_eq!(d.phones(), [(1, Role::Owner), (3, Role::User)]);
     }
 }
@@ -135,20 +135,20 @@ fn only_one_phone_at_a_time_is_at_its_proof() {
 fn a_proof_that_takes_too_long_does_not_count_as_one() {
     for mut d in devices() {
         d.pairing.button(d.now);
-        let slow = d.start(1).unwrap();
+        d.start(1, 1).unwrap();
         d.now += PROOF_MS;
         // The place is free again, whether the slow one still ends or not.
-        let next = d.start(2).unwrap();
-        assert_eq!(d.finish(slow, Some(proof(1))), Err(Refusal::NotProved));
+        d.start(2, 2).unwrap();
+        assert_eq!(d.finish(1, 1), Err(Refusal::NotProved));
         d.now += PROOF_MS;
-        assert_eq!(d.finish(next, Some(proof(2))), Err(Refusal::NotProved));
+        assert_eq!(d.finish(2, 2), Err(Refusal::NotProved));
         assert_eq!((d.count(), d.phones().len()), (Some(2), 0));
         // One that began in the 60 seconds may end after them.
         d.pairing.button(d.now);
         d.now += OPEN_MS - 1;
-        let last = d.start(1).unwrap();
+        d.start(3, 1).unwrap();
         d.now += 5_000;
-        assert_eq!(d.finish(last, Some(proof(1))), Ok(Role::Owner));
+        assert_eq!(d.finish(3, 1), Ok(Role::Owner));
     }
 }
 
@@ -172,14 +172,14 @@ fn the_first_phone_is_the_owner_and_the_fifth_finds_no_place() {
         // Refused before it can use up a try.
         d.pairing.button(d.now);
         assert_eq!(d.check(), Err(Refusal::NotAllowed));
-        assert_eq!(d.start(5).unwrap_err(), Refusal::NotAllowed);
+        assert_eq!(d.start(5, 5).unwrap_err(), Refusal::NotAllowed);
         assert_eq!(d.count(), Some(0));
 
         // An app that was installed again takes the place that it had, with its role.
         for (old, new, role) in [(1, 6, Role::Owner), (3, 7, Role::User)] {
             d.pairing.button(d.now);
-            let of = d.start_as(1, Some(id(old))).unwrap();
-            assert_eq!(d.finish(of, Some(proof(new))), Ok(role));
+            d.start_as(1, Some(id(old)), new).unwrap();
+            assert_eq!(d.finish(1, new), Ok(role));
         }
         d.restart();
         let all = [
@@ -196,15 +196,15 @@ fn the_first_phone_is_the_owner_and_the_fifth_finds_no_place() {
             assert_eq!(refused, Err(Refusal::NotAllowed));
         }
         d.pairing.button(d.now);
-        let of = d.start_as(1, Some(id(4))).unwrap();
+        d.start_as(1, Some(id(4)), 8).unwrap();
         assert_eq!(d.forget_others(&id(6)), Ok(()));
-        assert_eq!(d.finish(of, Some(proof(8))), Err(Refusal::NotProved));
+        assert_eq!(d.finish(1, 8), Err(Refusal::NotProved));
         d.restart();
         assert_eq!(d.phones(), [(6, Role::Owner)]);
         // One that says it is known, but is not any more, is a new one.
         d.pairing.button(d.now);
-        let of = d.start_as(1, Some(id(4))).unwrap();
-        assert_eq!(d.finish(of, Some(proof(9))), Ok(Role::User));
+        d.start_as(1, Some(id(4)), 9).unwrap();
+        assert_eq!(d.finish(1, 9), Ok(Role::User));
     }
 }
 
@@ -216,8 +216,7 @@ fn a_phone_comes_back_with_everything_and_shows_no_keys() {
         let [Some(phone), None, None, None] = phones(&d.storage, &mut d.flash).unwrap() else {
             panic!("another number of phones");
         };
-        let Proof { id, key, bond } = proof(1);
-        assert_eq!((phone.id, phone.key, phone.bond), (id, key, bond));
+        assert_eq!((phone.id, phone.key, phone.bond), (id(1), key(1), bond(1)));
         assert_eq!(format!("{phone:?}"), "Phone(Owner)");
     }
 }
@@ -442,7 +441,7 @@ fn destroyed_settings_are_not_empty_settings() {
         for _ in 0..3 {
             d.restart();
             d.pairing.button(d.now);
-            assert_eq!(d.start(1).unwrap_err(), Refusal::Failed);
+            assert_eq!(d.start(1, 1).unwrap_err(), Refusal::Failed);
             assert_eq!(d.count(), None);
             // Phones that the device knows are not touched.
             assert_eq!(d.phones(), [(1, Role::Owner)]);
@@ -491,14 +490,14 @@ fn flash_that_does_not_write_refuses_every_try() {
         d.flash.fail_once = Some(0);
         d.flash.fail_more = usize::MAX;
         for _ in 0..5 {
-            assert_eq!(d.start(1).unwrap_err(), Refusal::Failed);
+            assert_eq!(d.start(1, 1).unwrap_err(), Refusal::Failed);
         }
         d.flash.fail_once = None;
         d.flash.fail_more = 0;
-        let of = d.start(1).unwrap();
+        d.start(1, 1).unwrap();
         // The phone cannot be stored, so it is no owner.
         d.flash.fail_once = Some(0);
-        assert_eq!(d.finish(of, Some(proof(1))), Err(Refusal::Failed));
+        assert_eq!(d.finish(1, 1), Err(Refusal::Failed));
         assert_eq!(d.count(), Some(1));
         assert_eq!(d.pair(2), Ok(Role::Owner));
         d.restart();
