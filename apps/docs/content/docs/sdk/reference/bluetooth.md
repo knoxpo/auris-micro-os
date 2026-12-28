@@ -1,6 +1,6 @@
 ---
 description: The decorators, types and calls of auris::bluetooth, with the feature bluetooth.
-branch: feature/connect-bluetooth
+branch: phase/6-connect
 code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates/macros/src/bluetooth.rs]
 ---
 

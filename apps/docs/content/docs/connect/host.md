@@ -1,6 +1,6 @@
 ---
 description: The package between a Bluetooth host and the radio driver of a chip, and what it adds.
-branch: feature/connect-bluetooth
+branch: phase/6-connect
 code:
   - crates/bluetooth/src/lib.rs
   - crates/auris/tests/hosts/mod.rs
