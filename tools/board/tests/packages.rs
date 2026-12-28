@@ -400,6 +400,10 @@ fn c_code_has_to_be_marked() {
     assert_eq!(found(DRIVER), Some(format!("a:5: {message}")));
     let denied = marked.replace("true", "false");
     assert_eq!(found(&denied), Some(format!("a:14: {message}")));
+    // A board does not know the setting, so the message must not ask for it.
+    let board = "[package]\nname = \"part\"\n[package.metadata.auris]\nschema = 1\nkind = \"board\"\ntarget = \"esp32-wroom-32\"\n";
+    let message = "a:5: the package part contains C code or a finished library, which a board cannot have. Move it to a package of the kind driver or library";
+    assert_eq!(found(board).as_deref(), Some(message));
 }
 
 #[test]

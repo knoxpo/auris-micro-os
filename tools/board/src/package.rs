@@ -308,6 +308,13 @@ pub fn check_c_code(manifest: &str, text: String) -> Option<Problem> {
         if package.c_code {
             return Ok(());
         }
+        if let Kind::Board { .. } = package.kind {
+            let text = format!(
+                "the package {} contains C code or a finished library, which a board cannot have. Move it to a package of the kind driver or library",
+                package.name
+            );
+            return Err(section.problem("kind", None, text));
+        }
         let text = format!(
             "the package {} contains C code or a finished library, but does not say so. Write c_code = true",
             package.name
