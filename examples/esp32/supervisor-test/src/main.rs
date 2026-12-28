@@ -15,8 +15,8 @@ use core::{
 };
 
 use auris::{
-    CheckIn, CrashKind, CrashRecord, Deadline, Duration, Priority, Semaphore, Stack, Supervisor,
-    Thread, ThreadCx, crash_record, println,
+    CheckIn, CrashKind, CrashRecord, Deadline, Duration, Priority, Semaphore, Supervisor, ThreadCx,
+    crash_record, println,
 };
 use auris_chip_esp32::{
     console::Console,
@@ -27,20 +27,6 @@ const LIMIT: Duration = Duration::from_millis(1000);
 static WORKER_ALIVE: CheckIn = CheckIn::new("worker", LIMIT);
 static TEST_ALIVE: CheckIn = CheckIn::new("test", Duration::from_millis(20_000));
 static SUPERVISOR: Supervisor = Supervisor::new(&[&WORKER_ALIVE, &TEST_ALIVE]);
-
-macro_rules! thread {
-    ($thread:ident, $name:literal, $priority:expr, $entry:path) => {
-        static $thread: Thread = {
-            static STACK: Stack<4096> = Stack::new();
-            Thread::new($name, $priority, &STACK, $entry)
-        };
-    };
-}
-thread!(WORKER, "worker", Priority::new(5), worker);
-thread!(TEST, "test", Priority::new(6), test);
-thread!(LOOP, "loop", Priority::MAX, busy_loop);
-thread!(HANG, "hang", Priority::new(7), hang);
-auris::app!(WORKER, TEST, LOOP, HANG; supervisor = SUPERVISOR);
 
 static WORKER_STOPS: AtomicBool = AtomicBool::new(false);
 static LOOP_STARTS: Semaphore = Semaphore::new(0);
@@ -61,6 +47,7 @@ static KEPT: Kept = Kept {
     failed: AtomicU32::new(0),
 };
 
+#[auris::thread(priority = 5, stack = 4096)]
 fn worker(cx: ThreadCx) -> ! {
     loop {
         if !WORKER_STOPS.load(Relaxed) {
@@ -72,6 +59,7 @@ fn worker(cx: ThreadCx) -> ! {
     }
 }
 
+#[auris::thread(priority = Priority::MAX.level(), stack = 4096)]
 fn busy_loop(cx: ThreadCx) -> ! {
     let _ = LOOP_STARTS.acquire(&cx, Deadline::NEVER);
     loop {
@@ -79,6 +67,7 @@ fn busy_loop(cx: ThreadCx) -> ! {
     }
 }
 
+#[auris::thread(priority = 7, stack = 4096)]
 fn hang(cx: ThreadCx) -> ! {
     let _ = HANG_STARTS.acquire(&cx, Deadline::NEVER);
     // SAFETY: masks all interrupts to hang for good, which is the point.
@@ -95,6 +84,12 @@ fn check(passed: bool, name: &str) {
     }
 }
 
+#[auris::main(
+    priority = 6,
+    stack = 4096,
+    threads = [worker, busy_loop, hang],
+    supervisor = SUPERVISOR,
+)]
 fn test(cx: ThreadCx) -> ! {
     TEST_ALIVE.check_in(&cx);
     let latest = crash_record(&cx, 0);
