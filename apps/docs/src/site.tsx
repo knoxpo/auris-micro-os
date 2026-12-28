@@ -8,12 +8,12 @@ import nameLight from '../../../brand/logos/auris-light.svg';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
 import { installPage, products, repository } from './products';
-import { VersionBadge } from './versions';
+import { VersionTag } from './versions';
 
 /** The menu at the top of every page. Each of these pages leads to its part of the docs. */
 export const menu = products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url }));
 
-/** In a wide header the version leads there. The menu of a small screen says it in words. */
+/** Only in the menu of a small screen. Elsewhere the footer and the version menu of the docs lead there. */
 export const changelog: LinkItemType = { text: 'Changelog', url: '/docs/changelog', on: 'menu' };
 
 /** At the right end of the header: GitHub, then the way to get Auris. */
@@ -56,14 +56,13 @@ export function ThemeButton({ className = '' }: ComponentProps<'div'>) {
   );
 }
 
-/** What follows the logo in the docs: a badge that says where the reader is, the version, and the menu. */
+/** What follows the logo in the docs: a badge that says where the reader is, and the menu. */
 export function DocsNav() {
   return (
     <>
       <Link to="/docs" className="au-docs-badge" aria-label="Start of the docs">
         Docs
       </Link>
-      <VersionBadge />
       <nav className="au-docs-nav" aria-label="Main">
         {menu.map(({ text, url }) => (
           <NavLink key={url} to={url}>
@@ -159,14 +158,16 @@ export function Footer() {
             </nav>
           ))}
         </div>
-        <Copyright />
+        <Copyright>
+          <VersionTag />
+        </Copyright>
       </div>
     </footer>
   );
 }
 
-/** The last line of every page. */
-export function Copyright() {
+/** The last line of every page. The docs have the version in the sidebar, so only the footer adds it here. */
+export function Copyright({ children }: { children?: ReactNode }) {
   return (
     <div className="au-copyright">
       <p>
@@ -176,6 +177,7 @@ export function Copyright() {
         </span>{' '}
         in India · © 2026 <a href="https://knoxpo.com/">Knoxpo Solutions</a> · MIT or Apache-2.0
       </p>
+      {children}
     </div>
   );
 }

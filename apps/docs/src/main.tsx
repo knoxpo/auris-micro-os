@@ -230,7 +230,7 @@ function Documentation({ data }: { data: Data }) {
       // On a narrow screen the same links are at the top of the sidebar.
       links={[...menu.map((link) => ({ ...link, on: 'menu' as const })), changelog, ...actions]}
       slots={{ themeSwitch: ThemeButton }}
-      // The change log is in the header, and is not a part of the system to choose.
+      // The change log is below the version menu, and is not a part of the system to choose.
       tabs={{ transform: (option, node) => (node.name === 'Changelog' ? null : option) }}
       sidebar={{
         banner: ({ children, ...props }) => (
