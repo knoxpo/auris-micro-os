@@ -212,7 +212,7 @@ i2c.write(board.clock.address, &[0])?;
 
 ## A device on SPI
 
-**SPI has not run on the ESP32 yet.** It passes tests on the computer, with a simulated controller and simulated devices.
+**No real device was tried on SPI yet.** Its test passes on the ESP32 with nothing connected, where the chip hears what it sends.
 
 ```toml
 [buses.spi2]                    # spi2 or spi3
@@ -240,6 +240,7 @@ spi.transfer(&mut answer, &[0x9F])?;
 - `transaction` keeps the bus and the chip select for several steps. The other calls are transactions with one step.
 - The clock is never faster than `frequency_hz`. Bytes go in pieces of 64 with a short pause in between, and the most significant bit goes first.
 - The thread sleeps while a piece takes longer than 20 us. That is 26 bytes or more at 10 MHz. It waits for a shorter one without letting less urgent threads run.
+- Each piece takes about 16 us of the processor. For 1000 bytes in both directions, that is 0.4 % of the time at 100 kHz and 27 % at 10 MHz.
 - While a program only reads, the device gets 0xFF.
 
 **SPI cannot notice that a device is missing.** Such a device reads as 0xFF, or as 0x00 if a resistor pulls the line down. Read something that you know, such as the number of the model, before you trust it. The only error is `Stuck`, if the controller itself hangs. It is reset then, and the next call starts from the beginning.

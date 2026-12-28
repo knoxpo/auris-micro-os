@@ -142,7 +142,7 @@ fn check(cx: &ThreadCx, battery: &mut VoltageInput) {
 ::api ports/esp32/chip/src/i2c.rs Error as I2cError
 - Error: Why a transfer on a bus failed.
 
-**SPI.** It was tested only on the computer, and not yet on the ESP32. [A device on SPI](../../sdk/devices.md#a-device-on-spi) shows it in use.
+**SPI.** Its test passes on the ESP32 with nothing connected. No real device was tried. [A device on SPI](../../sdk/devices.md#a-device-on-spi) shows it in use.
 
 ::api ports/esp32/kernel/src/spi.rs SpiDevice
 

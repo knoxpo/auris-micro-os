@@ -253,8 +253,7 @@ for each single `read`, `write` and `flush`, and `read_exact` and `write_all` ma
   passes on the ESP32 with nothing connected. [`bench`](../examples/esp32/bench) names every part
   as missing there.
 - I2C with any real device, and how exact a distance or a voltage is.
-- SPI at all. It passes tests on the computer with a simulated controller. `spi-test` is built, and was not
-  run on the ESP32.
+- SPI with any real device. `spi-test` passes on the ESP32 with nothing connected.
 - PWM, pulse inputs and 1-Wire. They are built and pass tests with simulated registers, and have not run on the
   ESP32. `scripts/run.sh pulse-test 60 "pulse tests done"` will test them there, with nothing connected.
 - All of these at once. `scripts/run.sh io-test 90 "io tests done"` will test that, with nothing connected.
