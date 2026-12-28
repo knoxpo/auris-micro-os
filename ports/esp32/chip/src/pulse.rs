@@ -3,15 +3,12 @@
 //! The receiver starts with the first edge and ends when the pin has not changed for the longest
 //! level. So the last level has no length. Pulses below 1 us are ignored.
 //!
-//! Source: ESP32 Technical Reference Manual 5.9, chapter 30. It does not say what a receiver does when
-//! its memory is full. So the driver makes sure itself that the end of the signal is there.
+//! Source: ESP32 Technical Reference Manual 5.9, chapter 30, and what [`rmt`](crate::rmt) names as
+//! measured. The driver makes sure itself that the end of the signal is there.
 
 use core::ops::RangeInclusive;
 
-use crate::{
-    block::Block,
-    rmt::{self, Channel, LONGEST, Rmt, State, WORDS},
-};
+use crate::rmt::{self, Channel, LONGEST, Memory, Rmt, State, WORDS};
 
 #[cfg(test)]
 mod tests;
@@ -110,7 +107,7 @@ pub(crate) struct Recorder<B> {
     place: u32,
 }
 
-impl<B: Block> Recorder<B> {
+impl<B: Memory> Recorder<B> {
     pub fn new(rmt: Rmt<B>, input: u8, scale: Scale) -> Self {
         Self {
             rmt,
@@ -147,42 +144,51 @@ impl<B: Block> Recorder<B> {
     pub fn take<'b>(&mut self, buffer: &'b mut [Pulse]) -> Result<&'b [Pulse], Error> {
         let state = self.rmt.state(self.channel);
         self.stop();
-        // The last place is only for the end. If something else is there, levels are lost,
-        // whatever the hardware says.
-        let full = self.rmt.level(self.channel, MOST_PULSES).steps != 0;
-        if full || state == State::Failed {
+        let (mut count, mut ended, mut before) = (0, false, None);
+        for level in self.rmt.levels(self.channel) {
+            if level.steps == 0 {
+                ended = true;
+                // The levels take turns, and the end has one too. If not, the only level is a leftover.
+                if before == Some(level.high) {
+                    count -= 1;
+                }
+                break;
+            }
+            if let Some(pulse) = buffer.get_mut(count) {
+                *pulse = Pulse {
+                    high: level.high,
+                    ns: self.scale.ns(level.steps),
+                };
+            }
+            count += 1;
+            before = Some(level.high);
+        }
+        // Without an end, levels are lost. The hardware reports a full memory also if the end was the
+        // last that fitted, so that alone says nothing.
+        if !ended {
             return Err(Error::TooLong);
         }
         if state == State::Running {
             return Err(Error::TimedOut);
         }
-        let mut count = 0;
-        loop {
-            let level = self.rmt.level(self.channel, count);
-            if level.steps == 0 {
-                return Ok(&buffer[..count]);
-            }
-            *buffer.get_mut(count).ok_or(Error::TooLong)? = Pulse {
-                high: level.high,
-                ns: self.scale.ns(level.steps),
-            };
-            count += 1;
-        }
+        buffer.get(..count).ok_or(Error::TooLong)
     }
 
     /// Stops, and takes the average of the periods that are there. `None` if there is no whole one.
     pub fn take_wave(&mut self) -> Option<Wave> {
         self.stop();
-        let first = self.rmt.level(self.channel, 0);
-        let (mut sums, mut periods) = ([0; 2], 0);
-        while periods <= MOST_PULSES / 2 {
-            let pair = [0, 1].map(|n| self.rmt.level(self.channel, 2 * periods + n));
+        let mut levels = self.rmt.levels(self.channel);
+        let (mut sums, mut periods, mut high_first) = ([0; 2], 0, false);
+        while let (Some(one), Some(other)) = (levels.next(), levels.next()) {
             // Not written yet, or the end.
-            if pair[0].steps == 0 || pair[1].steps == 0 {
+            if one.steps == 0 || other.steps == 0 {
                 break;
             }
-            sums[0] += u64::from(pair[0].steps);
-            sums[1] += u64::from(pair[1].steps);
+            if periods == 0 {
+                high_first = one.high;
+            }
+            sums[0] += u64::from(one.steps);
+            sums[1] += u64::from(other.steps);
             periods += 1;
         }
         if periods == 0 {
@@ -190,9 +196,9 @@ impl<B: Block> Recorder<B> {
         }
         // A step is `divider` times 12.5 ns.
         let half_ns = u64::from(self.scale.divider) * 25;
-        let average = |sum: u64| (sum * half_ns / (2 * periods as u64)) as u32;
+        let average = |sum: u64| (sum * half_ns / (2 * periods)) as u32;
         let (one, other) = (average(sums[0]), average(sums[1]));
-        let (high_ns, low_ns) = if first.high {
+        let (high_ns, low_ns) = if high_first {
             (one, other)
         } else {
             (other, one)

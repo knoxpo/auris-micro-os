@@ -255,9 +255,10 @@ for each single `read`, `write` and `flush`, and `read_exact` and `write_all` ma
 - I2C with any real device, and how exact a distance or a voltage is.
 - SPI at all. It passes tests on the computer with a simulated controller. `spi-test` is built, and was not
   run on the ESP32.
-- PWM, pulse inputs and 1-Wire. They are built and pass tests with simulated registers, and have not run on the
-  ESP32. `scripts/run.sh pulse-test 60 "pulse tests done"` will test them there, with nothing connected.
-- All of these at once. `scripts/run.sh io-test 90 "io tests done"` will test that, with nothing connected.
+- PWM, pulse inputs and 1-Wire with real parts. `scripts/run.sh pulse-test 60 "pulse tests done"` passes on the
+  ESP32, with nothing connected.
+- All of these at once. `scripts/run.sh io-test 90 "io tests done"` tests that, with nothing connected. PWM, pulse
+  inputs and 1-Wire were right in it, and serial lines were not.
 
 The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
 all of these devices.

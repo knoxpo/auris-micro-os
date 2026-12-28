@@ -37,7 +37,7 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 | `auris-adc-voltage` | A voltage, also behind two resistors | Readings of the ADC |
 | `auris-ds18b20` | The temperature sensor DS18B20 | 1-Wire |
 
-**No driver has been tried with a real part yet.** All of them pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. The one for the DS18B20 has not run on the ESP32 yet.
+**No driver has been tried with a real part yet.** All of them pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. The one for the DS18B20 reads pretended sensors on the ESP32.
 
 [PWM](../sdk/devices.md#pwm) and [pulse inputs](../sdk/devices.md#pulses) are pins with a setting, so they are part of the system and no packages.
 

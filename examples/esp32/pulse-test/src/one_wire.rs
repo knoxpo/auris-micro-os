@@ -60,12 +60,16 @@ fn wait_until(start: u32, us: u32) {
 /// The handler of all pins. In RAM, because the flash can be too slow for the answer to a bit.
 #[unsafe(link_section = ".rwtext.pulse_test.on_edge")]
 pub fn on_edge() {
+    // The last visit clears its edges right before it returns. That takes a moment to arrive, so the
+    // handler can come once more for nothing. On the ESP32, it did so after each bit.
+    if take_edges() == 0 {
+        return;
+    }
     let pulls = PULLS.load(Relaxed);
     if PRETEND.load(Relaxed) && pulls && !LOW.load(Relaxed) {
         LINE.set_pull(Pull::Down);
     }
     let now = timer::now() as u32;
-    take_edges();
     EDGES.fetch_add(1, Relaxed);
     if !PRETEND.load(Relaxed) {
         return;

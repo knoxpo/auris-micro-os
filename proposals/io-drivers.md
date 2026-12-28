@@ -4,6 +4,9 @@ Status: written on 29 December 2026, and not agreed yet. The questions are at th
 built, with the temperature sensor DS18B20 as the first driver on top. Their tests pass on the computer with
 simulated registers. **UART has passed its test on the
 ESP32, with nothing connected.** The first run there found [two faults](#what-the-esp32-showed-about-uart).
+simulated registers. PWM, pulse capture and 1-Wire also pass their tests on an ESP32 of chip revision 3.1,
+with nothing connected. Their first run there failed, and
+[what the board showed](#what-the-first-run-on-the-esp32-showed) is at the end. **No real part was tried.**
 
 Building them changed this page. [What was wrong before](#what-building-changed) is at the end.
 
@@ -91,8 +94,7 @@ panics at the first use.
 Until now, a panic set the level of each output, but a pin that follows a peripheral does not listen to
 that. A PWM output would have gone on. `Pin::output_from` in `pin.rs` now gives a pin to a peripheral
 together with its level for off, and `outputs_off` takes it back after a panic. Programs without such an
-output have none of that code. The PWM uses it. This was compiled and compared, but it has never switched
-anything off on the ESP32. `pulse-test` checks it.
+output have none of that code. The PWM uses it. `pulse-test` calls it on the ESP32, and the PWM went off.
 
 Once a driver in the same crate called `output_from`, the compiler inlined `outputs_off` in another way, and
 `hello` and `buttons` changed by a few bytes. So `outputs_off` is split into two functions now, and both
@@ -270,12 +272,13 @@ active_low = false
   short. The driver does not wait for the change.
 - **Beyond the manual.** A new duty is a fade of one step for the hardware, and the manual does not support a second
   one before the first has ended (TRM 28.2.3, Notes). That happens at the first duty of an output, and with two
-  changes in one period, which is up to 100 ms. `SetDutyCycle` has no way to wait. So the driver counts on the last
-  duty, and `pulse-test` watches every period at 10 Hz and 1 kHz while the duty changes. If that fails on the
-  ESP32, the driver has to keep the duty until `DUTY_START` reads 0.
+  changes in one period, which is up to 100 ms. `SetDutyCycle` has no way to wait. On the ESP32, a duty that came
+  in the period after another one was lost for good. So the driver ends the old fade first, with a 0 in its
+  register, and then writes the new duty. After that, the last duty always counted: 24,220 pulses at 40 kHz
+  and 861 at 1 kHz were watched while it changed, and none was wrong.
 - **Off and full.** 0 and the maximum are a steady level without a short pulse in each period. For 0, the driver
   turns the output off, because the manual does not say what two equal ends of a pulse do. For the maximum,
-  the end of the pulse is never reached (TRM 28.2.3). The test has to show that both work.
+  the end of the pulse is never reached (TRM 28.2.3). Neither had an edge on the ESP32.
 - **Errors.** None. A duty above the maximum becomes the maximum.
 - **Safe level.** Off from `Board::take` on, after a drop and after a panic. While the chip resets, only a
   resistor on the board can decide the level. If the program hangs, the output goes on, as an ordinary one.
@@ -315,10 +318,17 @@ time of up to 127 periods, and from them the period and the frequency.
   measures.
 - **Between two calls** nothing is recorded. A signal that has already started when `capture` is called looks
   like a shorter one, so a protocol has to check its start and its length.
+- **Ending a signal early.** The hardware goes on with a signal that has begun, although it is told to stop. So the
+  driver sets the shortest idle time, and the signal is over after 4.2 us at most.
+- **Reading while another receiver runs.** A read of the RMT's memory destroys the word that it reads, if any receiver
+  writes at that moment. The manual and the list of chip faults do not have this. A receiver writes about 1 us after
+  an edge, because of its filter. So the driver looks at the pins of the others, reads only after 1.4 us without an
+  edge, and puts the end of their signals off meanwhile. It masks interrupts for that, up to 5 us at a time.
 - **Errors.** `TimedOut` if no signal came, or if it did not end. `TooLong` if it had more levels than the
   hardware or the buffer holds. Then there are no numbers, and not half of them. The manual does not say
-  clearly what the hardware does when its memory is full. So the driver empties the memory before each signal,
-  and if anything is in the last place afterwards, levels can be missing.
+  clearly what the hardware does when its memory is full. On the ESP32 it stores nothing more. It also reports an
+  error for a signal of 254 or 255 levels, which is whole. So the driver empties the memory before each signal,
+  and looks for the end in it.
 - **Traits.** `embedded-hal` has none for this.
 - **Left out.** Every single level of an endless signal, counting, and decoding a remote control, which a package can
   do. Counting needs the PCNT, which nobody owns yet.
@@ -385,7 +395,8 @@ may be connected to the pins of the test**.
 | 1-Wire | A pretended device on the same pin, as in `bus-test`: the pulls of the pin stand for the line and for the device | Reset with and without a device, a shorted line, every byte value, and the search with several addresses |
 
 This shows our side. It does not show that a real part understands it, nor long wires, nor the true speed,
-because sender and receiver share one crystal. An error in both directions, such as a swapped bit order,
+because sender and receiver share one crystal. `pulse-test` also measures its pulses with the cycle counter of
+the processor, so that a wrong sender does not look like a wrong receiver. An error in both directions, such as a swapped bit order,
 would also pass. So each driver has tests on the computer that compare the registers with numbers worked out
 by hand from the TRM, and its page says that no real part was tried until one was.
 
@@ -394,9 +405,10 @@ both ports joined outside of it, bytes went through the driver in both direction
 Most checks of `uart-test` fail there. A test there is worth little for timing, and does not count for the
 roadmap. SPI2 and SPI3 move no bytes there: 2 checks of `spi-test` pass and 22 fail.
 
-`examples/esp32/pulse-test` has the last three rows, and ends with one line. In the emulator it runs to that line,
-but the emulator has neither this LEDC nor this RMT: 26 of its 34 checks fail there, and the 8 that pass mostly
-expect that nothing happens. So it only shows that the program ends and that each wait has an end.
+`examples/esp32/pulse-test` has the last three rows, and ends with one line. All of its 36 checks pass on the
+ESP32. The emulator has neither this LEDC nor this RMT: when the test had 34 checks, 26 of them failed there, and
+the 8 that passed mostly expect that nothing happens. So the emulator only shows that the program ends and that
+each wait has an end.
 
 ### All at once
 
@@ -411,7 +423,10 @@ inside the chip, and every byte and every length is compared. Meanwhile
 
 At the end it prints how much of each stack was used, and how much of the processor was left. The emulator has
 too little of this hardware, so nearly all of it fails there. It did show that the program ends, and that
-each second user was refused, 300 of 300 times. The rest needs the ESP32.
+each second user was refused, 300 of 300 times.
+
+On the ESP32, PWM with pulse capture and 1-Wire were right in every part of `io-test`: more than 2800 and 7000
+rounds, and none was wrong. UART failed in that run, so the whole test has not passed yet.
 
 On the computer, a test starts, resets and stops each block, and compares both shared registers bit by bit:
 nobody else's clock or reset changes.
@@ -435,6 +450,8 @@ and sleeps, and calls each function of the driver once. It was built and not run
 - Most of the code in RAM belongs to the kernel: semaphores, and for SPI and 1-Wire also the mutex that lets
   threads share a bus. The empty program does not need them, but most programs have them already. So all
   five together cost much less than their sum. Only the handler of UART is in RAM itself, 579 bytes.
+- PWM, pulse capture and 1-Wire were repaired after this, and the table was not measured again. The careful
+  read of the RMT's memory is 448 bytes of code in RAM, for pulse capture and 1-Wire together.
 - The stack is the deepest chain of calls in the built program, from its own function on. The empty
   program has 224. Calls through a pointer and a panic are not in it, so it is a lower limit. The handlers have their own stack,
   and take up to 192 bytes there. `io-test` prints what is really used on the ESP32.
@@ -453,10 +470,25 @@ everything there that has a type of the kernel in its name. It is in flash now.
 |---|---|
 | A pulse is given in us, with a step of 1, 2 or 3 us | In ns, with the smallest step that fits. With 1 us, the duty at 40 kHz could be measured only to 4 % |
 | An endless signal is left out | `measure` gives its average, because the test of PWM and a fan both need that |
-| A full memory ends a signal with an error from the hardware | The manual is not clear about it, so the driver looks at the memory itself |
+| A full memory ends a signal with an error from the hardware | The error also comes for a whole signal, so the driver looks at the memory itself |
 | Every duty counts from the next period on | 0 is off at once |
 | Finding a device takes 200 sleeps and 15 ms | 65 sleeps and 22 ms |
 | `NoDevice`, `Shorted`, `Checksum` and `Stuck` | `Disturbed` too, because the bus hears what it sends |
+
+## What the first run on the ESP32 showed
+
+PWM, pulse capture and 1-Wire failed 11 checks. Each cause was measured on the board, with the cycle counter of
+the processor as a second way. The first five were faults of the drivers, and the last two of the test.
+
+| What was seen | Cause | Now |
+|---|---|---|
+| 1 kHz read 245 us and not 250, and 25 and 40 kHz timed out. The PWM was right | A receiver goes on after a stop, and mixes the old signal into the next one. With a full memory it never records again | The driver ends the signal |
+| Whole signals of 254 and 255 levels were `TooLong` | The hardware reports a full memory for them too | The driver looks for the end |
+| The last of many duties did not count | A duty in the period after another one is lost | The driver ends the old fade first |
+| With all drivers at work, about 1 of 500 rounds was wrong | A read of the RMT's memory while another receiver writes destroys the word | The driver reads when no other can write |
+| A pulse of the last signal came again | Started within a level and with one edge before the end, the hardware hands out an old length | The driver knows it by its level, and drops it |
+| A pulse of 10 us read 24 us | It was that long. The code that made it waited for the flash | That code is in RAM |
+| The pretended 1-Wire device got nothing | Its handler was called twice for some edges, because the first call had not cleared them in time | It ignores a call without an edge |
 
 ## Questions
 

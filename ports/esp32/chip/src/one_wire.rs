@@ -12,10 +12,7 @@
 
 pub use auris_one_wire::Error;
 
-use crate::{
-    block::Block,
-    rmt::{self, Channel, Level, Rmt, State},
-};
+use crate::rmt::{self, Channel, Level, Memory, Rmt, State};
 
 #[cfg(test)]
 mod tests;
@@ -66,7 +63,7 @@ struct Master<B> {
     step: Step,
 }
 
-impl<B: Block> Master<B> {
+impl<B: Memory> Master<B> {
     /// The sender rests high after this, so the pin can follow it.
     fn new(rmt: Rmt<B>, bus: u8) -> Self {
         let [sender, receiver] = rmt::ONE_WIRE[usize::from(bus)];
@@ -125,12 +122,9 @@ impl<B: Block> Master<B> {
         }
     }
 
-    fn level(&self, n: usize) -> Level {
-        self.rmt.level(self.receiver, n)
-    }
-
-    fn answer(&self) -> Result<(), Error> {
-        let [reset, gap, answer, rest] = [0, 1, 2, 3].map(|n| self.level(n));
+    fn answer(&mut self) -> Result<(), Error> {
+        let mut levels = self.rmt.levels(self.receiver);
+        let [reset, gap, answer, rest] = [(); 4].map(|()| levels.next().unwrap_or(Level::END));
         if reset.high || reset.steps == 0 {
             return Err(Error::Disturbed);
         }
@@ -146,10 +140,11 @@ impl<B: Block> Master<B> {
         }
     }
 
-    fn bits(&self, count: u8) -> Result<u8, Error> {
+    fn bits(&mut self, count: u8) -> Result<u8, Error> {
+        let mut levels = self.rmt.levels(self.receiver);
         let mut bits = 0;
         for n in 0..usize::from(count) {
-            let [low, high] = [2 * n, 2 * n + 1].map(|n| self.level(n));
+            let [low, high] = [(); 2].map(|()| levels.next().unwrap_or(Level::END));
             // Each bit begins with a low line, and only the last high level has no length.
             let last = n + 1 == usize::from(count);
             if low.high || low.steps == 0 || (high.steps == 0) != last {

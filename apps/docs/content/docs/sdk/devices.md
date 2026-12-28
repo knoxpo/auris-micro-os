@@ -20,7 +20,7 @@ code:
 
 The [board file](../boards/board-files.md) names the driver of each device, and the [board module](board-module.md) hands the device to your program. [Devices in detail](../drivers/reference/devices.md) has every call, result and error.
 
-**No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured. **PWM, pulses and 1-Wire have not run on the ESP32 at all yet.** They pass tests with simulated hardware.
+**No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured. PWM, pulses and 1-Wire pass their own test on the ESP32, also with nothing connected.
 
 The examples on this page use devices named `bell`, `light`, `distance`, `battery`, `clock` and `display`.
 
@@ -111,7 +111,7 @@ frequency_hz = 25000
 
 - 10 Hz to 40 kHz. The real frequency is at most 0.2 % beside it, and `frequency_millihertz()` says what it is.
 - A new duty counts from the next period on. Only 0 is off at once, so it can cut a pulse short.
-- If the duty changes several times within a period, the last one counts. The manual of the chip does not promise that, and the test on the ESP32 has not run yet.
+- If the duty changes several times within a period, the last one counts. The manual of the chip does not promise that, but the ESP32 did it in the test.
 - 0 and the maximum are a steady level.
 - There are 8 outputs, with 4 different frequencies. The build refuses more.
 

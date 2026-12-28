@@ -7,10 +7,14 @@
 //!
 //! **This goes beyond what the manual promises.** The hardware takes a new duty as a fade of one step,
 //! and the manual does not support a second one before the first has ended (section 28.2.3, Notes).
-//! That happens at the first duty of an output, and whenever the duty changes twice within a period,
-//! which is up to 100 ms. The trait of `embedded-hal` has no way to wait for it. This driver counts on
-//! the last duty then, and `pulse-test` checks that on the ESP32. If it fails there, the driver has to
-//! keep the duty until `DUTY_START` reads 0.
+//! That happens whenever the duty changes twice within two periods, which is up to 200 ms. The trait of
+//! `embedded-hal` has no way to wait for it. Measured on an ESP32 of revision 3.1:
+//!
+//! - From the write to the next period, a second duty just replaces the first.
+//! - In the period after that, the fade is still on. A second duty is lost then, for good.
+//! - If `DUTY_START` is cleared before the new duty and set after it, that ends the fade, and the new
+//!   duty counts from the next period on, whenever it comes. So this driver does that, and
+//!   `pulse-test` checks it.
 //!
 //! The clock of 80 MHz is divided by a number with a fraction of 8 bits. The chip gets the fraction by
 //! making some steps one cycle longer than others, so an edge can come up to 12.5 ns early or late.
@@ -153,8 +157,8 @@ impl<B: Block> Channel<B> {
         let duty = duty.min(self.timing.steps());
         // With as many steps as the timer has, the output never finds its end, and stays high.
         // With 0 steps, start and end would come together, and the manual does not say what
-        // happens then. So the output is turned off instead, and that is low. The one step here
-        // only shows if the output is turned on again before the period is over.
+        // happens then. So the output is turned off instead, and that is low.
+        self.block.write(at + FADE, 0);
         self.block.write(at + DUTY, u32::from(duty.max(1)) << 4);
         self.block.write(at + FADE, TAKE_OVER);
         let on = if duty == 0 { 0 } else { OUTPUT_ON };

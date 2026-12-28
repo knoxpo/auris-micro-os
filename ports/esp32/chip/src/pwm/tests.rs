@@ -1,5 +1,5 @@
 //! With a controller that works as chapter 28 of the manual says: a counter for each timer, and two
-//! numbers that it is compared with.
+//! numbers that it is compared with. A new duty behaves as measured on an ESP32 of revision 3.1.
 
 use std::vec::Vec;
 
@@ -11,6 +11,8 @@ struct Controller {
     /// What each output compares with since its last period began.
     duty: [u32; 8],
     level: [bool; 8],
+    /// Whether the fade that brought the last duty is still on. A new duty is lost meanwhile.
+    fading: [bool; 8],
 }
 
 impl Block for Controller {
@@ -22,6 +24,9 @@ impl Block for Controller {
         assert!(offset < 0x160, "nothing here uses the slow half");
         assert!(offset.is_multiple_of(4));
         self.registers.insert(offset, value);
+        if offset < 0xA0 && offset % 0x14 == 0x0C && value >> 31 == 0 {
+            self.fading[offset / 0x14] = false;
+        }
     }
 
     fn change(&mut self, _: usize, _: u32, _: u32) {
@@ -37,11 +42,13 @@ impl Controller {
         let config = self.read(at);
         let timer = self.read(0x140 + 8 * (config & 3) as usize);
         assert_eq!(timer & 3 << 23, 0, "the timer is halted");
-        if self.read(at + 0x0C) >> 31 != 0 {
-            self.duty[output] = self.read(at + 0x08) >> 4;
-            let fade = self.read(at + 0x0C) & !(1 << 31);
+        let fade = self.read(at + 0x0C);
+        if self.fading[output] {
+            self.write(at + 0x0C, fade & !(1 << 31));
+        } else if fade >> 31 != 0 {
             assert_eq!(fade & 0x3FF, 0, "the duty would change by itself");
-            self.write(at + 0x0C, fade);
+            self.duty[output] = self.read(at + 0x08) >> 4;
+            self.fading[output] = true;
         }
         let start = self.read(at + 0x04);
         assert_ne!(self.duty[output], 0, "start and end at once");
@@ -130,6 +137,21 @@ fn every_duty_is_right_from_the_next_period_on() {
         let pulse = !matches!(duty, 0 | 1024);
         assert_eq!(again, (u32::from(duty), if pulse { 2 } else { 0 }));
         before = duty;
+    }
+}
+
+/// The ESP32 lost such a duty for good, before the driver ended the fade itself.
+#[test]
+fn a_duty_counts_also_right_after_another_one() {
+    let mut pwm = channel(3, 2, 40_000);
+    assert!(pwm.start(true));
+    for periods in [0, 1, 2, 3] {
+        for duty in [500, 200, 900, 350] {
+            pwm.set(duty);
+            for _ in 0..periods {
+                assert_eq!(pwm.block.period(3).0, u32::from(duty), "{periods} periods");
+            }
+        }
     }
 }
 
