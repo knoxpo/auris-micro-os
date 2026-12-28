@@ -9,6 +9,8 @@ publish.workspace = true
 [features]
 # Records how long critical sections last. Costs time in each one.
 measure = []
+# Counts writes to flash, because the chip must not sleep in the middle of one.
+sleep = []
 
 [lib]
 test = false

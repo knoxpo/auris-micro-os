@@ -1,0 +1,36 @@
+# A bare ESP32 DevKit V1. Nothing is connected: the resistors inside the chip play the buttons.
+schema = 1
+
+[board]
+name = "Sleep test"
+target = "esp32-wroom-32"
+test_only = true
+usb_serial = "CP2102"
+
+[devices.button]
+driver = "auris-gpio-button"
+bind = { input = 4 }
+pull = "down"
+wake = true
+
+[devices.other_button]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+pull = "down"
+wake = true
+
+# A light here stays on while the device sleeps.
+[devices.stays]
+driver = "auris-gpio-led"
+bind = { output = 25 }
+in_sleep = "keep"
+
+# And one here goes off, also on a pin outside of the low-power part.
+[devices.goes_off]
+driver = "auris-gpio-led"
+bind = { output = 26 }
+
+[devices.goes_off_too]
+driver = "auris-gpio-led"
+bind = { output = 18 }
+active_low = true

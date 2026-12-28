@@ -1,0 +1,11 @@
+[package]
+name = "auris-sleep"
+description = "The rules of deep sleep: when to wake, how long that is on the slow clock, and what survives it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false

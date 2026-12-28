@@ -276,3 +276,11 @@ pub fn own_build(flash: &mut impl Flash) -> [u8; 8] {
 pub fn stop_for_restart() {
     stop_all();
 }
+
+/// The start of the hash of the program that runs, or zeros if [`collect`] could not read it. Data that
+/// survives a restart is only good for the same program.
+#[cfg(feature = "sleep")]
+pub fn build() -> [u8; 8] {
+    // SAFETY: only `collect` writes it, before the threads start.
+    unsafe { (&raw const KEPT.build).read_volatile() }
+}

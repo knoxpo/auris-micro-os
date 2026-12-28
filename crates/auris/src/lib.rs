@@ -166,6 +166,20 @@ pub mod power;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
 
+#[cfg(feature = "sleep")]
+pub mod sleep;
+/// Puts a static with the type [`sleep::Kept`] into the memory that deep sleep leaves on. Needs the feature
+/// `sleep`.
+///
+/// ```ignore
+/// use auris::sleep::Kept;
+///
+/// #[auris::kept]
+/// static COUNT: Kept<u32> = Kept::new();
+/// ```
+#[cfg(feature = "sleep")]
+pub use auris_macros::kept;
+
 /// Answers commands on the running device over the cable, with the feature `shell`. A program without it
 /// holds none of this code.
 ///

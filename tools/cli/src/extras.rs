@@ -164,11 +164,13 @@ mod tests {
             kind,
             place: String::new(),
             fields: Vec::new(),
+            keeps_in_sleep: false,
         };
         Board {
             buses: Vec::new(),
             devices: kinds.iter().map(device).collect(),
             power: None,
+            sleep: None,
         }
     }
 

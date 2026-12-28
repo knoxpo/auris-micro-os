@@ -41,7 +41,15 @@ SECTIONS
   } > upper
 
   /* Never cleared: what a program leaves for the next start. */
-  .rtc_slow (NOLOAD) : ALIGN(4) { *(.rtc_slow.auris) *(.rtc_slow .rtc_slow.*) } > rtc_slow
+  .rtc_slow (NOLOAD) : ALIGN(4)
+  {
+    *(.rtc_slow.auris)
+    *(.rtc_slow.sleep)
+    _kept_start = .;
+    *(.rtc_slow.kept.*)
+    _kept_end = .;
+    *(.rtc_slow .rtc_slow.*)
+  } > rtc_slow
 
   /* At a fixed address, also if a constant wants a larger alignment. That one then gets it inside.
      Otherwise all constants would move away from the headers, and the filler would be back. */
@@ -82,6 +90,10 @@ ASSERT(SIZEOF(.init_array) == 0, "a function that runs before main, such as a co
 _stack_top = ORIGIN(main_data) + LENGTH(main_data);
 _stack_least = 8K;
 ASSERT(_stack_top - _bss_end >= _stack_least, "less than 8 KiB of the main data RAM is left for the stack");
+
+/* The rest is free for later versions of Auris. */
+_kept_size = _kept_end - _kept_start;
+ASSERT(_kept_size <= 4096, "more than 4096 bytes for data that is kept in sleep");
 
 /* Only for `auris build`, which reports how much of each region is in use. */
 _region_main_data = ORIGIN(main_data);

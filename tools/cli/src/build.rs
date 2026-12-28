@@ -22,7 +22,7 @@ use crate::{
     project::{self, Project, problems_json},
     report::{Budget, Report},
     start_key,
-    toolchain::Toolchain,
+    toolchain::{KEPT, KEPT_LIMIT, Toolchain},
     ui,
 };
 
@@ -145,7 +145,7 @@ fn compile(
     let toolchain = Toolchain::find()?;
 
     ui::step(1, 3, "the program");
-    let metadata = toolchain.metadata(&project.folder, locked, &feature("auris", layout))?;
+    let metadata = toolchain.metadata(&project.folder, locked, &features(project, layout))?;
     let packages = Packages::new(&metadata);
     let out = packages.target_folder().join("auris");
     let flash_file = out.join(FLASH_FILE);
@@ -182,7 +182,7 @@ fn compile(
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
         cargo.args(locked.then_some("--locked"));
-        cargo.args(feature("auris", layout));
+        cargo.args(features(project, layout));
         // The report reads names and source files from the program. They never reach the board.
         for setting in ["debug=2", "strip='none'"] {
             cargo.args(["--config", &format!("profile.release.{setting}")]);
@@ -211,16 +211,15 @@ fn compile(
     };
     let compiled = packages.compiled(&built, &system.folder);
     check_layout(&compiled, layout)?;
-    let report = Report::new(
-        &Program::read(&toolchain, &built.program)?,
-        compiled,
-        name,
-        &project.files.board,
-        vec![
-            budget("program", app.len(), program_limit),
-            budget("bootloader", boot.len(), bootloader_limit),
-        ],
-    );
+    let program = Program::read(&toolchain, &built.program)?;
+    let mut sizes = vec![
+        budget("program", app.len(), program_limit),
+        budget("bootloader", boot.len(), bootloader_limit),
+    ];
+    if program.kept != 0 {
+        sizes.push(budget(KEPT, program.kept, KEPT_LIMIT));
+    }
+    let report = Report::new(&program, compiled, name, &project.files.board, sizes);
     write(&report_file, report.json().as_bytes())?;
     if let Err(failure) = check_report(&report) {
         return Ok((report, Err(failure)));
@@ -295,7 +294,7 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
     let project = project::find(&here)?;
     let layout = layout_of(&project);
     let metadata =
-        Toolchain::find()?.metadata(&project.folder, locked, &feature("auris", layout))?;
+        Toolchain::find()?.metadata(&project.folder, locked, &features(&project, layout))?;
     let packages = Packages::new(&metadata);
     let system = packages.system()?;
     let root = packages.root()?;
@@ -373,6 +372,15 @@ fn feature(package: &str, layout: &FlashLayout) -> Vec<String> {
         "micro" => Vec::new(),
         name => vec!["--features".into(), format!("{package}/{name}")],
     }
+}
+
+/// What a program needs beside that: a service in auris.toml that is a part of `auris`.
+fn features(project: &Project, layout: &FlashLayout) -> Vec<String> {
+    let mut features = feature("auris", layout);
+    if project.files.board.sleep.is_some() {
+        features.extend(["--features".into(), "auris/sleep".into()]);
+    }
+    features
 }
 
 /// A feature in Cargo.toml could choose another layout than auris.toml. Such a program would look

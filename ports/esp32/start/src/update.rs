@@ -135,8 +135,16 @@ fn run(
                 while !Console::send_together(reply) {}
             };
             service.take(&frame, &device, &mut flash, pause, ready, send);
+            #[cfg(feature = "sleep")]
+            if asked {
+                crate::sleep::note_update();
+            }
             !asked
         });
+        #[cfg(feature = "sleep")]
+        if service.is_selected() {
+            crate::sleep::note_update();
+        }
         if !service.is_selected() {
             selected = None;
         } else if cx.now() - *selected.get_or_insert(cx.now()) > BEFORE_RESTART && ready().is_ok() {

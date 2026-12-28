@@ -3,9 +3,11 @@
 use crate::{
     Problem,
     drivers::{
-        ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, LOWER, PULL, Setting, UPPER,
+        ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, IN_SLEEP, LOWER, PULL,
+        Setting, UPPER,
     },
     power::Power,
+    sleep::Sleep,
     target::Target,
     toml::{File, Section},
 };
@@ -17,6 +19,8 @@ pub struct Board {
     pub devices: Vec<Device>,
     /// `None` if the service is off.
     pub power: Option<Power>,
+    /// `None` if the service is off.
+    pub sleep: Option<Sleep>,
 }
 
 #[derive(Debug)]
@@ -39,6 +43,8 @@ pub struct Device {
     pub place: String,
     /// Name and value, as Rust code. Its type takes the values in this order.
     pub fields: Vec<(&'static str, String)>,
+    /// An output that does not go off in deep sleep.
+    pub keeps_in_sleep: bool,
 }
 
 impl Device {
@@ -159,6 +165,7 @@ pub fn board(
         buses,
         devices,
         power: None,
+        sleep: None,
     })
 }
 
@@ -267,6 +274,9 @@ impl Checker<'_> {
         if bind_type == Bind::Input {
             known.push(PULL);
         }
+        if bind_type == Bind::Output {
+            known.push(IN_SLEEP);
+        }
         section.only(&known)?;
         let bind = bindings(section, &[bind_name], driver.name)?;
 
@@ -336,6 +346,17 @@ impl Checker<'_> {
             };
             fields.push((key, value));
         }
+        let keeps_in_sleep = match section.has(IN_SLEEP) {
+            true => match section.text(IN_SLEEP)? {
+                "off" => false,
+                "keep" => true,
+                other => {
+                    let text = format!("{IN_SLEEP} is {other}. Use off or keep");
+                    return Err(section.problem(IN_SLEEP, None, text));
+                }
+            },
+            false => false,
+        };
         resistors(section, &name)?;
         self.edge(section, &bind, bind_name, &name, later)?;
         address(section, &place, &name, later)?;
@@ -346,6 +367,7 @@ impl Checker<'_> {
             kind: driver.kind,
             place,
             fields,
+            keeps_in_sleep,
         })
     }
 

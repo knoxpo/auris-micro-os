@@ -1,0 +1,207 @@
+"""Watches examples/esp32/sleep-test while it sleeps and wakes. sleep_test.sh starts it.
+Arguments: emulator, the folder with the images, the emulator, the size of the profile. Or: board, the
+folder, the port, short or night."""
+import os, re, select, subprocess, sys, tempfile, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qemu, serial_port, test_log
+from frames import encode
+
+HELLO = 1
+# wake_every in the auris.toml of the example.
+EVERY = 5
+# In a thousand. The slow clock is counted before each sleep, so it should be far better than this.
+WORST = 50
+failed = []
+
+
+def check(passed, name):
+    print(f"{'pass' if passed else 'FAIL'} {name}", flush=True)
+    if not passed:
+        failed.append(name)
+
+
+class Emulator:
+    """It takes as long as a chip would. If it left out the time in which nothing happens, a restart could
+    take it to the end of the watchdog, seconds later."""
+
+    def __init__(self, image):
+        self.folder = tempfile.TemporaryDirectory()
+        with open(image, "rb") as f:
+            self.flash = qemu.flash_file(self.folder.name, f.read(), int(sys.argv[4]))
+        self.chip = qemu.start(sys.argv[3], self.folder.name, sleep=True)
+
+    def read(self, seconds):
+        out = self.chip.stdout.fileno()
+        return os.read(out, 4096) if select.select([out], [], [], seconds)[0] else b""
+
+    def write(self, data):
+        self.chip.stdin.write(data)
+        self.chip.stdin.flush()
+
+    def end(self):
+        self.chip.kill()
+        self.chip.wait()
+        check(qemu.kept_outside(self.flash, int(sys.argv[4])), "nothing behind the profile was written")
+
+
+class Board:
+    def __init__(self, image):
+        subprocess.run(["scripts/flash.sh", "0", image], check=True)
+        self.fd = serial_port.open_port(sys.argv[3])
+        serial_port.start(self.fd, True)
+
+    def read(self, seconds):
+        return serial_port.read(self.fd, seconds)
+
+    def write(self, data):
+        os.write(self.fd, data)
+
+    def end(self):
+        os.close(self.fd)
+
+
+Device = Emulator if sys.argv[1] == "emulator" else Board
+real = sys.argv[1] == "board"
+
+
+def watch(name, seconds, done, ask=None):
+    """The lines with the time at which each began to arrive, until `done(line)` says so. `ask` is a text
+    after which it sends a request of an update."""
+    print(f"\n== {name}", flush=True)
+    device = Device(f"{sys.argv[2]}/{name}/all.img")
+    lines, rest, began, end = [], b"", None, time.monotonic() + seconds
+    try:
+        while time.monotonic() < end:
+            data = device.read(0.5)
+            now = time.monotonic()
+            for byte in data.replace(b"\r", b""):
+                began = began or now
+                if byte != 10:
+                    # The reply to the request is a frame, in the middle of the text.
+                    if byte == 9 or 32 <= byte < 127:
+                        rest += bytes([byte])
+                    continue
+                line, rest = rest.decode(), b""
+                lines.append((began, line))
+                began = None
+                print(line, flush=True)
+                if ask and ask in line:
+                    device.write(encode(HELLO, 1))
+                if done(line):
+                    return lines
+        check(False, f"{name}: the last line came within {seconds} seconds")
+        return lines
+    finally:
+        device.end()
+
+
+def without_crashes(name, lines):
+    text = "\n".join(line for _, line in lines)
+    for line in re.findall(r"^FAIL .*|.*done, FAILED.*", text, re.MULTILINE):
+        check(False, f"{name}: {line}")
+    crashes = test_log.crashes(text.encode())
+    check(not crashes, f"{name}: no crash and no other restart {crashes or ''}".rstrip())
+
+
+WAKE_UP = re.compile(r"wake-up (\d+), by (.*), (\d+) missed, the data is (\w+), (\d+) us after the start, slow clock (\d+)")
+
+
+def wake_ups(lines):
+    return [(at, match) for at, line in lines if (match := WAKE_UP.search(line))]
+
+
+def after(count):
+    return lambda line: (match := WAKE_UP.search(line)) is not None and int(match[1]) >= count
+
+
+def tests():
+    """All steps, and then some hours or minutes of sleep."""
+    turns = {"emulator": 5, "short": 200, "night": 8 * 3600 // EVERY}[sys.argv[4] if real else "emulator"]
+    lines = watch("tests", 300 + turns * (EVERY + 1), after(turns))
+    without_crashes("tests", lines)
+    text = "\n".join(line for _, line in lines)
+    check("sleep tests done, all passed" in text, "every step passed")
+    check(real or text.count("skip ") == 2, "only the two steps with a pin were skipped")
+    # After a wake-up, the bootloader has nothing to say. It speaks after power on and one restart.
+    check(text.count("Auris bootloader ") == 2, "the bootloader is quiet after a wake-up")
+    ups = wake_ups(lines)
+    numbers = [int(match[1]) for _, match in ups]
+    check(numbers == list(range(1, turns + 1)), f"every one of {turns} wake-ups came, once")
+    check(all(match[2] == "Some(Time)" for _, match in ups), "all of them by time")
+    check(all(match[3] == "0" for _, match in ups), "no step was missed")
+    check(all(match[4] == "right" for _, match in ups), "the data was right each time")
+    if len(ups) < 2:
+        return
+    ticks = [int(match[6]) for _, match in ups]
+    if real:
+        took = [at for at, _ in ups]
+    else:
+        # Nothing here says how exact a real chip is.
+        took = [tick / 150_000 for tick in ticks]
+    gaps = [b - a for a, b in zip(took, took[1:])]
+    off = [(gap - EVERY) / EVERY * 1000 for gap in gaps]
+    whole = ((took[-1] - took[0]) / len(gaps) - EVERY) / EVERY * 1000
+    speed = (ticks[-1] - ticks[0]) / (took[-1] - took[0])
+    print(f"     {EVERY} s took {min(gaps):.3f} to {max(gaps):.3f} s, all together {whole:+.2f} in a thousand off")
+    print(f"     the slow clock has {speed:.0f} Hz")
+    check(max(map(abs, off)) < WORST, f"no step was off by more than {WORST} in a thousand")
+
+
+def trial():
+    """A new version that wants to sleep at once."""
+    lines = watch("trial", 120, after(3))
+    without_crashes("trial", lines)
+    text = "\n".join(line for _, line in lines)
+    check("still awake: Trial" in text, "it stays awake until it is confirmed")
+    check(numbers_of(lines) == [1, 2, 3], "it sleeps after that, and does not go back")
+    check(text.count("Auris bootloader ") == 1, "the bootloader took no wake-up for a failed start")
+
+
+def numbers_of(lines):
+    return [int(match[1]) for _, match in wake_ups(lines)]
+
+
+def update():
+    """Somebody asks for an update right before the device wants to sleep."""
+    lines = watch("update", 180, after(2), ask="ask for an update now")
+    without_crashes("update", lines)
+    awake = [line for _, line in lines if "still awake: Update" in line]
+    check(len(awake) == 1, "the request keeps it awake")
+    ups = wake_ups(lines)
+    if awake and len(ups) >= 2:
+        # With the clock of the device, because a busy computer runs the emulator more slowly.
+        waited = (int(ups[1][1][6]) - int(ups[0][1][6])) / 150_000
+        print(f"     the next wake-up came about {waited:.0f} s later")
+        # 30 s after the answer, which came 3 s before, and up to 5 s of sleep.
+        check(25 < waited < 45, "it sleeps when nothing came for 30 s")
+
+
+def damaged():
+    """The start after a wake-up is fast and quiet, but checks the whole program."""
+    lines = watch("damaged", 120, lambda line: "no program can start" in line or after(3)(line))
+    check("no program can start" in lines[-1][1], "a program that was damaged meanwhile does not start")
+    check(numbers_of(lines) == [1, 2], "it started again before that")
+
+
+def other():
+    """The other slot starts then. For the program there, it is no wake-up."""
+    lines = watch("other", 120, after(3))
+    without_crashes("other", lines)
+    text = "\n".join(line for _, line in lines)
+    check("slot B, version" in text, "the program in the other slot starts, and the bootloader says so")
+    check([match[2] for _, match in wake_ups(lines)][1:] == ["Some(Time)", "None"], "for that one it is no wake-up")
+
+
+tests()
+damaged()
+if os.path.exists(f"{sys.argv[2]}/trial"):
+    other()
+    trial()
+    update()
+if not real:
+    lines = watch("real", 60, lambda line: "still awake" in line)
+    check("still awake: Emulator" in lines[-1][1], "without pretending, it says that the emulator cannot sleep")
+what = "on the ESP32" if real else "pretended sleep in the emulator, not hardware"
+print(f"\nsleep, {what}: " + ("FAILED: " + "; ".join(failed) if failed else "all passed"))
+sys.exit(1 if failed else 0)

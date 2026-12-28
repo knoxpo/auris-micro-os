@@ -174,3 +174,5 @@ pub fn crash_record(cx: &ThreadCx, newer: u32) -> Option<Record> {
 mod cable;
 #[cfg(feature = "shell")]
 pub mod shell;
+#[cfg(feature = "sleep")]
+pub mod sleep;

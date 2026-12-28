@@ -1,0 +1,28 @@
+[package]
+name = "example-esp32-sleep-test"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# For the emulator, which cannot sleep. The bootloader needs its feature of this name too.
+pretended-sleep = ["auris/pretended-sleep"]
+# No tests: it only sleeps and wakes.
+plain = []
+# As `plain`, and damages itself in flash before it sleeps for the second time. It must not start again.
+damaged = []
+# As `plain`, and takes updates over the cable, and only shows that one keeps the device awake.
+update = ["auris/update"]
+
+[[bin]]
+name = "example-esp32-sleep-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "sleep"] }
+auris-boot.workspace = true
+auris-chip-esp32.workspace = true
+auris-kernel-esp32 = { workspace = true, features = ["sleep"] }

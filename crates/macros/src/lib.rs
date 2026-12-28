@@ -1,6 +1,7 @@
-//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]` and `#[auris::task]`.
+//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]` and `#[auris::kept]`.
 
 mod entry;
+mod kept;
 
 use std::{env, path::Path};
 
@@ -36,6 +37,18 @@ pub fn task(settings: TokenStream, item: TokenStream) -> TokenStream {
     let mut task = TokenStream::from(entry::task(settings.into()));
     task.extend(item);
     task
+}
+
+/// Described in the `auris` package, which passes it on with its feature `sleep`.
+#[proc_macro_attribute]
+pub fn kept(settings: TokenStream, item: TokenStream) -> TokenStream {
+    kept::attribute(settings.into(), item.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `sleep`.
+#[proc_macro_derive(Kept)]
+pub fn derive_kept(item: TokenStream) -> TokenStream {
+    kept::derive(item.into()).into()
 }
 
 fn module() -> Result<String, String> {

@@ -32,6 +32,10 @@ pub const REGIONS: [(&str, &str); 4] = [
     ("iram", "instruction RAM"),
     ("rtc_slow", "RTC memory"),
 ];
+/// What programs mark with `#[auris::kept]`, for people. It is a part of the RTC memory.
+pub const KEPT: &str = "data kept in sleep";
+/// The linker script has it too.
+pub const KEPT_LIMIT: usize = 4096;
 const METADATA: [&str; 4] = [
     "metadata",
     "--format-version=1",
@@ -548,6 +552,9 @@ fn too_big(program: &str, messages: &str) -> Option<Failure> {
     if messages.contains("of the main data RAM is left for the stack") {
         over.push(("main data RAM", None));
     }
+    if messages.contains("for data that is kept in sleep") {
+        over.push((KEPT, None));
+    }
     if over.is_empty() {
         return None;
     }
@@ -555,6 +562,11 @@ fn too_big(program: &str, messages: &str) -> Option<Failure> {
         .iter()
         .map(|(name, bytes)| match bytes {
             Some(bytes) => format!("{name} is {bytes} bytes over its limit"),
+            None if *name == KEPT => {
+                format!(
+                    "{name} takes more than {KEPT_LIMIT} bytes, and each value takes two copies"
+                )
+            }
             None => format!("{name} has less than 8 KiB left for the main stack"),
         })
         .collect();
@@ -721,6 +733,12 @@ ld: less than 8 KiB of the main data RAM is left for the stack";
         assert!(error.contains("code: 4"), "{error}");
         assert!(
             error.contains("device does not fit: instruction RAM is 4 bytes over its limit, code is 12 bytes over its limit, main data RAM has less than 8 KiB left for the main stack."),
+            "{error}"
+        );
+        let text = "ld: more than 4096 bytes for data that is kept in sleep";
+        let error = format!("{:?}", too_big("device", text).unwrap());
+        assert!(
+            error.contains("device does not fit: data kept in sleep takes more than 4096 bytes"),
             "{error}"
         );
         assert!(too_big("device", "error: mismatched types").is_none());

@@ -21,6 +21,7 @@ pub mod layout;
 pub mod pin;
 pub mod random;
 pub mod reset;
+pub mod sleep;
 
 #[cfg(target_arch = "xtensa")]
 pub mod clock;

@@ -35,6 +35,7 @@ dependencies = [
  "auris-macros",
  "auris-mock-indicator",
  "auris-power",
+ "auris-sleep",
  "auris-start-esp32",
  "auris-supervisor",
  "auris-vl53l0x",
@@ -294,6 +295,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-sleep"
+version = "0.1.0-preview.1"
+
+[[package]]
 name = "auris-start-esp32"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -307,6 +312,7 @@ dependencies = [
  "auris-ota-link",
  "auris-runtime-esp32",
  "auris-shell",
+ "auris-sleep",
  "auris-supervisor",
 ]
 
@@ -1042,6 +1048,16 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris",
  "auris-signature",
+]
+
+[[package]]
+name = "example-esp32-sleep-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel-esp32",
 ]
 
 [[package]]

@@ -680,6 +680,42 @@ auris build >/dev/null
 cmp "$result/flash.bin" "$work/buttons.bin" || fail "the power service left something behind"
 rm boards/device.toml.bak
 
+# Deep sleep, with the program of the page about it.
+sleeps() { cat "$work/auris.toml" <(printf '\n[services.sleep]\n%s\n' "$1") >auris.toml; }
+printf '#![no_std]\n#![no_main]\n' >src/main.rs
+awk '/^```rust$/ { inside = !done; next } /^```$/ { done = done || inside; inside = 0 } inside' \
+  "$repo/apps/docs/content/docs/sdk/sleep.md" >>src/main.rs
+sleeps 'mode = "deep"
+wake_every = "15min"'
+auris build
+# Two copies of a number with 4 bytes, and 16 bytes more in each.
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+budgets = {b["name"]: b for b in json.load(open(sys.argv[1]))["budgets"]}
+kept = budgets["data kept in sleep"]
+assert (kept["bytes"], kept["limit_bytes"], kept["ok"]) == (40, 4096, True), kept
+END
+sed -i.bak 's/^static COUNT.*/&\n#[auris::kept]\nstatic TOO_MUCH: Kept<[u32; 505]> = Kept::new();/
+  s/^    COUNT.set.*/&\n    TOO_MUCH.set(\&cx, \&[count; 505]);/' src/main.rs
+refuses 4 "data kept in sleep takes more than 4096 bytes"
+sleeps 'mode = "deep"'
+refuses 1 "auris.toml:7: nothing wakes this device: add wake_every, or wake = true to a button in boards/device.toml"
+sleeps 'mode = "light"'
+refuses 1 "auris.toml:8: the mode light is planned and does not work yet"
+sleeps 'mode = "deep"'
+sed -i.bak 's/^pull = "up"/&\nwake = true/; s/input = 33/input = 23/' boards/device.toml
+refuses 1 "stop cannot wake the chip from deep sleep on pin 23. Use one of 4, 13, 14, 25 to 27, 32 to 36 or 39"
+# Off, a program that sleeps does not compile, and the buttons have no trace of it.
+cp "$work/auris.toml" auris.toml
+cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
+mv src/main.rs.bak src/main.rs
+refuses 1 "sleep"
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+cmp "$result/flash.bin" "$work/buttons.bin" || fail "deep sleep left something behind"
+rm boards/device.toml.bak
+
 # Then such code gets in through another package.
 mkdir -p "$work/helper/src"
 printf '[package]\nname = "helper"\nversion = "1.0.0"\nedition = "2024"\n[dependencies]\n' >"$work/helper/Cargo.toml"

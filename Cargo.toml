@@ -29,6 +29,7 @@ auris-ota-link = { path = "crates/ota-link" }
 auris-power = { path = "crates/power" }
 auris-shell = { path = "crates/shell" }
 auris-signature = { path = "crates/signature" }
+auris-sleep = { path = "crates/sleep" }
 auris-storage = { path = "crates/storage" }
 auris-supervisor = { path = "crates/supervisor" }
 # Drivers of components. They know no chip, no pin and no kernel.

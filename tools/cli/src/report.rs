@@ -599,6 +599,7 @@ mod tests {
                 region("iram", 0x4008_0400, 127 * 1024),
             ],
             stack_least: 8192,
+            kept: 0,
             code: vec![
                 code(0, "auris_kernel", 250),
                 code(4, "auris_kernel", 500),
@@ -623,6 +624,7 @@ mod tests {
             buses: Vec::new(),
             devices: Vec::new(),
             power: None,
+            sleep: None,
         };
         let sizes = vec![Budget {
             name: "program".into(),

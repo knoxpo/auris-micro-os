@@ -347,6 +347,25 @@ mod registers {
         unsafe { reg::write(register + 12 * group, pins) };
     }
 
+    /// As [`outputs_off`], but leaves out the pins in `keep`, one bit each. Then it calls `hold` with each
+    /// output.
+    #[cfg(feature = "sleep")]
+    pub(crate) fn outputs_for_sleep(keep: u64, hold: impl Fn(Pin)) {
+        for (level, groups) in OFF.iter().enumerate() {
+            for (group, pins) in groups.iter().enumerate() {
+                let pins = pins.load(Relaxed);
+                for number in (0..32).filter(|number| pins >> number & 1 != 0) {
+                    let pin = Pin(32 * group as u8 + number);
+                    if keep >> pin.0 & 1 == 0 {
+                        pin.set(level == 1);
+                        pin.leave_peripheral();
+                    }
+                    hold(pin);
+                }
+            }
+        }
+    }
+
     /// Drops the edges of these pins, one bit each, that nobody has taken yet.
     pub(crate) fn forget_edges(pins: u64) {
         // SAFETY: clears nothing but these edges.
@@ -377,6 +396,8 @@ mod registers {
     }
 }
 
+#[cfg(all(target_arch = "xtensa", feature = "sleep"))]
+pub(crate) use registers::outputs_for_sleep;
 #[cfg(target_arch = "xtensa")]
 pub use registers::take_edges;
 #[cfg(target_arch = "xtensa")]
@@ -411,7 +432,15 @@ mod traits {
         /// As [`Pin::input`] does.
         pub fn new(pin: Pin, pull: Pull) -> Self {
             pin.input(pull);
+            #[cfg(feature = "sleep")]
+            crate::sleep::let_go(pin);
             Self(pin)
+        }
+
+        /// Which pin it is, to wake the chip by it.
+        #[cfg(feature = "sleep")]
+        pub fn number(&self) -> u8 {
+            self.0.number()
         }
     }
 
@@ -440,6 +469,9 @@ mod traits {
         pub fn new(pin: Pin, high: bool) -> Self {
             pin.output(high);
             pin.remember_off(high);
+            // Only now, so that a level which was held in deep sleep does not change in between.
+            #[cfg(feature = "sleep")]
+            crate::sleep::let_go(pin);
             Self(pin)
         }
     }

@@ -11,6 +11,9 @@ publish.workspace = true
 panic-handler = []
 # Answers commands over the serial line.
 shell = ["dep:auris-link", "dep:auris-shell"]
+# Deep sleep.
+sleep = ["dep:auris-sleep", "auris-chip-esp32/sleep", "auris-kernel-esp32/sleep"]
+pretended-sleep = ["sleep", "auris-chip-esp32/pretended-sleep"]
 # Takes signed updates over the serial line.
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]
 nano = ["auris-chip-esp32/nano"]
@@ -32,4 +35,5 @@ auris-ota = { workspace = true, optional = true }
 auris-ota-link = { workspace = true, optional = true }
 auris-runtime-esp32.workspace = true
 auris-shell = { workspace = true, optional = true }
+auris-sleep = { workspace = true, optional = true }
 auris-supervisor.workspace = true

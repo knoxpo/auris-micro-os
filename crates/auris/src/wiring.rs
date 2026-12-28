@@ -54,10 +54,13 @@ impl I2cDevice {
 #[derive(Debug)]
 pub struct Button {
     driver: auris_gpio_button::Button<Input>,
-    /// Should wake the chip from sleep. Nothing does that yet.
+    /// Wakes the chip from deep sleep, if `auris.toml` has `[services.sleep]`.
     pub wake: bool,
     /// May use the one edge interrupt of its group of pins. Nothing does that yet.
     pub edge_interrupt: bool,
+    /// To find it among those that woke the chip.
+    #[cfg(feature = "sleep")]
+    pub(crate) pin: u8,
 }
 
 impl Button {
@@ -74,6 +77,8 @@ impl Button {
         edge_interrupt: bool,
     ) -> Self {
         Self {
+            #[cfg(feature = "sleep")]
+            pin: input.number(),
             driver: auris_gpio_button::Button::new(input, active_low, debounce_ms, long_press_ms),
             wake,
             edge_interrupt,

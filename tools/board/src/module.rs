@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use crate::{Board, Device, Power, power::FIELD};
+use crate::{Board, Device, Power, Sleep, power::FIELD};
 
 /// `file` is the path of the board file, for comments. The code only names the `auris` package.
 pub fn code(board: &Board, file: &str) -> String {
@@ -111,6 +111,24 @@ pub fn enough_power() -> bool {{
 "
         );
     }
+    let mut sleep = String::new();
+    if let Some(found) = &board.sleep {
+        let every = u64::from(found.wake_every_seconds.unwrap_or(0)) * 1_000_000;
+        let [high, low, keep] =
+            [&found.high, &found.low, &found.keep].map(|pins| Sleep::bits(pins));
+        let _ = write!(
+            sleep,
+            "
+        // In microseconds. The others have one bit for each GPIO.
+        static SLEEP: ::auris::sleep::__Settings = ::auris::sleep::__Settings {{
+            wake_every: {every},
+            high: {high:#x},
+            low: {low:#x},
+            keep: {keep:#x},
+        }};
+        ::auris::sleep::__set_up(&SLEEP);"
+        );
+    }
     format!(
         "/// Everything that is connected to the chip. Made from {file:?}.
 #[allow(dead_code)]
@@ -125,7 +143,7 @@ impl Board {{
             ::core::sync::atomic::AtomicBool::new(false);
         if TAKEN.swap(true, ::core::sync::atomic::Ordering::AcqRel) {{
             return ::core::option::Option::None;
-        }}{buses}
+        }}{sleep}{buses}
         ::core::option::Option::Some(Self {{{values}
         }})
     }}

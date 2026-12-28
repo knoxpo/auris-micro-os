@@ -10,6 +10,7 @@ mod package;
 mod power;
 mod profile;
 mod rules;
+mod sleep;
 mod target;
 mod toml;
 
@@ -20,6 +21,7 @@ pub use package::{Binding, Interface, Kind, Package, Part, check_c_code, check_p
 pub use power::Power;
 pub use profile::{FlashSize, PROFILES, Profile, profile};
 pub use rules::{RULES, Rule};
+pub use sleep::Sleep;
 pub use target::{Target, flash_kib};
 use toml::File;
 
@@ -48,7 +50,7 @@ pub fn is_driver(package: &str) -> bool {
 }
 
 /// Only `power` works. The others are planned, and their names are known so that the message can say it.
-const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power"];
+const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power", "sleep"];
 
 /// What is wrong, or only worth a warning, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,7 +153,7 @@ pub fn read_with(
     let flash_size = flash_size.map_err(|text| one(app.problem(key, None, text)))?;
 
     let mut problems = Vec::new();
-    let mut power = None;
+    let (mut power, mut sleep) = (None, None);
     if root.has("services") {
         let services = root.table("services").map_err(one)?;
         services.only(SERVICES).map_err(one)?;
@@ -162,7 +164,17 @@ pub fn read_with(
                 Err(problem) => problems.push(problem),
             }
         }
-        problems.extend(services.keys().filter(|name| *name != "power").map(|name| {
+        if services.has("sleep") {
+            let section = services.table("sleep").map_err(one)?;
+            match Sleep::read(&section) {
+                Ok(found) => sleep = Some((section, found)),
+                Err(problem) => problems.push(problem),
+            }
+        }
+        let planned = services
+            .keys()
+            .filter(|name| !["power", "sleep"].contains(name));
+        problems.extend(planned.map(|name| {
             let text = format!("the service {name} is planned and does not work yet. Remove it");
             services.problem(name, None, text)
         }));
@@ -185,9 +197,15 @@ pub fn read_with(
     let mut warnings = Vec::new();
     let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
     // A device that was refused is not in the board, and would look like a missing one.
-    if let (Some(board), Some((section, power)), true) = (&mut board, power, problems.is_empty()) {
-        problems.extend(power.check(&section, board, &mut warnings).err());
-        board.power = Some(power);
+    if let (Some(board), true) = (&mut board, problems.is_empty()) {
+        if let Some((section, power)) = power {
+            problems.extend(power.check(&section, board, &mut warnings).err());
+            board.power = Some(power);
+        }
+        if let Some((section, mut sleep)) = sleep {
+            problems.extend(sleep.check(&section, &file, board_file, board, &target));
+            board.sleep = Some(sleep);
+        }
     }
     match board {
         Some(board) if problems.is_empty() => Ok(Project {
