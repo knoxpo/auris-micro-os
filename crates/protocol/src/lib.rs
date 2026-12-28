@@ -84,4 +84,6 @@ pub mod limits {
     pub const SEND_MS: u32 = 5_000;
     /// The longest time of a lease.
     pub const LEASE_MS: u16 = 10_000;
+    /// How much longer than it was told a phone may take to ask again for a lease, before another one gets it.
+    pub const TURN_MS: u32 = 2_000;
 }

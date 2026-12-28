@@ -1,7 +1,9 @@
 //! Who may steer, and when that ends.
 
-use auris_protocol::auris::{Given, Reason, Release, Released, Take};
-use auris_protocol::{Answer, Connection, End, EndedBy, Leases, Received, Ticket};
+use auris_protocol::auris::{Given, Hello, Reason, Release, Released, Role, Take};
+use auris_protocol::{
+    Answer, Connection, End, EndedBy, Leases, Message, Received, Ticket, Verified,
+};
 
 use super::fan::{Command, LEASE_LAMP, LEASE_MOTOR, LEASES, SetSpeed};
 use super::{bytes, ticket, user};
@@ -24,7 +26,8 @@ fn device(now: u32) -> Device {
 
 impl Device {
     fn take(&mut self, phone: &mut Connection, scope: u8, time: u16) -> Vec<u8> {
-        self.number += 1;
+        // Some tests ask more often than there are numbers.
+        self.number = self.number % 60_000 + 1;
         let take = Take { scope, time };
         let ticket = ticket(phone, self.number, &take);
         let answer = self.leases.take(phone, ticket, &take, self.now);
@@ -32,7 +35,7 @@ impl Device {
     }
 
     fn release(&mut self, phone: &mut Connection, scope: u8) -> Vec<u8> {
-        self.number += 1;
+        self.number = self.number % 60_000 + 1;
         let release = Release { scope };
         let ticket = ticket(phone, self.number, &release);
         let answer = self.leases.release(phone, ticket, &release, self.now);
@@ -291,18 +294,465 @@ fn a_time_that_is_a_little_older_ends_nothing() {
     }
 }
 
-/// How it is now. The owner of the project still has to decide whether it stays like this.
 #[test]
-fn a_phone_that_renews_in_time_keeps_its_lease() {
+fn a_phone_that_nobody_waits_for_keeps_its_lease() {
     let mut device = device(0);
-    let (mut first, mut second) = (user(1), user(2));
+    let mut first = user(1);
     for _ in 0..720 {
         let answer = device.take(&mut first, LEASE_MOTOR, LIMIT);
         assert_eq!(answer, device.given(LEASE_MOTOR, LIMIT));
-        let answer = device.take(&mut second, LEASE_MOTOR, LIMIT);
-        assert_eq!(answer, device.refused(Reason::LeaseTaken, LIMIT.into()));
         device.now += u32::from(LIMIT) / 2;
         assert_eq!(device.end(), None);
+    }
+}
+
+/// The first phone holds the motor for 4 seconds, and after 1 second the second one asks for it.
+fn asked_for(start: u32) -> (Device, Connection, Connection) {
+    let mut device = device(start);
+    let (mut first, mut second) = (user(1), user(2));
+    device.take(&mut first, LEASE_MOTOR, 4_000);
+    device.now = start.wrapping_add(1_000);
+    let answer = device.take(&mut second, LEASE_MOTOR, 1_000);
+    assert_eq!(answer, device.refused(Reason::LeaseTaken, 3_000));
+    (device, first, second)
+}
+
+#[test]
+fn once_another_phone_has_asked_the_lease_ends_at_its_time() {
+    for start in TIMES {
+        let (mut device, mut first, mut second) = asked_for(start);
+        for (later, left) in [(1_000, 3_000), (3_000, 1_000), (3_999, 1)] {
+            device.now = start.wrapping_add(later);
+            // The holder is told how long it still has. It keeps the lease for that time, and no longer.
+            for time in [1, 4_000, u16::MAX] {
+                let answer = device.take(&mut first, LEASE_MOTOR, time);
+                assert_eq!(answer, device.refused(Reason::LeaseTaken, left));
+            }
+            assert!(device.steers(&mut first) && !device.steers(&mut second));
+            assert_eq!(device.leases.wait_ms(device.now), Some(left));
+        }
+        device.now = start.wrapping_add(4_000);
+        // The output goes off first.
+        for phone in [&mut first, &mut second] {
+            let answer = device.take(phone, LEASE_MOTOR, 1_000);
+            assert_eq!(answer, device.refused(Reason::Busy, 100));
+        }
+        assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Time)));
+        // The phone that had it is faster, and does not get it.
+        let answer = device.take(&mut first, LEASE_MOTOR, 1_000);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, 2_000));
+        assert_eq!(device.leases.wait_ms(device.now), None);
+        let answer = device.take(&mut second, LEASE_MOTOR, 1_000);
+        assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
+        assert!(device.steers(&mut second) && !device.steers(&mut first));
+        // The first one has not asked since then, so the second one may renew.
+        let answer = device.take(&mut second, LEASE_MOTOR, 1_000);
+        assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
+    }
+}
+
+#[test]
+fn a_phone_that_does_not_ask_again_loses_its_turn() {
+    for start in TIMES {
+        // The turn lasts 2 seconds after the wait that the phone was told, or after the program heard of the
+        // end, if that was later.
+        for heard in [4_000, 4_700, 9_000, 100_000, 1 << 31] {
+            for by_the_first in [true, false] {
+                let (mut device, mut first, mut second) = asked_for(start);
+                device.now = start.wrapping_add(heard);
+                assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Time)));
+                device.now = start.wrapping_add(heard + 1_999);
+                let answer = device.take(&mut first, LEASE_MOTOR, 1_000);
+                assert_eq!(answer, device.refused(Reason::LeaseTaken, 1));
+                if by_the_first {
+                    device.now = device.now.wrapping_add(1);
+                    let answer = device.take(&mut first, LEASE_MOTOR, 1_000);
+                    assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
+                    // The old request does not count for the new lease.
+                    let answer = device.take(&mut first, LEASE_MOTOR, 1_000);
+                    assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
+                } else {
+                    let answer = device.take(&mut second, LEASE_MOTOR, 1_000);
+                    assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
+                }
+            }
+        }
+    }
+}
+
+/// The second phone was told to wait until 4,000, and cannot know that it could come earlier.
+#[test]
+fn a_turn_lasts_as_told_if_the_lease_ends_early() {
+    for start in TIMES {
+        for by in [EndedBy::Release, EndedBy::Connection] {
+            let (mut device, mut first, mut second) = asked_for(start);
+            if by == EndedBy::Release {
+                device.release(&mut first, LEASE_MOTOR);
+            } else {
+                device.leases.end(&first);
+                first = user(3);
+            }
+            assert_eq!(device.end(), Some((LEASE_MOTOR, 1, by)));
+            for later in [1_000, 3_999, 5_999] {
+                device.now = start.wrapping_add(later);
+                let answer = device.take(&mut first, LEASE_MOTOR, 1_000);
+                let left = 6_000 - later;
+                assert_eq!(answer, device.refused(Reason::LeaseTaken, left));
+            }
+            let answer = device.take(&mut second, LEASE_MOTOR, 1_000);
+            assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
+        }
+    }
+}
+
+#[test]
+fn a_phone_that_goes_away_or_gives_up_no_longer_counts() {
+    for start in TIMES {
+        for goes in [true, false] {
+            let (mut device, mut first, mut second) = asked_for(start);
+            let mut leave = |device: &mut Device| {
+                if goes {
+                    device.leases.end(&second);
+                } else {
+                    // Twice, because the reply can be lost.
+                    for _ in 0..2 {
+                        let answer = device.release(&mut second, LEASE_MOTOR);
+                        assert_eq!(answer, device.released(LEASE_MOTOR));
+                    }
+                }
+            };
+            // While the first one holds it, it can renew again.
+            leave(&mut device);
+            let answer = device.take(&mut first, LEASE_MOTOR, 4_000);
+            assert_eq!(answer, device.given(LEASE_MOTOR, 4_000));
+
+            // The same in the time after the end.
+            let mut third = user(3);
+            device.take(&mut third, LEASE_MOTOR, 1);
+            device.leases.end(&first);
+            assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Connection)));
+            let mut again = user(4);
+            let answer = device.take(&mut again, LEASE_MOTOR, 1);
+            assert_eq!(answer, device.refused(Reason::LeaseTaken, 6_000));
+            device.leases.end(&third);
+            let answer = device.take(&mut again, LEASE_MOTOR, 1);
+            assert_eq!(answer, device.given(LEASE_MOTOR, 1));
+        }
+    }
+}
+
+#[test]
+fn the_same_phone_asks_twice() {
+    for start in TIMES {
+        let (mut device, mut first, mut second) = asked_for(start);
+        for later in [1_000, 2_500, 3_999] {
+            device.now = start.wrapping_add(later);
+            let answer = device.take(&mut second, LEASE_MOTOR, 60_000);
+            assert_eq!(answer, device.refused(Reason::LeaseTaken, 4_000 - later));
+        }
+        device.release(&mut first, LEASE_MOTOR);
+        assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Release)));
+        // Asking again has not made its turn longer.
+        device.now = start.wrapping_add(5_999);
+        let answer = device.take(&mut first, LEASE_MOTOR, 1);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, 1));
+        // It gets one lease for its two requests. After that, it needs a new one.
+        let answer = device.take(&mut second, LEASE_MOTOR, 1);
+        assert_eq!(answer, device.given(LEASE_MOTOR, 1));
+        device.now = start.wrapping_add(6_000);
+        assert_eq!(device.end(), Some((LEASE_MOTOR, 2, EndedBy::Time)));
+        let answer = device.take(&mut first, LEASE_MOTOR, 1);
+        assert_eq!(answer, device.given(LEASE_MOTOR, 1));
+    }
+}
+
+#[test]
+fn each_lease_has_its_own_turn() {
+    let (mut device, mut first, mut second) = asked_for(0);
+    let answer = device.take(&mut second, LEASE_LAMP, 3_000);
+    assert_eq!(answer, device.given(LEASE_LAMP, 3_000));
+    // Nobody has asked for the lamp, so its holder can renew it.
+    let answer = device.take(&mut second, LEASE_LAMP, 3_500);
+    assert_eq!(answer, device.given(LEASE_LAMP, 3_500));
+    let answer = device.take(&mut first, LEASE_LAMP, 1);
+    assert_eq!(answer, device.refused(Reason::LeaseTaken, 3_500));
+    // Now each waits for the other. Both leases end at their time.
+    for (phone, scope, left) in [
+        (&mut first, LEASE_MOTOR, 3_000),
+        (&mut second, LEASE_LAMP, 3_500),
+    ] {
+        let answer = device.take(phone, scope, LIMIT);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, left));
+    }
+    // To give up one turn does not touch the other scope.
+    device.release(&mut second, LEASE_MOTOR);
+    let answer = device.take(&mut first, LEASE_MOTOR, 1_000);
+    assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
+    let answer = device.take(&mut second, LEASE_LAMP, LIMIT);
+    assert_eq!(answer, device.refused(Reason::LeaseTaken, 3_500));
+    // A connection that ends takes its lease and its turn along.
+    device.leases.end(&first);
+    assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Connection)));
+    let answer = device.take(&mut second, LEASE_LAMP, LIMIT);
+    assert_eq!(answer, device.given(LEASE_LAMP, LIMIT));
+}
+
+/// Neither a request that is refused for another reason, nor one over an earlier connection.
+#[test]
+fn only_a_request_that_could_get_the_lease_counts() {
+    let mut device = device(0);
+    let mut first = user(1);
+    device.take(&mut first, LEASE_MOTOR, 4_000);
+    let still_renews = |device: &mut Device, first: &mut Connection| {
+        let answer = device.take(first, LEASE_MOTOR, 4_000);
+        assert_eq!(answer, device.given(LEASE_MOTOR, 4_000));
+    };
+    let mut second = user(2);
+    let answer = device.take(&mut second, LEASE_MOTOR, 0);
+    assert_eq!(answer, device.refused(Reason::OutOfRange, 0));
+    still_renews(&mut device, &mut first);
+
+    // The request came, and then the phone had a new connection.
+    let (scope, time) = (LEASE_MOTOR, 1_000);
+    let take = Take { scope, time };
+    let old = ticket(&mut second, 90, &take);
+    device.leases.end(&second);
+    let mut again = user(3);
+    let answer = device.leases.take(&mut again, old, &take, device.now);
+    assert_eq!(answer, None);
+    still_renews(&mut device, &mut first);
+}
+
+/// Who cannot use a lease cannot keep it from others either. Such a phone never gets a ticket.
+#[test]
+fn take_needs_a_proof_the_version_and_a_role_that_can_use_the_lease() {
+    use super::everything::{self, LEASE_HORN, LEASE_MOTOR};
+    let phone = |schema: [u8; 2], role: Role| {
+        let mut phone = Connection::new(7, everything::VERSION, Role::Owner);
+        let hello = Hello {
+            protocol: [1, 0],
+            schema,
+            largest: 512,
+        };
+        let hello = bytes(1, &hello);
+        let _ = phone.receive::<everything::Command>(&hello, |_| None);
+        if role != Role::None {
+            phone.verify(Verified::without_proof_in_a_test(role));
+        }
+        phone
+    };
+    let same = everything::VERSION;
+    let other = [same[0] + 1, 0];
+    // In this schema only an owner has a command for the motor, and a user has one for the horn. No command
+    // needs 77, and `Leases` answers that.
+    let (none, user, owner) = (Role::None, Role::User, Role::Owner);
+    for (schema, role, scope, reason) in [
+        (same, none, LEASE_HORN, Some(Reason::NotProved)),
+        (same, none, LEASE_MOTOR, Some(Reason::NotProved)),
+        (same, user, LEASE_HORN, None),
+        (same, user, LEASE_MOTOR, Some(Reason::NotAllowed)),
+        (same, user, 77, None),
+        (same, owner, LEASE_HORN, None),
+        (same, owner, LEASE_MOTOR, None),
+        (other, user, LEASE_HORN, Some(Reason::Version)),
+        (other, owner, LEASE_MOTOR, Some(Reason::Version)),
+    ] {
+        let mut phone = phone(schema, role);
+        let take = bytes(2, &Take { scope, time: 1_000 });
+        match (
+            phone.receive::<everything::Command>(&take, |_| None),
+            reason,
+        ) {
+            (Received::Auris(..), None) => {}
+            (Received::Answer(answer), Some(reason)) => {
+                assert_eq!(answer, Answer::refused(3, 2, reason.into(), 0));
+            }
+            (got, _) => panic!("{role:?} with {schema:?} for {scope}: {got:?}"),
+        }
+    }
+    // Before Hello as well.
+    let mut silent = Connection::new(8, same, Role::Owner);
+    let take = bytes(
+        2,
+        &Take {
+            scope: LEASE_HORN,
+            time: 1_000,
+        },
+    );
+    let got = silent.receive::<everything::Command>(&take, |_| None);
+    let refused = Answer::refused(3, 2, Reason::NotProved.into(), 0);
+    assert_eq!(got, Received::Answer(refused));
+}
+
+/// Two phones that always want the lease, and one device. Returns how long each held it, and the longest
+/// time that each waited for it.
+fn two_phones(
+    start: u32,
+    every: [u32; 2],
+    times: [u16; 2],
+    mut asks: impl FnMut(&mut Device, usize, Option<usize>) -> bool,
+) -> ([u32; 2], [u32; 2]) {
+    let mut device = device(start);
+    let mut phones = [user(1), user(2)];
+    let (mut held, mut longest) = ([0; 2], [0; 2]);
+    let mut since = [None; 2];
+    let mut holder: Option<usize> = None;
+    let mut on = false;
+    for ms in 0..200_000 {
+        device.now = start.wrapping_add(ms);
+        if let Some(end) = device.leases.next_end(device.now) {
+            assert_eq!(holder.take(), Some(end.connection as usize - 1));
+            on = false;
+        }
+        for at in 0..2 {
+            // Both can come in the same millisecond, and then the first phone is always the faster one.
+            if ms % every[at] != 0 || !asks(&mut device, at, holder) {
+                continue;
+            }
+            let answer = device.take(&mut phones[at], LEASE_MOTOR, times[at]);
+            if answer[1] == Given::KIND {
+                if holder != Some(at) {
+                    assert!(holder.is_none() && !on, "the output was not off");
+                    let waited = ms - since[at].take().unwrap_or(ms);
+                    longest[at] = longest[at].max(waited);
+                }
+                (holder, on) = (Some(at), true);
+            } else if holder != Some(at) {
+                since[at].get_or_insert(ms);
+            }
+        }
+        if let Some(at) = holder {
+            held[at] += 1;
+        }
+    }
+    // The last one may still wait.
+    for at in 0..2 {
+        longest[at] = longest[at].max(200_000 - since[at].unwrap_or(200_000));
+    }
+    (held, longest)
+}
+
+#[test]
+fn two_phones_take_turns_and_none_starves() {
+    let limit = u32::from(LIMIT);
+    for start in [0, u32::MAX - 100_000] {
+        // However often each asks. 1,999 ms is just within the time of a turn.
+        for every in [[1, 1], [1, 700], [700, 1], [100, 1_999], [1_999, 100]] {
+            let (held, longest) = two_phones(start, every, [LIMIT; 2], |_, _, _| true);
+            for at in 0..2 {
+                assert!(
+                    longest[at] <= limit + every[0] + every[1],
+                    "{every:?}: {longest:?}"
+                );
+                assert!(held[at] > 200_000 / 4, "{every:?}: {held:?}");
+            }
+        }
+        // The first one releases early and comes back at once, again and again.
+        let mut phones = [user(1), user(2)];
+        let (held, longest) = two_phones(start, [100, 1_999], [LIMIT; 2], |device, at, holder| {
+            if at == 0 && holder == Some(0) && device.now % 1_000 < 100 {
+                device.release(&mut phones[0], LEASE_MOTOR);
+                return false;
+            }
+            true
+        });
+        assert!(longest[1] <= limit + 1_999, "{longest:?}");
+        assert!(held[1] > 200_000 / 4, "{held:?}");
+    }
+}
+
+/// The second phone never wants to steer. It asks so that the first one cannot.
+#[test]
+fn a_phone_that_only_annoys_leaves_the_other_its_share() {
+    let limit = u32::from(LIMIT);
+    for start in [0, u32::MAX - 100_000] {
+        // It asks only while the other one steers, and never uses its turn. Each round costs the first phone
+        // the 2 seconds of the turn.
+        let (held, longest) = two_phones(start, [100, 100], [LIMIT; 2], |_, at, holder| {
+            at == 0 || holder == Some(0)
+        });
+        assert_eq!(held[1], 0);
+        assert!(longest[0] <= 2_100, "{longest:?}");
+        assert!(held[0] > 200_000 / (limit + 2_200) * limit, "{held:?}");
+
+        // The worst: it uses each turn at its last moment.
+        let mut free = 0;
+        let (held, longest) = two_phones(start, [100, 1], [LIMIT; 2], |_, at, holder| {
+            if at == 1 {
+                free = if holder.is_none() { free + 1 } else { 0 };
+            }
+            at == 0 || holder.is_some() || free > 1_990
+        });
+        assert!(longest[0] <= limit + 2_200, "{longest:?}");
+        let round = 2 * limit + 2_200;
+        assert!(held[0] >= 200_000 / round * (limit - 100), "{held:?}");
+        assert!(held[1] > limit, "it never used a turn: {held:?}");
+    }
+}
+
+/// The longest times that fit, and clocks that wrap or are a little older.
+#[test]
+fn a_turn_with_a_clock_at_its_limits() {
+    for start in TIMES.into_iter().chain([1 << 31, u32::MAX - 65_535]) {
+        let new = || Device {
+            leases: Leases::new(LEASES, u16::MAX),
+            now: start,
+            number: 1,
+        };
+        let mut device = new();
+        let (mut first, mut second) = (user(1), user(2));
+        device.take(&mut first, LEASE_MOTOR, u16::MAX);
+        let answer = device.take(&mut second, LEASE_MOTOR, u16::MAX);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, 65_535));
+        device.release(&mut first, LEASE_MOTOR);
+        assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Release)));
+        for later in [0, 65_535, 67_534] {
+            device.now = start.wrapping_add(later);
+            let answer = device.take(&mut first, LEASE_MOTOR, 1);
+            assert_eq!(answer, device.refused(Reason::LeaseTaken, 67_535 - later));
+        }
+        // Another task with an older time does not end the turn.
+        device.now = start.wrapping_sub(65_535);
+        let answer = device.take(&mut first, LEASE_MOTOR, 1);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, 67_535));
+        device.now = start.wrapping_add(67_535);
+        let answer = device.take(&mut first, LEASE_MOTOR, 1);
+        assert_eq!(answer, device.given(LEASE_MOTOR, 1));
+
+        // Nobody asked for weeks, almost until the clock is there again.
+        for later in [1 << 31, u32::MAX - 65_535] {
+            let mut device = new();
+            let (mut first, mut second) = (user(1), user(2));
+            device.take(&mut first, LEASE_MOTOR, 1_000);
+            device.take(&mut second, LEASE_MOTOR, 1_000);
+            device.release(&mut first, LEASE_MOTOR);
+            assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Release)));
+            device.now = start.wrapping_add(later);
+            let answer = device.take(&mut first, LEASE_MOTOR, 1);
+            assert_eq!(answer, device.given(LEASE_MOTOR, 1), "after {later}");
+        }
+
+        // The other phone asks with an older time. The holder still has its whole time and no more.
+        let mut device = new();
+        let (mut first, mut second) = (user(1), user(2));
+        device.take(&mut first, LEASE_MOTOR, 5_000);
+        device.now = start.wrapping_sub(60_000);
+        let answer = device.take(&mut second, LEASE_MOTOR, 1);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, 5_000));
+        device.now = start.wrapping_add(4_999);
+        let answer = device.take(&mut first, LEASE_MOTOR, 5_000);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, 1));
+        device.now = start.wrapping_add(5_000);
+        assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Time)));
+        let answer = device.take(&mut first, LEASE_MOTOR, 5_000);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, 2_000));
+        // A turn that nobody used is forgotten as soon as the program looks, so it does not come back when
+        // the clock is there again.
+        device.now = start.wrapping_add(7_000);
+        assert_eq!(device.end(), None);
+        device.now = start.wrapping_add(5_500);
+        let answer = device.take(&mut first, LEASE_MOTOR, 5_000);
+        assert_eq!(answer, device.given(LEASE_MOTOR, 5_000));
     }
 }
 
