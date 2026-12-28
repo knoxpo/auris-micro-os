@@ -154,7 +154,7 @@ The cuts come in turn during the transfer, at its end while the device checks th
 
 A cut that comes too late, when the new version is confirmed already, does not count and is repeated, three times at most. The last line says `all passed` with exit code 0, `FAILED` with 1, or `INCONCLUSIVE` with 3 if too few cuts came at the right moment or nobody was there for 5 minutes.
 
-`scripts/update_test.sh emulator cuts` runs the same with a stand-in for the person, who once pulls much too late. It ends the emulator and starts it again. This tests the script and not the power.
+`scripts/update_test.sh emulator cuts` runs the same with a stand-in for the person, who once pulls much too late. It ends the emulator and starts it again. `NO_PERSON=1 scripts/update_test.sh board cuts` needs no person either: the reset line holds the chip still for as long as the cable would be out. Both test the script and not the power.
 
 ## In the emulator
 

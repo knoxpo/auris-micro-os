@@ -2,9 +2,10 @@
 told. After each cut, it finds the port, asks the device which version runs, compares that version in
 flash with its release, and finishes the update. update_line.py starts it with the mode `cuts`.
 
-In the emulator, a stand-in follows the same messages. It ends the emulator and starts it again, so that
-run tests this script, and shows nothing about real power."""
-import glob, os, random, subprocess, tempfile, threading, time, types
+In the emulator, a stand-in follows the same messages. It ends the emulator and starts it again. With
+NO_PERSON=1, the reset line of the board stops the chip instead. Both test this script, and show nothing
+about real power."""
+import glob, os, random, subprocess, tempfile, termios, threading, time, types
 
 import serial_port
 
@@ -77,6 +78,36 @@ class Cable:
 
     def asked(self, what):
         """A person reads the same message."""
+
+
+class HeldInReset(Cable):
+    """The real board without a person: its reset line holds the chip still. The power stays on, so this
+    tests the script and the port, and is no power cut."""
+    held = False
+
+    def ports(self):
+        return super().ports() - ({self.port} if self.held else set())
+
+    def connected(self):
+        return not self.held and super().connected()
+
+    def close(self):
+        if not self.held:
+            super().close()
+
+    def open(self, port):
+        # Closing the port lets the chip go.
+        if self.board.fd is not None:
+            super().close()
+        super().open(port)
+
+    def asked(self, what):
+        def act():
+            if what == "pull":
+                serial_port.line(self.board.fd, termios.TIOCM_RTS, True)
+            self.held = what == "pull"
+
+        threading.Timer(random.uniform(0, 0.3), act).start()
 
 
 class StandIn(Cable):
@@ -211,7 +242,10 @@ def until_good(line, begin):
 
 def run(tools, count, slots):
     line, check = tools.line, tools.check
-    if tools.real:
+    if os.environ.get("NO_PERSON") and tools.real:
+        cable = HeldInReset(line.device, tools.port)
+        print("      The reset line stops the chip in place of a person. No power is cut here.")
+    elif tools.real:
         cable = Cable(line.device, tools.port)
     else:
         cable = StandIn(line.device, tools.work)
@@ -239,7 +273,12 @@ def run(tools, count, slots):
             process.kill()
             check(f"the update to {new} starts", False, tools.end(process)[1])
             return
-        countdown(start[0] + moment_of(stage, part, times), cable.connected)
+        if stage == "restart" and not tools.real:
+            # The emulator has another idea of a second, so the stand-in goes by what the device prints.
+            restart = line.line(b"restarting with the new version", begin, 90)
+            line.line(b"program runs", restart or begin, 90)
+        else:
+            countdown(start[0] + moment_of(stage, part, times), cable.connected)
         try:
             ask(cable, "pull", "PULL THE CABLE NOW", lambda: not cable.connected())
             gone = time.monotonic()
@@ -292,7 +331,7 @@ def run(tools, count, slots):
         else:
             late += 1
             print("      The update was not on the way or over already, so this one does not count", flush=True)
-    print("\ncuts that count: " + ", ".join(f"{cuts.count(stage)} in the {stage}" for stage in STAGES)
+    print(f"\n{'cuts' if type(cable) is Cable else 'stops in place of cuts'} that count: " + ", ".join(f"{cuts.count(stage)} in the {stage}" for stage in STAGES)
           + f". {late} did not count", flush=True)
     if len(cuts) < count or any(stage not in cuts for stage in STAGES[:count]):
         return types.SimpleNamespace(text="INCONCLUSIVE, because too few cuts came at the right moment", status=3)

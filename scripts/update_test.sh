@@ -9,7 +9,8 @@
 #   resets [count]              resets the device at random moments of updates, 15 times without a count
 #   cuts [count]                tells a person when to pull the USB cable and when to plug it in again, 6
 #                               times without a count. Real power cuts, with power_cuts.py. In the emulator,
-#                               a stand-in follows the messages, which tests only the script
+#                               a stand-in follows the messages. On the board, NO_PERSON=1 uses the reset
+#                               line instead. Both test only the script
 # AURIS_PROFILE chooses the profile: micro, lite-1m or lite-512k.
 # On the board, it writes the bootloader, the program and an empty slot choice first, as run.sh does.
 # The updates then erase only slot A, slot B, the slot choice and the progress of updates, and keep
