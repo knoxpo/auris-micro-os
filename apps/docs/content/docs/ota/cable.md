@@ -47,7 +47,7 @@ A no in the middle keeps what has arrived. `auris ota install` asks again for 30
 
 - The thread takes **all serial input**. The program cannot read any itself.
 - A thread that is more urgent must not work for longer than 80 ms without a pause. Otherwise input gets lost, and the transfer takes longer.
-- A less urgent thread that prints without a pause does not stop the replies. On the ESP32, the transfer took 6 to 7% longer beside such a program.
+- A less urgent thread that prints without a pause does not stop the replies. On the ESP32, the transfer took 6 to 8% longer beside such a program.
 - With `nano`, the build stops, because Nano has one slot.
 
 In the test program, all of this takes about 66 KB of flash and 17.5 KB of memory, 16 KiB of it for the stack. The thread used up to 7,440 bytes of the stack on the ESP32. A program without the feature stays the same to the byte.
@@ -150,7 +150,7 @@ The protocol does not need that much. The computer waits for the reply to each p
 | Offer, with the signature check and one second of rest | 1.3 s |
 | Transfer of each KiB, on average | 111 ms |
 | One part of 1 KiB, from request to reply | 98 to 154 ms, typically 101 |
-| Finish | 0.15 to 0.16 s |
+| Finish, which checks the image and selects its slot | 0.15 to 0.16 s |
 | All of `auris ota install`, with the restart and the trial | 20 s |
 
 91 ms of each part is the line itself. No request had to be sent twice.
@@ -170,7 +170,7 @@ The tests of the messages, the frames and the service also run in the layouts of
 
 On the ESP32, `scripts/update_test.sh board` passed in `micro` and in both sizes of `lite`: refusals, Ctrl-C and going on, a program that says no, a trial that works, and one that crashes and goes back. In all three, updates also came through beside a program that prints without a pause, and after floods of wrongly signed offers and of hellos.
 
-In `micro`, the board was reset 20 times at random moments of updates: during the transfer, the finish, the selection, the wait for the restart, and the trial. Each time a whole version started, the old one or the new one. Then `auris ota install` went on by itself, or worked when it ran again. The reset line stops the chip and not its power, so this is not a power cut.
+In `micro`, the board was reset 30 times at random moments of updates: during the transfer, the finish, the selection, the wait for the restart, and the trial. Each time a whole version started, the old one or the new one. Then `auris ota install` went on by itself, or worked when it ran again. The reset line stops the chip and not its power, so this is not a power cut.
 
 In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The test program says no at the first offer, during the transfer, and for ten seconds before the restart. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
 
