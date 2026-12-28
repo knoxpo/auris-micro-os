@@ -1,21 +1,22 @@
 """Talks to the shell of examples/esp32/shell-test: with the real `auris` command, in frames, and as somebody
-types in any terminal. Then with the real command to examples/esp32/apps. shell_test.sh starts it. Arguments:
-`auris`, the flash images of both, and then either the port of the board, or the emulator, the size of the
-profile, and an image that starts on trial or nothing.
+types in any terminal. Then to a release of it, whose shell runs only what is signed, and with the real command to
+examples/esp32/apps. shell_test.sh starts it. Arguments: `auris`, the folder with the programs and keys, and then
+either the port of the board, or the emulator, the size of the profile, and an image that starts on trial or
+nothing.
 It ends by itself after LIMIT seconds, whatever the device does."""
 import json, os, pty, random, re, select, signal, subprocess, sys, tempfile, threading, time, tty
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import qemu, serial_port
+import p256, qemu, serial_port
 from frames import decode, encode
 
-OPEN, LIST, RUN = 16, 17, 18
-OPENED, COMMAND, OUTPUT, ENDED, REFUSED, STARTED = 144, 145, 146, 147, 148, 150
+OPEN, LIST, RUN, SIGN_IN, SIGNED_RUN = 16, 17, 18, 19, 20
+OPENED, COMMAND, OUTPUT, ENDED, REFUSED, SIGNED_IN, STARTED, LOCKED = 144, 145, 146, 147, 148, 149, 150, 151
 NAMES = ["crashes", "help", "priority", "restart", "threads", "uptime", "version"]
 SESSION = b"\x11\x22\x33\x44"
 # Those of the program.
 OWN = ["count", "fail", "repeat", "wait"]
-LIMIT = 20 * 60
+LIMIT = 30 * 60
 
 
 class Line:
@@ -332,6 +333,210 @@ def own_commands():
     check("once that command has ended, the next one runs", status == 0, (status, out, err))
 
 
+def to_sign(key, locked, number, line=None):
+    """What the owner of a shell signs, to sign in or to run a line. `locked` is the answer of the device."""
+    session, address, chance, name = locked[:4], locked[11:17], locked[17:49], locked[49:]
+    kind = b"\1" if line is None else b"\2"
+    return b"".join([b"Auris shell, v1\n", kind, key.to_bytes(4, "little"), address, chance, session,
+                     number.to_bytes(2, "little"), bytes([len(name)]), name, line or b""])
+
+
+def voltages():
+    """How many the program has read, and how many of them it did not get. The emulator has no ADC, so there it
+    counts only how often something else had it."""
+    found = re.findall(rb"shell test: (\d+) voltages, (\d+) refused, (\d+) failed\n", everything)
+    if not found:
+        return 0, 0
+    read, refused, lost = (int(n) for n in found[-1])
+    return read, refused + (0 if isinstance(device, Emulator) else lost)
+
+
+def pretends(times):
+    """Waits until the program has said this often that there is noise. That can come during another request."""
+    listen(120, lambda _: everything.count(b"pretends to have noise\n") >= times)
+
+
+def signed_release():
+    """A shell that runs only what is signed, beside a thread that reads the ADC each millisecond."""
+    global everything
+    everything = b""
+    key_id, key = p256.read_key(f"{work}/home/keys/shell-test-shell.key")
+    foreign = p256.read_key(f"{work}/home/keys/foreign.key")[1]
+    update_id, update = p256.read_key(f"{work}/home/keys/shell-test.key")
+    # What this key has signed for an update. Nano has none, so there it is something else.
+    if os.path.exists(f"{work}/release.ota"):
+        with open(f"{work}/release.ota", "rb") as f:
+            of_update = f.read()[8:72]
+    else:
+        of_update = p256.sign(key, b"no request to a shell")
+    refused = lambda number, why: [(REFUSED, number, bytes([why]))]
+    no_session, too_late, unknown, not_signed_in, wrong = 1, 2, 3, 5, 6
+    number = 0
+
+    def new(session):
+        """Opens a session, and returns what the device says."""
+        nonlocal number
+        number += 1
+        answer = ask(OPEN, number, session)
+        return answer[0][2] if [m[0] for m in answer] == [LOCKED] else b""
+
+    def frame(kind, line=None, key=key, key_id=key_id, signature=None):
+        """The next request, signed for the session that is open."""
+        nonlocal number
+        number += 1
+        signature = signature or p256.sign(key, to_sign(key_id, locked, number, line))
+        more = key_id.to_bytes(4, "little") + signature if kind == SIGN_IN else signature + line
+        return kind, number, locked[:4] + more
+
+    def output(answer):
+        return b"".join(m[2][2:] for m in answer if m[0] == OUTPUT)
+
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) > 0)
+    if isinstance(device, Emulator):
+        # It has no noise source, and the program pretends that there is one only after 10 s.
+        answer = ask(OPEN, 60_000, SESSION)
+        check("release: without random numbers no session opens", answer == refused(60_000, 7), answer)
+        pretends(1)
+    else:
+        start += listen(120, lambda data: ms(data) >= 3000)
+    check("release: the program runs", b"running for" in start, start)
+    good, out = typed(b"\r", b"shell-test>", 3)
+    check("release: Enter opens no prompt", not good, out)
+
+    locked = new(SESSION)
+    good = locked[:4] == SESSION and locked[4:11] == bytes([0, 0, 0, 0, 1, 0, 0]) and locked[49:] == b"shell-test"
+    check("release: a session says name and version, and wants a signature", good, locked)
+    check("release: the same session once more has the same random bytes", new(SESSION) == locked, locked)
+    first = ask(RUN, 100, SESSION + b"help") + ask(LIST, 101, b"\0")
+    check("release: a command without a signature is refused, and nobody sees a list",
+          first == refused(100, not_signed_in) + refused(101, not_signed_in), first)
+    number = 101
+    answer = ask(*frame(SIGNED_RUN, b"help"))
+    check("release: a signed command is refused before somebody has signed in", answer == refused(number, not_signed_in), answer)
+
+    # Each of these costs the device a second.
+    good_one = frame(SIGN_IN)
+    changed = good_one[2][:20] + bytes([good_one[2][20] ^ 1]) + good_one[2][21:]
+    for what, request in [
+        ("one bit is another one", (SIGN_IN, good_one[1], changed)),
+        ("it is signed for another number", (SIGN_IN, good_one[1] + 1, good_one[2])),
+        ("a foreign key has signed, with the right ID", frame(SIGN_IN, key=foreign)),
+        ("the key for updates has signed", frame(SIGN_IN, key=update, key_id=update_id)),
+        ("this key has signed an update", frame(SIGN_IN, signature=of_update)),
+        ("it is all zeros", frame(SIGN_IN, signature=bytes(64))),
+    ]:
+        number = max(number, request[1])
+        answer = ask(*request)
+        check(f"release: nobody signs in if {what}", answer == refused(request[1], wrong), answer)
+
+    recorded = [frame(SIGN_IN)]
+    answer = ask(*recorded[0])
+    check("release: the owner of the key signs in", [m[0] for m in answer] == [SIGNED_IN], answer)
+    count = answer[0][2][0] if answer else 0
+    check("release: there is a list now, with the commands of the program",
+          count == len(NAMES + OWN) and [m[0] for m in ask(LIST, 101, b"\0")] == [COMMAND], count)
+    recorded.append(frame(SIGNED_RUN, b"version"))
+    begin = time.monotonic()
+    answer = ask(*recorded[1])
+    took = (time.monotonic() - begin) * 1000
+    check(f"release: a signed command runs, in {took:.0f} ms", output(answer) == b"shell-test 0.0.1, confirmed\n", answer)
+    answer = ask(*recorded[1])
+    check("release: the same one again runs nothing", [m[0] for m in answer] == [ENDED], answer)
+    priority = frame(SIGNED_RUN, b"priority 0 5")
+    kind, of, message = priority
+    for what, request in [
+        ("its line has changed", (kind, of, message[:-1] + b"6")),
+        ("a bit of its signature has changed", (kind, of, message[:30] + bytes([message[30] ^ 128]) + message[31:])),
+        ("it has another number", (kind, of + 1, message)),
+        ("a foreign key has signed it", frame(SIGNED_RUN, b"threads", key=foreign)),
+        ("this key has signed an update", frame(SIGNED_RUN, b"threads", signature=of_update)),
+    ]:
+        number = max(number, request[1])
+        answer = ask(*request)
+        check(f"release: a command does not run if {what}", answer == refused(request[1], wrong), answer)
+    other = (kind, of, b"\1\2\3\4" + message[4:])
+    answer = ask(*other)
+    check("release: or if it names another session", answer == refused(of, no_session), answer)
+    answer = ask(*frame(SIGNED_RUN, b"thread"))
+    check("release: an unknown command says so", answer == refused(number, unknown), answer)
+    answer = ask(*recorded[1])
+    check("release: a number from before runs nothing", answer == refused(recorded[1][1], too_late), answer)
+
+    # Somebody has recorded it all, and sends it once more.
+    locked = new(b"\5\6\7\x08")
+    answer = [ask(*request) for request in recorded]
+    check("release: what was recorded runs nothing in another session",
+          answer == [refused(m[1], no_session) for m in recorded], answer)
+    before = locked
+    locked = new(SESSION)
+    check("release: the same session number gets other random bytes later", locked[17:49] not in (before[17:49], b""), locked)
+    answer = ask(*recorded[0]) + ask(*recorded[1])
+    check("release: what was recorded runs nothing in a session with the same number",
+          answer == refused(recorded[0][1], wrong) + refused(recorded[1][1], not_signed_in), answer)
+
+    # Each session takes random numbers while the other thread reads the ADC.
+    start, chances = voltages(), set()
+    for session in range(100):
+        chances.add(new(session.to_bytes(4, "big"))[17:49])
+    listen(2)
+    read, lost = voltages()
+    check("release: 100 sessions have 100 different random numbers", len(chances - {b""}) == 100, chances)
+    what = "asked for {} voltages, and nothing else had the ADC. The emulator has none" if isinstance(device, Emulator) \
+        else "read {} voltages, and lost none"
+    check("release: meanwhile the other thread has " + what.format(read - start[0]), read > start[0] and lost == 0,
+          (start, read, lost))
+
+    noise = random.Random(1).randbytes(20_000)
+    device.write(noise)
+    quiet = pause(4000)
+    check("release: 20,000 bytes of noise get no answer", not messages(quiet), messages(quiet))
+
+    # The real command, which finds the key by the name of the program.
+    ends("it signs in by itself, and signs", "version", 0, "shell-test 0.0.1, confirmed\n")
+    ends("", "help", 0, "priority <thread> <1 to 30>")
+    ends("", 'repeat "two words" 2 true', 0, "two words!\ntwo words!\n")
+    ends("", "fail", 1, "this command never works")
+    ends("", "rubbish", 2, "no such command")
+    ends("", "wait 5", 0, "waited 5 s")
+    takes = "the device does not take this key for its shell"
+    ends("", "version", 1, takes, "--key", f"{work}/home/keys/foreign.key")
+    ends("", "version", 1, takes, "--key", f"{work}/home/keys/shell-test.key")
+    status, out, err = shell("count 100", "--timeout", "300", "--json")
+    good = status == 0 and json.loads(out) == {
+        "ok": True, "output": "\n".join(f"{line:099}" for line in range(1, 101)), "missing_bytes": 0}
+    check("auris shell \"count 100\": all of 10,000 bytes arrive", good, (status, out[-300:], err[-300:]))
+    person = Person()
+    good = person.types(b"", b"shell-test 0.0.1, confirmed. Tab shows the commands, Ctrl-D ends")
+    good = good and person.types(b"upt\t\r", b" s\r\n") and person.types(b"vers\t\r", b"0.0.1, confirmed\r\n")
+    check("release: a person signs in once, and then types as always", good, person.seen)
+    check("Ctrl-D ends it", person.end() == 0, person.seen)
+    used_stack("release", ends("", "threads", 0, "console"), "console")
+    ends("", "restart", 0, "the outputs are off, and the device restarts")
+    check("the device starts again", starts_again())
+    if isinstance(device, Emulator):
+        pretends(2)
+    locked = new(SESSION)
+    answer = [ask(*request) for request in recorded]
+    check("release: what was recorded runs nothing after a restart",
+          answer == [refused(recorded[0][1], wrong), refused(recorded[1][1], not_signed_in)], answer)
+    listen(2)
+    check("release: still no voltage is lost", voltages()[0] > 0 and voltages()[1] == 0, voltages())
+    panics = re.findall(rb"\n((?:panic in thread|exception: )[^\n]*)", everything)
+    good = not panics and everything.count(b"Auris bootloader ") <= 2
+    check("release: nothing crashed or restarted by itself", good, (panics, everything.count(b"Auris bootloader ")))
+
+
+def without_shell():
+    """A release that has none."""
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) >= 1000)
+    check("a release without a shell: the program runs", ms(start) >= 1000, start)
+    answer = ask(OPEN, 1, SESSION, 5) + ask(RUN, 2, SESSION + b"version", 5)
+    check("and nothing answers there", not answer, answer)
+    ends("", "version", 3, "has no shell")
+
+
 def two_apps():
     """The program `apps`."""
     global everything
@@ -387,7 +592,7 @@ def two_apps():
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 signal.signal(signal.SIGALRM, out_of_time)
 signal.alarm(LIMIT)
-auris, image, apps, *rest = sys.argv[1:]
+auris, work, *rest = sys.argv[1:]
 if len(rest) > 2 and rest[2]:
     on_trial(rest[0], rest[2], int(rest[1]))
     everything = b""
@@ -406,11 +611,11 @@ def ended():
         check("nothing behind the profile was written", kept)
 
 
-device = start_with(image)
+device = start_with(f"{work}/test/all.img")
 try:
     device.open(reset=True)
-    start = listen(120, lambda data: b"running for 3000 ms\n" in data)
-    check("the program runs", b"running for 3000 ms\n" in start, start)
+    start = listen(120, lambda data: ms(data) >= 3000)
+    check("the program runs", ms(start) >= 3000, start)
     others = start.count(b"another thread reads the cable already, so this one ends\n")
     check("a second thread does not get the cable, and says so, at each start", others == start.count(b"Auris bootloader "), start)
     check("without Enter there is no prompt, and no frame", b"shell-test>" not in start and b"\0" not in start, start)
@@ -540,10 +745,11 @@ try:
     check("nothing else crashed or restarted", good, (starts, panics))
 finally:
     ended()
-device = start_with(apps)
-try:
-    two_apps()
-finally:
-    ended()
+for image, test in [("release", signed_release), ("off", without_shell), ("apps", two_apps)]:
+    device = start_with(f"{work}/{image}/all.img")
+    try:
+        test()
+    finally:
+        ended()
 print(f"{device.name}: shell tests done, {'FAILED' if failed else 'all passed'}")
 sys.exit(1 if failed else 0)

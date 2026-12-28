@@ -130,7 +130,8 @@ class Emulator:
 def command(*args):
     device.free()
     # Without `lsof`, which would find this script at the end of the emulator.
-    env = {**os.environ, "PATH": "" if isinstance(device, Emulator) else os.environ["PATH"]}
+    env = {**os.environ, "PATH": "" if isinstance(device, Emulator) else os.environ["PATH"],
+           "AURIS_HOME": f"{work}/home"}
     return subprocess.Popen([auris, *args, "--port", device.port], env=env, text=True, errors="replace",
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
@@ -165,8 +166,44 @@ def runs(program):
     check(f"the {program} program runs", status == 0, out)
 
 
-def shell(program, there):
-    """Opens a session with the shell, and runs two commands, as another program than `auris`."""
+def signed_shell():
+    """The shell of a release. It runs only what the owner of its key signs."""
+    if not os.path.exists(f"{work}/with-shell"):
+        return
+    device.free()
+    session, found = os.urandom(4), []
+    fd = serial_port.open_port(device.port)
+    try:
+        for number, (kind, line) in enumerate([(16, b""), (18, b"version")]):
+            data, mine, end = b"", [], time.monotonic() + 30
+            os.write(fd, encode(kind, number, session + line))
+            while time.monotonic() < end and not mine:
+                data += serial_port.read(fd, 0.05)
+                mine = [m for piece in data.split(b"\0") if (m := decode(piece)) and m[1] == number]
+            found += mine
+    finally:
+        os.close(fd)
+    good = [m[0] for m in found] == [151, 148] and found[1][2] == b"\5"
+    check("the shell of the release wants a signature, and runs nothing without one", good, found)
+    status, out = run("shell", "version")
+    check("the owner of its key runs a command", status == 0 and "update-test 0.0.2, confirmed" in out, out)
+    # The program names this key for its shell too, by mistake.
+    status, out = run("shell", "version", "--key", f"{work}/keys/update-test.key")
+    check("the key for updates does not open it", status == 1 and "does not take this key" in out, out)
+    status, out = run("shell", "restart")
+    check("nobody has chosen the commands that change something", status == 2 and "no such command" in out, out)
+    stack_of_updates(run("shell", "threads")[1])
+
+
+def stack_of_updates(text):
+    stack = re.search(r"updates .* ([\d,]+) of ([\d,]+)\n", text)
+    used, size = (int(n.replace(",", "")) for n in stack.groups()) if stack else (1, 0)
+    check(f"updates and shell used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4, text)
+
+
+def shell(program):
+    """Opens a session with the open shell of the development build, and runs two commands, as another program
+    than `auris`."""
     if not os.path.exists(f"{work}/with-shell"):
         return
     device.free()
@@ -175,24 +212,19 @@ def shell(program, there):
     fd = serial_port.open_port(device.port)
     try:
         for number, (kind, line) in enumerate([(16, b""), (18, b"version"), (18, b"threads")]):
-            data, found, end = b"", [], time.monotonic() + (30 if there else 5)
+            data, found, end = b"", [], time.monotonic() + 30
             os.write(fd, encode(kind, number, session + line))
             while time.monotonic() < end and not any(m[0] in (144, 147) for m in found):
                 data += serial_port.read(fd, 0.05)
                 found = [m for piece in data.split(b"\0") if (m := decode(piece)) and m[1] == number]
-            check(f"the {program} program {'answers' if there else 'does not know'} the shell's request {kind} {line.decode()}",
-                  bool(found) == there, found or data)
+            check(f"the {program} program answers the shell's request {kind} {line.decode()}", bool(found), data)
             text[line] = b"".join(m[2][2:] for m in found if m[0] == 146).decode()
     finally:
         os.close(fd)
     status, out = run("shell", "version")
-    expected = (0, "update-test 0.0.1, confirmed") if there else (3, "has no shell")
-    check(f"auris shell says so too: {expected[1]}", status == expected[0] and expected[1] in out, out)
-    if there:
-        check("its shell says the version", text[b"version"] == "update-test 0.0.1, confirmed\n", text)
-        stack = re.search(r"updates .* ([\d,]+) of ([\d,]+)\n", text[b"threads"])
-        used, size = (int(n.replace(",", "")) for n in stack.groups()) if stack else (1, 0)
-        check(f"updates and shell used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4, text)
+    check("auris shell says so too", status == 0 and "update-test 0.0.1, confirmed" in out, out)
+    check("its shell says the version", text[b"version"] == "update-test 0.0.1, confirmed\n", text)
+    stack_of_updates(text[b"threads"])
 
 
 # Stopped from outside, it still stops the emulator.
@@ -200,10 +232,10 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 device = Board(sys.argv[3]) if len(sys.argv) == 4 else Emulator(sys.argv[3], int(sys.argv[4]))
 try:
     runs("first")
-    shell("first", True)
+    shell("first")
     install("a release with the wrong key is refused", "wrong-key", 1, "does not know the key")
     install("a release for another product is refused", "wrong-product", 1, "this release is for other")
-    shell("first", True)
+    shell("first")
 
     busy = "a program that is busy refuses"
     install(busy, "0.0.2", 1, "it is busy")
@@ -215,7 +247,7 @@ try:
     out, _ = process.communicate(timeout=30)
     sent = re.search(r"(\d+) of \d+ KiB were sent", out)
     check("Ctrl-C stops it after 64 KiB", sent and int(sent[1]) >= 64, out)
-    shell("first", True)
+    shell("first")
     device.restart()
     runs("first")
     install(busy, "0.0.2", 1, "it is busy")
@@ -228,7 +260,7 @@ try:
     check("the restart waited until the program agreed", device.held_back(seconds), out)
 
     runs("second")
-    shell("second", False)
+    signed_shell()
     install("the same version is refused", "0.0.2", 1, "it runs this version already")
     install("an older version is refused", "0.0.1", 1, "it runs a newer version")
     install("a version that crashes goes back", "0.0.3", 1, "The device went back to 0.0.2")
@@ -238,6 +270,7 @@ try:
     runs("second")
     device.restart()
     runs("second")
+    signed_shell()
     older = "the release has an older security epoch"
     install("a lower security epoch is refused", "0.0.5", 1, older)
     # Only with signed start, which only the emulator has here.
@@ -252,7 +285,7 @@ try:
     device.write_first()
     runs("first")
     install("also by the first version, because the settings keep the higher one", "0.0.5", 1, older)
-    shell("first", True)
+    shell("first")
 finally:
     kept = device.end()
 if kept is None:

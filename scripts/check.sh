@@ -66,6 +66,7 @@ esp32() {
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
     small &&
+    releases &&
     refuses_unoptimised &&
     scripts/own_code.sh && signed_start
 }
@@ -139,6 +140,32 @@ shell_leaves_its_mark() {
     echo "it has the mark of a shell, and no shell"
     return 1
   fi
+}
+# What a release makes of a shell, in every layout: one that asks for a signature, or none. The byte behind the mark
+# is the kind: 1 is open, 2 is signed, and 3 has no key.
+releases() {
+  local AURIS_PROFILE choice kind key=target/logs/no-key.pub built=target/esp32/xtensa-esp32-none-elf/release
+  # Nobody has a key for this one, but the compiler does not know that.
+  printf '%065d' 0 >"$key"
+  for AURIS_PROFILE in micro lite-1m lite-512k nano; do
+    export AURIS_PROFILE
+    choose_layout || return
+    for choice in "auris/shell-signed" "auris/shell-signed,auris/shell-control" "auris/shell-off"; do
+      AURIS_SHELL_KEY=$PWD/$key build_esp32 -p auris-bootloader-esp32 -p example-esp32-shell-test $layout_args \
+        --features "example-esp32-shell-test/key,example-esp32-shell-test/adc,$choice" &&
+        scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-shell-test" 0.0.1 \
+          "target/flash/$AURIS_PROFILE-release" || return
+      for kind in 1 2 3; do
+        if [ "$kind" = 2 ] && [ "$choice" != auris/shell-off ]; then
+          LC_ALL=C grep -qaF $'\x01AurisShell\x01'"$(printf "\\x$kind")" "target/flash/$AURIS_PROFILE-release/app.bin" ||
+            { echo "$choice in $AURIS_PROFILE has no shell that asks for a signature"; return 1; }
+        elif LC_ALL=C grep -qaF $'\x01AurisShell\x01'"$(printf "\\x$kind")" "target/flash/$AURIS_PROFILE-release/app.bin"; then
+          echo "$choice in $AURIS_PROFILE has a shell of kind $kind"
+          return 1
+        fi
+      done
+    done
+  done
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {
