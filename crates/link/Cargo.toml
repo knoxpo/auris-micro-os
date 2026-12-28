@@ -1,0 +1,11 @@
+[package]
+name = "auris-link"
+description = "Frames with a checksum on a serial line that also carries text, and the one reader of that line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+auris-boot.workspace = true

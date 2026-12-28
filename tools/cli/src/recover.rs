@@ -13,7 +13,7 @@ use auris_boot::{
     IMAGE_RECORD_LEN, ImageRecord, Slot, crc32,
     recovery::{MAX_REQUEST, PART, Reason, Reply, Request},
 };
-use auris_ota_link::{Receiver, encode, room};
+use auris_link::{Receiver, encode, room};
 use auris_pack::layout;
 
 use crate::{

@@ -17,9 +17,8 @@
 //! | 131 | Done | Release, 4 bytes |
 //! | 132 | Refused | Reason, 1 byte |
 
+use auris_link::{Frame, Writer};
 use auris_ota::{Error, MAX_MANIFEST, NotReady, Refusal, Signature};
-
-use crate::frame::{Frame, Writer};
 
 /// No part is longer, which is one sector of flash. The device may ask for shorter ones.
 pub const MAX_PART: usize = 4096;

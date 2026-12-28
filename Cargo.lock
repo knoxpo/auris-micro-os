@@ -101,7 +101,7 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
- "auris-ota-link",
+ "auris-link",
 ]
 
 [[package]]
@@ -125,6 +125,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-link",
  "auris-ota",
  "auris-ota-link",
  "auris-pack",
@@ -180,6 +181,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-link"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+]
+
+[[package]]
 name = "auris-macros"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -216,6 +224,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-kernel",
+ "auris-link",
  "auris-ota",
  "auris-storage",
  "auris-supervisor",

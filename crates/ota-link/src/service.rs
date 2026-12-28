@@ -1,13 +1,10 @@
 //! The device's side.
 
 use auris_boot::{Flash, IMAGE_RECORD_LEN, ImageRecord};
+use auris_link::{Receiver, encode, room};
 use auris_ota::{Device, Error, NotReady, Update, Verifier};
 
-use crate::{
-    MAX_PRODUCT, Reason, Receiver, Reply, Request, State,
-    frame::{encode, room},
-    release_id,
-};
+use crate::{MAX_PRODUCT, Reason, Reply, Request, State, release_id};
 
 /// The longest part that a device takes. The computer waits for a reply after each one, so no bytes
 /// arrive while flash is erased. A longer part would need a larger buffer and save little time.
