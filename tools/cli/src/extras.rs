@@ -1,7 +1,7 @@
 //! Code that a program holds only if something in the project asks for it: radio, ADC, update and
 //! battery. `auris build` refuses it otherwise.
 
-use auris_board::{Board, is_optional};
+use auris_board::{Board, is_driver};
 
 use crate::{packages::Package, program};
 
@@ -82,9 +82,10 @@ impl Extra {
     ) -> Found {
         let mut found = Vec::new();
         let mut asked_by = Vec::new();
-        let ours = |p: &Package| p.auris && is_optional(&p.name);
+        let ours = |p: &Package| p.auris && (is_driver(&p.name) || p.name == "auris-power");
         // Being compiled is enough, because code from C has no source file here. Every program
-        // compiles our own optional packages, which have none, so those count further down.
+        // compiles our own drivers of devices and the power service, which have none, so those count
+        // further down.
         for package in packages.iter().filter(|p| p.name != root && !ours(p)) {
             if self.is_package(&package.name) {
                 found.push(package.name.clone());

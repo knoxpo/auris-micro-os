@@ -39,10 +39,10 @@ pub const KEYWORDS: &[&str] = &[
     "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
-/// Whether this is a package of Auris that every program compiles, although not every program needs it:
-/// the drivers of devices, and the power service. The linker keeps what the project asks for.
-pub fn is_optional(package: &str) -> bool {
-    package == "auris-power" || drivers::DRIVERS.iter().any(|d| d.name == package)
+/// Whether this is a package of Auris that drives a device. Every program compiles all of them, and
+/// the linker keeps those that the board file names.
+pub fn is_driver(package: &str) -> bool {
+    drivers::DRIVERS.iter().any(|d| d.name == package)
 }
 
 /// Only `power` works. The others are planned, and their names are known so that the message can say it.
