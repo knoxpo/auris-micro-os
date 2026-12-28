@@ -200,7 +200,7 @@ device.
 |---|---|---|---|
 | Hello, Prove | yes | yes | yes |
 | Read the device, sync, telemetry | | yes | yes |
-| Take and release a lease | | yes | yes |
+| Take and release a lease | | yes, if a user has a command that needs it | yes |
 | Commands of the product with `role = "user"` | | yes | yes |
 | Commands with `role = "owner"` | | | yes |
 | Set the name, remove all other phones | | | yes |
@@ -208,8 +208,8 @@ device.
 | Open pairing, factory reset | Only at the device | Only at the device | Only at the device |
 
 `Connection` in `crates/protocol` already checks the role of each request. The owner has no right to a lease that a user
-holds, and a user can renew it again and again. [Whether that stays](connect-protocol.md#what-c4-had-to-decide) is
-open.
+holds. But once the owner has asked for it, the user [cannot renew it](connect-protocol.md#when-another-phone-asks), and
+the owner is next. The same holds the other way round.
 
 ## Two phones, and coming back
 

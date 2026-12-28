@@ -152,7 +152,7 @@ IDs of the product are 1 to 126, because kind 255 is `Refused` in every group.
 | `01` | 132 | Done | Nothing | |
 | `02` | 1 | Sync | Start number `u32`, revision `u32` | user |
 | `02` | 129 | Synced | Start number `u32`, revision `u32` | |
-| `03` | 1 | Take | Scope `u8`, time in ms `u16` | user |
+| `03` | 1 | Take | Scope `u8`, time in ms `u16` | user, or owner if only an owner can use that lease |
 | `03` | 2 | Release | Scope `u8` | user |
 | `03` | 129 | Given | Scope `u8`, time in ms `u16` | |
 | `03` | 130 | Released | Scope `u8` | |
@@ -316,7 +316,8 @@ compares them.
 1. The phone sends a request with a new number.
 2. The device checks, in this order: length of the message and its number, major versions, group and
    kind, Hello and proof, role, fields, lease, room in the queue. The first check that fails decides the
-   answer. So a number that still waits is `Malformed`, whatever else is wrong with the message.
+   answer. So a number that still waits is `Malformed`, whatever else is wrong with the message. For `Take`,
+   the role is checked after the fields, because the scope says which role is needed.
 3. A command goes into the queue. The program takes it, decides, and answers. **It gets a typed
    value and never a pin** (PRD).
 4. The device sends exactly one reply or `Refused`. Replies may come in another order, and the
@@ -344,7 +345,7 @@ So commands should name a goal (“level 40”) and not a step (“10 more”).
 | 9 | Busy | The queue is full | After `wait` |
 | 10 | OutOfRange | A field is outside its limits | No |
 | 11 | NeedsLease | This phone does not hold the lease | After Take |
-| 12 | LeaseTaken | Another phone holds it | After `wait`, if that phone does not renew it |
+| 12 | LeaseTaken | Another phone holds it, or has asked for it. [The holder gets this too](#when-another-phone-asks) | After `wait` |
 | 13 | NotNow | The program says no in its present state | After a change |
 | 14 | Failed | The device tried, and it did not work | The person decides |
 | 128 to 255 | | Reasons of the product, named in its schema | |
@@ -423,8 +424,8 @@ another one has subscribed.
 Two phones must not steer the same thing at once. A command with `lease` in the schema works only
 for the phone that holds that lease.
 
-- One phone holds a scope at a time. `Take` again renews it. The app does so at less than half of
-  the time.
+- One phone holds a scope at a time. `Take` again renews it, [until another phone asks for
+  it](#when-another-phone-asks). The app does so at less than half of the time.
 - The device sets the time: what the app asked for, but at most the limit. The clock of the phone
   does not matter.
 - It ends at `Release`, when its time is up, or **when the connection ends**. It never survives a
@@ -432,21 +433,62 @@ for the phone that holds that lease.
 - The program is told when it ends, and brings what it controls into its safe state. After a lost
   connection, an output stays off until someone acts on the device. The PRD asks this of the
   reference program, and here it holds for every lease. A new lease does not turn it on again.
-- Nobody can take a lease away, not even the owner. **The wait is at most the limit below only if the other
-  phone does not renew.** A phone that always renews in time keeps its lease for as long as it is connected.
-  [Whether that stays](#what-c4-had-to-decide) is open. A stop button on the device always works, with or
-  without a lease.
+- Nobody can take a lease away, not even the owner. But nobody can keep one for ever while another phone
+  waits. A stop button on the device always works, with or without a lease.
 - The program is told of each end exactly once. **Until it knows, nobody gets that lease**, and `Take` is
   `Busy`. So a new holder never finds an output that the old one left on.
 - A command can wait in a queue while its lease ends. So the lease is checked again right before the program
   does the command. It has to be the same lease: a command that came under an earlier one is refused, also if
   the phone holds a new one. A renewed lease is the same one.
 - `Ended` goes to the phone that held the lease, if the time was up. After `Release`, the reply is enough.
-- `Release` from a phone that does not hold the lease gets `Released` too, and changes nothing. So a phone can
-  send it again after a lost reply. A scope that does not exist, or a time of 0, is `OutOfRange`.
+- `Release` from a phone that does not hold the lease gets `Released` too. So a phone can send it again after a
+  lost reply. If it was waiting for the lease, it does not wait any more. Otherwise nothing changes. A scope that does not exist, or a time of 0, is `OutOfRange`.
 
 A lease prevents confusion. It is not a safety function: that belongs in the device, and works
 without any phone.
+
+### When another phone asks
+
+**A phone cannot renew its lease once another phone has asked for it.** The owner decided this on 28 December
+2026. The details were chosen while building:
+
+| | What happens | Why |
+|---|---|---|
+| The holder wants to renew | It gets `LeaseTaken`, and `wait` is the time that it still has. It keeps the lease for that time | The holder knows that it holds the lease, so for it this reason can only mean that another phone wants it. The app can say: “Another phone wants to steer. 4 seconds left.” `Busy` and `NotNow` have other causes too. An app that does not know this rule stops steering too early, and never too late |
+| The other phone | It gets `LeaseTaken` as before, and `wait` until the lease ends. Then it has the **next turn** | |
+| At the end | The output goes off first, and the program hears of the end. Until then, everybody gets `Busy` | As at each other end |
+| The holder is faster than the phone that waits | It gets `LeaseTaken`, until the other one came or its turn is over | Both were told the same time. Otherwise the faster one would win each time, and the other one would never steer |
+| How long a request counts | For the `wait` that the phone was told, and 2 seconds more. At least 2 seconds after the program has heard of the end | The phone may come at that time, and the way over the radio takes some time. A slow program must not cost it its turn |
+| The holder lets go early, or its connection ends | The turn still lasts as long as that. The phone that waits can take the lease at once, but nobody tells it | It is told to come later. If its turn ended before, a holder that lets go and comes back at once would always win |
+| The phone that waits disconnects, or sends `Release` | It does not count any more, and the holder can renew | |
+| It never asks again | The lease ends once. After its turn, everybody can get it, and the old request does not count for the new lease | |
+| It asks twice | The same as once. The first request counts, and its turn does not get longer | Otherwise asking again and again would keep the lease from everyone while nobody steers |
+| Several leases | Each has its own next phone | |
+| No proof, another major version, a role that cannot use the lease, a time of 0, or an earlier connection | It does not count, and is refused with its own reason | Who cannot steer must not end the lease of someone who does |
+
+**A role that cannot use the lease** is new here: `Take` is `NotAllowed` for a user if only an owner has commands
+that need that lease. Before, a user could take such a lease and keep the owner from it. For the same reason,
+`Take` is `Version` for an app with another major version of the product's messages.
+
+**Two phones that both want to steer take turns.** The output goes off at each change, and somebody has to act on
+the device again. A phone waits at most for one lease of the other one, and before that for the rest of its turn, if
+it asks again when it was told to. An app that wants the whole time has to ask for all of it at once, because it may
+not get more.
+
+**A phone can ask only to annoy the other one.** It cannot take the lease away. If it never uses its turn, the
+holder loses 2 seconds after each lease. If it uses each turn, both steer about half of the time. That needs a proof
+and a role, so it is someone who has the label code. What helps is that the owner removes that phone with
+`ForgetOthers`, which no program has yet. A phone that keeps asking is not slowed down.
+
+An app does this:
+
+- It asks again after `wait`, or a little earlier. `Take` can come as often as the app likes.
+- If the holder gets `LeaseTaken`, it says that another phone wants to steer, and shows the time that is left. It
+  can go on until `Ended`, or let go early with `Release`.
+- If the person no longer wants to steer, the app sends `Release`, also while it waits.
+
+There is one place for the next phone, because there are two phones. With three, the third one is refused and not
+remembered, so it has no promise that its turn comes.
 
 ## Limits
 
@@ -460,8 +502,8 @@ those of the code, from a test. The others are calculated.
 | Commands that wait | 4, of at most 128 bytes | 512 bytes |
 | Telemetry that waits | 8, of at most 64 bytes | 560 bytes |
 | State records | 16, together 256 bytes | 536 bytes: the records, their revisions and lengths, and the marks of two phones |
-| Leases | As in the schema | 8 bytes, and 20 for each |
-| **Sum**, with one lease | | **3,684 bytes** of the 8 KiB that the PRD plans |
+| Leases | As in the schema | 8 bytes, and 36 for each |
+| **Sum**, with one lease | | **3,700 bytes** of the 8 KiB that the PRD plans |
 | Requests without a reply, for each phone | 4 | |
 | Phones that the device knows | 4 | In flash |
 | Name | 32 bytes | In flash |
@@ -496,6 +538,7 @@ channel is needed for that.
 | Between two frames of a message | 5 s | The message is dropped |
 | Reply, seen by the app | 5 s | The app says “not known” and syncs. It does not say “failed” |
 | Lease | At most 10 s | The lease ends |
+| Turn of the phone that waits for a lease | 2 s after the time that it was told | Every phone can get the lease |
 
 **The limits for encryption, Hello and the proof are built** in `crates/connect`, which disconnects the phone.
 No phone can end the last stage yet, so the device ends each connection after at most 95 seconds. The place is free
@@ -618,7 +661,7 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
 | Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. By taking no packets, make the other phone wait, lose its messages and [get it disconnected](#what-the-way-over-bluetooth-had-to-decide), also without pairing. Try codes after the button was pressed | Send a command or become the owner |
 | Relays during pairing | Break it off. Read and change messages if they are **not** sealed | Read or change sealed messages |
-| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, keep a lease for as long as he is connected | Take over from an owner, without a factory reset |
+| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, steer for as long as he is connected if nobody else wants to, and otherwise about half of the time | Take over from an owner, without a factory reset |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
 | Has the unlocked phone of the owner | Everything that the owner can | |
 | Sends wrong bytes | Get errors, and be disconnected | Fill the memory, since every size is fixed |
@@ -654,7 +697,7 @@ Bluetooth is tested there too, in `crates/auris/tests/connect.rs`, with the real
 
 A simulation in `crates/protocol/src/tests/simulation.rs` has one device and two phones, and moves every
 message as frames. It makes 200 disconnects of the four kinds in turn, with changes from fixed random numbers,
-and does this four times. In two of them the clock wraps on the way. A third of the breaks is followed by
+and does this four times. Both phones want the same lease, ask for it at any time, and lose interest again. In two of them the clock wraps on the way. A third of the breaks is followed by
 another one before all is well. A second test breaks the connection after each single frame of a Hello, a
 sync, a lease and three commands, in each of the four ways.
 
@@ -663,6 +706,7 @@ sync, a lease and three commands, in each of the four ways.
 | The state of the app is that of the device | Compared after each break, for both phones |
 | Only changed records with the same start number, all after a restart | Compared with a count that the test keeps itself |
 | A lease and its output are gone after each break | Checked in each step, also that each end comes once |
+| [No renewal while another phone waits](#when-another-phone-asks) | Compared at each `Take` with a count that the test keeps itself, from the waits that the phones were told. Also that the output is off before the next phone gets the lease |
 | A command is not sent again, unless it may be | Counted, also with lost replies |
 | A break leaves nothing behind | In a message and in a sync. **Not in a proof, which does not exist** |
 | Memory use is the same | Every size is fixed. A place that is not given back would stop the third connection |
@@ -815,8 +859,7 @@ What is still open:
 ## What C4 had to decide
 
 This page left these open. For the first six, the smallest safe answer is built, and is described in its
-section. The owner can still change each of them. **The seventh waits for the owner.** Built is only what this
-page said before.
+section. The owner can still change each of them. **The owner decided the seventh** on 28 December 2026.
 
 | | Question | Built |
 |---|---|---|
@@ -826,17 +869,17 @@ page said before.
 | 4 | Does `Release` need the lease? | No. It gets `Released` and changes nothing |
 | 5 | What does `Sync` get from a phone with another major schema? | `Version` |
 | 6 | What does a second `Sync` do while one is running? | It takes the place of the first, which gets `NotNow` |
-| 7 | May a phone renew its lease for ever, while another one waits? | Yes, also a user while the owner waits. Not decided |
+| 7 | May a phone renew its lease for ever, while another one waits? | **No.** Once another phone has asked, the lease ends at its time, and that phone is next. [The details](#when-another-phone-asks) |
 
-For the seventh, there are four ways:
+For the seventh, there were four ways, and the second was chosen:
 
-- **It stays.** Then only a stop button and `ForgetOthers` help. The button gives the owner no lease, and no
+- It stays. Then only a stop button and `ForgetOthers` help. The button gives the owner no lease, and no
   program has `ForgetOthers` yet.
-- **No renewal once another phone was refused.** Then the wait is at most the limit, for everyone. Two phones
+- **Chosen: no renewal once another phone was refused.** Then the wait is at most the limit, for everyone. Two phones
   that both want the lease take turns, and the output goes off at each change.
-- **A limit for the whole time.** The wait has an end, but a long one, and the output goes off even if nobody
+- A limit for the whole time. The wait has an end, but a long one, and the output goes off even if nobody
   else waits.
-- **The owner can end the lease of a user.** It ends like any other: the output goes off first, and then the
+- The owner can end the lease of a user. It ends like any other: the output goes off first, and then the
   owner can take it. This needs a new message or a new meaning of `Take`.
 
 ## What the way over Bluetooth had to decide
