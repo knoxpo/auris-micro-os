@@ -180,7 +180,12 @@ then stop the build with a message.
 
 ## Size
 
-A program for the ESP32 that only joins frames, checks requests, answers those of the lamp and cuts the
-replies has 6.7 KB of code and constants, with its own test code and what Rust adds. The buffer for a
-message of 512 bytes takes 528 bytes. Without a call, the package adds nothing. This was measured by
-building such a program with the settings of Auris, not by running it.
+| A program for the ESP32 with the messages of a small fan | Code and constants | RAM |
+|---|---|---|
+| It joins frames, checks requests, answers them and cuts the replies | 7,501 bytes | |
+| The same with state, telemetry and leases | 12,628 bytes, 5,127 more | 332 bytes more |
+
+The fan has five records, two leases and two kinds of readings. With 16 records of together 256 bytes, the
+largest readings and one lease, these three take 1,108 bytes of RAM. The buffer for a message of 512 bytes
+takes 528 bytes. Without a call, the package adds nothing. This was measured by
+[building such a program](../benchmarks/connect-sync-041d73f16c85.txt) with the settings of Auris, not by running it.
