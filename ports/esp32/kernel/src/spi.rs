@@ -1,5 +1,8 @@
 //! Lets a thread sleep while an SPI transfer runs, so that others can use the processor, and lets
 //! threads share a bus.
+//!
+//! What is in a `.text` section by name is in flash, unlike the rest of this package: while flash is
+//! written, no thread could go on anyway.
 
 use auris_chip_esp32::{
     pin::{Output, Pin},
@@ -129,7 +132,6 @@ impl SpiDevice {
     /// # Panics
     /// If there is no such mode, or the bus cannot have this frequency.
     #[doc(hidden)]
-    // In flash, unlike the rest of this package: no thread runs while flash is written.
     #[unsafe(link_section = ".text.spi")]
     pub fn new(bus: SpiBus, select: Output, frequency_hz: u32, mode: u8) -> Self {
         Self {

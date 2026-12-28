@@ -368,8 +368,8 @@ inside the chip, and every byte and every length is compared. Meanwhile
 - UART1 is started and stopped more than a hundred times, which UART2 may not notice.
 
 At the end it prints how much of each stack was used, and how much of the processor was left. The emulator has
-too little of this hardware, so nearly all of it fails there. It did show that each second user was refused,
-300 of 300 times. The rest needs the ESP32.
+too little of this hardware, so nearly all of it fails there. It did show that the program ends, and that
+each second user was refused, 300 of 300 times. The rest needs the ESP32.
 
 On the computer, a test starts, resets and stops each block, and compares both shared registers bit by bit:
 nobody else's clock or reset changes.
@@ -394,6 +394,8 @@ and sleeps, and calls each function of the driver once. It was built and not run
 - The stack is the deepest chain of calls in the built program, from its own function on. The empty
   program has 224. Calls through a pointer and a panic are not in it, so it is a lower limit. The handlers have their own stack,
   and take up to 192 bytes there. `io-test` prints what is really used on the ESP32.
+- The threads of `io-test` also hold their own buffers, 200 to 600 bytes. In the emulator, the most that one used
+  was 1488 bytes with SPI and 944 with any other. Many steps fail early there, so on the ESP32 it can be more.
 - `hello`, `buttons` and the bootloader are the same to the byte as before the drivers.
 
 Measuring this found 3.6 KB of code of SPI and 1-Wire in RAM for no reason: the kernel's linker script puts

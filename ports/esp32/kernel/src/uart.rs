@@ -1,5 +1,6 @@
 //! Lets threads sleep while UART1 or UART2 sends, and while they wait for bytes. Both handlers are
-//! in RAM, with all of this package, so that no byte gets lost while flash is written.
+//! in RAM, so that no byte gets lost while flash is written. What threads call is in flash, because no
+//! thread runs meanwhile, and so it names its section. The rest of this package is in RAM.
 
 use core::{
     fmt,
@@ -109,7 +110,6 @@ impl Uart {
     ///
     /// # Panics
     /// If both lines are on one pin, or `tx` is only an input, or no interrupt of level 2 is left.
-    // In flash, unlike the rest of this package: no thread runs while flash is written.
     #[unsafe(link_section = ".text.uart")]
     pub fn new(port: Port, tx: Option<Pin>, rx: Option<Pin>, config: Config) -> Option<Self> {
         let (signals, handler): (_, fn()) = match port {

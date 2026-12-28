@@ -1,4 +1,7 @@
 //! Lets a thread sleep until a pulse input has a whole signal.
+//!
+//! What names its section is in flash, unlike the rest of this package: no thread runs while flash is
+//! written.
 
 use auris_chip_esp32::{
     pin::{Pin, Pull},
@@ -19,7 +22,6 @@ pub struct PulseInput {
 impl PulseInput {
     /// # Panics
     /// As [`Receiver::new`] does.
-    // In flash, unlike the rest of this package: no thread runs while flash is written.
     #[unsafe(link_section = ".text.pulse")]
     pub fn new(pin: Pin, pull: Pull, input: u8, longest_us: u32) -> Self {
         Self {

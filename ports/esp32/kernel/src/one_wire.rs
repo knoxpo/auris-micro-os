@@ -1,4 +1,7 @@
 //! Lets a thread sleep while a 1-Wire bus sends and receives, and lets threads share a bus.
+//!
+//! What names its section is in flash, unlike the rest of this package: no thread runs while flash is
+//! written.
 
 use auris_chip_esp32::{
     one_wire::{BUSES, OneWire},
@@ -77,7 +80,6 @@ impl ThreadOneWire<'_> {
 }
 
 impl Bus for ThreadOneWire<'_> {
-    // In flash, unlike the rest of this package: no thread runs while flash is written.
     #[unsafe(link_section = ".text.one_wire")]
     fn reset(&mut self) -> Result<(), Error> {
         let (bus, wait) = self.parts();
