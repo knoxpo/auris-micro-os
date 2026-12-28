@@ -5,6 +5,7 @@ use crate::{
     drivers::{
         ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, LOWER, PULL, Setting, UPPER,
     },
+    power::Power,
     target::Target,
     toml::{File, Section},
 };
@@ -14,6 +15,8 @@ use crate::{
 pub struct Board {
     pub buses: Vec<Bus>,
     pub devices: Vec<Device>,
+    /// `None` if the service is off.
+    pub power: Option<Power>,
 }
 
 #[derive(Debug)]
@@ -140,7 +143,11 @@ pub fn board(
     if later.adc {
         checker.warnings.append(&mut later.glitches);
     }
-    Some(Board { buses, devices })
+    Some(Board {
+        buses,
+        devices,
+        power: None,
+    })
 }
 
 /// What only several devices together can break.

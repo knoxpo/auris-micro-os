@@ -7,6 +7,7 @@ mod check;
 mod drivers;
 mod module;
 mod package;
+mod power;
 mod profile;
 mod target;
 mod toml;
@@ -15,6 +16,7 @@ use std::{cell::RefCell, fmt, fs, path::Path};
 
 pub use check::{Board, Device};
 pub use package::{Binding, Interface, Kind, Package, Part, check_packages};
+pub use power::Power;
 pub use profile::{PROFILES, Profile, profile};
 pub use target::{Target, flash_kib};
 use toml::File;
@@ -37,13 +39,13 @@ pub const KEYWORDS: &[&str] = &[
     "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
-/// Whether this is a package of Auris that drives a device. Every program compiles all of them, and
-/// the linker keeps those that the board file names.
-pub fn is_driver(package: &str) -> bool {
-    drivers::DRIVERS.iter().any(|d| d.name == package)
+/// Whether this is a package of Auris that every program compiles, although not every program needs it:
+/// the drivers of devices, and the power service. The linker keeps what the project asks for.
+pub fn is_optional(package: &str) -> bool {
+    package == "auris-power" || drivers::DRIVERS.iter().any(|d| d.name == package)
 }
 
-/// Planned. Their names are known, so that the message can say that they do not work yet.
+/// Only `power` works. The others are planned, and their names are known so that the message can say it.
 const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power"];
 
 /// What is wrong, or only worth a warning, and where.
@@ -133,10 +135,18 @@ pub fn read_with(
     let profile = profile(id).map_err(|text| one(app.problem("profile", None, text)))?;
 
     let mut problems = Vec::new();
+    let mut power = None;
     if root.has("services") {
         let services = root.table("services").map_err(one)?;
         services.only(SERVICES).map_err(one)?;
-        problems.extend(services.keys().map(|name| {
+        if services.has("power") {
+            let section = services.table("power").map_err(one)?;
+            match Power::read(&section) {
+                Ok(found) => power = Some((section, found)),
+                Err(problem) => problems.push(problem),
+            }
+        }
+        problems.extend(services.keys().filter(|name| *name != "power").map(|name| {
             let text = format!("the service {name} is planned and does not work yet. Remove it");
             services.problem(name, None, text)
         }));
@@ -167,7 +177,12 @@ pub fn read_with(
     }
 
     let mut warnings = Vec::new();
-    let board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    // A device that was refused is not in the board, and would look like a missing one.
+    if let (Some(board), Some((section, power)), true) = (&mut board, power, problems.is_empty()) {
+        problems.extend(power.check(&section, board).err());
+        board.power = Some(power);
+    }
     match board {
         Some(board) if problems.is_empty() => Ok(Project {
             profile,
