@@ -211,18 +211,33 @@ Here the device runs a test build that knows these points. The script asks for o
 |---|---|---|
 | Before | The chip stands still right before the write or the erase. Then the reset line | **A write or an erase that is under way.** Nothing is written at that moment |
 | During | A watchdog in the chip resets it in the middle of the write, the erase or the check | A loss of power. The flash chip keeps its power, and may finish an erase that it has begun |
-| Over and over | The chip repeats the write or the erase, with the old contents back in between, until the reset line ends it. So the end meets one that is under way, almost always | At points 9, 10 and 11, it writes the same bytes again to where they are already, because the rest of the sector is in use |
+| Over and over | The chip goes on with the write or the erase until the reset line ends it | See the next table |
 
-Points 7 and 8 have only the first way, because nothing is written there. Point 3 only reads, so it has the first two. After each end, the version that fits the point has to start, in the right state, and the settings must not be damaged. Then the same update has to go through, and the new version is read from flash and compared with its release. If the write was over before the watchdog came, the script says `missed`, checks what is left all the same, and tries again with half the time.
+Points 7 and 8 have only the first way, because nothing is written there. Point 3 only reads, so it has the first two.
 
-`pull` does the same with real power, at the points that no real cut has met for sure: 3, 4, 5, 6, 9, 10 and 11. That is **7 pulls**, about a minute each. A list such as `4,5,6` after the command takes others.
+An erase takes 20 ms, and a write less than 1 ms. So the test makes a write longer: it splits it into small ones that store one bit more each time. The end then leaves a write that is half done. What it meets in "over and over" depends on the point:
+
+| Points | What the chip does | What the end meets |
+|---|---|---|
+| 1, 5 | It erases, writes a few old bytes back, and erases again | The erase, almost always |
+| 4, 6, and 2 at the start of a sector | It erases the sector and then writes for 0.2 s, again and again | The half-done write, about nine times in ten. **Else the erase before it, which a real update does not have there** |
+| 9, 10, 11, and 2 elsewhere | It writes once, and slowly, because the rest of the sector is in use | The half-done write. **But most of the small writes store what is there already, so a bit seldom changes at that very moment** |
+| 3, only in `pull` | It reads the start of the image again and again | A read. Nothing is written |
+
+"Nine times in ten" is worked out from the times above. At points 4 and 6, the chip measures its own round, and the script prints it and fails if the erase takes more than a quarter.
+
+In all of these, a small write is not the whole write of a real update, which stores all its bytes at once. After each end, the version that fits the point has to start, in the right state, and the settings must not be damaged. Then the same update has to go through, and the new version is read from flash and compared with its release. If the write was over before the watchdog came, the script says `missed`, checks what is left all the same, and tries again with half the time.
+
+`pull` does the same with real power, at the points that no real cut has met for sure: 3, 4, 5, 6, 9, 10 and 11. That is **7 pulls**, about a minute each. A list such as `4,5,6` after the command takes others. At the end, it says what each cut meets. **At 3 that is no write, and at 9, 10 and 11 seldom a bit that changes.** So these 7 pulls do not show a cut in the middle of each real write.
 
 1. Hold the USB cable at the board. Nothing else may give it power. Lines for you start with `>>>`.
-2. Wait for `PULL THE CABLE NOW`. There is no countdown. The device waits, or writes over and over until you pull.
-3. Pull within 50 seconds. After a minute, the device stops writing, to spare the flash. A later pull does not count, and is asked for again.
+2. Wait for `PULL THE CABLE NOW`. There is no countdown. The device waits, or goes on until you pull.
+3. Pull within 50 seconds. After a minute, the device stops, to spare the flash. A later pull does not count, and is asked for again.
 4. Plug it in again when the script says so, and leave it in until the next message.
 
-One minute of erases is about 3,000 for one sector, which lasts for about 100,000. The script ends as `cuts` does, with exit code 0, 1, or 3 if a point was not met.
+At point 5, one minute is about 3,000 erases of one sector, which lasts for about 100,000. At 4 and 6 it is about 300. The script ends as `cuts` does, with exit code 0, 1, or 3 if a point was not met.
+
+`points` prints a `SEED`. The same one gives the same waits and places again, also for a list of points. Which operation the reset meets in the flash chip still differs from run to run.
 
 Both run with `emulator` too, and `NO_PERSON=1` works for `pull` on the board. That tests only the scripts. In the emulator, an erase takes no time, so it skips the resets in the middle of one.
 
