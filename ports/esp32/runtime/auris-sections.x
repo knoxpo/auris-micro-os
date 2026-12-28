@@ -56,8 +56,16 @@ SECTIONS
     . = ALIGN(4);
   } > code
 
+  /* Refused below. */
+  .tdata : { *(.tdata .tdata.*) } > constants
+  .tbss (NOLOAD) : { *(.tbss .tbss.*) } > constants
+  .init_array : { KEEP(*(.preinit_array .init_array .init_array.* .ctors .ctors.*)) } > constants
+
   /DISCARD/ : { *(.eh_frame .eh_frame.* .eh_frame_hdr .gcc_except_table .gcc_except_table.*) }
 }
+
+ASSERT(SIZEOF(.tdata) + SIZEOF(.tbss) == 0, "a variable for each thread, such as _Thread_local in C, does not work in Auris");
+ASSERT(SIZEOF(.init_array) == 0, "a function that runs before main, such as a constructor in C, does not work in Auris");
 
 /* The stack takes what is left of the main data RAM and grows down from its end. */
 _stack_top = ORIGIN(main_data) + LENGTH(main_data);
