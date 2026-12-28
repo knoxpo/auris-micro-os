@@ -38,7 +38,7 @@ git -C ~/auris-packages pull --ff-only
 | `--features <LIST>` | Features to turn on, such as `a,b` |
 | `--no-default-features` | Without the features that are on by default |
 | `--allow-build-scripts` | Adds it without asking, even if packages run code on your computer |
-| `--checkout <DIR>` | The checkout whose names it compares with. Without it, `~/auris-packages` |
+| `--checkout <DIR>` | The checkout whose names it compares with. Without it, the folder in the variable `AURIS_CHECKOUT`, or `~/auris-packages` |
 
 A version goes behind the name, such as `acme-pressure@1.2`.
 
@@ -62,7 +62,7 @@ A package can also bring others that only Windows or Linux needs, for example. Y
   Only for other systems: small-os 1.0.0, from crates.io, with a build script
 ```
 
-**This protects you only while you add a package.** `cargo build`, `auris build` and editors run build scripts without asking. So look at somebody else's project before you open or build it.
+**This protects you only while you add a package.** `cargo build`, `auris build` and editors run build scripts without asking. For `auris build`, a project can [refuse all of them](build.md#packages-that-it-refuses). So look at somebody else's project before you open or build it.
 
 **The same goes for `auris add` in somebody else's project.** It uses the settings for Cargo in that project, from `.cargo/config.toml`. It does not start a compiler that they name. But other settings there can still start a program or load a library, such as one for passwords. So look at that file first.
 
@@ -77,6 +77,7 @@ These end with exit code 1, and your project stays as it is:
 | A package from Git that brings one with a name of Auris or of your registry, from another address | You did not choose that address. It is right if you added it yourself, or if the project has such packages from there already |
 | A package from `auris-private` that the checkout does not have | The names were compared with another registry than the one Cargo uses |
 | A package that does not fit the chip or the profile of the project, or has wrong metadata | [`auris build`](build.md) would refuse it too |
+| A package that runs code, if the project says `build_scripts = "refuse"` | [`auris build`](build.md#packages-that-it-refuses) would refuse it too. `--allow-build-scripts` does not change that |
 | A project whose own settings give `auris-private` another address than yours | It could show packages of somebody else under that name. So it also stops if only the project names one, and your own settings do not |
 | A project that is only one part of a larger Cargo workspace | Its `Cargo.toml` alone does not say everything. Use `cargo add` there |
 
@@ -90,4 +91,4 @@ It makes a copy of your `Cargo.toml` and `Cargo.lock` in a folder below `~/.auri
 
 ## What is tested
 
-On one Mac, with registries that the tests make themselves and without a network: the questions and refusals above, and a driver that was published, added to a project from `auris new` and built into an image for the ESP32. That image was not run. Not tried: a registry on a real host, a download over the network, an editor that is open meanwhile, Windows and Linux. Ctrl-C at the question changes nothing. In the short moment after it, while Cargo changes the project, it can leave `Cargo.toml` changed.
+On one Mac, with registries that the tests make themselves and without a network: the questions and refusals above, and a driver that was published, added to a project from `auris new` and built into an image for the ESP32. That image ran in the emulator, where the driver measured with a simulated sensor, and not on a board. Not tried: a registry on a real host, a download over the network, an editor that is open meanwhile, Windows and Linux. Ctrl-C at the question changes nothing. In the short moment after it, while Cargo changes the project, it can leave `Cargo.toml` changed.
