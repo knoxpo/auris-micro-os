@@ -1,6 +1,6 @@
 ---
 description: Talk to a device with a serial line on UART1 or UART2, and hear about every byte that was lost.
-branch: feature/io-uart
+branch: feature/io-drivers
 code:
   - crates/auris/src/wiring/uart.rs
   - ports/esp32/kernel/src/uart.rs

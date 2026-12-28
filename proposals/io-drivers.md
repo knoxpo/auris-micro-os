@@ -148,8 +148,9 @@ stop_bits = 1                   # 1 or 2
   and UART2 has no reset of its own. So a FIFO is emptied by reading, and that bit is not used.
 - **Left out.** Flow control and RS-485, because they need more pins and a device to test with. DMA, 7 bits,
   finding out the speed, waking from sleep, and async.
-- **Cost.** 1.3 KiB of RAM: 512 bytes and the places of the gaps, for both ports, also if the board file names
-  only one. And 1.1 KiB for the handler, and one line of level 2 for each port that it names.
+- **Cost.** For each port that the board file names, 656 bytes of RAM, most of it the buffer, and one line
+  of level 2. The handler takes 0.6 KiB of the RAM for code, and with both ports 1.1 KiB. See
+  [the measurement](#what-each-driver-costs).
 
 ## SPI
 
@@ -201,8 +202,8 @@ mode = 0                        # 0 to 3
   settings of the input for each speed, and only a real device can show that those are right. DMA: with it, large displays would need less of the processor. It needs buffers in one part
   of the RAM and is most of the work, so it can come when a program needs it. Being a device on somebody
   else's bus, two or four data lines, one shared data line, least significant bit first, and async.
-- **Cost.** No buffer. One line of level 1 for each bus. About 4 KB of the RAM for code, because the kernel's
-  linker script puts everything there that names a type of the kernel. I2C costs about as much.
+- **Cost.** No buffer. One line of level 1 for each bus. None of its own code is in RAM. See
+  [the measurement](#what-each-driver-costs).
 
 ## PWM
 
@@ -354,6 +355,49 @@ roadmap. SPI2 and SPI3 move no bytes there: 2 checks of `spi-test` pass and 22 f
 `examples/esp32/pulse-test` has the last three rows, and ends with one line. In the emulator it runs to that line,
 but the emulator has neither this LEDC nor this RMT: 24 of its 32 checks fail there, and the 8 that pass mostly
 expect that nothing happens. So it only shows that the program ends and that each wait has an end.
+
+### All at once
+
+`examples/esp32/io-test` uses UART1, UART2, SPI2, SPI3, two PWM outputs, two pulse inputs, two 1-Wire buses
+and I2C at the same time, in six threads, also with nothing connected. Each output is heard by an input
+inside the chip, and every byte and every length is compared. Meanwhile
+
+- others ask for each block again and again, and have to be refused,
+- all threads stand still for 5 ms at a time, as when flash is written,
+- SPI2 is held in its reset five times, which only its own driver may notice,
+- UART1 is started and stopped more than a hundred times, which UART2 may not notice.
+
+At the end it prints how much of each stack was used, and how much of the processor was left. The emulator has
+too little of this hardware, so nearly all of it fails there. It did show that each second user was refused,
+300 of 300 times. The rest needs the ESP32.
+
+On the computer, a test starts, resets and stops each block, and compares both shared registers bit by bit:
+nobody else's clock or reset changes.
+
+## What each driver costs
+
+Each number is what a program with this driver has more than the same program without it. The program prints
+and sleeps, and calls each function of the driver once. It was built and not run, in bytes:
+
+| Driver | Flash | Of that, copied to RAM as code | RAM for data | Stack of the thread |
+|---|---|---|---|---|
+| UART, one port | 5468 | 1644 | 724 | 304 |
+| SPI, one bus and one device | 8448 | 3620 | 104 | 368 |
+| PWM, one output | 1996 | 0 | 0 | 160 |
+| Pulse capture, one input | 3800 | 1128 | 32 | 304 |
+| 1-Wire, one bus | 9436 | 3620 | 96 | 320 |
+| All five | 21,236 | 4604 | 924 | 480 |
+
+- Most of the code in RAM belongs to the kernel: semaphores, and for SPI and 1-Wire also the mutex that lets
+  threads share a bus. The empty program does not need them, but most programs have them already. So all
+  five together cost much less than their sum. Only the handler of UART is in RAM itself, 579 bytes.
+- The stack is the deepest chain of calls in the built program, from its own function on. The empty
+  program has 224. Calls through a pointer and a panic are not in it, so it is a lower limit. The handlers have their own stack,
+  and take up to 192 bytes there. `io-test` prints what is really used on the ESP32.
+- `hello`, `buttons` and the bootloader are the same to the byte as before the drivers.
+
+Measuring this found 3.6 KB of code of SPI and 1-Wire in RAM for no reason: the kernel's linker script puts
+everything there that has a type of the kernel in its name. It is in flash now.
 
 ## What building changed
 

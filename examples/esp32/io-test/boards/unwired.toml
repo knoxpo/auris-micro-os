@@ -1,0 +1,81 @@
+# Every block at once, for a bare development board. Nothing may be connected to these pins: the test
+# drives them, and joins outputs and inputs inside the chip. So the warnings about the resistors and
+# about pin 5 are right.
+schema = 1
+
+[board]
+name = "Unwired board with every peripheral"
+target = "esp32-wroom-32"
+test_only = true
+
+[buses.uart1]
+type = "uart"
+bind = { tx = 17, rx = 16 }
+baud = 115200
+
+[buses.uart2]
+type = "uart"
+bind = { tx = 13, rx = 14 }
+baud = 115200
+parity = "even"
+
+[buses.spi2]
+type = "spi"
+bind = { sck = 18, mosi = 23, miso = 34 }
+
+[buses.spi3]
+type = "spi"
+bind = { sck = 26, mosi = 27, miso = 36 }
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+
+[buses.onewire0]
+type = "one-wire"
+bind = { data = 19 }
+
+[buses.onewire1]
+type = "one-wire"
+bind = { data = 33 }
+
+[devices.display]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 4 }
+frequency_hz = 1000000
+mode = 0
+
+[devices.card]
+driver = "auris-spi-device"
+bind = { bus = "spi3", cs = 32 }
+frequency_hz = 10000000
+mode = 3
+
+[devices.clock]
+driver = "auris-i2c-device"
+bind = { bus = "i2c0" }
+address = 0x68
+
+[devices.fan]
+driver = "auris-pwm"
+bind = { output = 25 }
+frequency_hz = 25000
+
+[devices.backlight]
+driver = "auris-pwm"
+bind = { output = 5 }
+frequency_hz = 1000
+active_low = true
+
+# The test makes it listen to the fan.
+[devices.fan_signal]
+driver = "auris-pulse-input"
+bind = { input = 35 }
+longest_us = 100
+
+# And this one to the backlight.
+[devices.light_signal]
+driver = "auris-pulse-input"
+bind = { input = 39 }
+longest_us = 2000

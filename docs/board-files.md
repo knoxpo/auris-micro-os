@@ -256,6 +256,7 @@ For code that takes the traits of `embedded-io`, there is `board.uart1.in_thread
   run on the ESP32.
 - PWM, pulse inputs and 1-Wire. They are built and pass tests with simulated registers, and have not run on the
   ESP32. `scripts/run.sh pulse-test 60 "pulse tests done"` will test them there, with nothing connected.
+- All of these at once. `scripts/run.sh io-test 90 "io tests done"` will test that, with nothing connected.
 
 The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
 all of these devices.

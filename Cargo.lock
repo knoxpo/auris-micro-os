@@ -997,6 +997,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-io-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+]
+
+[[package]]
 name = "example-esp32-kernel-test"
 version = "0.1.0-preview.1"
 dependencies = [
