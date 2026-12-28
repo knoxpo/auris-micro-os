@@ -44,14 +44,24 @@ Where this differs from the plan below:
   again, and drops half a line.
 - **The mark** is 12 fixed bytes in the program, and one that says that the shell is open. Only a program that
   starts a shell has them. `auris ota sign` looks for them in the whole image, whatever the kind is.
-- **The build report does not say yet** that a program has the shell.
+- **`auris build` and `auris flash` say** that a program has an open shell, and warn if it is also signed for
+  signed start. They do not refuse it. So **until step 4, a signed program can have an open shell:** whoever
+  makes a device with `auris flash` has to heed the warning. In Nano nothing else looks, because
+  `auris ota sign` never works there. The build report itself does not name the shell yet.
+- **A line at the plain prompt does not run if anything got lost since the prompt,** also if no character had
+  come before that. In step 3 the name of an app comes first, and what is left without it could be a command.
 - **`priority` changes only threads that the program names.** All others count as threads of the system: `idle`,
   the supervisor, the end of the trial and the radio.
 - **`restart` is also refused if flash does not say** whether the version is on trial.
 - **Each command has a session of its own.** So a device that restarted meanwhile always says that it does not
   know the session, and `auris shell` never sends a command into a new start of the device.
-- **`auris shell` waits about 15 seconds** for the end of a command, and then says that nobody knows if it ran.
-  No built-in command takes that long. Step 3 has to look at this again, for commands of a program.
+- **`auris shell` waits about 15 seconds** for the end of a command or for new output, and then says that nobody
+  knows if it ran. In a script, a command has at most 60 seconds and 1 MiB of output, so that a script always
+  ends. No built-in command takes that long. Step 3 has to look at this again, for commands of a program.
+- **`auris shell` asks for the list of commands for 5 seconds at most,** and again when another program or version
+  runs. The program of step 3 can have many more commands, so that time has to be looked at again.
+- **A window that gets narrower** can leave old copies of the line on the screen, in terminals that wrap old
+  lines again. Moving up further would remove output in the terminals that do not, so `auris` leaves it.
 - **The history is gone** when `auris shell` ends. It is in no file.
 - **`crashes` reads the records in its own way.** The way of `auris::crash_record` has several records on the
   stack at once, and overran the 4 KiB of the shell. The test in the emulator found that.
@@ -409,7 +419,8 @@ the shell does not need them.
 | 7 | Files | Each command works on a volume in RAM and one in flash |
 
 Until step 4 is done, `auris ota sign` refuses every program that has the shell. This works since step 1.
-`auris flash` still writes such a program, because that is what development needs.
+`auris flash` still writes such a program, because that is what development needs. If it is signed for signed
+start, `auris build` and `auris flash` warn.
 
 Step 7 waits for step 5 of the storage proposal, which brings files into the `auris` package. Settings need
 the typed names from there too.

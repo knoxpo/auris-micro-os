@@ -48,6 +48,8 @@ The bootloader comes last, when a complete program is in place. The board restar
 
 Before it writes, `auris flash` reads the start of the bootloader on the board, to see whether [signed start](../ota/signed-start.md) is on there. It then stays on. If the project has a start key and there is no whole Auris bootloader on the board, as after a write that was stopped or on a new board, it writes nothing and asks for `--signed-start on` or `off`. With `--dry-run` it does not look, and shows the same places as always.
 
+A program with the [shell](../sdk/shell.md) is written too, because development needs that. The result says that the shell is open to whoever has the cable. If the program is signed, there is a warning before anything is written.
+
 ## Another profile
 
 Every profile, and each size of `lite`, has its own places in flash. If the board had another one before, `auris flash` replaces the bootloader and the program as usual, and the new program starts. But settings, calibration, factory data and crash records of the old one are not where the new one looks, and some of them are overwritten.

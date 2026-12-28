@@ -13,7 +13,7 @@ code:
 
 A program can answer commands over the USB cable while it runs. These are the first two steps of [a larger plan](../../../../../proposals/device-shell.md). It works in the emulator. **Nobody has run it on the ESP32 yet.**
 
-**It is open to whoever has the cable,** so it is only for development. [`auris ota sign`](../cli/ota.md#auris-ota-sign) refuses a program that has it.
+**It is open to whoever has the cable,** so it is only for development. [`auris ota sign`](../cli/ota.md#auris-ota-sign) refuses a program that has it. `auris build` and `auris flash` do not: they say that the shell is there, and warn if the program is signed for [signed start](../ota/signed-start.md).
 
 ## Add it to a program
 
@@ -76,7 +76,7 @@ lamp> threads
 
 Backspace works. Ctrl-C clears the line, and Ctrl-L shows it again. What the program prints can break into the line that you type.
 
-A line runs only if it is exact, has at most 120 characters, and none of it got lost. Otherwise the shell says why not.
+A line runs only if it is exact, has at most 120 characters, and none of it got lost, not even its start. Otherwise the shell says why not.
 
 A program cannot add commands of its own yet.
 
