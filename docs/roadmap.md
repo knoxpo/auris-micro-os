@@ -14,7 +14,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
-| M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 4 of 12 | The flash driver, the supervisor, and recovery with U-04 are done. The signature check, the update, the settings store, the crash records, the tests of power cuts, and O0 to O2 with O5 are partly done, on `phase/4-ota-core`. Signed updates over the cable work on the ESP32, also after resets at random moments. A real power cut was not tried |
 | M5 to M10 | none | Not started |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
@@ -168,6 +168,12 @@ the same work as an item from the PRD, the two are joined then.
   Done when: a project outside this repository runs threads and prints with this one package, without naming `esp-hal`, and a panic leaves a crash record.
   Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang with all interrupts masked. Both left a record.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
+- [ ] Decorators for main, threads and tasks. *Partly done.* The [proposal](../proposals/decorators.md) is agreed, with the steps D1 to D4.
+  Done when: the "done when" of all four steps is met, and the programs that use the decorators pass on the ESP32.
+  Built: all four steps, `#[auris::main]` on a plain and on an async function, `#[auris::thread]`, and with the feature `async` of the `auris` package `#[auris::task]` and `run_tasks`. `hello`, `bench`, `buttons`, `onboard`, `supervisor-test`, `update-test`, `async-test` and `bluetooth` are written with them, and so is the project of `auris new`. `scripts/check.sh` shows that such a program is the same to the byte as one with that code written by hand, and compares the text and the place of the message for 38 mistakes. Without the feature `async`, `hello` is the same to the byte as before it. The documentation shows the decorators.
+  In the emulator, `supervisor-test` passes except the hang that needs the hardware watchdog, `scripts/update_test.sh` passes in Micro, `async-test` passes, and `hello`, `bench`, `buttons` and `onboard` start and print.
+  Not run on the ESP32 yet: any program with decorators. `bluetooth` was only built, because the emulator has no radio.
+  Missing: those runs, and a try of completion in an editor.
 - [ ] I2C and ADC drivers. *Partly done.*
   Works on the host: whole I2C transfers on a simulated bus, with chunks, clock stretching, refused bytes, stuck lines and dropped transfers, and the ADC's calibration.
   In programs: the board module hands out buses and voltages, and devices in several threads can share a bus. The ADC driver and the noise source of the random numbers cannot use the ADC at the same time. `bus-test`, `board-test` and `chip-test` pass on the ESP32 with that, on 27 December 2026 at commit `df4adf9`. `chip-test` first found a mistake there: a refused second user of the ADC took it away from the first.

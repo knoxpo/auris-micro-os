@@ -473,6 +473,54 @@ cp "$work/Cargo.toml" Cargo.toml
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 
+# The decorators add nothing: a program with them is the same to the byte as one with their code written
+# by hand.
+for way in by_hand decorators; do
+  cp "$repo/crates/auris/tests/same_bytes/$way.rs" src/main.rs
+  auris build >/dev/null
+  cp "$CARGO_TARGET_DIR/$built/device" "$work/$way.elf"
+done
+/usr/bin/python3 -I "$repo/scripts/same_bytes.py" "$work/by_hand.elf" "$work/decorators.elf"
+cp "$work/main.rs" src/main.rs
+
+# Async tasks need the feature `async`, and no package beside `auris`. The first build has dropped what
+# they need from the project's Cargo.lock, so it starts from that of Auris again.
+cp Cargo.lock "$work/Cargo.lock"
+cp "$repo/Cargo.lock" Cargo.lock
+sed 's/"esp32"/"esp32", "async"/' "$work/Cargo.toml" >Cargo.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+#![forbid(unsafe_code)]
+
+use auris::{Spawner, embassy_time::Timer, println};
+
+#[auris::main(priority = 10, stack = 16384)]
+async fn main(spawner: Spawner) {
+    spawner.spawn(blink().unwrap());
+}
+
+#[auris::task]
+async fn blink() {
+    loop {
+        Timer::after_millis(500).await;
+        println!("half a second");
+    }
+}
+END
+CARGO_NET_OFFLINE=true auris build
+no_paths_in_report
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+used = {p["name"] for p in report["packages"] if p["in_image"]}
+assert {"auris-async", "embassy-executor"} <= used, used
+assert report["budgets"][0]["bytes"] < 50 * 1024, report["budgets"]
+END
+cp "$work/Cargo.lock" Cargo.lock
+cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
+
 # An espflash that makes random data. As much as a bootloader may have, and more than the program.
 mkdir "$work/bin"
 printf '#!/bin/bash\n[ "$1" != --version ] || { echo "espflash 4.7.0"; exit; }\nhead -c 49152 /dev/urandom >"${@: -1}"\n' >"$work/bin/espflash"

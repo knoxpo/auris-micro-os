@@ -1,18 +1,14 @@
 //! Auris Micro OS for programs. This is the only package that a program needs.
 //!
-//! A program declares its threads and passes them to [`app!`]:
+//! A thread is a function with a decorator. The one under [`main`] is the first, and lists the others:
 //!
 //! ```
 //! #![no_std]
 //! # extern crate std;
 //! # fn main() {}
-//! use auris::{Duration, Priority, Stack, Thread, ThreadCx};
+//! use auris::{Duration, ThreadCx};
 //!
-//! static STACK: Stack<4096> = Stack::new();
-//! static HELLO: Thread = Thread::new("hello", Priority::new(5), &STACK, hello);
-//!
-//! auris::app!(HELLO);
-//!
+//! #[auris::main(priority = 5, stack = 4096)]
 //! fn hello(cx: ThreadCx) -> ! {
 //!     loop {
 //!         cx.sleep(Duration::from_millis(1000));
@@ -30,6 +26,28 @@ pub use auris_kernel::{
     ThreadInfo, TimedOut, Wait, info, spawn_raw,
 };
 
+/// Runs async tasks in this thread for good. The function that it takes spawns the first ones. Several
+/// threads can each run tasks of their own. Needs the feature `async`.
+///
+/// ```
+/// # fn main() {}
+/// use auris::{ThreadCx, embassy_time::Timer};
+///
+/// #[auris::main(priority = 10, stack = 16384)]
+/// fn lamp(cx: ThreadCx) -> ! {
+///     // Calls that block go here.
+///     auris::run_tasks(&cx, |spawner| spawner.spawn(blink().unwrap()))
+/// }
+///
+/// #[auris::task]
+/// async fn blink() {
+///     loop {
+///         Timer::after_millis(500).await;
+///     }
+/// }
+/// ```
+#[cfg(feature = "async")]
+pub use auris_async::run as run_tasks;
 /// Makes the module `board` from `auris.toml` and the board file that it names. Use it once,
 /// at the top of the program.
 ///
@@ -50,8 +68,95 @@ pub use auris_kernel::{
 /// }
 /// ```
 pub use auris_macros::board;
+/// Makes a function the first thread of the program. Use it once.
+///
+/// It takes the settings of [`thread`], and two for the whole program:
+///
+/// - `threads`, the other threads, by the names of their functions. The system starts all of them
+///   once the chip is ready. A thread that is not in this list does not run, and the compiler
+///   warns about it. A [`Thread`] that is made by hand has no such function, and needs [`app!`].
+/// - `supervisor`, a [`Supervisor`]. [`app!`] describes what it does.
+///
+/// ```
+/// # fn main() {}
+/// use auris::{CheckIn, Duration, Supervisor, ThreadCx};
+///
+/// static ALIVE: CheckIn = CheckIn::new("sensor", Duration::from_millis(500));
+/// static SUPERVISOR: Supervisor = Supervisor::new(&[&ALIVE]);
+///
+/// #[auris::main(priority = 7, stack = 4096, threads = [sensor], supervisor = SUPERVISOR)]
+/// fn panel(cx: ThreadCx) -> ! {
+///     loop {
+///         cx.sleep(Duration::from_millis(5));
+///     }
+/// }
+///
+/// #[auris::thread(priority = 5, stack = 2048)]
+/// fn sensor(cx: ThreadCx) -> ! {
+///     loop {
+///         ALIVE.check_in(&cx);
+///         cx.sleep(Duration::from_millis(100));
+///     }
+/// }
+/// ```
+///
+/// With the feature `async`, main can be an `async fn` that takes a `Spawner`. `auris::task` shows one.
+///
+/// The decorators use [`app!`], so a program has either this or `app!`.
+pub use auris_macros::main;
+/// Makes an `async fn` a task, which an async [`main`] or [`run_tasks`] spawns. Needs the feature `async`.
+///
+/// ```
+/// #![no_std]
+/// # extern crate std;
+/// # fn main() {}
+/// use auris::{Spawner, embassy_time::Timer};
+///
+/// #[auris::main(priority = 10, stack = 16384)]
+/// async fn lamp(spawner: Spawner) {
+///     spawner.spawn(blink().unwrap());
+/// }
+///
+/// #[auris::task]
+/// async fn blink() {
+///     loop {
+///         Timer::after_millis(500).await;
+///     }
+/// }
+/// ```
+///
+/// Tasks run inside a thread, and share its stack. While none of them has anything to do, the thread
+/// sleeps. An async main is the first task of its thread. It may return, and the others go on.
+///
+/// **A task must not block**, or all tasks of its thread wait too. So it gets no [`ThreadCx`]. A program
+/// that needs one first has a plain main that ends with [`run_tasks`].
+///
+/// This is the decorator of Embassy's executor, and takes the same settings. With
+/// `#[auris::task(pool_size = 2)]`, two of the task can run at once.
+#[cfg(feature = "async")]
+pub use auris_macros::task;
+/// Makes a function a thread, with the name of the function. It runs if [`main`] lists it.
+///
+/// Both settings have to be there:
+///
+/// - `priority`, from 1 to 31. The most urgent thread has the highest.
+/// - `stack`, in bytes, a multiple of 16 and at least 1024.
+///
+/// Each takes a number or a constant. The function takes a [`ThreadCx`] and never returns, but can
+/// end with `cx.exit()`. [`app!`] takes the thread too, as `sensor::THREAD` for a function `sensor`.
+pub use auris_macros::thread;
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub use embassy_executor as __embassy_executor;
+/// Starts async tasks. An async [`main`] gets one. Needs the feature `async`.
+#[cfg(feature = "async")]
+pub use embassy_executor::Spawner;
 /// The traits of the pins, so that a program needs no other package for them.
 pub use embedded_hal;
+/// Timers, channels and joins for async tasks, from the Embassy project, in the versions that were tested
+/// together. Need the feature `async`.
+#[cfg(feature = "async")]
+pub use {embassy_futures, embassy_sync, embassy_time};
 
 // The start package has code only for the chip.
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
@@ -70,9 +175,8 @@ pub mod wiring;
 ///     epoch: Epoch::new(0),
 ///     keys: &[(1, *include_bytes!("../lamp.pub"))],
 /// };
-/// static UPDATE_STACK: Stack<{ update::STACK }> = Stack::new();
-/// static UPDATES: Thread = Thread::new("updates", Priority::new(3), &UPDATE_STACK, updates);
 ///
+/// #[auris::thread(priority = 3, stack = update::STACK)]
 /// fn updates(cx: ThreadCx) -> ! {
 ///     update::over_cable(cx, &PRODUCT, || Ok(()))
 /// }
@@ -101,8 +205,8 @@ pub use auris_start_esp32::crash_record;
 /// The most threads that [`app!`] takes. The system keeps two for itself.
 pub const MAX_APP_THREADS: usize = MAX_THREADS - 2;
 
-/// Names the threads of the program. The system starts all of them once the chip is ready.
-/// Use it once, outside any function.
+/// Names the threads of the program, for one that does not use [`main`]. The system starts all of them
+/// once the chip is ready. Use it once, outside any function.
 ///
 /// With a [`Supervisor`], the hardware watchdog stays on for as long as the program runs. A thread
 /// that does not check in before its limit resets the device, and leaves a record with its name.
@@ -158,12 +262,12 @@ macro_rules! app {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __app {
-    ($supervisor:expr; $($thread:path),+) => {
+    ($supervisor:expr; $($thread:expr),+) => {
         const _: () = {
             const THREADS: &[&$crate::Thread] = &[$(&$thread),+];
-            assert!(
+            ::core::assert!(
                 THREADS.len() <= $crate::MAX_APP_THREADS,
-                "app! has more threads than auris::MAX_APP_THREADS"
+                "the program has more threads than auris::MAX_APP_THREADS"
             );
             // The port to the chip looks for these names.
             #[unsafe(no_mangle)]

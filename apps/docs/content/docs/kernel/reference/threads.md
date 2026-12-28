@@ -1,6 +1,6 @@
 ---
 description: What a thread, a stack and a priority are, with each call and its limits.
-branch: main
+branch: phase/4-ota-core
 code: [crates/kernel/src/thread.rs, crates/kernel/src/sched.rs]
 ---
 
@@ -17,11 +17,7 @@ A **thread** is a job that runs beside other jobs, as if it had the processor to
 ```
 
 ```rust
-static STACK: Stack<4096> = Stack::new();
-static PUMP: Thread = Thread::new("pump", Priority::new(20), &STACK, pump);
-
-auris::app!(PUMP);
-
+#[auris::main(priority = 20, stack = 4096)]
 fn pump(cx: ThreadCx) -> ! {
     loop {
         cx.sleep(Duration::from_millis(100));
@@ -29,10 +25,19 @@ fn pump(cx: ThreadCx) -> ! {
 }
 ```
 
+The decorator makes the `Stack`, the `Priority` and the `Thread`. So most programs never name these three types, and this is the same program with them:
+
+```rust
+static STACK: Stack<4096> = Stack::new();
+static PUMP: Thread = Thread::new("pump", Priority::new(20), &STACK, pump);
+
+auris::app!(PUMP);
+```
+
 [Threads and the ready queue](../threads.md) explains how the kernel chooses between them.
 
 ::api crates/kernel/src/thread.rs Thread
-- Thread: It only describes the thread. The thread starts when `app!` names it.
+- Thread: It only describes the thread. A decorator such as `#[auris::thread]` makes it, or a program by hand. The thread starts when `#[auris::main]` or `app!` names it.
 - new: `name` is for messages. `entry` is a function that never returns, so its type ends in `!`. If two threads share a stack, the start stops with a panic.
 
 ::api crates/kernel/src/thread.rs Stack
@@ -54,7 +59,7 @@ To choose a size, start with 4096. Let the program do everything it can do, then
 A priority is not a share of the time. If a thread of priority 20 always has work, one of priority 10 never runs. So give a high number to work that is short and must not be late, and a low one to work that is long and can wait.
 
 ::api crates/kernel/src/thread.rs spawn_raw
-- spawn_raw: Most programs do not need it, because `app!` starts their threads. In `entry`, `ThreadCx::new` makes the context.
+- spawn_raw: Most programs do not need it, because `#[auris::main]` starts their threads. In `entry`, `ThreadCx::new` makes the context.
 
 ::api crates/kernel/src/thread.rs NoRoom
 - NoRoom: `spawn_raw` returns it. A place becomes free when a thread ends.

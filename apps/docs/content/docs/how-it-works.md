@@ -1,6 +1,6 @@
 ---
 description: The way from power-on to your threads, and the ideas that the system is built on.
-branch: main
+branch: phase/4-ota-core
 code:
   - ports/esp32/bootloader/src/main.rs
   - ports/esp32/runtime/src/lib.rs
@@ -21,7 +21,7 @@ code:
 - [Start-up](boards/espressif/esp32-devkit-v1/start-up.md): Stack, vectors, 240 MHz, and the clock in microseconds.
 # The start package | Prepares the system
 - [Crash records](kernel/crash-records.md): If the last run crashed, its record is printed and moved to flash.
-# * The kernel | Starts all threads that app! names
+# * The kernel | Starts main and the threads that it lists
 - [Threads](kernel/threads.md): The most urgent one runs first.
 # Five seconds later | The program confirms itself
 - [Trial](ota/trial.md): If this was a trial, this version is now the one to go back to.
@@ -31,7 +31,7 @@ code:
 
 ```map Which package uses which. Choose one to see why
 # * Your program @ 0,0 | Threads, and one dependency
-- auris: The threads and primitives, app! and println!
+- auris: The threads and primitives, the decorators and println!
 # auris @ 1,0 | The package for programs
 - auris-start-esp32: Starts the program on the chip
 - auris-kernel: Passes on its threads and primitives

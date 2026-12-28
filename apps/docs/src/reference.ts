@@ -2,7 +2,7 @@
 
 /** Calls inside a thread, and the bytes of stack that each one takes. The numbers are made up. */
 export const calls = [
-  { name: 'hello', bytes: 240 },
+  { name: 'main', bytes: 240 },
   { name: 'println!', bytes: 368 },
   { name: 'write the number', bytes: 288 },
   { name: 'a very deep call', bytes: 224 },

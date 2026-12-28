@@ -7,7 +7,7 @@
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use auris::{
-    CheckIn, Duration, MAX_THREADS, Priority, Stack, Supervisor, Thread, ThreadCx, info, println,
+    CheckIn, Duration, MAX_THREADS, Supervisor, ThreadCx, info, println,
     update::{self, Epoch, NotReady, Product},
 };
 use auris_chip_esp32::{reset, timer};
@@ -46,16 +46,9 @@ const EPOCH: u32 = if let Some(number) = option_env!("AURIS_UPDATE_EPOCH") {
     1
 };
 
-static UPDATE_STACK: Stack<{ update::STACK }> = Stack::new();
-static UPDATES: Thread = Thread::new("updates", Priority::new(3), &UPDATE_STACK, updates);
-static TEXT_STACK: Stack<4096> = Stack::new();
-static TEXT: Thread = Thread::new("text", Priority::new(1), &TEXT_STACK, text);
-
-/// The least urgent thread, so every pause that an update takes from it shows here.
+/// `text` is the least urgent thread, so every pause that an update takes from it shows here.
 static ALIVE: CheckIn = CheckIn::new("text", Duration::from_millis(2000));
 static SUPERVISOR: Supervisor = Supervisor::new(&[&ALIVE]).self_test(&[("text", prints)]);
-
-auris::app!(UPDATES, TEXT; supervisor = SUPERVISOR);
 
 static LINES: AtomicU32 = AtomicU32::new(0);
 
@@ -64,6 +57,7 @@ fn prints() -> bool {
     !cfg!(feature = "failing") && LINES.load(Relaxed) >= 10
 }
 
+#[auris::thread(priority = 3, stack = update::STACK)]
 fn updates(cx: ThreadCx) -> ! {
     update::over_cable(cx, &PRODUCT, ready)
 }
@@ -103,6 +97,7 @@ fn ready() -> Result<(), NotReady> {
 /// Never sleeps, so updates have to work beside a program that is always busy.
 ///
 /// How often it worked between two lines shows how much time it got.
+#[auris::main(priority = 1, stack = 4096, threads = [updates], supervisor = SUPERVISOR)]
 fn text(cx: ThreadCx) -> ! {
     let mut next = cx.now();
     let mut stack_used = 0;

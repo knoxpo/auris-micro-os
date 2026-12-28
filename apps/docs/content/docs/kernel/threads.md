@@ -1,31 +1,37 @@
 ---
 description: How to declare threads, how the kernel chooses the one that runs, and what a thread can ask for.
-branch: main
+branch: phase/4-ota-core
 code: [crates/kernel/src/thread.rs, crates/kernel/src/sched.rs]
 ---
 
 # Threads and the ready queue
 
-A thread has a name, a priority, a stack and an entry function that never returns. New to these? [Thread, Stack and Priority](reference/threads.md) explains each one with a picture.
+A thread has a name, a priority, a stack and an entry function that never returns. New to these? [Thread, Stack and Priority](reference/threads.md) explains each one with a picture. A decorator above the function makes all of it:
 
 ```rust
-use auris::{Priority, Stack, Thread, ThreadCx};
+use auris::ThreadCx;
 
-static STACK: Stack<4096> = Stack::new();
-static PUMP: Thread = Thread::new("pump", Priority::new(20), &STACK, pump);
-
-auris::app!(PUMP);
-
+#[auris::main(priority = 20, stack = 4096, threads = [screen])]
 fn pump(cx: ThreadCx) -> ! {
+    loop {
+        // ...
+    }
+}
+
+#[auris::thread(priority = 5, stack = 2048)]
+fn screen(cx: ThreadCx) -> ! {
     loop {
         // ...
     }
 }
 ```
 
-- **Priority** is 1 to 31, and a higher number wins. 0 belongs to the idle thread. In a constant, a wrong number does not compile.
+`#[auris::main]` is the first thread, and lists the others. [The auris package](../sdk/package.md#threads) describes both decorators, and how to declare a thread without them.
+
+- **The name** is that of the function.
+- **Priority** is 1 to 31, and a higher number wins. 0 belongs to the idle thread. A wrong number does not compile.
 - **The stack** is a multiple of 16 bytes, and at least 1024. Each thread needs its own: two threads with the same stack stop the start with a panic.
-- **There is room for 32 threads.** The system keeps two of them, so `app!` takes up to 30. More do not compile.
+- **There is room for 32 threads.** The system keeps two of them, so a program can have up to 30, main included. More do not compile.
 
 ## Which thread runs
 

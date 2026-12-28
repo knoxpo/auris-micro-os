@@ -32,15 +32,14 @@ const PRODUCT: Product = Product {
     epoch: Epoch::new(0),
     keys: &[(1, *include_bytes!("../lamp.pub"))],
 };
-static UPDATE_STACK: Stack<{ update::STACK }> = Stack::new();
-static UPDATES: Thread = Thread::new("updates", Priority::new(3), &UPDATE_STACK, updates);
 
+#[auris::thread(priority = 3, stack = update::STACK)]
 fn updates(cx: ThreadCx) -> ! {
     update::over_cable(cx, &PRODUCT, || Ok(()))
 }
 ```
 
-Add `UPDATES` to `auris::app!`. Write this first version with `auris flash`. All later ones can come as updates.
+Add `updates` to the `threads` of `#[auris::main]`. Write this first version with `auris flash`. All later ones can come as updates.
 
 `epoch` is the [security epoch](updates.md#the-security-epoch). Raise it in a release that fixes a security problem. `auris ota sign` reads it from the program. Once this version is confirmed, the device keeps the number in its settings and refuses each release of this product with a lower one, also if somebody writes an old program over the cable later. If the settings cannot be read or written, the device prints that and compares with the number of its program.
 

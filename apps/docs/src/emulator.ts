@@ -73,14 +73,10 @@ Kept
   0x012000 to 0x020000  radio calibration and factory data
   0x100000 to end       slot B, settings, crash records and the rest`;
 
-export const program = `use auris::{Duration, Priority, Stack, Thread, ThreadCx, println};
+export const program = `use auris::{Duration, ThreadCx, println};
 
-static STACK: Stack<4096> = Stack::new();
-static HELLO: Thread = Thread::new("hello", Priority::new(5), &STACK, hello);
-
-auris::app!(HELLO);
-
-fn hello(cx: ThreadCx) -> ! {
+#[auris::main(priority = 5, stack = 4096)]
+fn main(cx: ThreadCx) -> ! {
     let mut next = cx.now();
     loop {
         println!("hello, running for {} s", next.as_micros() / 1_000_000);

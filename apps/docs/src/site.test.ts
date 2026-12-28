@@ -110,9 +110,9 @@ test('the pictures of the reference follow the code', async () => {
   // The highlighted lines of hello are the ones that use the name.
   const lines = program.split('\n');
   const source = await Bun.file(`${import.meta.dir}/demos/hello-parts.tsx`).text();
-  const parts = [...source.matchAll(/name: '(\w+)',\n    lines: \[([\d, ]+)\]/g)];
+  const parts = [...source.matchAll(/name: '([\w:]+)',\n    lines: \[([\d, ]+)\]/g)];
   expect(parts.length).toBe(5);
-  const uses: Record<string, RegExp> = { Stack: /STACK/, Thread: /HELLO/, ThreadCx: /\bcx\b/ };
+  const uses: Record<string, RegExp> = { 'auris::main': /\bmain\b/, ThreadCx: /\bcx\b/ };
   for (const [, name, list] of parts) {
     const used = lines.flatMap((line, i) => (i && (uses[name] ?? new RegExp(`\\b${name}\\b`)).test(line) ? [i] : []));
     expect(list.split(',').map(Number)).toEqual(used);

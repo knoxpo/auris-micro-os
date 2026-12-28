@@ -1,19 +1,15 @@
 ---
 description: The macros app!, println! and board!, and what else the auris package adds to the kernel.
-branch: main
+branch: phase/4-ota-core
 code: [crates/auris/src/lib.rs, crates/macros/src/lib.rs, tools/board/src/module.rs]
 ---
 
 # app!, println! and board!
 
-These are the parts of the package `auris` that are not from the kernel. A name with `!` is a macro: it writes code for you when the program is built.
+These are the parts of the package `auris` that are not from the kernel. A name with `!` is a macro: it writes code for you when the program is built. So do the [decorators](decorators.md), such as `#[auris::main]`.
 
 ```rust
-static STACK: Stack<4096> = Stack::new();
-static HELLO: Thread = Thread::new("hello", Priority::new(5), &STACK, hello);
-
-auris::app!(HELLO);
-
+#[auris::main(priority = 5, stack = 4096)]
 fn hello(cx: ThreadCx) -> ! {
     loop {
         println!("running for {} us", cx.now().as_micros());
@@ -23,7 +19,16 @@ fn hello(cx: ThreadCx) -> ! {
 ```
 
 ::api crates/auris/src/lib.rs app
-- app= Names the threads of the program. The system starts all of them once the chip is ready. Use it once, outside any function. More threads than `MAX_APP_THREADS` do not compile.
+- app= Names the threads of a program that does not use `#[auris::main]`. The system starts all of them once the chip is ready. Use it once, outside any function. More threads than `MAX_APP_THREADS` do not compile. After a `;`, it can name a `Supervisor`: `app!(PUMP; supervisor = SUPERVISOR)`.
+
+The decorators use it too, so most programs do not name it. It is for threads that are made by hand:
+
+```rust
+static STACK: Stack<4096> = Stack::new();
+static PUMP: Thread = Thread::new("pump 1", Priority::new(20), &STACK, pump);
+
+auris::app!(PUMP);
+```
 
 ::api crates/auris/src/lib.rs println
 - println: It takes the same patterns as the `println!` of Rust: `{}` for a value, and `{:?}` for the details of one.
@@ -42,6 +47,8 @@ fn hello(cx: ThreadCx) -> ! {
 |---|---|
 | `auris::wiring` | The types of [devices and buses](../../drivers/reference/devices.md) |
 | `auris::embedded_hal` | The common traits for pins and buses of the package `embedded-hal` 1.0. A driver that you bring takes these |
+| `auris::update` | [Signed updates](#update) over the cable |
+| `auris::embassy_time` and two more | [The packages of Embassy](decorators.md#the-packages-of-embassy) for async tasks |
 
 ## `update`
 

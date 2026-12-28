@@ -6,7 +6,7 @@ import { Snippets } from '../code';
 const parts: { name: string; lines: number[]; what: string; here: string; url: string; picture: ReactNode }[] = [
   {
     name: 'Duration',
-    lines: [11],
+    lines: [7],
     what: 'A length of time, such as one second. Not a time of day.',
     here: 'Here it is the gap between two lines.',
     url: '/docs/kernel/reference/time#duration',
@@ -21,10 +21,10 @@ const parts: { name: string; lines: number[]; what: string; here: string; url: s
     ),
   },
   {
-    name: 'Priority',
-    lines: [3],
+    name: 'priority',
+    lines: [2],
     what: 'How urgent a thread is, from 1 to 31. The highest one that has work runs.',
-    here: 'Here it is 5. Any number would do, because hello is alone.',
+    here: 'Here it is 5. Any number would do, because main is the only thread here.',
     url: '/docs/kernel/reference/threads#priority',
     picture: (
       <>
@@ -32,14 +32,14 @@ const parts: { name: string; lines: number[]; what: string; here: string; url: s
         <path className="on" d="M60 88H92" />
         <circle className="fill" cx="98" cy="88" r="5" />
         <text className="start" x="80" y="18">31, most urgent</text>
-        <text className="start" x="112" y="92">5, hello</text>
+        <text className="start" x="112" y="92">5, main</text>
         <text className="start" x="80" y="112">0, only when idle</text>
       </>
     ),
   },
   {
-    name: 'Stack',
-    lines: [2, 3],
+    name: 'stack',
+    lines: [2],
     what: 'The memory in which a thread keeps its variables and where to go back to.',
     here: 'Here it is 4,096 bytes, and no other thread may use it.',
     url: '/docs/kernel/reference/threads#stack',
@@ -55,28 +55,28 @@ const parts: { name: string; lines: number[]; what: string; here: string; url: s
     ),
   },
   {
-    name: 'Thread',
-    lines: [3, 5],
-    what: 'A job that runs beside others, as if it had the processor to itself.',
-    here: 'Here it ties a name, a priority, a stack and a function together.',
-    url: '/docs/kernel/reference/threads#thread',
+    name: 'auris::main',
+    lines: [2, 3],
+    what: 'It makes the function below it the first thread: a job that runs beside others.',
+    here: 'Here the thread gets its name, main, from the function.',
+    url: '/docs/sdk/reference/decorators#aurismain',
     picture: (
       <>
         <rect className="on" x="88" y="42" width="64" height="30" rx="5" />
-        <text x="120" y="61">HELLO</text>
+        <text x="120" y="61">thread</text>
         <path d="M88 50 66 30M152 50 174 30M88 64 66 86M152 64 174 86" />
-        <text x="44" y="26">"hello"</text>
+        <text x="44" y="26">"main"</text>
         <text x="196" y="26">priority 5</text>
-        <text x="44" y="102">STACK</text>
-        <text x="196" y="102">fn hello</text>
+        <text x="44" y="102">4,096 bytes</text>
+        <text x="196" y="102">fn main</text>
       </>
     ),
   },
   {
     name: 'ThreadCx',
-    lines: [7, 8, 12],
+    lines: [3, 4, 8],
     what: 'A pass that says: this code runs in a thread, so it may wait.',
-    here: 'Here hello shows its pass to read the clock and to sleep.',
+    here: 'Here main shows its pass to read the clock and to sleep.',
     url: '/docs/kernel/reference/context#threadcx',
     picture: (
       <>
