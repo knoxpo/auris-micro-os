@@ -1,9 +1,13 @@
-//! Pulse capture of signals that a thread makes with the ordinary output of the same pin.
+//! Pulse capture of signals that a thread makes with the ordinary output of the same pin. The thread
+//! notes the cycle of each edge, so there is a second measurement that has nothing to do with the
+//! pulse input.
+
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use auris_chip_esp32::{
     cpu,
     pin::Pull,
-    pulse::{Error, MOST_PULSES, Pulse},
+    pulse::{Error, MOST_PULSES, Pulse, Receiver},
     pwm::Pwm,
     timer,
 };
@@ -23,6 +27,13 @@ struct Signal {
 
 static PLAY: Queue<Signal, 1> = Queue::new();
 
+/// The most levels that the player makes.
+const MOST: usize = 600;
+/// When the player changed the pin, in cycles of the processor.
+static EDGES: [AtomicU32; MOST + 1] = [const { AtomicU32::new(0) }; MOST + 1];
+/// How many edges there were since the last [`play`].
+static MADE: AtomicU32 = AtomicU32::new(0);
+
 pub fn player(cx: ThreadCx) -> ! {
     loop {
         let Ok(signal) = PLAY.receive(&cx, Deadline::NEVER) else {
@@ -38,37 +49,79 @@ pub fn player(cx: ThreadCx) -> ! {
             });
             continue;
         }
-        let mut next = timer::now();
-        let mut high = false;
-        for n in 0..signal.levels {
-            high = !high;
+        make(signal);
+    }
+}
+
+/// In RAM, because the first edges would wait for the flash otherwise: 14 us for a level of 10 us.
+#[unsafe(link_section = ".rwtext.pulse_test.make")]
+#[inline(never)]
+fn make(signal: Signal) {
+    let mut next = timer::now();
+    let mut high = false;
+    for n in 0..=signal.levels {
+        high = !high;
+        let at = cpu::masked(|| {
             SIGNAL.set(high);
-            next += u64::from(signal.us + n);
-            while timer::now() < next {}
-        }
-        SIGNAL.set(!high);
+            cpu::cycles()
+        });
+        EDGES[n as usize].store(at, Relaxed);
+        MADE.store(n + 1, Relaxed);
+        next += u64::from(signal.us + n);
+        while n < signal.levels && timer::now() < next {}
     }
 }
 
 fn play(cx: &ThreadCx, levels: u32, us: u32) {
+    MADE.store(0, Relaxed);
     let _ = PLAY.send(cx, Signal { levels, us }, Deadline::NOW);
 }
 
-/// Each level is as long as it was made, to 3 us: the timer that makes it has steps of 1 us, and
-/// the loop needs some time.
-fn are_right(pulses: &[Pulse], us: u32) -> bool {
+/// All levels are there, and each is as long as the cycle counter says, to one step of an input that
+/// was set up for `longest_us`, and 0.3 us for the way of an edge. The player makes them as long as
+/// wanted or a little longer.
+fn are_right(pulses: &[Pulse], levels: u32, us: u32, longest_us: u32) -> bool {
+    let made = MADE.load(Relaxed);
+    if pulses.len() != levels as usize || made != levels + 1 {
+        println!("{} levels, and {made} edges for {levels}", pulses.len());
+        return false;
+    }
+    let most = longest_us * 1000 / 32_767 + 13 + 300;
     pulses.iter().enumerate().all(|(n, pulse)| {
-        let right = pulse.high == (n % 2 == 0) && pulse.us().abs_diff(us + n as u32) <= 3;
+        let [from, to] = [n, n + 1].map(|n| EDGES[n].load(Relaxed));
+        // 240 cycles are 1 us.
+        let ns = (u64::from(to.wrapping_sub(from)) * 25 / 6) as u32;
+        let right = pulse.high == (n % 2 == 0)
+            && pulse.ns.abs_diff(ns) <= most
+            && ns + 1000 >= (us + n as u32) * 1000;
         if !right {
-            println!("level {n}: {pulse:?}");
+            println!("level {n}: {pulse:?}, and {ns} ns by the cycle counter");
         }
         right
     })
 }
 
+fn is_right(
+    cx: &ThreadCx,
+    pulses: Result<&[Pulse], Error>,
+    levels: u32,
+    us: u32,
+    longest_us: u32,
+) -> bool {
+    // The player has made the last edge by now, but perhaps not noted it.
+    cx.sleep(Duration::from_millis(2));
+    match pulses {
+        Ok(pulses) => are_right(pulses, levels, us, longest_us),
+        Err(error) => {
+            println!("{levels} levels: {error:?}");
+            false
+        }
+    }
+}
+
 pub fn run(cx: &ThreadCx) {
-    static BUFFER: auris_kernel::Mutex<[Pulse; 600]> =
-        auris_kernel::Mutex::new([Pulse { high: false, ns: 0 }; 600]);
+    static BUFFER: auris_kernel::Mutex<[Pulse; MOST]> =
+        auris_kernel::Mutex::new([Pulse { high: false, ns: 0 }; MOST]);
     let mut buffer = BUFFER.lock(cx, Deadline::NOW).expect("nobody has it");
     let mut input = PulseInput::new(SIGNAL, Pull::None, 0, 98_000);
     SIGNAL.output(false);
@@ -77,7 +130,7 @@ pub fn run(cx: &ThreadCx) {
     for us in [10, 100, 1000, 20_000, 97_000] {
         play(cx, 1, us);
         let pulses = input.capture(cx, &mut *buffer, within(cx, 400));
-        right &= pulses.is_ok_and(|p| p.len() == 1 && are_right(p, us));
+        right &= is_right(cx, pulses, 1, us, 98_000);
         // The signal ended with a low pin, so nothing is in the way of the next one.
     }
     check(right, "single pulses from 10 us to 97 ms");
@@ -88,8 +141,16 @@ pub fn run(cx: &ThreadCx) {
     let most = MOST_PULSES as u32;
     play(cx, most, 20);
     let pulses = input.capture(cx, &mut *buffer, within(cx, 500));
-    let right = pulses.is_ok_and(|p| p.len() == MOST_PULSES && are_right(p, 20));
+    let right = is_right(cx, pulses, most, 20, 2000);
     check(right, "255 levels, each of another length");
+    SIGNAL.set(false);
+
+    // With this many, the end is the first half of the last word, and the hardware reports a full
+    // memory although the signal is whole.
+    play(cx, most - 1, 20);
+    let pulses = input.capture(cx, &mut *buffer, within(cx, 500));
+    let right = is_right(cx, pulses, most - 1, 20, 2000);
+    check(right, "254 levels");
     SIGNAL.set(false);
 
     let mut right = true;
@@ -131,8 +192,40 @@ pub fn run(cx: &ThreadCx) {
     SIGNAL.output(false);
     play(cx, 3, 100);
     let pulses = input.capture(cx, &mut *buffer, within(cx, 500));
-    let right = pulses.is_ok_and(|p| p.len() == 3 && are_right(p, 100));
+    let right = is_right(cx, pulses, 3, 100, 30_000);
     check(right, "the next signal is whole again");
+    drop(input);
+
+    // The second start is within a level, and then only one edge comes. The receiver then hands out a
+    // length of the first signal again.
+    let mut input = Receiver::new(SIGNAL, Pull::None, 0, 100);
+    SIGNAL.output(false);
+    let mut right = true;
+    for _ in 0..20 {
+        cx.sleep(Duration::from_millis(1));
+        input.start();
+        cpu::masked(|| {
+            SIGNAL.set(true);
+            wait_us(20);
+            SIGNAL.set(false);
+        });
+        cx.sleep(Duration::from_millis(1));
+        let first = input.take(&mut *buffer).map(<[_]>::len);
+        cpu::masked(|| {
+            SIGNAL.set(true);
+            wait_us(5);
+            input.start();
+            wait_us(50);
+            SIGNAL.set(false);
+        });
+        cx.sleep(Duration::from_millis(1));
+        let second = input.take(&mut *buffer);
+        if first != Ok(1) || second != Ok(&[]) {
+            println!("{first:?} levels, and then {second:?}");
+            right = false;
+        }
+    }
+    check(right, "nothing of the last signal comes again");
     drop(input);
     SIGNAL.input(Pull::None);
 }
