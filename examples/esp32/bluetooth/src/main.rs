@@ -12,7 +12,7 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-use core::cell::Cell;
+use core::{cell::Cell, pin::pin};
 
 use auris::{
     MAX_THREADS, ThreadCx,
@@ -37,7 +37,7 @@ struct Clock {
     seconds: u32,
 }
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 24576)]
 fn main(cx: ThreadCx) -> ! {
     let before = cx.now();
     let bluetooth = match bluetooth::start(&cx) {
@@ -71,7 +71,8 @@ fn add_one(count: &Cell<u32>) {
 #[auris::task]
 async fn test(bluetooth: Bluetooth) {
     let counts = Counts::default();
-    let work = Test::run(bluetooth, async |device| serve(device, &counts).await);
+    // It is large, so it is built where it stays. To move it, the stack would have to hold it too.
+    let work = pin!(Test::run(bluetooth, async |device| serve(device, &counts).await));
     match select(work, report(&counts)).await {
         Either::First(ended) => panic!("Bluetooth has stopped: {ended:?}"),
         Either::Second(never) => never,

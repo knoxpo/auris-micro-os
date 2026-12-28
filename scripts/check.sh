@@ -65,8 +65,19 @@ esp32() {
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
     small &&
+    bluetooth_stack &&
     refuses_unoptimised &&
     scripts/own_code.sh && signed_start
+}
+# A Bluetooth program is one large future. How often the compiler copies it on the stack can change with any
+# change of the code, and no test on this computer sees that. About 8 KiB more are needed below this frame.
+bluetooth_stack() {
+  local bin frame
+  bin=$(ls -d "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin | head -1)
+  frame=$("$bin/xtensa-esp32-elf-objdump" -d target/esp32/xtensa-esp32-none-elf/release/example-esp32-bluetooth |
+    sed -n '/^[0-9a-f]* <.*TaskStorage.*__test_task.*poll/,/entry/s/.*entry.*a1, //p')
+  echo "the Bluetooth example has a frame of $((frame)) bytes, of 24576 bytes of stack"
+  [ "$((frame))" -gt 0 ] && [ "$((frame))" -le 14336 ]
 }
 # The bootloader with signed start, for every layout, with a key that nobody has. It needs a little
 # more than 32 KiB, and only Nano has no room for that.

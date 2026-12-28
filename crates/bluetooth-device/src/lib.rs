@@ -472,6 +472,8 @@ impl Reason {
 /// Runs a device until `work` returns or the radio fails. The decorator gives the right sizes: `N` entries,
 /// `B` bytes and `C` connections.
 #[doc(hidden)]
+// The future has about 7.5 KiB. Made in a function of its own, it is moved once less on the stack of the program.
+#[inline(never)]
 pub async fn run<S, L, R, W, const N: usize, const B: usize, const C: usize>(
     bluetooth: Bluetooth<L>,
     work: W,
