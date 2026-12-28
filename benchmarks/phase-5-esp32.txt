@@ -12,3 +12,10 @@ bench                starts, and names all 7 devices as missing
 
 power for mains was built in a copy in which only the source in auris.toml was changed.
 Not tested: a real battery beside a multimeter, the answer at both limits, and a real SHT3x sensor.
+
+Gate D-01, the same day and board: scripts/package_test.sh board, 5 of 5 checks passed.
+A project outside the repository, made with `auris new`, with two packages from folders of their own:
+distance (Rust, the code of drivers/vl53l0x) and climate (C, the code of examples/packages/sht3x).
+Simulated sensors: 456 mm, and 85.523 degrees and 74.585 %, as expected.
+Real I2C bus on pins 21 and 22, with nothing wired: both drivers say NoDevice.
+Not tested: a real sensor of either kind.
