@@ -434,7 +434,11 @@ fn costs(w: &mut World) {
 
 #[inline(never)]
 fn ways_to_end(w: &mut World) {
-    // The device reads the stored phone when another one starts.
+    // The device reads the stored phone when another one asks, and when it starts.
+    w.pairing.button(w.now);
+    let asked = w.pairing.check(&w.storage, &mut w.flash, None, w.now);
+    check("a second phone may start", asked.is_ok());
+    is_clear("nothing is left of the stored phone after a question");
     check(
         "a second phone starts",
         w.start_with(&SHARE, None, true).is_ok(),
@@ -506,6 +510,9 @@ fn ways_to_end(w: &mut World) {
     w.start_with(&SHARE, None, true).unwrap();
     w.pieces(1);
     let next = Pairing::open(&mut w.storage, &mut w.flash, w.now, clear).unwrap();
-    w.pairing = next;
+    // SAFETY: a new one takes the place right after the search, and nothing uses the old one.
+    unsafe { ptr::drop_in_place(&raw mut w.pairing) };
     is_clear("nothing is left after the pairing was dropped in the middle");
+    // SAFETY: as above.
+    unsafe { ptr::write(&raw mut w.pairing, next) };
 }

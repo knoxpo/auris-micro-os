@@ -530,7 +530,7 @@ seconds are proposed. The phone has the last word on it.
 
 ## Pairing
 
-The [proposal for pairing](connect-pairing.md) has the messages, records and steps. It is not agreed yet.
+The [proposal for pairing](connect-pairing.md) has the messages, records and steps. It is agreed since 28 December 2026.
 
 1. Someone presses the button. The device allows pairing for 60 seconds, and shows that with its
    light.
@@ -544,7 +544,7 @@ The [proposal for pairing](connect-pairing.md) has the messages, records and ste
 | Rule | Proposal |
 |---|---|
 | Button not pressed | New phones get `Closed`. Phones that the device knows connect at any time |
-| Wrong code | 3 tries for each press of the button. After 10 in a row, `Blocked`: 1 minute, then twice as long each time, up to 1 hour. A right code starts the count again |
+| Wrong code | 3 tries for each press of the button. After 10 in a row, `Blocked`: 1 minute, then twice as long each time, up to 5 minutes. A right code starts the count again |
 | When a try counts | **Before the device answers the share of the phone**, and after the count is in flash. That answer already shows whether the code was right, so a power cut after it must not give the try back |
 | What a failure shows | From the share on, each one gets the same answer and counts the same |
 | Two phones at once | One proof at a time, and one count for the device |
@@ -572,9 +572,9 @@ Android, and measured on the ESP32.
 
 **SPAKE2+ on P-256** is an RFC, it lets a short code be safe, and the device does not store the code. The
 crate was [tested on 28 December](connect-pairing.md#the-test-of-the-library), on a computer and in the
-emulator. It is correct as far as we could see, but large, and not constant time on the ESP32. The recommendation is now
-a small device side of our own on the P-256 that is there. The owner has not decided this yet. The phone needs an
-implementation too, and we have not looked for one in Dart.
+emulator. It is correct as far as we could see, but large, and not constant time on the ESP32. So the owner chose
+a small device side of our own on the P-256 that is there. [It is built](connect-pairing.md#step-4-the-check-of-the-label-code), and
+no outside expert has reviewed it. The phone needs an implementation too, and we have not looked for one in Dart.
 
 For the code itself: at least 40 random bits, for example 8 characters from an alphabet of 32
 without `0`, `O`, `1` and `I`, printed as text and as a QR code. The app turns it into the values of SPAKE2+

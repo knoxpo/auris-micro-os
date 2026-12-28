@@ -124,6 +124,9 @@ fn one_case(case: &Case) {
     assert_eq!(keys.to_app(), &case.array("to_app"));
     assert_eq!(keys.to_device(), &case.array("to_device"));
     OLD_KEYS.set(Some(keys));
+    let again = finish_with_keys(&mut d, 1, case.get("prove_3"));
+    assert_eq!(again.unwrap_err(), Refusal::NotProved);
+    assert!(OLD_KEYS.take().is_none());
     // The bytes of the stored phone.
     let [Some(phone), None, None, None] = phones(&d.storage, &mut d.flash).unwrap() else {
         panic!("not one phone");
