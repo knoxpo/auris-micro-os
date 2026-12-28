@@ -8,7 +8,7 @@ export const products = [
     docs: '/docs',
     title: 'Auris Micro OS: a system that keeps time',
     description:
-      'A small real-time operating system in Rust. The most urgent thread always runs, and one family is planned for five sizes of device.',
+      'A small real-time operating system in Rust. The most urgent thread always runs, and one family is meant for five sizes of device.',
     short: 'The whole system: kernel, package, drivers and boards.',
   },
   {

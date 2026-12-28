@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { ModuleMark } from './marks';
 import { type ProductName, products, repository } from './products';
 import { actions, Footer, HeaderLogo, menu, ThemeButton } from './site';
+import { phase4 } from './status';
 
 /** The frame of the home page and of the product pages. */
 export function SiteLayout({ title, children }: { title: string; children: ReactNode }) {
@@ -247,7 +248,14 @@ export function Steps({ steps }: { steps: Array<{ state: State; title: string; t
 }
 
 /** What works and what does not, side by side and in plain words. */
-export function Today({ works, planned }: { works: string[]; planned: string[] }) {
+export function Today({ works, tested = [], planned }: { works: string[]; tested?: string[]; planned: string[] }) {
+  // Once phase 4 is in `main`, what was tested simply works.
+  const done = phase4 === 'Works';
+  const states = [
+    { title: 'Works today', items: done ? [...works, ...tested] : works, Icon: Check, state: 'Works' },
+    { title: 'Tested, comes next', items: done ? [] : tested, Icon: Check, state: 'Tested' },
+    { title: 'Not yet', items: planned, Icon: Circle, state: 'Planned' },
+  ].filter(({ items }) => items.length > 0);
   return (
     <Section
       title="Where it stands"
@@ -258,12 +266,9 @@ export function Today({ works, planned }: { works: string[]; planned: string[] }
         </>
       }
     >
-      <div className="au-panels" data-count="2">
-        {[
-          { title: 'Works today', items: works, Icon: Check, on: true },
-          { title: 'Not yet', items: planned, Icon: Circle, on: false },
-        ].map(({ title, items, Icon, on }) => (
-          <div key={title} className="au-state" data-on={on || undefined}>
+      <div className="au-panels" data-count={states.length}>
+        {states.map(({ title, items, Icon, state }) => (
+          <div key={title} className="au-state" data-on={state === 'Works' || undefined} data-state={state}>
             <h3>{title}</h3>
             <ul>
               {items.map((item) => (

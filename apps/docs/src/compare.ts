@@ -264,7 +264,7 @@ export const ecosystem: Row[] = [
   {
     what: 'Updates',
     why: 'A good update is signed, comes over the network, and goes back if it fails.',
-    cells: ['Two slots, one trial, way back. By cable, not signed', 'Way back, on some chips. By network in development', 'Trial and way back. Signatures optional', 'Not part of the kernel', 'By network, way back, signatures', 'Through MCUboot, signed', 'On the ESP32, by network'],
+    cells: ['Two slots, one trial, way back. By cable. Signatures are tested, and come next', 'Way back, on some chips. By network in development', 'Trial and way back. Signatures optional', 'Not part of the kernel', 'By network, way back, signatures', 'Through MCUboot, signed', 'On the ESP32, by network'],
     score: [1, 1, 2, 0, 2, 2, 1],
   },
   {

@@ -1265,10 +1265,15 @@ a:has(> .au-install-link):hover {
   line-height: 1.25;
   white-space: nowrap;
 }
-.au-chip[data-on] {
+.au-chip:is([data-on], [data-state="Works"]) {
   border-color: transparent;
   background: var(--color-fd-primary);
   color: var(--color-fd-primary-foreground);
+}
+.au-chip[data-state="Tested"] {
+  border-color: color-mix(in oklab, var(--color-fd-primary) 55%, transparent);
+  background: color-mix(in oklab, var(--color-fd-primary) 12%, transparent);
+  color: var(--color-fd-foreground);
 }
 
 @media (max-width: 40rem) {
@@ -1952,6 +1957,14 @@ a:has(> .au-install-link):hover {
 .au-compared td[data-mark="Works"]::before {
   border-color: var(--color-fd-primary);
   background: var(--color-fd-primary);
+}
+.au-compared td[data-mark="Tested"] {
+  color: var(--color-fd-foreground);
+}
+/* Half full: it runs, but nobody can get it yet. */
+.au-compared td:is([data-mark="Tested"], [data-mark="Example"])::before {
+  border-color: var(--color-fd-primary);
+  background: linear-gradient(90deg, var(--color-fd-primary) 50%, transparent 50%);
 }
 .au-compared td[data-mark="Planned"] {
   color: var(--color-fd-foreground);
@@ -2691,7 +2704,7 @@ a:has(> .au-install-link):hover {
   width: 1rem;
   margin-top: 0.1875rem;
 }
-.au-state[data-on] li {
+.au-state:is([data-on], [data-state="Tested"]) li {
   color: var(--color-fd-foreground);
 }
 .au-state[data-on] svg {
@@ -3260,7 +3273,7 @@ a:has(> .au-install-link):hover {
   background: var(--color-fd-primary);
   color: var(--color-fd-primary-foreground);
 }
-.au-path [data-state="Cable only"] i {
+.au-path :is([data-state="Cable only"], [data-state="Tested"]) i {
   border: 2px solid var(--color-fd-primary);
 }
 .au-path i svg {

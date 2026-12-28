@@ -268,10 +268,14 @@ export default function Compare() {
             'An update by cable that goes back if the new version fails',
             'Bluetooth in an example, with an iPhone connected for an hour',
           ]}
+          tested={[
+            'Signed updates by cable, and settings that last',
+            'The smaller variants Nano and Lite',
+          ]}
           planned={[
             'A normal release, and use in any product',
             'A second chip. The kernel builds for RISC-V, but has not run on such a chip',
-            'Wi-Fi, updates by radio, signed images and the second core',
+            'Wi-Fi, updates by radio, a signed start and the second core',
             'The 24-hour stress test. The longest run so far took 30 minutes',
           ]}
         />

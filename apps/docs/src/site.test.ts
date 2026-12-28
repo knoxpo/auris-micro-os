@@ -69,6 +69,8 @@ test('the parts of each variant fill its flash', () => {
   for (const { flash, parts } of Object.values(variants))
     expect(parts.reduce((sum, [, size]) => sum + size, 0)).toBe(flash);
   for (const row of compared) expect(row.length).toBe(6);
+  // The parts of the real layouts fill the flash.
+  for (const { flash, parts } of Object.values(variants)) expect(parts.reduce((sum, [, size]) => sum + size, 0)).toBe(flash);
   expect(Math.round(Number(/program +(\d+)/.exec(cli.report)?.[1]) / 1024)).toBe(programSize);
 });
 
