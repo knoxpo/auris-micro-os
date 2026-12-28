@@ -2,9 +2,11 @@
 //! alarm. It goes on while flash is written. It needs the peripheral clock that `clock::set`
 //! leaves.
 //!
-//! Everything here is inlined, so code in RAM may use it while the flash cache is off.
+//! Everything here is inlined or in RAM, so code in RAM may use it while the flash cache is off.
 
-use crate::{clock::PERIPHERAL_HZ, cpu, reg};
+use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+use crate::{clock::PERIPHERAL_HZ, cpu, reg, reset};
 
 const CONFIG: usize = 0x3FF5_F000;
 const LOW: usize = 0x3FF5_F004;
@@ -25,8 +27,12 @@ const LEVEL_INTERRUPT: u32 = 1 << 11;
 const ALARM: u32 = 1 << 10;
 const RUNNING: u32 = ENABLED | COUNT_UP | DIVIDER | LEVEL_INTERRUPT;
 
+/// Kept in RAM, because `set_alarm` runs in thread switches and a register takes longer to read.
+static EMULATED: AtomicBool = AtomicBool::new(false);
+
 /// Starts the clock at 0, without an alarm. The runtime does this before the program starts.
 pub fn start() {
+    EMULATED.store(reset::emulated(), Relaxed);
     // SAFETY: only this module uses the timer. It stands still while the divider changes.
     cpu::masked(|| unsafe {
         reg::write(CONFIG, 0);
@@ -64,11 +70,17 @@ pub fn now() -> u64 {
 
 /// Raises `Source::TIMER` once at this time, or at once if it has passed. Replaces the alarm
 /// before. `u64::MAX` means never.
+///
+/// The chip itself raises an alarm whose time has passed, so there is no need to look at the clock
+/// again. That would take longer than all the rest of this.
 #[inline(always)]
-pub fn set_alarm(at: u64) {
+pub fn set_alarm(mut at: u64) {
     // SAFETY: only this module uses the timer. The alarm is off while its two halves do not
     // match.
     cpu::masked(|| unsafe {
+        if EMULATED.load(Relaxed) {
+            at = emulated_alarm(at);
+        }
         reg::write(CONFIG, RUNNING);
         if at != u64::MAX {
             reg::write(ALARM_LOW, at as u32);
@@ -76,6 +88,21 @@ pub fn set_alarm(at: u64) {
             reg::write(CONFIG, RUNNING | ALARM);
         }
     });
+}
+
+/// The emulator never raises an alarm whose time has come before it is set. So this moves such a time
+/// to the one after the next microsecond. The next one could begin before the alarm is set.
+#[inline(always)]
+pub(crate) fn in_emulator(at: u64, now: u64) -> u64 {
+    at.max(now + 2)
+}
+
+/// Once in RAM, instead of a copy in each function that sets an alarm.
+#[cold]
+#[inline(never)]
+#[unsafe(link_section = ".rwtext.auris.emulated_alarm")]
+fn emulated_alarm(at: u64) -> u64 {
+    in_emulator(at, now())
 }
 
 /// The handler of `Source::TIMER` must call this, before it sets the next alarm.

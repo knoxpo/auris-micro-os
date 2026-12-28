@@ -1,7 +1,7 @@
 //! Timer 1 of timer group 0: a second counter of microseconds with an alarm of its own. The kernel
 //! does not use it, so a test can check the kernel's clock and alarm against it.
 
-use crate::{clock::PERIPHERAL_HZ, cpu, reg};
+use crate::{clock::PERIPHERAL_HZ, cpu, reg, reset, timer};
 
 const CONFIG: usize = 0x3FF5_F024;
 const LOW: usize = 0x3FF5_F028;
@@ -48,10 +48,13 @@ pub fn now() -> u64 {
 /// Raises `Source::SECOND_TIMER` once at this time, or at once if it has passed. Replaces the
 /// alarm before, and clears its interrupt. `u64::MAX` means never: the chip itself would take it for
 /// a time that has just passed, and interrupt without end. The emulator does not show that.
-pub fn set_alarm(at: u64) {
+pub fn set_alarm(mut at: u64) {
     // SAFETY: only this module uses the timer. The alarm is off while its two halves do not
     // match.
     cpu::masked(|| unsafe {
+        if reset::emulated() {
+            at = timer::in_emulator(at, now());
+        }
         reg::write(CONFIG, RUNNING);
         reg::write(INT_CLEAR, INTERRUPT);
         if at != u64::MAX {
