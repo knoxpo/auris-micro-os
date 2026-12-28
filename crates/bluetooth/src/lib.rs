@@ -29,6 +29,8 @@ use embassy_time::Instant;
 /// The radio driver of a chip, for a host in one async task or several of one thread. Packets start
 /// with their type, as on a serial line.
 pub trait Link {
+    /// How many connections the controller can hold at once.
+    const CONNECTIONS: usize;
     type Packet: Deref<Target = [u8]>;
 
     /// The next packet from the controller.

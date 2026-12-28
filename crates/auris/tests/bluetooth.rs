@@ -1,13 +1,14 @@
-//! The real Bluetooth host on our transport and our async layer, on a simulated chip.
+//! A Bluetooth device and two phones without a radio, on a simulated chip.
+#![deny(warnings)]
 
+mod hosts;
 #[allow(dead_code, reason = "shared with the tests of the kernel")]
 #[path = "../../kernel/tests/sim/mod.rs"]
 mod sim;
-mod two_hosts;
 
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
-use auris_kernel::{Duration, ThreadCx};
+use auris::{Duration, ThreadCx};
 
 struct Simulated;
 critical_section::set_impl!(Simulated);
@@ -23,17 +24,17 @@ unsafe impl critical_section::Impl for Simulated {
 
 static DONE: AtomicBool = AtomicBool::new(false);
 
-#[embassy_executor::task]
-async fn both() {
-    two_hosts::run().await;
+#[auris::task]
+async fn all() {
+    hosts::run().await;
     DONE.store(true, SeqCst);
 }
 
 #[test]
-fn two_hosts_connect_pair_and_talk() {
+fn a_device_and_two_phones() {
     sim::boot(|cx: &ThreadCx| {
         sim::spawn("executor", 5, |cx| {
-            auris_async::run(cx, |spawner| spawner.spawn(both().unwrap()))
+            auris::run_tasks(cx, |spawner| spawner.spawn(all().unwrap()))
         });
         cx.sleep(Duration::from_millis(10_000));
         assert!(DONE.load(SeqCst), "stuck");

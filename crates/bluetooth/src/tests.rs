@@ -46,6 +46,7 @@ struct Wires {
 }
 
 impl Link for &Wires {
+    const CONNECTIONS: usize = 1;
     type Packet = Vec<u8>;
     fn poll_receive(&self, _: &mut Context) -> Poll<Vec<u8>> {
         match self.incoming.borrow_mut().pop_front() {

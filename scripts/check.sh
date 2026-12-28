@@ -15,9 +15,11 @@ host() {
     # The update core once more in both layouts of Lite. The first run has that of Micro.
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
-    # The `auris` package once more with async tasks, which are off in the runs above.
+    # The `auris` package once more with async tasks, and with Bluetooth. Both are off in the runs above.
     cargo clippy --locked -p auris --all-targets --features async --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features async --target-dir target/host &&
+    cargo clippy --locked -p auris --all-targets --features bluetooth --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features bluetooth --test bluetooth --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
@@ -49,8 +51,9 @@ release_mode() {
   fi
 }
 riscv() {
-  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
-    -p auris-ota -p auris-ota-link -p auris-signature -p auris-storage -p auris-supervisor \
+  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-bluetooth-device \
+    -p auris-boot -p auris-crash -p auris-ota -p auris-ota-link -p auris-signature -p auris-storage \
+    -p auris-supervisor \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }

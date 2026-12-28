@@ -4,8 +4,8 @@
 #![no_std]
 #![no_main]
 
-#[path = "../../../../crates/bluetooth/tests/two_hosts/mod.rs"]
-mod two_hosts;
+#[path = "../../../../crates/auris/tests/hosts/mod.rs"]
+mod hosts;
 
 use core::{
     alloc::{GlobalAlloc, Layout},
@@ -25,16 +25,16 @@ use auris::{
 use auris_chip_esp32::{interrupt::Source, second_timer};
 use auris_runtime_esp32::interrupt::{self, Level};
 
-#[auris::main(priority = 10, stack = 16384, threads = [low])]
+#[auris::main(priority = 10, stack = 32768, threads = [low])]
 async fn main(_spawner: Spawner) {
     timers().await;
     interrupts().await;
     sleeping().await;
 
     let start = Instant::now();
-    two_hosts::run().await;
+    hosts::run().await;
     println!(
-        "two hosts connected and paired twice in {} ms, with {} bytes of memory",
+        "a device and two phones connected, and one paired twice, in {} ms, with {} bytes of memory",
         start.elapsed().as_millis(),
         MEMORY.used.load(Relaxed)
     );
@@ -111,33 +111,33 @@ async fn sleeping() {
 
 /// Memory for the packets in the test of the hosts. Nothing is ever given back, which is enough
 /// for that.
-#[repr(C, align(8))]
 struct Memory {
-    bytes: UnsafeCell<MaybeUninit<[u8; Memory::SIZE]>>,
     used: AtomicUsize,
 }
 #[global_allocator]
 static MEMORY: Memory = Memory {
-    bytes: UnsafeCell::new(MaybeUninit::uninit()),
     used: AtomicUsize::new(0),
 };
+
+const SIZE: usize = 80 * 1024;
+#[repr(align(16))]
+struct Bytes(UnsafeCell<MaybeUninit<[u8; SIZE]>>);
 // SAFETY: every block belongs to one caller.
-unsafe impl Sync for Memory {}
+unsafe impl Sync for Bytes {}
+/// In the upper data RAM, which is never cleared. The radio would have a part of it, but stays off.
+#[unsafe(link_section = ".upper.bytes")]
+static BYTES: Bytes = Bytes(UnsafeCell::new(MaybeUninit::uninit()));
 
-impl Memory {
-    const SIZE: usize = 48 * 1024;
-}
-
-// SAFETY: each block starts after the one before it, inside `bytes`, at a multiple of 8.
+// SAFETY: each block starts after the one before it, inside `BYTES`, at a multiple of 16.
 unsafe impl GlobalAlloc for Memory {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let size = layout.size().next_multiple_of(8);
+        let size = layout.size().next_multiple_of(16);
         let at = self.used.fetch_add(size, Relaxed);
-        if layout.align() > 8 || at + size > Self::SIZE {
+        if layout.align() > 16 || at + size > SIZE {
             return null_mut();
         }
         // SAFETY: `at` is inside.
-        unsafe { self.bytes.get().cast::<u8>().add(at) }
+        unsafe { BYTES.0.get().cast::<u8>().add(at) }
     }
     unsafe fn dealloc(&self, _: *mut u8, _: Layout) {}
 }

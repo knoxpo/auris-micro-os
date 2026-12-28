@@ -19,6 +19,7 @@ auris = { path = "crates/auris" }
 # The operating system. Runs on any processor that has a port.
 auris-async = { path = "crates/async" }
 auris-bluetooth = { path = "crates/bluetooth" }
+auris-bluetooth-device = { path = "crates/bluetooth-device" }
 auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
@@ -98,7 +99,6 @@ embassy-time-queue-utils = "=0.3.2"
 bt-hci = "=0.9.0"
 embedded-io = "=0.7.1"
 heapless = "=0.9.4"
-static_cell = "=2.1.1"
 trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "default-packet-pool-mtu-255", "derive", "gatt", "peripheral", "security"] }
 
 [profile.release]

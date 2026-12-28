@@ -25,6 +25,8 @@ async = [
     "dep:embassy-sync",
     "dep:embassy-time",
 ]
+# The module `bluetooth`, for a Bluetooth device with services. It runs in async tasks.
+bluetooth = ["async", "auris-start-esp32?/bluetooth", "dep:auris-bluetooth-device"]
 # The flash layout, if it is not that of Micro. `auris build` chooses it from `auris.toml`, so a
 # project does not name it.
 nano = ["auris-start-esp32?/nano"]
@@ -38,9 +40,14 @@ test = false
 name = "decorators_async"
 required-features = ["async"]
 
+[[test]]
+name = "bluetooth"
+required-features = ["bluetooth"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
+auris-bluetooth-device = { workspace = true, optional = true }
 auris-crash.workspace = true
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true
@@ -57,4 +64,8 @@ embassy-time = { workspace = true, optional = true }
 embedded-hal.workspace = true
 
 [dev-dependencies]
+auris-bluetooth.workspace = true
+bt-hci.workspace = true
 critical-section.workspace = true
+heapless.workspace = true
+trouble-host.workspace = true

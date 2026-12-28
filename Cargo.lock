@@ -28,6 +28,8 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-adc-voltage",
  "auris-async",
+ "auris-bluetooth",
+ "auris-bluetooth-device",
  "auris-crash",
  "auris-gpio-button",
  "auris-gpio-led",
@@ -37,12 +39,15 @@ dependencies = [
  "auris-start-esp32",
  "auris-supervisor",
  "auris-vl53l0x",
+ "bt-hci",
  "critical-section",
  "embassy-executor",
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
  "embedded-hal 1.0.0",
+ "heapless",
+ "trouble-host",
 ]
 
 [[package]]
@@ -66,17 +71,20 @@ dependencies = [
 name = "auris-bluetooth"
 version = "0.1.0-preview.1"
 dependencies = [
- "auris-async",
- "auris-kernel",
  "bt-hci",
- "critical-section",
- "embassy-executor",
- "embassy-futures",
  "embassy-time",
  "embassy-time-driver",
  "embedded-io",
- "heapless",
- "static_cell",
+]
+
+[[package]]
+name = "auris-bluetooth-device"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-bluetooth",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
  "trouble-host",
 ]
 
@@ -269,6 +277,7 @@ dependencies = [
  "auris-kernel-esp32",
  "auris-ota",
  "auris-ota-link",
+ "auris-radio-esp32",
  "auris-runtime-esp32",
  "auris-supervisor",
 ]
@@ -810,9 +819,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-runtime-esp32",
  "bt-hci",
- "embassy-futures",
- "embassy-time",
- "static_cell",
+ "heapless",
  "trouble-host",
 ]
 
@@ -848,13 +855,6 @@ name = "example-esp32-bluetooth"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
- "auris-bluetooth",
- "auris-chip-esp32",
- "auris-kernel-esp32",
- "auris-radio-esp32",
- "bt-hci",
- "static_cell",
- "trouble-host",
 ]
 
 [[package]]
