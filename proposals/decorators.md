@@ -1,9 +1,9 @@
 # Proposal: decorators for main, threads and tasks
 
-Status: agreed on 28 December 2026, with the recommended answers. [D1 and D2](#steps) are built:
-`#[auris::main]` on a plain function, and `#[auris::thread]`. Everything async on this page comes with D3.
-Before that, a trial outside of the repository compiled every example here, see
-[what the trial showed](#what-the-trial-showed) and [what the real code showed](#what-the-real-code-showed).
+Status: agreed on 28 December 2026, with the recommended answers. All four [steps](#steps) are built. What is
+missing is every run on the ESP32, and a try in an editor. Before that, a trial outside of the repository
+compiled every example here, see [what the trial showed](#what-the-trial-showed) and [what the real code
+showed](#what-the-real-code-showed).
 
 Today a thread is written in four places: a stack, a `Thread`, a line in `app!`, and the function. With
 decorators, it is written once, above its function:
@@ -564,8 +564,8 @@ This feature brings no Bluetooth. That stays a package of its own, as now.
 
 ## Mistakes and their messages
 
-These are the real messages, from Rust 1.100.1. "At" is what they underline. All rows are tested, except those
-that need D3 and the last two, which `cargo check` does not show.
+These are the real messages, from Rust 1.100.1. "At" is what they underline. All rows are tested, except
+the last two, which `cargo check` does not show.
 
 | Mistake | Message | At |
 |---|---|---|
@@ -591,17 +591,14 @@ that need D3 and the last two, which `cargo check` does not show.
 | `extern "C" fn` | `a thread is a plain Rust function` | `extern "C"` |
 | `async` on a thread | `` a thread is not async. Use `#[auris::task]`, and spawn the task in an async main `` | `async` |
 | An async main without the feature | `` an async main needs the feature `async` of the auris package `` | `async` |
-| `#[auris::task]` without the feature | `` cannot find `task` in `auris` ``, and as a note, that the feature `async` was not on | `task` |
+| `#[auris::task]` without the feature | `` cannot find `task` in `auris` ``, and as a note, `` the item is gated behind the `r#async` feature `` | `task` |
 | An async main without a spawner | `` an async main looks like `async fn main(spawner: Spawner)` `` | the first line of the function |
 | `#[auris::task]` on a function that is not async | Embassy's: `task functions must be async` | the function |
 | The decorator on something else | `this belongs on a function` | the decorator |
 | Two mains, or a main and `app!` | `` symbol `AURIS_APP_SUPERVISOR` is already defined `` | the first decorator |
 | No main | The linker does not find `AURIS_APP_THREADS`, as today without `app!` | nothing in the program |
 
-Until D3, there is no feature to switch on and no `#[auris::task]`, so two messages do not name them yet. `async` on
-a thread says `a thread is not async`, and an async main says `main cannot be async yet`. Three rows and
-the final text of these two can only be tested with D3: `#[auris::task]` without the feature, `#[auris::task]`
-on a function that is not async, and an async main without a spawner.
+The compiler writes `r#async` in that note, because `async` is a word of Rust. The feature is called `async`.
 
 Mistakes inside the body point to the right word, as without a decorator.
 
@@ -674,14 +671,24 @@ so it has 41,604 bytes of flash.
 `buttons` and `onboard`, which the trial did not have, keep theirs: 41,684 and 41,992 bytes of flash, and 13,228
 of RAM.
 
+`bluetooth` keeps its size, 402,544 bytes of flash and 92,912 of RAM. `async-test` grew by 4 bytes to 275,852,
+for the spawner that main now gets. As in the trial, the feature costs `hello` 148 bytes, and the small async
+program has 43,700 bytes of flash. With D3 in the `auris` package but the feature off, `hello` and
+`supervisor-test` are the same to the byte as before.
+
+`async-test` still names two of Embassy's packages itself, `embassy-futures` and `embassy-time`. The test of the two
+Bluetooth hosts is a file that it shares with `crates/bluetooth`, which does not know the `auris` package.
+`bluetooth` names none.
+
 In the emulator, with the decorators:
 
 - `supervisor-test` passes, except the hang that needs the hardware watchdog, as before.
 - `scripts/update_test.sh emulator` passes in Micro.
+- `async-test` passes, and the small async program prints.
 - `hello`, `buttons`, `onboard` and `bench` start and print. Nobody can press a button there, and `bench` names
   all seven devices as missing.
 
-**Not run on the ESP32 yet:** any program with decorators.
+**Not run on the ESP32 yet:** any program with decorators. `bluetooth` needs the radio, so it was only built.
 
 ## How it stays free
 
@@ -701,7 +708,7 @@ In the emulator, with the decorators:
 - **`forbid(unsafe_code)`:** still works in programs. The code that names the symbols for the port is in
   `auris`, as today.
 - **rust-analyzer:** the function stays in the result as it was, even if a setting is wrong, and its body is
-  passed on without being read. That is what completion needs. It has to be tried in an editor before
+  passed on without being read. That is what completion needs. It still has to be tried in an editor before
   the proposal counts as done. The type `level` can show up beside the function in lists, although it is
   hidden from the documentation.
 - **The build report:** it finds stacks by names that end in `STACK`, and the new ones do. The thread of a new
@@ -728,36 +735,40 @@ syn = { version = "=2.0.119", default-features = false, features = ["full", "par
   `auris-macros` alone as well.
 
 They run only on the developer's computer, when the program is compiled. Nothing of them gets into the image.
-`scripts/own_code.sh` leaves macros out for that reason. It has to learn one new case: a program with the
-feature `async` holds Embassy's packages without `auris-bluetooth`.
+`scripts/own_code.sh` leaves macros out for that reason. It knows one new case: a program with the
+feature `async` holds Embassy's packages without `auris-bluetooth`. No example is such a program, so this
+was tried by hand, once with the packages allowed and once without.
 
 ## Steps
 
 | Step | What | Done when |
 |---|---|---|
 | D1, built | `main` and `thread` in `crates/macros`, and the change of `__app!` | `hello`, `bench`, `supervisor-test` and `update-test` are written with them, and pass in the emulator or on the ESP32 as before. The check for the same bytes runs in `check.sh`. Met in the emulator |
-| D2, built | The messages | Every row of the table above that `cargo check` can show has a test. Met, except for what needs D3 |
-| D3 | The feature `async`, with `task` and the async main | `async-test` and `bluetooth` use it. `async-test` passes on the ESP32. Without the feature, `hello` is the same to the byte |
-| D4 | `auris new` and the documentation | The new project is the decorated `hello`, and builds outside the repository. The pages below are changed, and completion was tried in an editor |
+| D2, built | The messages | Every row of the table above that `cargo check` can show has a test. Met |
+| D3, built | The feature `async`, with `task` and the async main | `async-test` and `bluetooth` use it. `async-test` passes on the ESP32. Without the feature, `hello` is the same to the byte. Met, except that `async-test` has passed only in the emulator |
+| D4, built | `auris new` and the documentation | The new project is the decorated `hello`, and builds outside the repository. The pages below are changed, and completion was tried in an editor. Met, except for the editor |
 
-`auris new` takes its program from `hello`, so the new project is the decorated one since D1. The pages still show the
-old way of writing, which goes on working. That is the rest of D4.
+`auris new` takes its program from `hello`, so the new project is the decorated one since D1.
+`scripts/project_test.sh` builds it outside the repository, and there also the small async program, with no
+package beside `auris`.
 
 `buttons` and `onboard` changed with D1. The tests of the kernel and the chip keep `app!`, so both ways stay
 tested.
 
 **Tests.** What compiles goes into `crates/auris/tests`, beside those of `app!`: threads in modules, a stack
-from a constant, `cfg`, a supervisor, both ways together, and the order that the port finds. For the
-messages, `scripts/mistakes_test.py` compiles one [small file](../crates/auris/tests/mistakes) for each row,
-compares the first line and the place, and refuses every message that is not expected. The usual package for
-this, trybuild, is not needed. Doc tests alone cannot do it, because `compile_fail` does not compare the
-text.
+from a constant, `cfg`, a supervisor, both ways together, and the order that the port finds. An async main,
+its tasks and `run_tasks` run there on the simulated chip of the kernel's tests. For the messages,
+`scripts/mistakes_test.py` compiles one [small file](../crates/auris/tests/mistakes) for each row, those with
+the feature `async` [in a folder of their own](../crates/auris/tests/mistakes_async), compares the first line
+and the place, and refuses every message that is not expected. The usual package for this, trybuild, is not
+needed. Doc tests alone cannot do it, because `compile_fail` does not compare the text.
 
-**Documentation to change:** the pages `sdk/hello`, `sdk/package`, `sdk/supervisor`, `kernel/threads`,
+**Documentation that changed:** the pages `sdk/hello`, `sdk/package`, `sdk/supervisor`, `kernel/threads`,
 `kernel/async-tasks`, `ota/cable`, `quick-start` and `how-it-works`, and in the site's `src` the files
-`emulator.ts` and `scene-files.ts`, which show programs. The comments in `crates/auris/src/lib.rs` changed
-with D1. `kernel/async-tasks` and `sdk/package` say today that async is not part of the package, which D3
-ends. The [roadmap](../docs/roadmap.md) gets one item for this with D1.
+`emulator.ts` and `scene-files.ts`, which show programs. Also `system-layers.tsx`, which named `app!`, and
+`cli-data.json`, because the name of the stack in the build report is another one. The comments in
+`crates/auris/src/lib.rs` changed with D1. `kernel/async-tasks` and `sdk/package` said that async is not part
+of the package, which D3 ended. The [roadmap](../docs/roadmap.md) gets one item for this with D1.
 
 ## What it does not do
 

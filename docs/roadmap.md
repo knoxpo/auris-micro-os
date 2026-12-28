@@ -170,10 +170,10 @@ the same work as an item from the PRD, the two are joined then.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
 - [ ] Decorators for main, threads and tasks. *Partly done.* The [proposal](../proposals/decorators.md) is agreed, with the steps D1 to D4.
   Done when: the "done when" of all four steps is met, and the programs that use the decorators pass on the ESP32.
-  Works: D1 and D2, `#[auris::main]` on a plain function, and `#[auris::thread]`. `hello`, `bench`, `buttons`, `onboard`, `supervisor-test` and `update-test` are written with them. `scripts/check.sh` shows that such a program is the same to the byte as one with that code written by hand, and compares the text and the place of the message for 27 mistakes.
-  In the emulator, `supervisor-test` passes except the hang that needs the hardware watchdog, `scripts/update_test.sh` passes in Micro, and the other four start and print.
-  Not run on the ESP32 yet: any program with decorators.
-  Missing: async main and tasks, which are D3, and the pages of the documentation and a try in an editor, which are D4.
+  Built: all four steps, `#[auris::main]` on a plain and on an async function, `#[auris::thread]`, and with the feature `async` of the `auris` package `#[auris::task]` and `run_tasks`. `hello`, `bench`, `buttons`, `onboard`, `supervisor-test`, `update-test`, `async-test` and `bluetooth` are written with them, and so is the project of `auris new`. `scripts/check.sh` shows that such a program is the same to the byte as one with that code written by hand, and compares the text and the place of the message for 31 mistakes. Without the feature `async`, `hello` is the same to the byte as before it. The documentation shows the decorators.
+  In the emulator, `supervisor-test` passes except the hang that needs the hardware watchdog, `scripts/update_test.sh` passes in Micro, `async-test` passes, and `hello`, `bench`, `buttons` and `onboard` start and print.
+  Not run on the ESP32 yet: any program with decorators. `bluetooth` was only built, because the emulator has no radio.
+  Missing: those runs, and a try of completion in an editor.
 - [ ] I2C and ADC drivers. *Partly done.*
   Works on the host: whole I2C transfers on a simulated bus, with chunks, clock stretching, refused bytes, stuck lines and dropped transfers, and the ADC's calibration.
   In programs: the board module hands out buses and voltages, and devices in several threads can share a bus. The ADC driver and the noise source of the random numbers cannot use the ADC at the same time. `bus-test`, `board-test` and `chip-test` pass on the ESP32 with that, on 27 December 2026 at commit `df4adf9`. `chip-test` first found a mistake there: a refused second user of the ADC took it away from the first.
