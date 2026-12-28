@@ -37,7 +37,7 @@ struct Clock {
     seconds: u32,
 }
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 20480)]
 fn main(cx: ThreadCx) -> ! {
     let before = cx.now();
     let bluetooth = match bluetooth::start(&cx) {

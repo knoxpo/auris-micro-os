@@ -494,7 +494,7 @@ cat >src/main.rs <<'END'
 
 use auris::{Spawner, embassy_time::Timer, println};
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 20480)]
 async fn main(spawner: Spawner) {
     spawner.spawn(blink().unwrap());
 }
@@ -539,7 +539,7 @@ struct Light {
     on: bool,
 }
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 20480)]
 fn main(cx: ThreadCx) -> ! {
     // This blocks, so it cannot be in an async task.
     let bluetooth = bluetooth::start(&cx).expect("the radio starts");
@@ -587,6 +587,8 @@ assert all(b["ok"] for b in budgets.values()), budgets
 # The heap of the radio.
 assert budgets["upper data RAM"]["bytes"] >= 48 * 1024, budgets
 END
+# This is the program in the documentation. It has to be able to pair, too.
+/usr/bin/python3 -I "$repo/scripts/bluetooth_stack.py" "$CARGO_TARGET_DIR/$built/device"
 cp "$work/Cargo.lock" Cargo.lock
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs

@@ -64,6 +64,8 @@ esp32() {
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
+    /usr/bin/python3 -I scripts/bluetooth_stack.py \
+      target/esp32/xtensa-esp32-none-elf/release/example-esp32-bluetooth &&
     small &&
     refuses_unoptimised &&
     scripts/own_code.sh && signed_start

@@ -39,7 +39,7 @@ struct Light {
     on: bool,
 }
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 20480)]
 fn main(cx: ThreadCx) -> ! {
     // This blocks, so it cannot be in an async task.
     let bluetooth = bluetooth::start(&cx).expect("the radio starts");

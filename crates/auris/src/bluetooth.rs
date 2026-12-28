@@ -20,7 +20,7 @@
 //!     on: bool,
 //! }
 //!
-//! #[auris::main(priority = 10, stack = 16384)]
+//! #[auris::main(priority = 10, stack = 20480)]
 //! fn main(cx: ThreadCx) -> ! {
 //!     // This blocks, so it cannot be in an async task.
 //!     let bluetooth = bluetooth::start(&cx).expect("the radio starts");
@@ -63,8 +63,10 @@
 //! The device also stores no keys, so a phone pairs again on each connection. The device always uses the
 //! same address, so others can recognise it.
 //!
-//! Everything here runs in one thread, with 16 KiB of stack. The radio needs 48 KiB in the upper data RAM,
-//! and the memory below the main data RAM, which is of no other use.
+//! Everything here runs in one thread, with 20 KiB of stack. Pairing needs the most, about 12 KiB. What `run`
+//! returns is a future of about 7 KiB, and the compiler can decide to copy it on the stack, so there is room for
+//! one copy. Await it where you make it, or use `pin!` on it, and give large values to the task by reference. The
+//! radio needs 48 KiB in the upper data RAM, and the memory below the main data RAM, which is of no other use.
 
 #[doc(hidden)]
 pub use auris_bluetooth_device as __private;

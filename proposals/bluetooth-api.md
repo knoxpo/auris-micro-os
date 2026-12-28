@@ -79,7 +79,7 @@ struct Light {
     seconds: u32,
 }
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 20480)]
 fn main(cx: ThreadCx) -> ! {
     let bluetooth = bluetooth::start(&cx).expect("the radio starts");
     auris::run_tasks(&cx, |spawner| spawner.spawn(lamp(bluetooth).unwrap()))
