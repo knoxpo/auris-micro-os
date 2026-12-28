@@ -64,7 +64,7 @@ pub const GROUPS: [(&str, &str); 3] = [
     ("board", "Check a board file, or start a new one"),
     (
         "inspect",
-        "Show the pins, the memory or the crashes of a project",
+        "Show the pins, the memory, the crashes or the sleep of a project",
     ),
     ("ota", "Sign an update and send it, or recover a device"),
 ];
@@ -256,6 +256,20 @@ on trial, that ends the trial, and the old version comes back.",
         options: &[PORT],
         example: "auris inspect crashes",
         run: crashes::run,
+    },
+    Command {
+        name: "inspect power",
+        about: "Show how the device sleeps, and what keeps it awake",
+        word: "",
+        details: "\
+Asks the program that runs on the board: how it sleeps, how long it slept, what woke it, how
+late a deadline was at most, and which wake locks are held. It changes nothing. The program needs
+the feature `shell` of Auris. The question itself keeps the device awake for 30 seconds.
+
+A device in deep sleep does not answer. Then this command ends with exit code 3.",
+        options: &[PORT],
+        example: "auris inspect power",
+        run: shell::power,
     },
     Command {
         name: "ota key",
@@ -771,7 +785,7 @@ mod tests {
             ),
             (
                 "inspect --json",
-                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes`",
+                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes` or `auris inspect power`",
             ),
             (
                 "board chek",

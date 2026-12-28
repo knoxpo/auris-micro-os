@@ -10,7 +10,7 @@ const names = (input: string, shell = home) => candidates(input, shell).map(({ n
 // The expected texts were printed by the real command, at the commit in cli-data.json.
 test('says what the real command says', () => {
   expect(text('auris biuld')).toBe(
-    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, shell, board check, board init, inspect pins, inspect memory, inspect crashes, ota key, ota sign, ota install, ota recover, explain, setup, doctor, completion, help. See auris --help',
+    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, shell, board check, board init, inspect pins, inspect memory, inspect crashes, inspect power, ota key, ota sign, ota install, ota recover, explain, setup, doctor, completion, help. See auris --help',
   );
   expect(text('auris flash --mointor', inside)).toBe(
     'error: `flash` does not take --mointor. Did you mean --monitor? See auris flash --help',

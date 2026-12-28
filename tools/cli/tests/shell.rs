@@ -21,7 +21,7 @@ use std::{
 use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
-    Activity, BUFFER, Device, MAX_FRAME, NotChanged, Reply, Request, Shell, State, Thread,
+    Activity, BUFFER, Device, MAX_FRAME, NotChanged, Reply, Request, Shell, Sleep, State, Thread,
 };
 use common::{Board, CTRL_C, DOWN, ENTER, MAKING, Terminal, UP, auris};
 
@@ -104,6 +104,17 @@ impl Device for Hardware {
     fn restart(&mut self) {
         self.restarts.push(!self.outputs_on);
         self.outputs_on = true;
+    }
+
+    fn sleep(&mut self) -> Option<Sleep> {
+        Some(Sleep::Deep {
+            every: 900_000_000,
+            woken: Some((true, 0)),
+        })
+    }
+
+    fn locks(&mut self, each: &mut dyn FnMut(&str, u32, u32)) {
+        each("calibration", 14_000, 120_000);
     }
 }
 
@@ -457,7 +468,7 @@ fn a_script_gets_the_output_and_an_exit_code() {
     assert!(crash.contains("a [2Jb"), "{crash}");
     let help = text(&board.run(&["help"]).stdout);
     for name in [
-        "crashes", "help", "priority", "restart", "threads", "uptime", "version",
+        "crashes", "help", "power", "priority", "restart", "threads", "uptime", "version",
     ] {
         assert!(help.lines().any(|line| line.starts_with(name)), "{help}");
     }
@@ -590,6 +601,42 @@ fn it_says_when_nobody_knows_if_the_command_ran() {
     let board = Running::new(chip);
     assert_eq!(board.run(&["priority 1 5"]).status.code(), Some(0));
     assert_eq!(board.chip().hardware.changes, 1);
+}
+
+#[test]
+fn inspect_power_asks_the_device() {
+    let board = Running::new(Chip::new());
+    let inspect = |more: &[&str]| {
+        let mut command = command(&board.board, &[]);
+        let args: Vec<_> = command.get_args().map(ToOwned::to_owned).collect();
+        assert_eq!(args[0], "shell");
+        let mut again = Command::new(command.get_program());
+        again.args(["inspect", "power"]).args(&args[1..]).args(more);
+        for (key, value) in command.get_envs() {
+            match value {
+                Some(value) => again.env(key, value),
+                None => again.env_remove(key),
+            };
+        }
+        again.current_dir(command.get_current_dir().unwrap());
+        command = again;
+        run(command)
+    };
+    let expected = "sleep      deep, when the program asks for it, and wakes every 15 min 0 s
+woken by   the time
+awake for  calibration, 14 s of 120 s
+";
+    assert_ends(&inspect(&[]), 0, expected, "");
+    let json = text(&inspect(&["--json"]).stdout);
+    assert!(json.contains("calibration, 14 s of 120 s"), "{json}");
+    // Asleep.
+    board.chip().has_none = true;
+    let output = inspect(&[]);
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    assert!(
+        text(&output.stderr).contains("Or the device is asleep"),
+        "{output:?}"
+    );
 }
 
 #[test]
@@ -762,8 +809,8 @@ fn nothing_from_the_device_steers_the_terminal() {
 #[test]
 fn a_person_sees_what_is_missing_or_not_known() {
     let mut chip = Chip::new();
-    // Opened, seven commands, then Opened, and the second part of the output.
-    chip.to_computer = (10, Lost);
+    // Opened, eight commands, then Opened, and the second part of the output.
+    chip.to_computer = (11, Lost);
     let board = Running::new(chip);
     let mut terminal = board.open();
     terminal.press("threads\r");

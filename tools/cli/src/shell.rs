@@ -48,6 +48,7 @@ const YELLOW: u8 = 3;
 const NOT_KNOWN: &str = "nobody knows if this command ran, because its answer did not come. The device may have restarted, or the cable has a problem. Look before you run it again";
 /// Behind what happened to the cable.
 const HINT: &str = "Nobody knows if this command ran. Look before you run it again";
+const ASLEEP: &str = "Or the device is asleep. In deep sleep and off it hears nothing: wake it with its button or its reset pin, and ask again within its time awake";
 const UNKNOWN_COMMAND: &str = "the device has no such command. `help` lists them";
 const WRONG_ARGUMENTS: &str = "the command does not take these arguments. `help` shows them";
 
@@ -77,7 +78,10 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     serial::on_ctrl_c(&STOP);
     let mut link = Link::open_port(&port)?;
     match line {
-        Some(line) => run_one(&mut link, &port, line, json),
+        Some(line) => run_one(&mut link, line, json)?.map_err(|end| match end {
+            End::UnknownCommand => Failure::usage(UNKNOWN_COMMAND),
+            _ => silent(&port, link.heard),
+        }),
         None => {
             // Caught before anything changes the terminal, and until it is given back.
             signals::catch();
@@ -90,6 +94,23 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             result.map(|()| String::new())
         }
     }
+}
+
+/// `auris inspect power`: one command, with other words if there is no answer.
+pub fn power(options: &Options, json: bool) -> Result<String, Failure> {
+    let port = match options.value("--port") {
+        None => port::ask(),
+        port => port::choose(port),
+    }?;
+    port::check_free(&port)?;
+    serial::on_ctrl_c(&STOP);
+    let mut link = Link::open_port(&port)?;
+    run_one(&mut link, "power", json)?.map_err(|end| match end {
+        End::UnknownCommand => Failure::failed(
+            "the program on the board is older than this command. Build it again with a newer Auris",
+        ),
+        _ => silent(&port, link.heard).with_hint(ASLEEP),
+    })
 }
 
 /// Why no shell answers.
@@ -106,8 +127,9 @@ fn silent(port: &Path, heard: bool) -> Failure {
     })
 }
 
-/// For a script: runs one command. What the program prints meanwhile is left out.
-fn run_one(link: &mut Link, port: &Path, line: &str, json: bool) -> Result<String, Failure> {
+/// For a script: runs one command. What the program prints meanwhile is left out. The inner error is a command
+/// that did not run, because nothing answers or because the device does not know it.
+fn run_one(link: &mut Link, line: &str, json: bool) -> Result<Result<String, End>, Failure> {
     link.run(line)?;
     let limit = Instant::now() + longest();
     let mut log = Log::new(usize::MAX);
@@ -174,15 +196,14 @@ fn run_one(link: &mut Link, port: &Path, line: &str, json: bool) -> Result<Strin
     }
     let failure = match end {
         End::Worked if json => {
-            return Ok(object(&[
+            return Ok(Ok(object(&[
                 ("ok", "true".into()),
                 ("output", string(&output)),
                 ("missing_bytes", missing.to_string()),
-            ]));
+            ])));
         }
-        End::Worked => return Ok(output),
-        End::Silent => return Err(silent(port, link.heard)),
-        End::UnknownCommand => return Err(Failure::usage(UNKNOWN_COMMAND)),
+        End::Worked => return Ok(Ok(output)),
+        end @ (End::Silent | End::UnknownCommand) => return Ok(Err(end)),
         End::WrongArguments => return Err(Failure::usage(WRONG_ARGUMENTS)),
         End::Failed(problem) => Failure::failed(problem),
         End::Unknown => lost.unwrap_or_else(|| Failure::device(NOT_KNOWN)),

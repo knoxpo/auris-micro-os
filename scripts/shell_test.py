@@ -10,7 +10,7 @@ from frames import decode, encode
 
 OPEN, LIST, RUN = 16, 17, 18
 OPENED, COMMAND, OUTPUT, ENDED, REFUSED = 144, 145, 146, 147, 148
-NAMES = ["crashes", "help", "priority", "restart", "threads", "uptime", "version"]
+NAMES = ["crashes", "help", "power", "priority", "restart", "threads", "uptime", "version"]
 SESSION = b"\x11\x22\x33\x44"
 LIMIT = 15 * 60
 

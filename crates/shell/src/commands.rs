@@ -29,6 +29,36 @@ pub trait Device {
     fn stop(&mut self);
     /// Sends what is still in the send buffer, and restarts. On a chip, it never returns.
     fn restart(&mut self);
+    /// How it sleeps. `None` for a program that does not.
+    fn sleep(&mut self) -> Option<Sleep> {
+        None
+    }
+    /// Calls `each` for everything that keeps the device awake, with how long it already does, and how long it
+    /// should at most. Both in milliseconds, or 0 if there is no such time.
+    fn locks(&mut self, _each: &mut dyn FnMut(&str, u32, u32)) {}
+}
+
+/// Times are in microseconds.
+#[derive(Clone, Copy, Debug)]
+pub enum Sleep {
+    Light {
+        times: u32,
+        /// How many of them a pin ended.
+        by_pins: u32,
+        slept: u64,
+        /// The longest that a deadline had to wait.
+        latest: u32,
+        /// How long before a deadline the chip wakes.
+        margin: u32,
+        /// The chip does not fall asleep.
+        broken: bool,
+    },
+    Deep {
+        /// Or 0.
+        every: u64,
+        /// Whether the time ended the last sleep, and which pins did. `None` if this start is no wake-up.
+        woken: Option<(bool, u64)>,
+    },
 }
 
 /// Why a thread keeps its priority.
@@ -82,7 +112,7 @@ pub struct Call<'a, 'b> {
     pub restart: bool,
 }
 
-pub const BUILT_IN: [Command; 7] = [
+pub const BUILT_IN: [Command; 8] = [
     Command {
         name: "crashes",
         arguments: "",
@@ -96,6 +126,13 @@ pub const BUILT_IN: [Command; 7] = [
         help: "Lists the commands",
         numbers: &[],
         run: help,
+    },
+    Command {
+        name: "power",
+        arguments: "",
+        help: "Says how it sleeps, and what keeps it awake",
+        numbers: &[],
+        run: power,
     },
     Command {
         name: "priority",
@@ -244,8 +281,94 @@ fn version(call: &mut Call, _: Numbers) -> Done {
     Ok(())
 }
 
+fn power(call: &mut Call, _: Numbers) -> Done {
+    let uptime = call.device.uptime();
+    let out = &mut *call.out;
+    let _ = out.write_str("sleep      ");
+    match call.device.sleep() {
+        None => {
+            let _ = out.write_str("never. auris.toml has no [services.sleep]\n");
+            return Ok(());
+        }
+        Some(Sleep::Light { broken: true, .. }) => {
+            let _ = out.write_str("light, but the chip did not fall asleep, so it stays awake\n");
+        }
+        Some(Sleep::Light {
+            times,
+            by_pins,
+            slept,
+            latest,
+            margin,
+            broken: false,
+        }) => {
+            let _ = write!(out, "light, while all threads wait\nslept      ");
+            time(out, slept);
+            let _ = out.write_str(" of ");
+            time(out, uptime);
+            let _ = write!(
+                out,
+                ", {times} times\nwoken by   a pin {by_pins} times, otherwise the time\ndeadlines  at most "
+            );
+            milliseconds(out, latest);
+            let _ = out.write_str(" late. It wakes ");
+            milliseconds(out, margin);
+            let _ = out.write_str(" before them\n");
+        }
+        Some(Sleep::Deep { every, woken }) => {
+            let _ = out.write_str("deep, when the program asks for it");
+            if every != 0 {
+                let _ = out.write_str(", and wakes every ");
+                time(out, every);
+            }
+            let _ = out.write_str("\nwoken by   ");
+            match woken {
+                None => {
+                    let _ = out.write_str("nothing, this start is no wake-up");
+                }
+                Some((_, 0)) => {
+                    let _ = out.write_str("the time");
+                }
+                Some((_, pins)) => {
+                    let _ = out.write_str("GPIO");
+                    for pin in (0..64).filter(|pin| pins >> pin & 1 != 0) {
+                        let _ = write!(out, " {pin}");
+                    }
+                }
+            }
+            let _ = out.write_str("\n");
+        }
+    }
+    let mut free = true;
+    call.device.locks(&mut |name, held, limit| {
+        free = false;
+        let _ = out.write_str("awake for  ");
+        visible(out, name);
+        if limit != 0 {
+            let too_long = if held > limit { ", TOO LONG" } else { "" };
+            let (held, limit) = (held / 1000, limit.div_ceil(1000));
+            let _ = write!(out, ", {held} s of {limit} s{too_long}");
+        }
+        let _ = out.write_str("\n");
+    });
+    if free {
+        let _ = out.write_str("awake for  nothing\n");
+    }
+    Ok(())
+}
+
+fn milliseconds(out: &mut Out, us: u32) {
+    let _ = write!(out, "{}.{:03} ms", us / 1000, us % 1000);
+}
+
 fn uptime(call: &mut Call, _: Numbers) -> Done {
-    let seconds = (call.device.uptime() / 1_000_000) as u32;
+    let us = call.device.uptime();
+    time(call.out, us);
+    let _ = call.out.write_str("\n");
+    Ok(())
+}
+
+fn time(out: &mut Out, us: u64) {
+    let seconds = (us / 1_000_000) as u32;
     let mut show = false;
     for (value, unit) in [
         (seconds / 86400, "d "),
@@ -254,11 +377,10 @@ fn uptime(call: &mut Call, _: Numbers) -> Done {
     ] {
         show |= value > 0;
         if show {
-            let _ = write!(call.out, "{value} {unit}");
+            let _ = write!(out, "{value} {unit}");
         }
     }
-    let _ = writeln!(call.out, "{} s", seconds % 60);
-    Ok(())
+    let _ = write!(out, "{} s", seconds % 60);
 }
 
 fn crashes(call: &mut Call, _: Numbers) -> Done {

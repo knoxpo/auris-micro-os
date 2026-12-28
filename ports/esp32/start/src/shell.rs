@@ -33,7 +33,7 @@ const PAUSE: Duration = Duration::from_millis(3);
 /// Answers commands that come over the cable, from a program on the computer or from a person at a
 /// serial terminal, who presses Enter first. Before that, it prints nothing.
 ///
-/// The commands are `crashes`, `help`, `priority`, `restart`, `threads`, `uptime` and `version`.
+/// The commands are `crashes`, `help`, `power`, `priority`, `restart`, `threads`, `uptime` and `version`.
 ///
 /// The thread takes all serial input, so nothing else can read it. If another thread has it already, this
 /// one says so and ends. For a program that takes updates too, there is `update::with_shell`.
@@ -134,6 +134,32 @@ impl Device for Chip<'_> {
     fn restart(&mut self) {
         Console::flush();
         watchdog::reset()
+    }
+
+    #[cfg(feature = "sleep")]
+    fn sleep(&mut self) -> Option<auris_shell::Sleep> {
+        use auris_shell::Sleep;
+        #[cfg(feature = "light-sleep")]
+        if crate::sleep::settings().light {
+            let asleep = crate::light::asleep();
+            return Some(Sleep::Light {
+                times: asleep.times,
+                by_pins: asleep.by_pins,
+                slept: asleep.slept,
+                latest: asleep.latest,
+                margin: asleep.margin.micros() as u32,
+                broken: asleep.broken,
+            });
+        }
+        Some(Sleep::Deep {
+            every: crate::sleep::settings().wake_every,
+            woken: crate::sleep::woken(),
+        })
+    }
+
+    #[cfg(feature = "sleep")]
+    fn locks(&mut self, each: &mut dyn FnMut(&str, u32, u32)) {
+        crate::sleep::locks(each);
     }
 
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {

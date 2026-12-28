@@ -4,7 +4,7 @@ use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
     Activity, BUFFER, Device, MAX_FRAME, MAX_LINE, NotChanged, Refusal, Reply, Request, Shell,
-    State, Thread,
+    Sleep, State, Thread,
 };
 
 struct Chip {
@@ -15,6 +15,8 @@ struct Chip {
     uptime: u64,
     /// The latest first.
     crashes: Vec<Record>,
+    sleep: Option<Sleep>,
+    locks: Vec<(&'static str, u32, u32)>,
     /// What changed something, in this order.
     done: Vec<Done>,
 }
@@ -62,6 +64,16 @@ impl Device for Chip {
         self.done.push(Done::Stop);
     }
 
+    fn sleep(&mut self) -> Option<Sleep> {
+        self.sleep
+    }
+
+    fn locks(&mut self, each: &mut dyn FnMut(&str, u32, u32)) {
+        for (name, held, limit) in &self.locks {
+            each(name, *held, *limit);
+        }
+    }
+
     fn restart(&mut self) {
         self.done.push(Done::Restart);
     }
@@ -102,6 +114,8 @@ impl Running {
                 count: 3,
                 uptime: 0,
                 crashes: Vec::new(),
+                sleep: None,
+                locks: Vec::new(),
                 done: Vec::new(),
             },
         }
@@ -217,13 +231,14 @@ const THREADS: &str = " #  NAME              PRIORITY  STATE    MOST STACK USED
 const HELP: &str = "\
 crashes                      Shows what the last crashes left behind
 help                         Lists the commands
+power                        Says how it sleeps, and what keeps it awake
 priority <thread> <1 to 30>  Changes the priority of a thread, until the restart
 restart                      Switches the outputs off, and restarts
 threads                      Lists the threads, and how deep their stacks went
 uptime                       Says how long the device has run
 version                      Says which version runs, and if it is on trial
 ";
-const COUNT: u8 = 7;
+const COUNT: u8 = 8;
 
 #[test]
 fn a_program_on_the_computer_runs_commands() {
@@ -278,6 +293,72 @@ fn uptime_leaves_out_what_is_zero_in_front() {
         let mut device = Running::opened();
         device.chip.uptime = seconds * 1_000_000 + 999_999;
         assert_eq!(output(&device.run(2, "uptime")), text);
+    }
+}
+
+#[test]
+fn power_says_how_it_sleeps_and_what_keeps_it_awake() {
+    let mut device = Running::opened();
+    device.chip.uptime = 125_000_000;
+    let none = "sleep      never. auris.toml has no [services.sleep]\n";
+    assert_eq!(output(&device.run(1, "power")), none);
+
+    let light = |broken| Sleep::Light {
+        times: 1204,
+        by_pins: 3,
+        slept: 61_000_000,
+        latest: 1_045,
+        margin: 1_450,
+        broken,
+    };
+    device.chip.sleep = Some(light(false));
+    assert_eq!(
+        output(&device.run(2, "power")),
+        "sleep      light, while all threads wait
+slept      1 min 1 s of 2 min 5 s, 1204 times
+woken by   a pin 3 times, otherwise the time
+deadlines  at most 1.045 ms late. It wakes 1.450 ms before them
+awake for  nothing
+"
+    );
+    device.chip.locks = vec![
+        ("calibration", 14_900, 120_000),
+        ("a\x1b[2Jb", 2_100, 1_500),
+        ("radio", 0, 0),
+    ];
+    device.chip.sleep = Some(light(true));
+    assert_eq!(
+        output(&device.run(3, "power")),
+        "sleep      light, but the chip did not fall asleep, so it stays awake
+awake for  calibration, 14 s of 120 s
+awake for  a [2Jb, 2 s of 2 s, TOO LONG
+awake for  radio
+"
+    );
+
+    device.chip.locks.clear();
+    for (every, woken, text) in [
+        (
+            900_000_000,
+            Some((true, 0)),
+            ", and wakes every 15 min 0 s\nwoken by   the time\n",
+        ),
+        (
+            0,
+            Some((true, 1 << 4 | 1 << 39)),
+            "\nwoken by   GPIO 4 39\n",
+        ),
+        (0, None, "\nwoken by   nothing, this start is no wake-up\n"),
+    ] {
+        device.chip.sleep = Some(Sleep::Deep { every, woken });
+        let expected =
+            format!("sleep      deep, when the program asks for it{text}awake for  nothing\n");
+        assert_eq!(output(&device.run(4, "power")), expected);
+        device = {
+            let mut next = Running::opened();
+            next.chip.uptime = 0;
+            next
+        };
     }
 }
 
