@@ -7,7 +7,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 ## Where we are now
 
-*Updated 28 December 2026.*
+*Updated 29 December 2026.*
 
 | Phase | Items done | State |
 |---|---|---|
@@ -16,7 +16,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 7 of 13 | The flash driver, the supervisor, the update, the settings store, and recovery with U-04 are done. The signature check, the crash records, the tests of power cuts, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 6 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
-| M5 Packages and power | 3 of 9 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done, and so is a shell on the device |
+| M5 Packages and power | 3 of 10 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done, and so is a shell on the device. Sleep is proposed, and nothing of it is built |
 | M6 to M10 | none | Not started |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
@@ -318,6 +318,10 @@ the same work as an item from the PRD, the two are joined then.
   Works in the emulator and [on the ESP32](../benchmarks/shell-esp32.txt), steps 1 and 2 of 7: one reader takes the cable and tells frames from text. A program can have `help`, `version`, `uptime`, `threads`, `crashes`, `restart` and `priority`, with `auris shell` and in any serial terminal, alone or beside updates. `scripts/shell_test.sh emulator` drives both with the real `auris` command and passes in all four profiles, and `scripts/update_test.sh emulator shell` passes in Micro. Without the feature `shell`, `hello` is the same to the byte as before.
   Tests on the computer lose, damage, double and cut frames at every place, with text between them, also with the real `auris shell`, and each command runs once. Codes from the device that steer a terminal are dropped. `auris ota sign` refuses every program with a shell, until signing in exists. `auris build` and `auris flash` only warn of a signed one.
   Missing: nobody has seen the outputs go off before `restart`. `auris shell` on Windows and Linux only compiles. Commands of a program, release builds with signing in, pins, settings, and files. The build report does not name the shell yet.
+- [ ] Sleep, schedules and the time of day. *Agreed as a goal, the proposal not yet.*
+  Done when: on the ESP32, a program sleeps light or deep and wakes by time and by a button, and learns why. It goes off and comes on at set times, and sleeps after a time without use. All of it is set in `auris.toml` and the board file, and a wrong setting is refused with its file, line and reason. A wake lock with a name keeps the device awake, and `auris inspect power` shows it. A connection that the device trusts sets the time of day by itself, the cable first. A version on trial does not go back because of sleep, and a program without sleep is the same to the byte.
+  The [proposal](../proposals/sleep.md) starts with four devices and their files, and has the steps. The first version comes without Bluetooth. Phase 6 adds the phone that sets the time.
+  Missing: the owner's decisions at its end, and all of the building. A small trial showed that the emulator ignores a request to sleep, so sleep can only be tested on the ESP32.
 - [x] **D-01** One native driver and one C driver installed as packages and tested
   Proof: `scripts/package_test.sh board` makes a project outside this repository with a driver in Rust and one in C as packages, and passes on the ESP32, with [these results](../benchmarks/phase-5-esp32.txt). Each driver measures with a simulated sensor, and says on the real bus that nobody answers.
   Not covered: a real sensor of either kind. H-01 has the real parts.

@@ -1,0 +1,704 @@
+# Proposal: sleep, schedules and the time of day
+
+Status: written on 29 December 2026. **Nothing of it is built.** That Auris gets it was agreed the same day:
+light and deep sleep, waking by time and by a button, schedules, sleep after a time without use, all of it
+configurable, and a clock that is set by whatever connects. What is still open is [at the
+end](#decisions-for-the-owner).
+
+No name in this document exists yet, neither in a program nor in a file. Nothing here says how much current a
+device needs or how long a battery lasts, because nobody has measured that.
+
+| Part | In short |
+|---|---|
+| [Four devices](#four-devices) | What a program and its files look like |
+| [Light, deep, off](#light-deep-off) | What stays, and how it comes back |
+| [Waking up](#waking-up) | Time and pins, and how a program learns why |
+| [Data that survives](#data-that-survives-deep-sleep) | How much, and how damage is noticed |
+| [Schedules](#schedules) | Every so often, or at a time of day |
+| [The time of day](#the-time-of-day) | Where it comes from, who may set it, how good it is |
+| [Without use](#sleep-after-a-time-without-use), [staying awake](#staying-awake) | What counts as use, and wake locks |
+| [Settings](#settings) | `auris.toml`, the board file, and what a program may change |
+| [What sleep touches](#what-sleep-touches) | The rest of the system, and [Bluetooth](#bluetooth) |
+| [Steps](#steps), [tests](#tests), [sizes](#sizes) | How it is built, and how it is proved |
+
+## Four devices
+
+### 1. A sensor that wakes every 15 minutes
+
+```toml
+# auris.toml
+[services.sleep]
+mode = "deep"
+wake_every = "15min"
+```
+
+```rust
+use auris::{ThreadCx, println, sleep::{self, Kept}};
+
+auris::board!();
+
+/// Survives deep sleep, but not an empty battery.
+static READINGS: Kept<[u16; 96]> = Kept::new();
+static COUNT: Kept<u32> = Kept::new();
+
+#[auris::main(priority = 5, stack = 4096)]
+fn sensor(cx: ThreadCx) -> ! {
+    let mut board = board::Board::take().expect("only this thread takes the board");
+    loop {
+        // Nothing there after the first start, an empty battery or an update: begin again.
+        let mut readings = READINGS.get().unwrap_or([0; 96]);
+        let count = COUNT.get().unwrap_or(0);
+        if let Ok(reading) = board.battery.measure(&cx) {
+            readings[count as usize % 96] = reading.value.millivolts as u16;
+        }
+        READINGS.set(readings);
+        COUNT.set(count + 1);
+
+        // Goes off here. With "deep", the program starts again at its top.
+        if let Err(why) = sleep::now(&cx) {
+            println!("cannot sleep: {why:?}");
+        }
+    }
+}
+```
+
+With `mode = "light"`, the same program works too: `now` returns after 15 minutes, and the loop goes on.
+
+### 2. A device that sleeps after 5 minutes without use
+
+```toml
+# auris.toml
+[services.sleep]
+mode = "light"
+after = "5min"
+```
+
+```toml
+# board.toml. `wake` exists today, and does nothing yet
+[devices.power_button]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+active_low = true
+pull = "up"
+wake = true
+```
+
+**The program needs no line for it.** Every button of the board counts as use by itself. After light sleep the
+program goes on where it was. The press that wakes the device is an ordinary press for the program too. After
+deep sleep it is not: a button that is held at the start does nothing until it was let go, as today. There, [the
+reason](#why-it-woke) names the button.
+
+### 3. A device that goes off at 22:00 and comes on at 7:00
+
+```toml
+# auris.toml
+[services.clock]
+time_zone = "CET-1CEST,M3.5.0,M10.5.0/3"   # with its summer time
+
+[services.sleep]
+mode = "deep"
+off_at = "22:00"
+on_at = "07:00"
+after = "10min"       # if somebody wakes it at night
+```
+
+```rust
+use auris::{clock, sleep};
+
+if let Some(now) = clock::local() {
+    println!("{:02}:{:02}", now.hour, now.minute);
+} else {
+    println!("--:--");          // nobody has told the device the time yet
+}
+sleep::before(save);            // `save` runs before each sleep, for at most a second
+```
+
+As long as the device does not know the time, it stays on and works. It learns the time as soon as a connection
+that it trusts brings it, such as the cable with `auris`.
+
+### 4. A device that must not sleep while it works
+
+```rust
+use auris::{Duration, sleep};
+
+{
+    let _awake = sleep::stay_awake("calibration", Duration::from_secs(120));
+    calibrate(&cx);
+}   // from here on it may sleep again
+```
+
+Neither the time without use nor `off_at` cuts into this work. If it takes longer than the 120 seconds, the
+device says so, with the name.
+
+## Light, deep, off
+
+| | Light | Deep | Off |
+|---|---|---|---|
+| Kept | Everything in RAM, and where each thread was | [`Kept` data](#data-that-survives-deep-sleep), the crash records, and the slow clock | Nothing that a program can count on |
+| Lost | Nothing of the program. The start of a character on the cable can be lost | RAM, threads, and the state of all drivers | The same, and the time of day |
+| Comes back by | Time, buttons | Time, buttons | The reset pin, or power off and on |
+| Comes back as | `now` returns | **A new start**: ROM, bootloader, then the program from its top | A new start |
+| Takes | Under 1 ms for the chip, says the manual (chapter 9). Ours is not measured | The chip as before, then ROM, the check of the program, and its start. **Not measured** | As after power on |
+| A program does | Nothing | Keeps what it needs, and asks at the start why it runs | Stores what it needs in settings |
+
+- **Off** is `sleep::off(&cx)`. It is deep sleep without anything that wakes the device. It is for storage and
+  transport. It is never chosen by a setting, because a device without a reset button looks broken then.
+- **The bootloader decides how long deep sleep takes to come back.** It checks the whole program at every start,
+  and the signature with [signed start](../apps/docs/content/docs/ota/signed-start.md). There is one number near
+  it: in Micro, with every slot damaged and the largest programs, it reached the wait for recovery [4.2
+  seconds](../benchmarks/device-health-and-recovery-esp32.txt) after the reset. A small program has much less to
+  check. Step 1 measures it for three sizes.
+- So light sleep suits a device that has to answer a button at once, and deep sleep one that is off for minutes
+  or more. From which length on deep sleep needs less can only be told [with a meter](#with-a-meter).
+
+`sleep::now(&cx)` uses the mode of `auris.toml`. `sleep::light(&cx)` and `sleep::deep(&cx)` choose it in the
+program. All three wait until [nothing holds the device awake](#staying-awake). They return an error at once if
+the device could never come back: `NoWakeUp`.
+
+## Waking up
+
+### By time
+
+`wake_every`, `wake_at`, `on_at`, or in the program `sleep::wake_in(Duration)` for the next sleep only. The
+clock for it runs through both kinds of sleep and through every restart that does not reset the whole chip.
+
+### By a pin
+
+A button wakes the device if the board file says `wake = true`. The chip has several ways, and each has gaps
+(manual, chapter 9). `auris build` chooses one, or says why there is none.
+
+| | Light | Deep |
+|---|---|---|
+| Pins | Every input | Only 0, 2, 4, 12 to 15, 25 to 27, 32 to 36 and 39 |
+| Several buttons to 3.3 V (`active_low = false`) | Yes | Yes, all of them. Any one wakes it |
+| Several buttons to ground (`active_low = true`) | Yes | **Two at most.** The chip can wake on "all of these are low", but not on "one of these is low" |
+| Both kinds | Yes | Any number to 3.3 V, and one to ground |
+
+- **A device with more than two wake-up buttons for deep sleep wires them to 3.3 V.** This has to be known
+  before a board is made, so the page about boards will say it.
+- Pins 34 to 39 have no resistor inside. There the board needs one, and `auris build` already knows which pins
+  those are.
+- A wake-up needs a level, not an edge. A very short pulse can be missed: the manual asks for more than three
+  cycles of the slow clock for one of the ways. A finger is far slower.
+- Pins 0, 2, 5, 12 and 15 also say how the chip starts. Step 1 finds out whether they are read again after deep
+  sleep. Until then `auris build` refuses 0, 2, 12 and 15 as a wake-up pin for deep sleep: a held button on 0
+  could start the download mode instead of the program.
+- Pins 36 and 39 can see a short false pulse when the ADC goes on (errata GPIO-3.11). Such a wake-up is reported
+  as what it looks like, a button that was already let go.
+
+**A button that is still held** would wake the device again at once. So Auris waits until it is let go, and only
+then sleeps. A button that is stuck keeps the device awake: after a minute, the log and `auris inspect power`
+say which one. Sleeping with a stuck button is [left out](#not-in-the-first-version).
+
+### Why it woke
+
+```rust
+match sleep::woken() {
+    Some(Wake::Time) => { /* wake_every, wake_at or wake_in */ }
+    Some(Wake::OnTime) => { /* on_at */ }
+    Some(Wake::Buttons(which)) if which.has(&board.power_button) => { /* one or several */ }
+    Some(_) => {}
+    None => { /* power on, a restart, an update or a crash */ }
+}
+```
+
+- It works the same after light and deep sleep, and says the last reason until the next sleep.
+- If several come at once, all buttons are named, and buttons come before the time.
+- For two buttons in deep sleep the chip says which one it was. That needs no reading of the pin, so a short
+  press is named too.
+- A wake-up is not a crash. The crash records must not count it as one.
+
+### Other ways of the chip, which wait
+
+| Way | Why not now |
+|---|---|
+| Cable (UART) | Light sleep only, and the first characters are lost. The manual names UART0 and UART1 in one place, and UART1 and UART2 in another. Our cable is UART0, so step 1 tries it |
+| Touch pins | Auris has no touch driver. On this chip it does not go together with one of the two ways for buttons (errata ULP-3.19) |
+| The small second processor (ULP) | It needs programs of its own kind |
+| Bluetooth and Wi-Fi | [Below](#bluetooth) |
+| SDIO | Auris has none |
+
+## Data that survives deep sleep
+
+`Kept<T>` is a value in the slow memory of the clock part, which stays on in deep sleep.
+
+| | Bytes |
+|---|---|
+| The memory | 8,192 |
+| Crash records today | 716 |
+| Sleep and clock, a goal | 256 |
+| **For the program, proposed limit** | **4,096** |
+| Free for later | the rest |
+
+- `auris build` adds it up, shows it in the build report, and refuses more than the limit.
+- `T` is a number, an array, or a struct of those with `#[derive(auris::Kept)]`. References do not compile,
+  because after a new start they point at nothing. Neither do `Instant`s: they count from the last start.
+- `get` gives `None` if there is nothing to trust. That is so after power on, after an update, and if the memory
+  is damaged. Each value has a check sum (CRC-32), its length, and a mark of the program that wrote it: the
+  first 8 bytes of the SHA-256 of the image, as crash records have it already.
+- `set` writes a second copy first and then switches over. A restart in the middle leaves the old value. This
+  doubles the room that a value needs, and the table counts it twice.
+- **It is not storage.** An empty battery takes all of it. What must stay goes to
+  [settings](../docs/storage.md), with few writes, because flash wears out.
+
+## Schedules
+
+| Setting | What it does | Needs the time of day |
+|---|---|---|
+| `wake_every = "15min"` | Sleeps until the next step of 15 minutes | No |
+| `wake_at = ["06:00", "18:00"]` | Wakes at these times | Yes |
+| `off_at` and `on_at` | Goes off by itself, and comes on again | Yes |
+
+**`wake_every` does not add up the time of the work.** The steps count from the first start. If the work took 2
+of the 15 minutes, the device sleeps 13. If it took longer than a step, that step is left out and counted
+(`sleep::missed()`). Setting the time of day changes nothing here.
+
+**`off_at` happens once a day.** Whoever wakes the device at night with a button can use it. It goes off again
+after the time in `after`, which `auris build` asks for if a board has a wake-up button and a schedule. At
+`on_at` it stays on. A device can sleep light during the day and deep at night, with `off_mode`.
+
+### How exact the clock is in sleep
+
+While the chip is awake, its crystal counts. In sleep only a slow clock inside the chip counts, at about 150
+kHz. It changes with temperature and from chip to chip, and **Auris has not measured by how much**.
+
+| If the slow clock is off by | After 15 minutes | After 9 hours |
+|---|---|---|
+| 0.1 % | 0.9 s | 32 s |
+| 1 % | 9 s | 5 min 24 s |
+| 5 % | 45 s | 27 min |
+
+This table is only arithmetic. Which line is ours comes from step 1.
+
+- Before each sleep, Auris counts the slow clock against the crystal for some milliseconds, and works with the
+  result. That removes the difference between chips, but not a change of temperature while it sleeps.
+- For a sleep of more than an hour, the device can wake for a moment in between to count again. Step 1 shows
+  whether that helps. It costs a start each time in deep sleep.
+- A crystal of 32 kHz on the board is much better. It needs pins 32 and 33, and [Bluetooth](#bluetooth) wants it
+  as well. It is left out until a board has one.
+
+### While the time is not known
+
+| Setting | Without the time |
+|---|---|
+| `wake_every`, `after` | Work as always |
+| `off_at`, `on_at` | The device stays on. It never goes off on a guess |
+| `wake_at` | `now` does not sleep, and returns the error `NoTime`. If `wake_every` is set too, that is used until the time is known |
+
+The last line matters on a battery: a sensor with only `wake_at` would stay awake until somebody connects. So
+`auris build` warns, and proposes `wake_every` beside it.
+
+## The time of day
+
+Today Auris knows only how long it has been running. That does not change: **threads, waits and time limits go
+on counting from the start, and setting the time never moves them.** The time of day is a second clock beside
+it: a start value and the time that has passed since.
+
+It stays through deep sleep and through a restart, because the slow clock runs on and the start value is kept
+beside it. It is lost when the battery is empty, when the reset pin is used, and after the few kinds of restart
+that reset the whole chip. Then it is unknown, and nobody gets an old time that looks right.
+
+### One way in for every connection
+
+```rust
+/// What a source of time says. In `auris::clock`.
+pub struct Reading {
+    pub utc: Utc,              // milliseconds since 1970, without a time zone
+    pub taken: Instant,        // when it was right, so that waiting in a queue does not count
+    pub within: Duration,      // how far off it can be
+    pub source: Source,        // Computer, Phone, ClockPart, Network, Program
+}
+
+pub fn offer(reading: Reading) -> Result<Change, Refused>;
+```
+
+**That is all a connection has to do: call `offer` once when it is up, and once a day while it stays up.** It
+knows nothing of schedules or sleep, and the clock knows nothing of radios. The rules are in a crate of their
+own, `crates/clock`, without a chip, so tests on the computer give them any time.
+
+| Source | When it offers | Taken as right within | Comes |
+|---|---|---|---|
+| The cable with `auris` | By itself at `auris flash`, `auris monitor`, `auris shell` and `auris ota install`, or with `auris time` | 1 s | First |
+| A phone over Bluetooth | By itself after each connection and its proof | 1 s | Phase 6 |
+| A clock part on I2C with its own cell | At each start of the device, before anything else | What its driver says | With its first driver |
+| Wi-Fi, from a time server | When it is up | What the answer says | With Wi-Fi |
+| Zigbee, Thread and others | When they are up | What the network says | Another chip, or a module. The ESP32 has no such radio |
+| The program | When it likes | What it says | First |
+
+The numbers of seconds are chosen, not measured. A clock part is the only one of them that helps without any
+connection after an empty battery. In the other direction, when the time was set, its driver writes it into the
+part.
+
+Without any source, the device goes on as before.
+
+### Who may set it
+
+A wrong time can switch a device off or keep it from coming on. So **a connection may offer a time only after it
+has proved who it is**, and the check is in the connection, before `offer`.
+
+| Connection | Trusted when |
+|---|---|
+| Cable, development build | Always, as with the shell. Whoever has the cable can also write another program |
+| Cable, release | Never without a signature. If the release has a shell, its signed commands include `time`. Otherwise the cable cannot set it |
+| Phone | After the proof of the label code, in the protocol of phase 6 |
+| Clock part | It is soldered in |
+| Wi-Fi | Only from a server that proves who it is. A plain time server can be faked by anybody in between, so this needs its own design |
+
+A time before 2026 is refused from everybody. That catches a computer or a clock part that lost its own time.
+
+A trusted source can still be wrong: a phone whose owner set it by hand. The device cannot know that. It can
+only [report the jump](#when-the-time-jumps).
+
+### Which source wins
+
+There is no list of ranks. Each reading says how far off it can be, and the device works out how far off its own
+time can be by now: the value at the last setting, plus what the clocks may have drifted since.
+
+1. If the time is unknown, take the reading.
+2. If both agree within what they allow, keep the more exact one. After a long sleep that is the reading. For a
+   phone that connects every minute, it is ours, and nothing changes.
+3. If they do **not** agree, one of them is wrong. A computer, a phone or a network then wins, and it is
+   reported as a jump. A clock part or the program does not win, and the disagreement is reported.
+
+### Drift
+
+- Two settings from a computer, phone or network, at least a day apart, show how fast the device's own clock
+  runs. Auris corrects by that, and keeps the value with the time.
+- It keeps two values: one for the time awake, one for the slow clock. Only a stretch that was mostly one of
+  them counts for it.
+- A correction above 1 % for the time awake is taken for a wrong source, not for drift, and is not used.
+- Before anything is measured, the device assumes a wide drift, so that its "within" is honest. Step 1 gives the
+  number.
+
+### When the time jumps
+
+A difference of up to 2 seconds is a correction. More is a **jump**. It is written to the log with the old time,
+the new time and the source, and `auris inspect power` shows the last one.
+
+| Case | What happens |
+|---|---|
+| Forward over a `wake_at` | It runs once, at once, and `sleep::missed()` says how many were passed |
+| Back before a `wake_at` that already ran today | It does not run again. Each entry remembers its last day |
+| Into the time between `off_at` and `on_at` | The device goes off after `after`, or after a minute if that is not set, and not at once |
+| Out of that time, while it is off | It cannot notice. A device in deep sleep has no connection |
+| The first setting after an empty battery | Only what lies ahead counts. Nothing is caught up |
+| Summer time begins, and 02:30 does not exist | It runs at 03:00 |
+| Summer time ends, and 02:30 comes twice | It runs the first time only |
+
+So nothing runs twice, and nothing is left out without a number that says so.
+
+### What a program sees
+
+```rust
+clock::now()       // Option<Utc>. None if nobody has set it
+clock::local()     // Option<Local>: year, month, day, weekday, hour, minute, second
+clock::state()     // source, how long ago it was set, how far off it can be now
+clock::changed()   // the last jump, if there was one since the last question
+```
+
+A program that writes readings before the time is known keeps the running time with them. After the first
+setting, `clock::at(instant)` turns it into a time of day, within the same start.
+
+### Time zones
+
+Inside, everything is UTC. A zone is used only for `wake_at`, `off_at`, `on_at` and `clock::local()`.
+
+- The setting is one line in the POSIX form, such as `"CET-1CEST,M3.5.0,M10.5.0/3"`, or `"IST-5:30"` for India.
+  It has the summer time rule in it, and our reader for it is small. A database of all zones would be larger
+  than many programs, and a new crate.
+- `auris time zone Europe/Berlin` prints the line, from the database of the computer. `auris build` does not
+  look it up itself, because two computers could then build two different programs.
+- If a country changes its rule, the device needs a new line: through an update, the program, or a phone.
+- Without a zone, `auris build` refuses `wake_at` and `off_at`. UTC has to be written as `"UTC0"`. A silent UTC
+  would switch a device off at the wrong hour.
+
+### The message for phase 6
+
+This is a proposal for the protocol in `proposals/connect-protocol.md`, which is on the branch of phase 6. This
+work does not change it. A new message means a higher minor version there. All of them come after the proof, so they are encrypted.
+
+| Group | Kind | Name | Fields | Role |
+|---|---|---|---|---|
+| `01` | 5 | SetTime | Seconds since 1 January 2020 UTC `u32`, milliseconds `u16` | user |
+| `01` | 6 | SetZone | Minutes from UTC now `i16`, seconds since 2020 of the next change `u32` or 0, minutes from UTC after it `i16` | owner |
+
+- The reply to both is the existing `Done`. A wrong value is `OutOfRange`.
+- The app sends `SetTime` right after each `Proved`. The person does nothing for it.
+- `u32` seconds from 2020 last until 2156. The protocol has no 64-bit numbers.
+- A phone can tell the next change of its zone easily, but not the whole rule. So a zone from a phone is right
+  until the change after next, and each connection renews it. With no phone for that long, the line in
+  `auris.toml` counts again.
+- Bluetooth's own Current Time Service is not used. The device would have to ask the phone, with Bluetooth's own
+  pairing, and our proof would not cover it.
+
+On the cable there are two new frames beside those of the update and the shell: `Time`, kind 48, and its answer,
+kind 176. A program without the clock ignores them.
+
+## Sleep after a time without use
+
+With `after = "5min"`, the device sleeps when nothing was used for that long. There is no default for it, and
+`mode` has to be written: light and deep differ too much for a guess.
+
+| Counts as use | |
+|---|---|
+| A button of the board file, pressed or held | By itself |
+| Something typed on the cable, a session of `auris shell`, an update | By itself. What the program prints does not count |
+| `sleep::used()` | The program says so, for example when a sensor sees movement |
+| A phone that is connected | By itself, in phase 6 |
+| The start and each wake-up | The time begins anew |
+
+A [wake lock](#staying-awake) is not use. If the time runs out while one is held, the device sleeps as soon as
+it is let go.
+
+Sleep begins like this:
+
+1. No lock is held, and no wake-up button is pressed.
+2. The function given to `sleep::before` runs, for at most 1 second. It can store data and switch off parts.
+3. Auris takes the flash, the I2C buses and the ADC for itself, so no transfer is cut in the middle. If one of
+   them is not free within 100 ms, it lets go and tries again a second later.
+4. It looks at locks and buttons once more. Then the outputs are switched, and the device sleeps.
+
+After light sleep, all other threads go on where they were. **Their own waits do not wake the device.** A thread
+with a wait of 10 seconds goes on when something else wakes the device. If it has to run in time, that belongs
+in a schedule or under a lock. Automatic short sleeps between two waits are [left
+out](#not-in-the-first-version).
+
+## Staying awake
+
+A wake lock has a name and a time that it should not exceed.
+
+- It ends when the variable goes away, also if the function returns early.
+- Several can be held at once. The device sleeps when the last one ends.
+- **After its time it still holds, and the device warns,** in the log and in `auris inspect power`. To end it by
+  force would cut into the very work that it protects. A thread that hangs is the job of the supervisor, which
+  restarts the device.
+- There is room for 8 at a time, plus those of the system. If none is free, `stay_awake` still keeps the device
+  awake, but without its name in the list.
+
+Auris holds locks of its own: `update` while one is received, `storage` during a write, `trial` for a version on
+trial, `shell` during a session, and `bluetooth` in phase 6.
+
+`auris inspect power` asks the device over the cable:
+
+```text
+power       battery, 3.91 V, enough
+sleep       light, after 5min without use
+last use    2min 10s ago, power_button
+awake for   calibration, 14 s of 120 s
+next wake   in 13min, wake_every
+woken by    power_button, 41 times since the first start
+time        2026-12-29 14:02:11 UTC, set by a computer 3 h ago, within 2 s
+zone        CET-1CEST,M3.5.0,M10.5.0/3
+```
+
+All values here are made up. Without an answer, it says that the device may be asleep, how to wake it, and ends
+with exit code 3. It is in development builds. In a release it follows the rules of [the
+shell](device-shell.md).
+
+## Settings
+
+As with other services, no table means no code. The table `services.sleep` brings sleep, and `services.clock`
+the time of day. Each works without the other.
+
+| In `auris.toml` | Values | Default |
+|---|---|---|
+| `[services.sleep] mode` | `"light"`, `"deep"` | None. It has to be there |
+| `after` | From `"10s"` to `"24h"` | Never by itself |
+| `wake_every` | From `"1s"` to `"30d"` | None |
+| `wake_at` | Up to 8 times of day | None |
+| `off_at`, `on_at` | A time of day each, always both | None |
+| `off_mode` | `"light"`, `"deep"`: how it sleeps between `off_at` and `on_at` | As `mode` |
+| `[services.clock] time_zone` | A POSIX line | None |
+
+| In the board file | Values | Default |
+|---|---|---|
+| `wake`, of a button | `true`, `false`. Exists already | `false` |
+| `in_sleep`, of an output | `"off"`, `"keep"` | `"off"` |
+
+The behaviour of a product is in `auris.toml`. What is wired where, and what a part needs, is in the board file.
+The same program can so sleep differently on two boards.
+
+Mistakes are found by `auris build`, before anything is compiled:
+
+```text
+auris.toml:7: [services.sleep] needs mode, which is "light" or "deep"
+auris.toml:9: off_at needs on_at, or the device never comes back by itself
+auris.toml:9: off_at needs a time zone. Add time_zone to [services.clock], or "UTC0"
+auris.toml:8: nothing wakes this device: add wake_every, or wake = true to a button in boards/lamp/board.toml
+boards/lamp/board.toml:14: power_button cannot wake the chip from deep sleep on pin 23. Use one of 4, 13, 14, 25 to 27, 32 to 36 or 39
+boards/lamp/board.toml:22: three buttons to ground have wake = true. Deep sleep can use two of them. Wire them to 3.3 V, or use light sleep
+```
+
+A program may change `after`, `mode`, the schedules and the zone while it runs, such as
+`sleep::set_after(Duration::from_secs(600))`. The same limits hold, and a wrong value is an error. The change
+survives deep sleep and is gone after an empty battery or an update. A program that lets people choose stores
+the choice in its settings and sets it at each start. Pins and outputs cannot be changed: they are wiring.
+
+## What sleep touches
+
+| Part | Light sleep | Deep sleep |
+|---|---|---|
+| Kernel clock | Its timer stands still. After waking it is moved forward by the time slept, before any thread runs. So waits are due at the right moment, and time never goes back | Starts at 0, as at every start |
+| Supervisor | Its times and all check-ins begin anew after waking, or every thread would look late | Starts anew |
+| Its watchdog | Must not fire. The chip can pause it in sleep. It is set again before threads run | The same. After waking, the bootloader starts it |
+| A version on trial | Waits for the end of the trial | The same, and this is the important one: **the bootloader takes a wake-up during the trial for a failed start and goes back to the old version.** So the lock `trial` holds until the version has proved itself. A sensor that is awake for 2 seconds stays awake longer once, after an update |
+| Update, flash write | A lock holds during both. Pauses between two parts of an update are part of it | The same |
+| Outputs | Go to off, unless `in_sleep = "keep"`. After waking they get back what the program had set | The same, and the pin is held at that level. It stays held through the start, until the board module takes it |
+| Other pins | Buttons keep their pull | Pull and level are held for wake-up pins, the others are let go |
+| PWM, pulse capture, SPI, UART, 1-Wire | Their clock stops. Each new driver has to say whether it can be interrupted. Until it does, it holds a lock while it runs | They start anew |
+| I2C, ADC | Taken by the sleeping part, so nothing is half done. Set up again after waking if needed | Start anew |
+| Crash records | Stay | Stay. They are in the same memory, which has to stay on. A wake-up is a planned start |
+| Random numbers | Need their noise source again after waking. Until it runs, there are none | The same, as at each start |
+| Cable, log and shell | Everything is sent before sleep. The device does not listen in sleep, and `auris` says so after its usual time limit | The same. A session ends |
+| Signed start | Nothing | **Every wake-up checks the signature,** as every start does. No way around it is proposed |
+| Power service | Goes on. An old reading counts as old, so `Enough` takes 10 seconds again | Starts anew. A sensor that is awake for 2 seconds never sees `Enough`. It uses `measure` |
+| `auris flash` | Works as before, because it resets the chip through the adapter. Expected, and to be tested | The same. Also for a program that sleeps right after its start |
+
+Two things are not known yet and come first in step 1:
+
+- **Whether the slow clock keeps its speed over a wake-up.** After a reset it can run more than twice as fast
+  until Auris trims it. If that happens after deep sleep as well, each wake-up would add an error that has to be
+  taken out.
+- **Whether an output can stay on through deep sleep** on a pin that also says how the chip starts. Pin 12
+  chooses the voltage of the flash. `auris build` refuses `"keep"` for 0, 2, 5, 12 and 15.
+
+## Bluetooth
+
+It comes in phase 6. Sleep does not wait for it.
+
+**What the chip needs.** Between two moments of a connection, both sides switch off and have to meet again. For
+that, Bluetooth allows a clock that is off by at most 500 millionths. The slow clock inside the chip is not good
+enough. Espressif's guide for this chip asks for **a crystal of 32 kHz on the board** for light sleep with a
+connection. Whether the main crystal can do instead is answered differently on two of its pages. The PRD says
+the same: without that crystal, a connected device can idle but not sleep. Our test board has none, as far as
+its board file says.
+
+**Until then:**
+
+| State | What happens |
+|---|---|
+| A phone is connected | The lock `bluetooth` holds. No sleep |
+| The radio is on, nobody is connected | This is no reason to stay awake. When `after` runs out, the radio is stopped, and started again after waking. **While the device sleeps, no phone can find it** |
+| `off_at` comes while a phone is connected | The device waits until the phone is gone |
+| Deep sleep | The radio is off, and starts with the program. A phone has to connect and prove itself again |
+
+A product that must be found at any time cannot use this sleep. It can wake every so often, be there for some
+seconds, and sleep again, with `wake_every`.
+
+## Steps
+
+| Step | Work | Done when |
+|---|---|---|
+| 1 | Facts. A test program sleeps light and deep, on the ESP32, without any of the names above | These are written down: time from wake-up to the program for a small, a middle and the largest program. How far off the slow clock is over 15 minutes and over a night, and whether it changes its speed at waking. What survives. Whether the pins of the start are read again. Whether UART0 wakes it. Whether held pins keep their level |
+| 2 | The time of day: `crates/clock`, `[services.clock]`, the cable, `auris time` | Tests on the computer have every line of [the jumps](#when-the-time-jumps), a year with both changes of summer time, and two sources that disagree. On the ESP32, the time is set by `auris monitor` alone, is right after a restart, and is unknown after power was off. No thread that waits notices the setting |
+| 3 | `sleep::now`, `light`, `deep` and `off`, `Kept`, the reason, `wake_every`, locks, the supervisor and the trial | The first of the [four devices](#four-devices) runs for a night on the ESP32 in both modes, and every wake-up is counted. An update to a version that wants to sleep at once is confirmed, and does not go back. Every damaged byte of a `Kept` value is noticed |
+| 4 | Buttons, outputs in sleep, the rules in `auris build` | The second and the fourth device work on the ESP32. Each line of the table of pins has an example that builds and one that is refused with file, line and reason |
+| 5 | `after`, `wake_at`, `off_at`, `on_at`, `auris inspect power` | The third device goes off and comes on over three nights. The clock is moved forward and back meanwhile, and nothing runs twice |
+| 6 | In phase 6: `SetTime`, `SetZone`, the lock `bluetooth` | A phone that connects sets the time without a tap, and a phone without the proof cannot. The device sleeps after it has gone |
+| 7 | A driver for a clock part on I2C | After power was off, the device knows the time without a connection |
+| 8 | Current | [A person with a meter](#with-a-meter) has measured it |
+
+Step 2 can start before step 1 has ended. It needs no sleep, and it gives every program the time of day. Light
+sleep after `after` would work after step 5 for everything but Bluetooth.
+
+Each step brings the reference pages of its names, and two pages for builders: one about sleep, one about time.
+
+## Tests
+
+### On the computer
+
+The rules of the clock, the schedules, the locks and the time without use have no chip in them. Tests make up
+the time, set it to anything at any moment, and compare with a slow and simple second version of the same rules.
+The rules of `auris build` are tested like those of the power service. `Kept` is tested with every single byte
+damaged and a stop at every write.
+
+### In the emulator
+
+It was tried for this proposal with a small program, which is not part of the repository.
+
+| | In the emulator |
+|---|---|
+| Slow clock | Runs at exactly 150,000 Hz, so nothing about drift can be seen |
+| Counting it against the crystal | Answers, with the matching number, but at once instead of after 7 ms |
+| A software restart | The slow clock goes on, and the kept memory and register stay |
+| **Sleep** | **Nothing happens.** The request is ignored, the program goes on, and the registers for the wake-up read as 0 |
+
+So the emulator cannot show sleep, a wake-up by time or by a pin, held outputs, or the time that anything takes.
+For step 3, the test build can use a software restart in place of deep sleep. This shows the way through the
+bootloader, `Kept`, the reason, the trial and the time of day over a restart. Such a result is always reported
+as "pretended sleep".
+
+### On the ESP32, without wires
+
+One program, `sleep-test`, and one script would do it. Neither exists yet:
+
+```bash
+scripts/sleep_test.sh emulator       # pretended sleep
+scripts/sleep_test.sh board          # about 20 minutes
+scripts/sleep_test.sh board night    # one night
+```
+
+- **By time:** the computer writes down when each line arrives, and compares that with the time the device
+  believes. So the clock of the computer checks ours.
+- **By a pin that the chip holds itself:** a free pin gets its inner pull. With the level that wakes, the chip
+  has to wake at once, and name that pin. With the other level, it has to sleep until the time comes. This shows
+  the choice of pins and levels, but not a change during sleep.
+- **By a real change, still without a wire:** on common ESP32 boards, the USB adapter can pull pin 0 low,
+  because `auris flash` needs it. The computer can so press a "button" while the chip sleeps. This has to be
+  tried, also because pin 0 is one of the pins of the start.
+- **Outputs:** the chip can read its own pin after waking, before it lets go of it. That it stayed on **during**
+  sleep needs a light and a person.
+- **Mistakes:** a lock that is held too long, a button that is held, an update that wants to sleep, a power cut.
+
+Tests with a time limit can fail on a busy computer. The script reports the first and the second run.
+
+### With a meter
+
+Current in light sleep, deep sleep and off, each on the bare module and on a DevKit. A DevKit has a USB chip, a
+regulator and often a light, which go on using power. So its number says little about a product. The meter has
+to follow fast changes, because a wake-up is short. Only then can a page say from which length on deep sleep is
+better.
+
+## Sizes
+
+Nothing is measured. These are goals, and each step corrects them.
+
+| | Goal |
+|---|---|
+| Flash, sleep with everything | At most 8 KiB |
+| Flash, clock with zones | At most 6 KiB |
+| RAM | At most 512 bytes and one stack. Step 3 has to show whether the supervisor's thread can do the work instead |
+| Memory that survives deep sleep | 256 bytes for the system, up to 4 KiB for the program |
+| A program without both tables | **The same to the byte as before.** `hello` and `buttons` are compared for it |
+
+It has to work in Micro, Lite and Nano. The code that runs while the chip goes to sleep cannot be in flash, so
+some of it takes instruction memory, and the build report shows how much.
+
+The code is written from the manual, the datasheet and the errata. The manual does not give the order of the
+registers for going to sleep. That order is taken as a fact from ESP-IDF v5.5
+(`components/esp_hw_support/port/esp32/rtc_sleep.c` and `sleep_modes.c`), named in our source, and no code is
+copied. No permanent fuse of the chip is written.
+
+## Not in the first version
+
+- Short automatic sleeps between two waits of a program. A program with buttons looks at them every 5 ms, and
+  the supervisor wakes each second, so little would be won before both change
+- Light sleep with a Bluetooth connection, and waking by radio, touch, ULP or the cable
+- Weekdays and dates in schedules. A program can do it with `clock::local()`
+- A slower processor clock while awake
+- Sleep by itself when the battery is low. It fits well after step 5, with the levels of the power service
+- Sleeping with a stuck button
+- A 32 kHz crystal, and time from Wi-Fi
+
+## Decisions for the owner
+
+| | Question | Recommended | Why, and what else |
+|---|---|---|---|
+| 1 | Is the full check of the program done at every wake-up from deep sleep? | **Yes, always, and measure it in step 1** | A shorter check would wake faster, but could start a damaged program. If the measured time is too long for a product, a shorter check can be proposed with numbers. With signed start it stays in any case |
+| 2 | A wake lock is held longer than its time. Warn, or let the device sleep anyway? | **Warn** | Sleep would cut into work that asked not to be cut. The price: a mistake in a program can empty a battery, and only the warning shows it |
+| 3 | Which phone may set the time? | **Every phone that proved the label code. The time zone only the owner** | Otherwise a device whose owner is away can keep a wrong time. The other way, owner only, is stricter: a second person could not move the time of `off_at` |
+| 4 | May the cable set the time in a release? | **Only with a signed command, if the release has a shell** | Without a signature, whoever has the cable could switch the device off by its schedule. The price: a release without shell and phone never learns the time from the cable |
+| 5 | A sensor has only `wake_at`, and the time is unknown. Stay awake, or sleep? | **Stay awake, and warn at the build** | Sleep without a known end would look like a dead device. `wake_every` beside it solves it |
+| 6 | Outputs during sleep: off, or as they were? | **Off, unless the board file says `keep`** | It is the safe side for anything that moves or heats. A status light then goes off too |
+| 7 | How many deep sleep wake-up buttons to ground are enough? | **Two, as the chip allows** | More need other wiring, to 3.3 V. This matters if a board is being designed now |
+| 8 | Does a board for later get the 32 kHz crystal? | **Yes, if it has to stay connected over Bluetooth and sleep, or needs exact times at night** | It takes pins 32 and 33. The bench uses both for its buttons, so they would have to move |
