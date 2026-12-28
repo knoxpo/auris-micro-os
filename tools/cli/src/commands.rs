@@ -296,7 +296,7 @@ so raise the version in Cargo.toml before.",
             flag(
                 "--epoch",
                 "<N>",
-                "security epoch, only for a program that does not name its own. Without both, 0",
+                "security epoch, only for a program that does not name its own",
             ),
             flag(
                 "--sequence",

@@ -20,9 +20,9 @@ use key::PrivateKey;
 use link::Link;
 use release::Release;
 
-/// The settings that this version of Auris writes, and the place of each part in flash. A device
-/// refuses other numbers.
+/// The version of the settings that Auris writes. No device compares it yet.
 const SETTINGS: u32 = 1;
+/// The place of each part in flash. A device refuses another number.
 const FLASH_LAYOUT: u32 = 1;
 
 /// `auris ota key`
@@ -144,6 +144,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         sha256: record.sha256,
         version: record.version,
         epoch,
+        // No program needs a newer one so far.
         oldest_bootloader: 0,
         settings: SETTINGS,
         flash_layout: FLASH_LAYOUT,
@@ -282,7 +283,11 @@ fn epoch(given: Option<u32>, image: &[u8]) -> Result<u32, Failure> {
         (Some(given), Some(own)) if given != own => Err(Failure::usage(format!(
             "--epoch {given} does not fit, because the program has the epoch {own}. Change it there, in its `update::Product`"
         ))),
-        _ => Ok(own.or(given).unwrap_or(0)),
+        // Each device would install it, and then take no update over the cable any more.
+        (None, None) => Err(Failure::failed(
+            "this program takes no updates over the cable, so a device that installs it could not be updated that way again. It needs the feature `update` of `auris`, and a thread that calls `update::over_cable`. If you mean it, or if the program takes updates in its own way, give its security epoch, such as --epoch 0",
+        )),
+        (_, Some(epoch)) | (Some(epoch), None) => Ok(epoch),
     }
 }
 

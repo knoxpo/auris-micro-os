@@ -1062,6 +1062,14 @@ fn signing_is_exact_and_repeatable() {
         code == Some(2) && out.contains("the program has the epoch 4"),
         "{out}"
     );
+    // A program without one takes no updates, so it is signed only if somebody says so.
+    with_epochs(&[]);
+    let (code, epoch, out) = epoch_of(&[]);
+    assert!(
+        (code, epoch) == (Some(1), None) && out.contains("takes no updates over the cable"),
+        "{out}"
+    );
+    assert_eq!(epoch_of(&["--epoch", "0"]).1, Some(0));
     with_epochs(&[4, 4]);
     assert_eq!(epoch_of(&[]).1, Some(4));
     with_epochs(&[4, 5]);
@@ -1105,12 +1113,12 @@ fn signing_is_exact_and_repeatable() {
         ),
         (&["--file", "none.bin"], 1, "cannot read none.bin"),
         (
-            &["--file", "2.bin", "--out", "locked.txt"],
+            &["--file", "2.bin", "--out", "locked.txt", "--epoch", "2"],
             1,
             "cannot be read",
         ),
         (
-            &["--file", "2.bin", "--out", "note.txt"],
+            &["--file", "2.bin", "--out", "note.txt", "--epoch", "2"],
             1,
             "it is not a release",
         ),

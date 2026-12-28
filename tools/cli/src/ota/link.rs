@@ -334,7 +334,7 @@ fn refused(reason: Reason) -> Failure {
         Reason::SameVersion => "it runs this version already",
         Reason::OlderVersion => "it runs a newer version",
         Reason::OlderEpoch => {
-            "the release has an older security epoch than one that it has confirmed"
+            "the release has an older security epoch than one that it has confirmed. Raise the epoch in the `update::Product` of the program"
         }
         Reason::Bootloader => "the release needs a newer bootloader",
         Reason::FlashLayout => "the release needs another flash layout",
