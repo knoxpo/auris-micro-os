@@ -16,6 +16,7 @@ pub struct Key([u8; Key::SIZE]);
 const FORMAT: u8 = 1;
 
 impl Key {
+    /// How many bytes a stored key has.
     pub const SIZE: usize = 40;
 
     /// `None` if a device could not recognise the phone, because it has not told its real address.
@@ -39,6 +40,7 @@ impl Key {
         (*format == FORMAT && stays).then_some(Self(*bytes))
     }
 
+    /// The bytes to store. They are secret: who has them can come in as this phone.
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         self.0
     }
