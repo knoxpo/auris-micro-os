@@ -1,10 +1,10 @@
 //! Every check of a board file has one example that passes and one that does not, in
 //! tests/checks. Some have more, with a word after the code, such as HW-001-bus. The line at fault carries a comment such as `# refused: HW-001`.
 
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::BTreeSet, fs, ops::RangeInclusive, path::Path};
 
 use auris_board::{Project, RULES, Refused, SETTINGS, TARGETS, lines, read_board, read_with};
-use auris_chip_esp32::{adc, i2c::FREQUENCIES_HZ, pin::Pin};
+use auris_chip_esp32::{adc, i2c::FREQUENCIES_HZ, one_wire, pin::Pin, pulse, pwm, spi, uart};
 
 const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
 const CALIBRATION: &str =
@@ -124,6 +124,7 @@ fn a_board_file_is_checked_without_a_project() {
 fn wrong_board_files_are_refused() {
     const I2C: &str =
         "[buses.i2c0]\ntype = \"i2c\"\nbind = { sda = 21, scl = 22 }\nfrequency_hz = 100000\n";
+    const SPI: &str = "[buses.spi2]\ntype = \"spi\"\nbind = { sck = 18, mosi = 23 }\n";
     let fast = format!("{}pull_up_ohms = ", I2C.replace("100000", "400000"));
     const LED: &str = "[devices.led]\ndriver = \"auris-gpio-led\"\n";
     const BUTTON: &str = "[devices.start]\ndriver = \"auris-gpio-button\"\n";
@@ -327,9 +328,63 @@ fn wrong_board_files_are_refused() {
             ":8: this is not valid TOML: duplicate key",
         ),
         ("devices = 1", ":5: unknown setting devices in [board]"),
+        // The buses and drivers of proposals/io-drivers.md.
+        (
+            "[buses.uart0]\ntype = \"uart\"",
+            ":6: HW-008: esp32-wroom-32 has no bus uart0 of the type uart",
+        ),
+        (
+            "[buses.uart1]\ntype = \"uart\"\nbaud = 9600\nbind = {}",
+            ":8: HW-007: the bus uart1 also needs at least one of: tx, rx. Write `bind = { tx = ..., rx = ... }`",
+        ),
+        (
+            "[buses.uart1]\ntype = \"uart\"\nbaud = 9600\nbind = { tx = 35 }",
+            ":8: HW-001: tx of uart1 has to drive GPIO35, which is only an input",
+        ),
+        (
+            "[buses.uart1]\ntype = \"uart\"\nbaud = 9600\nbind = { tx = 1 }",
+            ":8: HW-003: GPIO1 is taken by the serial console",
+        ),
+        (
+            "[buses.uart1]\ntype = \"uart\"\nbaud = 1000000\nbind = { tx = 4 }",
+            ":7: baud in [buses.uart1] has to be a number from 300 to 921600",
+        ),
+        (
+            "[buses.uart1]\ntype = \"uart\"\nbaud = 9600\nparity = \"mark\"\nbind = { tx = 4 }",
+            ":8: parity has to be \"none\", \"even\" or \"odd\"",
+        ),
+        (
+            "[buses.spi2]\ntype = \"spi\"\nbind = { sck = 18 }",
+            ":7: HW-007: the bus spi2 also needs at least one of: mosi, miso",
+        ),
+        (
+            "[buses.spi2]\ntype = \"spi\"\nbind = { mosi = 23 }",
+            ":7: HW-007: the bus spi2 also needs the binding sck",
+        ),
+        (
+            "SPI[devices.a]\ndriver = \"auris-spi-device\"\nbind = { bus = \"spi2\" }",
+            ":10: HW-007: auris-spi-device also needs the binding cs",
+        ),
+        (
+            "SPI[devices.a]\ndriver = \"auris-spi-device\"\nbind = { bus = \"spi2\", cs = 16 }",
+            ":8: frequency_hz in [devices.a] is missing. It has to be a number from 100000 to 10000000",
+        ),
+        (
+            "SPI[devices.a]\ndriver = \"auris-spi-device\"\nbind = { bus = \"spi2\", cs = 23 }",
+            ":10: HW-003: GPIO23 is taken by mosi of spi2",
+        ),
+        (
+            "[devices.a]\ndriver = \"auris-pwm\"\nbind = { output = 25 }",
+            ":5: frequency_hz in [devices.a] is missing. It has to be a number from 10 to 40000",
+        ),
+        (
+            "[devices.a]\ndriver = \"auris-pulse-input\"\nbind = { input = 34 }\npull = \"up\"",
+            ":8: HW-001: GPIO34 has no pull-up or pull-down",
+        ),
     ] {
         let rest = rest
             .replacen("I2C", I2C, usize::from(rest.starts_with("I2C")))
+            .replacen("SPI", SPI, usize::from(rest.starts_with("SPI")))
             .replace("FAST", &fast)
             .replace("LED", LED)
             .replace("BUTTON", BUTTON)
@@ -579,11 +634,50 @@ fn the_target_file_and_the_drivers_agree_on_buses_and_the_adc() {
         let on_adc1 = adc::channel(pin).is_some();
         assert_eq!(on_adc1, target.pins.adc1.contains(&pin), "GPIO{pin}");
     }
-    assert_eq!(target.buses.len(), 2);
-    for bus in &target.buses {
-        let range = bus.min_frequency_hz..=bus.max_frequency_hz;
-        assert_eq!(range, FREQUENCIES_HZ, "{}", bus.name);
-    }
+    let buses = target.buses.iter();
+    let buses: Vec<_> = buses
+        .map(|b| (b.name.as_str(), b.kind.as_str(), b.frequency_hz.clone()))
+        .collect();
+    let expected = [
+        ("i2c0", "i2c", Some(FREQUENCIES_HZ)),
+        ("i2c1", "i2c", Some(FREQUENCIES_HZ)),
+        ("uart1", "uart", Some(uart::BAUDS)),
+        ("uart2", "uart", Some(uart::BAUDS)),
+        ("spi2", "spi", Some(spi::FREQUENCIES_HZ)),
+        ("spi3", "spi", Some(spi::FREQUENCIES_HZ)),
+        ("onewire0", "one-wire", None),
+        ("onewire1", "one-wire", None),
+    ];
+    assert_eq!(buses, expected);
+    assert_eq!(one_wire::BUSES, 2);
+    let shared = &target.shared;
+    assert_eq!(shared.pwm_outputs, usize::from(pwm::OUTPUTS));
+    assert_eq!(shared.pwm_frequencies, usize::from(pwm::TIMERS));
+    assert_eq!(shared.pulse_inputs, usize::from(pulse::INPUTS));
+}
+
+/// The limits of the two drivers whose settings do not depend on a bus.
+#[test]
+fn the_settings_and_the_chip_code_agree_on_pwm_and_pulses() {
+    let refused = |driver: &str, rest: &str| {
+        let board = format!("{BOARD}[devices.a]\ndriver = \"{driver}\"\n{rest}\n");
+        read(APP, &board, TARGETS).is_err()
+    };
+    let limits = |driver: &str, rest: &str, range: RangeInclusive<u32>| {
+        for (number, wrong) in [
+            (range.start() - 1, true),
+            (*range.start(), false),
+            (*range.end(), false),
+            (range.end() + 1, true),
+        ] {
+            let rest = format!("{rest} = {number}");
+            assert_eq!(refused(driver, &rest), wrong, "{driver} {number}");
+        }
+    };
+    let pwm = "bind = { output = 4 }\nfrequency_hz";
+    limits("auris-pwm", pwm, pwm::FREQUENCIES_HZ);
+    let pulse = "bind = { input = 4 }\nlongest_us";
+    limits("auris-pulse-input", pulse, pulse::LONGEST_US);
 }
 
 /// A pin that is missing in one of these lists would switch off a check for it, so they are
@@ -641,4 +735,35 @@ wake = true
     let code = project.module();
     let expected = include_str!("module.txt");
     assert!(code == expected, "the module is now:\n{code}");
+}
+
+/// What the builders of the new drivers have to provide in `auris::wiring`.
+#[test]
+fn the_module_of_the_planned_drivers_is_as_expected() {
+    let project = read(APP, include_str!("planned.toml"), TARGETS).unwrap();
+    assert_eq!(lines(&project.warnings), "");
+    let code = project.module();
+    let expected = include_str!("planned.txt");
+    assert!(code == expected, "the module is now:\n{code}");
+}
+
+/// They pass the checks, but a program cannot have them yet.
+#[test]
+fn planned_buses_and_drivers_are_refused() {
+    let board = include_str!("planned.toml");
+    let refused = read_board("b.toml", |_| Ok(board.to_owned())).unwrap_err();
+    let found: Vec<_> = refused.problems.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(
+        found,
+        [
+            "the bus type uart of uart1 is planned and does not work yet. Remove uart1",
+            "the bus type uart of uart2 is planned and does not work yet. Remove uart2",
+            "the bus type spi of spi2 is planned and does not work yet. Remove spi2",
+            "the bus type one-wire of onewire0 is planned and does not work yet. Remove onewire0",
+            "the driver auris-spi-device of display is planned and does not work yet. Remove display",
+            "the driver auris-pwm of fan is planned and does not work yet. Remove fan",
+            "the driver auris-pwm of backlight is planned and does not work yet. Remove backlight",
+            "the driver auris-pulse-input of remote is planned and does not work yet. Remove remote",
+        ]
+    );
 }

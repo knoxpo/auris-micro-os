@@ -428,7 +428,7 @@ fn everything_in_the_file_is_read() {
     assert_eq!(package.kind, expected);
 }
 
-/// The example of the plan. No target has a UART yet, so nothing else is wrong with it.
+/// The example of the plan. Auris has no driver for a UART yet, so nothing else is wrong with it.
 #[test]
 fn a_driver_can_have_several_bindings() {
     let motor = r#"[package]
@@ -457,11 +457,14 @@ interrupt = true
 type = "gpio-output"
 optional = true
 "#;
+    // Whoever builds the driver expects nothing here instead.
+    let message =
+        "a:16: HW-008: the package acme-bldc needs a UART, which is planned and does not work yet";
+    assert_eq!(check(&[motor]).trim_end(), message);
+    let without = target("type = \"uart\"", "type = \"other\"");
     let message =
         "a:16: HW-008: the package acme-bldc needs a UART, but the target esp32-wroom-32 has none";
-    assert_eq!(check(&[motor]).trim_end(), message);
-    let uart = target("i2c1 = { type = \"i2c\"", "uart1 = { type = \"uart\"");
-    assert_eq!(check_for(&uart, &[motor]), "");
+    assert_eq!(check_for(&without, &[motor]).trim_end(), message);
     let Kind::Driver { bind, .. } = Package::read("a", motor.into()).unwrap().kind else {
         panic!("it is a driver");
     };

@@ -50,13 +50,12 @@ pub fn pins(_: &Options, json: bool) -> Result<String, Failure> {
 
 fn pins_of(board: &Board, target: &Target) -> Vec<Pin> {
     let user = |number: u8| {
-        let bus = board.buses.iter().find_map(|bus| match number {
-            _ if number == bus.sda => Some((&bus.name, "sda")),
-            _ if number == bus.scl => Some((&bus.name, "scl")),
-            _ => None,
+        let buses = board.buses.iter().map(|bus| (&bus.name, &bus.pins));
+        let devices = board.devices.iter().map(|d| (&d.name, &d.pins));
+        let user = buses.chain(devices).find_map(|(name, pins)| {
+            let (binding, _) = pins.iter().find(|(_, pin)| *pin == number)?;
+            Some((name, *binding))
         });
-        let device = board.devices.iter().find(|d| d.pin() == Some(number));
-        let user = bus.or(device.map(|d| (&d.name, d.binding())));
         match user {
             Some((name, binding)) => User::Used(name.clone(), binding),
             None if target.pins.flash.contains(&number) => User::Reserved("flash"),
@@ -148,11 +147,9 @@ fn text(pins: &[Pin], board: &Board) -> String {
             [] => "no devices".into(),
             _ => devices.join(", "),
         };
-        let _ = write!(
-            out,
-            "\n\nOn {} at {} Hz: {devices}",
-            bus.name, bus.frequency_hz
-        );
+        let speed = bus.speed.map(|(speed, unit)| format!(" at {speed} {unit}"));
+        let speed = speed.unwrap_or_default();
+        let _ = write!(out, "\n\nOn {}{speed}: {devices}", bus.name);
     }
     out
 }

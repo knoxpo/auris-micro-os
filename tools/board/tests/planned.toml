@@ -1,0 +1,51 @@
+# Every bus and driver of proposals/io-drivers.md.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart1]
+type = "uart"
+bind = { tx = 17, rx = 16 }
+baud = 115200
+parity = "even"
+stop_bits = 2
+
+# A receiver that never gets an answer.
+[buses.uart2]
+type = "uart"
+bind = { rx = 35 }
+baud = 9600
+
+[buses.spi2]
+type = "spi"
+bind = { sck = 18, mosi = 23, miso = 19 }
+
+[buses.onewire0]
+type = "one-wire"
+bind = { data = 4 }
+pull_up_ohms = 4700
+
+[devices.display]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 21 }
+frequency_hz = 8000000
+mode = 3
+
+[devices.fan]
+driver = "auris-pwm"
+bind = { output = 25 }
+frequency_hz = 25000
+
+[devices.backlight]
+driver = "auris-pwm"
+bind = { output = 26 }
+frequency_hz = 1000
+active_low = true
+
+[devices.remote]
+driver = "auris-pulse-input"
+bind = { input = 27 }
+pull = "up"
+longest_us = 12000

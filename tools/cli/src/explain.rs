@@ -324,6 +324,6 @@ mod tests {
             "{text}"
         );
         let error = rule("HW-999").err().unwrap();
-        assert!(error.message().contains("HW-009, HW-101"), "{error:?}");
+        assert!(error.message().contains("HW-010, HW-101"), "{error:?}");
     }
 }

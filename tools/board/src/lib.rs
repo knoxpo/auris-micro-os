@@ -118,10 +118,19 @@ impl Project {
 /// Reads and checks the project in this folder.
 pub fn read(folder: &Path) -> Result<Project, Refused> {
     let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
-    read_with(open, TARGETS)
+    let project = read_with(open, TARGETS)?;
+    let problems = check::planned(&project.board, &project.board_file);
+    if problems.is_empty() {
+        return Ok(project);
+    }
+    Err(Refused {
+        problems,
+        warnings: project.warnings,
+    })
 }
 
-/// As [`read`], with another source of files and other targets.
+/// As [`read`], with another source of files and other targets. It also takes buses and drivers that
+/// are planned and do not work yet, to test their checks.
 pub fn read_with(
     open: impl Fn(&str) -> Result<String, String>,
     targets: &[(&str, &str)],
@@ -221,7 +230,11 @@ pub fn read_board(
         warnings: Vec::new(),
     })?;
     let (mut problems, mut warnings) = (Vec::new(), Vec::new());
-    match check::board(&file, &open, &target, &mut problems, &mut warnings) {
+    let board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    if let Some(board) = board.as_ref().filter(|_| problems.is_empty()) {
+        problems = check::planned(board, board_file);
+    }
+    match board {
         Some(board) if problems.is_empty() => Ok(Wiring {
             board,
             target,

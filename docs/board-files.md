@@ -225,6 +225,7 @@ another pin, such as GPIO4`.
 | HW-007 | A binding that is missing or of the wrong kind, or a pin that the module does not have |
 | HW-008 | A driver, bus or profile that does not fit the target, a [package](packages.md) that does not fit the target or the profile, or an address that the device cannot have |
 | HW-009 | Pull-up resistors that are too low or too high for the bus |
+| HW-010 | More PWM outputs, PWM frequencies or pulse inputs than the chip has. Those drivers are [planned](../proposals/io-drivers.md) and do not work yet |
 | HW-101 | Only warns: a pin that decides how the chip starts |
 | HW-102 | Only warns: an input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |
 | HW-103 | Only warns: a bus without `pull_up_ohms` |
@@ -238,6 +239,12 @@ For HW-009, `pull_up_ohms` is what all resistors on one line are together. Two o
 side are 5 kOhm. The pull-ups inside the chip are about 45 kOhm, which is too weak for a bus. The
 limits are 1000 to 23,500 ohm up to 100 kHz, and 1000 to 7000 ohm above. They come from the I2C
 standard, for a bus with 50 pF. Longer wires need lower values than the check asks for.
+
+## Planned
+
+UART, SPI, PWM, pulse inputs and 1-Wire have their settings and checks in the build already, but no driver.
+A board file with one of them is refused: "planned and does not work yet". The
+[proposal](../proposals/io-drivers.md) has the format.
 
 ## Not checked yet
 

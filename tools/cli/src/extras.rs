@@ -163,6 +163,7 @@ mod tests {
             driver: "",
             kind,
             place: String::new(),
+            pins: Vec::new(),
             fields: Vec::new(),
         };
         Board {

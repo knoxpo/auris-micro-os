@@ -27,6 +27,7 @@ Mistakes in the format itself, such as an unknown setting, are refused too, but 
 | HW-007 | A binding that is missing or of the wrong kind, a pin that the module does not have, or an analog input on a pin without an ADC |
 | HW-008 | A driver, bus or profile that does not fit the target, or an address that the device cannot have |
 | HW-009 | Pull-up resistors that are too low or too high for the bus |
+| HW-010 | More PWM outputs, PWM frequencies or pulse inputs than the chip has. Those drivers are planned and do not work yet |
 
 ## Only a warning
 
