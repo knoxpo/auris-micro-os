@@ -32,7 +32,13 @@ const NAME: &str = if cfg!(feature = "broken") {
     "first"
 };
 
-const EPOCH: u32 = if cfg!(any(feature = "broken", feature = "failing")) {
+/// `AURIS_UPDATE_EPOCH` replaces it.
+const EPOCH: u32 = if let Some(number) = option_env!("AURIS_UPDATE_EPOCH") {
+    match u32::from_str_radix(number, 10) {
+        Ok(number) => number,
+        Err(_) => panic!("AURIS_UPDATE_EPOCH is no number"),
+    }
+} else if cfg!(any(feature = "broken", feature = "failing")) {
     3
 } else if cfg!(any(feature = "second", feature = "loud")) {
     2

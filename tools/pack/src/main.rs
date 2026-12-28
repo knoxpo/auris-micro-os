@@ -117,6 +117,8 @@ fn show(layout: &str) -> Result<(), Box<dyn Error>> {
         println!("slot_choice {:#x}", b.selection[0]);
         println!("slot_b {:#x}", b.start);
     }
+    println!("settings {:#x}", layout.settings.start);
+    println!("settings_size {}", layout.settings.size());
     Ok(())
 }
 

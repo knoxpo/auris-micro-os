@@ -12,9 +12,11 @@
 #                               a stand-in follows the messages. On the board, NO_PERSON=1 uses the reset
 #                               line instead. Both test only the script
 # AURIS_PROFILE chooses the profile: micro, lite-1m or lite-512k.
-# On the board, it writes the bootloader, the program and an empty slot choice first, as run.sh does.
-# The updates then erase only slot A, slot B, the slot choice and the progress of updates, and keep
-# the security epoch in the settings.
+# On the board, it writes the bootloader, the program and an empty slot choice first, as run.sh does, and
+# zeros over the settings, so that no security epoch of an earlier run counts. The first start then has
+# to erase all sectors of the settings, under the eyes of the supervisor.
+# The updates themselves erase only slot A, slot B, the slot choice and the progress of updates, and
+# keep the security epoch in the settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -72,10 +74,19 @@ case $mode in
     build second
     for version in 0.0.1 0.0.2 0.0.4 0.0.5; do release "$version"; done
     ;;
-  resets | cuts)
+  resets)
     build second
-    # Some more for cuts that come too late.
     for ((i = 1; i <= resets + 5; i++)); do release "0.0.$i"; done
+    ;;
+  cuts)
+    # Some more for cuts that come too late. Each has its number as the security epoch, and is also signed
+    # as a later version, to see that nothing takes it after the next one.
+    for ((i = 1; i <= resets + 5; i++)); do
+      AURIS_UPDATE_EPOCH=$i build second
+      release "0.0.$i"
+      release 0.0.200
+      mv "$work/0.0.200.ota" "$work/below-0.0.$((i + 1)).ota"
+    done
     ;;
 esac
 "$auris" ota sign --product update-test --file "$work/0.0.2/all.img" --out "$work/wrong-key.ota" \
@@ -89,7 +100,10 @@ test=(scripts/update_test.py)
 if [ "$1" = emulator ]; then
   /usr/bin/python3 -I "${test[@]}" "$auris" "$work" "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$(of_layout size)"
 else
+  head -c "$(of_layout settings_size)" /dev/zero >"$work/no-settings.img"
   # Nobody else gets the board in between.
-  scripts/board.sh bash -c 'scripts/flash.sh 0 "$1/0.0.1/all.img" && . scripts/env.sh && check_port &&
-    exec /usr/bin/python3 -I "${@:2}" "$port"' "update_test.sh $*" "$work" "${test[@]}" "$auris" "$work"
+  scripts/board.sh bash -c 'AFTER=no-reset scripts/flash.sh "$2" "$1/no-settings.img" &&
+    scripts/flash.sh 0 "$1/0.0.1/all.img" && . scripts/env.sh && check_port &&
+    exec /usr/bin/python3 -I "${@:3}" "$port"' "update_test.sh $*" "$work" "$(of_layout settings)" \
+    "${test[@]}" "$auris" "$work"
 fi

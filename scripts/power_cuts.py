@@ -1,6 +1,8 @@
 """Real power cuts during updates over the cable: a person pulls the USB cable and plugs it in again, as
 told. After each cut, it finds the port, asks the device which version runs, compares that version in
-flash with its release, and finishes the update. update_line.py starts it with the mode `cuts`.
+flash with its release, and finishes the update. Each version has a higher security epoch than the one
+before, so each confirmation is followed by a write to the settings. At the end, the first version is
+written again, and has to refuse an epoch one below the last. update_line.py starts it with the mode `cuts`.
 
 In the emulator, a stand-in follows the same messages. It ends the emulator and starts it again. With
 NO_PERSON=1, the reset line of the board stops the chip instead. Both test this script, and show nothing
@@ -17,10 +19,17 @@ OFF = 5
 # From the protocol, as in update_line.py.
 PART, FINISH, READY, DONE = 3, 4, 130, 131
 GOOD, ON_TRIAL = 0, 1
-STAGES = "transfer", "end of transfer", "restart"
-# Where the cuts should come, over and over.
-PLAN = ("transfer", 0.3), ("end of transfer", 0.5), ("restart", 0.5), ("transfer", 0.8), \
-    ("end of transfer", 1.0), ("restart", 2.0)
+# The check with the selection takes 0.2 s, so a person meets it only by chance.
+CHECK = "check and selection"
+STAGES = "transfer", CHECK, "wait for the restart", "trial", "confirmation"
+# Where the cuts should come, over and over. For the first three, as a part of that stage. For the others,
+# in seconds since the new version runs. It confirms itself after 5, and stores its epoch within one more.
+PLAN = ("transfer", 0.5), ("confirmation", 5.0), ("wait for the restart", 0.4), ("trial", 0.5), \
+    (CHECK, 0.5), ("confirmation", 5.6)
+# From here on, a cut is too late to count.
+OVER = 7.5
+# The device prints these if the store with the epoch did not survive.
+SETTINGS_LOST = b"the settings were empty or damaged", b"the settings do not keep the security epoch"
 # More tries for cuts that came too late.
 SPARE = 3
 
@@ -73,6 +82,15 @@ class Cable:
                         with open(name, "rb") as f:
                             return f.read()
             return b""
+        finally:
+            self.open(self.port)
+
+    def write_first(self, image):
+        """Writes the first version once more. The settings stay."""
+        self.close()
+        try:
+            subprocess.run(["scripts/flash.sh", "0", image], check=True, stdout=subprocess.DEVNULL,
+                           env={**os.environ, "PORT": self.port})
         finally:
             self.open(self.port)
 
@@ -134,6 +152,12 @@ class StandIn(Cable):
             f.seek(start)
             return f.read(size)
 
+    def write_first(self, image):
+        self.pull()
+        with open(image, "rb") as new, open(os.path.join(self.board.folder.name, "flash"), "r+b") as f:
+            f.write(new.read())
+        self.board.start()
+
     def pull(self):
         chip, self.board.chip = self.board.chip, None
         chip.kill()
@@ -178,10 +202,21 @@ def stage_of(line, begin, gone):
     seen = {m[1] for m in line.messages if begin <= m[0] <= gone}
     restart = line.line(b"restarting with the new version", begin, 0)
     if restart is not None and restart <= gone:
-        return "restart", sum(b"program runs" in text for t, text in line.lines if restart <= t <= gone + 0.5) / 5
+        return after_restart(sum(b"program runs" in text for t, text in line.lines if restart <= t <= gone + 0.5) / 5)
+    if DONE in seen:
+        return "wait for the restart", 0
     if FINISH in seen:
-        return "end of transfer", 0
+        return CHECK, 0
     return ("transfer" if PART in seen else "before the transfer"), 0
+
+
+def after_restart(ran):
+    return ("trial" if ran < 4.8 else "confirmation" if ran < OVER else "time after the confirmation"), ran
+
+
+def missing(cuts, count):
+    """Which planned stages no cut has met. The one that is too short for a person may be among them."""
+    return [stage for stage in STAGES if stage in dict(PLAN[:count]) and stage not in cuts]
 
 
 def fits(stage, ran, old, new, version, state):
@@ -192,7 +227,7 @@ def fits(stage, ran, old, new, version, state):
         return ran < 6
     if (version, state) == (new, ON_TRIAL):
         # Without the reply to the finish, the selection may be complete all the same.
-        return stage == "end of transfer" or (stage == "restart" and ran == 0)
+        return stage in (CHECK, "wait for the restart") or (stage == "trial" and ran == 0)
     return (version, state) == (new, GOOD) and ran > 4
 
 
@@ -228,7 +263,9 @@ def timeline(line, begin):
 
 def moment_of(stage, part, times):
     finish, done, runs = times
-    return {"transfer": part * finish, "end of transfer": finish + part * (done - finish), "restart": runs + part}[stage]
+    begin, length = {"transfer": (0, finish), CHECK: (finish, done - finish),
+                     "wait for the restart": (done, 1.5)}.get(stage, (runs, 1))
+    return begin + part * length
 
 
 def until_good(line, begin):
@@ -275,10 +312,12 @@ def run(tools, count, slots):
             process.kill()
             check(f"the update to {new} starts", False, tools.end(process)[1])
             return
-        if stage == "restart" and not tools.real:
-            # The emulator has another idea of a second, so the stand-in goes by what the device prints.
-            restart = line.line(b"restarting with the new version", begin, 90)
-            line.line(b"program runs", restart or begin, 90)
+        # The emulator has another idea of a second, so the stand-in goes by what the device says.
+        if stage in (CHECK, "wait for the restart") and not tools.real:
+            line.message([FINISH if stage == CHECK else DONE], begin, 90)
+        elif stage in ("trial", "confirmation") and not tools.real:
+            restart = line.line(b"restarting with the new version", begin, 90) or begin
+            line.wait(lambda: sum(t >= restart and b"program runs" in l for t, l in line.lines) >= part * 5 or None, 90)
         else:
             countdown(start[0] + moment_of(stage, part, times), cable.connected)
         try:
@@ -327,13 +366,29 @@ def run(tools, count, slots):
             if not check(f"      the same update again{at}: {new} is installed",
                          status == 0 and until_good(line, begin) == (new, GOOD), out):
                 return
+        lost = [text for t, text in line.lines if t >= plugged and any(lost in text for lost in SETTINGS_LOST)]
+        if not check("      the settings are good", not lost, str(lost)):
+            return
         now = new
-        if stage in STAGES and ran < 5:
+        if stage in STAGES:
             cuts.append(stage)
         else:
             late += 1
             print("      The update was not on the way or over already, so this one does not count", flush=True)
     print(f"\n{cut}s that count: " + ", ".join(f"{cuts.count(stage)} in the {stage}" for stage in STAGES)
           + f". {late} did not count", flush=True)
-    if len(cuts) < count or any(stage not in cuts for stage in STAGES[:count]):
+    # It stores its epoch within one second after the confirmation.
+    time.sleep(3)
+    say(f"Leave the cable in. The first version is written again, to see that the settings still name {now}.")
+    begin = time.monotonic()
+    cable.write_first(f"{tools.work}/0.0.1/all.img")
+    if not check("0.0.1 runs again", line.running(begin) == ("0.0.1", GOOD)):
+        return
+    status, out = tools.end(tools.install(f"below-{now}"))
+    check(f"it refuses a release with the epoch before that of {now}", status == 1 and "older security epoch" in out, out)
+    left = missing(cuts, count)
+    if CHECK in left:
+        print(f"      No {cut} came during the {CHECK}, which takes about 0.2 s. So this run shows nothing about it.")
+        left.remove(CHECK)
+    if len(cuts) < count or left:
         return types.SimpleNamespace(text="INCONCLUSIVE, because too few cuts came at the right moment", status=3)
