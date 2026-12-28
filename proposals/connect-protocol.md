@@ -14,7 +14,7 @@ Compare this page with them before the format is frozen.
 | Decided by the PRD | Proposed here |
 |---|---|
 | The phone reconnects. The device advertises and resumes state | How it resumes: a start number and a revision |
-| LE Secure Connections, a button press that opens pairing for 60 seconds (target), and a random code on the label | Which method proves the code: [a choice for the owner](#the-label-code) |
+| LE Secure Connections, a button press that opens pairing for 60 seconds (target), and a random code on the label | Which method proves the code: [SPAKE2+](#the-label-code) |
 | The device never sends or logs the code. No command and no ownership before the proof. Wrong tries are limited | How many tries, and what happens then |
 | An established, reviewed method, no cryptography of our own | Messages are also protected between app and device, because of [a relay](#why-the-link-alone-is-not-enough) |
 | Commands need a permission check of their own, and never drive an output directly | Two roles, and which message needs which |
@@ -436,7 +436,8 @@ channel is needed for that.
 | Pairing after the button | 60 s (target, PRD) | `Closed` |
 | Encryption, after the connection | 30 s | The device disconnects |
 | Hello, after encryption | 5 s | The device disconnects |
-| Proof, from Welcome to its last message | 60 s, with time to type the code | The device disconnects. If the proof had begun, it counts as a wrong try |
+| Proof, from Welcome to its last message | 60 s, with time to type the code | The device disconnects. If the share of the phone had come, it counts as a wrong try |
+| Proof, from the share of the phone to its last message | 10 s | The same. Nobody has to type here |
 | Between two frames of a message | 5 s | The message is dropped |
 | Reply, seen by the app | 5 s | The app says “not known” and syncs. It does not say “failed” |
 | Lease | At most 10 s | The lease ends |
@@ -449,7 +450,7 @@ seconds are proposed. The phone has the last word on it.
 | What | Made | Kept in | Factory reset |
 |---|---|---|---|
 | Device ID, 128 random bits | Once, by `auris provision identity` (PRD, M6) | Factory data | Stays |
-| What the label code is checked against | Once, with the label | Factory data | Stays |
+| What the label code is checked against, [247 bytes](connect-pairing.md#what-is-stored-where) | Once, with the label | Factory data | Stays |
 | Name | By the owner | Settings | Cleared |
 | Owner and known phones, with their keys | By pairing | Pairing keys | Cleared |
 
@@ -464,20 +465,25 @@ seconds are proposed. The phone has the last word on it.
 
 ## Pairing
 
+The [proposal for pairing](connect-pairing.md) has the messages, records and steps. It is not agreed yet.
+
 1. Someone presses the button. The device allows pairing for 60 seconds, and shows that with its
    light.
 2. The phone connects. Its first use of the service needs encryption, so the phone pairs with LE
    Secure Connections and both keep the keys.
 3. Hello and Welcome. The role is `none`.
 4. The app asks for the code on the label, or scans it. `Prove` and `Continue` go back and forth as
-   the chosen method needs.
+   SPAKE2+ needs.
 5. The device writes the phone, and the owner if there is none. Then it answers `Proved`.
 
 | Rule | Proposal |
 |---|---|
 | Button not pressed | New phones get `Closed`. Phones that the device knows connect at any time |
 | Wrong code | 3 tries for each press of the button. After 10 in a row, `Blocked`: 1 minute, then twice as long each time, up to 1 hour. A right code starts the count again |
-| Restart in between | The count survives, or turning the device off and on would reset it. It is a setting and not a pairing key, because each change of those erases two sectors |
+| When a try counts | **Before the device answers the share of the phone**, and after the count is in flash. That answer already shows whether the code was right, so a power cut after it must not give the try back |
+| What a failure shows | From the share on, each one gets the same answer and counts the same |
+| Two phones at once | One proof at a time, and one count for the device |
+| Restart in between | The count survives, or turning the device off and on would reset it. The whole wait starts again, because no clock goes on. The count is a setting and not a pairing key, because each change of those erases two sectors. It needs room of its own, so that full settings cannot stop it |
 | A proof that breaks off | Counts as a wrong try |
 | Bluetooth pairing without the proof | The device forgets the keys when the connection ends |
 
@@ -486,26 +492,29 @@ That is part of the same choice.
 
 ### The label code
 
-Established ways to prove a shared code. **None is chosen here.** All have to be tried on iPhone and
+Established ways to prove a shared code. **SPAKE2+ is agreed.** It still has to be tried on iPhone and
 Android, and measured on the ESP32.
 
 | Method | For | Against |
 |---|---|---|
 | The code as a fixed Bluetooth passkey, 6 digits | No code of ours. Phones ask for it themselves | **Not suitable.** Bluetooth wants a new random passkey for each pairing. With a fixed one, a listener to one pairing can work it out, because each of the 20 rounds shows whether one bit was right. TrouBLE 0.7.0 only offers a random one for display |
 | Bluetooth out-of-band data in a QR code | Made for this | iPhone apps have no public call for it, according to [Apple's forum](https://developer.apple.com/forums/thread/111428) |
-| **SPAKE2+**, RFC 9383, on P-256 | Made for a device that stores only a check value and not the code. Smart home devices with Matter pair like this. P-256 is in the image already for pairing | Needs a new crate, such as [`spake2plus`](https://docs.rs/spake2plus/). It says itself that nobody outside has reviewed it |
+| **SPAKE2+**, RFC 9383, on P-256 | Made for a device that stores only a check value and not the code. Smart home devices with Matter pair like this. P-256 is in the image already for pairing | The crate [`spake2plus`](https://docs.rs/spake2plus/) cannot use that P-256 and brings a second one, 57 KiB in all. It says itself that nobody outside has reviewed it. Without it, the device side is code of our own |
 | SRP-6a, RFC 5054 | Old and widely used | Large numbers of 2,048 or 3,072 bits: slow, and more memory |
 | CPace | Simple and modern | Not an RFC yet. [The draft](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/) is in its last review by the RFC Editor. Both sides hold the code or something as good |
 | J-PAKE, RFC 8236 | Thread uses a form of it | More steps and more data |
 | Noise or TLS with a shared key | Reviewed, and protects the messages too | Safe only with a long code of about 128 bits, which nobody types. It needs a QR code |
 
-**Recommendation: SPAKE2+ on P-256.** It is an RFC, it lets a short code be safe, and the device
-does not store the code. Before a decision: the review of the crate and of its P-256 code, its size,
-and its time on the ESP32. The phone needs an implementation too, and we have not looked for one in
-Dart.
+**SPAKE2+ on P-256** is an RFC, it lets a short code be safe, and the device does not store the code. The
+crate was [tested on 28 December](connect-pairing.md#the-test-of-the-library), on a computer and in the
+emulator. It is correct as far as we could see, but large, and not constant time on the ESP32. The recommendation is now
+a small device side of our own on the P-256 that is there. The owner has not decided this yet. The phone needs an
+implementation too, and we have not looked for one in Dart.
 
 For the code itself: at least 40 random bits, for example 8 characters from an alphabet of 32
-without `0`, `O`, `1` and `I`, printed as text and as a QR code.
+without `0`, `O`, `1` and `I`, printed as text and as a QR code. The app turns it into the values of SPAKE2+
+with a slow hash and a salt of the device, because 40 bits can be tried on a computer by someone who has copied
+the flash.
 
 ### Why the link alone is not enough
 
@@ -516,7 +525,7 @@ that, he can read and change every command. This breaks gate C-04: he gets acces
 
 An app cannot see the keys of the link, so it cannot tie the proof to them. The established answer
 is that the proof also gives both sides a key, and all later messages are sealed with it. The bit
-for that is in the first frame. Until the method is agreed, `C0` is refused.
+for that is in the first frame. Until sealing is built, `C0` is refused.
 
 **Recommendation: seal every message after the proof**, with the key of the chosen method and an
 established cipher such as AES-CCM. TrouBLE already brings AES. From then on, each side refuses
@@ -698,7 +707,7 @@ Agreed on 28 December 2026, all eight as recommended.
 | | Question | Decision |
 |---|---|---|
 | 1 | Which method proves the label code? | SPAKE2+ on P-256, after its review and a size test |
-| 2 | May its crate be added? It is new, and has had no outside review | Only in a throwaway spike for now. Whether Auris uses it is decided after that |
+| 2 | May its crate be added? It is new, and has had no outside review | Only in a throwaway spike for now. Whether Auris uses it is decided after that. The spike is done: [its result](connect-pairing.md) |
 | 3 | Are messages sealed between app and device as well? | Yes. Without it, C-04 does not hold against a relay |
 | 4 | How long is the code? | 8 characters, 40 bits, and a QR code |
 | 5 | Which encoding? | The fixed one, made from the schema |
