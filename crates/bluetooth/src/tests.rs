@@ -298,6 +298,10 @@ fn nothing_but_a_request_to_pair_is_changed() {
         data(2, &[7, 0, 4, 0, 0x06, 1]),
         data(2, &[3, 0, 4, 0, 2, 23, 0]),
         data(2, &[3, 0, 4, 0, 3, 0, 1]),
+        data(2, &[5, 0, 4, 0, 1, 0x0A, 1, 0, 1]),
+        data(2, &[3, 0, 4, 0, 0x20, 1, 0]),
+        // Find groups, with a short UUID.
+        data(2, &[7, 0, 4, 0, 0x10, 1, 0, 0xFF, 0xFF, 0, 0x28]),
         // The same as a bad one, but in the middle of a message.
         data(1, &[3, 0, 4, 0, 2, 0, 0]),
     ];
@@ -326,7 +330,7 @@ fn a_message_about_values_that_would_break_the_host_does_not_reach_it() {
             );
         }
     }
-    let too_short: [&[u8]; 10] = [
+    let bad: [&[u8]; 14] = [
         &[0, 0, 4, 0],
         &[1, 0, 4, 0, 2],
         // Longer than it says.
@@ -336,12 +340,31 @@ fn a_message_about_values_that_would_break_the_host_does_not_reach_it() {
         &[2, 0, 4, 0, 0x0A, 1],
         &[2, 0, 4, 0, 0x52, 1],
         &[1, 0, 4, 0, 0x18],
+        &[4, 0, 4, 0, 1, 0x0A, 1, 0],
+        &[1, 0, 4, 0, 0x20],
+        &[2, 0, 4, 0, 0x20, 1],
+        // Find groups, with a long UUID. Not too short, but the host reads one byte too many.
+        &[21, 0, 4, 0, 0x10, 1, 0, 0xFF, 0xFF],
         // The limit is not whole, and the kind is not there. The rest would come in the next packet.
         &[3, 0, 4, 0, 2, 0],
         &[3, 0, 4, 0],
     ];
-    for bytes in too_short {
+    for bytes in bad {
         let dropped = [&bytes[..2], &[0, 0], &bytes[4..]].concat();
         assert_eq!(arrives(bytes), dropped);
+    }
+}
+
+#[test]
+fn a_device_takes_questions_but_no_answers() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires).without_answers();
+    for kind in 0..=0xFF {
+        let bytes = [7, 0, 4, 0, kind, 23, 0, 23, 0, 23, 0];
+        wires.arrives(&data(2, &bytes));
+        let channel = if kind % 2 == 0 { 4 } else { 0 };
+        let mut expected = data(2, &bytes);
+        expected[7] = channel;
+        assert_eq!(read(&hci), Some(Ok(expected)), "{kind:#04x}");
     }
 }

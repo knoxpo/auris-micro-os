@@ -35,7 +35,7 @@ pub struct Bluetooth<L>(Hci<L>);
 
 impl<L: Link> Bluetooth<L> {
     pub fn new(link: L) -> Self {
-        Self(Hci::new(link))
+        Self(Hci::new(link).without_answers())
     }
 }
 
