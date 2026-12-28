@@ -55,7 +55,7 @@ A no in the middle keeps what has arrived. `auris ota install` asks again for 30
 - A less urgent thread that prints without a pause does not stop the replies. On the ESP32, the transfer took 6 to 8% longer beside such a program.
 - With `nano`, the build stops, because Nano has one slot.
 
-In a new project, all of this takes 76 KiB of flash and 17 KiB of memory, 16 KiB of it for the stack. The thread used up to 8,032 bytes of the stack on the ESP32. A program without the feature stays the same to the byte.
+In a new project, all of this takes 78 KiB of flash, 17 KiB of data memory, 16 KiB of it for the stack, and 26 KiB of instruction memory. The thread used up to 8,784 bytes of the stack on the ESP32. A program without the feature stays the same to the byte.
 
 ### If the epoch is too high
 
@@ -89,7 +89,7 @@ The transfer needs no trust in the cable. Whatever arrives, only an image that a
 
 Somebody at the cable without a key can still be a nuisance:
 
-- **Take time.** A signature check takes 0.16 s on the ESP32. The device rests for one second before it answers an offer that needed one, so a flood of offers leaves most of the time to the other threads. On the ESP32, a less urgent thread kept 86% of its time or more during 15 seconds of such offers without a pause, and 94% during hellos. An update right after that worked.
+- **Take time.** A signature check takes 0.16 s on the ESP32. The device rests for one second before it answers an offer that needed one, so a flood of offers leaves most of the time to the other threads. On the ESP32, a less urgent thread kept 86% of its time or more during 15 seconds of such offers without a pause, and 96% during hellos. An update right after that worked.
 - **Undo a transfer.** Parts of another release that is signed and newer replace what has arrived so far. Your releases are such files, if people can download them. Nothing wrong gets installed, but the transfer starts again.
 - **Wear out flash.** The same parts erase sectors, again and again. Offers alone erase nothing after the first ones.
 
@@ -164,15 +164,15 @@ The protocol does not need that much. The computer waits for the reply to each p
 
 ## How long it takes
 
-[Measured](../../../../../benchmarks/updates-over-cable-esp32.txt) on the ESP32, with an image of 104 KiB:
+[Measured](../../../../../benchmarks/phase-4-together-esp32.txt) on the ESP32 in `micro`, with an image of 120 KiB:
 
 | | |
 |---|---|
 | Offer, with the signature check and one second of rest | 1.3 s |
-| Transfer of each KiB, on average | 111 ms |
-| One part of 1 KiB, from request to reply | 98 to 154 ms, typically 101 |
-| Finish, which checks the image and selects its slot | 0.15 to 0.16 s |
-| All of `auris ota install`, with the restart and the trial | 20 s |
+| Transfer of each KiB, on average | 110 to 111 ms |
+| One part of 1 KiB, from request to reply | 98 to 150 ms, typically 101 |
+| Finish, which checks the image and selects its slot | 0.19 to 0.21 s |
+| All of `auris ota install`, with the restart and the trial | 22 s |
 
 91 ms of each part is the line itself. No request had to be sent twice.
 

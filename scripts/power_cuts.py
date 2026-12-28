@@ -32,10 +32,24 @@ OVER = 7.5
 SETTINGS_LOST = b"the settings were empty or damaged", b"the settings do not keep the security epoch"
 # More tries for cuts that came too late.
 SPARE = 3
+# For reading one slot, which takes a few seconds. espflash can wait for the board without an end.
+READ = 60
 
 
 class Unanswered(Exception):
     """Nobody did what a message asked for."""
+
+
+def within(command, seconds, tries=3):
+    """Whether the command worked, once. One that takes longer is ended and tried again."""
+    for _ in range(tries):
+        try:
+            if subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=seconds).returncode == 0:
+                return True
+        except subprocess.TimeoutExpired:
+            pass
+    return False
 
 
 def new_port(before, now, last):
@@ -77,10 +91,9 @@ class Cable:
                 name = os.path.join(folder, "part")
                 command = ["espflash", "read-flash", "--chip", "esp32", "--port", self.port, "--non-interactive",
                            "--baud", "460800", str(start), str(size), name]
-                for _ in range(3):
-                    if subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-                        with open(name, "rb") as f:
-                            return f.read()
+                if within(command, READ):
+                    with open(name, "rb") as f:
+                        return f.read()
             return b""
         finally:
             self.open(self.port)

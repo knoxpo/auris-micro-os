@@ -1,9 +1,9 @@
 """Tests of power_cuts.py that need no device: which port is the board, and which version may run after a
 cut. `scripts/update_test.sh emulator cuts` tests the rest, with a stand-in for the person."""
-import os, sys
+import os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from power_cuts import CHECK, GOOD, ON_TRIAL, PLAN, STAGES, after_restart, fits, missing, new_port, stage_of
+from power_cuts import CHECK, GOOD, ON_TRIAL, PLAN, STAGES, after_restart, fits, missing, new_port, stage_of, within
 
 assert new_port({"a"}, {"a"}, "b") is None
 assert new_port({"a"}, {"a", "b"}, "b") == "b"
@@ -46,4 +46,8 @@ assert after_restart(0) == ("trial", 0)
 assert {stage for stage, _ in PLAN} == set(STAGES)
 assert missing(["transfer"], 1) == [] and missing(["transfer"] * 2, 2) == ["confirmation"]
 assert missing(["transfer", "trial", "confirmation"], 6) == [CHECK, "wait for the restart"]
+# One that hangs is ended.
+start = time.monotonic()
+assert within(["true"], 5) and not within(["false"], 5) and not within(["sleep", "30"], 0.2)
+assert time.monotonic() - start < 10
 print("ok")
