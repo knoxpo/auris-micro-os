@@ -344,6 +344,38 @@ sed -i.bak 's|^    if (port == NULL|    extern int rand(void); address += (uint8
 refuses 1 "undefined reference to \`rand'"
 rm "$work/sensor/src/sht3x.c.bak"
 cp "$work/sht3x.c" "$work/sensor/src/sht3x.c"
+# What Auris would not start: a variable for each thread, and a function that runs before main.
+sed 's|^    if (port == NULL|    static _Thread_local volatile uint32_t last = 7; port_size += last - 7;\n&|' "$work/sht3x.c" >"$work/sensor/src/sht3x.c"
+refuses 1 "a variable for each thread, such as _Thread_local in C, does not work in Auris"
+{ cat "$work/sht3x.c"; echo '__attribute__((constructor)) static void early(void) { __asm__ volatile("nop"); }'; } >"$work/sensor/src/sht3x.c"
+refuses 1 "a function that runs before main, such as a constructor in C, does not work in Auris"
+# A header outside src, where a change would not compile the C code again.
+echo '#define LIMIT 5' >"$work/sensor/limit.h"
+{ cat "$work/sht3x.c"; echo '#include "../limit.h"'; } >"$work/sensor/src/sht3x.c"
+refuses 1 "the C code of the package sensor reads src/../limit.h, which is outside its folder src"
+rm "$work/sensor/limit.h"
+cp "$work/sht3x.c" "$work/sensor/src/sht3x.c"
+# Two packages, each with a helper of the same name in a C file of its own. The linker must not give
+# one package the helper of the other.
+for name in one two; do
+  mkdir -p "$work/$name/src"
+  printf '[package]\nname = "%s"\nversion = "1.0.0"\nedition = "2024"\n[build-dependencies]\nauris-c = { path = "%s/tools/c" }\n' $name "$repo" >"$work/$name/Cargo.toml"
+  echo 'fn main() { auris_c::compile(&["src/main.c", "src/help.c"], &[]); }' >"$work/$name/build.rs"
+  echo "int help(void); int $name(void) { return help(); }" >"$work/$name/src/main.c"
+  echo "int help(void) { return sizeof(\"$name\"); }" >"$work/$name/src/help.c"
+  printf '#![no_std]\nunsafe extern "C" { safe fn %s() -> i32; }\npub fn go() -> i32 { %s() }\n' $name $name >"$work/$name/src/lib.rs"
+done
+cp Cargo.toml "$work/with_sensor.toml"
+cp src/main.rs "$work/with_sensor.rs"
+sed "s|^auris = .*|&\none = { path = \"$work/one\" }\ntwo = { path = \"$work/two\" }|" "$work/with_sensor.toml" >Cargo.toml
+echo '#[used] static BOTH: fn() -> i32 = || one::go() + two::go();' >>src/main.rs
+refuses 1 "multiple definition of \`help'"
+# As it has to be: static, or with the name of the package.
+sed -i.bak 's/help(void)/two_help(void)/; s/return help()/return two_help()/' "$work"/two/src/*.c
+rm "$work"/two/src/*.bak
+auris build >/dev/null
+cp "$work/with_sensor.toml" Cargo.toml
+cp "$work/with_sensor.rs" src/main.rs
 # A package that hides its C code.
 sensor ''
 refuses 1 "sensor/Cargo.toml:6: the package sensor contains C code or a finished library, but does not say so. Write c_code = true"
