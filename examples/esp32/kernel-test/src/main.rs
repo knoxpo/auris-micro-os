@@ -193,7 +193,9 @@ fn skip(name: &str, why: &str) -> bool {
 fn test(cx: ThreadCx) -> ! {
     println!("kernel started, {} us", cx.now().as_micros());
     let mut longest = Longest::default();
-    let parts: [(&str, fn(&ThreadCx)); 10] = [
+    let parts: [(&str, fn(&ThreadCx)); 11] = [
+        // Before anything else has a deadline.
+        ("far deadlines", short::far),
         ("sleeping", sleeping),
         ("primitives", primitives),
         ("inheritance", inheritance),

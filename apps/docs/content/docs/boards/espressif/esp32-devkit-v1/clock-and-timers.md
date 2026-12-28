@@ -30,6 +30,8 @@ Timer 0 of timer group 0 is a 64-bit counter of microseconds with one alarm. The
 
 If the time of an alarm has already passed when it is set, the chip raises it at once. Espressif's [manual](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf) says so in section 10.2.3, and `chip-test` showed it on the board for an alarm 5 µs in the past. Espressif's emulator never raises such an alarm. So in the emulator alone, both timers move it to at most 2 µs from now.
 
+An alarm from 2^52 µs on, which is 142 years after the start, is never set. A thread with such a deadline waits as if it had none. The emulator raises some alarms from about 292 years on at once, and the kernel would then set them again without end. What the chip does with an alarm that far away is not proven. The manual names no limit. A comment in the code used to say that the chip raises `u64::MAX` at once, again and again, but no record of that was found. `chip-test` now prints what the timer itself does with seven such times, and it has not run on the board yet.
+
 ## A second timer
 
 Timer 1 of the same group is a second counter with an alarm of its own. The kernel does not use it. The tests check the kernel's clock and alarm against it.

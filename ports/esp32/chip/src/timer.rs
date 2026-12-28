@@ -69,7 +69,7 @@ pub fn now() -> u64 {
 }
 
 /// Raises `Source::TIMER` once at this time, or at once if it has passed. Replaces the alarm
-/// before. `u64::MAX` means never.
+/// before. `u64::MAX` means never, and so does everything from 142 years on.
 ///
 /// The chip itself raises an alarm whose time has passed, so there is no need to look at the clock
 /// again. That would take longer than all the rest of this.
@@ -82,12 +82,20 @@ pub fn set_alarm(mut at: u64) {
             at = emulated_alarm(at);
         }
         reg::write(CONFIG, RUNNING);
-        if at != u64::MAX {
+        if comes(at) {
             reg::write(ALARM_LOW, at as u32);
             reg::write(ALARM_HIGH, (at >> 32) as u32);
             reg::write(CONFIG, RUNNING | ALARM);
         }
     });
+}
+
+/// Whether an alarm at this time is set at all. From 2^52 microseconds on, which is 142 years, it is
+/// not. The emulator counts in nanoseconds and raises an alarm at once if they overflow. The kernel
+/// would then set it again without end. The manual does not say what the chip does close to `u64::MAX`.
+#[inline(always)]
+pub(crate) fn comes(at: u64) -> bool {
+    at >> 52 == 0
 }
 
 /// The emulator never raises an alarm whose time has come before it is set. So this moves such a time

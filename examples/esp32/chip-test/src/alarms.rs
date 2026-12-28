@@ -1,6 +1,8 @@
 //! Alarms that are due already, just now, or a few microseconds from now, on both timers, while
 //! another interrupt gets in between at any moment. Each has to come exactly once, and not early.
 //!
+//! Alarms that are ages away must not come at all.
+//!
 //! An alarm that never comes only costs [`LIMIT`], so losing one does not stop the test.
 
 use core::{
@@ -8,7 +10,7 @@ use core::{
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
 
-use auris_chip_esp32::{cpu, interrupt::Source, second_timer, timer};
+use auris_chip_esp32::{cpu, interrupt::Source, reg, second_timer, timer};
 use auris_runtime_esp32::{
     interrupt::{self, Level},
     println,
@@ -80,13 +82,13 @@ pub fn run() {
     interrupt_after(1 << 31);
     interrupt::enable(1 << BETWEEN);
     tick::start(0);
-    test(&Clock {
+    let first = Clock {
         name: "each alarm in the past, now or soon comes once",
         now: timer::now,
         set: tick::expect,
         seen: tick::seen,
-    });
-    test(&Clock {
+    };
+    let second = Clock {
         name: "the same with the second timer",
         now: second_timer::now,
         set: |at| {
@@ -96,10 +98,65 @@ pub fn run() {
             });
         },
         seen: || (COUNT.load(Relaxed), LATE.load(Relaxed)),
-    });
+    };
+    test(&first);
+    test(&second);
+    far(&first, "an alarm that is ages away does not come");
+    far(&second, "the same with the second timer, ages away");
+    far_in_timer();
     interrupt::disable(1 << BETWEEN);
     tick::stop();
     println!("setting an alarm takes {} cycles", cost());
+}
+
+/// From 142 years after a reset to the last moment there is, and what a comparison by wrapping
+/// difference would take for the past.
+const AGES: [u64; 7] = [
+    1 << 52,
+    1 << 55,
+    1 << 62,
+    i64::MAX as u64,
+    (1 << 63) + (1 << 40),
+    u64::MAX - 1,
+    u64::MAX,
+];
+
+fn far(clock: &Clock, name: &str) {
+    let mut came = 0;
+    for at in AGES {
+        let before = (clock.seen)().0;
+        (clock.set)(at);
+        wait_us(LIMIT);
+        (clock.set)(u64::MAX);
+        came += u32::from((clock.seen)().0 != before);
+    }
+    println!("of {} alarms ages away {came} came", AGES.len());
+    check(came == 0, name);
+}
+
+/// What the timer itself does with such times, which `set_alarm` never gives it. The manual does
+/// not say it, so this only shows it and is no test.
+fn far_in_timer() {
+    const CONFIG: usize = 0x3FF5_F024;
+    const ALARM_LOW: usize = 0x3FF5_F034;
+    const ALARM_HIGH: usize = 0x3FF5_F038;
+    const ALARM: u32 = 1 << 10;
+    for at in AGES {
+        let before = COUNT.load(Relaxed);
+        second_timer::set_alarm(u64::MAX);
+        // SAFETY: only this test uses the second timer, and its alarm is off. The handler switches
+        // the alarm off again, so it comes at most once.
+        cpu::masked(|| unsafe {
+            reg::write(ALARM_LOW, at as u32);
+            reg::write(ALARM_HIGH, (at >> 32) as u32);
+            reg::write(CONFIG, reg::read(CONFIG) | ALARM);
+        });
+        wait_us(LIMIT);
+        second_timer::set_alarm(u64::MAX);
+        let came = COUNT.load(Relaxed) != before;
+        let what = if came { "at once" } else { "not at once" };
+        println!("the timer itself raises an alarm at {at:#018x} {what}");
+    }
 }
 
 /// The kernel sets an alarm in most thread switches, so this matters.

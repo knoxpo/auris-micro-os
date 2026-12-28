@@ -3,6 +3,9 @@
 //!
 //! The second timer, which the kernel does not use, ends a wait that the kernel has forgotten. So
 //! this always ends.
+//!
+//! Also waits with a deadline that is ages away. If the alarm for one comes at once, the kernel sets
+//! it again and again. No thread runs any more, and that test stands still.
 
 use auris_chip_esp32::{cpu::cycles, interrupt::Source, second_timer};
 use auris_kernel::*;
@@ -37,9 +40,25 @@ fn on_limit() {
     }
 }
 
-pub fn run(cx: &ThreadCx) {
+/// Has to come before any other wait with a deadline. Otherwise the kernel's alarm is for that one.
+pub fn far(cx: &ThreadCx) {
     second_timer::start();
     interrupt::connect(Source::SECOND_TIMER, Level::One, on_limit);
+    let mut ok = true;
+    // The latest first: after a wait that ended early, the kernel may still have the alarm for its
+    // deadline, and would leave a later one out.
+    for until in [u64::MAX - 1, i64::MAX as u64, 1 << 55, 1 << 52] {
+        let from = second_timer::now();
+        second_timer::set_alarm(from + LIMIT);
+        let until = Deadline::at(Instant::from_micros(until));
+        ok &= FORGOTTEN.acquire(cx, until).is_ok();
+        ok &= second_timer::now() - from >= LIMIT;
+    }
+    report("a deadline that is ages away does not come", ok);
+}
+
+/// After [`far`], which starts the second timer.
+pub fn run(cx: &ThreadCx) {
     let (mut waits, mut lost, mut early) = (0, 0, 0);
     disturbed(|| {
         while waits < WAITS && lost < TOO_MANY {

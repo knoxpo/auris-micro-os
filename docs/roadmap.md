@@ -107,6 +107,9 @@ To leave this phase, on one core:
   `chip-test` has shown it on the board for an alarm 5 µs in the past. `chip-test` and `kernel-test`
   now also set 60,000 alarms in the past, now and up to 15 µs ahead, while other interrupts come. This
   passes in the emulator, and fails there without the change. [The numbers](../benchmarks/clock-alarm-emulator.txt).
+  Some deadlines more than about 292 years ahead also made the emulator interrupt without end. The clock now takes
+  everything from 142 years on as never, and both tests check that. What the chip itself does with such an alarm
+  is not known. `chip-test` prints it.
   Missing: the same on the board, with `scripts/run.sh chip-test 60 "chip tests done"` and
   `scripts/run.sh kernel-test 60 "kernel tests done"`.
   `stress-test` found no fault on the board in 1,800 seconds, with 7.6 million waits. It notices ten faults made on purpose.

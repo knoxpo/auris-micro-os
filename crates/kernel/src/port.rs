@@ -36,7 +36,7 @@ unsafe extern "Rust" {
     /// Microseconds since reset.
     pub(crate) fn auris_port_now() -> u64;
     /// Calls [`on_alarm`] once at this time, or at once if it has passed. `u64::MAX` means
-    /// never. Replaces the alarm before.
+    /// never, and so may a time that is more than a hundred years away. Replaces the alarm before.
     pub(crate) fn auris_port_alarm(at: u64);
     /// Masks every interrupt whose handler may use flash, and holds back switches, for as long as
     /// a flash operation takes. Returns the state to restore. The clock must go on. Other handlers
