@@ -160,6 +160,8 @@ keys worthless, but the code stays as long as the label. So the hash has to be s
 codes would take one core about 5,300 years. Many computers together are faster, so **this delays, and does not
 prevent**. Only encrypted flash does that.
 
+Graphics cards are much faster than one core: [the calculation](connect-label-keys.md#if-someone-has-stolen-the-record), and the exact way from the code to the keys.
+
 ## What is stored where
 
 Sizes are calculated from the format of `crates/storage`, not measured.
