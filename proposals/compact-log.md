@@ -145,13 +145,13 @@ cycles are from the emulator, which counts instructions. Nobody has measured the
 | Flash for each message, on average of 20 | 25 bytes | 62 bytes |
 | Flash once | 3.9 KB, 0.6 KB of it also in instruction memory | Nothing. Every program has it already |
 | Data memory once | 3.1 KB: 2 KiB for the stack of the thread, 1 KiB for the buffer | Nothing |
-| Cycles for a message with two numbers | 537, which would be 2.2 us | 761, if the send buffer is empty |
+| Cycles for a message with two numbers | 542, which would be 2.3 us | 761, if the send buffer is empty |
 | If the cable is behind | The same, and the message is dropped and counted | The thread waits, 87 us for each byte |
-| Stack that the writing thread needs | 144 bytes | 192 bytes |
+| Stack that the writing thread needs | **400 bytes** | 192 bytes |
 | On the cable, `tank 2 is at 61 C` | 26 bytes alone, 17 if seven go out together. Once a second, 24 more for the state | 18 bytes, without time, level and place |
 
 - **A small program pays more flash and memory for the log.** It takes less flash than `println!` from about 105
-  messages on.
+  messages on. A thread also needs about 200 bytes more stack to log than to print.
 - The gain is somewhere else: a thread never waits for the cable, an interrupt handler can write a message, and
   each message has its time, level, file and line without extra bytes.
 - A program without the feature stays the same to the byte. `hello` and `buttons` show that.

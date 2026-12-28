@@ -84,6 +84,7 @@ An interrupt handler can log, but no `f32`. It must not log if it can run while 
 | Time, level, file and line | In each message | Only if you print them |
 | Flash | About 3.9 KB once, then 25 bytes for a message | About 62 bytes for a message |
 | Data memory | 3.1 KB, with the stack of the thread | Nothing more |
+| Stack of each thread that writes | About 400 bytes | About 200 bytes |
 
 So a small program with a few messages is better off with `println!`. The sizes are from a build for `micro`, on average of 20 messages. [All numbers](../../../../../benchmarks/compact-log-emulator.txt)
 

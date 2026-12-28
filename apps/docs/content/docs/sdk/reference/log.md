@@ -29,14 +29,14 @@ log::debug!("{volts:.2} V");
 
 ::api crates/log/src/value.rs Loggable
 
-::api crates/log/src/lib.rs Level
+::api crates/log/src/lib.rs Level as log::Level
 
 ## Sending them
 
-These two and `STACK` exist only in a program for the ESP32.
+These exist only in a program for the ESP32.
 
-::api ports/esp32/start/src/log.rs over_cable
+::api ports/esp32/start/src/log.rs over_cable as log::over_cable
 
 ::api ports/esp32/start/src/log.rs set_level
 
-::api ports/esp32/start/src/log.rs STACK
+::api ports/esp32/start/src/log.rs STACK as log::STACK

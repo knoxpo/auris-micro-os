@@ -15,18 +15,20 @@ as text 62. The texts of the log are 1,486 bytes in a file on the computer.
 From about 105 such messages on, the log takes less flash than println!. Below that, it takes more.
 
 Cycles of one message in a thread, 50 times, with interrupts masked   fewest   typical   most
-no value                                                               306      306       307
-two whole numbers                                                      489      537       538
-a text of 61 bytes, which is cut                                       532      538       548
+no value                                                               299      303       314
+two whole numbers                                                      501      542       543
+a text of 61 bytes, which is cut                                       503      535       536
 println! with two whole numbers, into an empty send buffer             738      761       782
-At 240 cycles in a microsecond, 537 are 2.2 us. On the ESP32 it takes longer, because code also comes from
+At 240 cycles in a microsecond, 542 are 2.3 us. On the ESP32 it takes longer, because code also comes from
 flash. Nobody has measured that yet.
 
 Stack                                             bytes used of 2,048
 a thread that only sleeps                         288
-a thread that prints one line and sleeps          480
-a thread that writes log messages and sleeps      432
+a thread that prints 200 lines and sleeps         432, and 480 in an earlier form of the test
+a thread that writes 200 log messages and sleeps  688
 the thread that sends the log                     992
+A timer interrupted both threads all the time, because the deepest point is an interrupt in the middle.
 
 300 messages with one value at once: 78 arrived, 222 had no room and were counted.
-In all, the program wrote 856 messages. 634 arrived and 222 were counted as lost.
+In all, the program wrote 2,856 messages after its planned restart. 2,634 arrived and these 222 were lost. 900 of
+them came from a timer that interrupted a thread in the middle of 900 others, and none got mixed up.
