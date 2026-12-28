@@ -24,4 +24,5 @@ heapless.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+critical-section.workspace = true
 embassy-time-driver.workspace = true

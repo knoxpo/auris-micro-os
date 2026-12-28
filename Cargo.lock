@@ -165,6 +165,7 @@ dependencies = [
  "auris-pairing",
  "auris-protocol",
  "auris-storage",
+ "critical-section",
  "embassy-futures",
  "embassy-sync",
  "embassy-time",

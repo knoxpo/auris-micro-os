@@ -177,6 +177,16 @@ fn is_over(phone: &mut Connection) {
     let request = bytes(9, &GetDevice);
     let got = phone.receive::<fan::Command>(&request, |_| None);
     assert_eq!(got, Received::Answer(no(9, Reason::NotProved)));
+    // It cannot begin again either. That needs a new connection.
+    let hello = Hello {
+        protocol: [1, 0],
+        schema: fan::VERSION,
+        largest: 512,
+    };
+    let hello = bytes(10, &hello);
+    let got = phone.receive::<fan::Command>(&hello, |_| None);
+    let refused = Answer::refused(0, 10, Reason::NotProved.into(), 0);
+    assert_eq!(got, Received::Answer(refused));
     let told = phone.tell(&Proved { role: Role::User }, &mut out);
     assert_eq!(told, Err(Why::NotAllowed));
 }

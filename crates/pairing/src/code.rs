@@ -120,8 +120,9 @@ pub enum Answer {
     Send([u8; CODE_ANSWER]),
 }
 
-/// The two keys of one connection, one for each direction. They are for sealing messages. Only [`crate::Pairing::finish`] makes them. Never print or store them, and do not move them, because that
-/// leaves a copy behind that nobody clears.
+/// The two keys of one connection, one for each direction. They are for sealing messages. Only
+/// [`crate::Pairing::finish`] makes them. Never print or store them, and do not move them, because that leaves a copy
+/// behind that nobody clears.
 ///
 /// ```compile_fail,E0451
 /// let keys = auris_pairing::ConnectionKeys { to_app: [1; 32], to_device: [2; 32] };

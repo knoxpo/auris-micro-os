@@ -14,7 +14,7 @@ use auris::{
 use super::{
     device::{PIECE_US, READING, World, device, fresh, pause},
     person::Person,
-    phone::{App, No, TELEMETRY, User, no},
+    phone::{App, No, REPLY, TELEMETRY, User, no},
 };
 
 const GROWN: (u8, u8, &[u8]) = (0x40, 3, &[1]);
@@ -189,6 +189,13 @@ async fn nobody_is_in_without_a_proof() {
         let shy = User::new(4);
         shy.person.wants_to_be_known.set(false);
         world.button().await;
+        // It hears that before the person types.
+        let done = shy.meet(world, 1, async |app| {
+            app.start().await.unwrap();
+            let first = app.prove(&[0]).await;
+            assert_eq!(first, Err(No::Refused(Reason::NotAllowed as u8, 0)));
+        });
+        done.await;
         assert_eq!(shy.pair(world, 1).await, no(Reason::NotAllowed));
     })
     .await;
@@ -380,11 +387,16 @@ async fn the_owner_removes_the_others() {
                     world.sleeps_for_users.set(false);
                 };
                 let asks = async {
-                    let answer = ask(app, FORGET_OTHERS).await;
+                    app.send(&[1, 4, 50, 0]).await.unwrap();
+                    // The door does one thing for each phone, and the next one has to wait.
+                    app.send(&[1, 3, 51, 0, 1, b'x']).await.unwrap();
+                    let no = app.message().await.unwrap();
+                    assert_eq!(no[..5], [1, 255, 51, 0, Reason::Busy as u8]);
+                    let done = app.message().await.unwrap();
+                    assert_eq!((done[0], &done[2..]), (1, &[50, 0][..]));
                     assert!(!world.sleeps_for_users.get(), "the answer came too early");
-                    answer
                 };
-                assert_eq!(join(wakes, asks).await.1, 0);
+                join(wakes, asks).await;
                 // The answer comes last.
                 assert!(!other.is_connected());
                 assert_eq!(world.ended(), [Removed]);
@@ -600,6 +612,25 @@ async fn what_is_not_sealed_ends_the_connection() {
             let ended = world.ended();
             assert!(ended == [Broken] || frame.is_empty(), "{frame:?} {ended:?}");
         }
+        // It stops to listen to the replies while the device looks at its proof. It would not hear `Proved`.
+        let done = owner.meet(world, 1, async |app| {
+            app.start().await.unwrap();
+            let kept = owner.kept.borrow().clone().unwrap();
+            let knows = app.knows.borrow().clone();
+            let known =
+                crate::world::kept::App::new(&kept, &knows.hello, &knows.welcome, [0x77; 32]);
+            let answer = app.prove(&known.first_prove()).await.unwrap();
+            let sure = known.second_prove(&answer).unwrap();
+            app.send(&[&[1, 1, 70, 0, 33, 0], &sure.second_prove[..]].concat())
+                .await
+                .unwrap();
+            // The door still works on something else.
+            app.subscribe(REPLY, false).await.unwrap();
+            pause(300).await;
+            assert!(!app.is_connected());
+        });
+        done.await;
+        assert_eq!(world.ended(), [Broken]);
         // It stops to listen to the replies, and asks. The device could not answer.
         let done = owner.meet(world, 1, async |app| {
             app.start().await.unwrap();

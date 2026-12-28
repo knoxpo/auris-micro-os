@@ -8,17 +8,30 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use auris_protocol::{Characteristic, Connection, Joiner, auris::Role, limits};
+use auris_bluetooth_device::Key;
+use auris_protocol::{Characteristic, Connection, Joiner, Verified, auris::Role, limits};
 use embassy_futures::block_on;
 use embassy_time::{Duration, Instant};
 
 use crate::{
-    Frame,
+    Desk, Frame,
+    desk::{Ask, Reply, What},
     sending::{Failed, Line, Outbox, Sending},
 };
 
 std::thread_local! {
     static NOW: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Each test has only one thread, and nothing interrupts it.
+struct OneThread;
+critical_section::set_impl!(OneThread);
+// SAFETY: a desk here is never used by two threads.
+unsafe impl critical_section::Impl for OneThread {
+    unsafe fn acquire() -> critical_section::RawRestoreState {
+        0
+    }
+    unsafe fn release(_: critical_section::RawRestoreState) {}
 }
 
 /// The time stands still until someone waits for a later one.
@@ -226,4 +239,66 @@ fn a_program_can_have_nothing_to_send() {
     assert_eq!(write(true, Err("no room")), (Err("no room"), true));
     // Nobody listens, so it goes nowhere.
     assert_eq!(write(false, Ok(Some(7))), (Ok(true), true));
+}
+
+/// A question of one connection, with Bluetooth keys.
+fn question(desk: &Desk, seat: usize) {
+    let ask = Ask {
+        what: What::ForgetOthers,
+        has_bond: true,
+        taken: None,
+        hello: Default::default(),
+        welcome: Default::default(),
+    };
+    let key = Key::from_bytes(&BOND).unwrap();
+    desk.ask(seat, ask, Some(&key));
+}
+
+const BOND: [u8; Key::SIZE] = {
+    let mut bond = [7; Key::SIZE];
+    // The format, and the kind of the address.
+    bond[0] = 1;
+    bond[1] = 0;
+    bond
+};
+
+/// The next phone in the same place hears and does nothing that belongs to the one before.
+#[test]
+fn a_place_at_the_desk_is_empty_for_the_next_connection() {
+    let desk = Desk::new();
+    let mut bond = [0; Key::SIZE];
+    let nobody = &mut Verified::nobody();
+    let seat = desk.sit(1).unwrap();
+
+    // The question of the first one is gone with it, and its keys are too.
+    question(&desk, seat);
+    assert!(desk.has_question());
+    desk.leave(seat);
+    assert!(!desk.has_question());
+    assert!(desk.question(&mut bond).is_none());
+
+    // An answer that comes too late goes to nobody.
+    assert_eq!(desk.sit(2), Some(seat));
+    question(&desk, seat);
+    let (_, asks, _) = desk.question(&mut bond).unwrap();
+    assert_eq!((asks, bond), (2, BOND));
+    desk.leave(seat);
+    assert_eq!(desk.sit(3), Some(seat));
+    desk.answer(seat, asks, Reply::Proved, nobody);
+    assert!(!desk.has_reply(seat));
+    desk.end(seat, asks);
+    assert!(!desk.is_ending() && !desk.must_end(seat));
+
+    // Nor does an answer stay that the first one has not taken, or that it had to end.
+    desk.answer(seat, 3, Reply::Proved, nobody);
+    desk.end(seat, 3);
+    assert!(desk.has_reply(seat) && desk.is_ending());
+    desk.leave(seat);
+    assert_eq!(desk.sit(4), Some(seat));
+    assert!(!desk.has_reply(seat) && !desk.is_ending());
+    assert!(desk.reply(seat, nobody).is_none());
+
+    // There are two places.
+    assert_eq!(desk.sit(5), Some(1 - seat));
+    assert_eq!(desk.sit(6), None);
 }

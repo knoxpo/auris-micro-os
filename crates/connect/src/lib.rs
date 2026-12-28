@@ -16,7 +16,7 @@
 //! This package is apart from `auris-protocol` because it needs Bluetooth and a clock, and that one needs
 //! neither.
 #![cfg_attr(not(test), no_std)]
-#![forbid(unsafe_code)]
+#![cfg_attr(not(test), forbid(unsafe_code))]
 
 mod desk;
 mod door;

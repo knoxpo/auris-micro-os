@@ -24,7 +24,7 @@ use super::{
 
 /// The numbers of the values. They are the same on each connection.
 const REQUEST: u8 = 16;
-const REPLY: u8 = 18;
+pub const REPLY: u8 = 18;
 pub const TELEMETRY: u8 = 21;
 
 /// Why the app does not go on.
@@ -130,7 +130,7 @@ pub struct App<'a> {
     readings: RefCell<Joiner<512>>,
     pub sealing: RefCell<Option<Sealing>>,
     number: Cell<u16>,
-    knows: RefCell<Knows>,
+    pub knows: RefCell<Knows>,
     /// What Welcome said.
     pub remembered: Cell<u8>,
     /// Somebody between the phone and the device.
