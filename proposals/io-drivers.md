@@ -2,11 +2,10 @@
 
 Status: written on 29 December 2026, and not agreed yet. The questions are at the end. All five are
 built, with the temperature sensor DS18B20 as the first driver on top. Their tests pass on the computer with
-simulated registers. **UART has passed its test on the
-ESP32, with nothing connected.** The first run there found [two faults](#what-the-esp32-showed-about-uart).
-simulated registers. PWM, pulse capture and 1-Wire also pass their tests on an ESP32 of chip revision 3.1,
-with nothing connected. Their first run there failed, and
-[what the board showed](#what-the-first-run-on-the-esp32-showed) is at the end. **No real part was tried.**
+simulated registers. All five also pass their tests on an ESP32 of chip revision 3.1, with nothing connected.
+The first run there failed. What was wrong is in the part [about UART](#what-the-esp32-showed-about-uart),
+in [the one about SPI](#spi), and [at the end](#what-the-first-run-on-the-esp32-showed) for the other three.
+**No real part was tried.**
 
 Building them changed this page. [What was wrong before](#what-building-changed) is at the end.
 
@@ -220,9 +219,19 @@ mode = 0                        # 0 to 3
 - **Sharing.** Any number of devices on a bus, also in different threads, as with I2C. A transaction has the
   bus until its end. The settings change only if another device was there before.
 - **Waiting.** A piece that takes at most 20 us is waited for by spinning, because going to sleep and back
-  is two thread switches of about 4 us each and an interrupt. A longer one sleeps until the interrupt. Each piece has a limit of twice its time and
+  is two thread switches and an interrupt, together about 10 us. A longer one sleeps until the interrupt. Each piece has a limit of twice its time and
   1 ms. After that the driver switches the chip select off, resets the block and says `Stuck`. The clock comes
   from us, so only a fault can cause that. A pause inside a transaction spins up to 20 us and sleeps above.
+- **Processor time.** Measured on the ESP32, with 1000 bytes in both directions, in
+  [this result](../benchmarks/spi-esp32.txt). At 100 kHz, 0.33 of 81.4 ms are missing for other threads, or
+  0.4 %. At 10 MHz it is 0.27 of 1.0 ms, or 27 %. One piece costs about 16 us: 10 for the kernel and the
+  interrupt, and the rest to move 64 bytes in and out. The limit is 20 us for each piece, and 20 us for the
+  start and the end. That follows from the design: the driver spins for up to 20 us, so sleeping has to cost
+  less, or spinning would be better.
+- **The limit of the hardware without DMA.** The block holds 64 bytes, so there is one interrupt for each 64.
+  Moving them in and out takes at least 2.6 us, because a register takes 15 cycles to write and 24 to read.
+  At 10 MHz that is 5 % of the time. Filling the buffer in the interrupt handler would save the two thread switches.
+  That is not built.
 - **Errors.** `Stuck`, and nothing else: SPI has no way to notice a missing device. The page has to say so.
 - **Safe level.** The chip select is an ordinary output that is high for off. So it is high from
   `Board::take` on, between transactions and after a panic, and then no device listens. Clock and data stay
@@ -389,7 +398,7 @@ may be connected to the pins of the test**.
 | Driver | The loop | What it has to show |
 |---|---|---|
 | UART | RX listens to the pin of TX, and UART2 to UART1 | Every byte value at 300, 9600, 115,200 and 921,600 baud, each parity and both stop bits. Wrong speed and wrong parity are noticed. No byte is lost at 115,200 baud while flash is written, and at 921,600 baud a loss is reported |
-| SPI | MISO listens to the pin of MOSI | Lengths 0, 1, 63, 64, 65 and 1000, in each mode, at 100 kHz and 10 MHz. Two threads with two devices, and only one chip select is ever low. Another thread reads the pins, and decodes the slow transfers as a device in that mode would. A controller that is held in reset is an error in time, and the next transfer works. `spi-test` does this, and was not run yet |
+| SPI | MISO listens to the pin of MOSI | Lengths 0, 1, 63, 64, 65 and 1000, in each mode, at 100 kHz and 10 MHz. Two threads with two devices, and only one chip select is ever low. Another thread reads the pins, and decodes the slow transfers as a device in that mode would. A controller that is held in reset is an error in time, and the next transfer works. `spi-test` does this, and passes on the ESP32 |
 | PWM | A pulse input listens to the pin | Period and high time at 50 Hz, 1 kHz, 25 kHz and 40 kHz. Duty 0 and full have no edge. Many duties within a few periods, at 10 Hz and 1 kHz: no pulse is wrong, and the last one counts. A second output with the same frequency does not change. The pin is off after a drop and in a panic |
 | Pulse capture | It listens to a pin that a timer sets, and to a PWM output | Known lengths from 10 us to 98 ms, 255 levels, one too many, no signal, and a signal that does not end |
 | 1-Wire | A pretended device on the same pin, as in `bus-test`: the pulls of the pin stand for the line and for the device | Reset with and without a device, a shorted line, every byte value, and the search with several addresses |
@@ -461,6 +470,8 @@ and sleeps, and calls each function of the driver once. It was built and not run
   `page-examples`, which uses the port in several functions.
 - `hello`, `buttons` and the bootloader are the same to the byte as before the drivers.
 
+SPI was changed after this table: its code in flash is about 250 bytes more now.
+
 Measuring this found 3.6 KB of code of SPI and 1-Wire in RAM for no reason: the kernel's linker script puts
 everything there that has a type of the kernel in its name. It is in flash now.
 
@@ -473,6 +484,7 @@ everything there that has a type of the kernel in its name. It is in flash now.
 | A full memory ends a signal with an error from the hardware | The error also comes for a whole signal, so the driver looks at the memory itself |
 | Every duty counts from the next period on | 0 is off at once |
 | Finding a device takes 200 sleeps and 15 ms | 65 sleeps and 22 ms |
+| A long SPI transfer leaves others nine tenths of the looks at the pins that they have without one | Looking takes longer while a device is selected, also without a transfer. Now the test measures how long the processor is away. The driver took more than its 20 us for a piece too, and that is repaired |
 | `NoDevice`, `Shorted`, `Checksum` and `Stuck` | `Disturbed` too, because the bus hears what it sends |
 
 ## What the first run on the ESP32 showed

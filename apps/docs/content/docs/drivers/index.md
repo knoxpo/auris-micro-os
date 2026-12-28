@@ -48,7 +48,7 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 The board file accepts only the drivers in this list, `auris-pwm`, `auris-pulse-input`, `auris-i2c-device` and `auris-spi-device`. The last two stand for any other part on a bus:
 
 - `auris-i2c-device` gives your program the I2C bus and the address. A driver that takes the `I2c` trait of `embedded-hal` 1.0 can use it. See [any other device on a bus](../sdk/devices.md#any-other-device-on-a-bus).
-- `auris-spi-device` does the same for a part on SPI, with the `SpiDevice` trait. See [a device on SPI](../sdk/devices.md#a-device-on-spi). It has not run on the ESP32 yet.
+- `auris-spi-device` does the same for a part on SPI, with the `SpiDevice` trait. See [a device on SPI](../sdk/devices.md#a-device-on-spi). No real part was tried yet.
 
 A program can also use [a 1-Wire bus](../sdk/devices.md#a-temperature) itself. A part with a serial line needs no driver in the board file: the board module has [the line itself](serial-lines.md).
 

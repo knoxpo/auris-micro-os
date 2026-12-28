@@ -1,7 +1,10 @@
 //! Whole transactions on a simulated controller, edge by edge. The devices only know their mode from
 //! their own datasheet, so a wrong setting of the controller gives them wrong bits.
 
-use core::{cell::RefCell, convert::Infallible};
+use core::{
+    cell::{Cell, RefCell},
+    convert::Infallible,
+};
 use std::{rc::Rc, vec, vec::Vec};
 
 use embedded_hal::{
@@ -119,6 +122,8 @@ struct World {
     held_up: u64,
     /// How often it has asked for the time since then.
     asked: u32,
+    /// How often it has looked whether a transfer has ended.
+    looked: Cell<u32>,
 }
 
 /// The settings of the controller after a reset, as far as the manual has them.
@@ -151,6 +156,7 @@ impl World {
             false_alarms: 0,
             held_up: 0,
             asked: 0,
+            looked: Cell::new(0),
         }))
     }
 
@@ -273,6 +279,9 @@ impl Hardware for Shared {
             offset == at::SLAVE || world.ends.is_none(),
             "read too early"
         );
+        if offset == at::SLAVE {
+            world.looked.set(world.looked.get() + 1);
+        }
         world.register(offset)
     }
 
@@ -339,6 +348,10 @@ impl Wait for Thread {
     fn wait(&mut self, until: u64) {
         let mut world = self.0.borrow_mut();
         world.slept += 1;
+        if world.asked == 1 {
+            let held_up = world.held_up;
+            world.advance(held_up);
+        }
         if world.false_alarms > 0 {
             world.false_alarms -= 1;
             return;
@@ -578,6 +591,17 @@ fn only_long_pieces_let_others_run() {
         assert_eq!(bench.world.borrow().slept, slept, "{count} bytes");
     }
     assert_eq!(SPIN_US, 20);
+}
+
+/// A thread that sleeps for a piece looks at the controller once, after it. Each other look takes the
+/// processor from others for nothing.
+#[test]
+fn a_long_piece_is_looked_at_once() {
+    let mut bench = Bench::new(&[0]);
+    let mut got = [0; 1000];
+    bench.run(0, 100_000, &mut [Read(&mut got)]).unwrap();
+    let world = bench.world.borrow();
+    assert_eq!((world.slept, world.looked.get()), (16, 16));
 }
 
 #[test]
