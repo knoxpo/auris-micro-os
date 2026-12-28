@@ -25,7 +25,7 @@ Auris Connect is the part of Auris for connections to phones and other devices, 
 
 ## What does not exist yet
 
-- **Stored keys.** A phone pairs again on each connection.
+- **Stored keys on real devices.** A program can [keep them](device.md#let-a-phone-come-back), but that was tested on a computer only.
 - **A proof of who pairs,** and what a paired phone may do. A program can only choose [when pairing is possible](device.md#who-may-pair).
 - **Reconnecting.** The [messages between a device and an app](../../../../../docs/connect-messages.md) have a first version, but a phone can only say Hello.
 - **Updates over Bluetooth.**

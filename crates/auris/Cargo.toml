@@ -50,6 +50,10 @@ required-features = ["bluetooth"]
 name = "connect"
 required-features = ["connect"]
 
+[[test]]
+name = "stored_keys"
+required-features = ["bluetooth"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
@@ -74,6 +78,10 @@ embedded-hal.workspace = true
 auris-bluetooth.workspace = true
 # The messages that auris-schema makes name this package.
 auris-protocol.workspace = true
+auris-boot.workspace = true
+auris-chip-esp32.workspace = true
+auris-pairing = { path = "../pairing" }
+auris-storage.workspace = true
 bt-hci.workspace = true
 critical-section.workspace = true
 heapless.workspace = true

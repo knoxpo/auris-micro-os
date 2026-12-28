@@ -25,6 +25,8 @@ use bt_hci::{
 
 use super::*;
 
+mod device;
+
 /// The time is whatever a test says.
 struct Clock(AtomicU64);
 embassy_time_driver::time_driver_impl!(static CLOCK: Clock = Clock(AtomicU64::new(1_000)));
@@ -358,7 +360,7 @@ fn a_message_about_values_that_would_break_the_host_does_not_reach_it() {
 #[test]
 fn a_device_takes_questions_but_no_answers() {
     let wires = Wires::default();
-    let hci = Hci::new(&wires).without_answers();
+    let hci = device::device(&wires);
     for kind in 0..=0xFF {
         let bytes = [7, 0, 4, 0, kind, 23, 0, 23, 0, 23, 0];
         wires.arrives(&data(2, &bytes));

@@ -1,0 +1,689 @@
+//! What a device has to watch over while phones pair and encrypt their connections.
+//!
+//! TrouBLE 0.7.0 has one place for all pairing, not one for each connection. What is left there from one
+//! phone meets the next. Without this, a phone that comes back with a stored key while another one that has
+//! paired is still connected ends the whole host, and so does a phone that encrypts its connection anew.
+//! So here:
+//!
+//! - One phone pairs at a time, and only messages of that pairing reach the host.
+//! - The host hears that a connection is encrypted only when nothing of another phone is in its way.
+//! - The key that each connection really uses is written down. The host only knows which key it has now for
+//!   the address of the phone, and anyone can claim an address.
+//! - The host hears nothing of encryption for a connection that it is ending. That would end the host too.
+//! - What it knows of a pairing is cleared before the connection ends, because it cannot always do so itself.
+
+use core::cell::Cell;
+
+use bt_hci::param::ConnHandle;
+use embassy_time::{Duration, Instant};
+
+use crate::{
+    BEFORE_MESSAGE, COMMAND, DATA, EVENT, Error, USE_KEY, VALUES, continues, drop_message,
+    refuse_pairing,
+};
+
+/// The most connections that a device can have.
+pub const MOST_CONNECTIONS: usize = 4;
+
+/// How long a whole pairing may take, because it keeps all other phones out. The host gives up when nothing
+/// comes for 30 seconds. So there is time for a person who has to agree on the phone.
+const LONGEST_PAIRING: Duration = Duration::from_secs(31);
+
+/// The host has no more room for a message.
+const LONGEST_MESSAGE: usize = 255;
+
+/// The channel for pairing.
+const PAIRING: [u8; 2] = [6, 0];
+/// The channel for settings of the connection.
+const SETTINGS: [u8; 2] = [5, 0];
+// Its messages.
+const REQUEST: u8 = 0x01;
+const RANDOM: u8 = 0x04;
+const FAILED: u8 = 0x05;
+const IDENTITY_KEY: u8 = 0x08;
+const IDENTITY_ADDRESS: u8 = 0x09;
+const PUBLIC_KEY: u8 = 0x0C;
+const CHECK: u8 = 0x0D;
+const KEY_PRESSED: u8 = 0x0E;
+
+/// The command with which the host ends a connection.
+const DISCONNECT: [u8; 2] = 0x0406_u16.to_le_bytes();
+// Events.
+const DISCONNECTED: u8 = 0x05;
+const ENCRYPTED: u8 = 0x08;
+const ENCRYPTED_AGAIN: u8 = 0x30;
+pub(crate) const LE: u8 = 0x3E;
+pub(crate) const CONNECTED: u8 = 1;
+/// The same, with the address that the phone shows.
+const CONNECTED_LONGER: u8 = 10;
+const ASKS_FOR_KEY: u8 = 5;
+
+type Handle = [u8; 2];
+
+/// The address that a phone says is really its own, at the end of its pairing.
+#[derive(Clone, Copy)]
+pub struct Claim {
+    pub connection: ConnHandle,
+    /// Not one that the maker of the phone has bought.
+    pub is_random: bool,
+    pub address: [u8; 6],
+    /// With this key, changing addresses can be told to be of this phone. All zero if there is none.
+    pub resolving_key: [u8; 16],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Messages,
+    /// The device has sent its last check, so the phone may encrypt now.
+    Encrypts,
+    /// The phone still tells its address.
+    Identity,
+}
+
+#[derive(Clone, Copy)]
+struct Running {
+    connection: Handle,
+    until: Instant,
+    step: Step,
+    tells_identity: bool,
+    resolving_key: [u8; 16],
+}
+
+/// What is known of a connection, from its beginning to its end.
+#[derive(Clone, Copy)]
+struct Here {
+    connection: Handle,
+    key: Option<[u8; 16]>,
+    is_encrypted: bool,
+    /// How much the host still waits for until the last message is whole.
+    missing: u16,
+    /// The host hears that it is encrypted when that message is whole.
+    waits: bool,
+    /// The program has it, or had it.
+    served: bool,
+    /// It has to end.
+    ends: bool,
+    /// The host is ending it.
+    gone: bool,
+}
+
+/// A short packet that the host still gets, with its length.
+type Later = ([u8; 17], usize);
+
+pub(crate) struct Pairing {
+    running: Cell<Option<Running>>,
+    connections: [Cell<Option<Here>>; MOST_CONNECTIONS],
+    /// An event about encryption, and whether it is on now. It waits until the program had a turn.
+    encryption: Cell<Option<(Handle, bool)>>,
+    later: Cell<[Option<Later>; 2]>,
+    claim: Cell<Option<Claim>>,
+    asks: Cell<bool>,
+    pause: Cell<bool>,
+}
+
+/// What happens to a packet.
+#[derive(PartialEq, Eq)]
+pub(crate) enum Go {
+    /// The host gets it as it is now.
+    On,
+    /// The host does not get it, or later.
+    Not,
+}
+
+impl Pairing {
+    pub const fn new() -> Self {
+        Self {
+            running: Cell::new(None),
+            connections: [const { Cell::new(None) }; MOST_CONNECTIONS],
+            encryption: Cell::new(None),
+            later: Cell::new([None; 2]),
+            claim: Cell::new(None),
+            asks: Cell::new(false),
+            pause: Cell::new(false),
+        }
+    }
+
+    pub fn reset(&self) {
+        self.running.set(None);
+        self.connections.iter().for_each(|place| place.set(None));
+        self.encryption.set(None);
+        self.later.set([None; 2]);
+        self.claim.set(None);
+        self.pause.set(false);
+    }
+
+    fn here(&self, connection: Handle) -> Option<Here> {
+        let mut all = self.connections.iter().filter_map(Cell::get);
+        all.find(|here| here.connection == connection)
+    }
+
+    fn change(&self, connection: Handle, change: impl FnOnce(&mut Here)) {
+        let is_it = |place: &&Cell<Option<Here>>| {
+            place
+                .get()
+                .is_some_and(|here| here.connection == connection)
+        };
+        let place = self.connections.iter().find(is_it);
+        if let Some((place, mut here)) = place.and_then(|place| Some((place, place.get()?))) {
+            change(&mut here);
+            place.set(Some(here));
+        }
+    }
+
+    pub fn connected(&self, low: u8, high: u8) {
+        let connection = handle(low, high);
+        self.disconnected(connection);
+        let free = self.connections.iter().find(|place| place.get().is_none());
+        // The controller never has more connections than there are places.
+        if let Some(free) = free {
+            free.set(Some(Here {
+                connection,
+                key: None,
+                is_encrypted: false,
+                missing: 0,
+                waits: false,
+                served: false,
+                ends: false,
+                gone: false,
+            }));
+        }
+    }
+
+    fn disconnected(&self, connection: Handle) {
+        for place in &self.connections {
+            take_if(place, |here| here.connection == connection);
+        }
+    }
+
+    /// The program has to do something first.
+    pub fn is_stopped(&self) -> bool {
+        self.claim.get().is_some() || self.next_end().is_some()
+    }
+
+    /// The other tasks get a turn before the next packet.
+    pub fn take_pause(&self) -> bool {
+        self.pause.take()
+    }
+
+    /// Something that the host gets before the next packet of the controller.
+    pub fn take_later(&self) -> Option<Later> {
+        if let Some((connection, is_on)) = self.encryption.take() {
+            self.encrypted(connection, is_on);
+        }
+        loop {
+            let [first, second] = self.later.get();
+            self.later.set([second, None]);
+            let (packet, _) = first?;
+            // Two that belong together come without a turn between them.
+            self.pause.set(second.is_none());
+            match packet {
+                [EVENT, ENCRYPTED, _, _, low, high, ..]
+                    if self.here(handle(low, high)).is_none_or(|here| here.gone) => {}
+                [EVENT, DISCONNECTED, _, _, low, high, ..] => {
+                    self.disconnected(handle(low, high));
+                    return first;
+                }
+                _ => return first,
+            }
+        }
+    }
+
+    fn add_later(&self, packet: &[u8]) {
+        let mut bytes = [0; 17];
+        bytes[..packet.len()].copy_from_slice(packet);
+        let mut later = self.later.get();
+        // At most two at once: nothing more is read before they are gone.
+        if let Some(free) = later.iter_mut().find(|l| l.is_none()) {
+            *free = Some((bytes, packet.len()));
+        }
+        self.later.set(later);
+    }
+
+    /// Says that a connection is encrypted, or that this has failed.
+    fn say_encrypted(&self, [low, high]: Handle, is_on: bool) {
+        // "PIN or key missing". For the host, all errors are the same.
+        let status = if is_on { 0 } else { 6 };
+        self.add_later(&[EVENT, ENCRYPTED, 4, status, low, high, is_on.into()]);
+    }
+
+    /// Adds a message for pairing, as if the phone had sent it.
+    fn say(&self, connection: Handle, message: &[u8]) {
+        let length = message.len() as u8;
+        let [low, high] = connection;
+        let before = [
+            DATA,
+            low,
+            high | 0x20,
+            length + 4,
+            0,
+            length,
+            0,
+            PAIRING[0],
+            PAIRING[1],
+        ];
+        let mut packet = [0; 17];
+        packet[..BEFORE_MESSAGE].copy_from_slice(&before);
+        packet[BEFORE_MESSAGE..][..message.len()].copy_from_slice(message);
+        self.add_later(&packet[..BEFORE_MESSAGE + message.len()]);
+    }
+
+    /// Ends the pairing in the host. It tells the phone, and the connection goes on.
+    fn fail(&self, connection: Handle) -> Go {
+        const UNSPECIFIED: u8 = 8;
+        self.running.set(None);
+        self.say(connection, &[FAILED, UNSPECIFIED]);
+        self.pause.set(true);
+        Go::Not
+    }
+
+    /// Ends the pairing in the host if this connection has one, because the connection ends too. With a
+    /// changing address, the host would keep it, and mix it up with that of the next phone. A message could not
+    /// do this while another one is not whole.
+    fn forget(&self, connection: Handle) -> bool {
+        let is_mine = |running: &Running| running.connection == connection;
+        let was_there = take_if(&self.running, is_mine).is_some();
+        if was_there {
+            take_if(&self.claim, |claim| claim.connection == outside(connection));
+            self.say_encrypted(connection, false);
+            self.pause.set(true);
+        }
+        was_there
+    }
+
+    /// The connection has to end. [`Self::take_end`] gives it to the program.
+    fn end(&self, connection: Handle) -> Go {
+        self.forget(connection);
+        self.change(connection, |here| here.ends = true);
+        Go::Not
+    }
+
+    /// The connection that has to end next. The host first hears that its pairing has failed.
+    fn next_end(&self) -> Option<Handle> {
+        if self.later.get()[0].is_some() {
+            return None;
+        }
+        let mut all = self.connections.iter().filter_map(Cell::get);
+        let here = all.find(|here| here.ends && here.served && !here.gone);
+        here.map(|here| here.connection)
+    }
+
+    pub fn take_end(&self) -> Option<ConnHandle> {
+        let connection = self.next_end()?;
+        self.change(connection, |here| here.gone = true);
+        Some(outside(connection))
+    }
+
+    /// Ends it if it is pairing. The host has to keep it until [`Self::take_end`] gives it.
+    pub fn give_up(&self, connection: ConnHandle) -> bool {
+        let is_pairing = self.connection() == Some(connection);
+        if is_pairing {
+            self.end(connection.raw().to_le_bytes());
+        }
+        is_pairing
+    }
+
+    pub fn served(&self, connection: ConnHandle) {
+        self.change(connection.raw().to_le_bytes(), |here| here.served = true);
+    }
+
+    /// Looks which connections the host still has, and ends a pairing that takes too long. Says whether it did.
+    pub fn look(&self, now: Instant, is_connected: impl Fn(ConnHandle) -> bool) -> bool {
+        for place in &self.connections {
+            let Some(mut here) = place.get() else {
+                continue;
+            };
+            if is_connected(outside(here.connection)) {
+                here.served = true;
+            } else if here.served {
+                here.gone = true;
+            }
+            place.set(Some(here));
+        }
+        let late = self.running.get().filter(|running| now >= running.until);
+        if let Some(late) = late {
+            self.end(late.connection);
+        }
+        late.is_some()
+    }
+
+    pub fn until(&self) -> Option<Instant> {
+        self.running.get().map(|running| running.until)
+    }
+
+    /// Data from a phone.
+    pub fn data(&self, packet: &mut [u8], now: Instant, is_open: bool) -> Go {
+        let connection = handle(packet[1], packet[2]);
+        let here = self.here(connection);
+        let Some(here) = here.filter(|here| !here.ends && !here.gone) else {
+            return Go::Not;
+        };
+        if continues(packet) {
+            // The host disconnects a phone for the rest of a message whose start it did not take.
+            return if here.missing > 0 { Go::On } else { Go::Not };
+        }
+        if here.missing > 0 {
+            // The last message will never be whole. The host would disconnect the phone by itself, but keep its
+            // pairing.
+            return self.end(connection);
+        }
+        let Some(&[a, b, ref channel @ ..]) = packet.get(5..BEFORE_MESSAGE) else {
+            return Go::On;
+        };
+        let length = usize::from(u16::from_le_bytes([a, b]));
+        if length > LONGEST_MESSAGE {
+            drop_message(packet);
+            return Go::On;
+        }
+        if channel != PAIRING {
+            return Go::On;
+        }
+        let running = self.running.get();
+        let mine = running.filter(|running| running.connection == connection);
+        let whole = packet.len() == BEFORE_MESSAGE + length;
+        match (mine, &packet[BEFORE_MESSAGE..]) {
+            (None, &[REQUEST, _, _, _, _, gives, _]) if whole => {
+                if running.is_some() || !is_open {
+                    refuse_pairing(packet);
+                    return Go::On;
+                }
+                self.running.set(Some(Running {
+                    connection,
+                    until: now + LONGEST_PAIRING,
+                    step: Step::Messages,
+                    tells_identity: gives & 2 != 0,
+                    resolving_key: [0; 16],
+                }));
+            }
+            // Any message makes the host start to pair, but only a request leads anywhere.
+            (None, _) => drop_message(packet),
+            (Some(_), &[PUBLIC_KEY, ..]) if length == 65 => {}
+            (Some(_), &[RANDOM | CHECK, ..]) if whole && length == 17 => {}
+            (Some(_), &[FAILED, _]) if whole => self.running.set(None),
+            (Some(mine), [IDENTITY_KEY, key @ ..]) if whole && length == 17 => {
+                let mut resolving_key = [0; 16];
+                resolving_key.copy_from_slice(key);
+                self.running.set(Some(Running {
+                    resolving_key,
+                    ..mine
+                }));
+            }
+            (Some(mine), &[IDENTITY_ADDRESS, kind, a, b, c, d, e, f]) if whole => {
+                if mine.step == Step::Identity && self.asks.get() {
+                    self.claim.set(Some(Claim {
+                        connection: outside(connection),
+                        is_random: kind != 0,
+                        address: [a, b, c, d, e, f],
+                        resolving_key: mine.resolving_key,
+                    }));
+                    return Go::Not;
+                }
+                self.running.set(None);
+            }
+            // Nothing that belongs here, or only a part of a short message. The host would put the parts
+            // together, and nobody would ask about the address in them. The host has to see the start of
+            // it, because the rest follows.
+            (Some(_), _) => {
+                drop_message(packet);
+                self.fail(connection);
+            }
+        }
+        Go::On
+    }
+
+    /// The host gets this data now.
+    pub fn passes(&self, packet: &[u8]) {
+        let connection = handle(packet[1], packet[2]);
+        let missing = match (packet, packet.get(7..BEFORE_MESSAGE)) {
+            (packet, _) if continues(packet) => {
+                let Some(here) = self.here(connection) else {
+                    return;
+                };
+                here.missing.saturating_sub(packet.len() as u16 - 5)
+            }
+            (&[_, _, _, _, _, low, high, ..], Some(channel))
+                if [VALUES, SETTINGS, PAIRING].iter().any(|c| channel == c) =>
+            {
+                let here = (packet.len() - BEFORE_MESSAGE) as u16;
+                u16::from_le_bytes([low, high]).saturating_sub(here)
+            }
+            _ => 0,
+        };
+        self.change(connection, |here| {
+            here.missing = missing;
+            if missing == 0 && here.waits {
+                here.waits = false;
+                self.ask_for_a_turn(connection, true);
+            }
+        });
+    }
+
+    /// The host may be ending this connection already, for example because the program has dropped the phone.
+    /// Only the program can tell, in its turn.
+    fn ask_for_a_turn(&self, connection: Handle, is_on: bool) {
+        self.encryption.set(Some((connection, is_on)));
+        self.pause.set(true);
+    }
+
+    /// An event of the controller.
+    pub fn event(&self, packet: &[u8]) -> Go {
+        match *packet {
+            [EVENT, LE, _, CONNECTED | CONNECTED_LONGER, 0, low, high, ..] => {
+                self.connected(low, high);
+                Go::On
+            }
+            // The host has three places for what it does about keys, and ends if they are full. So it
+            // gets the time to empty them.
+            [EVENT, LE, _, ASKS_FOR_KEY, ..] if packet.len() == 16 => {
+                self.add_later(packet);
+                self.pause.set(true);
+                Go::Not
+            }
+            [EVENT, ENCRYPTED, _, status, low, high, is_on, ..] => {
+                self.ask_for_a_turn(handle(low, high), status == 0 && is_on != 0);
+                Go::Not
+            }
+            [EVENT, ENCRYPTED_AGAIN, _, status, low, high, ..] => {
+                self.ask_for_a_turn(handle(low, high), status == 0);
+                Go::Not
+            }
+            [EVENT, DISCONNECTED, _, 0, low, high, ..] => {
+                let connection = handle(low, high);
+                if self.forget(connection) {
+                    self.add_later(packet);
+                    return Go::Not;
+                }
+                self.disconnected(connection);
+                self.pause.set(true);
+                Go::On
+            }
+            _ => Go::On,
+        }
+    }
+
+    /// Decides what the host hears about encryption.
+    fn encrypted(&self, connection: Handle, is_on: bool) {
+        let here = self.here(connection);
+        let Some(here) = here.filter(|here| !here.ends && !here.gone) else {
+            return;
+        };
+        match self.running.get() {
+            Some(running) if running.connection == connection => {
+                if running.step != Step::Encrypts {
+                    self.end(connection);
+                    return;
+                }
+                let goes_on = is_on && running.tells_identity;
+                self.running.set(goes_on.then_some(Running {
+                    step: Step::Identity,
+                    ..running
+                }));
+            }
+            // It comes back in the middle of the pairing of another phone. The host cannot do both, and the
+            // one that knows the device can easily try again.
+            Some(_) => {
+                if is_on {
+                    self.end(connection);
+                }
+                return;
+            }
+            // The connection was not encrypted before, and stays so. If it was, it ends by itself.
+            None if !is_on => return,
+            // The host could not take the message below, and would disconnect the phone.
+            None if here.missing > 0 => {
+                self.change(connection, |here| here.waits = true);
+                return;
+            }
+            // This message means nothing here. But after it, the host has forgotten the pairing of others, and
+            // looks for the stored key.
+            None => self.say(connection, &[KEY_PRESSED, 0]),
+        }
+        self.say_encrypted(connection, is_on);
+        self.change(connection, |here| here.is_encrypted = is_on);
+    }
+
+    /// What the host sends.
+    pub fn sent(&self, packet: &[u8]) {
+        match *packet {
+            [COMMAND, a, b, _, low, high, ref key @ ..] if [a, b] == USE_KEY => {
+                let Ok(key) = key.try_into() else { return };
+                self.change(handle(low, high), |here| {
+                    here.key = Some(key);
+                    here.is_encrypted = false;
+                });
+            }
+            // Also if it has no place for a new one.
+            [COMMAND, a, b, _, low, high, ..] if [a, b] == DISCONNECT => {
+                self.change(handle(low, high), |here| here.gone = true);
+            }
+            [DATA, low, high, _, _, _, _, a, b, kind, ..]
+                if [a, b] == PAIRING && !continues(packet) =>
+            {
+                let Some(running) = self.running.get() else {
+                    return;
+                };
+                if running.connection != handle(low, high) {
+                    return;
+                }
+                match kind {
+                    CHECK => {
+                        let step = Step::Encrypts;
+                        self.running.set(Some(Running { step, ..running }));
+                    }
+                    FAILED => self.running.set(None),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn ask_about_claims(&self) {
+        self.asks.set(true);
+    }
+
+    pub fn claim(&self) -> Option<Claim> {
+        self.claim.get()
+    }
+
+    pub fn answer_claim(&self, is_true: bool) {
+        let Some(claim) = self.claim.take() else {
+            return;
+        };
+        let connection = claim.connection.raw().to_le_bytes();
+        if !is_true {
+            self.fail(connection);
+            return;
+        }
+        self.running.set(None);
+        let mut message = [0; 8];
+        message[..2].copy_from_slice(&[IDENTITY_ADDRESS, claim.is_random.into()]);
+        message[2..].copy_from_slice(&claim.address);
+        self.say(connection, &message);
+        self.pause.set(true);
+    }
+
+    pub fn connection(&self) -> Option<ConnHandle> {
+        self.running
+            .get()
+            .map(|running| outside(running.connection))
+    }
+
+    pub fn key_of(&self, connection: ConnHandle) -> Option<[u8; 16]> {
+        if self.connection() == Some(connection) {
+            return None;
+        }
+        let here = self.here(connection.raw().to_le_bytes())?;
+        here.key.filter(|_| here.is_encrypted)
+    }
+
+    pub fn uses(&self, key: &[u8; 16]) -> bool {
+        let mut all = self.connections.iter().filter_map(Cell::get);
+        all.any(|here| here.key.as_ref() == Some(key))
+    }
+}
+
+fn take_if<T: Copy>(cell: &Cell<Option<T>>, is_it: impl FnOnce(&T) -> bool) -> Option<T> {
+    let found = cell.get().filter(is_it);
+    if found.is_some() {
+        cell.set(None);
+    }
+    found
+}
+
+fn handle(low: u8, high: u8) -> Handle {
+    [low, high & 0x0F]
+}
+
+fn outside(connection: Handle) -> ConnHandle {
+    ConnHandle::new(u16::from_le_bytes(connection))
+}
+
+/// Makes the longer event for a new connection out of the short one. It has a place for the changing address
+/// that the phone shows. The host replaces that by the real one if it knows the phone, but has to calculate
+/// with the one that was shown when the phone pairs anew.
+pub(crate) fn with_shown_address(short: &[u8], to: &mut [u8]) -> Result<usize, Error> {
+    let (
+        &[
+            _,
+            _,
+            _,
+            _,
+            status,
+            low,
+            high,
+            role,
+            kind,
+            a,
+            b,
+            c,
+            d,
+            e,
+            f,
+            ref rest @ ..,
+        ],
+        Some(to),
+    ) = (short, to.get_mut(..short.len() + 12))
+    else {
+        return Err(Error::Packet);
+    };
+    let address = [a, b, c, d, e, f];
+    let changes = kind == 1 && f >> 6 == 1;
+    let start = [
+        EVENT,
+        LE,
+        31,
+        CONNECTED_LONGER,
+        status,
+        low,
+        high,
+        role,
+        kind,
+    ];
+    to[..9].copy_from_slice(&start);
+    to[9..15].copy_from_slice(&address);
+    // The device shows its real address.
+    to[15..21].fill(0);
+    to[21..27].copy_from_slice(&if changes { address } else { [0; 6] });
+    to[27..].copy_from_slice(rest);
+    Ok(to.len())
+}

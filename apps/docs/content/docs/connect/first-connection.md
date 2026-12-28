@@ -74,7 +74,7 @@ New versions tell phones that [the layout can change](device.md#when-you-change-
 ## Only an example
 
 - **Anyone near can pair, at any time.** The connection is encrypted, but nothing proves who is at the other end.
-- **Keys are not stored.** The phone has to pair again on each connection.
+- **It stores no keys.** The phone has to pair again on each connection. [Your program](device.md#let-a-phone-come-back) can store them.
 - **One phone at a time.** [Your program](device.md#more-than-one-phone) can have more.
 - It was tried with one iPhone and one Mac. There is no result with an Android phone. The example was written anew since then, on [`auris::bluetooth`](device.md), and there is no successful test of that version with a phone yet.
 

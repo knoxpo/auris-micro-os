@@ -25,7 +25,7 @@ struct TestService {
     seconds: u32,
 }
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 24576)]
 fn main(cx: ThreadCx) -> ! {
     static HCI: StaticCell<Hci<Radio>> = StaticCell::new();
     // SAFETY: nothing else in this program uses flash commands.
@@ -79,7 +79,7 @@ struct Light {
     seconds: u32,
 }
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 24576)]
 fn main(cx: ThreadCx) -> ! {
     let bluetooth = bluetooth::start(&cx).expect("the radio starts");
     auris::run_tasks(&cx, |spawner| spawner.spawn(lamp(bluetooth).unwrap()))
@@ -125,13 +125,14 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 
 | | What it does |
 |---|---|
-| `#[bluetooth::device(name, connections)]` | On a struct of services. Gives it `run`. `connections` is 1 if it is not there |
+| `#[bluetooth::device(name, connections, remember)]` | On a struct of services. Gives it `run`. `connections` is 1 if it is not there. `remember` is for [stored keys](connect-pairing.md#stored-bluetooth-keys) |
 | `#[bluetooth::service(uuid)]` | On a struct of values. In the program, a field `on: bool` becomes a `Value<bool>` |
 | `#[value(uuid, read, write, write_without_response, notify, paired, initial)]` | What a phone may do with it. With `paired`, only over an encrypted link |
 | `bluetooth::start` | Starts the radio. It blocks, so it belongs in a plain main |
-| `Device` | `advertise`, `set` a value, `allow_pairing_until`. It also has the services |
-| `Phone` | One connection: `next` event, `notify`, `longest`. Dropping it disconnects |
-| `Event` | `Write`, `Paired`, `PairingFailed`, `Disconnected` |
+| `Device` | `advertise`, `set` a value, `allow_pairing_until`, and `know` with `remember`. It also has the services |
+| `Phone` | One connection: `next` event, `notify`, `longest`, `known`, `key`. Dropping it disconnects |
+| `Key` | What the program stores of a phone, in 40 bytes |
+| `Event` | `Write`, `Paired`, `Known`, `PairingFailed`, `Disconnected` |
 
 - The decorators work out all sizes, so the program names none. A name that is too long, a wrong UUID, or
   a value that nobody can use does not compile.
@@ -158,8 +159,10 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 - **Pairing proves nothing about who the phone is.** The device has no screen and no keys, so Bluetooth
   only gives an encrypted link. The window makes it harder for others, but a phone nearby can use it too.
   The label code of the protocol is what will prove the owner. It is not decided, so it is not here.
-- **Keys are not stored.** The phone pairs again on each connection, and a phone that has kept its own
-  key cannot use it. The device therefore tells the phone at pairing that it keeps none.
+- **The program can store keys**, with the setting `remember`. Then a known phone comes back without pairing, and
+  a new one still needs the open time. It shows only that this is the same phone. [How it
+  works](connect-pairing.md#stored-bluetooth-keys)
+- **Without `remember`, no key is kept.** The phone pairs again on each connection. The device tells it so when pairing.
 
 ## When the layout changes
 
@@ -206,20 +209,22 @@ From memory, and not looked up in the Bluetooth Core specification, Volume 3, Pa
 
 ### Why Client Supported Features is not there
 
-The layout never changes while the program runs, and the device keeps no keys. So there is no case in which
-it would have to answer Database Out Of Sync. It becomes necessary with stored keys. Whether every phone
-reads the hash without it is not known.
+The layout never changes while the program runs. Without stored keys there is no case in which the device would
+have to answer Database Out Of Sync. With them there is one, after an update of the program, and it is **missing**.
+Whether every phone reads the hash without it is not known.
 
-### What this can and cannot do before keys are stored
+### What this can and cannot do
 
 | Phone | What happens |
 |---|---|
 | Not bonded, met the device with this version or later | It has a standard way to notice. Tested with two simulated phones, not with a real one |
 | Knows a version without Service Changed, such as that iPhone | It may never look again. The device cannot change that. It may even read another entry at the old handle without an error. It may also write 2 bytes to handle 11, be told that it worked, and change nothing, because that is now the place to subscribe to Service Changed. Any other length is refused |
-| Bonded | Our device cannot have one, because it stores no keys and says so when pairing. A phone that keeps a bond anyway can read the hash, but is told nothing |
+| Bonded, which needs `remember` | It can read the hash, but is told nothing. After an update that moves values, it may use the old handles. So the program should forget its phones after such an update |
 
-With stored keys, the device also has to store the hash that each phone has seen and whether it has
-subscribed, send Service Changed when the hash is another one, and have Client Supported Features.
+**Still missing for phones with stored keys:** the device has to store the hash that each phone has seen and whether
+it has subscribed, send Service Changed when the hash is another one, and have Client Supported Features. The
+host keeps subscriptions for an address, and gives them out before the encryption. So they are not sound
+to build on, and the device deletes them on each connection.
 
 ### Do handles stay the same when a program adds a value?
 
@@ -229,6 +234,14 @@ rely on that.
 
 The example has 3,184 bytes more in flash and 640 more in memory.
 [The sizes](../benchmarks/bluetooth-layout-6fe5c7dd6c69.txt)
+
+## The stack
+
+What `run` returns is one future of about 7.5 KiB. The compiler copies it on the stack while a program builds it, and
+how often can change with any change of the code. At commit `edacde9` that needed a frame of 10,848 bytes in the
+example, and 16,512 in a program that only awaits `run`, with a stack of 16,384. Now it is copied at most once in the
+programs that we built, the stack is 24 KiB, and `scripts/check.sh` watches the frame of the example.
+[The sizes](../benchmarks/bluetooth-stored-keys-ee5298f52b74.txt)
 
 ## How it is built
 
@@ -240,6 +253,7 @@ The example has 3,184 bytes more in flash and 640 more in memory.
   short, and on a search for groups by a long UUID. It accepts an MTU below 23. It compares a value that
   needs pairing with a guess of a phone that has not paired. It forgets the end of a connection if two other
   events wait. And it keeps answers that a device never asked for, even after the connection has ended.
+  The faults that concern pairing and stored keys [have a table of their own](connect-pairing.md#what-the-host-can-do).
 - On 28 December 2026, the main branch of TrouBLE had repaired all of these except perhaps the lost end of a
   connection, but no release had: 0.8.0 is the newest. The search by a long UUID, the kept answers and the
   other short messages were only looked up in its source, and not tested.
@@ -252,6 +266,6 @@ When it was first written this way, the `bluetooth` example had 2,144 bytes less
 
 ## Left out
 
-Stored keys, private addresses, passkeys, sending indications, long writes, a name that changes at run time, and
+Private addresses of the device, subscriptions that stay, passkeys, sending indications, long writes, a name that changes at run time, and
 the phone's side. Each can come later without changing what is here. A program that needs one of them now
 can still use TrouBLE directly, as before.

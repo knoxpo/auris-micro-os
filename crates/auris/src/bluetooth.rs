@@ -20,7 +20,7 @@
 //!     on: bool,
 //! }
 //!
-//! #[auris::main(priority = 10, stack = 16384)]
+//! #[auris::main(priority = 10, stack = 24576)]
 //! fn main(cx: ThreadCx) -> ! {
 //!     // This blocks, so it cannot be in an async task.
 //!     let bluetooth = bluetooth::start(&cx).expect("the radio starts");
@@ -60,22 +60,37 @@
 //! program calls [`Device::allow_pairing_until`].
 //!
 //! **Pairing does not prove who the phone is.** Do not let it alone decide about anything that matters.
-//! The device also stores no keys, so a phone pairs again on each connection. The device always uses the
-//! same address, so others can recognise it.
+//! The device always uses the same address, so others can recognise it.
 //!
-//! Everything here runs in one thread, with 16 KiB of stack. The radio needs 48 KiB in the upper data RAM,
-//! and the memory below the main data RAM, which is of no other use.
+//! **Coming back.** Without the setting `remember`, a phone pairs again on each connection. With it, the
+//! program can keep the [`Key`] of up to [`PHONES`] phones, and such a phone comes back without pairing. Only
+//! while another phone pairs, it is disconnected and has to try again:
+//!
+//! 1. After [`Event::Paired`], [`Phone::key`] gives the key. The program stores [`Key::to_bytes`], as one
+//!    record and in another thread, because flash is slow.
+//! 2. When that is done, and at each start, it reads all keys back and gives them to [`Device::know`].
+//! 3. [`Event::Known`] says which of them has come back.
+//!
+//! **That it is the same phone as before does not say that it is allowed anything.** The keys are secret, and
+//! who has them can come in as that phone.
+//!
+//! Everything here runs in one thread, with 24 KiB of stack. What `run` returns has about 7.5 KiB, and the
+//! stack holds it once more while it is moved. So await it at once, or use `pin!` on it, and do not pass it
+//! on. The radio needs 48 KiB in the upper data RAM, and the memory below the main data RAM, which is of no
+//! other use.
 
 #[doc(hidden)]
 pub use auris_bluetooth_device as __private;
 pub use auris_bluetooth_device::{
-    AsGatt, Error, Event, FromGatt, FromGattError, Link, Phone, Reason, Value, Write,
+    AsGatt, Error, Event, FromGatt, FromGattError, Key, Link, NoKey, PHONES, Phone, Reason, Value,
+    Write,
 };
 /// Makes a struct of services a device, and gives it the function `run`. Its settings:
 ///
 /// - `name`, which phones show. It has 1 to 29 bytes.
 /// - `connections`, how many phones can be connected at once. It is 1 if it is not there. Each more takes
 ///   memory, and a task of its own that calls [`Device::advertise`].
+/// - `remember`, without a value, if the program keeps the keys of phones. See [`Device::know`].
 ///
 /// `Lamp::run(bluetooth, work)` takes what `start` gives, and runs the async function `work` with the
 /// [`Device`]. It ends when `work` returns, or with an error when the radio fails.
@@ -92,7 +107,8 @@ pub use auris_macros::bluetooth_device as device;
 /// - `read`, `write`, `write_without_response` and `notify` are what a phone may do. At least one has to
 ///   be there. After `write`, the phone gets an answer.
 ///   At most 9 values of a device can have `notify`.
-/// - `paired`: only a phone that has paired may do so.
+/// - `paired`: only a phone that has paired may do so. That can be up to 31 seconds before
+///   [`Event::Paired`].
 /// - `initial`, the first value. Without it, that is the default of the type.
 ///
 /// The type is a number, `bool`, `[u8; N]`, or a `Vec<u8, N>` or `String<N>` of the package `heapless`.

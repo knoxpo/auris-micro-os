@@ -29,7 +29,7 @@ struct Lamp {
     connect: Connect,
 }
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 24576)]
 fn main(cx: ThreadCx) -> ! {
     let bluetooth = match bluetooth::start(&cx) {
         Ok(bluetooth) => bluetooth,

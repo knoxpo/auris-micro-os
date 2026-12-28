@@ -76,12 +76,16 @@ fn unknown<T>(name: &Ident, known: &str) -> Result<T> {
 
 fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
     let item = structure(item, "services")?;
-    let (mut name, mut connections) = (None, None);
+    let (mut name, mut connections, mut remember) = (None, None, false);
     for setting in settings.parse2(settings_in)? {
         match setting.name.to_string().as_str() {
             "name" => name = Some(setting.needed()?),
             "connections" => connections = Some(setting.needed()?),
-            _ => return unknown(&setting.name, "`name` and `connections`"),
+            "remember" => match &setting.value {
+                None => remember = true,
+                Some(value) => return refuse(value, "`remember` takes no value"),
+            },
+            _ => return unknown(&setting.name, "`name`, `connections` and `remember`"),
         }
     }
     let name = name.ok_or_else(|| missing("name", "\"Lamp\""))?;
@@ -96,6 +100,10 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
     };
     let check_connections = quote_spanned! {connections.span()=>
         const _: () = ::core::assert!(CONNECTIONS > 0, "a device needs at least one connection");
+    };
+    let remember = match remember {
+        true => quote!(__bluetooth::PHONES),
+        false => quote!(0),
     };
     let this = &item.ident;
     let check_notify = quote_spanned! {this.span()=>
@@ -126,6 +134,7 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
             use ::auris::bluetooth::__private as __bluetooth;
             const NAME: &str = #name;
             const CONNECTIONS: usize = #connections;
+            const REMEMBER: usize = #remember;
             #check_name
             #check_connections
             #check_notify
@@ -135,6 +144,7 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
                 const ENTRIES: usize = 0 #(+ #service::ENTRIES)*;
                 const BYTES: usize = 0 #(+ #service::BYTES)*;
                 const NOTIFY: usize = 0 #(+ #service::NOTIFY)*;
+                const REMEMBER: usize = REMEMBER;
                 fn build<'d, const N: usize>(
                     table: &mut __bluetooth::Table<'d, N>,
                     store: &mut &'d mut [u8],
@@ -149,16 +159,20 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
             impl #this {
                 /// Runs the device in this task. `work` gets it, and says what happens. This ends with what
                 /// `work` returns, or if the radio fails.
-                pub async fn run<L: __bluetooth::Link, R>(
+                pub fn run<L: __bluetooth::Link, R>(
                     bluetooth: __bluetooth::Bluetooth<L>,
                     work: impl ::core::ops::AsyncFnOnce(&__bluetooth::Device<'_, Self, L>) -> R,
-                ) -> ::core::result::Result<R, __bluetooth::Error> {
+                ) -> impl ::core::future::Future<Output = ::core::result::Result<R, __bluetooth::Error>> {
+                    // Not an async function around another one: that one would be built on the stack, and
+                    // then moved. It is large.
                     __bluetooth::run::<
                         Self, L, R, _,
                         { __bluetooth::entries::<#this>() },
                         { <#this as __bluetooth::Services>::BYTES },
                         CONNECTIONS,
-                    >(bluetooth, work).await
+                        REMEMBER,
+                        { CONNECTIONS + REMEMBER },
+                    >(bluetooth, work)
                 }
             }
         };

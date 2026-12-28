@@ -1,0 +1,35 @@
+What stored Bluetooth keys cost. Built on 28 December 2026.
+settings builds: before at edacde917dce, stack at d7415b7a4b41, after at ee5298f52b74, example `bluetooth`, profile micro
+settings compiler and image: as in bluetooth-api-125b27cdd7a7.txt
+settings remember: after, with the setting `remember` in the example, and calls of `know` and `key`. It is not in
+settings the repository, and does not write to flash. What `crates/pairing` and `crates/storage` need is not in it
+NOT RUN ON A BOARD, and no phone has tried it. These are sizes from the build
+
+SIZES in bytes
+                               before    stack    after remember
+image                          404320   402912   410656   417456
+code in flash                  300756   299368   306976   313288
+constants in flash              40472    40456    40584    41080
+main data RAM, zeroed at start  42820    50948    51652    52036  8192 of it for the larger stack
+stack of the thread             16384    24576    24576    24576
+largest frame of the task       10848     9472    10144    10560
+`hello`, without Bluetooth      41856    41856    41856    41856  the same to the byte before and after
+
+A Bluetooth program WITHOUT `remember` grows too, by 7744 bytes of the image and 704 of memory from `stack` to
+`after`. The rules for pairing that keep the host alive are in every device, for example only one pairing at a
+time. With `remember`, it is 6800 and 384 more.
+
+THE STACK WAS TOO SMALL
+The program is one large future of about 7 KiB. The compiler copied it on the stack while it was built. Before, that
+was so once in the example, and twice in a program that only awaits `run`, as in the documentation:
+                               before    remember
+largest frame, such a program   16512    11936  of 16384 bytes of stack before, and 24576 now
+On the board, an older version of the example used 12352 bytes in all with a frame of 4256, so about 8 KiB more are
+needed below this frame. So the example before would not have had enough either. That is calculated, not seen on a
+board. In 6fe5c7dd6c69 the frame had 3824 bytes, without a copy. Nobody knows which change brought the copies
+back. scripts/check.sh now fails if this frame is larger than 14336 bytes.
+
+LATER, on the same day
+The fixes for phones that go, stop or keep silent at a bad moment cost 2880 bytes of the image and 64 of main data RAM.
+So the example is 413536 bytes, with 51716 of memory that is zeroed at the start. `hello` stays at 41856 bytes. The
+example with `remember` was not measured again
