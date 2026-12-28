@@ -115,7 +115,7 @@ characteristic. After `Proved`, each side refuses what is not sealed.
 **The nonce has to hold the characteristic as well as the counter.** Reply and Telemetry go in the same direction, so
 they use the same key, and each counts from 1. With the counter alone, the first message of both would have the same key
 and the same nonce. AES-CCM must never use that pair twice: whoever sees both messages learns how their contents
-differ. So this is required. How the characteristic is written into the nonce is not decided, and belongs to step 6.
+differ. So this is required. How the characteristic is written into the nonce is in [the page about sealing](connect-sealing.md).
 
 ## Rules for the device
 
@@ -872,7 +872,7 @@ Beside those in the steps, for C-03 and C-04:
 
 - The time of the check on the real ESP32, also with the radio running, and on RISC-V chips.
 - Whether there is a good implementation for the app. Dart is not installed here, and we have not looked.
-- The size of step 6.
+- The size of step 6 in a program that also pairs. Alone it is 3,200 bytes, see [sealing](connect-sealing.md).
 - What iPhone and Android do if only one side still has its Bluetooth keys. The device's side of it [was tested](#what-the-host-can-do) with
   simulated phones.
 - Whether the time differences are enough for an attack over Bluetooth. That is a question for the review.
@@ -898,7 +898,7 @@ Later on 28 December 2026 the owner decided four more:
 |---|---|---|
 | 9 | May an app that was installed again keep the role of the **owner**, with the stored Bluetooth keys and the right label code? | No. [Only the phone key keeps it](#only-the-phone-key-keeps-the-owner). Without that key, a factory reset is needed. Built |
 | 10 | Does [`replace_bond`](#new-bluetooth-keys-for-a-known-phone) stay, so that a known phone renews its Bluetooth keys without the label code? | Yes. An owner who did that and later loses the data of the app needs a factory reset. Built |
-| 11 | What seals the messages? | AES-CCM of our own, with AES-128. Not part of this code yet |
+| 11 | What seals the messages? | AES-CCM of our own, with AES-128, in [`crates/seal`](connect-sealing.md). No program uses it yet |
 | 12 | How do `w0` and `w1` come from the label code? | As RFC 9383 recommends, [byte by byte](connect-label-keys.md). No program uses it yet |
 
 ## Still to decide
