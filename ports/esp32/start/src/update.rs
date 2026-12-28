@@ -1,7 +1,8 @@
 //! Takes signed updates over the serial line, beside the text that the program prints.
 
+use auris_boot::Slot;
 use auris_chip_esp32::{
-    FLASH, LAYOUT,
+    FLASH, LAYOUT, SETTINGS,
     console::Console,
     flash::{RomFlash, running_slot},
     image,
@@ -10,13 +11,14 @@ use auris_chip_esp32::{
 };
 use auris_kernel::{Duration, Instant, ThreadCx};
 use auris_kernel_esp32::flash::WindowedFlash;
-use auris_ota::{Device, Keys};
-pub use auris_ota::{NotReady, PUBLIC_KEY_LEN};
+use auris_ota::{Device, Keys, epoch};
+pub use auris_ota::{NotReady, PUBLIC_KEY_LEN, epoch::Epoch};
 use auris_ota_link::Service;
 use auris_runtime_esp32::{
     interrupt::{Level, connect},
     println,
 };
+use auris_storage::Storage;
 
 const _: () = assert!(
     LAYOUT.slot_b.is_some(),
@@ -26,13 +28,15 @@ const _: () = assert!(
 /// The stack that the thread of [`over_cable`] needs. The signature check takes most of it.
 pub const STACK: usize = 16 * 1024;
 
-/// What a release has to be made for. `auris ota sign` writes the same into it.
+/// What a release has to be made for. `auris ota sign` writes the same into it, and reads the epoch
+/// from the program.
 pub struct Product {
     /// 1 to 32 visible ASCII characters.
     pub name: &'static str,
     pub board_revision: u16,
-    /// No release with a lower one is taken.
-    pub epoch: u32,
+    /// Goes up with a release that fixes a security problem. Once this version is confirmed, the device
+    /// keeps the number in its settings, and takes no release with a lower one any more.
+    pub epoch: Epoch,
     /// Who may sign, each with the ID that the key was made with.
     pub keys: &'static [(u32, [u8; PUBLIC_KEY_LEN])],
 }
@@ -50,9 +54,12 @@ const QUIET: Duration = Duration::from_millis(1000);
 const AFTER_CHECK: Duration = Duration::from_millis(1000);
 /// So that the last reply gets out, and can be asked for once more.
 const BEFORE_RESTART: Duration = Duration::from_millis(1500);
+/// How often a version on trial looks whether it was confirmed.
+const LOOK_AGAIN: Duration = Duration::from_millis(1000);
 
 /// Waits for `auris ota install` on the other end of the cable, and restarts the device with the new
-/// version. That one has to run for five seconds, or the old one comes back.
+/// version. That one has to run for five seconds, or pass its self-test if the program has a
+/// supervisor. Otherwise the old one comes back.
 ///
 /// `ready` says whether the device may update now. It is asked before each part is written, so it has
 /// to be quick, and again before the restart. Both wait until it agrees.
@@ -64,15 +71,23 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
         println!("this program runs from no slot, so it takes no updates");
         cx.exit()
     };
+    // The whole product has to stay in the image, or `auris ota sign` would not find its epoch.
+    let product = core::hint::black_box(product);
+    let own = product.epoch.number();
     // SAFETY: every other user of flash goes through a `WindowedFlash` too.
     let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
-    let device = Device {
+    let stored = lowest_epoch(&mut flash, running, own);
+    let mut to_raise = stored < own;
+    let mut looked = cx.now();
+    let mut device = Device {
         layout: LAYOUT,
         progress: FLASH.update_progress,
         running,
         product: product.name,
         board_revision: product.board_revision,
-        epoch: product.epoch,
+        // While this version is on trial, it takes no release at all. So its own number may count
+        // already, and there is no gap right after the confirmation.
+        epoch: stored.max(own),
         // One that cannot be read counts as old, so what needs a newer one is refused.
         bootloader: image::bootloader_number(&mut flash).unwrap_or(0),
         flash_layout: FLASH_LAYOUT,
@@ -108,7 +123,33 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
             Console::flush();
             watchdog::reset()
         }
+        if to_raise && cx.now() - looked > LOOK_AGAIN {
+            looked = cx.now();
+            if auris_boot::is_confirmed(&mut flash, &LAYOUT, running).unwrap_or(false) {
+                device.epoch = lowest_epoch(&mut flash, running, own).max(own);
+                to_raise = false;
+            }
+        }
         let quiet = cx.now() - last_input > QUIET;
         cx.sleep(if quiet { IDLE } else { BUSY });
     }
+}
+
+/// The number that the device keeps, after this version has raised it if it may. If the settings do not
+/// work, only the number of this program counts, so that the device can still get a repaired one.
+///
+/// It opens the store anew each time, and only the part with the settings. Nothing else in the `auris`
+/// package uses that yet.
+#[inline(never)]
+fn lowest_epoch(flash: &mut WindowedFlash, running: Slot, own: u32) -> u32 {
+    let layout = auris_storage::Layout {
+        pairing: None,
+        ..auris_storage::Layout::new(SETTINGS, LAYOUT.sector_size)
+    };
+    let lowest = Storage::open(flash, &layout)
+        .and_then(|mut storage| epoch::raise(&mut storage, flash, &LAYOUT, running, own));
+    lowest.unwrap_or_else(|e| {
+        println!("the settings do not keep the security epoch: {e:?}");
+        0
+    })
 }

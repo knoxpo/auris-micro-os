@@ -21,7 +21,8 @@ host() {
     release_mode &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
-    /usr/bin/python3 -I scripts/stress_test.py
+    /usr/bin/python3 -I scripts/stress_test.py &&
+    /usr/bin/python3 -I scripts/power_cuts_test.py
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
@@ -51,6 +52,9 @@ esp32() {
   # Every crate in the workspace, except the tools for this computer.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+    scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
+      target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
+    short target/flash/micro-start-test/boot.bin &&
     small &&
     refuses_unoptimised &&
     scripts/own_code.sh
@@ -69,12 +73,18 @@ small() {
       cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
         --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
         scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-$test" 0.0.1 \
-          "target/flash/$AURIS_PROFILE-$test" || return
+          "target/flash/$AURIS_PROFILE-$test" &&
+        short "target/flash/$AURIS_PROFILE-$test/boot.bin" || return
     done
   done
   stops_for_nano ota-test "a program there cannot update itself" &&
     stops_for_nano update-test "a program there cannot update itself" &&
     stops_for_nano trial-test "this layout has one slot, so there is no trial"
+}
+# Nano has only 32 KiB for the bootloader. The other layouts have more room, but stay below that too.
+short() {
+  local size
+  size=$(wc -c <"$1") && [ "$size" -le 32768 ] || { echo "$1 has $size bytes, more than 32 KiB"; return 1; }
 }
 # Usage: stops_for_nano <example> <message>
 stops_for_nano() {

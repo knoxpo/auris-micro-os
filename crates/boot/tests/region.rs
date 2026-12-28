@@ -112,8 +112,8 @@ fn uses_the_whole_region_and_nothing_else() {
     let mut back = vec![0; data.len()];
     view.read(REGION.start, &mut back).unwrap();
     assert_eq!(back, data);
-    // One for each of the three sectors erased, and one for each written.
-    assert_eq!(pauses, 6);
+    // One for each of the three sectors erased, one for each written, and one while it reads past 0x4000.
+    assert_eq!(pauses, 7);
     assert!(sim.data[..0x2000].iter().all(|&b| b == 0));
     assert!(sim.data[0x5000..].iter().all(|&b| b == 0));
 }
@@ -131,6 +131,21 @@ fn pauses_once_a_sector_is_complete() {
     // Across a border without starting on one.
     view.program(0x3FF0, &[1; 32]).unwrap();
     assert_eq!(pauses.get(), 2);
+}
+
+#[test]
+fn pauses_while_it_reads_much() {
+    let mut sim = Sim::new();
+    let pauses = std::cell::Cell::new(0);
+    let mut view = RegionFlash::new(&mut sim, REGION, SECTOR, || pauses.set(pauses.get() + 1));
+    for (at, expected) in (REGION.start..REGION.end)
+        .step_by(1000)
+        .zip([0; 8].into_iter().chain([1; 5]))
+    {
+        let length = 1000.min(REGION.end - at) as usize;
+        view.read(at, &mut vec![0; length]).unwrap();
+        assert_eq!(pauses.get(), expected, "{at:#x}");
+    }
 }
 
 #[test]

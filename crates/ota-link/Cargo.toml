@@ -13,5 +13,8 @@ auris-ota.workspace = true
 
 [dev-dependencies]
 auris-chip-esp32.workspace = true
+auris-kernel.workspace = true
+auris-storage.workspace = true
+auris-supervisor.workspace = true
 p256.workspace = true
 sha2.workspace = true

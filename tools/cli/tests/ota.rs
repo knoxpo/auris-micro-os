@@ -29,6 +29,7 @@ use auris_ota_link::{Receiver, Reply, Service, encode};
 use common::{Board, MAKING, auris};
 use device::{FLASH, LAYOUT, PROGRESS, SIZE, Sim};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+use sha2::Digest;
 
 /// Parts of 1 KiB. Hello and offer come before them, and the finish after them.
 const PARTS: usize = (SIZE as usize).div_ceil(1024);
@@ -1019,6 +1020,56 @@ fn signing_is_exact_and_repeatable() {
         .map(|b| format!("{b:02x}"))
         .collect();
     assert_eq!(manifest.build, build);
+
+    // The epoch of the program counts. A device would keep that one.
+    let with_epochs = |epochs: &[u32]| {
+        let mut program = device::image(2).to_vec();
+        for (n, epoch) in epochs.iter().enumerate() {
+            let at = 1000 + 100 * n;
+            program[at..at + 12].copy_from_slice(b"\x01AurisEpoch\x01");
+            program[at + 12..at + 16].copy_from_slice(&epoch.to_le_bytes());
+        }
+        let mut flash = flash_file(2);
+        let (at, record_at) = (LAYOUT.slot(Slot::A), LAYOUT.image_record(Slot::A));
+        flash[at as usize..][..program.len()].copy_from_slice(&program);
+        let record = auris_boot::ImageRecord {
+            target: LAYOUT.target,
+            length: SIZE,
+            version: [0, 2, 0],
+            sha256: sha2::Sha256::digest(&program).into(),
+        };
+        flash[record_at as usize..][..60].copy_from_slice(&record.to_bytes());
+        fs::write(folder().join("epochs.bin"), flash).unwrap();
+    };
+    let epoch_of = |args: &[&str]| {
+        let args = [
+            &["ota", "sign", "--product", "lamp", "--file", "epochs.bin"][..],
+            &["--out", "epochs.ota", "--json"],
+            args,
+        ];
+        let output = run(&args.concat());
+        let out = text(&output);
+        let json = serde_json::from_str::<serde_json::Value>(out.trim());
+        (output.status.code(), json.unwrap()["epoch"].as_u64(), out)
+    };
+    with_epochs(&[4]);
+    for args in [&[][..], &["--epoch", "4"]] {
+        let (code, epoch, out) = epoch_of(args);
+        assert_eq!((code, epoch), (Some(0), Some(4)), "{out}");
+    }
+    let (code, _, out) = epoch_of(&["--epoch", "3"]);
+    assert!(
+        code == Some(2) && out.contains("the program has the epoch 4"),
+        "{out}"
+    );
+    with_epochs(&[4, 4]);
+    assert_eq!(epoch_of(&[]).1, Some(4));
+    with_epochs(&[4, 5]);
+    let (code, _, out) = epoch_of(&[]);
+    assert!(
+        code == Some(1) && out.contains("more than one security epoch"),
+        "{out}"
+    );
 
     let one_slot = {
         let layout = &auris_pack::layout::NANO;

@@ -1,4 +1,5 @@
-//! Takes signed updates over the cable, and prints text on the same line all the time.
+//! Takes signed updates over the cable, and prints text on the same line all the time. A supervisor
+//! watches the thread that prints, and tests each new version before it stays.
 //! `scripts/update_test.sh` runs the whole way: a build, a key, a signature and the transfer.
 #![no_std]
 #![no_main]
@@ -6,18 +7,23 @@
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use auris::{
-    Duration, MAX_THREADS, Priority, Stack, Thread, ThreadCx, info, println,
-    update::{self, NotReady, Product},
+    CheckIn, Duration, MAX_THREADS, Priority, Stack, Supervisor, Thread, ThreadCx, info, println,
+    update::{self, Epoch, NotReady, Product},
 };
+use auris_chip_esp32::{reset, timer};
 
 const PRODUCT: Product = Product {
     name: "update-test",
     board_revision: 1,
-    epoch: 0,
+    epoch: Epoch::new(EPOCH),
     keys: &[(1, *include_bytes!(concat!(env!("OUT_DIR"), "/key.pub")))],
 };
 const NAME: &str = if cfg!(feature = "broken") {
     "broken"
+} else if cfg!(feature = "failing") {
+    "failing"
+} else if cfg!(feature = "old-epoch") {
+    "old-epoch"
 } else if cfg!(feature = "loud") {
     "loud"
 } else if cfg!(feature = "second") {
@@ -26,12 +32,31 @@ const NAME: &str = if cfg!(feature = "broken") {
     "first"
 };
 
+const EPOCH: u32 = if cfg!(any(feature = "broken", feature = "failing")) {
+    3
+} else if cfg!(any(feature = "second", feature = "loud")) {
+    2
+} else {
+    1
+};
+
 static UPDATE_STACK: Stack<{ update::STACK }> = Stack::new();
 static UPDATES: Thread = Thread::new("updates", Priority::new(3), &UPDATE_STACK, updates);
 static TEXT_STACK: Stack<4096> = Stack::new();
 static TEXT: Thread = Thread::new("text", Priority::new(1), &TEXT_STACK, text);
 
-auris::app!(UPDATES, TEXT);
+/// The least urgent thread, so every pause that an update takes from it shows here.
+static ALIVE: CheckIn = CheckIn::new("text", Duration::from_millis(2000));
+static SUPERVISOR: Supervisor = Supervisor::new(&[&ALIVE]).self_test(&[("text", prints)]);
+
+auris::app!(UPDATES, TEXT; supervisor = SUPERVISOR);
+
+static LINES: AtomicU32 = AtomicU32::new(0);
+
+/// The self-test. One version never passes it, and does nothing else wrong.
+fn prints() -> bool {
+    !cfg!(feature = "failing") && LINES.load(Relaxed) >= 10
+}
 
 fn updates(cx: ThreadCx) -> ! {
     update::over_cable(cx, &PRODUCT, ready)
@@ -69,8 +94,7 @@ fn ready() -> Result<(), NotReady> {
     Ok(())
 }
 
-/// Never sleeps, so updates have to work beside a program that is always busy. It is also what the
-/// emulator needs: that loses an alarm if two threads want to wake at nearly the same time.
+/// Never sleeps, so updates have to work beside a program that is always busy.
 ///
 /// How often it worked between two lines shows how much time it got.
 fn text(cx: ThreadCx) -> ! {
@@ -78,6 +102,7 @@ fn text(cx: ThreadCx) -> ! {
     let mut stack_used = 0;
     let mut worked = 0;
     loop {
+        ALIVE.check_in(&cx);
         NOW.store((cx.now().as_micros() / 1000) as u32, Relaxed);
         if !cfg!(feature = "loud") && cx.now() < next {
             work();
@@ -85,7 +110,14 @@ fn text(cx: ThreadCx) -> ! {
             continue;
         }
         println!("update test: the {NAME} program runs, worked {worked} times");
+        LINES.fetch_add(1, Relaxed);
         worked = 0;
+        if reset::emulated() {
+            // It loses an alarm whose time has just passed, which happens if two threads want to wake at
+            // nearly the same time. This early one makes the kernel set the right one again. A chip has
+            // to do without, so that a lost alarm would show there.
+            timer::set_alarm(timer::now() + 50);
+        }
         next += Duration::from_millis(200);
         let updates = (0..MAX_THREADS).filter_map(info);
         let used = updates

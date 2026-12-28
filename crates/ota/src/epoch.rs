@@ -9,6 +9,50 @@
 use auris_boot::{Flash, Slot};
 use auris_storage::{Error, Key, Kind, Owner, SYSTEM_OWNERS, Storage};
 
+/// The security epoch of a program. It lies in the image with a mark in front, so that
+/// `auris ota sign` finds it and writes the same number into the manifest. Otherwise a device could
+/// take a release for its epoch, and then keep another one.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Epoch {
+    mark: [u8; 12],
+    number: [u8; 4],
+}
+
+const MARK: [u8; 12] = *b"\x01AurisEpoch\x01";
+
+/// The image names more than one epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ambiguous;
+
+impl Epoch {
+    pub const fn new(number: u32) -> Self {
+        Self {
+            mark: MARK,
+            number: number.to_le_bytes(),
+        }
+    }
+
+    pub const fn number(&self) -> u32 {
+        u32::from_le_bytes(self.number)
+    }
+
+    /// Finds the epoch of the program in this image. A program that takes no updates names none.
+    pub fn in_image(image: &[u8]) -> Result<Option<u32>, Ambiguous> {
+        let mut found = None;
+        for bytes in image.windows(size_of::<Self>()) {
+            if let Some(number) = bytes.strip_prefix(&MARK) {
+                let number = number.try_into().map(u32::from_le_bytes).ok();
+                if found.is_some() && found != number {
+                    return Err(Ambiguous);
+                }
+                found = number;
+            }
+        }
+        Ok(found)
+    }
+}
+
 const OWNER: Owner = Owner::new(SYSTEM_OWNERS + 1, 1);
 const KEY: Key = Key::setting(OWNER, 1, 4);
 

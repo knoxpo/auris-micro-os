@@ -62,12 +62,12 @@ pub mod wiring;
 /// It needs a thread of its own:
 ///
 /// ```ignore
-/// use auris::update::{self, Product};
+/// use auris::update::{self, Epoch, Product};
 ///
 /// const PRODUCT: Product = Product {
 ///     name: env!("CARGO_PKG_NAME"),
 ///     board_revision: 1,
-///     epoch: 0,
+///     epoch: Epoch::new(0),
 ///     keys: &[(1, *include_bytes!("../lamp.pub"))],
 /// };
 /// static UPDATE_STACK: Stack<{ update::STACK }> = Stack::new();

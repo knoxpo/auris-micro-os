@@ -122,13 +122,13 @@ class Emulated(Device):
         self.chip.kill()
         self.chip.wait()
 
-    def cut_power(self):
+    def end_and_start(self):
         """`auris` stands still until the bootloader waits again. A busy computer starts the emulator
         so slowly that `auris` would give up, which says nothing about a device."""
         self.command.send_signal(signal.SIGSTOP)
         self.turn_off()
         self.turn_on()
-        check(self.wait(WAITS), "after a power cut, the bootloader waits again")
+        check(self.wait(WAITS), "after the emulator was ended and started again, the bootloader waits again")
         self.command.send_signal(signal.SIGCONT)
 
 
@@ -187,7 +187,7 @@ def in_emulator(folder):
     check(device.contents() == before, "noise changes nothing in flash there either")
     print("skip a restart after 9 s without a request: the emulator has no RTC watchdog")
     cable_goes_away(device)
-    code, text = device.recover(app_size // 3, device.cut_power)
+    code, text = device.recover(app_size // 3, device.end_and_start)
     check(code == 0 and 0 < sent_bytes(text) < app_size,
           "auris goes on, and sends only the rest")
     check(device.wait(runs), "the new program runs")
@@ -199,7 +199,7 @@ def in_emulator(folder):
         program = f.read()[slot_start:slot_start + app_size]
     check(after[slot_start:slot_start + app_size] == program, "slot A holds the program")
     device.turn_on()
-    check(device.wait(runs) and WAITS not in device.seen, "it starts again after the power was off")
+    check(device.wait(runs) and WAITS not in device.seen, "it starts again in an emulator that was ended and started")
     device.turn_off()
 
 
@@ -215,7 +215,7 @@ def on_board():
           "with nothing but noise, it restarts and checks the slots again")
     cable_goes_away(device)
     count = device.seen.count(WAITS)
-    check(device.wait(WAITS, count + 1, seconds=25), "without a cable, it restarts and waits again")
+    check(device.wait(WAITS, count + 1, seconds=25), "without requests, it restarts and waits again")
     # Now `auris` gets the port itself.
     device.close()
     with tempfile.TemporaryFile() as out:

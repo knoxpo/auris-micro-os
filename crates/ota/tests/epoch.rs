@@ -5,7 +5,10 @@ mod common;
 
 use auris_boot::{Flash, Reason, Slot};
 use auris_chip_esp32::SETTINGS;
-use auris_ota::{Device, Error, NotReady, Refusal, epoch};
+use auris_ota::{
+    Device, Error, NotReady, Refusal,
+    epoch::{self, Ambiguous, Epoch},
+};
 use auris_storage::{Error as StorageError, Key, Owner, Storage};
 use common::*;
 
@@ -237,4 +240,26 @@ fn power_cuts_never_raise_it_too_early_and_never_lose_it() {
         }
     }
     assert!(erased, "no case needed a rewrite of the settings");
+}
+
+#[test]
+fn an_image_names_its_epoch() {
+    // As it lies in the memory of the chip.
+    let bytes = |epoch: Epoch| -> Vec<u8> {
+        let mut bytes = b"\x01AurisEpoch\x01".to_vec();
+        bytes.extend(epoch.number().to_le_bytes());
+        assert_eq!(bytes.len(), size_of::<Epoch>());
+        bytes
+    };
+    let image =
+        |parts: &[&[u8]]| Epoch::in_image(&[b"code", &parts.concat()[..], b"more"].concat());
+    let (three, four) = (bytes(Epoch::new(3)), bytes(Epoch::new(0x0400_0000)));
+    assert_eq!(image(&[]), Ok(None));
+    assert_eq!(image(&[&three]), Ok(Some(3)));
+    assert_eq!(image(&[b"x", &four]), Ok(Some(0x0400_0000)));
+    // The compiler may keep the same constant twice.
+    assert_eq!(image(&[&three, b"xyz", &three]), Ok(Some(3)));
+    assert_eq!(image(&[&three, &four]), Err(Ambiguous));
+    // Cut off at the end.
+    assert_eq!(Epoch::in_image(&three[..15]), Ok(None));
 }

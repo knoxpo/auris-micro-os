@@ -201,7 +201,10 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
+ "auris-kernel",
  "auris-ota",
+ "auris-storage",
+ "auris-supervisor",
  "p256",
  "sha2 0.11.3",
 ]
@@ -257,6 +260,7 @@ dependencies = [
  "auris-ota",
  "auris-ota-link",
  "auris-runtime-esp32",
+ "auris-storage",
  "auris-supervisor",
 ]
 
@@ -1036,6 +1040,7 @@ name = "example-esp32-update-test"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]

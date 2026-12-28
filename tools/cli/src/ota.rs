@@ -6,7 +6,7 @@ mod release;
 
 use std::{fs, path::PathBuf, time::Instant};
 
-use auris_ota::{Boards, MAX_MANIFEST, Manifest};
+use auris_ota::{Boards, MAX_MANIFEST, Manifest, epoch::Epoch};
 use auris_ota_link::State;
 
 use crate::{
@@ -102,7 +102,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         Failure::usage("--product is missing. Give the name that the program has for itself")
     })?;
     let boards = boards(options.value("--boards").unwrap_or("1"))?;
-    let epoch = number(options, "--epoch")?.unwrap_or(0);
+    let given_epoch = number(options, "--epoch")?;
     let sequence = number(options, "--sequence")?.unwrap_or(0);
     // Before the build, which takes longer than finding out that there is no key.
     let key = PrivateKey::read(&match options.value("--key") {
@@ -131,6 +131,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         }
     };
     let (layout, record, image) = release::image_in(&flash)?;
+    let epoch = epoch(given_epoch, image)?;
     let build: String = record.sha256[..8]
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -175,6 +176,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
             ("version", string(&version)),
             ("layout", string(layout.name)),
             ("key", key.id.to_string()),
+            ("epoch", epoch.to_string()),
             ("build", string(&build)),
             ("image_bytes", image.len().to_string()),
         ]));
@@ -187,7 +189,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         .collect();
     let shown = out.strip_prefix(&here).unwrap_or(&out).display();
     Ok(ui::result(&format!(
-        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  release  {shown}",
+        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}",
         key.id,
         layout.name,
         boards.join(", "),
@@ -245,11 +247,7 @@ pub fn install(options: &Options, json: bool) -> Result<String, Failure> {
         from = link.send(&release, &old)?;
         ui::took("Sent", begin.elapsed());
     }
-    ui::step(
-        3,
-        3,
-        "the restart, and five seconds in which it has to prove itself",
-    );
+    ui::step(3, 3, "the restart, and the trial of the new version");
     link.result(manifest.version)?;
 
     if json {
@@ -273,6 +271,19 @@ pub fn install(options: &Options, json: bool) -> Result<String, Failure> {
         manifest.product,
         port.display()
     )))
+}
+
+/// The one in the program, because that is what a device keeps once the version is confirmed.
+fn epoch(given: Option<u32>, image: &[u8]) -> Result<u32, Failure> {
+    let own = Epoch::in_image(image).map_err(|_| {
+        Failure::failed("the program names more than one security epoch. Use one `update::Product`")
+    })?;
+    match (given, own) {
+        (Some(given), Some(own)) if given != own => Err(Failure::usage(format!(
+            "--epoch {given} does not fit, because the program has the epoch {own}. Change it there, in its `update::Product`"
+        ))),
+        _ => Ok(own.or(given).unwrap_or(0)),
+    }
 }
 
 fn number(options: &Options, name: &str) -> Result<Option<u32>, Failure> {

@@ -20,6 +20,10 @@ class Board:
     def restart(self):
         run("monitor", "--seconds", "1")
 
+    def write_first(self):
+        """The first version once more, as somebody with a cable can write it. The settings stay."""
+        subprocess.run(["scripts/flash.sh", "0", f"{work}/0.0.1/all.img"], check=True, stdout=subprocess.DEVNULL)
+
     def wait_for(self, sent):
         # One KiB takes 98 to 154 ms, and 111 on average. The check of the offer takes 1.2 s, and the
         # program says no for 1.5 s. So this stops between 64 and 100 KiB.
@@ -32,6 +36,10 @@ class Board:
         """Whether the restart waited for ten seconds. Without that, the rest of the transfer, the
         restart and the trial take at most 16 s."""
         return seconds > 20
+
+    def had_a_minute(self, program, seconds):
+        """From the start of the update."""
+        return seconds > 60
 
     def end(self):
         """Nobody has looked at the rest of flash."""
@@ -76,6 +84,13 @@ class Emulator:
             except BrokenPipeError:
                 pass
 
+    def write_first(self):
+        self.chip.kill()
+        self.chip.wait()
+        with open(f"{work}/0.0.1/all.img", "rb") as image, open(self.flash, "r+b") as f:
+            f.write(image.read())
+        self.chip = qemu.start(self.program, self.folder.name, sleep=True)
+
     def restart(self):
         self.chip.kill()
         self.chip.wait()
@@ -98,6 +113,12 @@ class Emulator:
             after = f.read().rpartition(b"update test: no restart for 10 s")[2]
         wait, restart, _ = after.partition(b"restarting with the new version")
         return bool(restart) and wait.count(b"the first program runs") > 40
+
+    def had_a_minute(self, program, _):
+        """Its clock is faster than the one of this computer if the program is always busy. So the five
+        lines each second count."""
+        with open(f"{work}/emulator.log", "rb") as f:
+            return f.read().count(f"the {program} program runs".encode()) >= 290
 
     def end(self):
         self.chip.kill()
@@ -176,9 +197,17 @@ try:
     install("the same version is refused", "0.0.2", 1, "it runs this version already")
     install("an older version is refused", "0.0.1", 1, "it runs a newer version")
     install("a version that crashes goes back", "0.0.3", 1, "The device went back to 0.0.2")
+    begin = time.monotonic()
+    install("a version that does not pass its self-test goes back", "0.0.4", 1, "The device went back to 0.0.2")
+    check("it had a minute for that", device.had_a_minute("failing", time.monotonic() - begin), "")
     runs("second")
     device.restart()
     runs("second")
+    older = "the release has an older security epoch"
+    install("a lower security epoch is refused", "0.0.5", 1, older)
+    device.write_first()
+    runs("first")
+    install("also by the first version, because the settings keep the higher one", "0.0.5", 1, older)
 finally:
     kept = device.end()
 if kept is None:

@@ -249,7 +249,11 @@ into the program. Without <name>, it is the name of the project. No key is ever 
                 "<FILE>",
                 "where the private key goes. Without it, ~/.auris/keys/<name>.key",
             ),
-            flag("--id", "<N>", "number of the key, which releases name. Without it, 1"),
+            flag(
+                "--id",
+                "<N>",
+                "number of the key, which releases name. Without it, 1",
+            ),
             flag(
                 "--public",
                 "",
@@ -292,7 +296,7 @@ so raise the version in Cargo.toml before.",
             flag(
                 "--epoch",
                 "<N>",
-                "security epoch. Devices with a higher one refuse it. Without it, 0",
+                "security epoch, only for a program that does not name its own. Without both, 0",
             ),
             flag(
                 "--sequence",
@@ -312,7 +316,8 @@ so raise the version in Cargo.toml before.",
         details: "\
 Sends a release over the USB cable to a device whose program takes updates. The device checks the
 signature first, runs on meanwhile, and restarts at the end. It goes back to its old version if
-the new one does not run for five seconds. After a break, the same command goes on where it stopped.",
+the new one does not run for five seconds, or does not pass its self-test within a minute. After a
+break, the same command goes on where it stopped.",
         options: &[PORT],
         example: "auris ota install target/auris/device-0.2.0.ota",
         run: ota::install,

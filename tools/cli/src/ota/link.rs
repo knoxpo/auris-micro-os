@@ -35,8 +35,11 @@ const NO_PROGRESS: u32 = 5;
 /// asked.
 const NOT_READY: Duration = Duration::from_secs(30);
 const ASK_AGAIN: Duration = Duration::from_millis(500);
-/// For the restart, the start and the trial, which take about 10 s.
+/// For the restart, the start and a trial without a supervisor, which take about 10 s.
 const RESULT: Duration = Duration::from_secs(45);
+/// If the new version answers. With a supervisor, it has 60 s for its self-test, and then the old one
+/// has to start.
+const TRIAL: Duration = Duration::from_secs(90);
 
 pub struct Link {
     serial: Serial,
@@ -190,7 +193,8 @@ impl Link {
     /// Waits until the new version has proved itself.
     pub fn result(&mut self, new: [u16; 3]) -> Result<(), Failure> {
         let _busy = ui::Busy::new("Waiting for the new version");
-        let end = Instant::now() + RESULT;
+        let begin = Instant::now();
+        let mut end = begin + RESULT;
         let mut last = None;
         while Instant::now() < end {
             let answer = self.ask(&Request::Hello, (1, HELLO.1));
@@ -199,19 +203,24 @@ impl Link {
                     State::Good if status.version == new => return Ok(()),
                     State::Good => {
                         return Err(Failure::failed(format!(
-                            "{} did not start, or did not run for five seconds. The device went back to {}",
+                            "{} did not start, or did not prove that it works. The device went back to {}. `auris inspect crashes` may say why",
                             release::version(new),
                             release::version(status.version)
                         )));
                     }
-                    state => last = Some(state),
+                    State::OnTrial => end = begin + TRIAL,
+                    State::Restarting => {}
                 }
+                last = Some(status.state);
                 sleep(Duration::from_millis(300));
             }
         }
         let what = match last {
             Some(State::Restarting) => {
                 "the device has the new version, but has not restarted yet. Its program may wait for a good moment. The new version starts at the next restart"
+            }
+            Some(State::OnTrial) => {
+                "the new version runs, and has not confirmed itself yet. If it does not, the old one comes back at the next restart"
             }
             _ => {
                 "the device took the new version, and does not answer since its restart. That program may not take updates over the cable. See what it prints with `auris monitor`"
@@ -270,7 +279,7 @@ impl Link {
 
 /// For a break after the finish was sent, and for one while the device restarts.
 const MAY_HAVE_IT: &str = "Everything was sent, so the device may have the new version already, and then restarts with it by itself. Run the same command again to see";
-const HAS_IT: &str = "The device has the new version, and starts it by itself. If that does not run for five seconds, the old one comes back";
+const HAS_IT: &str = "The device has the new version, and starts it by itself. If that does not prove that it works, the old one comes back";
 
 /// The transfer broke. What the device has of it stays there.
 fn stopped(sent: usize, size: usize, old: &str) -> String {
@@ -324,14 +333,16 @@ fn refused(reason: Reason) -> Failure {
         Reason::Size => "the program is too large for it",
         Reason::SameVersion => "it runs this version already",
         Reason::OlderVersion => "it runs a newer version",
-        Reason::OlderEpoch => "the release has an older security epoch than its program",
+        Reason::OlderEpoch => {
+            "the release has an older security epoch than one that it has confirmed"
+        }
         Reason::Bootloader => "the release needs a newer bootloader",
         Reason::FlashLayout => "the release needs another flash layout",
         Reason::Busy => "it is busy. Try again later",
         Reason::Power => "it has too little power. Charge or connect it first",
         Reason::OutputActive => "one of its outputs is on. Turn it off first",
         Reason::OnTrial => {
-            "its own version is on trial for a few seconds after an update. Try again then"
+            "its own version is on trial after an update, for a few seconds or up to a minute. Try again then"
         }
         Reason::Flash => "its flash cannot be read or written",
         Reason::Part => "it cannot use the length of a part",

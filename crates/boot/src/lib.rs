@@ -25,7 +25,7 @@ pub use record::{
     BOOTLOADER_MARK_LEN, IMAGE_RECORD_LEN, ImageRecord, SELECTION_RECORD_LEN, Selection,
     bootloader_mark, bootloader_number, crc32,
 };
-pub use region::{RangeError, Region, RegionError, RegionFlash};
+pub use region::{READ_BEFORE_PAUSE, RangeError, Region, RegionError, RegionFlash};
 use sha2::{Digest, Sha256};
 
 /// Flash as the bootloader needs it. Offsets are from the start of flash.

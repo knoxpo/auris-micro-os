@@ -1,8 +1,8 @@
 #!/bin/bash
 # U-04: both slots are damaged, and `auris ota recover` brings the device back. In Nano, there is
 # one slot. The device gets the project of `auris new`, once behind the real bootloader.
-#   recovery_test.sh emulator   in Espressif's emulator, also with noise, a cable that goes away
-#                               and a power cut
+#   recovery_test.sh emulator   in Espressif's emulator, also with noise, a serial line that closes
+#                               and an emulator that is ended in the middle
 #   recovery_test.sh board      on the board, with a transfer that is stopped on the way.
 #                               ERASES flash from 0 to the end of the last slot
 # Its last line is "recovery tests done, all passed". AURIS_PROFILE chooses the profile, as in

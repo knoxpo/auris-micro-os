@@ -47,11 +47,15 @@ impl Region {
     }
 }
 
+/// A pause comes at each multiple of this many bytes that a read reaches. It is a power of two.
+pub const READ_BEFORE_PAUSE: u32 = 16 * 1024;
+
 /// Flash that ends at the borders of one region, or of the `N` regions that an update needs.
 ///
 /// Offsets are still from the start of flash, so everything that works with [`Flash`] works
-/// here too. It reads back what it writes. After each erased or completed sector it calls
-/// `pause`, where a thread can sleep so that less urgent ones run too.
+/// here too. It reads back what it writes. After each erased or completed sector, and each time that
+/// a read gets past [`READ_BEFORE_PAUSE`], it calls `pause`, where a thread can sleep so that less
+/// urgent ones run too.
 pub struct RegionFlash<'a, F, P, const N: usize = 1> {
     flash: &'a mut F,
     /// Each operation has to fit into one of them.
@@ -157,7 +161,13 @@ impl<F: Flash, P: FnMut(), const N: usize> Flash for RegionFlash<'_, F, P, N> {
 
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
         self.check(false, offset, buf.len(), 4)?;
-        Ok(self.flash.read(offset, buf)?)
+        self.flash.read(offset, buf)?;
+        // A hash over a whole slot takes about a second.
+        let end = offset + buf.len() as u32;
+        if offset / READ_BEFORE_PAUSE != end / READ_BEFORE_PAUSE {
+            (self.pause)();
+        }
+        Ok(())
     }
 
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error> {
