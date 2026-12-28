@@ -71,7 +71,8 @@ hosts() {
 }
 
 installers() {
-  scripts/install_test.sh && /usr/bin/python3 -I scripts/release_test.py
+  scripts/install_test.sh && /usr/bin/python3 -I scripts/release_test.py &&
+    /usr/bin/python3 -I scripts/release_steps_test.py
 }
 
 host >target/logs/host.log 2>&1 & host_pid=$!

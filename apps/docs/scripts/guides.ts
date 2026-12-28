@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { branchNote, type Page, type TocEntry } from '../src/model';
-import { describeBlocks, embedBlocks, extractBlocks } from './blocks';
+import { branchNote, type Page, type TocEntry, type Version } from '../src/model';
+import { describeBlocks, embedBlocks, extractBlocks, isFigure } from './blocks';
 import { highlightHtml } from './highlight';
 import { docsDir, repository, root } from './paths';
 
@@ -74,6 +74,36 @@ const foldersIn = (entries: Entry[], module: string): GuideFile[] =>
     ];
   });
 
+/** The change log is the page of the repository, and also the text of each release on GitHub. */
+const changelog: Source = {
+  path: join(root, 'CHANGELOG.md'),
+  page: '(changelog)/changelog.md',
+  section: 'Releases',
+};
+
+/** Its title and text, with what a reader of the site needs to know at once. */
+export function readChangelog(text: string) {
+  const match = /^# (.+)\n([\s\S]*)$/.exec(text);
+  if (!match) throw new Error('Expected a title in CHANGELOG.md');
+  return {
+    data: { description: 'Every version, with what it brought and what it cannot do yet.', branch: 'main', code: [] },
+    title: match[1],
+    body: match[2].replace(/^## Unreleased\n+(?=## |$(?![\s\S]))/m, '## Unreleased\n\nNothing yet.\n\n'),
+  };
+}
+
+/** Every version in the change log, newest first. Each starts with a line about its release. */
+export function versionsOf(page: { html: string; toc: TocEntry[] }): Version[] {
+  return page.toc
+    .filter(({ title, depth }) => depth === 2 && title !== 'Unreleased')
+    .map(({ title, url }) => {
+      const start = page.html.slice(page.html.indexOf(`id="${url.slice(1)}"`));
+      const line = /^[^>]*>[^<]*<\/h2>\s*<p[^>]*>(Released [^.<]+|Not released yet|Never released)/.exec(start);
+      if (!line) throw new Error(`CHANGELOG.md does not say whether ${title} is released`);
+      return { name: title, url: `/docs/changelog${url}`, state: line[1], released: line[1].startsWith('Released') };
+    });
+}
+
 const folderOf = (module: Module) => `(${module.title.toLowerCase().replaceAll(' ', '-')})`;
 
 /** The pages that `content/docs/meta.json` lists. A page that it does not list is an error. */
@@ -143,29 +173,46 @@ const headingIds = (markdown: string) =>
     ].map((match) => match[1]),
   );
 
+/** A link, perhaps with a title. Code stands first, so that it is passed over. */
+const linkOrCode =
+  /^```[\s\S]*?^```|(?<!`)(`+)(?!`)[^\n]+?(?<!`)\1(?!`)|\]\(([^\s)]+)( +"[^"\n]*")?\)/gm;
+
 /**
  * Check each link to a page, a heading or a file of the repository, and point it at its address.
  * Links are relative, as on GitHub.
  */
-async function publishLinks(body: string, path: string, links: ReadonlyMap<string, string>) {
-  for (const [whole, destination] of body.matchAll(/\]\(([^\s)]+)\)/g)) {
-    if (/^https?:\/\//.test(destination)) continue;
+export async function publishLinks(
+  body: string,
+  path: string,
+  links: ReadonlyMap<string, string>,
+): Promise<string> {
+  let published = '';
+  let end = 0;
+  for (const match of body.matchAll(linkOrCode)) {
+    const [whole, , destination, caption = ''] = match;
+    if (isFigure(whole)) {
+      // The links in a figure are links. Without its first mark it is not a fence, so they are found.
+      published += `${body.slice(end, match.index)}\`${await publishLinks(whole.slice(1), path, links)}`;
+      end = match.index + whole.length;
+    }
+    if (!destination || /^https?:\/\//.test(destination)) continue;
     const [name, fragment] = destination.split('#');
     const target = name ? resolve(dirname(path), name) : path;
     if (!target.startsWith(`${root}/`) || !(await stat(target).catch(() => null)))
       throw new Error(`Broken link in ${path}: ${destination}`);
     if (fragment && target.endsWith('.md')) {
-      const markdown = target === path ? body : await readFile(target, 'utf8');
+      const markdown = await readFile(target, 'utf8');
       if (!headingIds(markdown).has(fragment))
         throw new Error(`Broken link in ${path}: ${destination}`);
     }
     if (!name) continue;
-    if (target.startsWith(content) && !links.has(target))
+    if (target.startsWith(`${content}/`) && !links.has(target))
       throw new Error(`Link to an unlisted page in ${path}: ${destination}`);
     const address = links.get(target) ?? `${repository}/blob/main/${relative(root, target)}`;
-    body = body.replaceAll(whole, `](${address}${fragment ? `#${fragment}` : ''})`);
+    published += `${body.slice(end, match.index)}](${address}${fragment ? `#${fragment}` : ''}${caption})`;
+    end = match.index + whole.length;
   }
-  return body;
+  return published + body.slice(end);
 }
 
 /** Wide tables scroll inside the page on a phone, as Fumadocs does for MDX tables. */
@@ -189,9 +236,14 @@ const tableOfContents = (html: string): TocEntry[] =>
 /** Every page and folder of the site, for the Fumadocs loader. */
 export async function guideFiles(): Promise<GuideFile[]> {
   const { list, modules } = await sources();
-  const links = new Map(list.map((source) => [source.path, urlOf(source.page)]));
+  const links = new Map([...list, changelog].map((source) => [source.path, urlOf(source.page)]));
   const files: GuideFile[] = [
-    { type: 'meta', path: 'meta.json', data: { pages: modules.map(folderOf) } },
+    { type: 'meta', path: 'meta.json', data: { pages: [...modules.map(folderOf), '(changelog)'] } },
+    {
+      type: 'meta',
+      path: '(changelog)/meta.json',
+      data: { title: 'Changelog', description: 'Every version', root: true, pages: ['changelog'] },
+    },
     // Each module is a root folder, picked from the menu at the top of the sidebar.
     ...modules.map(
       (module): GuideFile => ({
@@ -212,9 +264,10 @@ export async function guideFiles(): Promise<GuideFile[]> {
       module.sections.flatMap(({ pages }) => foldersIn(pages, folderOf(module))),
     ),
   ];
-  for (const { path, page, section } of list) {
+  for (const { path, page, section } of [...list, changelog]) {
     const source = relative(root, path);
-    const { data, title, body } = frontMatter(await readFile(path, 'utf8'), source);
+    const file = await readFile(path, 'utf8');
+    const { data, title, body } = path === changelog.path ? readChangelog(file) : frontMatter(file, source);
     const { text, blocks } = extractBlocks(await publishLinks(body, path, links), source);
     const rendered = scrollableTables(
       highlightHtml(

@@ -13,7 +13,7 @@ import { afterCut, phases } from './update';
 import { compared, programSize, variants } from './variants';
 
 test('every link of the home and product pages leads somewhere', async () => {
-  const known = new Set<string>(['/', comparePage.url, ...products.map(({ url }) => url)]);
+  const known = new Set<string>(['/', '/docs/changelog', comparePage.url, ...products.map(({ url }) => url)]);
   // Every address is in the list as text, however deep its folder is.
   for (const [, page] of JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g))
     known.add(`/docs/${page}`.replace(/\/index$/, ''));

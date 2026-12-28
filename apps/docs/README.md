@@ -48,6 +48,14 @@ Links are relative, also to files outside this folder. The build checks each one
 its heading too. It does not check web addresses. A file that is only on a phase branch needs its full
 address on GitHub, because links to files always lead to `main`.
 
+## The change log
+
+The page `/docs/changelog` is [CHANGELOG.md](../../CHANGELOG.md) of the repository, so write there. The
+versions in the header and in the sidebar come from it too, each with the first line of its section. As
+long as no version is released, the header names the one that is prepared, in a dashed border and with
+`Next:` where there is room. The site never asks GitHub, so publish it again after a release.
+[Releasing](../../docs/releasing.md) has the steps.
+
 ## The comparison
 
 `src/compare.ts` holds what `/compare` says about other systems, with the sources of each. Read those again
