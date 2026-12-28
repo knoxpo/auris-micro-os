@@ -46,6 +46,8 @@ Each value takes 16 bytes more than its length, which is rounded up to a multipl
   returns. If the power goes, `open` finishes that at the next start. Each time costs an erase of
   two sectors, so a counter that changes often does not belong there.
 - A setting that is replaced or removed can stay readable in flash until the next rewrite.
+  Until then, damage can also bring it back. `erase` removes one value of either kind and leaves
+  nothing of it, for an erase of flash each time.
 - Nothing is encrypted. Whoever can read the flash can read the keys.
 
 ## Power cuts

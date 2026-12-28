@@ -316,6 +316,14 @@ impl Storage {
         }
     }
 
+    /// As [`Storage::remove`], but always erases the value from flash, also a setting. So damage cannot
+    /// bring it back. Each call costs an erase.
+    pub fn erase<F: Flash>(&mut self, flash: &mut F, key: &Key) -> Result<(), Error<F::Error>> {
+        let log = self.log_mut(key.kind)?;
+        log.check_version(flash, key.owner)?;
+        log.rewrite(flash, |e| !e.is(key.owner.id, key.id), |_, _, _| Ok(()))
+    }
+
     /// Removes all values of one kind at once, of any version, and erases them from flash.
     pub fn clear<F: Flash>(&mut self, flash: &mut F, kind: Kind) -> Result<(), Error<F::Error>> {
         self.log_mut(kind)?

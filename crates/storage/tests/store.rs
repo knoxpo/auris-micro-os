@@ -152,6 +152,26 @@ fn removed_values_stay_removed_and_there_is_always_room_to_remove() {
 }
 
 #[test]
+fn an_erased_setting_leaves_nothing_in_flash() {
+    let mut f = esp32();
+    let mut s = Storage::open(&mut f, &ESP32).unwrap();
+    s.set(&mut f, &NAME, b"secret").unwrap();
+    s.set(&mut f, &VOLUME, &[1; 4]).unwrap();
+    let found = |f: &Sim| f.data.windows(6).any(|w| w == b"secret");
+    s.remove(&mut f, &NAME).unwrap();
+    assert!(found(&f));
+    // Also if it is removed already.
+    s.erase(&mut f, &NAME).unwrap();
+    assert!(!found(&f));
+    s.set(&mut f, &NAME, b"secret").unwrap();
+    s.erase(&mut f, &NAME).unwrap();
+    assert!(!found(&f));
+    let s = Storage::open(&mut f, &ESP32).unwrap();
+    assert_eq!(get(&s, &mut f, &NAME), Ok(None));
+    assert_eq!(get(&s, &mut f, &VOLUME), Ok(Some(vec![1; 4])));
+}
+
+#[test]
 fn clearing_erases_pairing_keys_and_leaves_settings() {
     let mut f = esp32();
     let mut s = Storage::open(&mut f, &ESP32).unwrap();
