@@ -324,7 +324,12 @@ the same work as an item from the PRD, the two are joined then.
   The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes. A test compares them with the code, except those for advertising and the part of an update, which have no code yet.
   The library for the label code was tested on a computer and in the emulator. The [proposal for pairing](../proposals/connect-pairing.md) has the result and the plan, and was agreed on 28 December 2026.
   Missing: a comparison with the Auris Connect plan, which could not be read, and the security review.
-- [ ] Second core, steps 1 and 2
+- [ ] Second core, steps 1 and 2. *Only planned, no code yet.*
+  The [proposal](../proposals/second-core.md) has the facts about the chip with their sources, two ways to compare, the costs, the tests and seven decisions. None of them is agreed yet.
+  Step 1: start and stop core 1, park it while flash is written, and survive a panic, a hang and a restart with it.
+  Step 2: threads with a fixed core, by the feature `second-core` and `core = 1` at the thread. Radio and flash writes stay on core 0.
+  Step 3, free movement, waits for its own stress run after v0.1.
+  A throwaway probe started core 1 in the emulator. It never ran on a board.
 - [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases. *C1 is built without private addresses and without telling known phones about a new layout, and C3 and C4 without pairing. C3 goes over Bluetooth on the computer.*
   Built for C1: the feature `bluetooth` of the `auris` package, off by default, with `#[bluetooth::device]` and `#[bluetooth::service]`, as in the [proposal](../proposals/bluetooth-api.md). A program advertises under a name, offers values, sends and receives them, and says when a phone may pair. `auris build` knows the feature. The `bluetooth` example is written with it, and is [2,144 bytes smaller](../benchmarks/bluetooth-api-564c289a34a7.txt).
   Tests: a device and two phones, all with the real Bluetooth host and without a radio, on the computer and in the emulator. The test on the computer also has bad messages from a phone, with every kind of message about values in many lengths, and a program that is too slow. A project outside the repository builds with only this feature. The [answers](../proposals/connect-protocol.md#what-c1-has-to-find-out-first) say how pairing is refused, and what is known about private addresses and two connections.
