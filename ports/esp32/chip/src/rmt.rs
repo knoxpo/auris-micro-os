@@ -5,7 +5,28 @@
 //! bit whether it is high. A level of 0 steps is the end. A receiver starts with the first edge, and
 //! writes the end once the line has not changed for long enough.
 //!
-//! Source: ESP32 Technical Reference Manual 5.9, table 6.9-1 and chapter 30.
+//! Measured on an ESP32 of revision 3.1, because the manual does not say it:
+//!
+//! - A receiver that has begun goes on when its enable bit is cleared, until the line is quiet for as
+//!   long as was set up. It then takes the rest of that signal for the next one, or, with a full
+//!   memory, misses all of the next one.
+//! - A shorter idle time counts at once, also for the level that has begun. The receiver ended 0.1 to
+//!   4.2 us after it was set.
+//! - With a full memory, it stores nothing more and reports an error. At the end of the signal it also
+//!   reports the end. A signal that fills the last word with its end reports both, and is whole.
+//! - It writes two levels at a time. If the end is the first of the two, the second has no meaning.
+//! - Started within a level, with only one more edge before the end, it writes the end into the second
+//!   half of the word, and leaves the length of an earlier signal in the first one. Then both halves
+//!   have the same level, which they never have otherwise.
+//! - After the end it goes on with the next signal, behind the first one. So the first one stays.
+//! - **A read of the memory destroys the word that it reads**, if a receiver of any channel writes at
+//!   that moment. The word then holds what the program last wrote to the block, and the read returns
+//!   the word that was read before. A sender does no such harm, and neither do writes of the program.
+//!   A receiver writes 246 to 300 cycles of 240 MHz after an edge, and when a signal is over. So
+//!   [`Rmt::levels`] reads only when no other receiver can write.
+//!
+//! Source: ESP32 Technical Reference Manual 5.9, table 6.9-1 and chapter 30, and for the states of a
+//! channel `rmt_reg.h` of ESP-IDF 5.4.
 
 use crate::block::Block;
 
@@ -92,6 +113,12 @@ const INT_ACTIVE: usize = 0xA4;
 const INT_ENABLE: usize = 0xA8;
 const INT_CLEAR: usize = 0xAC;
 const ACCESS: usize = 0xF0;
+/// Of `status`: what the channel does. 0 is nothing, 3 receives, and 4 waits with a full memory for
+/// the end of the signal.
+const MACHINE: u32 = 7 << 24;
+const RECEIVES: u32 = 3 << 24;
+/// Of `config`: the longest idle time.
+const NEVER_IDLE: u32 = 0xFFFF << 8;
 /// The word of a channel's memory with the levels `2 * n` and `2 * n + 1`.
 const fn word(channel: u8, n: usize) -> usize {
     MEMORY - BASE + 4 * (WORDS * channel as usize + n)
@@ -112,8 +139,24 @@ const FAST_CLOCK: u32 = 1 << 17;
 const REST_HIGH: u32 = 1 << 18;
 const REST_DRIVES: u32 = 1 << 19;
 
+/// How often to look whether a receiver has ended. Each look takes more than 0.1 us, and it needs
+/// 4.2 us at most.
+const LOOKS: u32 = 1000;
+
 /// Pulses of fewer cycles of the 80 MHz clock are ignored: 1 us.
 const FILTER: u32 = 80;
+
+/// Cycles of 240 MHz without an edge, after which no receiver writes a level any more.
+const QUIET: u32 = 330;
+/// A word has to be read this soon after the pins were looked at, in cycles of 240 MHz. An edge that
+/// comes after the look is written later than that.
+const SOON: u32 = 150;
+/// How many words are read, and how many cycles go by at most, while interrupts wait: 5 us.
+const AT_ONCE: usize = 4;
+const MASKED: u32 = 1200;
+/// How often to try, which is 1 ms. A line that never rests for `QUIET` fills the memory of its
+/// receiver sooner, which then writes nothing, or it is so fast that the filter keeps it out.
+const TRIES: u32 = 200;
 
 /// What `INT_RAW` shows of a channel.
 const fn sent(channel: u8) -> u32 {
@@ -134,13 +177,20 @@ pub(crate) struct Level {
 }
 
 impl Level {
-    const END: Self = Self {
+    pub const END: Self = Self {
         high: true,
         steps: 0,
     };
 
     const fn bits(self) -> u32 {
         self.steps | (self.high as u32) << 15
+    }
+
+    const fn of(bits: u32) -> Self {
+        Self {
+            high: bits & 1 << 15 != 0,
+            steps: bits & LONGEST,
+        }
     }
 }
 
@@ -150,14 +200,26 @@ pub(crate) enum State {
     /// It waits for the first edge, or for the end of the signal.
     Running,
     Ended,
-    /// It reports an error. The manual names a full memory, and one that belongs to the sender.
+    /// Its memory is full. The signal can be whole nevertheless, if its end was the last that fitted.
     Failed,
+}
+
+/// What it takes to read the memory while other receivers run.
+pub(crate) trait Memory: Block {
+    /// The pin that a receiver listens to, as a bit of [`levels`](Self::levels). 0 if it has none.
+    fn pin(&self, channel: u8) -> u64;
+    /// The level of every pin now.
+    fn levels(&self) -> u64;
+    /// Counts at 240 MHz.
+    fn now(&self) -> u32;
+    /// Nothing comes in between.
+    fn masked<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
 }
 
 /// The whole block. Each user only calls the methods for its own channels.
 pub(crate) struct Rmt<B>(B);
 
-impl<B: Block> Rmt<B> {
+impl<B: Memory> Rmt<B> {
     /// Once, before anything else. Then the memory needs no FIFO.
     fn set_up(&mut self) {
         self.0.write(ACCESS, DIRECT);
@@ -179,7 +241,7 @@ impl<B: Block> Rmt<B> {
         let at = control(channel.number);
         self.stop_receiving(channel);
         self.configure(channel, divider, idle);
-        // So whatever the hardware does at the end of its memory, what it did not write is 0.
+        // So what the hardware did not write is 0.
         for n in 0..WORDS * usize::from(channel.blocks) {
             self.0.write(word(channel.number, n), 0);
         }
@@ -207,20 +269,51 @@ impl<B: Block> Rmt<B> {
         self.0.read(status(channel.number)) & 0x3FF
     }
 
-    /// The receiver writes nothing any more, and the program can read what is there.
+    /// The receiver writes nothing any more, and the program can read what is there. Ends a signal
+    /// that has begun, because the receiver would go on with it at the next start.
     pub fn stop_receiving(&mut self, channel: Channel) {
         let mine = received(channel.number) | failed(channel.number);
         self.0.change(INT_ENABLE, mine, 0);
         self.0.write(control(channel.number), Self::RECEIVER);
+        if self.is_idle(channel) {
+            return;
+        }
+        // The level that has begun is longer than one cycle, so the signal is over now.
+        self.configure(channel, 1, 1);
+        for _ in 0..LOOKS {
+            if self.is_idle(channel) {
+                return;
+            }
+        }
     }
 
-    /// Of what was received, after [`stop_receiving`](Self::stop_receiving). 0 steps are the end.
-    pub fn level(&self, channel: Channel, n: usize) -> Level {
-        debug_assert!(n < 2 * WORDS * usize::from(channel.blocks));
-        let bits = self.0.read(word(channel.number, n / 2)) >> (16 * (n % 2));
-        Level {
-            high: bits & 1 << 15 != 0,
-            steps: bits & LONGEST,
+    fn is_idle(&self, channel: Channel) -> bool {
+        self.0.read(status(channel.number)) & MACHINE == 0
+    }
+
+    /// What was received, after [`stop_receiving`](Self::stop_receiving). 0 steps are the end, and
+    /// what follows it has no meaning. Reads each word once.
+    pub fn levels(&mut self, channel: Channel) -> Levels<'_, B> {
+        Levels {
+            rmt: self,
+            channel,
+            next: 0,
+            words: [0; AT_ONCE],
+        }
+    }
+
+    /// Reads the words from `first` on, when no other receiver can write.
+    fn copy(&mut self, channel: Channel, first: usize, words: &mut [u32]) {
+        let (mut done, mut tries) = (0, 0);
+        while done < words.len() {
+            let from = word(channel.number, first + done);
+            let rest = &mut words[done..];
+            let count = self.0.masked(|block| {
+                let careful = tries < TRIES;
+                read_when_quiet(block, channel, from, rest, careful)
+            });
+            done += count;
+            tries += 1;
         }
     }
 
@@ -276,17 +369,133 @@ impl<B: Block> Rmt<B> {
     }
 }
 
+/// See [`Rmt::levels`].
+pub(crate) struct Levels<'r, B> {
+    rmt: &'r mut Rmt<B>,
+    channel: Channel,
+    next: usize,
+    /// The ones around `next`.
+    words: [u32; AT_ONCE],
+}
+
+impl<B: Memory> Iterator for Levels<'_, B> {
+    type Item = Level;
+
+    fn next(&mut self) -> Option<Level> {
+        let n = self.next;
+        if n == 2 * WORDS * usize::from(self.channel.blocks) {
+            return None;
+        }
+        if n.is_multiple_of(2 * AT_ONCE) {
+            self.rmt.copy(self.channel, n / 2, &mut self.words);
+        }
+        self.next += 1;
+        Some(Level::of(self.words[n / 2 % AT_ONCE] >> (16 * (n % 2))))
+    }
+}
+
+/// Reads words from the offset `from` on, as long as no other receiver can write, and returns how many
+/// that were. Must run with interrupts masked.
+///
+/// An edge on its pin says early enough that a receiver will write. The end of a signal has no edge,
+/// so it is put off: meanwhile the idle time of the others is longer than any level.
+// In RAM, because the time between the look at the pins and the read must be short.
+#[inline(never)]
+#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext.auris.rmt"))]
+fn read_when_quiet<B: Memory>(
+    block: &mut B,
+    channel: Channel,
+    from: usize,
+    words: &mut [u32],
+    careful: bool,
+) -> usize {
+    // The setting of each other receiver that can write.
+    let mut settings = [0; RECEIVERS.len()];
+    let (mut pins, mut alone) = (0, true);
+    for (setting, other) in settings.iter_mut().zip(&RECEIVERS) {
+        let state = block.read(status(other.number)) & MACHINE;
+        let waits = state == 0 && block.read(control(other.number)) & RECEIVE != 0;
+        if other.number != channel.number && (state == RECEIVES || waits) {
+            *setting = block.read(config(other.number));
+            block.write(config(other.number), *setting | NEVER_IDLE);
+            pins |= block.pin(other.number);
+            alone = false;
+        }
+    }
+    let start = block.now();
+    let (mut changed, mut before) = (start, block.levels() & pins);
+    let mut count = 0;
+    while count < words.len() {
+        let look = block.now();
+        if look.wrapping_sub(start) > MASKED {
+            break;
+        }
+        let levels = block.levels() & pins;
+        if levels != before {
+            (changed, before) = (block.now(), levels);
+        }
+        let quiet = look.wrapping_sub(changed) as i32 > QUIET as i32;
+        let safe = quiet && block.now().wrapping_sub(look) < SOON;
+        if safe || alone || !careful {
+            words[count] = block.read(from + 4 * count);
+            count += 1;
+        }
+    }
+    for (setting, other) in settings.iter().zip(&RECEIVERS) {
+        if *setting != 0 {
+            block.write(config(other.number), *setting);
+        }
+    }
+    count
+}
+
 /// The channel that each user listens to: the pulse inputs, and then the 1-Wire buses.
 pub const RECEIVERS: [Channel; 4] = [PULSES[0], PULSES[1], ONE_WIRE[0][1], ONE_WIRE[1][1]];
 
 #[cfg(target_arch = "xtensa")]
 mod registers {
-    use super::{BASE, Rmt};
+    use super::{BASE, Memory, Rmt};
     use crate::{
         block::Real,
+        cpu,
         interrupt::Source,
         peripheral::{Peripheral, share},
+        reg,
     };
+
+    const GPIO: usize = 0x3FF4_4000;
+    /// The levels of pins 0 to 31, and of 32 to 39.
+    const IN: [usize; 2] = [GPIO + 0x3C, GPIO + 0x40];
+    /// One register for each signal that a peripheral takes from a pin. The lowest 6 bits are the pin,
+    /// or a fixed level.
+    const IN_SOURCE: usize = GPIO + 0x130;
+
+    // Always inline, so that all of it runs from RAM.
+    impl Memory for Real {
+        #[inline(always)]
+        fn pin(&self, channel: u8) -> u64 {
+            // SAFETY: only reads which pin a signal comes from. 83 is the first receiver's.
+            let source = unsafe { reg::read(IN_SOURCE + 4 * (83 + channel as usize)) } & 0x3F;
+            if source < 40 { 1 << source } else { 0 }
+        }
+
+        #[inline(always)]
+        fn levels(&self) -> u64 {
+            // SAFETY: reading the pins has no effect.
+            let [low, high] = unsafe { [reg::read(IN[0]), reg::read(IN[1])] };
+            u64::from(high) << 32 | u64::from(low)
+        }
+
+        #[inline(always)]
+        fn now(&self) -> u32 {
+            cpu::cycles()
+        }
+
+        #[inline(always)]
+        fn masked<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
+            cpu::masked(|| work(self))
+        }
+    }
 
     /// Turns the block on if nobody has yet. Each driver only uses the channels that are its own.
     pub(crate) fn get() -> Rmt<Real> {

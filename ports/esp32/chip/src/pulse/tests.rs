@@ -1,7 +1,7 @@
 use std::{vec, vec::Vec};
 
 use super::*;
-use crate::rmt::simulated::{Chip, Overflow, rmt};
+use crate::rmt::simulated::{Chip, Traffic, rmt};
 
 fn recorder(input: u8, longest_us: u32) -> Recorder<Chip> {
     let scale = Scale::new(longest_us).unwrap();
@@ -107,30 +107,109 @@ fn a_longer_level_is_the_end_and_noise_is_ignored() {
     assert_eq!(one.take(&mut buffer), Ok(&[][..]));
 }
 
-/// Whatever the hardware does when its memory is full.
+/// With 254 and 255 levels, the hardware reports a full memory, and the signal is whole.
 #[test]
 fn lost_pulses_are_always_reported() {
     let most = MOST_PULSES as u64;
     assert_eq!(most, 255);
-    for overflow in [
-        Overflow::StopsAndFails,
-        Overflow::WrapsAndFails,
-        Overflow::IsSilent,
-        Overflow::PretendsAnEnd,
-    ] {
-        for count in [most - 1, most, most + 1, most + 2, 300, 511, 512, 700] {
-            let mut recorder = recorder(1, 100);
-            recorder.rmt.chip().overflow = overflow;
-            recorder.play(&alternating((0..count).map(|n| 2_000 + n * 100)));
-            let mut buffer = [Pulse::default(); 1000];
-            let result = recorder.take(&mut buffer).map(<[_]>::len);
-            if count <= most {
-                assert_eq!(result, Ok(count as usize), "{overflow:?}");
-            } else {
-                assert_eq!(result, Err(Error::TooLong), "{overflow:?} {count}");
-            }
+    for count in [1, 2, 253, 254, 255, 256, 257, 258, 300, 511, 512, 700] {
+        let mut recorder = recorder(1, 100);
+        recorder.play(&alternating((0..count).map(|n| 2_000 + n * 100)));
+        let mut buffer = [Pulse::default(); 1000];
+        let result = recorder.take(&mut buffer).map(<[_]>::len);
+        if count <= most {
+            assert_eq!(result, Ok(count as usize));
+        } else {
+            assert_eq!(result, Err(Error::TooLong), "{count}");
         }
     }
+}
+
+/// The receiver of the ESP32 goes on with a signal although it was told to stop. Then the next
+/// measurement began with the rest of the last one, or saw nothing at all.
+#[test]
+fn a_signal_that_was_left_does_not_reach_into_the_next() {
+    // Within a level, and with a full memory.
+    for levels in [3, 4, 1000] {
+        let mut recorder = recorder(0, 20_000);
+        let endless = alternating(vec![20_000; levels]);
+        recorder.rmt.chip().play_part(0, &endless);
+        assert!(recorder.take_wave().is_some());
+
+        recorder.start();
+        let mut signal = alternating([12_000, 28_000, 12_000, 28_000]);
+        if levels % 2 == 0 {
+            // The line was left high, so the first edge is a fall.
+            signal.remove(0);
+        }
+        recorder.rmt.chip().play_part(0, &signal);
+        let wave = recorder.take_wave().expect("a new signal");
+        let (high, low) = (wave.high_ns, wave.low_ns);
+        assert!(high.abs_diff(12_000) <= 613, "{levels}: {wave:?}");
+        assert!(low.abs_diff(28_000) <= 613, "{levels}: {wave:?}");
+    }
+}
+
+/// The ESP32 reported a pulse of the last signal once more.
+#[test]
+fn a_leftover_of_the_last_signal_is_no_pulse() {
+    let mut buffer = [Pulse::default(); 4];
+    for high in [false, true] {
+        let mut one = recorder(0, 100);
+        one.rmt.chip().one_edge(0, high, 1600);
+        assert_eq!(one.take(&mut buffer), Ok(&[][..]));
+    }
+}
+
+/// On the ESP32, a read at the moment at which any receiver writes destroys the word that is read.
+#[test]
+fn another_receiver_does_not_harm_what_is_read() {
+    let sent: Vec<u64> = (0..200).map(|n| 5_000 + n * 100).collect();
+    // 40 kHz, and signals that end after 10 us without an edge. The last is quiet only shortly.
+    for (levels, longest_us) in [
+        ([1_500, 4_500], 100),
+        ([1_500, 4_500], 10),
+        ([480, 620], 100),
+    ] {
+        for phase in (0..levels[0] + levels[1]).step_by(37) {
+            let mut one = recorder(0, 100);
+            one.play(&alternating(sent.clone()));
+            let other = rmt::PULSES[1];
+            let Scale { divider, idle } = Scale::new(longest_us).unwrap();
+            one.rmt.receive(other, divider, idle);
+            one.rmt.chip().play_part(other.number, &[(true, 2_000)]);
+            one.rmt.chip().traffic = Some(Traffic {
+                channel: other.number,
+                levels,
+                phase,
+            });
+            let mut buffer = [Pulse::default(); 200];
+            let found = one.take(&mut buffer).unwrap();
+            assert_eq!(found.len(), sent.len(), "phase {phase} of {levels:?}");
+            for (pulse, ns) in found.iter().zip(&sent) {
+                let right = pulse.ns.abs_diff(*ns as u32) <= 13;
+                assert!(right, "phase {phase} of {levels:?}: {pulse:?}, not {ns}");
+            }
+            // The other one still ends when it should.
+            assert_eq!(one.rmt.chip().idle(other.number), idle);
+        }
+    }
+}
+
+/// Then the receiver is full, or its filter lets nothing through.
+#[test]
+fn a_line_that_never_rests_does_not_stop_a_read() {
+    let mut one = recorder(0, 100);
+    one.play(&alternating([5_000; 5]));
+    let other = rmt::PULSES[1];
+    one.rmt.receive(other, 1, 8000);
+    one.rmt.chip().traffic = Some(Traffic {
+        channel: other.number,
+        levels: [100, 100],
+        phase: 0,
+    });
+    let mut buffer = [Pulse::default(); 5];
+    assert_eq!(one.take(&mut buffer).map(<[_]>::len), Ok(5));
 }
 
 #[test]
@@ -201,17 +280,10 @@ fn a_wave_is_the_average_of_its_periods() {
 
 #[test]
 fn a_wave_works_in_a_full_memory_and_needs_a_whole_period() {
-    for overflow in [
-        Overflow::StopsAndFails,
-        Overflow::WrapsAndFails,
-        Overflow::IsSilent,
-    ] {
+    for levels in [2, 3, 254, 255, 256, 257, 1000] {
         let mut recorder = recorder(0, 100);
-        recorder.rmt.chip().overflow = overflow;
-        recorder
-            .rmt
-            .chip()
-            .play_part(0, &alternating([4_000; 1000]));
+        let signal = alternating(vec![4_000; levels]);
+        recorder.rmt.chip().play_part(0, &signal);
         let wave = recorder.take_wave().unwrap();
         assert_eq!((wave.high_ns, wave.low_ns), (4_000, 4_000));
     }
