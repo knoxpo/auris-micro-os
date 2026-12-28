@@ -10,7 +10,7 @@ import qemu, serial_port
 mode, resets, auris, work = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 HELLO, OFFER, PART, FINISH = 1, 2, 3, 4
 STATUS, READY, DONE, REFUSED = 129, 130, 131, 132
-GOOD = 0
+GOOD, ON_TRIAL = 0, 1
 
 
 class Board:
@@ -377,15 +377,31 @@ def at_random():
         moment = moments.uniform(first, last)
         time.sleep(max(0, start + moment - time.monotonic()))
         selected = any(m[0] >= begin and m[1] == DONE for m in line.messages)
+        first_line = line.line(b"program runs", start, 0) if kind == "trial" else None
+        ran = time.monotonic() - first_line if first_line else 0
         line.device.reset()
         # What the chip sent before may still be on its way.
         reset = time.monotonic() + 0.05
         version, state = line.running(reset)
-        right = version in (now, new) and (kind != "transfer" or version == now)
-        right = right and (kind != "wait for the restart" or version == new)
+        old, on_trial = (version, state) == (now, GOOD), (version, state) == (new, ON_TRIAL)
+        if kind == "transfer":
+            right = old
+        elif kind != "trial":
+            right = on_trial or (old and not selected)
+        elif not real:
+            # The emulator prints nothing for seconds after the restart, so nobody knows how far it is.
+            right = version in (now, new)
+        elif not ran:
+            # Before, or right after the bootloader has begun the trial.
+            right = old or on_trial
+        else:
+            # The new version confirms itself after 5 s. Without that, it never starts again.
+            right = (old and ran < 5.2) or ((version, state) == (new, GOOD) and ran > 4.8)
         status, out = end(process)
         ready = line.message([READY], reset, 0)
         at = f", it went on at {int.from_bytes(ready[3][4:8], 'little') // 1024} KiB" if ready else ""
+        if ran:
+            at = f" after the new version ran for {ran:.1f} s{at}"
         again = ""
         if status:
             again = ", the same command again"
@@ -394,7 +410,7 @@ def at_random():
         last_one = line.running(time.monotonic())
         good = right and status == 0 and last_one == (new, GOOD)
         check(f"reset {i + 1}, {kind}, after {moment * 1000:.0f} ms{' (selected)' if selected else ''}: "
-              f"{version or 'nothing'} started{' on trial' if state == 1 else ''}{at}{again}, then {last_one[0]} runs",
+              f"{version or 'nothing'} started{' on trial' if state == ON_TRIAL else ''}{at}{again}, then {last_one[0]} runs",
               good, out)
         if not good:
             return

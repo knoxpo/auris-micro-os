@@ -259,7 +259,7 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
 - [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*
   Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11. `crates/storage/tests/update.rs` has point 10, the settings. Both run in the layouts of Micro and of both sizes of Lite.
-  On the ESP32 over serial, in Micro: `scripts/update_test.sh board resets` reset the board 20 times at random moments of the transfer, the finish, the selection, the wait for the restart and the trial. Each time a whole version started, and the update could go on or start again. The reset line stops the chip and not its power.
+  On the ESP32 over serial, in Micro: `scripts/update_test.sh board resets` reset the board 30 times at random moments of the transfer, the finish, the selection, the wait for the restart and the trial. Each time a whole version started, and the update could go on or start again. The reset line stops the chip and not its power.
   Missing: cuts of the real power, and each of the 11 points by itself on the ESP32.
 - [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks. *Partly done.*
   Works on the computer, in the emulator and on the ESP32: the release file, receive, resume, trial, confirm and roll back, over the cable. A program can refuse an update while it is busy, has too little power or has an output on. It is asked before each part and before the restart, and both wait for it.
