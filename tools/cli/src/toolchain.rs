@@ -296,7 +296,7 @@ impl Toolchain {
     }
 }
 
-fn parse_metadata(output: &[u8]) -> Result<Value, Failure> {
+pub fn parse_metadata(output: &[u8]) -> Result<Value, Failure> {
     serde_json::from_slice(output)
         .map_err(|e| Failure::failed(format!("cannot understand `cargo metadata`: {e}")))
 }
@@ -478,6 +478,36 @@ fn run(toolchain: &str, program: &str) -> Command {
     let mut command = rustup();
     command.args(["run", toolchain, program]);
     command
+}
+
+/// The Cargo that builds projects, for a package that needs no linker for the chip.
+pub fn cargo() -> Command {
+    run("esp", "cargo")
+}
+
+/// A Cargo that only looks at packages, in the folder of a project that can be from somebody else.
+/// Cargo asks a compiler about this computer even for that, and the settings of the project can
+/// name any program for it, or a library that it loads. What is set here wins over them.
+pub fn cargo_to_look() -> Result<Command, Failure> {
+    static COMPILER: OnceLock<PathBuf> = OnceLock::new();
+    let compiler = match COMPILER.get() {
+        Some(compiler) => compiler,
+        None => {
+            let folder = ask_rustc("esp", ESP_COMPILER, "--print=sysroot")?;
+            // In full, because the settings can change PATH too.
+            COMPILER.get_or_init(|| Path::new(&folder).join("bin").join(exe("rustc")))
+        }
+    };
+    let mut command = cargo();
+    command.env("RUSTC", compiler);
+    for name in [
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "CARGO_ENCODED_RUSTFLAGS",
+    ] {
+        command.env(name, "");
+    }
+    Ok(command)
 }
 
 fn ask_rustc(toolchain: &str, name: &str, question: &str) -> Result<String, Failure> {

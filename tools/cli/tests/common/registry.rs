@@ -1,0 +1,257 @@
+//! A registry, a stand-in for crates.io and settings of their own in a temporary folder, for the real
+//! Cargo and real Git. Nothing here uses the network or the settings of this computer. A stand-in for
+//! `rustup` starts the Cargo that builds these tests, so they run without the ESP32 toolchain.
+
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output, id},
+};
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+pub const ADDRESS: &str = "sparse+https://packages.example.com/index/";
+pub const METADATA: &str = "\n[package.metadata.auris]\nschema = 1\nkind = \"library\"\n";
+
+/// A folder with everything that a test needs, away from the workspace of this repository. It is
+/// gone at the end.
+pub struct World(pub PathBuf);
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn write(file: PathBuf, text: &str) {
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+pub fn run(command: &mut Command) -> String {
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{command:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+pub fn manifest(name: &str, rest: &str) -> String {
+    format!(
+        "[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2024\"\ndescription = \"A test\"\nlicense = \"MIT\"\npublish = [\"auris-private\"]\n{rest}"
+    )
+}
+
+/// Of a package that is not from the owner of the registry.
+pub fn plain_manifest(name: &str) -> String {
+    manifest(name, "").replace("auris-private", "crates-io")
+}
+
+impl World {
+    /// Has an empty registry with the prefix `acme`, and `tiny` 1.0.0 on the stand-in for crates.io.
+    pub fn new(test: &str) -> Self {
+        let folder = env::temp_dir().canonicalize().unwrap();
+        let world = Self(folder.join(format!("auris-test-publish-{test}-{}", id())));
+        let _ = fs::remove_dir_all(&world.0);
+        let at = |name: &str| world.0.join(name);
+        write(
+            at("cargo/config.toml"),
+            &format!(
+                "[net]\noffline = true\n[registries.auris-private]\nindex = \"{ADDRESS}\"\n[source.auris-private]\nregistry = \"{ADDRESS}\"\nreplace-with = \"checkout\"\n[source.checkout]\nlocal-registry = \"{}\"\n[source.crates-io]\nreplace-with = \"stand-in\"\n[source.stand-in]\nlocal-registry = \"{}\"\n",
+                at("home/auris-packages").display(),
+                at("crates").display()
+            ),
+        );
+        write(
+            at("home/.gitconfig"),
+            "[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n[pull]\nrebase = true\n",
+        );
+        fs::create_dir(at("tmp")).unwrap();
+        let cargo = Path::new(env!("CARGO"));
+        write(
+            at("bin/rustup"),
+            &format!(
+                "#!/bin/sh\n[ \"$1 $2\" = \"run esp\" ] || exit 1\ncase $3 in\n  rustc) [ \"$4\" = --print=sysroot ] && echo '{}' && exit\n    echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)' ;;\n  cargo) shift 3; exec '{}' \"$@\" ;;\n  *) exit 1 ;;\nesac\n",
+                cargo.parent().and_then(Path::parent).unwrap().display(),
+                cargo.display()
+            ),
+        );
+        fs::set_permissions(at("bin/rustup"), fs::Permissions::from_mode(0o755)).unwrap();
+
+        write(at("tiny/src/lib.rs"), "pub const TINY: u8 = 7;\n");
+        world.on_crates_io("tiny", &plain_manifest("tiny"), &json!([]));
+
+        write(at("home/auris-packages/prefix"), "acme\n");
+        write(
+            at("home/auris-packages/index/config.json"),
+            "{\"dl\":\"https://packages.example.com/{crate}-{version}.crate\"}\n",
+        );
+        write(at("home/auris-packages/.gitattributes"), "* -text\n");
+        world.commit("home/auris-packages");
+        world
+    }
+
+    /// Puts a package on the stand-in for crates.io, with these lines about its dependencies.
+    pub fn on_crates_io(&self, name: &str, manifest: &str, dependencies: &Value) {
+        self.package(name, manifest);
+        run(self
+            .cargo(name)
+            .args(["package", "--allow-dirty", "--no-verify"]));
+        let file = format!("{name}-1.0.0.crate");
+        let packed = fs::read(self.0.join(name).join("target/package").join(&file)).unwrap();
+        let line = json!({
+            "name": name, "vers": "1.0.0", "deps": dependencies, "features": {}, "yanked": false,
+            "cksum": hex(&packed),
+        });
+        let index = format!("crates/index/{}/{}/{name}", &name[..2], &name[2..4]);
+        write(self.0.join(index), &format!("{line}\n"));
+        fs::write(self.0.join("crates").join(file), packed).unwrap();
+    }
+
+    pub fn set(&self, command: &mut Command) {
+        let tools = Path::new(env!("CARGO")).parent().unwrap();
+        let search = env::var_os("PATH").unwrap_or_default();
+        let folders = [self.0.join("bin"), tools.to_owned()];
+        let folders = folders.into_iter().chain(env::split_paths(&search));
+        command.env("PATH", env::join_paths(folders).unwrap());
+        command.env("HOME", self.0.join("home"));
+        command.env("CARGO_HOME", self.0.join("cargo"));
+        command.env("AURIS_HOME", self.0.join("auris"));
+        command.env("TMPDIR", self.0.join("tmp"));
+        command.env("GIT_CONFIG_NOSYSTEM", "1");
+        for name in [
+            "GIT_CONFIG_GLOBAL",
+            "GIT_DIR",
+            "XDG_CONFIG_HOME",
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_TARGET",
+            "RUSTFLAGS",
+        ] {
+            command.env_remove(name);
+        }
+    }
+
+    pub fn cargo(&self, folder: &str) -> Command {
+        let mut command = Command::new(env!("CARGO"));
+        command.current_dir(self.0.join(folder));
+        self.set(&mut command);
+        command
+    }
+
+    pub fn git(&self, folder: &str, args: &[&str]) -> String {
+        let mut command = Command::new("git");
+        command.current_dir(self.0.join(folder)).args(args);
+        self.set(&mut command);
+        run(&mut command).trim().to_owned()
+    }
+
+    /// Commits everything in this folder, which becomes a repository if it is none.
+    pub fn commit(&self, folder: &str) {
+        self.git(folder, &["init", "-q"]);
+        self.git(folder, &["add", "-A"]);
+        self.git(folder, &["commit", "-q", "--allow-empty", "-m", "Change"]);
+    }
+
+    /// Writes and commits a package with this Cargo.toml, and the Cargo.lock for it, if there can be
+    /// one.
+    pub fn package(&self, folder: &str, manifest: &str) {
+        write(self.0.join(folder).join("Cargo.toml"), manifest);
+        write(self.0.join(folder).join(".gitignore"), "target\n");
+        let code = self.0.join(folder).join("src/lib.rs");
+        if !code.exists() {
+            write(code, "#![no_std]\npub const VALUE: u8 = 42;\n");
+        }
+        let _ = fs::remove_file(self.0.join(folder).join("Cargo.lock"));
+        let mut lock = self.cargo(folder);
+        lock.args(["generate-lockfile", "-q"]).output().unwrap();
+        self.commit(folder);
+    }
+
+    /// The `auris` command in this folder.
+    pub fn auris(&self, folder: &str, args: &[&str]) -> Command {
+        let mut command = super::auris(&self.0.join(folder));
+        self.set(&mut command);
+        command.args(args);
+        command
+    }
+
+    pub fn publish(&self, folder: &str, args: &[&str]) -> Output {
+        let args = [&["publish"], args].concat();
+        self.auris(folder, &args).output().unwrap()
+    }
+
+    /// Everything in the checkout, its last commit and what Git says about it.
+    pub fn state(&self) -> (BTreeMap<PathBuf, Vec<u8>>, [String; 3]) {
+        let checkout = self.0.join("home/auris-packages");
+        let mut files = BTreeMap::new();
+        let mut open = vec![checkout.clone()];
+        while let Some(folder) = open.pop() {
+            for entry in fs::read_dir(&folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if path != checkout.join(".git") {
+                        // An empty folder counts too.
+                        files.insert(path.clone(), Vec::new());
+                        open.push(path);
+                    }
+                } else {
+                    files.insert(path.clone(), fs::read(path).unwrap());
+                }
+            }
+        }
+        let git = [
+            &["rev-parse", "HEAD"][..],
+            &["status", "--porcelain"],
+            &["ls-files", "-s"],
+        ]
+        .map(|args| self.git("home/auris-packages", args));
+        (files, git)
+    }
+
+    /// Publishing has to fail with these words, and to change nothing in the checkout.
+    #[track_caller]
+    pub fn refuses(&self, folder: &str, messages: &[&str]) {
+        let before = self.state();
+        let output = self.publish(folder, &[]);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{said}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        for message in messages {
+            assert!(said.contains(message), "{message:?} is not in {said}");
+        }
+        assert!(self.state() == before, "the checkout has changed: {said}");
+        self.leaves_nothing();
+    }
+
+    #[track_caller]
+    pub fn publishes(&self, folder: &str) -> Value {
+        let output = self.publish(folder, &["--json"]);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    /// No run has left its folder, neither in the Auris home nor among the temporary files.
+    #[track_caller]
+    pub fn leaves_nothing(&self) {
+        for folder in ["tmp", "auris/work"] {
+            let left = fs::read_dir(self.0.join(folder)).into_iter().flatten();
+            let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+            assert!(left.is_empty(), "{left:?}");
+        }
+    }
+
+    pub fn index(&self, path: &str) -> Vec<Value> {
+        let file = self.0.join("home/auris-packages/index").join(path);
+        let lines = fs::read_to_string(file).unwrap();
+        lines
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    let hash = Sha256::digest(bytes);
+    hash.iter().map(|b| format!("{b:02x}")).collect()
+}

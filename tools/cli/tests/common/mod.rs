@@ -2,6 +2,8 @@
 //! to run it in.
 #![allow(dead_code)]
 
+pub mod registry;
+
 use std::{
     fs::File,
     io::{Read, Write},

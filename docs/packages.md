@@ -126,7 +126,8 @@ compiler puts functions together in other ways.
 - Whether a package really has the interfaces that it names.
 - Anything, with plain `cargo build`. Only `auris build` reads the metadata.
 - Whether a package has a build script. Cargo runs it on your computer, so look at a package before
-  you use it.
+  you use it. `auris add` shows which new packages have one, and asks before it adds them. A build
+  itself never asks.
 
 ## A package with C code
 
