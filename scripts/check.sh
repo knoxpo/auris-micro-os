@@ -44,10 +44,18 @@ riscv() {
 }
 esp32() {
   # Every crate in the workspace, except the tools for this computer.
-  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board \
-    --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+  build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board &&
+    no_paths_in_examples &&
     refuses_unoptimised &&
     scripts/own_code.sh
+}
+# A program with a path of this computer would be another one on the next computer.
+no_paths_in_examples() {
+  local name found
+  for name in $(ls examples/esp32); do
+    found=$(LC_ALL=C grep -cF -e "$PWD" -e "$HOME" "target/esp32/xtensa-esp32-none-elf/release/example-esp32-$name")
+    [ "$found" = 0 ] || { echo "$name has a path of this computer"; return 1; }
+  done
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {

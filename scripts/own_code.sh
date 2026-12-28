@@ -44,8 +44,8 @@ programs="auris-bootloader-esp32 $(cd examples/esp32 && printf 'example-esp32-%s
 mkdir -p target/logs
 map=$PWD/target/logs/link-$$.map
 trap 'rm -f "$map"' EXIT
-build=(--locked --release --target $target -Zbuild-std=core,alloc)
-cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $programs)
+build=(--config scripts/esp32.toml --locked --release --target $target -Zbuild-std=core,alloc)
+build_esp32 $(printf ' -p %s' $programs)
 
 for package in $programs; do
   packages=$(tree -p "$package")

@@ -237,6 +237,8 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] **P-01** Battery and mains builds work, and turning power off removes its code
 - [ ] **R-01** The same source gives the same unsigned image on two computers
 
+  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench` and `bluetooth`, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and a start of the changed images on the ESP32.
+
 ### M6 Auris Connect, over Bluetooth
 
 - [ ] Pairing

@@ -35,3 +35,9 @@ check_port() {
     return 1
   fi
 }
+
+# Builds packages of this repository for the ESP32, into target/esp32. Usage: build_esp32 -p <package>...
+build_esp32() {
+  cargo +esp build --config scripts/esp32.toml --locked --release --target xtensa-esp32-none-elf \
+    -Zbuild-std=core,alloc --target-dir target/esp32 "$@"
+}

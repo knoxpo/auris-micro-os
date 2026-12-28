@@ -6,21 +6,17 @@ cd "$(dirname "$0")/.."
 . scripts/env.sh
 out=target/flash
 mkdir -p "$out"
-build() {
-  cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-    --target-dir target/esp32 "$@"
-}
 pack() { cargo run --quiet --locked --target-dir target/host -p auris-pack -- "$@"; }
 image() {
   espflash save-image --chip esp32 --flash-mode dio --flash-freq 40mhz --flash-size 4mb \
     --ignore-app-descriptor "target/esp32/xtensa-esp32-none-elf/release/$1" "$out/$2" >/dev/null
 }
 
-build -p auris-bootloader-esp32
+build_esp32 -p auris-bootloader-esp32
 image auris-bootloader-esp32 boot.bin
-build -p example-esp32-bare-start
+build_esp32 -p example-esp32-bare-start
 image example-esp32-bare-start good.bin
-build -p example-esp32-bare-start --features fail-trial
+build_esp32 -p example-esp32-bare-start --features fail-trial
 image example-esp32-bare-start bad.bin
 
 pack record "$out/good.bin" 0.1.0 "$out/good-record.bin"
