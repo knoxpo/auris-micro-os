@@ -120,8 +120,8 @@ impl Pairing {
         let mut pairing = Self {
             open_until: 0,
             tries: 0,
-            // Without a count, `check` refuses anyway.
-            blocked_until: now_ms + count(storage, flash).map_or(0, wait),
+            // A read that fails now may work later, and must not save anyone the wait.
+            blocked_until: now_ms + count(storage, flash).map_or(LONGEST_WAIT_MS, wait),
             running: None,
             number: 0,
         };

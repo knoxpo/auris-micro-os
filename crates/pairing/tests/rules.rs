@@ -3,6 +3,7 @@
 
 mod common;
 
+use auris_boot::Flash;
 use auris_chip_esp32::layout;
 use auris_pairing::*;
 use auris_storage::{Error, Kind, Storage};
@@ -309,6 +310,58 @@ fn damage_does_not_bring_a_finished_reset_back() {
                 assert_eq!(d.with(flash).phones(), phones, "{at:#x} {bit}");
             }
         }
+    }
+}
+
+/// Flash of which one read fails.
+struct BadRead<'a> {
+    flash: &'a mut sim::Sim,
+    left: usize,
+}
+
+impl Flash for BadRead<'_> {
+    type Error = sim::PowerCut;
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), sim::PowerCut> {
+        self.left = self.left.wrapping_sub(1);
+        if self.left == usize::MAX {
+            return Err(sim::PowerCut);
+        }
+        self.flash.read(offset, buf)
+    }
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), sim::PowerCut> {
+        self.flash.program(offset, data)
+    }
+    fn erase_sector(&mut self, offset: u32) -> Result<(), sim::PowerCut> {
+        self.flash.erase_sector(offset)
+    }
+}
+
+#[test]
+fn a_read_that_fails_at_the_start_does_not_save_the_wait() {
+    for mut d in devices() {
+        d.pair(1).unwrap();
+        wrong(&mut d, 14);
+        let mut opened = 0;
+        for left in 0.. {
+            let mut flash = BadRead {
+                flash: &mut d.flash,
+                left,
+            };
+            let pairing = Pairing::open(&mut d.storage, &mut flash, d.now, |_, _| Ok(()));
+            let unused = flash.left < usize::MAX / 2;
+            // Or the start says that flash does not work.
+            if let Ok(pairing) = pairing {
+                d.pairing = pairing;
+                d.pairing.button(d.now);
+                let wait_ms = LONGEST_WAIT_MS as u32;
+                assert_eq!(d.check(), Err(Refusal::Blocked { wait_ms }), "{left}");
+                opened += 1;
+            }
+            if unused {
+                break;
+            }
+        }
+        assert!(opened > 1);
     }
 }
 
