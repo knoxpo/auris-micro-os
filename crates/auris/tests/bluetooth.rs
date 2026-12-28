@@ -5,6 +5,8 @@
 #[path = "hosts/faults.rs"]
 mod faults;
 mod hosts;
+#[path = "hosts/layout.rs"]
+mod layout;
 #[allow(dead_code, reason = "shared with the tests of the kernel")]
 #[path = "../../kernel/tests/sim/mod.rs"]
 mod sim;
@@ -30,12 +32,14 @@ static DONE: AtomicBool = AtomicBool::new(false);
 #[auris::task]
 async fn all() {
     hosts::run().await;
+    layout::run().await;
+    // Last, because answers that no phone reads stay in the memory for packets.
     faults::run().await;
     DONE.store(true, SeqCst);
 }
 
 #[test]
-fn a_device_and_two_phones_and_then_faults() {
+fn a_device_and_two_phones_then_layouts_and_faults() {
     sim::boot(|cx: &ThreadCx| {
         sim::spawn("executor", 5, |cx| {
             auris::run_tasks(cx, |spawner| spawner.spawn(all().unwrap()))

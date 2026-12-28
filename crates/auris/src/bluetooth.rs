@@ -91,7 +91,7 @@ pub use auris_macros::bluetooth_device as device;
 /// - `uuid`, as above.
 /// - `read`, `write`, `write_without_response` and `notify` are what a phone may do. At least one has to
 ///   be there. After `write`, the phone gets an answer.
-///   At most 10 values of a device can have `notify`.
+///   At most 9 values of a device can have `notify`.
 /// - `paired`: only a phone that has paired may do so.
 /// - `initial`, the first value. Without it, that is the default of the type.
 ///

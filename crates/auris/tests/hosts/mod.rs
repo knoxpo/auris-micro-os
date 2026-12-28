@@ -145,7 +145,7 @@ async fn one_phone(device: &TestDevice<'_, '_>, seen: &Seen, phone: &Phone<'_>) 
 // The phones.
 
 pub type PhoneController<'a> = ExternalController<&'a Hci<Controller<'a>>, 1>;
-type Client<'s, 'a> = GattClient<'s, PhoneController<'a>, DefaultPacketPool, 10>;
+pub type Client<'s, 'a> = GattClient<'s, PhoneController<'a>, DefaultPacketPool, 10>;
 
 pub type PhoneStack<'s, 'a> = Stack<'s, PhoneController<'a>, DefaultPacketPool>;
 
@@ -180,7 +180,7 @@ pub async fn end(connection: &Connection<'_, DefaultPacketPool>) {
 }
 
 /// Connects as phone `me`, runs `work`, and disconnects.
-async fn with_client(
+pub async fn with_client(
     air: &Air,
     me: usize,
     times: u32,
@@ -207,7 +207,10 @@ fn uuid(n: u128) -> Uuid {
 }
 
 /// The error in an answer to the phone.
-fn refused<T>(result: Result<T, BleHostError<auris_bluetooth::Error>>, code: AttErrorCode) -> bool {
+pub fn refused<T>(
+    result: Result<T, BleHostError<auris_bluetooth::Error>>,
+    code: AttErrorCode,
+) -> bool {
     matches!(result, Err(BleHostError::BleHost(trouble_host::Error::Att(e))) if e == code)
 }
 

@@ -35,7 +35,7 @@ struct Battery {
 type FaultsDevice<'d, 'a> = Device<'d, Faults, Controller<'a>>;
 
 /// Sends a message about values as phone 1, below its host, and gives what the device answers.
-async fn say(air: &Air, message: &[u8]) -> Vec<u8> {
+pub async fn say(air: &Air, message: &[u8]) -> Vec<u8> {
     air.0[1].heard.replace(Some(Vec::new()));
     let length = message.len() as u8;
     let packet = [&[2, 0x40, 0, length + 4, 0, length, 0, 4, 0], message].concat();
@@ -166,9 +166,10 @@ async fn phone_steps(air: &Air, stack: &PhoneStack<'_, '_>) {
 
     // 3. Finds where to subscribe, and does it.
     let subscribe = async || {
+        // The first place is that of Service Changed.
         let found = say(air, &[8, 1, 0, 0xFF, 0xFF, 0x02, 0x29]).await;
-        assert_eq!(found[..2], [9, 4]);
-        assert_eq!(say(air, &[0x12, found[2], 0, 1, 0]).await, [0x13]);
+        assert_eq!((&found[..2], found.len()), (&[9, 4][..], 2 + 2 * 4));
+        assert_eq!(say(air, &[0x12, found[6], 0, 1, 0]).await, [0x13]);
         Timer::after_millis(10).await;
     };
     let phone = connect(stack).await;

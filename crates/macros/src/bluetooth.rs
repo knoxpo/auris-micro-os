@@ -101,7 +101,7 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
     let check_notify = quote_spanned! {this.span()=>
         const _: () = ::core::assert!(
             <#this as __bluetooth::Services>::NOTIFY <= __bluetooth::MOST_NOTIFY,
-            "a Bluetooth device has at most 10 values with `notify`"
+            "a Bluetooth device has at most 9 values with `notify`"
         );
     };
     let fields: Vec<_> = item

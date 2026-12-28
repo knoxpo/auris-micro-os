@@ -117,10 +117,10 @@ pub trait Services: Sized {
 }
 
 /// How many values with `notify` a device can have. The host writes down in 64 bytes what a phone has
-/// subscribed to, and panics if that is too little.
+/// subscribed to, and panics if that is too little. Service Changed takes one place.
 #[doc(hidden)]
-pub const MOST_NOTIFY: usize = 10;
-const _: () = assert!(4 + 6 * MOST_NOTIFY <= CLIENT_ATT_TABLE_SIZE);
+pub const MOST_NOTIFY: usize = 9;
+const _: () = assert!(4 + 6 * (1 + MOST_NOTIFY) <= CLIENT_ATT_TABLE_SIZE);
 
 /// Adds one service.
 #[doc(hidden)]
@@ -168,9 +168,35 @@ impl<const N: usize> Builder<'_, '_, N> {
     }
 }
 
-/// The entries of the service that every device has, with its name and its kind, and of one that has to
-/// be there and is empty.
-const OWN_ENTRIES: usize = 6;
+/// The entries of the two services that every device has.
+const OWN_ENTRIES: usize = 7 + 6;
+
+/// Adds the two services that every device has. They come first and always have the same size, because
+/// Bluetooth does not let the handle of Service Changed move. Returns the place for the hash.
+fn add_own<'d, const N: usize>(
+    table: &mut Table<'d, N>,
+    name: &'d str,
+) -> Characteristic<[u8; 16]> {
+    // The same as TrouBLE makes.
+    let mut access = table.add_service(NewService::new(service::GAP));
+    access.add_characteristic_ro(characteristic::DEVICE_NAME, name);
+    access.add_characteristic_ro(characteristic::APPEARANCE, &appearance::UNKNOWN);
+    access.add_characteristic_ro(characteristic::CENTRAL_ADDRESS_RESOLUTION, &1u8);
+
+    // With this service empty, a phone may believe that the layout never changes, and keep it for ever.
+    // Service Changed says that it can change. Nothing is ever sent, because the layout stays the same
+    // while the program runs, and without stored keys nobody knows which phones have an older one.
+    let mut attributes = table.add_service(NewService::new(service::GATT));
+    let every_handle = [1, 0, 0xFF, 0xFF];
+    let changed = characteristic::SERVICE_CHANGED;
+    attributes.add_characteristic_small(changed, [CharacteristicProp::Indicate], every_handle);
+    // A phone that remembers the hash of a layout can see whether this is still the same one.
+    let hash = characteristic::DATABASE_HASH;
+    let hash = attributes.add_characteristic_small(hash, [CharacteristicProp::Read], [0; 16]);
+    let hash = hash.build();
+    debug_assert_eq!(table.len(), OWN_ENTRIES);
+    hash
+}
 
 /// How many entries the table of a device needs.
 #[doc(hidden)]
@@ -468,13 +494,11 @@ where
     let mut store = [0; B];
     let mut store = &mut store[..];
     let mut table = Table::<N>::new();
-    let mut own = table.add_service(NewService::new(service::GAP));
-    own.add_characteristic_ro(characteristic::DEVICE_NAME, S::NAME);
-    own.add_characteristic_ro(characteristic::APPEARANCE, &appearance::UNKNOWN);
-    own.build();
-    table.add_service(NewService::new(service::GATT));
+    let hash = add_own(&mut table, S::NAME);
+    let services = S::build(&mut table, &mut store);
+    table.set(&hash, &table.hash().to_le_bytes())?;
     let offered = Offered::<_, N, C> {
-        services: S::build(&mut table, &mut store),
+        services,
         server: Server::new(table),
     };
     let device = Device {
