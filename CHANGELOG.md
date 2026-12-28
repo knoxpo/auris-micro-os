@@ -18,7 +18,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Boards and drivers
 
-- `[services.power]` in `auris.toml` turns on the power service, on a battery or on mains. `board.power` measures the voltage, and `board::enough_power()` says whether there is enough for something like an update. It never shows a percentage. Not tested on a board yet. See [power](docs/power.md).
+- `[services.power]` in `auris.toml` turns on the power service, on a battery or on mains. `board.power` measures the voltage, and `board::enough_power()` says whether there is enough for something like an update. It never shows a percentage. It starts on the ESP32, but no real battery was measured yet. See [power](docs/power.md).
 
 ## 0.1.0-preview.1
 
