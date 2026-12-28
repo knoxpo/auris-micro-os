@@ -53,9 +53,7 @@ fn worker(cx: ThreadCx) -> ! {
         if !WORKER_STOPS.load(Relaxed) {
             WORKER_ALIVE.check_in(&cx);
         }
-        // No other time in this test is a multiple of it. The emulator loses an alarm that is set for
-        // a moment ago, as it happens if two threads wake up together.
-        cx.sleep(Duration::from_millis(230));
+        cx.sleep(Duration::from_millis(200));
     }
 }
 

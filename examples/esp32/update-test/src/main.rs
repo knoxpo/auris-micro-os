@@ -10,7 +10,6 @@ use auris::{
     CheckIn, Duration, MAX_THREADS, Supervisor, ThreadCx, info, println,
     update::{self, Epoch, NotReady, Product},
 };
-use auris_chip_esp32::{reset, timer};
 
 const PRODUCT: Product = Product {
     name: "update-test",
@@ -113,12 +112,6 @@ fn text(cx: ThreadCx) -> ! {
         println!("update test: the {NAME} program runs, worked {worked} times");
         LINES.fetch_add(1, Relaxed);
         worked = 0;
-        if reset::emulated() {
-            // It loses an alarm whose time has just passed, which happens if two threads want to wake at
-            // nearly the same time. This early one makes the kernel set the right one again. A chip has
-            // to do without, so that a lost alarm would show there.
-            timer::set_alarm(timer::now() + 50);
-        }
         next += Duration::from_millis(200);
         let updates = (0..MAX_THREADS).filter_map(info);
         let used = updates
