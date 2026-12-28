@@ -16,7 +16,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | none | Not started |
-| M5 Packages and power | 2 of 7 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done |
+| M5 Packages and power | 3 of 7 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done |
 | M6 to M10 | none | Not started |
 
 **Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
@@ -230,7 +230,9 @@ the same work as an item from the PRD, the two are joined then.
   Proof: `tools/board/tests/packages.rs` has the rules. `scripts/project_test.sh` builds a project with such a package, and sees it refused three times before anything is compiled. The [page](packages.md) describes the format.
   The settings are those of the example in section 9.2 of the PRD. `profiles`, `uses`, `buffer_bytes`, `target` of a board, and the types `analog-input` and `i2c` were added to them.
   Not covered: what a driver says about its stack, buffers and heap is not compared with anything, and neither are `interrupt` and `exclusive`. Auris has no device interface yet, so that check was seen only with made-up packages. The checks for a missing bus or analog input were seen only with made-up targets. A board file cannot name the driver of another package yet.
-- [ ] Private registry
+- [ ] Private registry. *Proposed, not agreed.*
+  The [proposal](../proposals/private-registry.md) recommends plain files in a private Git repository, with no server. It was tried on one Mac, with a copy of the registry on the same computer.
+  Missing: the owner's decisions at its end, and all of the building.
 - [x] C driver
   Done when: a package with C source of its own, a build script and a Rust adapter builds with `auris build` in a project outside this repository, and passes its tests on the computer and on the ESP32. Between C and Rust there are only fixed-width types, opaque handles, explicit sizes and status codes. The adapter gives the C code its bus and its delay. The metadata, the build report and the page of the package say that it contains C, which shares the memory of the firmware and can corrupt it.
   Works on the computer: `auris-sht3x`, a driver in C for a temperature and humidity sensor, with a simulated sensor. Every answer that a sensor can send, every damaged bit, each failed transfer, and each wrong pointer, length and size at the border has a test.
@@ -243,8 +245,9 @@ the same work as an item from the PRD, the two are joined then.
   Works on the computer: `crates/power` has the rules, and its tests make up the time and the voltage. `tools/board/tests/power.rs` has each setting that is accepted and each that is refused. The [page](power.md) describes the service.
   Works in the emulator: the `power` example prints `mains` and yes when it is built for mains. Built for a battery it says no, because the emulator has no ADC and so there is no voltage.
   Missing: wake locks and `auris inspect power`. They keep a chip awake, and Auris has no sleep yet. A fuel gauge has no driver either, so no program can show a percentage.
-- [ ] **D-01** One native driver and one C driver installed as packages and tested
-  The C driver passes on the ESP32 with a simulated sensor. Open: a native driver and the C driver, both installed as packages in one project outside this repository, on the ESP32.
+- [x] **D-01** One native driver and one C driver installed as packages and tested
+  Proof: `scripts/package_test.sh board` makes a project outside this repository with a driver in Rust and one in C as packages, and passes on the ESP32, with [these results](../benchmarks/phase-5-esp32.txt). Each driver measures with a simulated sensor, and says on the real bus that nobody answers.
+  Not covered: a real sensor of either kind. H-01 has the real parts.
 - [ ] **P-01** Battery and mains builds work, and turning power off removes its code. *Partly done.*
   Done when: `scripts/project_test.sh` builds one program for a battery and for mains, and finds no power code in a program without the service. On the ESP32, the `power` example shows the voltage of a real battery next to that of a multimeter, changes its answer at both limits, and says mains when it is built for that. The record says whether the factory has stored a measurement of that chip's ADC, whether the board file had a calibration, and how far off the voltage was.
   Works: `scripts/project_test.sh` builds the `power` example both ways. The one for a battery holds the code of the service and the ADC, and the one for mains holds neither. The `buttons` example with the service added and taken out again gives the same image as before, to the last byte, and everything in it is on [the list](../scripts/buttons_only.py).
