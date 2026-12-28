@@ -144,6 +144,8 @@ async fn serve(device: &TestDevice<'_, '_>, shared: &Shared) {
                 Either::Second(()) => {}
                 Either::First(Next::Message) => {
                     if shared.fill_memory.take() {
+                        // The confirmation goes out before, and gives its memory back.
+                        Timer::after_millis(1).await;
                         shared.take_memory();
                     }
                     let asked = session.receive::<messages::Command>(|_| None);
@@ -679,51 +681,73 @@ impl World<'_, '_, '_, '_, '_> {
         assert_in(start.elapsed(), 60_000);
     }
 
-    /// The phone takes nothing for four seconds, and meanwhile its answers fill the host. None is lost.
+    /// The phone takes nothing for a while, but not for too long. Meanwhile its answers wait, and none is lost.
     async fn reads_late(&self) {
         let phone = Hand::welcomed(self.air, 1, self.one).await;
-        self.shared.patient.set(true);
-        self.air.0[1].held.replace(Some(Vec::new()));
-        for number in 1..=12 {
-            // Some are broken.
-            let frame: &[u8] = match number % 3 {
-                0 => &[1, 1],
-                _ => &[0x80, 4, 0, 5, 1, number, 0],
-            };
-            phone.write_without_waiting(frame).await;
-            Timer::after_millis(1).await;
-        }
-        let quiet = phone.hear_within(Duration::from_secs(4)).await;
-        assert!(quiet.is_none());
-        let [device, phone_1, _] = &self.air.0;
-        for packet in phone_1.held.take().unwrap() {
-            device.event(&[4, 0x13, 5, 1, packet[1], 0, 1, 0]);
-            phone_1.take(packet);
-        }
-        for number in 1..=12_u8 {
-            assert_eq!(phone.hear().await, [0x13]);
-            let answer = match number % 3 {
-                0 => refused(0, 0, MALFORMED),
-                _ => refused(5, number.into(), UNKNOWN),
-            };
-            assert_eq!(phone.reply().await, answer);
+        for patient in [true, false] {
+            self.shared.patient.set(patient);
+            self.air.0[1].held.replace(Some(Vec::new()));
+            for number in 1..=6 {
+                // Some are broken.
+                let frame: &[u8] = match number % 3 {
+                    0 => &[1, 1],
+                    _ => &[0x80, 4, 0, 5, 1, number, 0],
+                };
+                phone.write_without_waiting(frame).await;
+                Timer::after_millis(1).await;
+            }
+            let quiet = phone.hear_within(Duration::from_millis(3_900)).await;
+            assert!(quiet.is_none());
+            self.takes_again(1);
+            for number in 1..=6_u8 {
+                assert_eq!(phone.hear().await, [0x13]);
+                let answer = match number % 3 {
+                    0 => refused(0, 0, MALFORMED),
+                    _ => refused(5, number.into(), UNKNOWN),
+                };
+                assert_eq!(phone.reply().await, answer);
+            }
         }
         phone.close(self.shared).await;
         self.shared.patient.set(false);
     }
 
-    /// Phone 1 asks and takes no answer. The host has one queue for both phones, so phone 2 waits too, until
-    /// phone 1 is gone. If the program gave up waiting here, phone 2 would miss a confirmation, because the
-    /// Bluetooth package cannot go on with one.
+    /// The phone takes what waits for it, and everything that comes from now on.
+    fn takes_again(&self, me: usize) {
+        let device = &self.air.0[0];
+        for packet in self.air.0[me].held.take().unwrap() {
+            device.event(&[4, 0x13, 5, 1, packet[1], 0, 1, 0]);
+            self.air.0[me].take(packet);
+        }
+    }
+
+    /// Asks again and again until `gone`. Gives how often. Each answer comes at once.
+    async fn is_served(&self, phone: &Hand<'_>, gone: &Cell<bool>) -> u32 {
+        let mut asked = 0;
+        while !gone.get() {
+            let start = Instant::now();
+            assert_eq!(phone.ask(&[5, 1, 9, 0], 9).await, refused(5, 9, UNKNOWN));
+            assert!(start.elapsed() < Duration::from_millis(5), "it had to wait");
+            asked += 1;
+            Timer::after_millis(20).await;
+        }
+        asked
+    }
+
+    /// Phone 1 asks and takes no answer. Phone 2 notices nothing of it.
     async fn never_reads(&self) {
-        self.shared.patient.set(true);
-        // Ten requests fill the controller and the queue. More also fill the memory for packets, and then
-        // the host loses what phone 2 writes.
-        for requests in [10, usize::MAX] {
+        // The program sees all of the first five. Of more, Bluetooth allows none without waiting.
+        for (patient, requests, limit) in [
+            (true, 5, 4_000),
+            (false, 5, 4_000),
+            (true, u32::MAX, 20),
+            (false, u32::MAX, 20),
+        ] {
+            self.shared.patient.set(patient);
             let one = Hand::welcomed(self.air, 1, self.one).await;
             let two = Hand::welcomed(self.air, 2, self.two).await;
             self.air.0[1].held.replace(Some(Vec::new()));
-            let start = Instant::now();
+            let (start, gone) = (Instant::now(), Cell::new(false));
             let first = async {
                 let mut sent = 0;
                 while one.is_connected() {
@@ -736,53 +760,90 @@ impl World<'_, '_, '_, '_, '_> {
                 assert!(one.heard().is_none());
                 let (ended, _) = one.closed(self.shared).await;
                 assert_eq!(ended, Ended::Stuck);
-                assert_in(start.elapsed(), 5_000);
+                assert_in(start.elapsed(), limit);
+                gone.set(true);
             };
-            let second = async {
-                Timer::after_millis(100).await;
-                two.write_without_waiting(&[0x80, 4, 0, 5, 1, 9, 0]).await;
-                let confirmed = two.hear_within(Duration::from_secs(10)).await;
-                if requests == 10 {
-                    assert_eq!(confirmed.unwrap(), [0x13]);
-                    assert!(start.elapsed() >= Duration::from_secs(4), "it had to wait");
-                    assert_eq!(two.reply().await, refused(5, 9, UNKNOWN));
-                } else {
-                    assert_eq!(confirmed, None);
-                }
-            };
-            join(first, second).await;
-            assert_eq!(two.ask(&[5, 1, 10, 0], 9).await, refused(5, 10, UNKNOWN));
+            let (_, asked) = join(first, self.is_served(&two, &gone)).await;
+            assert!(asked > 0);
             two.close(self.shared).await;
         }
         self.shared.patient.set(false);
     }
 
-    /// Phone 1 has not paired, only reads the name of the device, and takes no answer. The device sends those
-    /// without a limit in time, so the good phone 2 is the one that it disconnects. That is not how it should
-    /// be, and the proposal says so. This shows that it ends, and that everything works afterwards.
+    /// Phone 1 has not paired, only reads the name of the device, and takes no answer. It is the one that has to
+    /// go, long before the time for its encryption is over, and the good phone 2 stays.
     async fn reads_without_pairing(&self) {
-        self.shared.patient.set(true);
-        let two = Hand::welcomed(self.air, 2, self.two).await;
-        let one = Hand::connect(self.air, 1, self.one).await;
-        let start = Instant::now();
-        self.air.0[1].held.replace(Some(Vec::new()));
-        for _ in 0..20 {
-            one.say(&[0x0A, 3, 0]).await;
-            Timer::after_millis(1).await;
+        for patient in [true, false] {
+            self.shared.patient.set(patient);
+            let two = Hand::welcomed(self.air, 2, self.two).await;
+            let one = Hand::connect(self.air, 1, self.one).await;
+            let (start, gone) = (Instant::now(), Cell::new(false));
+            self.air.0[1].held.replace(Some(Vec::new()));
+            for _ in 0..7 {
+                one.say(&[0x0A, 3, 0]).await;
+                Timer::after_millis(1).await;
+            }
+            let first = async {
+                let (ended, _) = one.closed(self.shared).await;
+                assert_eq!(ended, Ended::Stuck);
+                assert_in(start.elapsed(), 4_000);
+                gone.set(true);
+            };
+            join(first, self.is_served(&two, &gone)).await;
+            let one = Hand::welcomed(self.air, 1, self.one).await;
+            one.close(self.shared).await;
+            two.close(self.shared).await;
         }
-        two.write_without_waiting(&[0x80, 4, 0, 5, 1, 9, 0]).await;
-        let (ended, _) = two.closed(self.shared).await;
-        assert_eq!(ended, Ended::Stuck);
-        assert_in(start.elapsed(), 5_000);
-        assert!(one.is_connected());
-        let (ended, after) = one.closed(self.shared).await;
-        assert_eq!(ended, Ended::TooSlow(Stage::Encryption));
-        assert_in(after, 30_000);
-        let one = Hand::welcomed(self.air, 1, self.one).await;
-        let two = Hand::welcomed(self.air, 2, self.two).await;
-        one.close(self.shared).await;
-        two.close(self.shared).await;
         self.shared.patient.set(false);
+    }
+
+    /// The phone goes out of reach at any moment. The session says so at once, with the reason, and the place is
+    /// free.
+    async fn goes_away(&self) {
+        for (patient, says, requests, after) in [
+            (true, Says::Nothing, 0, 0),
+            (true, Says::Nothing, 1, 0),
+            (true, Says::Nothing, 1, 2),
+            // One confirmation, one answer, one more confirmation, and then a write waits for room.
+            (true, Says::Nothing, 3, 10),
+            (true, Says::Nothing, 5, 3_000),
+            // The program always has something to send, and a write waits for its turn.
+            (true, Says::Always, 0, 10),
+            (true, Says::Always, 2, 3_000),
+            (false, Says::Nothing, 5, 100),
+            (false, Says::Always, 2, 100),
+        ] {
+            let phone = Hand::welcomed(self.air, 1, self.one).await;
+            self.shared.patient.set(patient);
+            self.shared.says.set(says);
+            self.air.0[1].held.replace(Some(Vec::new()));
+            // The program notices the new settings.
+            phone.write_without_waiting(&[0x80, 4, 0, 5, 1, 9, 0]).await;
+            Timer::after_micros(100).await;
+            for _ in 0..requests {
+                phone.write_without_waiting(&[0x80, 4, 0, 5, 1, 9, 0]).await;
+            }
+            Timer::after_millis(after).await;
+            let start = Instant::now();
+            self.breaks_off(1);
+            let (ended, _) = phone.closed(self.shared).await;
+            assert_eq!(ended, Ended::Disconnected(Why(0x08)));
+            assert!(start.elapsed() < Duration::from_millis(5));
+            self.shared.says.set(Says::Nothing);
+            self.shared.patient.set(false);
+        }
+        let again = Hand::welcomed(self.air, 1, self.one).await;
+        again.close(self.shared).await;
+        assert_eq!(packets(), DefaultPacketPool::capacity());
+    }
+
+    /// Both sides have not heard from each other for too long.
+    fn breaks_off(&self, me: usize) {
+        let (device, phone) = (&self.air.0[0], &self.air.0[me]);
+        phone.connected.set(false);
+        for side in [device, phone] {
+            side.event(&[4, 0x05, 4, 0, 0x3F + me as u8, 0, 0x08]);
+        }
     }
 
     /// The device ends the connection, and the phone does not confirm it. Its place stays taken, but
@@ -803,12 +864,7 @@ impl World<'_, '_, '_, '_, '_> {
             two.close(self.shared).await;
         }
         self.air.0[1].ignores_end.set(false);
-        // Now both sides have not heard from each other for too long.
-        let [device, phone, _] = &self.air.0;
-        phone.connected.set(false);
-        for side in [device, phone] {
-            side.event(&[4, 0x05, 4, 0, 0x40, 0, 0x08]);
-        }
+        self.breaks_off(1);
         end(&one.link).await;
         self.air.0[1].by_hand.set(false);
         drop(one);
@@ -855,8 +911,7 @@ impl World<'_, '_, '_, '_, '_> {
                 println!("  said {said}, answered {answered}, confirmed {confirmed}");
                 // About 20 packets are always on their way, so each request takes 20 ms.
                 assert!(said > 100 && answered > 15 * most_open);
-                // If the program gives up while the queue is full, the confirmation is lost.
-                assert!(!patient || confirmed >= answered);
+                assert!(confirmed >= answered, "a confirmation is lost");
                 self.shared.says.set(Says::Nothing);
                 self.shared.patient.set(false);
                 // What still waits is of no interest.
@@ -883,14 +938,33 @@ impl World<'_, '_, '_, '_, '_> {
         self.shared.patient.set(false);
     }
 
-    /// Without a subscription, nobody hears an answer. It does not wait for one either.
+    /// Without a subscription, nobody would hear the answer. So the device takes nothing, and says why. The one
+    /// Hello is still there.
     async fn not_subscribed(&self) {
         let phone = Hand::connect(self.air, 1, self.one).await;
         assert!(pair(&phone.link).await);
-        phone.write(&[&[0x80, 10, 0], &HELLO[..]].concat()).await;
-        assert!(phone.is_quiet().await);
+        let hello = [&[0x80, 10, 0], &HELLO[..]].concat();
+        let improper = [1, 0x12, REQUEST as u8, 0, 0xFD];
+        // Telemetry does not count.
+        let subscribe = async |to: u16, on| {
+            phone.say(&[0x12, to as u8, 0, on, 0]).await;
+            assert_eq!(phone.hear().await, [0x13]);
+        };
+        for _ in 0..2 {
+            phone.write_without_waiting(&hello).await;
+            assert_eq!(phone.hear().await, improper);
+            assert!(phone.is_quiet().await);
+            subscribe(REQUEST + 6, 1).await;
+        }
         phone.subscribe().await;
         assert!(phone.is_quiet().await);
+        // The first half of a message is of no use after the subscription has ended.
+        phone.write(&[0x80, 10, 0, 0, 1]).await;
+        subscribe(REQUEST + 3, 0).await;
+        phone.write_without_waiting(&[1, 1, 0]).await;
+        assert_eq!(phone.hear().await, improper);
+        phone.subscribe().await;
+        assert_eq!(phone.ask(&HELLO, 9).await, WELCOME);
         assert_eq!(phone.ask(&HELLO, 9).await, refused(0, 1, NOT_NOW));
         phone.close(self.shared).await;
     }
@@ -1035,6 +1109,7 @@ pub async fn run() {
                     boxed(|| world.reads_without_pairing()),
                 )
                 .await;
+                step("goes_away", boxed(|| world.goes_away())).await;
                 step("ignores_the_end", boxed(|| world.ignores_the_end())).await;
                 step("take_turns", boxed(|| world.take_turns())).await;
                 step(

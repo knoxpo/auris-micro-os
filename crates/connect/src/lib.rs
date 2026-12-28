@@ -142,8 +142,9 @@ pub enum Ended {
     Disconnected(Reason),
     /// The phone took too long in this stage, so the device has disconnected it.
     TooSlow(Stage),
-    /// Something waited for 5 seconds and could not be sent to the phone, so the device has disconnected it.
-    /// The fault can be that of another phone, see [`Session`].
+    /// The phone took nothing for 4 seconds, or asked more and more without waiting for the answers. So the
+    /// device has disconnected it. This also comes if the device itself has had no memory to send anything for
+    /// 5 seconds.
     Stuck,
 }
 
@@ -176,8 +177,7 @@ pub enum Asked<'a, C> {
 ///
 /// If the program always has something to send, that and what the phone writes take turns.
 ///
-/// All phones share one queue in the Bluetooth host. A phone that takes no packets fills it, and then the
-/// others wait too. A phone that has not paired can do that, and a good one can be disconnected for it.
+/// A phone that takes no packets does not keep the others waiting, and has to go after 4 seconds.
 pub struct Session<'c, 'p> {
     service: &'c Connect,
     /// `None` after the end.
@@ -202,10 +202,7 @@ pub struct Session<'c, 'p> {
 
 impl<'p> Session<'_, 'p> {
     /// Waits until something happens. It can be given up while it waits, for example with `select`, and
-    /// then the next call goes on. Only the confirmation of a write gets lost if it is given up while many
-    /// packets are still on their way. A program that always sends and often gives up would lose most of
-    /// them, and a phone that misses one can write nothing more. So it should send on [`Next::Sent`], and
-    /// seldom give up.
+    /// then the next call goes on. Nothing gets lost.
     pub async fn next(&mut self) -> Next<'p> {
         loop {
             // Also for a phone that never stops writing.
@@ -232,6 +229,7 @@ impl<'p> Session<'_, 'p> {
                 self.event_was_last = self.event.is_some();
                 self.event_is_next = false;
                 match self.event.take() {
+                    Some(Event::Disconnected(Reason::STUCK)) => self.end(Ended::Stuck),
                     Some(Event::Disconnected(reason)) => self.end(Ended::Disconnected(reason)),
                     Some(Event::Paired) => self.progress.reached(Stage::Hello),
                     Some(Event::Write(write)) => {
@@ -355,13 +353,23 @@ impl<'p> Session<'_, 'p> {
         };
         // Without encryption, the host would not have let it through.
         self.progress.reached(Stage::Hello);
-        match self.joiner.put(&frame, Instant::now().as_millis() as u32) {
-            Ok(message) => self.message_waits = message.is_some(),
-            Err(refusal) => self.sending.reply.put(&refusal.answer()),
+        // Nobody would hear the answer. For Hello that would be Welcome, which comes only once.
+        let listens = self.phone.as_ref()?.has_subscribed(&self.service.reply);
+        if listens {
+            match self.joiner.put(&frame, Instant::now().as_millis() as u32) {
+                Ok(message) => self.message_waits = message.is_some(),
+                Err(refusal) => self.sending.reply.put(&refusal.answer()),
+            }
         }
+        let tell = async {
+            match listens {
+                true => write.accept().await,
+                false => write.refuse_without_subscription().await,
+            }
+        };
         let stuck = Instant::now() + sending::LIMIT;
         let end = self.deadline().map_or(stuck, |end| end.min(stuck));
-        if let Either::Second(()) = select(write.accept(), Timer::at(end)).await
+        if let Either::Second(()) = select(tell, Timer::at(end)).await
             && end == stuck
         {
             self.end(Ended::Stuck);
@@ -396,12 +404,12 @@ impl<'p> Session<'_, 'p> {
                 None => pending().await,
             }
         });
-        // One call for all of this, because giving it up can lose the answer to a read.
         let mut next = pin!(async {
-            match has_event {
-                true => pending().await,
-                false => phone.next().await,
+            // The event stays until its turn comes, and only the end is more urgent.
+            if has_event {
+                phone.has_ended().await;
             }
+            phone.next().await
         });
         let notify = async |line, frame: &Frame| {
             let value = match line {
