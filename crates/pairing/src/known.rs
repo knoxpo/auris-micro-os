@@ -115,9 +115,10 @@ impl Proved {
     /// are in flash and the old ones are erased. After an error or a power cut it is either the old or the new
     /// ones, and with the old ones the phone has to pair once more, but needs no label code.
     ///
-    /// `bond` is as in [`crate::Proof`]. **It has to come from the connection of this proof.** `taken` is the place
-    /// of a known phone that has the same address, as the reason `Taken` of `auris::bluetooth` names it. If that
-    /// is another phone, this one is refused, so that no phone can take the address of another one.
+    /// `bond` is `to_bytes` of the key that `auris::bluetooth` gives. **It has to come from the connection of this
+    /// proof.** `taken` is the place of a known phone that has the same address, as the reason `Taken` of
+    /// `auris::bluetooth` names it. If that is another phone, this one is refused, so that no phone can take the
+    /// address of another one.
     ///
     /// Give the list of [`phones`] to Bluetooth again afterwards.
     pub fn replace_bond<F: Flash>(

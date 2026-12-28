@@ -235,9 +235,8 @@ fn check(cx: ThreadCx) -> ! {
         places
     };
     let before = keys("while it is there");
-    let mut world = WORLD.lock(&cx, Deadline::NEVER).unwrap();
-    world.as_mut().unwrap().proof = KnownProof::new(&hello, &welcome);
-    drop(world);
+    // `None` writes nearly nothing itself, so only the drop can clear them.
+    *WORLD.lock(&cx, Deadline::NEVER).unwrap() = None;
     let after = keys("after it");
     let good = left == 0 && before.iter().all(|&n| n > 0) && after == [0, 0];
     println!("known-phone: {}", if good { "ok" } else { "FAILED" });

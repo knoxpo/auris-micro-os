@@ -731,6 +731,8 @@ fn the_reads_do_not_say_whether_a_phone_is_known() {
 #[test]
 fn flash_that_cannot_be_read_lets_nobody_in() {
     let mut d = device_with(1);
+    // The mark of a reset is in place of the name, so without a name there is nothing to read.
+    set_name(&mut d.storage, &mut d.flash, "Lamp").unwrap();
     let app = app(1, 1);
     let mut proof;
     let mut fails = 1;
