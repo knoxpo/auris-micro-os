@@ -83,6 +83,8 @@ impl Line {
             // Lines that are pasted can end like this.
             KeyCode::Char('j') => return self.enter(),
             KeyCode::Char('i') => return self.complete(commands),
+            // Some terminals send this for Backspace.
+            KeyCode::Char('h') => return self.key(KeyCode::Backspace.into(), commands),
             KeyCode::Char('l') => return Action::Clear,
             KeyCode::Char('z') if cfg!(unix) => return Action::Stop,
             KeyCode::Char('a') => self.cursor = 0,
@@ -240,6 +242,8 @@ mod tests {
             ("abc", "abc"),
             ("abc<<X", "aXbc"),
             ("abc<#", "ac"),
+            ("abc<^h", "ac"),
+            ("^ha", "a"),
             ("abc{*", "bc"),
             ("abc{x}y", "xabcy"),
             ("<<#*a>>", "a"),

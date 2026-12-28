@@ -291,13 +291,14 @@ impl Link {
                 self.asked = None;
             }
             (Step::Run(_, next), Reply::Output { at, text }) => {
-                asked.since = Instant::now();
                 // One that is behind came twice.
                 let ahead = at.wrapping_sub(*next) as i16;
                 if ahead > 0 {
                     events.push(Event::Missing(ahead as usize));
                 }
                 if ahead >= 0 {
+                    // Only something new shows that the command still runs.
+                    asked.since = Instant::now();
                     *next = at.wrapping_add(text.len() as u16);
                     events.push(Event::Output(text.to_owned()));
                 }

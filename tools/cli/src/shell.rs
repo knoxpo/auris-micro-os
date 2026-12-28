@@ -35,12 +35,19 @@ const KEY: Duration = Duration::from_millis(15);
 const MEMORY: usize = 1 << 20;
 /// After this long without an answer, a person sees what the command waits for.
 const SLOW: Duration = Duration::from_millis(1000);
+/// The device names its commands one by one. A person does not wait longer than this for all of them.
+const LIST: Duration = Duration::from_secs(5);
+/// A script gets an end, whatever the device sends.
+const LONGEST: Duration = Duration::from_secs(60);
+const MOST_OUTPUT: usize = 1 << 20;
 
 const CYAN: u8 = 6;
 const RED: u8 = 1;
 const YELLOW: u8 = 3;
 
 const NOT_KNOWN: &str = "nobody knows if this command ran, because its answer did not come. The device may have restarted, or the cable has a problem. Look before you run it again";
+/// Behind what happened to the cable.
+const HINT: &str = "Nobody knows if this command ran. Look before you run it again";
 const UNKNOWN_COMMAND: &str = "the device has no such command. `help` lists them";
 const WRONG_ARGUMENTS: &str = "the command does not take these arguments. `help` shows them";
 
@@ -102,21 +109,37 @@ fn silent(port: &Path, heard: bool) -> Failure {
 /// For a script: runs one command. What the program prints meanwhile is left out.
 fn run_one(link: &mut Link, port: &Path, line: &str, json: bool) -> Result<String, Failure> {
     link.run(line)?;
+    let limit = Instant::now() + longest();
     let mut log = Log::new(usize::MAX);
     let mut missing = 0;
+    let mut received = 0;
     let mut lost = None;
     let end = 'end: loop {
         if STOP.load(Ordering::Relaxed) {
             if link.give_up() == End::Silent {
-                return Err(Failure::failed("stopped by Ctrl-C, and no command ran"));
+                return Err(Failure::interrupted(
+                    "stopped by Ctrl-C, and no command ran",
+                ));
             }
+            break End::Unknown;
+        }
+        let too_much = match () {
+            () if received + missing > MOST_OUTPUT => Some("it printed more than 1 MiB"),
+            () if Instant::now() > limit => Some("it did not end in 60 seconds"),
+            () => None,
+        };
+        if let Some(why) = too_much {
+            link.give_up();
+            lost = Some(Failure::device(format!(
+                "`auris shell` stopped waiting for the command, because {why}. It may still run"
+            )));
             break End::Unknown;
         }
         let events = match link.poll() {
             Ok(events) => events,
             Err(e) => match link.give_up() {
                 End::Unknown => {
-                    lost = Some(e);
+                    lost = Some(e.with_hint(HINT));
                     break End::Unknown;
                 }
                 _ => return Err(e),
@@ -127,7 +150,10 @@ fn run_one(link: &mut Link, port: &Path, line: &str, json: bool) -> Result<Strin
         }
         for event in events {
             match event {
-                Event::Output(bytes) => log.add(&bytes),
+                Event::Output(bytes) => {
+                    received += bytes.len();
+                    log.add(&bytes);
+                }
                 Event::Missing(count) => {
                     missing += count;
                     log.note(&lost_output(count));
@@ -159,10 +185,7 @@ fn run_one(link: &mut Link, port: &Path, line: &str, json: bool) -> Result<Strin
         End::UnknownCommand => return Err(Failure::usage(UNKNOWN_COMMAND)),
         End::WrongArguments => return Err(Failure::usage(WRONG_ARGUMENTS)),
         End::Failed(problem) => Failure::failed(problem),
-        End::Unknown => {
-            let why = lost.map(|e| format!("{}. So ", e.message()));
-            Failure::device(why.unwrap_or_default() + NOT_KNOWN)
-        }
+        End::Unknown => lost.unwrap_or_else(|| Failure::device(NOT_KNOWN)),
     };
     if !json && !output.is_empty() {
         print(&output);
@@ -170,6 +193,17 @@ fn run_one(link: &mut Link, port: &Path, line: &str, json: bool) -> Result<Strin
     Err(failure
         .with_field("output", string(&output))
         .with_field("missing_bytes", missing.to_string()))
+}
+
+fn longest() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(seconds) = std::env::var("AURIS_TEST_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        return Duration::from_secs(seconds);
+    }
+    LONGEST
 }
 
 fn lost_output(count: usize) -> String {
@@ -182,6 +216,10 @@ struct Session<'a> {
     port: &'a Path,
     device: Device,
     commands: Vec<Command>,
+    /// Since when the device names its commands.
+    listing: Option<Instant>,
+    /// Another program or version runs, and perhaps it has other commands.
+    is_new: bool,
     line: Line,
     /// What the program prints, and what the commands print. Apart, because one can break into a line of
     /// the other.
@@ -271,6 +309,8 @@ impl<'a> Session<'a> {
                 version: String::new(),
             },
             commands: Vec::new(),
+            listing: None,
+            is_new: false,
             line: Line::default(),
             program: Printed::new(true),
             output: Printed::new(false),
@@ -278,11 +318,20 @@ impl<'a> Session<'a> {
             waiting: VecDeque::new(),
             asked: Instant::now(),
         };
-        let mut listed = 0;
+        let mut is_told = false;
         session.link.open()?;
         while session.link.is_busy() {
-            if STOP.load(Ordering::Relaxed) || signals::ended() {
+            if STOP.load(Ordering::Relaxed) {
+                return Err(Failure::interrupted(
+                    "stopped by Ctrl-C, and no command ran",
+                ));
+            }
+            if signals::ended() {
                 return Ok(None);
+            }
+            if !is_told && session.asked.elapsed() > SLOW {
+                is_told = true;
+                print("Asking the device");
             }
             if signals::stopped() {
                 signals::stop();
@@ -295,18 +344,15 @@ impl<'a> Session<'a> {
                 match event {
                     Event::Program(bytes) => session.program.add(&bytes, &mut session.above),
                     Event::End(_) => return Err(silent(session.port, session.link.heard)),
-                    Event::Opened(device) => session.device = device,
-                    Event::Listed(command) => {
-                        session.commands.extend(command);
-                        listed += 1;
+                    Event::Opened(device) => {
+                        session.device = device;
+                        session.list()?;
                     }
+                    Event::Listed(command) => session.listed(command)?,
                     Event::Output(_) | Event::Missing(_) => {}
                 }
             }
-            // One after the other. If one does not come, only Tab knows less.
-            if !session.link.is_busy() && listed < session.device.commands {
-                session.link.list(listed)?;
-            }
+            session.end_long_list();
         }
         let Device { name, version, .. } = &session.device;
         session.above.push(vec![
@@ -317,6 +363,60 @@ impl<'a> Session<'a> {
             ),
         ]);
         Ok(Some(session))
+    }
+
+    /// Asks for the commands, one after the other.
+    fn list(&mut self) -> Result<(), Failure> {
+        self.commands.clear();
+        self.is_new = false;
+        if self.device.commands == 0 {
+            return Ok(());
+        }
+        self.listing = Some(Instant::now());
+        self.link.list(0)
+    }
+
+    /// Takes a command, and asks for the next one. If one does not come, nobody waits for those behind it.
+    fn listed(&mut self, command: Option<Command>) -> Result<(), Failure> {
+        let Some(command) = command else {
+            self.end_list();
+            return Ok(());
+        };
+        self.commands.push(command);
+        let next = self.commands.len() as u8;
+        if next < self.device.commands {
+            return self.link.list(next);
+        }
+        self.listing = None;
+        Ok(())
+    }
+
+    fn end_long_list(&mut self) {
+        if self.listing.is_some_and(|start| start.elapsed() > LIST) {
+            self.link.give_up();
+            self.end_list();
+        }
+    }
+
+    /// The list stays as it is. Only Tab knows less then.
+    fn end_list(&mut self) {
+        self.listing = None;
+        let note =
+            "--- the device did not name all its commands, so Tab does not know them all ---";
+        self.above.push(vec![coloured(YELLOW, note)]);
+    }
+
+    /// Takes all that the device sent.
+    fn poll(&mut self) -> Result<(), Failure> {
+        for event in self.link.poll()? {
+            self.take(event)?;
+        }
+        self.end_long_list();
+        if self.is_new && !self.link.is_busy() {
+            self.asked = Instant::now();
+            self.list()?;
+        }
+        Ok(())
     }
 
     fn run(mut self) -> Result<(), Failure> {
@@ -344,18 +444,13 @@ impl<'a> Session<'a> {
                 }
                 screen.forget();
             }
-            let events = match self.link.poll() {
-                Ok(events) => events,
-                Err(e) => {
-                    let was_sent = self.link.give_up() == End::Unknown;
-                    screen.draw(&mut self)?;
-                    screen.leave()?;
-                    full_screen::give_back();
-                    return Err(if was_sent { e.with_hint(NOT_KNOWN) } else { e });
-                }
-            };
-            for event in events {
-                self.take(event);
+            if let Err(e) = self.poll() {
+                let was_sent = self.link.give_up() == End::Unknown;
+                self.output.finish(&mut self.above);
+                screen.draw(&mut self)?;
+                screen.leave()?;
+                full_screen::give_back();
+                return Err(if was_sent { e.with_hint(HINT) } else { e });
             }
             #[cfg(debug_assertions)]
             if std::env::var_os("AURIS_TEST_PANIC").is_some() {
@@ -374,7 +469,7 @@ impl<'a> Session<'a> {
     }
 
     /// Takes what the device sent.
-    fn take(&mut self, event: Event) {
+    fn take(&mut self, event: Event) -> Result<(), Failure> {
         match event {
             Event::Program(bytes) => self.program.add(&bytes, &mut self.above),
             Event::Output(bytes) => self.output.add(&bytes, &mut self.above),
@@ -388,12 +483,15 @@ impl<'a> Session<'a> {
                 let note = format!("--- {name} {version} runs now ---");
                 self.above.push(vec![coloured(YELLOW, note)]);
                 self.device = device;
+                // Once the command has ended.
+                self.is_new = true;
             }
-            Event::Opened(_) | Event::Listed(_) => {}
+            Event::Opened(_) => {}
+            Event::Listed(command) => self.listed(command)?,
             Event::End(end) => {
                 self.output.finish(&mut self.above);
                 let problem = match end {
-                    End::Worked => return,
+                    End::Worked => return Ok(()),
                     End::Failed(problem) => problem,
                     End::UnknownCommand => UNKNOWN_COMMAND.into(),
                     End::WrongArguments => WRONG_ARGUMENTS.into(),
@@ -403,6 +501,7 @@ impl<'a> Session<'a> {
                 self.above.push(vec![coloured(RED, problem)]);
             }
         }
+        Ok(())
     }
 
     /// Waits a moment for keys, and stops at the first one that asks for something. Those that come while
@@ -417,7 +516,10 @@ impl<'a> Session<'a> {
             if self.link.is_busy() && is_ctrl_c {
                 self.waiting.clear();
                 let end = self.link.give_up();
-                self.take(Event::End(end));
+                match self.listing {
+                    Some(_) => self.end_list(),
+                    None => self.take(Event::End(end))?,
+                }
             } else {
                 self.waiting.push_back(key);
             }

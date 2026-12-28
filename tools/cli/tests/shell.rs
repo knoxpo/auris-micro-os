@@ -19,8 +19,10 @@ use std::{
 };
 
 use auris_crash::{Kind, Record, Text};
-use auris_link::Reader;
-use auris_shell::{Activity, BUFFER, Device, NotChanged, Shell, State, Thread};
+use auris_link::{Reader, Receiver, encode, room};
+use auris_shell::{
+    Activity, BUFFER, Device, MAX_FRAME, NotChanged, Reply, Request, Shell, State, Thread,
+};
 use common::{Board, CTRL_C, DOWN, ENTER, MAKING, Terminal, UP, auris};
 
 /// What happens to a frame on the way.
@@ -251,22 +253,11 @@ impl Running {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        self.board.unlock();
-        let mut command = auris(Path::new("/"));
-        // Without `lsof`, which would find this test itself at the port.
-        command.env("PATH", "");
-        command.args(["shell", "--port", &self.board.name]);
-        command.args(args);
-        command
+        command(&self.board, args)
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        let mut command = self.command(args);
-        command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let making = MAKING.lock();
-        let child = command.spawn().unwrap();
-        drop(making);
-        child.wait_with_output().unwrap()
+        run(self.command(args))
     }
 
     fn open(&self) -> Terminal {
@@ -282,6 +273,115 @@ impl Drop for Running {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.thread.take().unwrap().join();
     }
+}
+
+fn command(board: &Board, args: &[&str]) -> Command {
+    board.unlock();
+    let mut command = auris(Path::new("/"));
+    // Without `lsof`, which would find this test itself at the port.
+    command.env("PATH", "");
+    command.args(["shell", "--port", &board.name]);
+    command.args(args);
+    command
+}
+
+fn run(mut command: Command) -> Output {
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let making = MAKING.lock();
+    let child = command.spawn().unwrap();
+    drop(making);
+    child.wait_with_output().unwrap()
+}
+
+/// A device that says whatever a test wants, also what no shell of Auris says.
+struct Played {
+    board: Board,
+    requests: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Played {
+    /// `answer` gets each request with its number, and nothing every few milliseconds. It returns what the
+    /// device sends.
+    fn new(mut answer: impl FnMut(Option<(u16, Request)>) -> Vec<u8> + Send + 'static) -> Self {
+        let board = Board::new();
+        let mut line = board.chip();
+        // What nobody reads is lost, as on a real line.
+        // SAFETY: the file is open, and the calls only change its settings.
+        unsafe {
+            let settings = libc::fcntl(line.as_raw_fd(), libc::F_GETFL);
+            libc::fcntl(line.as_raw_fd(), libc::F_SETFL, settings | libc::O_NONBLOCK);
+        }
+        let requests = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (count, stopped) = (requests.clone(), stop.clone());
+        let thread = thread::spawn(move || {
+            let mut receiver = Receiver::<{ MAX_FRAME + 2 }>::new();
+            let mut bytes = [0; 4096];
+            while !stopped.load(Ordering::Relaxed) {
+                let arrived = line.read(&mut bytes).unwrap_or(0);
+                for &byte in &bytes[..arrived] {
+                    let Some(frame) = receiver.take(byte) else {
+                        continue;
+                    };
+                    let request = Request::read(&frame).unwrap();
+                    count.fetch_add(1, Ordering::Relaxed);
+                    let _ = line.write(&answer(Some((frame.number, request))));
+                }
+                let _ = line.write(&answer(None));
+                sleep(Duration::from_millis(5));
+            }
+        });
+        Self {
+            board,
+            requests,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn wait_for_requests(&self, count: usize) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.requests.load(Ordering::Relaxed) < count {
+            assert!(Instant::now() < end, "no request came");
+            sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Drop for Played {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let _ = self.thread.take().unwrap().join();
+    }
+}
+
+fn frame(number: u16, reply: Reply) -> Vec<u8> {
+    let mut buffer = [0; room(MAX_FRAME)];
+    let bytes = encode(&mut buffer, reply.kind(), number, |to| reply.write(to));
+    bytes.unwrap().to_vec()
+}
+
+fn opened(number: u16, session: u32, minor: u16, commands: u8) -> Vec<u8> {
+    let reply = Reply::Opened {
+        session,
+        version: [0, minor, 0],
+        state: State::Confirmed,
+        commands,
+        name: "lamp",
+    };
+    frame(number, reply)
+}
+
+fn listed(number: u16, name: &str) -> Vec<u8> {
+    let reply = Reply::Command {
+        app: "",
+        name,
+        arguments: "",
+        help: "Helps",
+    };
+    frame(number, reply)
 }
 
 fn play(line: &mut File, chip: &Mutex<Chip>, stop: &AtomicBool) {
@@ -765,4 +865,188 @@ fn it_can_be_stopped_and_goes_on() {
     run.press("\x04");
     run.press("echo code $?\r");
     run.wait_for("code 0");
+}
+
+/// Output that has come before is no sign that the command still runs.
+#[test]
+fn old_output_does_not_keep_it_waiting() {
+    let mut running = None;
+    let mut ticks = 0;
+    let device = Played::new(move |request| {
+        match request {
+            Some((number, Request::Open { session })) => return opened(number, session, 3, 0),
+            Some((number, _)) => running = Some(number),
+            None => ticks += 1,
+        }
+        match running {
+            Some(number) if ticks % 50 == 0 => frame(number, Reply::Output { at: 0, text: b"x" }),
+            _ => Vec::new(),
+        }
+    });
+    let output = run(command(&device.board, &["x"]));
+    assert_ends(&output, 3, "x\n", "because its answer did not come");
+}
+
+/// New output that never ends: a little at a time, and as much as the line takes.
+#[test]
+fn a_command_for_a_script_has_limits() {
+    for (size, why) in [(1, "did not end in 60 seconds"), (113, "more than 1 MiB")] {
+        let mut running = None;
+        let mut at = 0u16;
+        let device = Played::new(move |request| {
+            match request {
+                Some((number, Request::Open { session })) => return opened(number, session, 3, 0),
+                Some((number, _)) => running = Some(number),
+                None => {}
+            }
+            let Some(number) = running else {
+                return Vec::new();
+            };
+            let mut out = Vec::new();
+            for _ in 0..size {
+                let text = &[b'y'; 113][..size];
+                out.extend(frame(number, Reply::Output { at, text }));
+                at = at.wrapping_add(size as u16);
+            }
+            out
+        });
+        let mut command = command(&device.board, &["x"]);
+        if size == 1 {
+            command.env("AURIS_TEST_SECONDS", "2");
+        }
+        let output = run(command);
+        assert_eq!(output.status.code(), Some(3), "{size}");
+        let said = text(&output.stderr);
+        let end = &said[said.len().saturating_sub(300)..];
+        assert!(end.contains(why) && end.contains("may still run"), "{end}");
+        assert!(output.stdout.starts_with(b"y"), "what came is still shown");
+    }
+}
+
+/// A person gets to type soon, also if the device names no command, or each one very late.
+#[test]
+fn a_list_that_does_not_come_holds_up_nobody() {
+    for is_late in [false, true] {
+        let mut late = None;
+        let device = Played::new(move |request| {
+            match request {
+                Some((number, Request::Open { session })) => {
+                    return opened(number, session, 3, 255);
+                }
+                Some((number, Request::List { command })) if is_late => {
+                    late = Some((Instant::now(), number, command));
+                }
+                Some((number, Request::Run { .. })) => {
+                    let (length, problem) = (0, None);
+                    return frame(number, Reply::Ended { length, problem });
+                }
+                _ => {}
+            }
+            match late {
+                Some((since, number, command)) if since.elapsed().as_millis() > 700 => {
+                    late = None;
+                    listed(number, &format!("command-{command}"))
+                }
+                _ => Vec::new(),
+            }
+        });
+        let start = Instant::now();
+        let mut terminal = Terminal::start(command(&device.board, &[]), 24, 100);
+        terminal.wait_for("Asking the device");
+        terminal.wait_for("did not name all its commands");
+        terminal.wait_for("Ctrl-D ends\nlamp>");
+        assert!(start.elapsed() < Duration::from_secs(15));
+        terminal.press("com\t");
+        let text = terminal.screen.text();
+        assert_eq!(text.ends_with("lamp> command-"), is_late, "{text}");
+        terminal.press("\x15\x04");
+        assert_eq!(terminal.end(), Some(0));
+    }
+}
+
+/// The new program may have other commands, so Tab must not offer the old ones.
+#[test]
+fn another_version_is_asked_for_its_commands() {
+    let mut is_new = false;
+    let device = Played::new(move |request| match request {
+        Some((number, Request::Open { session })) if is_new => opened(number, session, 4, 2),
+        Some((number, Request::Open { session })) => opened(number, session, 3, 1),
+        Some((number, Request::List { command })) => {
+            let names = if is_new {
+                ["alpha", "beta"]
+            } else {
+                ["cmd", ""]
+            };
+            listed(number, names[usize::from(command)])
+        }
+        Some((number, Request::Run { .. })) => {
+            is_new = true;
+            let (length, problem) = (0, None);
+            frame(number, Reply::Ended { length, problem })
+        }
+        None => Vec::new(),
+    });
+    let mut terminal = Terminal::start(command(&device.board, &[]), 24, 100);
+    terminal.wait_for("Ctrl-D ends\nlamp>");
+    terminal.press("c\t");
+    assert!(terminal.screen.text().ends_with("lamp> cmd"));
+    terminal.press(ENTER);
+    // The next line is typed while it still asks for the list.
+    terminal.press("cmd\ra\t");
+    terminal.wait_for("--- lamp 0.4.0, confirmed runs now ---");
+    terminal.wait_for("\nlamp> alpha");
+    terminal.press("\x15c\t");
+    let text = terminal.screen.text();
+    assert!(text.ends_with("lamp> c"), "{text}");
+}
+
+#[test]
+fn an_unplugged_board_loses_no_output() {
+    let device = Played::new(|request| match request {
+        Some((number, Request::Open { session })) => opened(number, session, 3, 0),
+        Some((number, _)) => frame(
+            number,
+            Reply::Output {
+                at: 0,
+                text: b"half",
+            },
+        ),
+        None => Vec::new(),
+    });
+    let mut terminal = Terminal::start(command(&device.board, &[]), 24, 100);
+    terminal.wait_for("Ctrl-D ends\nlamp>");
+    terminal.press("x\r");
+    device.wait_for_requests(3);
+    terminal.press("");
+    drop(device);
+    assert_eq!(terminal.end(), Some(3));
+    let text = terminal.screen.text();
+    assert!(text.contains("\nhalf\n"), "{text}");
+    assert!(text.contains("Check the cable. Nobody knows"), "{text}");
+}
+
+/// As when Ctrl-C ends any other program. After the command was sent, it matters more that nobody knows.
+#[test]
+fn ctrl_c_has_an_exit_code_of_its_own() {
+    for (answers, args, code, why) in [
+        (
+            false,
+            &["x"][..],
+            130,
+            "stopped by Ctrl-C, and no command ran",
+        ),
+        (false, &[], 130, "stopped by Ctrl-C, and no command ran"),
+        (true, &["x"], 3, "nobody knows if this command ran"),
+    ] {
+        let device = Played::new(move |request| match request {
+            Some((number, Request::Open { session })) if answers => opened(number, session, 3, 0),
+            _ => Vec::new(),
+        });
+        let mut terminal = Terminal::start(command(&device.board, args), 24, 100);
+        device.wait_for_requests(1 + usize::from(answers));
+        terminal.press(CTRL_C);
+        assert_eq!(terminal.end(), Some(code), "{args:?}");
+        let text = terminal.screen.text();
+        assert!(text.contains(why), "{text}");
+    }
 }
