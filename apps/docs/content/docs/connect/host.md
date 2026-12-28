@@ -49,7 +49,7 @@ The [driver of the ESP32](radio-copy.md) does. It is the only one so far.
 
 ## Pairing
 
-The host pairs with LE Secure Connections. The older way of pairing is switched off. Keys are not stored. A program can choose [when a phone may pair](device.md#who-may-pair), but nothing proves who the phone is.
+The host pairs with LE Secure Connections. The older way of pairing is switched off. A program can choose [when a phone may pair](device.md#who-may-pair) and [keep its keys](device.md#let-a-phone-come-back), but nothing proves who the phone is.
 
 ## What was tested
 

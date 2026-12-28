@@ -1,7 +1,7 @@
 ---
 description: The decorators, types and calls of auris::bluetooth, with the feature bluetooth.
 branch: feature/connect-bluetooth
-code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates/macros/src/bluetooth.rs]
+code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates/bluetooth-device/src/key.rs, crates/macros/src/bluetooth.rs]
 ---
 
 # Bluetooth
@@ -12,7 +12,7 @@ These names are in the module `auris::bluetooth`, with the feature `bluetooth` o
 
 | Above | Write | Settings |
 |---|---|---|
-| A struct of services | `#[bluetooth::device(...)]` | `name`, 1 to 29 bytes. `connections`, how many phones at once, or 1 without it |
+| A struct of services | `#[bluetooth::device(...)]` | `name`, 1 to 29 bytes. `connections`, how many phones at once, or 1 without it. `remember`, without a value, to [let phones come back](../../connect/device.md#let-a-phone-come-back) |
 | A struct of values | `#[bluetooth::service(...)]` | `uuid` |
 | A field of a service | `#[value(...)]` | See below |
 
@@ -40,6 +40,10 @@ The device gets a function `run`. `Lamp::run(bluetooth, serve).await` runs the a
 ::api-inside crates/bluetooth-device/src/lib.rs Phone
 
 ::api-inside crates/bluetooth-device/src/lib.rs Event
+
+::api-inside crates/bluetooth-device/src/key.rs Key
+
+::api-inside crates/bluetooth-device/src/key.rs NoKey
 
 ::api-inside crates/bluetooth-device/src/lib.rs Write
 

@@ -77,6 +77,7 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 - **A service** is a group of values, and a **value** is what Bluetooth calls a characteristic. Each has a UUID, a long number that phones know it by. Make a random one for your service.
 - **`serve` runs as long as the device does.** It waits for a phone, handles what the phone does, and starts again.
 - **Call `next` again and again**, even if the program does not care about events. Reads are answered in there.
+- **Await `run` at once**, as here, or use `pin!` on it. It is large, and each time it is moved, the stack has to hold it once more.
 - **Leave the inner loop after `Disconnected`**, so that `phone` is dropped. Until then, the same phone cannot come back.
 - **A write that does not fit the type is refused**, and the program never sees it. `write.refuse()` refuses one that fits.
 
@@ -105,7 +106,36 @@ lamp.allow_pairing_until(Instant::now() + Duration::from_secs(60));
 Two limits matter for a product:
 
 - **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. A way to prove the owner is [planned](../../../../../proposals/connect-protocol.md), and not decided.
-- **Keys are not stored.** A phone pairs again on each connection, so it needs such a time each time.
+- **Without more, no keys are kept.** A phone pairs again on each connection, so it needs such a time each time.
+
+One phone can pair at a time. Another one that asks meanwhile is refused.
+
+## Let a phone come back
+
+With `remember`, the program can keep the keys of up to 4 phones. Such a phone comes back at any time, also after a restart of the device, and nobody has to press a button:
+
+```rust
+#[bluetooth::device(name = "Auris lamp", remember)]
+```
+
+Your program does the storing:
+
+1. **At the start**, read the stored keys and call `lamp.know(keys)`, before the first `advertise`. Each phone has a place, from 0 to 3. Bytes become a key with `Key::from_bytes`, which gives `None` for empty ones.
+2. **After `Event::Paired`**, `phone.key()` gives the key. Store its 40 bytes of `key.to_bytes()`.
+3. **When it is stored**, read all keys again and call `know` with them. Only now is the phone remembered. If the power goes before, it has to pair again.
+4. **`Event::Known(place)`** says that a phone has come back.
+
+To forget a phone, erase its key, call `know` with the others, and drop its `Phone` if it is connected.
+
+- **Known does not mean allowed.** It says only that this is the same phone as before. Who may do what is up to your program.
+- **The keys are secret.** Who can read them can come in as that phone. Do not print them. The flash is not encrypted.
+- **Store in another thread.** Flash is slow. While a task waits for it, only its own phone waits.
+- **Store each phone as one record**, so that a power cut leaves all of it or nothing.
+- `phone.key()` can fail. `NotKept` means that the phone does not want to be remembered, or that all places are taken. `Taken(place)` means that a phone with this address is known, and this one has not used its key. It may be the same phone after someone removed the device in its settings, or a stranger who uses the address. The known one keeps its place until your program forgets it.
+- **While a stranger with the address of a known phone is connected**, the known one cannot get in. The stranger gets nothing that needs pairing.
+- **After an update that moves values**, a known phone may still use the old places, because the device cannot tell it yet. Until then, forget the phones after such an update, or [add new values at the end](#when-you-change-the-values).
+
+The `auris` package has no storage for programs yet, so this is only for those who bring their own. It was tested on a computer with simulated phones, and **not with a real phone or on an ESP32**.
 
 ## More than one phone
 
@@ -130,16 +160,18 @@ Add a new value at the end of the last service. Then the older ones keep their n
 
 | | |
 |---|---|
-| Flash | 394 KiB for the whole `bluetooth` example |
-| Main data RAM | 50,684 bytes in that example, with all stacks |
+| Flash | 401 KiB for the whole `bluetooth` example. `remember` adds about 7 KiB, without the part that stores |
+| Main data RAM | 59,516 bytes in that example, with all stacks. `remember` adds 384 |
 | Upper data RAM | 49,152 bytes, for the radio |
-| Stack of the thread | 16 KiB. The older version of the example used 12,352 bytes |
+| Stack of the thread | 24 KiB. That is calculated, and was not measured on the ESP32 yet |
 
 A program without the feature holds none of it. The first three are [from the build](https://github.com/knoxpo/auris-micro-os/tree/main/benchmarks).
 
 ## What it does not have
 
-- Stored keys, and addresses that change. So the device can be recognised by its address
+- An address that changes. So the device can be recognised by it
+- Subscriptions that stay. A known phone has to subscribe again on each connection
+- A message to known phones that the layout has changed
 - A code to type in when pairing
 - Values over 248 bytes in one write or notification
 - More than 9 values with `notify` in one device. They do not compile

@@ -1,7 +1,7 @@
 # Proposal: pairing, permissions and ownership
 
 Status: **proposal of 28 December 2026, not agreed.** Only step 1 and the start of step 2 are built, in
-`crates/pairing`, which does not depend on the open questions. It follows the [protocol of
+`crates/pairing`, and step 3 in `auris::bluetooth`. They do not depend on the open questions. It follows the [protocol of
 Auris Connect](connect-protocol.md), whose eight decisions are agreed, and answers what was left open
 there: whether Auris uses the package `spake2plus`. [What the owner has to
 decide](#what-the-owner-has-to-decide) is at the end.
@@ -224,7 +224,7 @@ open.
 | If | Then |
 |---|---|
 | The app was installed again | Button and label. It keeps its role, if the connection uses the stored Bluetooth keys. In a new Bluetooth pairing anyone can claim an address, so that alone is not enough |
-| The phone has forgotten the device in its Bluetooth settings | Button, but no label: the app still has its key |
+| The phone has forgotten the device in its Bluetooth settings | Button, but no label: the app still has its key. The new Bluetooth key can only be stored after that proof, so this needs step 5 |
 | The device was reset | Button and label. The person may have to remove the device in the Bluetooth settings of the phone first. To be tried |
 | The owner has lost his phone | Factory reset |
 
@@ -240,10 +240,7 @@ Read on 28 December, while both were still being built. `connect-messages` was a
 | | 24 bytes free for sealing | `Joiner` refuses `C0`, `Frames` only writes `80`. After `verify`, both have to use only `C0` |
 | `auris::bluetooth` | `allow_pairing_until`, which is the button | |
 | | Values with up to 244 bytes, `notify`, `longest`, two connections | |
-| | `Event::Paired` | **It keeps no keys.** So a phone would have to pair anew on each connection, and that only works after the button. It needs a way to hand out the keys of a phone, take them back at the start, and say which phone has connected |
-
-TrouBLE 0.7.0 has calls for the last one (`with_bond_information`, `add_bond_information`). We have not tried
-them.
+| | `Event::Paired`, and since step 3 also `Phone::key`, `Device::know` and `Event::Known` | A way for the program to replace the key of a known phone after a proof. Until step 5 it has to forget the old one first |
 
 ## Steps
 
@@ -253,7 +250,7 @@ The new code goes into `crates/pairing`. It knows neither Bluetooth nor a chip, 
 |---|---|---|---|
 | 1 | Rules and records: 60 seconds, tries, waits, one proof, phones, owner, reset. More room in `crates/storage` | With a simulated flash, the power goes at every write. No try comes back, there are never two owners, and no phone is there in part. The count also works with full settings | **Now** |
 | 2 | `auris provision`: device ID, code, text of the QR code, factory data | A second version in Python gets the same values. A damaged copy is replaced by the other. The code is only on the label file, in no other output | **Now**: ID, code and QR text. After decisions 3 and 4: the rest |
-| 3 | Stored Bluetooth keys in `auris::bluetooth` | Two hosts on a computer: after a restart, a known phone connects without the button, and a new one does not | **Once** `connect-bluetooth` is finished |
+| 3 | Stored Bluetooth keys in `auris::bluetooth` | Two hosts on a computer: after a restart, a known phone connects without the button, and a new one does not | **Built**, and tested like that. [What it does](#stored-bluetooth-keys). Not on the ESP32, and with no real phone |
 | 4 | SPAKE2+, device side | The values of the RFC, 200 random cases against Python, all bad points and shares, and both sides against `spake2plus`. In the emulator, no secret is left on the stack. Size, stack and instructions are in the roadmap | After **decisions 1, 2 and 3** |
 | 5 | Proof with the phone key | Fixed test values from a second version. A replay, a changed byte and a swapped direction are refused | After decision 6 |
 | 6 | Sealing | Published test values of AES-CCM. Every changed bit, repeated or missing message is refused. No request without a seal passes after the proof | After decision 5 |
@@ -263,6 +260,83 @@ The new code goes into `crates/pairing`. It knows neither Bluetooth nor a chip, 
 | 10 | Outside review | Its findings are fixed. Until then, the documentation says that pairing is not reviewed | After 7, and before the format is frozen |
 
 **Steps 1, 3 and the first half of 2 do not depend on the library.** Only step 4 does.
+
+## Stored Bluetooth keys
+
+This is step 3. **A stored key says only that this is the same phone as before.** It is not allowed anything
+because of that. The proof with the phone key, step 5, comes on top.
+
+### One list
+
+The record of a phone in `crates/pairing` stays the only list. It holds the 40 bytes that `Key::to_bytes` gives:
+format, address, the key that resolves the changing address of a phone, and the key of the encryption.
+
+1. After `Event::Paired`, the program gets the key from `Phone::key` and gives it to `Pairing::finish` with the proof.
+2. When that is in flash, it reads all phones and hands them to `Device::know`, as at each start.
+3. `Device::know` always takes the whole list, and the host then has exactly these keys. So the Bluetooth part has
+   only a copy in memory, which cannot disagree for longer than one call.
+
+`auris::bluetooth` does not write to flash itself, and has no interface for a store. A record needs the proof, about
+which the Bluetooth part knows nothing. A store of its own would be the second list. The place in the list
+is the number in `Event::Known`, and `known` in `Pairing::start`.
+
+The program stores in another thread. Meanwhile the radio and other phones go on. Only the phone that is being stored
+waits for its answers.
+
+### What the host can do
+
+From the source of TrouBLE 0.7.0, and from the tests:
+
+| Question | Answer |
+|---|---|
+| Does it give out keys, and take them back? | Yes: `with_bond_information`, `add_bond_information`, `remove_bond_information` |
+| The changing address of an iPhone | It finds the phone with the resolving key, itself or through the list of the controller. Tested with a simulated phone, in both ways |
+| Can the device change its own address? | There is a call, `enable_privacy`. Not used and not tried. A phone needs our resolving key for that, so it has to come before the first devices are sold, or phones have to pair again |
+| The phone has forgotten the device | It can use values without `paired`. While pairing is open, it can pair, but `Phone::key` gives `Taken`, and the known key stays |
+| The device has forgotten the phone | The encryption fails, and the host disconnects. What an iPhone shows then is not known |
+| Can a phone get in with an older, weaker pairing? | No. The host is built without it, and refuses. That is a rule of the host, so it could not be broken on purpose without changing the host |
+
+These faults of the host mattered. `auris::bluetooth` works around them, except where the table says otherwise:
+
+| Fault | Now |
+|---|---|
+| It has one state of pairing for all connections. If a phone encrypts while another one pairs, the host ends | One pairing at a time. A known phone that comes in the middle of one loses its connection, and has to try again |
+| It believes the address that a phone claims while pairing. A stranger could name that of a known phone | The claim is checked before the host sees it. That of a known or connected phone makes the pairing fail |
+| It ends if three events of security wait and a phone asks for its key | The controller waits for a turn of the host first |
+| It ends if the controller refuses the list of addresses | The refusal is hidden. The host then finds phones itself |
+| It pairs with a wrong address in the calculation if only the host has resolved it, so pairing anew fails | It is told the address that the phone shows |
+| It gives subscriptions to an address, before any encryption | They are deleted on each connection |
+
+### Attacks and limits
+
+- **A stranger with the address of a known phone** gets no encryption, so no value with `paired`. He does not count as
+  known, and cannot replace its key, also not while pairing is open. But while he is connected, the
+  known phone cannot get in.
+- **More than four phones:** the fifth can pair for this one connection, but hears that it is not remembered.
+- **A pairing that stops** in the middle keeps others from pairing for at most 31 seconds.
+- **A phone whose claim is refused** hears that pairing failed, but its link stays encrypted until it ends. The program
+  hears `PairingFailed`.
+- **A removed phone** that is connected stays so until the program drops its `Phone`. After that, and after
+  a restart, it is gone.
+- **Someone who reads the flash** has the keys, as with the others in the record.
+
+### Tests
+
+`crates/auris/tests/stored_keys.rs` runs the real host as the device and as the phones, with a simulated
+controller and flash. The power goes at each write and each erase while a phone is stored and while others are
+removed, with six kinds of damage. After each one, real phones try to come back: there was always the old or the new
+state. 31 rules were broken on purpose, and each time a test failed.
+
+### Missing
+
+- **Anything on the ESP32 and with a real phone.** It is not known whether the closed controller takes the commands
+  for its list of addresses. If it refuses, the host does that work.
+- **Subscriptions that stay, Service Changed and the hash that each phone has seen.** They belong to an address
+  in the host, and are given out before the encryption, so they would not be sound. A known phone has to
+  subscribe again. After an update that moves values, the program should forget its phones.
+- **An address of the device that changes.** So it can be recognised.
+- **A new key for a known phone.** That is allowed only after a proof, step 5.
+- An example and a storage for programs in the `auris` package. Only the test joins the two parts.
 
 ## Tests
 
@@ -285,7 +359,8 @@ Beside those in the steps, for C-03 and C-04:
 - The time on the real ESP32, also with the radio running, and on RISC-V chips.
 - Whether there is a good implementation for the app. Dart is not installed here, and we have not looked.
 - The size of steps 1, 5 and 6.
-- What iPhone and Android do if only one side still has its Bluetooth keys.
+- What iPhone and Android do if only one side still has its Bluetooth keys. The device's side of it [was tested](#what-the-host-can-do) with
+  simulated phones.
 - Whether the time differences are enough for an attack over Bluetooth. That is a question for the review.
 
 ## What the owner has to decide
