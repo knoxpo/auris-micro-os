@@ -2,7 +2,8 @@
 
 Status: written on 29 December 2026, and not agreed yet. The questions are at the end. All five are
 built, with the temperature sensor DS18B20 as the first driver on top. Their tests pass on the computer with
-simulated registers. **Nothing here has run on the ESP32.**
+simulated registers. **UART has passed its test on the
+ESP32, with nothing connected.** The first run there found [two faults](#what-the-esp32-showed-about-uart).
 
 Building them changed this page. [What was wrong before](#what-building-changed) is at the end.
 
@@ -121,7 +122,9 @@ stop_bits = 1                   # 1 or 2
 - **Two stop bits.** The chip's own setting for them is said not to work: a search result says that the maker confirmed
   it in its forum (esp32.com, "UART2 reception issue using 2 stop bits"). That page could not be read, and the
   list of chip faults does not have it. So the driver takes one stop bit, and for the second the delay that
-  belongs to RS-485 (TRM register 19.18, DL1). `uart-test` measures how long a frame really is.
+  belongs to RS-485 (TRM register 19.18, DL1). `uart-test` measured how long a frame
+  really is: with this delay it has the right length at 300, 9600 and 115,200 baud. At 921,600 baud the
+  measurement is too coarse to see one bit.
 - **Receiving.** The handler is in RAM, at level 2, and goes on while flash is written. It moves the bytes
   into a buffer of 512 bytes for each port. At 9600 baud that is half a second, but at 921,600 baud only
   5.5 ms, and one erase of flash took up to 24 ms on the ESP32. So a fast sender can lose bytes during an
@@ -134,8 +137,8 @@ stop_bits = 1                   # 1 or 2
   program has seen the first. `NoPin`, if the board file names no pin for that direction.
 - **Damaged bytes.** The hardware only says that there was one, and not which. So everything that is in its
   FIFO then is dropped and counted, up to 128 bytes. That can cost good bytes, but no damaged one is handed
-  out as good. There is one open question for the ESP32: if the error is reported a moment before its byte gets
-  into the FIFO, that byte would come through. `uart-test` looks for that with the wrong parity.
+  out as good. If the error were reported a moment before its byte gets into the FIFO, that byte would come
+  through. `uart-test` looks for that with 16 bytes of the wrong parity at 9600 baud: none came through.
 - **Traits.** `board.uart1.in_thread(&cx, limit)` has `Read` and `Write` of `embedded-io`. That trait knows
   no deadline, so the limit is given here, for each single `read`, `write` and `flush`. `read_exact` and
   `write_all` make several of them. If `read_exact` fails, the bytes that it had already are gone.
@@ -143,20 +146,49 @@ stop_bits = 1                   # 1 or 2
   0.3 s at 2400 baud. So at the deadline it takes whatever fits, and says `TimedOut` only if nothing does.
 - **The end of the last byte.** The manual does not say if the hardware reports it before or after the second stop
   bit. So `flush` looks again after the time of one bit if the sender is not idle yet. `uart-test` prints
-  what the ESP32 does.
+  what the ESP32 does: at 300 baud with two stop bits, the sender was idle each time when the end was reported.
 - **Safe level.** The line to the device is high from `Board::take` on, because low looks like a byte. After
   a panic, the hardware finishes the bytes that it has, up to 126, and then the line stays high. So this driver
   does not use `Pin::output_from`: taking the pin back in the middle would make a wrong byte. An input gets
   the pull-up of its pin, so that a missing device is quiet. GPIO34 to 39 have none.
 - **Chip faults to avoid.** 3.17: the number of bytes in the FIFO can be wrong, so it is worked out from
-  the two addresses. 3.21: an interrupt while the FIFO is read can stop the bus, so interrupts are masked
+  the two addresses. For the sender these are the other way round than for the receiver.
+  3.21: an interrupt while the FIFO is read can stop the bus, so interrupts are masked
   for each read. `serial.rs` does both already. TRM 19.3.3: resetting the FIFOs of UART1 can disturb UART2,
-  and UART2 has no reset of its own. So a FIFO is emptied by reading, and that bit is not used.
+  and UART2 has no reset of its own. So a FIFO is emptied by reading, and that bit is not used. That was
+  measured too: this bit of UART1 also moved the address where UART2 reads what it sends.
+- **After a drop.** A reset of a UART keeps the two addresses of its sender. So the driver makes them the same
+  before a port starts again. Otherwise the next user would send old bytes.
 - **Left out.** Flow control and RS-485, because they need more pins and a device to test with. DMA, 7 bits,
   finding out the speed, waking from sleep, and async.
 - **Cost.** For each port that the board file names, 656 bytes of RAM, most of it the buffer, and one line
   of level 2. The handler takes 0.6 KiB of the RAM for code, and with both ports 1.1 KiB. See
   [the measurement](#what-each-driver-costs).
+
+### What the ESP32 showed about UART
+
+The first run on the board failed: from 9600 baud on, 136 of 256 bytes arrived. Small programs that print
+the registers found the reasons.
+
+- **The addresses of the sender are the other way round.** After 126 bytes were written, the register
+  `UART_MEM_TX_STATUS` had 254 in its low part and 131 in its high part, and the count was 123. So the low one
+  is where the next byte goes. In `UART_MEM_RX_STATUS` it is where the next byte is read. The TRM names the parts only
+  for the receiver, and the driver took them to be the same. So it read 123 waiting bytes as 5 and wrote on, and the
+  chip drops what it has no room for. Texts of up to 126 bytes were right, and so was one byte at a time in the
+  flash window.
+- **A reset does not empty the sender completely.** A port was dropped with 80 bytes left. After the reset the count was
+  0, but the addresses were still 80 apart. The next user sent 80 old bytes first, and the driver never knew
+  again how much room there was. Now a start puts in as many bytes as are missing, at the slowest speed and
+  with no pin, and resets again. In the measurement, putting them in took 40 us at most. Without this step, 7 checks of `uart-test` fail.
+- **`io-test` was wrong itself.** Its board file gave parity to UART2 only, and the test joins the two ports.
+  From even parity to none, the chip reported frame errors. The other way, 77 of 100 bytes arrived, with errors.
+  With the same parity on both sides there were none. Now both ports have it.
+
+The simulated UART of the tests on the computer had the same wrong order as the driver, so it could not
+notice. It now has the order, the reset and the dropped bytes of the ESP32.
+
+After that, `uart-test` passed three times in a row, 69 of 69 checks each, and the serial lines in `io-test`
+were right in all 2787 rounds of each of three runs. See [the results](../benchmarks/serial-lines-esp32.txt).
 
 ## SPI
 
@@ -391,13 +423,15 @@ and sleeps, and calls each function of the driver once. It was built and not run
 
 | Driver | Flash | Of that, copied to RAM as code | RAM for data | Stack of the thread |
 |---|---|---|---|---|
-| UART, one port | 6072 | 1644 | 724 | 304 |
+| UART, one port | 6316 | 1644 | 724 | 304 |
 | SPI, one bus and one device | 8448 | 3620 | 104 | 368 |
 | PWM, one output | 1996 | 0 | 0 | 160 |
 | Pulse capture, one input | 3800 | 1128 | 32 | 304 |
 | 1-Wire, one bus | 9436 | 3620 | 96 | 320 |
 | All five | 21,760 | 4604 | 924 | 480 |
 
+- UART had 6072 before the repair of its sender. The repair added 244 bytes to `uart-test`, and the row has
+  that sum. The rows of all five together are from before.
 - Most of the code in RAM belongs to the kernel: semaphores, and for SPI and 1-Wire also the mutex that lets
   threads share a bus. The empty program does not need them, but most programs have them already. So all
   five together cost much less than their sum. Only the handler of UART is in RAM itself, 579 bytes.

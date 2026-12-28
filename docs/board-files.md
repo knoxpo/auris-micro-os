@@ -244,11 +244,11 @@ If input was lost or damaged, `read` first returns the bytes before that place, 
 For code that takes the traits of `embedded-io`, there is `board.uart1.in_thread(&cx, limit)`. The limit is
 for each single `read`, `write` and `flush`, and `read_exact` and `write_all` make several of them.
 
-**This is built and tested on the computer, and it has not run on the ESP32.**
+**`uart-test` passes on the ESP32, with the two ports joined inside the chip. No real device was tried yet.**
 
 ### Not proven on the board yet
 
-- The [serial lines](#a-serial-line). `uart-test` is written for that and needs no wires.
+- The [serial lines](#a-serial-line) with a real device.
 - The drivers with real parts. They pass tests on the host with simulated parts, and `board-test`
   passes on the ESP32 with nothing connected. [`bench`](../examples/esp32/bench) names every part
   as missing there.

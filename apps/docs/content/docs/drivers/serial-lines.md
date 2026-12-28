@@ -14,7 +14,7 @@ code:
 
 A GPS receiver, a radio module or another board often talks over a serial line: one wire for each direction, and an agreed speed. The ESP32 has two UARTs for that, UART1 and UART2. UART0 is the [console](../boards/espressif/esp32-devkit-v1/serial-and-pins.md), and a program cannot use it for anything else.
 
-**This is built and tested on the computer. It has not run on the ESP32 yet, and no real device was tried.**
+**This works on the ESP32 with the two ports joined inside the chip, at 300 to 921,600 baud. The [results](../../../../../benchmarks/serial-lines-esp32.txt) are of 29 December 2026. No real device and no long wire was tried yet.**
 
 ## In the board file
 
