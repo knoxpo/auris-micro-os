@@ -1,6 +1,6 @@
 """Stands between the `auris` command and a device that runs update-test, and sees every message of an
 update. So it can measure, flood the device, and reset it at a chosen moment. update_test.sh starts it.
-Arguments: load or resets, number of resets, auris, folder with the releases, and then either the port
+Arguments: load, resets or cuts, number of resets or cuts, auris, folder with the releases, and then either the port
 of the board, or the emulator and the size of the profile."""
 import json, os, random, re, statistics, subprocess, sys, tempfile, termios, threading, time, tty, zlib
 
@@ -21,14 +21,23 @@ class Board:
         serial_port.start(self.fd, True)
 
     def read(self):
-        return serial_port.read(self.fd, 0.05)
+        """Nothing too while the port is closed or gone, which only happens with the mode `cuts`."""
+        try:
+            if self.fd is not None:
+                return serial_port.read(self.fd, 0.05)
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.01)
+        return b""
 
     def write(self, data):
-        while data:
+        while data and self.fd is not None:
             try:
                 data = data[os.write(self.fd, data):]
             except BlockingIOError:
                 time.sleep(0.0005)
+            except (OSError, TypeError):
+                return
 
     def drop_unsent(self):
         termios.tcflush(self.fd, termios.TCOFLUSH)
@@ -52,18 +61,23 @@ class Emulator:
         self.folder = tempfile.TemporaryDirectory()
         with open(f"{work}/0.0.1/all.img", "rb") as f:
             qemu.flash_file(self.folder.name, f.read(), size)
-        self.chip = qemu.start(program, self.folder.name, sleep=True)
+        self.start()
+
+    def start(self):
+        self.chip = qemu.start(self.program, self.folder.name, sleep=True)
 
     def read(self):
-        data = os.read(self.chip.stdout.fileno(), 4096)
+        chip = self.chip
+        data = os.read(chip.stdout.fileno(), 4096) if chip else b""
         if not data:
             time.sleep(0.01)
         return data
 
     def write(self, data):
+        chip = self.chip
         try:
-            for at in range(0, len(data), 256):
-                os.write(self.chip.stdin.fileno(), data[at:at + 256])
+            for at in range(0, len(data) if chip else 0, 256):
+                os.write(chip.stdin.fileno(), data[at:at + 256])
         except BrokenPipeError:
             pass
 
@@ -72,11 +86,12 @@ class Emulator:
 
     def reset(self):
         self.end()
-        self.chip = qemu.start(self.program, self.folder.name, sleep=True)
+        self.start()
 
     def end(self):
-        self.chip.kill()
-        self.chip.wait()
+        if self.chip:
+            self.chip.kill()
+            self.chip.wait()
 
 
 def encode(kind, number, message=b""):
@@ -387,12 +402,24 @@ def at_random():
 
 
 real = len(sys.argv) == 6
-line = Line(Board(sys.argv[5]) if real else Emulator(sys.argv[5], int(sys.argv[6])))
+port = sys.argv[5]
+line = Line(Board(port) if real else Emulator(sys.argv[5], int(sys.argv[6])))
+inconclusive = None
 try:
-    load() if mode == "load" else at_random()
+    if mode == "load":
+        load()
+    elif mode == "resets":
+        at_random()
+    else:
+        import power_cuts
+        slots = [int(os.environ[name], 16) for name in ("SLOT_A", "SLOT_B")]
+        inconclusive = power_cuts.run(sys.modules[__name__], resets, slots)
 finally:
     line.device.end()
 panics = [l.decode("utf-8", "replace") for _, l in line.lines if re.match(rb"panic|exception: ", l)]
 check("no program crashed", not panics, "\n".join(panics[:5]))
+if inconclusive and not failed:
+    print(f"{line.device.name}: {mode} tests ended, {inconclusive.text}", flush=True)
+    os._exit(inconclusive.status)
 print(f"{line.device.name}: {mode} tests done, {'FAILED' if failed else 'all passed'}", flush=True)
 os._exit(1 if failed else 0)

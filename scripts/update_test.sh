@@ -7,17 +7,21 @@
 #   load                        measures a transfer, sends one beside text without a pause, and floods the
 #                               device with requests
 #   resets [count]              resets the device at random moments of updates, 15 times without a count
+#   cuts [count]                tells a person when to pull the USB cable and when to plug it in again, 6
+#                               times without a count. Real power cuts, with power_cuts.py. In the emulator,
+#                               a stand-in follows the messages, which tests only the script
 # AURIS_PROFILE chooses the profile: micro, lite-1m or lite-512k.
 # On the board, it writes the bootloader, the program and an empty slot choice first, as run.sh does.
-# The updates then erase only slot A, slot B, the slot choice and the progress of updates.
+# The updates then erase only slot A, slot B, the slot choice and the progress of updates, and keep
+# the security epoch in the settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
-usage() { echo "usage: update_test.sh emulator|board [load | resets [count]]" >&2; exit 2; }
-[[ ${1:-} =~ ^(emulator|board)$ && ${2:-} =~ ^(load|resets)?$ && ${3:-1} =~ ^[1-9][0-9]*$ && $# -le 3 ]] || usage
+usage() { echo "usage: update_test.sh emulator|board [load | resets [count] | cuts [count]]" >&2; exit 2; }
+[[ ${1:-} =~ ^(emulator|board)$ && ${2:-} =~ ^(load|resets|cuts)?$ && ${3:-1} =~ ^[1-9][0-9]*$ && $# -le 3 ]] || usage
 mode=${2:-}
-[ $# -lt 3 ] || [ "$mode" = resets ] || usage
-resets=${3:-15}
+[ $# -lt 3 ] || [[ $mode =~ ^(resets|cuts)$ ]] || usage
+resets=${3:-$([ "$mode" = cuts ] && echo 6 || echo 15)}
 choose_layout
 [ "$layout" != nano ] || { echo "Nano has one slot, so a program there cannot update itself" >&2; exit 2; }
 if [ "$1" = board ]; then
@@ -54,6 +58,10 @@ case $mode in
     release 0.0.2
     build broken
     release 0.0.3
+    build failing
+    release 0.0.4
+    build old-epoch
+    release 0.0.5
     "$auris" ota sign --product other --file "$work/0.0.2/all.img" --out "$work/wrong-product.ota" \
       --key "$work/keys/update-test.key"
     ;;
@@ -63,14 +71,18 @@ case $mode in
     build second
     for version in 0.0.1 0.0.2 0.0.4 0.0.5; do release "$version"; done
     ;;
-  resets)
+  resets | cuts)
     build second
-    for ((i = 1; i <= resets + 2; i++)); do release "0.0.$i"; done
+    # Some more for cuts that come too late.
+    for ((i = 1; i <= resets + 5; i++)); do release "0.0.$i"; done
     ;;
 esac
 "$auris" ota sign --product update-test --file "$work/0.0.2/all.img" --out "$work/wrong-key.ota" \
   --key "$work/keys/wrong.key"
 
+SLOT_A=$(of_layout slot_a)
+SLOT_B=$(of_layout slot_b)
+export SLOT_A SLOT_B
 test=(scripts/update_test.py)
 [ -z "$mode" ] || test=(scripts/update_line.py "$mode" "$resets")
 if [ "$1" = emulator ]; then
