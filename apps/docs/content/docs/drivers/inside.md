@@ -37,7 +37,7 @@ impl<P: OutputPin> Led<P> {
 
 ## The rules
 
-- **Only common traits.** Pins, buses and delays come in as traits of `embedded-hal` 1.0. A driver names no chip, no pin and no kernel.
+- **Only common traits.** Pins, buses and delays come in as traits of `embedded-hal` 1.0. 1-Wire has none there, so `auris-one-wire` brings one. A driver names no chip, no pin and no kernel.
 - **No heap.** What a driver needs is in its own type. The one for the distance sensor uses 12 bytes for an answer.
 - **No unsafe code.** The compiler refuses it.
 - **An error is an error.** If the part does not answer, the caller gets a reason, and never a number that stands for "nothing".

@@ -1,8 +1,11 @@
 # Proposal: UART, SPI, PWM, pulse capture and 1-Wire
 
-Status: written on 29 December 2026, and not agreed yet. The questions are at the end. The shared
-ground is built: the tables of the chip, the board file with its checks, and an empty file for each
-driver. **None of the five drivers exists yet, and nothing here has run on the ESP32.**
+Status: written on 29 December 2026, and not agreed yet. The questions are at the end. PWM, pulse
+capture and 1-Wire are built, with the temperature sensor DS18B20 as the first driver on top. Their
+tests pass on the computer with simulated registers. UART and SPI have the shared ground: the tables of the
+chip, the board file with its checks, and an empty file each. **Nothing here has run on the ESP32.**
+
+Building the three changed this page. [What was wrong before](#what-building-changed) is at the end.
 
 ## What it is for
 
@@ -88,8 +91,8 @@ panics at the first use.
 Until now, a panic set the level of each output, but a pin that follows a peripheral does not listen to
 that. A PWM output would have gone on. `Pin::output_from` in `pin.rs` now gives a pin to a peripheral
 together with its level for off, and `outputs_off` takes it back after a panic. Programs without such an
-output have none of that code. This was compiled and compared, but it has never switched anything off.
-The PWM is the first that can test it.
+output have none of that code. The PWM uses it. This was compiled and compared, but it has never switched
+anything off on the ESP32. `pulse-test` checks it.
 
 ## UART
 
@@ -176,6 +179,7 @@ mode = 0                        # 0 to 3
 use auris::embedded_hal::pwm::SetDutyCycle;
 
 board.fan.set_duty_cycle_percent(40)?;
+let real = board.fan.frequency_millihertz();     // in thousandths of 1 Hz
 ```
 
 ```toml
@@ -190,8 +194,14 @@ active_low = false
   and refuses more with HW-010.
 - **Steps.** As many as the frequency allows, at most 32,768, because the trait counts them with 16 bits: all
   of them from 10 Hz to about 2.4 kHz, 2048 at 25 kHz and 1024 at 40 kHz. For a servo at 50 Hz that is 0.6 us.
-- **Off and full.** 0 and the maximum are a steady level without a short pulse in each period. TRM 28.2.3
-  compares two numbers for that, and the test has to show that both ends work.
+- **Accuracy.** The frequency is at most 0.2 % beside the one in the board file, for every frequency in the
+  range. `frequency_millihertz` says what it really is, as far as the crystal is right.
+- **When a duty counts.** From the next period on, except for 0: that is off at once, so it can cut a pulse
+  short. The driver does not wait for the change. The manual does not say what happens to a second change in
+  the same period, so the test has to look.
+- **Off and full.** 0 and the maximum are a steady level without a short pulse in each period. For 0, the driver
+  turns the output off, because the manual does not say what two equal ends of a pulse do. For the maximum,
+  the end of the pulse is never reached (TRM 28.2.3). The test has to show that both work.
 - **Errors.** None. A duty above the maximum becomes the maximum.
 - **Safe level.** Off from `Board::take` on, after a drop and after a panic. While the chip resets, only a
   resistor on the board can decide the level. If the program hangs, the output goes on, as an ordinary one.
@@ -204,7 +214,8 @@ active_low = false
 ## Pulse capture
 
 ```rust
-let pulses = board.remote.capture(&cx, &mut buffer, deadline)?;     // Pulse { high: true, us: 9012 }, ...
+let pulses = board.remote.capture(&cx, &mut buffer, deadline)?;     // Pulse { high: true, ns: 9012400 }, ...
+let wave = board.speed.measure(&cx, deadline)?;                     // Wave { high_ns, low_ns }
 ```
 
 ```toml
@@ -219,23 +230,31 @@ A signal starts with the first edge and ends when the level has not changed for 
 gets how long each level lasted. That fits remote controls, the echo of an ultrasonic sensor, and a DHT22
 if something else starts it.
 
+`measure` is for a signal that repeats, such as PWM or the speed signal of a fan. It gives the average high and low
+time of up to 127 periods, and from them the period and the frequency.
+
 - **Limits.** `longest_us` can be 10 to 98,000, and is 20,000 if it is left out. A level has 15 bits (TRM
-  30.2.2), so the step is 1, 2 or 3 us, whatever fits. Two inputs, and 256 levels in one signal, of which one
-  is the end. Pulses below 1 us are taken for noise and ignored.
+  30.2.2), so the step is the smallest multiple of 12.5 ns that fits: 12.5 ns up to 409 us, 0.6 us for
+  20,000, and 3 us at the end. Two inputs, and 255 levels in one signal. Pulses below 1 us are taken for
+  noise and ignored.
 - **Accuracy.** One step, and the crystal. Interrupts and the radio change nothing, because the hardware
   measures.
 - **Between two calls** nothing is recorded. A signal that has already started when `capture` is called looks
   like a shorter one, so a protocol has to check its start and its length.
 - **Errors.** `TimedOut` if no signal came, or if it did not end. `TooLong` if it had more levels than the
-  hardware or the buffer holds. Then there are no numbers, and not half of them.
+  hardware or the buffer holds. Then there are no numbers, and not half of them. The manual does not say
+  clearly what the hardware does when its memory is full. So the driver empties the memory before each signal,
+  and if anything is in the last place afterwards, levels can be missing.
 - **Traits.** `embedded-hal` has none for this.
-- **Left out.** Endless signals, counting, speed sensors, and decoding a remote control, which a package can
+- **Left out.** Every single level of an endless signal, counting, and decoding a remote control, which a package can
   do. Counting needs the PCNT, which nobody owns yet.
 - **Cost.** The memory is in the hardware. One line of level 1, together with 1-Wire.
 
 ## 1-Wire
 
 ```rust
+use auris::wiring::OneWireTrait;
+
 let mut bus = board.onewire0.in_thread(&cx);
 bus.reset()?;                   // Err(NoDevice) if nobody answers
 bus.write(&[0xCC, 0x44])?;
@@ -247,17 +266,28 @@ bus.read(&mut answer)?;
 type = "one-wire"
 bind = { data = 4 }
 pull_up_ohms = 4700             # the resistor from the line to 3.3 V
+
+[devices.room]
+driver = "auris-ds18b20"        # board.room.measure(&cx)?.value.millicelsius
+bind = { bus = "onewire0" }
 ```
 
 - **What it has.** Reset, writing and reading bytes, finding the address of each device, and the checksum of
-  addresses and answers. The driver of a sensor is on top of that.
+  addresses and answers. They are in the package `auris-one-wire`, which knows no chip. The driver of a sensor
+  is on top of that.
+- **DS18B20.** The first such driver, in `drivers/ds18b20`. It measures with 12 bits, which takes up to 750 ms. The
+  sensor gives 85 degrees after a loss of power, which looks like a measurement. So the driver writes a mark
+  into the sensor first, and if that is gone, the answer is `Restarted` and not 85 degrees.
 - **Limits.** The ordinary speed of about 14,000 bits a second, and two buses. Any number of devices, with
   their addresses found when the program runs. The board file has none, because nobody can read them from the
   part.
 - **Waiting.** The thread sleeps for each byte, about 0.6 ms. A bit of the search needs an answer before the
-  next one, so finding one device takes about 200 short sleeps and 15 ms.
-- **Errors.** `NoDevice`, `Shorted` if the line stays low, `Checksum`, and `Stuck` if the hardware did not
-  finish within 5 ms.
+  next one, but the answer and the next question fit into one step. So finding one device takes about 65 short
+  sleeps and 22 ms.
+- **Sharing.** A thread has the bus until it drops what `in_thread` gave it, because one exchange is several
+  calls. Another thread waits in `in_thread` meanwhile. A DS18B20 keeps it for its whole measurement.
+- **Errors.** `NoDevice`, `Shorted` if the line stays low, `Checksum`, `Disturbed` if the line did not do what was
+  sent or if a device vanished during a search, and `Stuck` if the hardware did not finish within 5 ms.
 - **The resistor.** The pull-up inside the chip is far too weak. HW-009 wants 1000 to 5100 ohm, and HW-103 warns
   if the file does not say. The upper limit follows the DS18B20, whose datasheet asks for about 5 kOhm.
 - **Safe level.** The line is only ever pulled low or let go. Drop and panic let go of it.
@@ -285,12 +315,14 @@ because sender and receiver share one crystal. An error in both directions, such
 would also pass. So each driver has tests on the computer that compare the registers with numbers worked out
 by hand from the TRM, and its page says that no real part was tried until one was.
 
-What the emulator has of this hardware was not tried. A test there is worth little for timing, and does not
-count for the roadmap.
+`examples/esp32/pulse-test` has the last three rows, and ends with one line. In the emulator it runs to that line,
+but the emulator has neither this LEDC nor this RMT: 24 of its 32 checks fail there, and the 8 that pass mostly
+expect that nothing happens. So it only shows that the program ends and that each wait has an end.
 
 ## How the work is divided
 
-Three people can build at the same time:
+This was the plan for three people at the same time. In the end one built PWM together with C, because they
+need each other for their tests:
 
 | Builder | Drivers | Files of their own |
 |---|---|---|
@@ -301,7 +333,7 @@ Three people can build at the same time:
 Each name is there in `ports/esp32/chip/src`, `ports/esp32/kernel/src`, `ports/esp32/start/src/io` and
 `crates/auris/src/wiring`, where it applies. They are listed in their `lib.rs` or `wiring.rs` already.
 
-The build refuses all five for now, with "planned and does not work yet". To finish a driver:
+The build refuses UART and SPI for now, with "planned and does not work yet". To finish a driver:
 
 1. Write it, with its types in `crates/auris/src/wiring/`. `tools/board/tests/planned.txt` shows the names and
    the order of the values that the board module uses. Name the types in `wiring.rs`.
@@ -312,8 +344,16 @@ The build refuses all five for now, with "planned and does not work yet". To fin
 4. Add an example with the test from the table above, and compare `hello` and `buttons` with the version before.
    Put new code at the end of a file that both use, because messages of a panic hold line numbers.
 
-PWM can be measured on the ESP32 only once pulse capture works. Until then, reading the pin again and again is
-good enough for 50 Hz.
+## What building changed
+
+| This page said before | Now |
+|---|---|
+| A pulse is given in us, with a step of 1, 2 or 3 us | In ns, with the smallest step that fits. With 1 us, the duty at 40 kHz could be measured only to 4 % |
+| An endless signal is left out | `measure` gives its average, because the test of PWM and a fan both need that |
+| A full memory ends a signal with an error from the hardware | The manual is not clear about it, so the driver looks at the memory itself |
+| Every duty counts from the next period on | 0 is off at once |
+| Finding a device takes 200 sleeps and 15 ms | 65 sleeps and 22 ms |
+| `NoDevice`, `Shorted`, `Checksum` and `Stuck` | `Disturbed` too, because the bus hears what it sends |
 
 ## Questions
 

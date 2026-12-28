@@ -62,6 +62,7 @@ Each table `[package.metadata.auris.bind.<name>]` is one pin or bus. The name is
 | `"gpio-output"` | A pin that is driven |
 | `"analog-input"` | A pin whose voltage is measured |
 | `"i2c"` | An I2C bus |
+| `"one-wire"` | A 1-Wire bus |
 | `"uart"` | A serial line. Its driver is [planned](../proposals/io-drivers.md), so `auris build` refuses a package that needs one |
 
 These are `false` if they are left out:
@@ -70,7 +71,7 @@ These are `false` if they are left out:
 |---|---|---|
 | `optional` | All | The driver also works without it |
 | `interrupt` | `gpio-input` | A change of the pin has to wake the driver |
-| `exclusive` | `i2c`, `uart` | No other device may use the bus |
+| `exclusive` | `i2c`, `uart`, `one-wire` | No other device may use the bus |
 
 ## Interfaces
 
@@ -108,14 +109,14 @@ All wrong packages are reported at once, one problem for each. With `--json` the
 
 ## The packages of Auris
 
-The five packages in [drivers/](../drivers) have this metadata. They name no chip and no profile,
+The six packages in [drivers/](../drivers) have this metadata. They name no chip and no profile,
 because their code knows none. `bind` has to be the same as in the
 [list of drivers](../tools/board/src/drivers.rs) that board files use, and a test compares the two.
 
-Their `stack_bytes` were measured on 28 December 2026 in one small program for the ESP32, built with
-the settings of a release, by adding up the stack of each function in the machine code. Pins, bus and
-delay were empty functions outside the count. Another program can differ a little, because the
-compiler puts functions together in other ways.
+Their `stack_bytes` were measured on 28 December 2026, and those of `auris-ds18b20` one day later,
+in one small program for the ESP32, built with the settings of a release, by adding up the stack of
+each function in the machine code. Pins, bus and delay were empty functions outside the count.
+Another program can differ a little, because the compiler puts functions together in other ways.
 
 ## Not checked yet
 
@@ -130,7 +131,7 @@ compiler puts functions together in other ways.
 
 ## A package with C code
 
-[auris-sht3x](../examples/packages/sht3x) is an example outside of these five: a driver in C for a
+[auris-sht3x](../examples/packages/sht3x) is an example outside of these six: a driver in C for a
 temperature and humidity sensor. **C code shares the memory of the firmware and can corrupt it.** The
 [page about C](c-drivers.md) says how such a package has to look.
 

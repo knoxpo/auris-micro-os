@@ -223,7 +223,7 @@ export function checkCoverage(known: Known[], texts: string) {
     const names = [
       ...Array.from(code.matchAll(/^pub use \w+::(?:\w+::)*\{([^}]+)\};/gm), ([, list]) => list.split(',')).flat(),
       ...Array.from(code.matchAll(/^pub use [\w:]+::(\w+(?: as \w+)?);/gm), ([, name]) => name),
-      ...Array.from(code.matchAll(/^pub (?:struct|enum|type|const) (\w+)/gm), ([, name]) => name),
+      ...Array.from(code.matchAll(/^pub (?:struct|enum|type|const) (?!fn )(\w+)/gm), ([, name]) => name),
       ...Array.from(code.matchAll(/^macro_rules! (\w+)/gm), ([, name]) => name),
     ].map((name) => name.trim().replace(/.* as /, '')).filter((name) => name && !name.startsWith('__'));
     for (const name of new Set(names))

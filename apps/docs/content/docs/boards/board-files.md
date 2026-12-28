@@ -72,16 +72,20 @@ address = 0x29
 | `auris-mock-indicator` | `output` | `active_low` | [`Indicator`](../sdk/devices.md#lights) |
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | [`DistanceSensor`](../sdk/devices.md#a-distance) |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | [`VoltageInput`](../sdk/devices.md#a-voltage) |
+| `auris-ds18b20` | `bus`, of the type `one-wire` | None | [`TemperatureSensor`](../sdk/devices.md#a-temperature) |
+| `auris-pwm` | `output` | `frequency_hz`, required, `active_low` | [`PwmOutput`](../sdk/devices.md#pwm) |
+| `auris-pulse-input` | `input` | `pull`, `longest_us` | [`PulseInput`](../sdk/devices.md#pulses) |
 | `auris-i2c-device`, for any other device | `bus` | `address`, required, `0x08` to `0x77` | [`I2cDevice`](../sdk/devices.md#any-other-device-on-a-bus) |
 
 - `pull` is `"up"`, `"down"` or `"none"`. Without it, there is none.
 - `debounce_ms` is 50 if it is not there, and at most 1000.
 - `long_press_ms` is 1000 if it is not there, and at most 60,000. With 0, there is no long press.
 - `wake` and `edge_interrupt` are read and checked, but nothing uses them yet.
-- A bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
+- `frequency_hz` of PWM is 10 to 40,000. `longest_us` is 10 to 98,000, and 20,000 if it is not there.
+- An I2C bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
 - The other settings are `false` if they are not there.
 
-Each driver is a package in [`drivers/`](../../../../../drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0. Every program compiles all of them, and the linker keeps those that the board file names.
+Each driver is a package in [`drivers/`](../../../../../drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0 and of `auris-one-wire`. `auris-pwm`, `auris-pulse-input` and `auris-i2c-device` are part of the system. Every program compiles all of them, and the linker keeps those that the board file names.
 
 **No driver has been tried with a real part yet.** [Devices](../sdk/devices.md) says what was tested.
 

@@ -72,8 +72,8 @@ export default function Drivers() {
       </Section>
 
       <Section
-        title="Five to begin with"
-        text="They pass their tests with simulated parts. None has met a real part yet, so nobody has measured how exact a distance or a voltage is."
+        title="What there is to begin with"
+        text="They pass their tests with simulated parts. None has met a real part yet, so nobody has measured how exact a distance or a voltage is. PWM, pulses and 1-Wire have not run on the ESP32 yet."
       >
         <Points
           points={[
@@ -96,6 +96,21 @@ export default function Drivers() {
               title: 'Voltage',
               text: 'Also behind two resistors, and with a calibration for your own board if you want one.',
               url: '/docs/sdk/devices#a-voltage',
+            },
+            {
+              title: 'Temperature',
+              text: 'The sensor DS18B20 on a 1-Wire bus, alone or one of several.',
+              url: '/docs/sdk/devices#a-temperature',
+            },
+            {
+              title: 'PWM',
+              text: 'A pin that is on for a part of the time, for a fan, a servo or the brightness of a light.',
+              url: '/docs/sdk/devices#pwm',
+            },
+            {
+              title: 'Pulses',
+              text: 'How long a pin is high and low, measured by the hardware. Lost pulses are an error.',
+              url: '/docs/sdk/devices#pulses',
             },
             {
               title: 'Any other I2C device',

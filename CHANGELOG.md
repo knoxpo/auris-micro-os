@@ -15,6 +15,10 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Boards and drivers
 
+- PWM outputs, with `auris-pwm` in the board file: a frequency from 10 Hz to 40 kHz, and the duty through `SetDutyCycle` of `embedded-hal`. They are off at the start, after a drop and after a panic. See [devices](apps/docs/content/docs/sdk/devices.md#pwm).
+- Pulse inputs, with `auris-pulse-input`: `capture` measures each level of one signal, and `measure` the high time, low time and period of one that repeats. Lost levels are an error.
+- 1-Wire buses, with a search for the devices on them, and `auris-ds18b20` for the temperature sensor DS18B20.
+- PWM, pulse inputs and 1-Wire pass their tests on the computer with simulated hardware. They have not run on the ESP32 yet, and no real part was tried.
 - A package can bring a driver in C, with a Rust adapter. See [drivers in C](docs/c-drivers.md), with an example for the temperature and humidity sensors SHT30, SHT31 and SHT35. It is tested only with a simulated sensor.
 - `[services.power]` in `auris.toml` turns on the power service, on a battery or on mains. `board.power` measures the voltage, and `board::enough_power()` says whether there is enough for something like an update. It never shows a percentage. It starts on the ESP32, but no real battery was measured yet. See [power](docs/power.md).
 
