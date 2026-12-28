@@ -46,7 +46,8 @@ it. Otherwise the build fails with exit code 1.
 
 - A package asks by being in the project's own `Cargo.toml`. If only another package brings it, that
   does not count.
-- The feature `update` of `auris` in the project's own `Cargo.toml` asks for updates.
+- In the project's own `Cargo.toml`, the feature `update` of `auris` asks for updates, and `bluetooth` for
+  the radio.
 - An analog device in the board file asks for the ADC.
 - The [planned services](../tools/board/src/lib.rs) will ask for the others.
 
