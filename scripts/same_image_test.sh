@@ -37,7 +37,7 @@ build() (
   root=$PWD
   # These would change the program on purpose.
   unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_TARGET_DIR
-  cargo build --quiet --locked --manifest-path auris/Cargo.toml -p auris-cli --target-dir host
+  cargo "+$RUST_VERSION" build --quiet --locked --manifest-path auris/Cargo.toml -p auris-cli --target-dir host
   auris=$root/host/debug/auris
   "$auris" new device --profile micro --target esp32-wroom-32 --os-path "$root/auris" >/dev/null
   cd device
