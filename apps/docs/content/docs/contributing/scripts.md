@@ -62,6 +62,7 @@ code:
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
 | `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
+| `scripts/run.sh spi-test 30 "spi tests done"` | Tests [SPI](../sdk/devices.md#a-device-on-spi) with nothing wired to its pins. It was built, and not run on the ESP32 yet |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
 | `scripts/run.sh callback-test 30 "callback-test: ok"` | Tests what the radio driver does for the closed library |

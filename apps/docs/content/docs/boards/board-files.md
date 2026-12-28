@@ -73,6 +73,7 @@ address = 0x29
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | [`DistanceSensor`](../sdk/devices.md#a-distance) |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | [`VoltageInput`](../sdk/devices.md#a-voltage) |
 | `auris-i2c-device`, for any other device | `bus` | `address`, required, `0x08` to `0x77` | [`I2cDevice`](../sdk/devices.md#any-other-device-on-a-bus) |
+| `auris-spi-device`, for any other device on SPI | `bus`, `cs` | `frequency_hz`, required, 100,000 to 10,000,000, and `mode` (0) | [`SpiDevice`](../sdk/devices.md#a-device-on-spi) |
 
 - `pull` is `"up"`, `"down"` or `"none"`. Without it, there is none.
 - `debounce_ms` is 50 if it is not there, and at most 1000.

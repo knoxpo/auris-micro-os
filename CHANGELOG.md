@@ -17,6 +17,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - A package can bring a driver in C, with a Rust adapter. See [drivers in C](docs/c-drivers.md), with an example for the temperature and humidity sensors SHT30, SHT31 and SHT35. It is tested only with a simulated sensor.
 - `[services.power]` in `auris.toml` turns on the power service, on a battery or on mains. `board.power` measures the voltage, and `board::enough_power()` says whether there is enough for something like an update. It never shows a percentage. It starts on the ESP32, but no real battery was measured yet. See [power](docs/power.md).
+- SPI: a bus `spi2` or `spi3` in the board file, and any number of devices with `auris-spi-device`, each with its own chip select, speed and mode. Threads can share a bus. The program gets the `SpiDevice` trait of `embedded-hal`. It was tested only on the computer, and not yet on the ESP32. See [devices](apps/docs/content/docs/sdk/devices.md#a-device-on-spi).
 
 ### Writing programs
 

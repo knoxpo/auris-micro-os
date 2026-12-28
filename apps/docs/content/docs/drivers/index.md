@@ -41,7 +41,9 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 
 ## A part without a driver here
 
-The board file accepts only the drivers in this list, and `auris-i2c-device`. That one stands for any other part on an I2C bus, and gives your program the bus and the address. A driver that takes the `I2c` trait of `embedded-hal` 1.0 can use it. See [any other device on a bus](../sdk/devices.md#any-other-device-on-a-bus).
+The board file accepts only the drivers in this list, `auris-i2c-device` and `auris-spi-device`. The first of these two stands for any other part on an I2C bus, and gives your program the bus and the address. A driver that takes the `I2c` trait of `embedded-hal` 1.0 can use it. See [any other device on a bus](../sdk/devices.md#any-other-device-on-a-bus).
+
+`auris-spi-device` does the same for a part on SPI, with the `SpiDevice` trait. See [a device on SPI](../sdk/devices.md#a-device-on-spi). It has not run on the ESP32 yet.
 
 There is no such way for other pins yet: `auris` gives a program [no pins by their number](../sdk/board-module.md#no-pins-by-number).
 
