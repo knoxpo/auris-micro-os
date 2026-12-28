@@ -11,6 +11,7 @@ dependencies = [
  "cfg-if",
  "cipher",
  "cpufeatures 0.2.17",
+ "zeroize",
 ]
 
 [[package]]
@@ -300,6 +301,14 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-board",
  "auris-protocol",
+]
+
+[[package]]
+name = "auris-seal"
+version = "0.1.0-preview.1"
+dependencies = [
+ "aes",
+ "zeroize",
 ]
 
 [[package]]
@@ -1147,6 +1156,15 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-radio-esp32",
+]
+
+[[package]]
+name = "example-esp32-seal-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-seal",
 ]
 
 [[package]]

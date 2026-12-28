@@ -1,0 +1,15 @@
+[package]
+name = "auris-seal"
+description = "Seals the messages of one connection between a device and an app, with AES-CCM"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aes.workspace = true
+zeroize.workspace = true

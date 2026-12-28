@@ -57,14 +57,18 @@ release_mode() {
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-bluetooth-device \
     -p auris-boot -p auris-connect -p auris-crash -p auris-ota -p auris-ota-link -p auris-pairing -p auris-protocol -p auris-signature -p auris-storage \
-    -p auris-supervisor \
+    -p auris-seal -p auris-supervisor \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
-  # Every crate in the workspace, except the tools for this computer.
+  # Every crate in the workspace, except the tools for this computer. Sealing is built alone, because it turns on
+  # a feature of `aes`, and Cargo would give that to the programs with Bluetooth in the same build too.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-schema \
+    --exclude auris-seal --exclude example-esp32-seal-test \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+    cargo +esp build --locked --release -p auris-seal -p example-esp32-seal-test \
+      --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&

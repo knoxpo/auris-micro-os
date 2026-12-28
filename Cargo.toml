@@ -29,6 +29,7 @@ auris-ota = { path = "crates/ota" }
 auris-ota-link = { path = "crates/ota-link" }
 auris-pairing = { path = "crates/pairing" }
 auris-protocol = { path = "crates/protocol" }
+auris-seal = { path = "crates/seal" }
 auris-signature = { path = "crates/signature" }
 auris-storage = { path = "crates/storage" }
 auris-supervisor = { path = "crates/supervisor" }
@@ -57,8 +58,10 @@ embedded-hal-async = "=1.0.0"
 sha2 = { version = "=0.11.3", default-features = false }
 # Checks the signature of an update, for the same reason. It brings ecdsa, signature and rfc6979.
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
-# Clears a private key from the memory of this computer, and the secrets of pairing from that of a device. p256
-# uses the same one.
+# Seals messages. TrouBLE brings the same one. `zeroize` clears its keys when they are dropped.
+aes = { version = "=0.8.4", default-features = false, features = ["zeroize"] }
+# Clears a private key from the memory of this computer, and the secrets of pairing and sealing from that
+# of a device. p256 uses the same one.
 zeroize = { version = "=1.9.2", default-features = false }
 # The app in tests of pairing. Only for tests on this computer: it brings a second P-256, and nobody outside has
 # reviewed it.
