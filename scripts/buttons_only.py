@@ -10,7 +10,7 @@ import sys
 # auris-boot are how a program confirms itself after a trial. They receive and install nothing.
 KNOWN = {
     "auris": ["wiring.rs"],
-    "auris-boot": ["lib.rs", "record.rs"],
+    "auris-boot": ["lib.rs", "record.rs", "region.rs"],
     "auris-chip-esp32": [
         "clock.rs", "console.rs", "cpu.rs", "flash.rs", "interrupt.rs", "lib.rs", "pin.rs",
         "reset.rs", "timer.rs", "watchdog.rs",

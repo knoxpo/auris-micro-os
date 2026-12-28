@@ -1,3 +1,5 @@
+export const repository = 'https://github.com/knoxpo/auris-micro-os';
+
 /** The products, each with a page of its own beside the documentation. */
 export const products = [
   {
@@ -6,7 +8,7 @@ export const products = [
     docs: '/docs',
     title: 'Auris Micro OS: a system that keeps time',
     description:
-      'A small real-time operating system in Rust. The most urgent thread always runs, and one family is planned for five sizes of device.',
+      'A small real-time operating system in Rust. The most urgent thread always runs, and one family is meant for five sizes of device.',
     short: 'The whole system: kernel, package, drivers and boards.',
   },
   {
@@ -17,6 +19,15 @@ export const products = [
     description:
       'The kernel decides which thread runs, wakes those that wait, and keeps the time. It knows no chip and never allocates memory.',
     short: 'Threads, time, and ways to work together.',
+  },
+  {
+    name: 'Auris Drivers',
+    url: '/drivers',
+    docs: '/docs/drivers',
+    title: 'Auris Drivers: name the part, not the pin',
+    description:
+      'Drivers for the parts that you connect. The board file says how a part is wired, and the program uses it by its name. Tested with simulated parts so far.',
+    short: 'Buttons, lights and sensors, by their name.',
   },
   {
     name: 'CLI',
@@ -45,6 +56,24 @@ export const products = [
       'Two slots and one trial for each new version. If it fails, the last good one comes back. Images come over serial today.',
     short: 'Two slots, one trial, and a way back.',
   },
+  {
+    name: 'Auris Packages',
+    url: '/packages',
+    docs: '/docs/sdk/package',
+    title: 'Auris Packages: build on what is already there',
+    description:
+      'Drivers, libraries and app parts that a project will be able to add. Planned: how packages will work, and what is there today to build on.',
+    short: 'Drivers, libraries and app parts to build on. Planned.',
+  },
+  {
+    name: 'Auris Marketplace',
+    url: '/marketplace',
+    docs: '/packages',
+    title: 'Auris Marketplace: coming soon',
+    description:
+      'One place to find packages for Auris, and to bring them to your devices. Coming soon.',
+    short: 'One place to find packages. Coming soon.',
+  },
 ] as const;
 
 export type ProductName = (typeof products)[number]['name'];
@@ -55,4 +84,11 @@ export const comparePage = {
   title: 'How Auris compares: Ariel OS, Embassy, FreeRTOS, ESP-IDF, Zephyr and Arduino',
   description:
     'Auris Micro OS beside other systems for small devices: the kernels, the hardware, radio, updates and tools, and when to take which.',
+};
+
+export const installPage = {
+  url: '/install',
+  title: 'Install Auris: the command for macOS, Linux and Windows',
+  description:
+    'How to get the auris command: build it from the repository today, and install it with one line once the first preview is out.',
 };

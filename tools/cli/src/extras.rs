@@ -113,6 +113,15 @@ impl Extra {
         }
         found.sort();
         found.dedup();
+        if self.name == "update" {
+            let asks = |(user, features): &(String, Vec<String>)| {
+                user == root && features.iter().any(|f| f == "update")
+            };
+            let auris = packages.iter().filter(|p| p.auris && p.name == "auris");
+            if auris.flat_map(|p| &p.used_by).any(asks) {
+                asked_by.push("the feature update of auris in Cargo.toml".into());
+            }
+        }
         // The services for the others do not work yet, so nothing but Cargo.toml can ask for them.
         if self.name == "ADC" {
             let devices = board.devices.iter().filter(|d| d.kind == "VoltageInput");
@@ -263,6 +272,23 @@ mod tests {
         assert_eq!(unwanted(None, NO_FILE, name, &none), expected);
         let radio = ("auris_chip_esp32", "radio.rs");
         assert!(unwanted(None, radio, "", &none).starts_with("radio: "));
+        // Only the project itself can ask for updates with the feature of `auris`.
+        let update = ("auris_start_esp32", "update.rs");
+        for (user, feature, expected) in [
+            ("battery-lamp", "update", ""),
+            ("battery-lamp", "print", "update: auris-ota"),
+            ("other", "update", "update: auris-ota"),
+        ] {
+            let auris = Package {
+                used_by: vec![(user.into(), vec![feature.into()])],
+                ..package("auris", true, "")
+            };
+            let packages = [auris, package("auris-ota", true, "auris-start-esp32")];
+            let extra = EXTRAS.iter().find(|e| e.name == "update").unwrap();
+            let files = [update].into_iter();
+            let found = extra.find("battery-lamp", &packages, files, [].into_iter(), &none);
+            assert_eq!(found.is_unwanted(), !expected.is_empty(), "{found:?}");
+        }
         // A device asks for the ADC, but not for the radio.
         let analog = board(&["VoltageInput"]);
         assert_eq!(unwanted(None, file, name, &analog), "");

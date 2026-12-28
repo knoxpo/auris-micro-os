@@ -1,0 +1,63 @@
+Signed updates over the serial cable on the ESP32, with update-test. 28 December 2026.
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it. 115200 baud, from a Mac
+settings commit: 639d5c1, except for the resets. The first 10 ran a few minutes before 153ee72 was committed, the next 5
+settings commit: with 153ee72, and 5 with 639d5c1. The last 10 ran with the stricter check that came with this file's last change
+settings image: 106,704 to 107,504 bytes in parts of 1024 bytes, signed with `auris ota sign`
+
+                                              micro     lite 1M   lite 512K
+update_test.sh board                          15 pass   15 pass   15 pass     1 skip in each
+update_test.sh board load                     all pass  all pass  all pass
+update_test.sh board resets                   30, 0 bad -         -
+
+The skip: whether anything behind the profile was written. Only the emulator shows that.
+
+Times, seen by scripts/update_line.py between `auris` and the port. It adds a little that was not measured.
+
+each KiB of the transfer, on average                  109 to 113 ms
+a part of 1 KiB, from request to reply                98 to 154 ms, typically 101
+offer, with the signature check and 1 s of rest       1.24 to 1.27 s
+finish: read back, check and select the slot          148 to 163 ms
+all of `auris ota install`                            19.6 to 20.3 s
+requests that were sent twice                         0 of 107 in each of 19 updates
+stack of the update thread                            7,440 of 16,384 bytes at most
+
+Beside a program that prints without a pause and fills the line:
+
+each KiB of the transfer, on average                  118 to 119 ms
+a part of 1 KiB, from request to reply                104 to 160 ms, typically 109
+all of `auris ota install`                            20.6 to 20.8 s
+requests that were sent twice                         0 of 107 in each of 4 updates
+
+Requests without a pause for 15 s, without waiting for replies. The share is how often a less urgent thread
+did its work, compared with 5 s before the flood:
+
+offers with a wrong signature                         86 to 87%, a line at least every 0.29 s, 13 answered
+hellos                                                94 to 95%, a line at least every 0.41 s, about 5,000 answered
+the update after both floods                          worked each time
+
+Resets by the reset line, at random moments. "On" is where the update went on:
+
+moment                 after, in ms                   what started                       then
+transfer               1173, 1436, 5190, 8565, 8896,  the old version, 6 of 6            on at 0 or 64 KiB
+                       10928
+finish                 15, 40, 85, 99, 132, 152       the old version, 6 of 6            on at 104 KiB
+selection              126, 130, 139, 140, 140        the old version, 5 of 5            on at 104 KiB
+selection              156, right after the reply     the new version, on trial          confirmed
+wait for the restart   208, 403, 459, 869, 873, 1381  the new version, on trial, 6 of 6  confirmed
+trial                  1128, 1469, 2128, 3699, 4319,  the old version, 6 of 6            installed again
+                       4820
+
+`auris ota install` went on by itself after each reset, except in the trial. There it says that the device
+went back, and the same command installed the version. After each of the 30, the new version ran in the end.
+The selection counts from the request to finish, as the finish does, and hits its last fifth.
+Nobody knows whether a reset hit the write of the slot choice itself, which takes only a small part of that time.
+The trial counts from the line before the restart. The new version prints its first line about 0.3 s after that.
+For the reset after 8565 ms, the script printed "77 KiB". It had counted a reply from before the reset. With the
+script put right and the same SEED, which then gave 8717 ms, the update went on at 64 KiB.
+
+The tests notice what they are for, which was tried on the board too: without the rest after a signature check, and
+without a turn for other threads after each request, a less urgent thread got 0% of its time in both floods.
+With a bootloader that starts a failed trial again, the reset during a trial failed the test.
+
+The reset line stops the chip and not its power. Nobody has cut the power or pulled the cable during an
+update yet. A chip that really has 1 MiB or 512 KiB was not tried.

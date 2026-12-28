@@ -4,7 +4,7 @@ import { Index } from 'flexsearch';
 import { loader, type StaticSource } from 'fumadocs-core/source';
 import { markdownPath, type Page } from '../src/model';
 import { snippets } from '../src/snippets';
-import { type GuideFile, asides, guideFiles, type PageData, versionsOf } from './guides';
+import { type GuideFile, guideFiles, type PageData, versionsOf } from './guides';
 import { highlightInner } from './highlight';
 import { docsDir } from './paths';
 
@@ -61,7 +61,6 @@ await writeFile(
     pages,
     search,
     tree: source.getPageTree(),
-    asides: await asides(entries),
     versions: versionsOf(changes),
     snippets: Object.fromEntries(
       Object.entries(snippets).map(([name, { code, language }]) => [
@@ -102,7 +101,7 @@ await writeFile(
     id: `${base}/`,
     name: 'Auris Micro OS',
     short_name: 'Auris',
-    description: 'A small real-time operating system in Rust: its documentation, also without a network.',
+    description: 'The small operating system below your product, and its documentation, also without a network.',
     lang: 'en',
     start_url: `${base}/`,
     scope: `${base}/`,

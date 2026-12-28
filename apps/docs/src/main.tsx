@@ -35,20 +35,25 @@ import {
 import { Illustration } from './blocks';
 import { Code, Snippets } from './code';
 import Compare from './compare-page';
+import Install from './install-page';
 import { Home } from './home';
 import Cli from './products/cli';
 import Connect from './products/connect';
+import Drivers from './products/drivers';
 import Kernel from './products/kernel';
+import Marketplace from './products/marketplace';
 import MicroOs from './products/micro-os';
 import Ota from './products/ota';
+import Packages from './products/packages';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
-import { type Aside, withIcons } from './marks';
-import { Copyright, DocsNav, Logo, menu, repository } from './site';
+import { withIcons } from './marks';
+import { repository } from './products';
+import { actions, changelog, Copyright, DocsNav, HeaderLogo, menu, ThemeButton } from './site';
 import { VersionMenu, Versions } from './versions';
 import './style.css';
 
-type Data = SiteData<PageTree.Root> & { asides: Aside[] };
+type Data = SiteData<PageTree.Root>;
 
 /** The path that the site is served below, such as `/` or `/docs-site/`. */
 const base = import.meta.env.BASE_URL;
@@ -217,14 +222,14 @@ function Search({ data, ...props }: SharedProps & { data: Data }) {
 function Documentation({ data }: { data: Data }) {
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const page = data.pages.find((entry) => entry.url === pathname);
-  const aside = data.asides.find(({ pages }) => pages.some(({ url }) => url === pathname));
-  const tree = useMemo(() => withIcons(data.tree, aside), [data.tree, aside]);
+  const tree = useMemo(() => withIcons(data.tree), [data.tree]);
   return (
     <DocsLayout
       tree={tree}
-      nav={{ title: <Logo />, url: '/', mode: 'top', children: <DocsNav /> }}
+      nav={{ title: <HeaderLogo />, url: '/', mode: 'top', children: <DocsNav /> }}
       // On a narrow screen the same links are at the top of the sidebar.
-      links={menu.map((link) => ({ ...link, on: 'menu' }))}
+      links={[...menu.map((link) => ({ ...link, on: 'menu' as const })), changelog, ...actions]}
+      slots={{ themeSwitch: ThemeButton }}
       // The change log is in the header, and is not a part of the system to choose.
       tabs={{ transform: (option, node) => (node.name === 'Changelog' ? null : option) }}
       sidebar={{
@@ -235,7 +240,6 @@ function Documentation({ data }: { data: Data }) {
           </div>
         ),
       }}
-      githubUrl={repository}
     >
       {page ? <Article key={page.url} page={page} /> : <NotFound />}
     </DocsLayout>
@@ -259,10 +263,14 @@ function App({ data }: { data: Data }) {
         <Route path="/" element={<Home />} />
         <Route path="/micro-os" element={<MicroOs />} />
         <Route path="/kernel" element={<Kernel />} />
+        <Route path="/drivers" element={<Drivers />} />
         <Route path="/cli" element={<Cli />} />
         <Route path="/connect" element={<Connect />} />
         <Route path="/ota" element={<Ota />} />
+        <Route path="/packages" element={<Packages />} />
+        <Route path="/marketplace" element={<Marketplace />} />
         <Route path="/compare" element={<Compare />} />
+        <Route path="/install" element={<Install />} />
         <Route path="*" element={<Documentation data={data} />} />
       </Routes>
     </RootProvider>

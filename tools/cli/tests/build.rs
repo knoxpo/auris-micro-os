@@ -93,8 +93,8 @@ fn wrong_settings() {
         ),
         (
             "\"micro\"",
-            "\"nano\"",
-            "auris.toml:3: the profile nano is planned",
+            "\"edge\"",
+            "auris.toml:3: the profile edge is planned",
         ),
         (
             "\"micro\"",

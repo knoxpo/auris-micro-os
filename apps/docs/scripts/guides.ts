@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { branchNote, type Page, type TocEntry, type Version } from '../src/model';
+import { checkCoverage, expandIndex, expandItems, type Known, linkNames } from './api';
 import { describeBlocks, embedBlocks, extractBlocks, isFigure } from './blocks';
 import { highlightHtml } from './highlight';
 import { docsDir, repository, root } from './paths';
@@ -51,8 +52,6 @@ interface Module {
   title: string;
   description: string;
   sections: Section[];
-  /** Pages that have an address and are found by search, but are not in the sidebar. */
-  hidden?: Section[];
 }
 
 const pagesIn = (entries: Entry[]): string[] =>
@@ -112,7 +111,7 @@ async function sources() {
     await readFile(join(content, 'meta.json'), 'utf8'),
   );
   const list = modules.flatMap((module) =>
-    [...module.sections, ...(module.hidden ?? [])].flatMap(({ title, pages }) =>
+    module.sections.flatMap(({ title, pages }) =>
       pagesIn(pages).map(
         (slug): Source => ({
           path: join(content, `${slug}.md`),
@@ -185,6 +184,8 @@ export async function publishLinks(
   body: string,
   path: string,
   links: ReadonlyMap<string, string>,
+  /** The pages whose text is not only what their file has. */
+  bodies: ReadonlyMap<string, string> = new Map(),
 ): Promise<string> {
   let published = '';
   let end = 0;
@@ -192,7 +193,7 @@ export async function publishLinks(
     const [whole, , destination, caption = ''] = match;
     if (isFigure(whole)) {
       // The links in a figure are links. Without its first mark it is not a fence, so they are found.
-      published += `${body.slice(end, match.index)}\`${await publishLinks(whole.slice(1), path, links)}`;
+      published += `${body.slice(end, match.index)}\`${await publishLinks(whole.slice(1), path, links, bodies)}`;
       end = match.index + whole.length;
     }
     if (!destination || /^https?:\/\//.test(destination)) continue;
@@ -201,7 +202,7 @@ export async function publishLinks(
     if (!target.startsWith(`${root}/`) || !(await stat(target).catch(() => null)))
       throw new Error(`Broken link in ${path}: ${destination}`);
     if (fragment && target.endsWith('.md')) {
-      const markdown = await readFile(target, 'utf8');
+      const markdown = bodies.get(target) ?? (await readFile(target, 'utf8'));
       if (!headingIds(markdown).has(fragment))
         throw new Error(`Broken link in ${path}: ${destination}`);
     }
@@ -214,6 +215,17 @@ export async function publishLinks(
   }
   return published + body.slice(end);
 }
+
+/** The address of each heading in code. `flash_window` and `FlashWindow` differ only by a number. */
+const codeIds = (markdown: string): Map<string, string> =>
+  new Map(
+    Array.from(
+      Bun.markdown
+        .html(markdown, { headings: { ids: true } })
+        .matchAll(/<h[1-6] id="([^"]+)"><code>([^<]+)<\/code></g),
+      ([, id, name]) => [`\`${name}\``, id] as const,
+    ),
+  );
 
 /** Wide tables scroll inside the page on a phone, as Fumadocs does for MDX tables. */
 const scrollableTables = (html: string) =>
@@ -264,12 +276,36 @@ export async function guideFiles(): Promise<GuideFile[]> {
       module.sections.flatMap(({ pages }) => foldersIn(pages, folderOf(module))),
     ),
   ];
+  const known: Known[] = [];
+  const pages = new Map(
+    await Promise.all(
+      [...list, changelog].map(async ({ path }) => {
+        const source = relative(root, path);
+        const file = await readFile(path, 'utf8');
+        const parts = path === changelog.path ? readChangelog(file) : frontMatter(file, source);
+        return [path, { source, ...parts }] as const;
+      }),
+    ),
+  );
+  const bodies = new Map([...pages].map(([path, { body, source }]) => [path, expandItems(body, source, known)]));
+  const ids = new Map([...new Set(known.map(({ page }) => page))].map((page) => [page, codeIds(bodies.get(join(root, page)) ?? '')]));
+  const idOf = (page: string, heading: string) => {
+    const id = ids.get(page)?.get(heading);
+    if (!id) throw new Error(`No heading ${heading} on ${page}`);
+    return id;
+  };
+  for (const [path, body] of bodies) bodies.set(path, expandIndex(body, pages.get(path)?.source ?? '', known, idOf));
+  checkCoverage(known, [...bodies.values()].join('\n'));
+  const addresses = new Map<string, string>();
+  for (const { name, page, heading } of known) {
+    if (addresses.has(name)) throw new Error(`Two reference pages explain ${name}`);
+    addresses.set(name, `${links.get(join(root, page))}#${idOf(page, heading)}`);
+  }
   for (const { path, page, section } of [...list, changelog]) {
-    const source = relative(root, path);
-    const file = await readFile(path, 'utf8');
-    const { data, title, body } = path === changelog.path ? readChangelog(file) : frontMatter(file, source);
-    const { text, blocks } = extractBlocks(await publishLinks(body, path, links), source);
-    const rendered = scrollableTables(
+    const { data, title, source } = pages.get(path) as NonNullable<ReturnType<typeof pages.get>>;
+    const body = bodies.get(path) ?? '';
+    const { text, blocks } = extractBlocks(await publishLinks(body, path, links, bodies), source);
+    const rendered = linkNames(scrollableTables(
       highlightHtml(
         Bun.markdown.html(text, {
           headings: { ids: true },
@@ -278,7 +314,7 @@ export async function guideFiles(): Promise<GuideFile[]> {
           tagFilter: true,
         }),
       ),
-    );
+    ), addresses, urlOf(page));
     const described = describeBlocks(text, blocks);
     const note = data.branch === 'main' ? '' : `> ${branchNote(data.branch)}\n\n`;
     files.push({
@@ -300,19 +336,4 @@ export async function guideFiles(): Promise<GuideFile[]> {
     });
   }
   return files;
-}
-
-/** The hidden sections, with the titles and addresses of their pages. */
-export async function asides(pages: Array<{ url: string; title: string }>) {
-  const { modules } = await sources();
-  return modules.flatMap((module, index) =>
-    (module.hidden ?? []).map(({ title, pages: entries }) => ({
-      module: index,
-      title,
-      pages: pagesIn(entries).map((slug) => {
-        const url = urlOf(`${slug}.md`);
-        return { url, title: pages.find((page) => page.url === url)?.title ?? slug };
-      }),
-    })),
-  );
 }

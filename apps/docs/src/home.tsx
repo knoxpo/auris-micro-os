@@ -7,11 +7,12 @@ import { CliScene } from './cli-scene';
 import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
 import type { Outlets } from './lanes';
+import { besides, systems } from './compare';
 import { ModuleMark } from './marks';
 import { Command, Section, SiteLayout } from './product';
 import { Name } from './name';
 import { ProfilePanel } from './profiles';
-import { repository } from './site';
+import { type ProductName, products, repository } from './products';
 
 function Module({
   name,
@@ -153,6 +154,58 @@ function ConnectPicture() {
   );
 }
 
+/** What grows around the system: one panel, with a way to each of the three. */
+function Ecosystem() {
+  const parts: Array<[name: ProductName, text: string, note: string]> = [
+    ['Auris Drivers', 'Buttons, lights and sensors. Your program uses them by name.', 'No real parts yet'],
+    ['Auris Packages', 'Drivers, libraries and app parts to build on.', 'Planned'],
+    ['Auris Marketplace', 'One place to find them, and to bring them to your devices.', 'Coming soon'],
+  ];
+  return (
+    <div className="au-ecosystem">
+      {parts.map(([name, text, note]) => (
+        <Link key={name} to={products.find((product) => product.name === name)?.url ?? '/'}>
+          <span className="size-10">
+            <ModuleMark name={name} />
+          </span>
+          <span className="au-chip">{note}</span>
+          <h3>{name}</h3>
+          <p>{text}</p>
+          <span className="au-more">
+            Explore <ArrowRight />
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+/** The way to the comparison: Auris on one side, and the systems that a reader may know. */
+function Rivals() {
+  return (
+    <div className="au-rivals">
+      <div>
+        <h3>Auris, and what you know</h3>
+        <p>What Auris does differently, where the other one is ahead, and when to take which.</p>
+        <Link to="/compare" className="au-button" data-primary>
+          Compare Auris
+        </Link>
+      </div>
+      <ul>
+        {systems.map(({ id, name, kind }) => (
+          <li key={id}>
+            <Link to={besides(id)}>
+              <strong>{name}</strong>
+              <span>{kind}</span>
+              <ArrowRight />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const numbers = [
   ['4.0 µs', 'from one thread to the next'],
   ['5.2 µs', 'from an interrupt to the waiting thread, on an idle system'],
@@ -221,6 +274,7 @@ export function Home() {
               >
                 <ConnectPicture />
               </Module>
+              <Ecosystem />
             </div>
           </Section>
 
@@ -270,12 +324,19 @@ export function Home() {
             title="One family, five sizes"
             text={
               <>
-                A profile is a planned budget for the whole flash. Micro comes first, and the others are
-                on the roadmap. <Link to="/micro-os#family">See the family</Link>
+                A profile is a budget for the whole flash. Micro works today. Nano and Lite passed on the
+                board and come next. <Link to="/micro-os#family">See the family</Link>
               </>
             }
           >
             <ProfilePanel />
+          </Section>
+
+          <Section
+            title="Do you use another system?"
+            text="There are good ones, and most can do more than Auris today. Choose yours to see the two side by side."
+          >
+            <Rivals />
           </Section>
 
           <section className="au-closing">
@@ -283,7 +344,8 @@ export function Home() {
             <p>One line will install the auris command on macOS and Linux.</p>
             <Command />
             <p className="au-closing-note">
-              It works from the first normal release on. Until then, the quick start begins with the repository.
+              It works from the first normal release on. {' '}
+              <Link to="/install">All ways to install</Link>
             </p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link to="/docs/quick-start" className="au-button" data-primary>

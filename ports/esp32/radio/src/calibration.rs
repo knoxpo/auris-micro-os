@@ -5,9 +5,13 @@
 //! because the data of another version or another chip is useless.
 
 use auris_boot::{Flash, crc32};
+use auris_chip_esp32::FLASH;
 
 /// The sector that the flash layout reserves for this.
-pub const AT: u32 = 0x1_2000;
+pub const AT: u32 = FLASH
+    .radio_calibration
+    .expect("the layout of this profile has no place for a radio")
+    .start;
 
 /// What `register_chipv7_phy` fills in. Its content is up to the closed library.
 pub(crate) const DATA_LEN: usize = 1904;

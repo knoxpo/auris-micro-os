@@ -11,8 +11,9 @@ import {
   diePaths,
   FLASH,
   LEADS,
+  type Layout,
+  layouts,
   leadAt,
-  OUTLETS,
   PACKAGE,
   packagePaths,
   WIRES,
@@ -173,7 +174,7 @@ function frame(inner: number, width: number, height: number) {
  * lanes that leave the board begin.
  * Throws if the browser has no WebGL.
  */
-export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, still: boolean, outlets: Outlets): Scene {
+export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, still: boolean, outlets: Outlets, layout: Layout): Scene {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -211,7 +212,7 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
   const detail = innerWidth < 1024 ? 1024 : 2048;
   const smooth = renderer.capabilities.getMaxAnisotropy();
   const maps = {
-    board: boardPaths(detail * 2, smooth),
+    board: boardPaths(detail * 2, smooth, layout),
     package: packagePaths(detail, smooth),
     surface: dieSurface(detail, smooth),
     die: diePaths(detail, smooth),
@@ -283,11 +284,13 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
     ),
   );
   add(new RoundedBoxGeometry(CRYSTAL.width, 0.4, CRYSTAL.depth, 6, 0.16), steel, CRYSTAL.x, 0.22, CRYSTAL.z);
-  const small: Array<[x: number, z: number, across: boolean]> = [
+  const all: Array<[x: number, z: number, across: boolean]> = [
     [4.75, -3.1, false], [5.25, -3.1, false], [5.75, -3.1, false], [4.9, 3.3, true], [4.9, 3.75, true],
     [1.6, -4.6, true], [2.3, -4.6, true], [-4.7, -4.5, false], [-5.2, -4.5, false], [-4.6, 4.7, true],
     [3.2, 5.1, false], [3.7, 5.1, false],
   ];
+  // With short paths, the front is free for the lanes and the text.
+  const small = all.filter(([, z]) => !layouts[layout].short || z < 4);
   const spot = ([x, z, across]: (typeof small)[number], shift: number) =>
     new THREE.Matrix4()
       .makeTranslation(x, 0.12, z)
@@ -348,9 +351,11 @@ export function createProcessor(canvas: HTMLCanvasElement, gap: HTMLElement, sti
   const place = new THREE.Vector3();
   /** Where the lanes that leave the board are on the canvas, in the pixels of the page. */
   const findOutlets = () =>
-    Array.from({ length: OUTLETS }, (_, i) =>
-      [PACKAGE + 0.2, PACKAGE + 1.2].map((z) => {
-        place.set(leadAt(i), 0.01, z).applyMatrix4(model.matrixWorld).project(camera);
+    layouts[layout].exits.map(({ side, index }) =>
+      [PACKAGE + 0.2, PACKAGE + 1.2].map((out) => {
+        if (side === 'left') place.set(-out, 0.01, leadAt(index));
+        else place.set(leadAt(index), 0.01, out);
+        place.applyMatrix4(model.matrixWorld).project(camera);
         return [((place.x + 1) / 2) * canvas.clientWidth, ((1 - place.y) / 2) * canvas.clientHeight];
       }) as Outlet,
     );

@@ -1,0 +1,12 @@
+[package]
+name = "auris-signature"
+description = "Checks who made an update, with ECDSA P-256"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+p256.workspace = true
+sha2.workspace = true
