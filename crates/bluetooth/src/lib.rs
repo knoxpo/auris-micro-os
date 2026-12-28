@@ -1,7 +1,7 @@
 //! Between a Bluetooth host and the radio driver of a chip.
 //!
 //! [`Hci`] is a transport of the `bt-hci` package, which the TrouBLE host uses, on top of any
-//! [`Link`]. It passes packets on, and does four things that the host leaves out:
+//! [`Link`]. It passes packets on, and does five things that the host leaves out:
 //!
 //! - Flow control for incoming data. The controller may send only [`BUFFERS`] packets of data that
 //!   the host has not read, so a slow host cannot fill the memory of the driver. The controller
@@ -13,7 +13,11 @@
 //! - A check of messages about values. TrouBLE 0.7.0 panics on one that is too short and on one question
 //!   with a long UUID, and accepts a limit for the length of messages that is below the least one of
 //!   Bluetooth, even 0.
+//! - For a [device](Hci::for_device), order among several phones that pair and encrypt. TrouBLE 0.7.0 keeps
+//!   that in one place for all connections, and one phone could end the host for all of them.
 #![no_std]
+
+mod pairing;
 
 use core::{
     cell::{Cell, RefCell},
@@ -25,9 +29,12 @@ use core::{
 
 use bt_hci::{
     ControllerToHostPacket, FromHciBytes, FromHciBytesError, HostToControllerPacket, WriteHci,
+    param::ConnHandle,
     transport::{Transport, WithIndicator},
 };
 use embassy_time::Instant;
+pub use pairing::{Claim, KEYS_IN_USE};
+use pairing::{Go, Pairing};
 
 /// The radio driver of a chip, for a host in one async task or several of one thread. Packets start
 /// with their type, as on a serial line.
@@ -94,6 +101,9 @@ const SET_FLOW_CONTROL: [u8; 2] = 0x0C31_u16.to_le_bytes();
 const HOST_BUFFER_SIZE: [u8; 2] = 0x0C33_u16.to_le_bytes();
 const HOST_COMPLETED_PACKETS: [u8; 2] = 0x0C35_u16.to_le_bytes();
 const RANDOM: [u8; 2] = 0x2018_u16.to_le_bytes();
+/// Forget the phones whose changing address the controller can tell, and do that at all.
+const CLEAR_RESOLVING: [u8; 2] = 0x2029_u16.to_le_bytes();
+const RESOLVE: [u8; 2] = 0x202D_u16.to_le_bytes();
 /// The Bluetooth error "hardware failure".
 const HARDWARE_FAILURE: u8 = 3;
 
@@ -110,7 +120,8 @@ pub struct Hci<L> {
     /// How many random numbers the host has asked for and not received.
     random_asked: Cell<u8>,
     pairing_until: Cell<Instant>,
-    takes_answers: bool,
+    is_device: bool,
+    pairing: Pairing,
     /// The task that reads. It also gives the host its random numbers.
     reader: RefCell<Option<Waker>>,
 }
@@ -125,18 +136,73 @@ impl<L: Link> Hci<L> {
             credits_refused: Cell::new(0),
             random_asked: Cell::new(0),
             pairing_until: Cell::new(Instant::MIN),
-            takes_answers: true,
+            is_device: false,
+            pairing: Pairing::new(),
             reader: RefCell::new(None),
         }
     }
 
-    /// For a device that never asks for the values of others. It drops answers and notifications. The host
-    /// would keep up to 8 of them for each connection, even after its end, and nobody would read them.
-    /// With two connections, no memory for packets would be left.
-    pub fn without_answers(self) -> Self {
+    /// For a device that others connect to, and that never asks for their values.
+    ///
+    /// It drops answers and notifications. The host would keep up to 8 of them for each connection, even
+    /// after its end, and nobody would read them. With two connections, no memory for packets would be left.
+    ///
+    /// It also keeps order when phones pair and encrypt their connections. For that, the program has to take
+    /// [`Hci::to_end`], and answer [`Hci::claim`] if it has asked for that. Until then, the host gets nothing
+    /// more. Do both after each time that the host had its turn.
+    pub fn for_device(self) -> Self {
         Self {
-            takes_answers: false,
+            is_device: true,
             ..self
+        }
+    }
+
+    /// A connection that has to end now, because the host cannot cope with it.
+    pub fn to_end(&self) -> Option<ConnHandle> {
+        let end = self.pairing.take_end();
+        if end.is_some() {
+            self.wake_reader();
+        }
+        end
+    }
+
+    /// From now on, a phone that pairs does not just get the address that it says is its own. See
+    /// [`Hci::claim`].
+    pub fn ask_about_claims(&self) {
+        self.pairing.ask_about_claims();
+    }
+
+    /// What a phone says about itself at the end of its pairing. [`Hci::answer_claim`] has to follow.
+    pub fn claim(&self) -> Option<Claim> {
+        self.pairing.claim()
+    }
+
+    /// If it cannot be true, the pairing fails.
+    pub fn answer_claim(&self, is_true: bool) {
+        self.pairing.answer_claim(is_true);
+        self.wake_reader();
+    }
+
+    /// The connection that is pairing now. The host may have a key for it that [`Hci::uses_key`] does not
+    /// know yet.
+    pub fn pairing(&self) -> Option<ConnHandle> {
+        self.pairing.connection()
+    }
+
+    /// The key that encrypts this connection, once its pairing is over. The host may have got another one for
+    /// the same address since.
+    pub fn key_of(&self, connection: ConnHandle) -> Option<[u8; 16]> {
+        self.pairing.key_of(connection)
+    }
+
+    /// Whether a connection uses this key, or is about to.
+    pub fn uses_key(&self, key: &[u8; 16]) -> bool {
+        self.pairing.uses(key)
+    }
+
+    fn wake_reader(&self) {
+        if let Some(reader) = self.reader.take() {
+            reader.wake();
         }
     }
 
@@ -189,6 +255,18 @@ impl<L: Link> Hci<L> {
             }
 
             self.reader.replace(Some(cx.waker().clone()));
+            if self.pairing.is_stopped() {
+                return Poll::Pending;
+            }
+            if self.pairing.take_pause() {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            if let Some((packet, length)) = self.pairing.take_later() {
+                let to = rx.get_mut(..length).ok_or(Error::Packet)?;
+                to.copy_from_slice(&packet[..length]);
+                return Poll::Ready(Ok(length));
+            }
             let packet = ready!(self.link.poll_receive(cx));
             let to = rx.get_mut(..packet.len()).ok_or(Error::Packet)?;
             to.copy_from_slice(&packet);
@@ -206,15 +284,31 @@ impl<L: Link> Hci<L> {
                 (Some((HOST_COMPLETED_PACKETS, code)), _) => {
                     self.credits_refused.update(|n| n + u32::from(code != 0));
                 }
+                // A controller that cannot do this is fine, because the host does it too. But the host would end.
+                (Some((command @ (CLEAR_RESOLVING | RESOLVE), 1..)), _) if packet.len() == 7 => {
+                    let done = [EVENT, COMMAND_COMPLETE, 4, 1, command[0], command[1], 0];
+                    to.copy_from_slice(&done);
+                    return Poll::Ready(Ok(done.len()));
+                }
                 (_, &[DATA, low, high, ..]) => {
                     self.owed.set(Some([low, high & 0x0F]));
                     self.gave_way.set(false);
-                    if starts_pairing(to) && Instant::now() >= self.pairing_until.get() {
+                    let now = Instant::now();
+                    let is_open = now < self.pairing_until.get();
+                    if self.is_device {
+                        if self.pairing.data(to, now, is_open) == Go::Not {
+                            continue;
+                        }
+                    } else if starts_pairing(to) && !is_open {
                         refuse_pairing(to);
                     }
-                    check_values(to, self.takes_answers);
+                    check_values(to, !self.is_device);
                     return Poll::Ready(Ok(packet.len()));
                 }
+                (_, &[EVENT, pairing::LE, 19, pairing::CONNECTED, ..]) if self.is_device => {
+                    return Poll::Ready(pairing::with_shown_address(&packet, rx));
+                }
+                _ if self.is_device && self.pairing.event(to, Instant::now()) == Go::Not => {}
                 _ => return Poll::Ready(Ok(packet.len())),
             }
         }
@@ -351,13 +445,14 @@ impl<L: Link> Transport for &Hci<L> {
         let mut buffer = [0; MAX_PACKET];
         let bytes = buffer.get_mut(..packet.size()).ok_or(Error::Packet)?;
         packet.write_hci(&mut *bytes).map_err(|_| Error::Packet)?;
+        if self.is_device {
+            self.pairing.sent(bytes);
+        }
         if let [COMMAND, low, high, _, settings @ ..] = bytes {
             match [*low, *high] {
                 RANDOM => {
                     self.random_asked.update(|asked| asked + 1);
-                    if let Some(reader) = self.reader.take() {
-                        reader.wake();
-                    }
+                    self.wake_reader();
                     return Ok(());
                 }
                 // The host asks for one packet at a time, and then does not use it. No sound.
@@ -368,6 +463,7 @@ impl<L: Link> Transport for &Hci<L> {
                     self.owed.set(None);
                     self.must_limit.set(false);
                     self.random_asked.set(0);
+                    self.pairing.reset();
                 }
                 _ => {}
             }

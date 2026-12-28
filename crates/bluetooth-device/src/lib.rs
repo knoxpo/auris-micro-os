@@ -4,13 +4,25 @@
 //! The Bluetooth host is TrouBLE. Only this package names it.
 #![no_std]
 
-use core::{fmt, future::poll_fn, marker::PhantomData, ops::Deref, pin::pin, task::Poll};
+mod key;
+
+use core::{
+    cell::{Cell, RefCell},
+    fmt,
+    future::poll_fn,
+    marker::PhantomData,
+    ops::Deref,
+    pin::pin,
+    task::Poll,
+};
 
 use auris_bluetooth::Hci;
 pub use auris_bluetooth::Link;
+use auris_bluetooth::{Claim, KEYS_IN_USE};
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::Instant;
+pub use key::{Key, NoKey};
 use trouble_host::{
     Error as HostError,
     att::{AttClient, AttReq},
@@ -35,7 +47,7 @@ pub struct Bluetooth<L>(Hci<L>);
 
 impl<L: Link> Bluetooth<L> {
     pub fn new(link: L) -> Self {
-        Self(Hci::new(link).without_answers())
+        Self(Hci::new(link).for_device())
     }
 }
 
@@ -112,6 +124,8 @@ pub trait Services: Sized {
     const ENTRIES: usize;
     const BYTES: usize;
     const NOTIFY: usize;
+    /// How many phones it can remember.
+    const REMEMBER: usize;
     fn build<'d, const N: usize>(table: &mut Table<'d, N>, store: &mut &'d mut [u8]) -> Self;
     fn check(&self, handle: u16, bytes: &[u8]) -> Option<bool>;
 }
@@ -185,7 +199,7 @@ fn add_own<'d, const N: usize>(
 
     // With this service empty, a phone may believe that the layout never changes, and keep it for ever.
     // Service Changed says that it can change. Nothing is ever sent, because the layout stays the same
-    // while the program runs, and without stored keys nobody knows which phones have an older one.
+    // while the program runs, and nobody writes down which layout a phone with a stored key has seen.
     let mut attributes = table.add_service(NewService::new(service::GATT));
     let every_handle = [1, 0, 0xFF, 0xFF];
     let changed = characteristic::SERVICE_CHANGED;
@@ -204,33 +218,193 @@ pub const fn entries<S: Services>() -> usize {
     OWN_ENTRIES + S::ENTRIES
 }
 
-/// The services and the table, whose size is no part of the type of a [`Device`].
+/// How many phones a device can remember.
+pub const PHONES: usize = 4;
+
+/// The services, the table and the keys, whose sizes are no part of the type of a [`Device`].
 trait Offer {
     fn set(&self, at: &Characteristic<[u8]>, bytes: &[u8]) -> Result<(), HostError>;
     fn check(&self, handle: u16, bytes: &[u8]) -> Option<bool>;
-    fn serve<'a>(&'a self, to: Connection<'a, Pool>) -> Result<Gatt<'a>, HostError>;
+    /// Also gives the number of the seat that the phone has until [`Offer::leave`].
+    fn serve<'a>(&'a self, to: Connection<'a, Pool>) -> Result<(Gatt<'a>, usize), HostError>;
+    fn leave(&self, seat: usize);
+    fn know(&self, keys: [Option<Key>; PHONES]);
+    fn known(&self, phone: &Connection<'_, Pool>) -> Option<usize>;
+    fn key(&self, phone: &Connection<'_, Pool>) -> Result<Key, NoKey>;
 }
 type Gatt<'a> = GattConnection<'a, 'a, Pool>;
 
-struct Offered<'d, S, const N: usize, const C: usize> {
+struct Offered<'h, 's, 'r, 'd, S, L: Link, const N: usize, const C: usize, const K: usize> {
     services: S,
     server: Server<'d, N, C>,
+    hci: &'h Hci<L>,
+    stack: &'s Stack<'r, Controller<'h, L>, Pool>,
+    /// The phones that have a [`Phone`] now, as they were when they connected.
+    seats: [Cell<Option<Identity>>; C],
+    /// What the program has said that it knows. The keys in the host follow this.
+    known: RefCell<[Option<Key>; K]>,
 }
 
-impl<S: Services, const N: usize, const C: usize> Offer for Offered<'_, S, N, C> {
+impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
+    for Offered<'_, '_, '_, '_, S, L, N, C, K>
+{
     fn set(&self, at: &Characteristic<[u8]>, bytes: &[u8]) -> Result<(), HostError> {
         self.server.table().set(at, bytes)
     }
     fn check(&self, handle: u16, bytes: &[u8]) -> Option<bool> {
         self.services.check(handle, bytes)
     }
-    fn serve<'a>(&'a self, to: Connection<'a, Pool>) -> Result<Gatt<'a>, HostError> {
+    fn serve<'a>(&'a self, to: Connection<'a, Pool>) -> Result<(Gatt<'a>, usize), HostError> {
         // The host knows phones by their address only. If this one was here before, and the program still has
         // that `Phone`, both would share one list of subscriptions, and lose it with the older one.
-        if self.server.get_client_att_table(&to).is_some() {
+        let who = to.peer_identity();
+        let mut seats = self.seats.iter().map(Cell::get);
+        if seats.any(|other| other.is_some_and(|other| other.match_identity(&who))) {
             return Err(HostError::Busy);
         }
-        to.with_attribute_server(&self.server)
+        let free = self.seats.iter().position(|seat| seat.get().is_none());
+        let seat = free.ok_or(HostError::Busy)?;
+        if K > 0 {
+            // The phone hears whether the device is going to keep the key.
+            let known = self.known.borrow();
+            let has_place = known.iter().any(Option::is_none);
+            to.set_bondable(has_place && place_of(&known[..], &who).is_none())?;
+        }
+        let gatt = to.with_attribute_server(&self.server)?;
+        // The host remembers the subscriptions of a phone with a stored key, but gives them to everyone who
+        // uses its address.
+        if K > 0
+            && let Some(mut table) = self.server.get_client_att_table(gatt.raw())
+        {
+            table.clear();
+            self.server.set_client_att_table(gatt.raw(), &table.view());
+        }
+        self.seats[seat].set(Some(who));
+        Ok((gatt, seat))
+    }
+    fn leave(&self, seat: usize) {
+        self.seats[seat].set(None);
+    }
+
+    fn know(&self, keys: [Option<Key>; PHONES]) {
+        for (to, key) in self.known.borrow_mut().iter_mut().zip(keys) {
+            *to = key;
+        }
+        self.tidy();
+    }
+    fn known(&self, phone: &Connection<'_, Pool>) -> Option<usize> {
+        if K == 0 {
+            return None;
+        }
+        let used = self.used(phone)?;
+        let known = self.known.borrow();
+        let is_it = |key: &Option<Key>| key.as_ref().is_some_and(|key| key.secret() == used);
+        known.iter().position(is_it)
+    }
+    fn key(&self, phone: &Connection<'_, Pool>) -> Result<Key, NoKey> {
+        if K == 0 {
+            return Err(NoKey::NotKept);
+        }
+        let used = self.used(phone).ok_or(NoKey::NotPaired)?;
+        if let Some(place) = self.known(phone) {
+            let known = self.known.borrow();
+            return known[place].clone().ok_or(NoKey::NotKept);
+        }
+        let bond = self.stack.with_bond_information(|bonds| {
+            let mut mine = bonds.iter().filter(|b| b.ltk.to_le_bytes() == used);
+            mine.next().map(|bond| (bond.identity, bond.is_bonded))
+        });
+        let (identity, is_kept) = bond.ok_or(NoKey::NotKept)?;
+        if let Some(place) = place_of(&self.known.borrow()[..], &identity) {
+            return Err(NoKey::Taken(place));
+        }
+        let key = Key::new(&identity, used).filter(|_| is_kept);
+        key.ok_or(NoKey::NotKept)
+    }
+}
+
+/// The place of the phone that has the same address or could have it.
+fn place_of(known: &[Option<Key>], who: &Identity) -> Option<usize> {
+    let is_it = |key: &Option<Key>| {
+        key.as_ref()
+            .is_some_and(|key| key.identity().match_identity(who))
+    };
+    known.iter().position(is_it)
+}
+
+impl<S, L: Link, const N: usize, const C: usize, const K: usize>
+    Offered<'_, '_, '_, '_, S, L, N, C, K>
+{
+    /// The key that this connection really uses.
+    fn used(&self, phone: &Connection<'_, Pool>) -> Option<[u8; 16]> {
+        let is_encrypted = phone.security_level().is_ok_and(|level| level.encrypted());
+        let used = || self.hci.key_of(phone.handle());
+        is_encrypted.then(used).flatten()
+    }
+
+    /// Does what has to happen after each turn of the host.
+    fn tidy(&self) {
+        if let Some(handle) = self.hci.to_end()
+            && let Some(connection) = self.stack.get_connected_handle(handle)
+        {
+            connection.disconnect();
+        }
+        if K == 0 {
+            return;
+        }
+        if let Some(claim) = self.hci.claim() {
+            self.hci.answer_claim(self.believes(&claim));
+        }
+        // While a phone pairs, and as long as it is connected, the host needs its new key, and may have thrown
+        // away a stored one with the same address for it. Afterwards, the stored one comes back.
+        let pairing = self
+            .hci
+            .pairing()
+            .and_then(|handle| self.stack.get_connected_handle(handle));
+        let pairing = pairing.map(|connection| connection.peer_identity());
+        let known = self.known.borrow();
+        let is_known = |secret: &[u8; 16]| known.iter().flatten().any(|k| k.secret() == *secret);
+        let surplus = |bond: &&BondInformation| {
+            let secret = bond.ltk.to_le_bytes();
+            let is_new = pairing.is_some_and(|who| who.match_identity(&bond.identity));
+            !is_known(&secret) && !self.hci.uses_key(&secret) && !is_new
+        };
+        let next = || {
+            let find = |bonds: &[BondInformation]| bonds.iter().find(surplus).map(|b| b.identity);
+            self.stack.with_bond_information(find)
+        };
+        while let Some(who) = next() {
+            if self.stack.remove_bond_information(who).is_err() {
+                break;
+            }
+        }
+        for key in known.iter().flatten() {
+            let (who, secret) = (key.identity(), key.secret());
+            let is_there = |bonds: &[BondInformation]| {
+                // Almost always the first one is true, and it is much faster.
+                bonds.iter().any(|bond| bond.ltk.to_le_bytes() == secret)
+                    || bonds.iter().any(|bond| bond.identity.match_identity(&who))
+            };
+            if !self.stack.with_bond_information(is_there) {
+                // There is room for all of them.
+                let _ = self.stack.add_bond_information(key.bond());
+            }
+        }
+    }
+
+    /// Whether the address that a phone gives itself can be its own. It must fit to the one that it uses, and
+    /// must not be that of another phone. The host would mix up the two.
+    fn believes(&self, claim: &Claim) -> bool {
+        let Some(connection) = self.stack.get_connected_handle(claim.connection) else {
+            return false;
+        };
+        let own = connection.peer_identity();
+        let claimed = key::identity(claim.is_random, claim.address, claim.resolving_key);
+        let known = self.known.borrow();
+        let known = known.iter().flatten().map(Key::identity);
+        let here = self.seats.iter().filter_map(Cell::get);
+        let mut others = known.chain(here).filter(|who| !who.match_identity(&own));
+        claimed.match_identity(&own) && !others.any(|who| who.match_identity(&claimed))
     }
 }
 
@@ -292,10 +466,10 @@ impl<'a, S: Services, L: Link> Device<'a, S, L> {
             // A phone can be gone before it is served, or its older `Phone` is still there. Then the next one
             // gets its turn.
             if let Ok(connection) = advertiser.accept().await
-                && let Ok(gatt) = self.offer.serve(connection)
+                && let Ok((gatt, seat)) = self.offer.serve(connection)
             {
                 let offer = self.offer;
-                return Ok(Phone { gatt, offer });
+                return Ok(Phone { gatt, offer, seat });
             }
         }
     }
@@ -318,9 +492,30 @@ impl<'a, S: Services, L: Link> Device<'a, S, L> {
     /// and [`Instant::MAX`] never does.
     ///
     /// Pairing encrypts the connection. It does not say who the phone is: during that time, any phone
-    /// near can pair. The device keeps no keys, so a phone has to pair again on each connection.
+    /// near can pair. One phone pairs at a time, and others are refused meanwhile.
+    ///
+    /// Without [`Device::know`], a phone has to pair again on each connection. A phone that the device knows
+    /// comes back at any time.
     pub fn allow_pairing_until(&self, end: Instant) {
         self.hci.allow_pairing_until(end);
+    }
+
+    /// From now on, the device knows these phones, and no others. Each has a place. Call it before the first
+    /// [`Device::advertise`], and again after each change, always with what is stored now. The device keeps
+    /// no list of its own that could say something else.
+    ///
+    /// A phone whose key is not there any more cannot come back with it. If it is connected, it stays so, but
+    /// is not known: drop its [`Phone`].
+    ///
+    /// The device needs `remember` in its decorator.
+    pub fn know(&self, keys: [Option<Key>; PHONES]) {
+        const {
+            assert!(
+                S::REMEMBER > 0,
+                "write `remember` into `#[bluetooth::device(...)]` first"
+            );
+        }
+        self.offer.know(keys);
     }
 }
 
@@ -328,6 +523,13 @@ impl<'a, S: Services, L: Link> Device<'a, S, L> {
 pub struct Phone<'a> {
     gatt: Gatt<'a>,
     offer: &'a dyn Offer,
+    seat: usize,
+}
+
+impl Drop for Phone<'_> {
+    fn drop(&mut self) {
+        self.offer.leave(self.seat);
+    }
 }
 
 /// What a phone does.
@@ -335,8 +537,11 @@ pub struct Phone<'a> {
 pub enum Event<'a> {
     /// It writes a value. The device takes it if this is dropped, but see [`Write::accept`].
     Write(Write<'a>),
-    /// It has paired, and the connection is encrypted.
+    /// It has paired, and the connection is encrypted. [`Phone::key`] has its key.
     Paired,
+    /// The connection is encrypted with the stored key in this place, so it is the same phone as before. That
+    /// does not say that it is allowed anything. See [`Device::know`].
+    Known(usize),
     /// It tried to pair during the time for it, and that did not work. The connection may go on.
     PairingFailed,
     /// The connection has ended. Nothing comes after this. Drop the [`Phone`] now: the same phone cannot
@@ -351,7 +556,7 @@ impl<'a> Phone<'a> {
     /// It can be given up while it waits, for example with `select`, and loses nothing. Only with many
     /// notifications still on their way, an answer to the phone can get lost.
     ///
-    /// After a long pause between two calls, [`Event::Paired`] and [`Event::PairingFailed`] can be missing,
+    /// After a long pause between two calls, all events about pairing and [`Event::Known`] can be missing,
     /// and the end can have the reason [`Reason::UNKNOWN`]. The end itself is never missing.
     pub async fn next(&self) -> Event<'a> {
         loop {
@@ -370,7 +575,9 @@ impl<'a> Phone<'a> {
                 GattConnectionEvent::Disconnected { reason } => {
                     return Event::Disconnected(Reason(reason.into_inner()));
                 }
-                GattConnectionEvent::PairingComplete { .. } => return Event::Paired,
+                GattConnectionEvent::PairingComplete { .. } => {
+                    return self.known().map_or(Event::Paired, Event::Known);
+                }
                 GattConnectionEvent::PairingFailed(_) => return Event::PairingFailed,
                 GattConnectionEvent::Gatt { event } => event,
                 _ => continue,
@@ -396,6 +603,22 @@ impl<'a> Phone<'a> {
             };
             send(reply).await;
         }
+    }
+
+    /// The place of this phone in what [`Device::know`] was last given, if the connection is encrypted with
+    /// that key. It says only that this is the same phone as before. An address alone never counts, because
+    /// anyone can claim one.
+    pub fn known(&self) -> Option<usize> {
+        self.offer.known(self.gatt.raw())
+    }
+
+    /// The key of this phone, to be stored. Nothing is remembered until the program has stored it, and has
+    /// given it to [`Device::know`]. If the device knows the phone already, it is the stored one.
+    ///
+    /// Storing takes long. The device goes on with other phones only if that is done in another thread, or
+    /// in short steps.
+    pub fn key(&self) -> Result<Key, NoKey> {
+        self.offer.key(self.gatt.raw())
     }
 
     /// Changes what phones read, and sends it to this one if it has subscribed. Says whether it was sent.
@@ -470,11 +693,21 @@ impl Reason {
 }
 
 /// Runs a device until `work` returns or the radio fails. The decorator gives the right sizes: `N` entries,
-/// `B` bytes and `C` connections.
+/// `B` bytes, `C` connections, `K` phones to remember, and `T`, which is both together.
 #[doc(hidden)]
 // The future has about 7.5 KiB. Made in a function of its own, it is moved once less on the stack of the program.
 #[inline(never)]
-pub async fn run<S, L, R, W, const N: usize, const B: usize, const C: usize>(
+pub async fn run<
+    S,
+    L,
+    R,
+    W,
+    const N: usize,
+    const B: usize,
+    const C: usize,
+    const K: usize,
+    const T: usize,
+>(
     bluetooth: Bluetooth<L>,
     work: W,
 ) -> Result<R, Error>
@@ -488,11 +721,16 @@ where
             C <= L::CONNECTIONS,
             "the radio cannot hold so many connections"
         );
+        assert!(K == 0 || K == PHONES && C <= KEYS_IN_USE);
+        assert!(K == S::REMEMBER && T == C + K);
     }
     let hci = &bluetooth.0;
-    // No channels beside the one for values. The last number is for keys, which are only there for as long
-    // as the connection.
-    let mut resources: HostResources<_, Pool, C, 0, 1, C> = HostResources::new();
+    if K > 0 {
+        hci.ask_about_claims();
+    }
+    // No channels beside the one for values. The last number is for keys: those of phones that the device
+    // knows, and one for each connection, which is only there for as long as that.
+    let mut resources: HostResources<_, Pool, C, 0, 1, T> = HostResources::new();
     let stack = trouble_host::new(Controller::<L>::new(hci), &mut resources).build();
 
     let mut store = [0; B];
@@ -501,9 +739,13 @@ where
     let hash = add_own(&mut table, S::NAME);
     let services = S::build(&mut table, &mut store);
     table.set(&hash, &table.hash().to_le_bytes())?;
-    let offered = Offered::<_, N, C> {
+    let offered = Offered::<_, L, N, C, K> {
         services,
         server: Server::new(table),
+        hci,
+        stack: &stack,
+        seats: [const { Cell::new(None) }; C],
+        known: RefCell::new([const { None }; K]),
     };
     let device = Device {
         services: &offered.services,
@@ -518,6 +760,7 @@ where
     let work = poll_fn(|cx| {
         let result = work.as_mut().poll(cx);
         device.turn_away();
+        offered.tidy();
         result
     });
     match select(host, work).await {

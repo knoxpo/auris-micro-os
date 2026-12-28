@@ -44,6 +44,10 @@ required-features = ["async"]
 name = "bluetooth"
 required-features = ["bluetooth"]
 
+[[test]]
+name = "stored_keys"
+required-features = ["bluetooth"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
@@ -65,6 +69,10 @@ embedded-hal.workspace = true
 
 [dev-dependencies]
 auris-bluetooth.workspace = true
+auris-boot.workspace = true
+auris-chip-esp32.workspace = true
+auris-pairing = { path = "../pairing" }
+auris-storage.workspace = true
 bt-hci.workspace = true
 critical-section.workspace = true
 heapless.workspace = true

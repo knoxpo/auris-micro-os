@@ -3,7 +3,7 @@
 use auris::bluetooth;
 
 #[bluetooth::device(name = "Lamp", pin = 1234)]
-//~ error at `pin`: there is no setting `pin`. There are `name` and `connections`
+//~ error at `pin`: there is no setting `pin`. There are `name`, `connections` and `remember`
 pub struct Lamp {
     light: Light,
 }

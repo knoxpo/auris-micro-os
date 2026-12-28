@@ -74,7 +74,8 @@ pub struct Proof {
     /// Both sides calculate it and the key from the shared key of the proof.
     pub id: PhoneId,
     pub key: [u8; 32],
-    /// The Bluetooth keys and address of the phone, as the Bluetooth part wants them back.
+    /// The Bluetooth keys and address of the phone: `to_bytes` of the key that `auris::bluetooth` gives.
+    /// They are in the same record as the rest, so no phone is ever known to one part and not to the other.
     pub bond: [u8; 40],
 }
 
@@ -145,7 +146,8 @@ impl Pairing {
 
     /// Whether a phone may try the code now. Changes nothing, and counts nothing.
     ///
-    /// `known` is the phone whose stored Bluetooth keys this connection uses, if there is one. If
+    /// `known` is the phone whose stored Bluetooth keys this connection uses, if there is one. That is the
+    /// one in [`phones`] at the place that `known` of `auris::bluetooth` names. If
     /// its app was installed again, it keeps its place and its role. An address alone is not enough
     /// for that, because anyone can claim one.
     pub fn check<F: Flash>(
