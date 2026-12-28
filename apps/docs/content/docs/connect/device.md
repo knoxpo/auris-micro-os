@@ -108,11 +108,13 @@ Two limits matter for a product:
 - **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. A way to prove the owner is [planned](../../../../../proposals/connect-protocol.md), and not decided.
 - **Without more, no keys are kept.** A phone pairs again on each connection, so it needs such a time each time.
 
-One phone can pair at a time. Another one that asks meanwhile is refused.
+One phone can pair at a time, for at most 31 seconds. Another one that asks meanwhile is refused.
+
+A phone can already use values with `paired` shortly before `Event::Paired`. If it never finishes, the program hears `Event::PairingFailed` after those 31 seconds, and the connection ends.
 
 ## Let a phone come back
 
-With `remember`, the program can keep the keys of up to 4 phones. Such a phone comes back at any time, also after a restart of the device, and nobody has to press a button:
+With `remember`, the program can keep the keys of up to 4 phones. Such a phone comes back without pairing, also after a restart of the device, and nobody has to press a button. Only while another phone is pairing, it is disconnected and has to try again:
 
 ```rust
 #[bluetooth::device(name = "Auris lamp", remember)]
@@ -132,7 +134,7 @@ To forget a phone, erase its key, call `know` with the others, and drop its `Pho
 - **Store in another thread.** Flash is slow. While a task waits for it, only its own phone waits.
 - **Store each phone as one record**, so that a power cut leaves all of it or nothing.
 - `phone.key()` can fail. `NotKept` means that the phone does not want to be remembered, or that all places are taken. `Taken(place)` means that a phone with this address is known, and this one has not used its key. It may be the same phone after someone removed the device in its settings, or a stranger who uses the address. The known one keeps its place until your program forgets it.
-- **While a stranger with the address of a known phone is connected**, the known one cannot get in. The stranger gets nothing that needs pairing.
+- **While a stranger with the address of a known phone is connected**, the known one cannot get in. While pairing is closed, the stranger gets nothing that needs it. While it is open, he can pair like any phone, but is not known and does not replace the key.
 - **After an update that moves values**, a known phone may still use the old places, because the device cannot tell it yet. Until then, forget the phones after such an update, or [add new values at the end](#when-you-change-the-values).
 
 The `auris` package has no storage for programs yet, so this is only for those who bring their own. It was tested on a computer with simulated phones, and **not with a real phone or on an ESP32**.
@@ -160,8 +162,8 @@ Add a new value at the end of the last service. Then the older ones keep their n
 
 | | |
 |---|---|
-| Flash | 401 KiB for the whole `bluetooth` example. `remember` adds about 7 KiB, without the part that stores |
-| Main data RAM | 59,516 bytes in that example, with all stacks. `remember` adds 384 |
+| Flash | 404 KiB for the whole `bluetooth` example. `remember` adds about 7 KiB, without the part that stores |
+| Main data RAM | 59,580 bytes in that example, with all stacks. `remember` adds 384 |
 | Upper data RAM | 49,152 bytes, for the radio |
 | Stack of the thread | 24 KiB. That is calculated, and was not measured on the ESP32 yet |
 

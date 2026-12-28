@@ -42,6 +42,11 @@ pub struct Side {
     pub change: RefCell<Option<Change>>,
     /// Its host hears nothing of keys and pairing.
     pub deaf: Cell<bool>,
+    /// The controller of the device tells of the encryption only when the connection ends.
+    pub is_slow: Cell<bool>,
+    held: RefCell<Option<Vec<u8>>>,
+    /// The phone goes just when the device answers with the key.
+    pub vanishes: Cell<bool>,
 }
 
 impl Side {
@@ -92,6 +97,18 @@ impl Air {
             let before = [2, connection, 0x20, length + 4, 0, length, 0, channel, 0];
             self.sides[0].give(&[&before, message].concat());
         }
+    }
+
+    /// Sends the start of a message that has `whole` bytes in all.
+    pub fn begin(&self, phone: usize, channel: u8, whole: u8, start: &[u8]) {
+        let (length, connection) = (start.len() as u8, CONNECTION + phone as u8 - 1);
+        let before = [2, connection, 0x20, length + 4, 0, whole, 0, channel, 0];
+        self.sides[0].give(&[&before, start].concat());
+    }
+    /// And more of it.
+    pub fn go_on(&self, phone: usize, more: &[u8]) {
+        let before = [2, CONNECTION + phone as u8 - 1, 0x10, more.len() as u8, 0];
+        self.sides[0].give(&[&before, more].concat());
     }
 
     /// What came for a phone since the last time.
@@ -231,15 +248,28 @@ impl Controller<'_> {
             }
             0x201A => {
                 let connection = settings[0];
-                done(&[0, connection, 0]);
                 let phone = self.ends(connection).0;
+                if phone.vanishes.get() {
+                    let number = usize::from(connection - CONNECTION) + 1;
+                    let end = [connection, 0, 0x13];
+                    self.air.controller(number).command([6, 4], &end);
+                }
+                if !phone.connected.get() {
+                    // Unknown connection.
+                    return done(&[2, connection, 0]);
+                }
+                done(&[0, connection, 0]);
                 let right = phone.key.take() == Some(settings[2..].try_into().unwrap());
                 let event = match (right, phone.encrypted.replace(right)) {
                     (true, true) => vec![4, 0x30, 3, 0, connection, 0],
                     (true, false) => vec![4, 0x08, 4, 0, connection, 0, 1],
                     (false, _) => vec![4, 0x08, 4, 6, connection, 0, 0],
                 };
-                me.give(&event);
+                if phone.is_slow.get() {
+                    phone.held.replace(Some(event.clone()));
+                } else {
+                    me.give(&event);
+                }
                 if !phone.deaf.get() {
                     phone.give(&event);
                 }
@@ -248,6 +278,9 @@ impl Controller<'_> {
                 status();
                 let connection = settings[0];
                 let (phone, peer) = self.ends(connection);
+                if let Some(event) = phone.held.take() {
+                    self.air.sides[0].give(&event);
+                }
                 if phone.connected.replace(false) {
                     let gone = |reason| [4, 0x05, 4, 0, connection, 0, reason];
                     me.give(&gone(0x16));

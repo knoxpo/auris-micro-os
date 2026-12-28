@@ -303,17 +303,30 @@ These faults of the host mattered. `auris::bluetooth` works around them, except 
 | It has one state of pairing for all connections. If a phone encrypts while another one pairs, the host ends | One pairing at a time. A known phone that comes in the middle of one loses its connection, and has to try again |
 | It believes the address that a phone claims while pairing. A stranger could name that of a known phone | The claim is checked before the host sees it. That of a known or connected phone makes the pairing fail |
 | It ends if three events of security wait and a phone asks for its key | The controller waits for a turn of the host first |
+| It ends if a phone encrypts while the device is ending that connection, for example because the program has dropped it | It hears nothing of encryption for a connection that ends |
+| It ends if a phone encrypts in the middle of a message, together with our way around the first fault | It hears of the encryption when the message is whole |
+| It ends if the controller refuses a key because the phone has just gone | The refusal is hidden, and the end of the connection follows. That a controller refuses then is from memory of the specification, and was only simulated |
+| It keeps the pairing of a phone with a changing address that goes in the middle, and mixes it up with the next phone | The pairing is ended in the host first, and then the connection |
+| It takes 30 seconds between any two messages, so a slow phone could go on for minutes | A whole pairing has 31 seconds |
+| It disconnects a phone for the rest of a message whose start it did not take | The rest is dropped too |
 | It ends if the controller refuses the list of addresses | The refusal is hidden. The host then finds phones itself |
 | It pairs with a wrong address in the calculation if only the host has resolved it, so pairing anew fails | It is told the address that the phone shows |
 | It gives subscriptions to an address, before any encryption | They are deleted on each connection |
 
 ### Attacks and limits
 
-- **A stranger with the address of a known phone** gets no encryption, so no value with `paired`. He does not count as
-  known, and cannot replace its key, also not while pairing is open. But while he is connected, the
-  known phone cannot get in.
-- **More than four phones:** the fifth can pair for this one connection, but hears that it is not remembered.
-- **A pairing that stops** in the middle keeps others from pairing for at most 31 seconds.
+- **A stranger with the address of a known phone** gets no encryption, and so no value with `paired`, while
+  pairing is closed. While it is open, he can pair like anyone else, and then reads those values. In both cases he does
+  not count as known, and cannot replace its key. But while he is connected, the known phone cannot get in.
+- **More than four phones:** the fifth can pair for this one connection, but hears that it is not remembered. A phone
+  that has paired and is not stored yet counts too, for as long as it is connected. If it goes before it is stored,
+  another one can still hear that its key is kept, although no place is left.
+- **A pairing keeps everyone else out**, also phones that are known: they are disconnected, and have to try again. It
+  lasts at most 31 seconds from its first message, and then the device ends that connection. While pairing is open,
+  a stranger can start one after the other, so known phones can be kept out until 31 seconds after the open time.
+- **A connection can be encrypted without an event** for the rest of those 31 seconds, if the phone never says its address.
+  It can use values with `paired` in that time, also when the open time is over. Then the program hears
+  `PairingFailed`, and the connection ends.
 - **A phone whose claim is refused** hears that pairing failed, but its link stays encrypted until it ends. The program
   hears `PairingFailed`.
 - **A removed phone** that is connected stays so until the program drops its `Phone`. After that, and after
@@ -324,8 +337,11 @@ These faults of the host mattered. `auris::bluetooth` works around them, except 
 
 `crates/auris/tests/stored_keys.rs` runs the real host as the device and as the phones, with a simulated
 controller and flash. The power goes at each write and each erase while a phone is stored and while others are
-removed, with six kinds of damage. After each one, real phones try to come back: there was always the old or the new
-state. 31 rules were broken on purpose, and each time a test failed.
+removed, with six kinds of damage. After each one, simulated phones with the real host try to come back: there was
+always the old or the new state. 31 rules were broken on purpose, and each time a test failed.
+
+Phones that go, stop or keep silent at a bad moment have [tests of their own](../crates/auris/tests/keys/faults.rs).
+They were found by reading the code again, not with a real phone. Each of those tests fails with the code from before.
 
 ### Missing
 

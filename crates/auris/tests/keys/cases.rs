@@ -14,7 +14,7 @@ use super::{
     world::{Disk, Person, Saw::*, *},
 };
 
-fn air(resolves: bool) -> &'static Air {
+pub fn air(resolves: bool) -> &'static Air {
     // Never freed, because the test ends soon.
     Box::leak(Box::new(Air::new(resolves)))
 }
@@ -77,10 +77,10 @@ async fn comes_back(resolves: bool, person: fn(u8) -> Person) {
 }
 
 /// A device that knows this phone in its first place.
-async fn knows(person: &Person, resolves: bool) -> Disk {
+pub async fn knows(person: &Person, resolves: bool) -> Disk {
     also_knows(Disk::new(), person, resolves).await
 }
-async fn also_knows(disk: Disk, person: &Person, resolves: bool) -> Disk {
+pub async fn also_knows(disk: Disk, person: &Person, resolves: bool) -> Disk {
     device(disk, air(resolves), async |world| {
         world.button();
         assert!(person.visit(world.air, 1).await);
@@ -122,7 +122,7 @@ async fn others_while_a_paired_phone_is_here(resolves: bool, person: fn(u8) -> P
 }
 
 /// Keeps back everything that this phone sends after its first messages for pairing.
-fn stops_pairing(air: &Air, side: usize, after: usize) {
+pub fn stops_pairing(air: &Air, side: usize, after: usize) {
     let left = Cell::new(after);
     air.sides[side].change.replace(Some(Box::new(move |packet| {
         if packet[7] != PAIRING {

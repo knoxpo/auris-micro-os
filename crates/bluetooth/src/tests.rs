@@ -360,7 +360,7 @@ fn a_message_about_values_that_would_break_the_host_does_not_reach_it() {
 #[test]
 fn a_device_takes_questions_but_no_answers() {
     let wires = Wires::default();
-    let hci = Hci::new(&wires).for_device();
+    let hci = device::device(&wires);
     for kind in 0..=0xFF {
         let bytes = [7, 0, 4, 0, kind, 23, 0, 23, 0, 23, 0];
         wires.arrives(&data(2, &bytes));

@@ -28,3 +28,8 @@ On the board, an older version of the example used 12352 bytes in all with a fra
 needed below this frame. So the example before would not have had enough either. That is calculated, not seen on a
 board. In 6fe5c7dd6c69 the frame had 3824 bytes, without a copy. Nobody knows which change brought the copies
 back. scripts/check.sh now fails if this frame is larger than 14336 bytes.
+
+LATER, on the same day
+The fixes for phones that go, stop or keep silent at a bad moment cost 2880 bytes of the image and 64 of main data RAM.
+So the example is 413536 bytes, with 51716 of memory that is zeroed at the start. `hello` stays at 41856 bytes. The
+example with `remember` was not measured again

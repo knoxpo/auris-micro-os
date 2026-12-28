@@ -63,7 +63,8 @@
 //! The device always uses the same address, so others can recognise it.
 //!
 //! **Coming back.** Without the setting `remember`, a phone pairs again on each connection. With it, the
-//! program can keep the [`Key`] of up to [`PHONES`] phones, and such a phone comes back at any time:
+//! program can keep the [`Key`] of up to [`PHONES`] phones, and such a phone comes back without pairing. Only
+//! while another phone pairs, it is disconnected and has to try again:
 //!
 //! 1. After [`Event::Paired`], [`Phone::key`] gives the key. The program stores [`Key::to_bytes`], as one
 //!    record and in another thread, because flash is slow.
@@ -106,7 +107,8 @@ pub use auris_macros::bluetooth_device as device;
 /// - `read`, `write`, `write_without_response` and `notify` are what a phone may do. At least one has to
 ///   be there. After `write`, the phone gets an answer.
 ///   At most 9 values of a device can have `notify`.
-/// - `paired`: only a phone that has paired may do so.
+/// - `paired`: only a phone that has paired may do so. That can be up to 31 seconds before
+///   [`Event::Paired`].
 /// - `initial`, the first value. Without it, that is the default of the type.
 ///
 /// The type is a number, `bool`, `[u8; N]`, or a `Vec<u8, N>` or `String<N>` of the package `heapless`.

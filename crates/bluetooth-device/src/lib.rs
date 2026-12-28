@@ -18,10 +18,10 @@ use core::{
 
 use auris_bluetooth::Hci;
 pub use auris_bluetooth::Link;
-use auris_bluetooth::{Claim, KEYS_IN_USE};
+use auris_bluetooth::{Claim, MOST_CONNECTIONS};
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
-use embassy_time::Instant;
+use embassy_time::{Instant, Timer};
 pub use key::{Key, NoKey};
 use trouble_host::{
     Error as HostError,
@@ -227,7 +227,7 @@ trait Offer {
     fn check(&self, handle: u16, bytes: &[u8]) -> Option<bool>;
     /// Also gives the number of the seat that the phone has until [`Offer::leave`].
     fn serve<'a>(&'a self, to: Connection<'a, Pool>) -> Result<(Gatt<'a>, usize), HostError>;
-    fn leave(&self, seat: usize);
+    fn leave(&self, seat: usize, phone: &Connection<'_, Pool>);
     fn know(&self, keys: [Option<Key>; PHONES]);
     fn known(&self, phone: &Connection<'_, Pool>) -> Option<usize>;
     fn key(&self, phone: &Connection<'_, Pool>) -> Result<Key, NoKey>;
@@ -241,8 +241,12 @@ struct Offered<'h, 's, 'r, 'd, S, L: Link, const N: usize, const C: usize, const
     stack: &'s Stack<'r, Controller<'h, L>, Pool>,
     /// The phones that have a [`Phone`] now, as they were when they connected.
     seats: [Cell<Option<Identity>>; C],
+    /// The program has dropped this phone in the middle of its pairing. The host has to forget that first.
+    dropped: RefCell<Option<Connection<'s, Pool>>>,
     /// What the program has said that it knows. The keys in the host follow this.
     known: RefCell<[Option<Key>; K]>,
+    /// How many phones that are here have paired, and could be stored but are not.
+    waiting: Cell<usize>,
 }
 
 impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
@@ -255,6 +259,7 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
         self.services.check(handle, bytes)
     }
     fn serve<'a>(&'a self, to: Connection<'a, Pool>) -> Result<(Gatt<'a>, usize), HostError> {
+        self.hci.served(to.handle());
         // The host knows phones by their address only. If this one was here before, and the program still has
         // that `Phone`, both would share one list of subscriptions, and lose it with the older one.
         let who = to.peer_identity();
@@ -265,10 +270,7 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
         let free = self.seats.iter().position(|seat| seat.get().is_none());
         let seat = free.ok_or(HostError::Busy)?;
         if K > 0 {
-            // The phone hears whether the device is going to keep the key.
-            let known = self.known.borrow();
-            let has_place = known.iter().any(Option::is_none);
-            to.set_bondable(has_place && place_of(&known[..], &who).is_none())?;
+            self.offer_place(&to);
         }
         let gatt = to.with_attribute_server(&self.server)?;
         // The host remembers the subscriptions of a phone with a stored key, but gives them to everyone who
@@ -282,8 +284,12 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
         self.seats[seat].set(Some(who));
         Ok((gatt, seat))
     }
-    fn leave(&self, seat: usize) {
+    fn leave(&self, seat: usize, phone: &Connection<'_, Pool>) {
         self.seats[seat].set(None);
+        let phone = phone.handle();
+        if self.hci.give_up(phone) {
+            self.dropped.replace(self.stack.get_connected_handle(phone));
+        }
     }
 
     fn know(&self, keys: [Option<Key>; PHONES]) {
@@ -291,6 +297,7 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
             *to = key;
         }
         self.tidy();
+        self.offer_places();
     }
     fn known(&self, phone: &Connection<'_, Pool>) -> Option<usize> {
         if K == 0 {
@@ -342,13 +349,33 @@ impl<S, L: Link, const N: usize, const C: usize, const K: usize>
         is_encrypted.then(used).flatten()
     }
 
+    /// Sets what the phone hears when it pairs: whether the device is going to keep its key.
+    fn offer_place(&self, phone: &Connection<'_, Pool>) {
+        let who = phone.peer_identity();
+        let known = self.known.borrow();
+        let free = known.iter().filter(|key| key.is_none()).count();
+        let is_new = place_of(&known[..], &who).is_none();
+        // It fails if the phone has gone.
+        let _ = phone.set_bondable(is_new && self.waiting.get() < free);
+    }
+
+    fn offer_places(&self) {
+        self.stack
+            .connections()
+            .for_each(|phone| self.offer_place(&phone));
+    }
+
     /// Does what has to happen after each turn of the host.
     fn tidy(&self) {
-        if let Some(handle) = self.hci.to_end()
-            && let Some(connection) = self.stack.get_connected_handle(handle)
-        {
-            connection.disconnect();
+        let connected = |handle| self.stack.get_connected_handle(handle);
+        self.hci.look(|handle| connected(handle).is_some());
+        while let Some(handle) = self.hci.to_end() {
+            if let Some(connection) = connected(handle) {
+                connection.disconnect();
+            }
         }
+        let has_ended = |phone: &mut Connection<'_, Pool>| !phone.is_connected();
+        drop(self.dropped.borrow_mut().take_if(has_ended));
         if K == 0 {
             return;
         }
@@ -389,6 +416,12 @@ impl<S, L: Link, const N: usize, const C: usize, const K: usize>
                 // There is room for all of them.
                 let _ = self.stack.add_bond_information(key.bond());
             }
+        }
+        let is_waiting = |b: &&BondInformation| b.is_bonded && !is_known(&b.ltk.to_le_bytes());
+        let count = |bonds: &[BondInformation]| bonds.iter().filter(is_waiting).count();
+        let waiting = self.stack.with_bond_information(count);
+        if self.waiting.replace(waiting) != waiting {
+            self.offer_places();
         }
     }
 
@@ -476,8 +509,10 @@ impl<'a, S: Services, L: Link> Device<'a, S, L> {
 
     /// Ends connections that nobody asked for: the phone came while `advertise` was given up.
     fn turn_away(&self) {
-        if let Ok(mut peripheral) = self.advertise.try_lock() {
-            drop(peripheral.try_accept());
+        if let Ok(mut peripheral) = self.advertise.try_lock()
+            && let Some(phone) = peripheral.try_accept()
+        {
+            self.hci.served(phone.handle());
         }
     }
 
@@ -492,10 +527,10 @@ impl<'a, S: Services, L: Link> Device<'a, S, L> {
     /// and [`Instant::MAX`] never does.
     ///
     /// Pairing encrypts the connection. It does not say who the phone is: during that time, any phone
-    /// near can pair. One phone pairs at a time, and others are refused meanwhile.
+    /// near can pair. One phone pairs at a time, for at most 31 seconds, and others are refused meanwhile.
     ///
     /// Without [`Device::know`], a phone has to pair again on each connection. A phone that the device knows
-    /// comes back at any time.
+    /// comes back without it. Only while another one pairs, it is disconnected and has to try again.
     pub fn allow_pairing_until(&self, end: Instant) {
         self.hci.allow_pairing_until(end);
     }
@@ -528,7 +563,7 @@ pub struct Phone<'a> {
 
 impl Drop for Phone<'_> {
     fn drop(&mut self) {
-        self.offer.leave(self.seat);
+        self.offer.leave(self.seat, self.gatt.raw());
     }
 }
 
@@ -538,11 +573,15 @@ pub enum Event<'a> {
     /// It writes a value. The device takes it if this is dropped, but see [`Write::accept`].
     Write(Write<'a>),
     /// It has paired, and the connection is encrypted. [`Phone::key`] has its key.
+    ///
+    /// The encryption begins a little earlier, and from then on the phone can use values with `paired`. If it does
+    /// not finish within 31 seconds after it began to pair, [`Event::PairingFailed`] comes instead, and the
+    /// connection ends.
     Paired,
     /// The connection is encrypted with the stored key in this place, so it is the same phone as before. That
     /// does not say that it is allowed anything. See [`Device::know`].
     Known(usize),
-    /// It tried to pair during the time for it, and that did not work. The connection may go on.
+    /// It tried to pair during the time for it, and that did not work, or it took too long. The connection may go on.
     PairingFailed,
     /// The connection has ended. Nothing comes after this. Drop the [`Phone`] now: the same phone cannot
     /// come back before that.
@@ -721,7 +760,8 @@ where
             C <= L::CONNECTIONS,
             "the radio cannot hold so many connections"
         );
-        assert!(K == 0 || K == PHONES && C <= KEYS_IN_USE);
+        assert!(L::CONNECTIONS <= MOST_CONNECTIONS);
+        assert!(K == 0 || K == PHONES);
         assert!(K == S::REMEMBER && T == C + K);
     }
     let hci = &bluetooth.0;
@@ -745,7 +785,9 @@ where
         hci,
         stack: &stack,
         seats: [const { Cell::new(None) }; C],
+        dropped: RefCell::new(None),
         known: RefCell::new([const { None }; K]),
+        waiting: Cell::new(0),
     };
     let device = Device {
         services: &offered.services,
@@ -761,6 +803,10 @@ where
         let result = work.as_mut().poll(cx);
         device.turn_away();
         offered.tidy();
+        // The next turn comes when a pairing has taken too long.
+        if let Some(end) = hci.look_at() {
+            let _ = pin!(Timer::at(end)).poll(cx);
+        }
         result
     });
     match select(host, work).await {

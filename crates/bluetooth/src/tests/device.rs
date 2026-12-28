@@ -1,7 +1,10 @@
 //! What a device does about phones that pair and encrypt. With the real host above it, it is tested in
 //! `crates/auris/tests/stored_keys.rs`.
 
-use bt_hci::cmd::le::LeLongTermKeyRequestReply;
+use bt_hci::{
+    cmd::{le::LeLongTermKeyRequestReply, link_control::Disconnect},
+    param::DisconnectReason,
+};
 
 use super::*;
 
@@ -19,10 +22,30 @@ fn message(connection: u8, message: &[u8]) -> Vec<u8> {
     [&before, message].concat()
 }
 
-fn device(wires: &Wires) -> Hci<&Wires> {
+/// A device with one phone.
+pub(super) fn device(wires: &Wires) -> Hci<&Wires> {
     let hci = Hci::new(wires).for_device();
     hci.allow_pairing_until(Instant::MAX);
+    let mut connected = [0; 34];
+    connected[..6].copy_from_slice(&[4, 0x3E, 31, 10, 0, 1]);
+    wires.arrives(&connected);
+    assert_eq!(all(&hci).len(), 1);
     hci
+}
+
+/// A phone pairs, up to the last message of the device before the encryption.
+fn begins_to_pair(wires: &Wires, hci: &Hci<&Wires>) {
+    wires.arrives(&message(1, &PAIR));
+    all(hci);
+    let check = [&[17, 0, 6, 0, 0x0D][..], &[1; 16]].concat();
+    let acl = AclPacket::new(
+        phone(),
+        AclPacketBoundary::FirstNonFlushable,
+        AclBroadcastFlag::PointToPoint,
+        &check,
+    );
+    write(hci, &acl);
+    use_key(hci, 7);
 }
 
 /// Everything that the host gets now.
@@ -30,6 +53,14 @@ fn all(hci: &Hci<&Wires>) -> Vec<Vec<u8>> {
     let next = || read(hci).map(Result::unwrap);
     let packets = std::iter::from_fn(|| next().or_else(next));
     packets.collect()
+}
+
+/// What the host gets without another turn.
+fn once(hci: &Hci<&Wires>) -> Option<Vec<u8>> {
+    let mut rx = [0; 259];
+    let mut cx = Context::from_waker(Waker::noop());
+    let is_there = pin!(hci.read(&mut rx)).poll(&mut cx).is_ready();
+    is_there.then(|| rx[..3 + rx[2] as usize].into())
 }
 
 fn use_key(hci: &Hci<&Wires>, key: u8) {
@@ -89,6 +120,10 @@ fn before_a_stored_key_counts_the_host_forgets_the_last_pairing() {
     wires.arrives(&DONE);
     let expected = [message(1, &[0x0E, 0]), DONE.to_vec()];
     assert_eq!(all(&hci), expected);
+    // Nothing may happen between the two.
+    wires.arrives(&DONE);
+    assert_eq!(read(&hci), Some(Ok(expected[0].clone())));
+    assert_eq!(once(&hci), Some(expected[1].clone()));
 }
 
 #[test]
@@ -130,18 +165,7 @@ fn nothing_goes_on_until_a_claim_is_answered() {
         let wires = Wires::default();
         let hci = device(&wires);
         hci.ask_about_claims();
-        wires.arrives(&message(1, &PAIR));
-        all(&hci);
-        // The last message of the device before the phone encrypts.
-        let check = [&[17, 0, 6, 0, 0x0D][..], &[1; 16]].concat();
-        let acl = AclPacket::new(
-            phone(),
-            AclPacketBoundary::FirstNonFlushable,
-            AclBroadcastFlag::PointToPoint,
-            &check,
-        );
-        write(&hci, &acl);
-        use_key(&hci, 7);
+        begins_to_pair(&wires, &hci);
         wires.arrives(&DONE);
         assert_eq!(all(&hci), [DONE]);
         wires.arrives(&message(1, &[&[8][..], &[3; 16]].concat()));
@@ -163,4 +187,96 @@ fn nothing_goes_on_until_a_claim_is_answered() {
         assert_eq!(all(&hci), [message(1, first), next.to_vec()]);
         assert_eq!(hci.key_of(phone()), Some([7; 16]));
     }
+}
+
+#[test]
+fn a_controller_that_refuses_a_key_is_no_error() {
+    let wires = Wires::default();
+    let hci = device(&wires);
+    let done = [4, 0x0E, 6, 1, 0x1A, 0x20, 0, 0, 0].to_vec();
+    // The two ways in which it can refuse.
+    for refused in [
+        &[4, 0x0E, 6, 1, 0x1A, 0x20, 2, 1, 0][..],
+        &[4, 0x0F, 4, 2, 1, 0x1A, 0x20],
+    ] {
+        wires.arrives(refused);
+        assert_eq!(all(&hci), std::slice::from_ref(&done));
+    }
+    let good = [4, 0x0E, 6, 1, 0x1A, 0x20, 0, 1, 0];
+    wires.arrives(&good);
+    assert_eq!(all(&hci), [good]);
+}
+
+#[test]
+fn the_host_hears_nothing_of_encryption_when_a_connection_ends() {
+    // The host ends it, because of a command or not, or has no place for it.
+    for how in 0..3 {
+        let wires = Wires::default();
+        let hci = device(&wires);
+        if how > 0 {
+            hci.served(phone());
+        }
+        wires.arrives(&DONE);
+        assert_eq!(once(&hci), None, "the program has its turn first");
+        match how {
+            1 => hci.look(|_| false),
+            _ => write(
+                &hci,
+                &Disconnect::new(phone(), DisconnectReason::RemoteUserTerminatedConn),
+            ),
+        }
+        assert!(all(&hci).is_empty());
+        assert_eq!(hci.key_of(phone()), None);
+        // The next connection has the same number, and is not ending.
+        let gone = [4, 0x05, 4, 0, 1, 0, 0x13];
+        let connected = [&[4, 0x3E, 31, 10, 0, 1][..], &[0; 28]].concat();
+        wires.arrives(&gone);
+        wires.arrives(&connected);
+        assert_eq!(all(&hci), [gone.to_vec(), connected]);
+        hci.look(|_| false);
+        wires.arrives(&DONE);
+        assert_eq!(all(&hci).len(), 2, "the program has not taken it yet");
+    }
+}
+
+#[test]
+fn a_phone_that_is_dropped_while_it_pairs_leaves_nothing() {
+    let failed = [4, 0x08, 4, 6, 1, 0, 0];
+    let address = [9, 1, 1, 2, 3, 4, 5, 0xC6];
+    // The program drops it just when its encryption, or its address, has come.
+    for tells_address in [false, true] {
+        let wires = Wires::default();
+        let hci = device(&wires);
+        hci.ask_about_claims();
+        begins_to_pair(&wires, &hci);
+        wires.arrives(&DONE);
+        if tells_address {
+            assert_eq!(all(&hci), [DONE]);
+            wires.arrives(&message(1, &address));
+        }
+        assert_eq!(once(&hci), None);
+        assert_eq!(hci.claim().is_some(), tells_address);
+        assert!(hci.give_up(phone()));
+        assert!(!hci.give_up(phone()), "it is not pairing any more");
+        assert!(hci.claim().is_none());
+        assert_eq!(hci.to_end(), None, "the host has to hear it first");
+        assert_eq!(all(&hci), [failed]);
+        assert_eq!(hci.to_end(), None, "the program has not taken it yet");
+        hci.served(phone());
+        assert_eq!(hci.to_end(), Some(phone()));
+        assert_eq!(hci.to_end(), None);
+        assert!(all(&hci).is_empty());
+    }
+}
+
+#[test]
+fn a_connection_that_ends_while_it_pairs_leaves_no_key() {
+    let wires = Wires::default();
+    let hci = device(&wires);
+    begins_to_pair(&wires, &hci);
+    assert!(hci.uses_key(&[7; 16]));
+    let gone = [4, 0x05, 4, 0, 1, 0, 0x13];
+    wires.arrives(&gone);
+    assert_eq!(all(&hci), [[4, 0x08, 4, 6, 1, 0, 0], gone]);
+    assert!(!hci.uses_key(&[7; 16]));
 }

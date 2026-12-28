@@ -8,6 +8,8 @@ mod aes;
 mod air;
 #[path = "keys/cases.rs"]
 mod cases;
+#[path = "keys/faults.rs"]
+mod faults;
 #[path = "../../storage/tests/sim/mod.rs"]
 mod flash;
 #[allow(dead_code, reason = "shared with the tests of the kernel")]
@@ -37,6 +39,7 @@ static DONE: AtomicBool = AtomicBool::new(false);
 #[auris::task]
 async fn all() {
     aes::check();
+    faults::run().await;
     cases::run().await;
     DONE.store(true, SeqCst);
 }

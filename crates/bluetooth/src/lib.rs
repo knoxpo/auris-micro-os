@@ -33,7 +33,7 @@ use bt_hci::{
     transport::{Transport, WithIndicator},
 };
 use embassy_time::Instant;
-pub use pairing::{Claim, KEYS_IN_USE};
+pub use pairing::{Claim, MOST_CONNECTIONS};
 use pairing::{Go, Pairing};
 
 /// The radio driver of a chip, for a host in one async task or several of one thread. Packets start
@@ -104,6 +104,8 @@ const RANDOM: [u8; 2] = 0x2018_u16.to_le_bytes();
 /// Forget the phones whose changing address the controller can tell, and do that at all.
 const CLEAR_RESOLVING: [u8; 2] = 0x2029_u16.to_le_bytes();
 const RESOLVE: [u8; 2] = 0x202D_u16.to_le_bytes();
+/// The key for a connection.
+const USE_KEY: [u8; 2] = 0x201A_u16.to_le_bytes();
 /// The Bluetooth error "hardware failure".
 const HARDWARE_FAILURE: u8 = 3;
 
@@ -147,14 +149,39 @@ impl<L: Link> Hci<L> {
     /// It drops answers and notifications. The host would keep up to 8 of them for each connection, even
     /// after its end, and nobody would read them. With two connections, no memory for packets would be left.
     ///
-    /// It also keeps order when phones pair and encrypt their connections. For that, the program has to take
-    /// [`Hci::to_end`], and answer [`Hci::claim`] if it has asked for that. Until then, the host gets nothing
-    /// more. Do both after each time that the host had its turn.
+    /// It also keeps order when phones pair and encrypt their connections. After each time that the host had its
+    /// turn, the program has to call [`Hci::look`], take all of [`Hci::to_end`], and answer [`Hci::claim`] if it
+    /// has asked for that. Until then, the host gets nothing more. It also has to tell of each new connection
+    /// with [`Hci::served`], and of each that it drops with [`Hci::give_up`].
     pub fn for_device(self) -> Self {
         Self {
             is_device: true,
             ..self
         }
+    }
+
+    /// The program takes this connection from the host.
+    pub fn served(&self, connection: ConnHandle) {
+        self.pairing.served(connection);
+    }
+
+    /// `is_connected` says whether the host still has a connection that the program has taken, and is not ending
+    /// it. Also ends a pairing that takes too long.
+    pub fn look(&self, is_connected: impl Fn(ConnHandle) -> bool) {
+        if self.pairing.look(Instant::now(), is_connected) {
+            self.wake_reader();
+        }
+    }
+
+    /// When [`Hci::look`] has to be called again, even if nothing happens.
+    pub fn look_at(&self) -> Option<Instant> {
+        self.pairing.until()
+    }
+
+    /// The program is about to drop this connection. If this is true, the host has to keep it until
+    /// [`Hci::to_end`] gives it, because it is pairing.
+    pub fn give_up(&self, connection: ConnHandle) -> bool {
+        self.pairing.give_up(connection)
     }
 
     /// A connection that has to end now, because the host cannot cope with it.
@@ -267,6 +294,9 @@ impl<L: Link> Hci<L> {
                 to.copy_from_slice(&packet[..length]);
                 return Poll::Ready(Ok(length));
             }
+            if self.pairing.is_stopped() {
+                return Poll::Pending;
+            }
             let packet = ready!(self.link.poll_receive(cx));
             let to = rx.get_mut(..packet.len()).ok_or(Error::Packet)?;
             to.copy_from_slice(&packet);
@@ -290,6 +320,24 @@ impl<L: Link> Hci<L> {
                     to.copy_from_slice(&done);
                     return Poll::Ready(Ok(done.len()));
                 }
+                // The phone has just gone, and its event comes next. The host would end for this too. It expects
+                // the number of the connection, but does not look at it.
+                (Some((USE_KEY, 1..)), _) => {
+                    let done = [
+                        EVENT,
+                        COMMAND_COMPLETE,
+                        6,
+                        1,
+                        USE_KEY[0],
+                        USE_KEY[1],
+                        0,
+                        0,
+                        0,
+                    ];
+                    let to = rx.get_mut(..done.len()).ok_or(Error::Packet)?;
+                    to.copy_from_slice(&done);
+                    return Poll::Ready(Ok(done.len()));
+                }
                 (_, &[DATA, low, high, ..]) => {
                     self.owed.set(Some([low, high & 0x0F]));
                     self.gave_way.set(false);
@@ -303,12 +351,16 @@ impl<L: Link> Hci<L> {
                         refuse_pairing(to);
                     }
                     check_values(to, !self.is_device);
+                    if self.is_device {
+                        self.pairing.passes(to);
+                    }
                     return Poll::Ready(Ok(packet.len()));
                 }
                 (_, &[EVENT, pairing::LE, 19, pairing::CONNECTED, ..]) if self.is_device => {
+                    self.pairing.event(to);
                     return Poll::Ready(pairing::with_shown_address(&packet, rx));
                 }
-                _ if self.is_device && self.pairing.event(to, Instant::now()) == Go::Not => {}
+                _ if self.is_device && self.pairing.event(to) == Go::Not => {}
                 _ => return Poll::Ready(Ok(packet.len())),
             }
         }

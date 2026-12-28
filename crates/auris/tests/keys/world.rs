@@ -3,7 +3,9 @@
 
 use std::{
     cell::{Cell, RefCell},
+    future::poll_fn,
     sync::Mutex,
+    task::{Poll, Waker},
 };
 
 use auris::{
@@ -166,6 +168,7 @@ pub struct World<'w, 'd> {
     disk: RefCell<Option<Disk>>,
     saw: RefCell<Vec<Saw>>,
     stores: Cell<u8>,
+    drops: RefCell<Option<Vec<Waker>>>,
 }
 
 impl World<'_, '_> {
@@ -224,10 +227,31 @@ impl World<'_, '_> {
         }
     }
 
+    /// The program drops every phone that is here.
+    pub async fn drop_phones(&self) {
+        let waiting = self.drops.take().unwrap();
+        waiting.into_iter().for_each(Waker::wake);
+        Timer::after_millis(20).await;
+        self.drops.replace(Some(Vec::new()));
+    }
+
     async fn one(&self, phone: &Phone<'_>) {
         let secret = &self.device.battery.secret;
+        let dropped = || {
+            poll_fn(|cx| match &mut *self.drops.borrow_mut() {
+                Some(waiting) => {
+                    waiting.push(cx.waker().clone());
+                    Poll::Pending
+                }
+                None => Poll::Ready(()),
+            })
+        };
         loop {
-            match phone.next().await {
+            let event = match select(phone.next(), dropped()).await {
+                Either::First(event) => event,
+                Either::Second(()) => return,
+            };
+            match event {
                 Event::Disconnected(_) => return,
                 Event::PairingFailed => self.add(PairingFailed),
                 Event::Paired => {
@@ -270,6 +294,7 @@ pub async fn device(disk: Disk, air: &'static Air, work: impl AsyncFnOnce(&World
             disk: RefCell::new(Some(disk)),
             saw: RefCell::default(),
             stores: Cell::new(u8::MAX),
+            drops: RefCell::new(Some(Vec::new())),
         };
         world.with_disk(|_| ());
         // The host gives the controller the keys for changing addresses only while it does not advertise.
