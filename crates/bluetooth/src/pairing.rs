@@ -11,6 +11,9 @@
 //!   the address of the phone, and anyone can claim an address.
 //! - The host hears nothing of encryption for a connection that it is ending. That would end the host too.
 //! - What it knows of a pairing is cleared before the connection ends, because it cannot always do so itself.
+//!
+//! It also has the list of connections, and ends those of phones that keep others waiting, see
+//! [`packets`](crate::packets).
 
 use core::cell::Cell;
 
@@ -19,6 +22,7 @@ use embassy_time::{Duration, Instant};
 
 use crate::{
     BEFORE_MESSAGE, COMMAND, DATA, EVENT, Error, USE_KEY, VALUES, continues, drop_message,
+    packets::{Limits, Message, Packets, wants_answer},
     refuse_pairing,
 };
 
@@ -58,7 +62,7 @@ pub(crate) const CONNECTED: u8 = 1;
 const CONNECTED_LONGER: u8 = 10;
 const ASKS_FOR_KEY: u8 = 5;
 
-type Handle = [u8; 2];
+pub(crate) type Handle = [u8; 2];
 
 /// The address that a phone says is really its own, at the end of its pairing.
 #[derive(Clone, Copy)]
@@ -105,6 +109,27 @@ struct Here {
     ends: bool,
     /// The host is ending it.
     gone: bool,
+    packets: Packets,
+    /// It ends because of its packets.
+    is_stuck: bool,
+}
+
+/// A connection that has to end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct End {
+    pub connection: ConnHandle,
+    /// The phone took no packets, or asked too much without taking the answers.
+    pub is_stuck: bool,
+}
+
+/// What becomes of a packet for a phone.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Free,
+    /// The connection is ending, so nobody needs the packet.
+    NotNeeded,
+    /// Not before the controller has sent another packet, of any phone.
+    Later,
 }
 
 /// A short packet that the host still gets, with its length.
@@ -113,6 +138,7 @@ type Later = ([u8; 17], usize);
 pub(crate) struct Pairing {
     running: Cell<Option<Running>>,
     connections: [Cell<Option<Here>>; MOST_CONNECTIONS],
+    limits: Cell<Limits>,
     /// An event about encryption, and whether it is on now. It waits until the program had a turn.
     encryption: Cell<Option<(Handle, bool)>>,
     later: Cell<[Option<Later>; 2]>,
@@ -135,6 +161,11 @@ impl Pairing {
         Self {
             running: Cell::new(None),
             connections: [const { Cell::new(None) }; MOST_CONNECTIONS],
+            limits: Cell::new(Limits {
+                phones: 1,
+                unread: 1,
+                places: 0,
+            }),
             encryption: Cell::new(None),
             later: Cell::new([None; 2]),
             claim: Cell::new(None),
@@ -185,6 +216,8 @@ impl Pairing {
                 served: false,
                 ends: false,
                 gone: false,
+                packets: Packets::NONE,
+                is_stuck: false,
             }));
         }
     }
@@ -307,10 +340,115 @@ impl Pairing {
         here.map(|here| here.connection)
     }
 
-    pub fn take_end(&self) -> Option<ConnHandle> {
+    pub fn take_end(&self) -> Option<End> {
         let connection = self.next_end()?;
         self.change(connection, |here| here.gone = true);
-        Some(outside(connection))
+        Some(End {
+            connection: outside(connection),
+            is_stuck: self.here(connection).is_some_and(|here| here.is_stuck),
+        })
+    }
+
+    pub fn change_limits(&self, change: impl FnOnce(&mut Limits)) {
+        let mut limits = self.limits.get();
+        change(&mut limits);
+        self.limits.set(limits);
+    }
+
+    /// The same, for a phone that keeps others waiting.
+    pub fn end_stuck(&self, connection: Handle) {
+        self.change(connection, |here| here.is_stuck = true);
+        self.end(connection);
+    }
+
+    /// Nothing more is sent to a phone whose connection is ending.
+    fn stays(&self, connection: Handle) -> Option<Here> {
+        let here = self.here(connection);
+        here.filter(|here| !here.ends && !here.gone)
+    }
+
+    /// Whether the program can send this phone one more message. Also true if it is of no use any more.
+    pub fn has_room(&self, connection: Handle, is_answer: bool) -> bool {
+        let here = self.stays(connection);
+        here.is_none_or(|here| here.packets.has_room(&self.limits.get(), is_answer))
+    }
+
+    pub fn is_queued(&self, connection: Handle) {
+        self.change(connection, |here| here.packets.is_queued = true);
+    }
+
+    /// The host has passed on all that the program had sent. Says whether there was anything.
+    pub fn queue_is_empty(&self) -> bool {
+        let mut had_some = false;
+        for here in self.connections.iter().filter_map(Cell::get) {
+            had_some |= here.packets.is_queued;
+            self.change(here.connection, |here| here.packets.is_queued = false);
+        }
+        had_some
+    }
+
+    pub fn read(&self, connection: Handle, was_last: bool) {
+        self.change(connection, |here| here.packets.read(was_last));
+    }
+
+    /// The host has a packet of data for this phone. If the phone already has its share, it ends: the program
+    /// stops before that, so these are answers of the host, to questions that a good phone asks one by one.
+    pub fn place(&self, connection: Handle) -> Place {
+        let Some(here) = self.stays(connection) else {
+            return Place::NotNeeded;
+        };
+        let limits = self.limits.get();
+        if here.packets.is_full(&limits) {
+            self.end_stuck(connection);
+            return Place::NotNeeded;
+        }
+        // Only a controller with very few places can be full before.
+        let all = self.connections.iter().filter_map(Cell::get);
+        let held: u32 = all.map(|here| u32::from(here.packets.held)).sum();
+        match held < limits.places.max(1).into() {
+            true => Place::Free,
+            false => Place::Later,
+        }
+    }
+
+    pub fn has_place(&self, connection: Handle, now: Instant) {
+        self.change(connection, |here| here.packets.add(now));
+    }
+
+    /// The controller says how many packets the phones have taken.
+    pub fn taken(&self, packet: &[u8], now: Instant) {
+        let (entries, _) = packet.get(4..).unwrap_or_default().as_chunks();
+        for &[low, high, a, b] in entries {
+            let count = u16::from_le_bytes([a, b]);
+            self.change(handle(low, high), |here| here.packets.taken(count, now));
+        }
+    }
+
+    /// Counts a message about values for the program, and drops it if there are too many.
+    pub fn arrives(&self, packet: &mut [u8]) -> Go {
+        if continues(packet) || packet.get(7..BEFORE_MESSAGE) != Some(&VALUES) {
+            return Go::On;
+        }
+        let Some(wants_answer) = packet
+            .get(BEFORE_MESSAGE)
+            .and_then(|kind| wants_answer(*kind))
+        else {
+            return Go::On;
+        };
+        let connection = handle(packet[1], packet[2]);
+        let mut message = Message::Passes;
+        self.change(connection, |here| {
+            message = here.packets.arrives(wants_answer, &self.limits.get());
+        });
+        match message {
+            Message::Passes => {}
+            Message::Lost => drop_message(packet),
+            Message::TooMany => {
+                self.end_stuck(connection);
+                return Go::Not;
+            }
+        }
+        Go::On
     }
 
     /// Ends it if it is pairing. The host has to keep it until [`Self::take_end`] gives it.
@@ -326,8 +464,10 @@ impl Pairing {
         self.change(connection.raw().to_le_bytes(), |here| here.served = true);
     }
 
-    /// Looks which connections the host still has, and ends a pairing that takes too long. Says whether it did.
+    /// Looks which connections the host still has, and ends a pairing that takes too long and phones that take
+    /// nothing. Says whether it did.
     pub fn look(&self, now: Instant, is_connected: impl Fn(ConnHandle) -> bool) -> bool {
+        let mut has_ended = false;
         for place in &self.connections {
             let Some(mut here) = place.get() else {
                 continue;
@@ -338,23 +478,37 @@ impl Pairing {
                 here.gone = true;
             }
             place.set(Some(here));
+            let until = self.takes_until(&here);
+            if until.is_some_and(|until| now >= until) {
+                self.end_stuck(here.connection);
+                has_ended = true;
+            }
         }
         let late = self.running.get().filter(|running| now >= running.until);
         if let Some(late) = late {
             self.end(late.connection);
         }
-        late.is_some()
+        late.is_some() || has_ended
+    }
+
+    /// When a connection ends if its phone takes nothing before.
+    fn takes_until(&self, here: &Here) -> Option<Instant> {
+        let stays = !here.ends && !here.gone;
+        here.packets.until().filter(|_| stays)
     }
 
     pub fn until(&self) -> Option<Instant> {
-        self.running.get().map(|running| running.until)
+        let all = self.connections.iter().filter_map(Cell::get);
+        let pairing = self.running.get().map(|running| running.until);
+        all.filter_map(|here| self.takes_until(&here))
+            .chain(pairing)
+            .min()
     }
 
     /// Data from a phone.
     pub fn data(&self, packet: &mut [u8], now: Instant, is_open: bool) -> Go {
         let connection = handle(packet[1], packet[2]);
-        let here = self.here(connection);
-        let Some(here) = here.filter(|here| !here.ends && !here.gone) else {
+        let Some(here) = self.stays(connection) else {
             return Go::Not;
         };
         if continues(packet) {
@@ -502,8 +656,7 @@ impl Pairing {
 
     /// Decides what the host hears about encryption.
     fn encrypted(&self, connection: Handle, is_on: bool) {
-        let here = self.here(connection);
-        let Some(here) = here.filter(|here| !here.ends && !here.gone) else {
+        let Some(here) = self.stays(connection) else {
             return;
         };
         match self.running.get() {
@@ -630,7 +783,7 @@ fn take_if<T: Copy>(cell: &Cell<Option<T>>, is_it: impl FnOnce(&T) -> bool) -> O
     found
 }
 
-fn handle(low: u8, high: u8) -> Handle {
+pub(crate) fn handle(low: u8, high: u8) -> Handle {
     [low, high & 0x0F]
 }
 

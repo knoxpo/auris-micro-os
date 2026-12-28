@@ -26,6 +26,7 @@ use bt_hci::{
 use super::*;
 
 mod device;
+mod packets;
 
 /// The time is whatever a test says.
 struct Clock(AtomicU64);
@@ -368,5 +369,7 @@ fn a_device_takes_questions_but_no_answers() {
         let mut expected = data(2, &bytes);
         expected[7] = channel;
         assert_eq!(read(&hci), Some(Ok(expected)), "{kind:#04x}");
+        // The program reads each one.
+        hci.has_read(ConnHandle::new(1), false);
     }
 }

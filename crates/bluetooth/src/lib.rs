@@ -1,7 +1,7 @@
 //! Between a Bluetooth host and the radio driver of a chip.
 //!
 //! [`Hci`] is a transport of the `bt-hci` package, which the TrouBLE host uses, on top of any
-//! [`Link`]. It passes packets on, and does five things that the host leaves out:
+//! [`Link`]. It passes packets on, and does six things that the host leaves out:
 //!
 //! - Flow control for incoming data. The controller may send only [`BUFFERS`] packets of data that
 //!   the host has not read, so a slow host cannot fill the memory of the driver. The controller
@@ -15,8 +15,11 @@
 //!   Bluetooth, even 0.
 //! - For a [device](Hci::for_device), order among several phones that pair and encrypt. TrouBLE 0.7.0 keeps
 //!   that in one place for all connections, and one phone could end the host for all of them.
+//! - Also for a device, a share of the packets for each phone, and an end for a phone that takes none. The host
+//!   has one queue for all phones, and one that takes nothing would stop it for all of them.
 #![no_std]
 
+mod packets;
 mod pairing;
 
 use core::{
@@ -27,14 +30,15 @@ use core::{
     task::{Context, Poll, Waker, ready},
 };
 
+pub use bt_hci::param::ConnHandle;
 use bt_hci::{
     ControllerToHostPacket, FromHciBytes, FromHciBytesError, HostToControllerPacket, WriteHci,
-    param::ConnHandle,
     transport::{Transport, WithIndicator},
 };
 use embassy_time::Instant;
-pub use pairing::{Claim, MOST_CONNECTIONS};
-use pairing::{Go, Pairing};
+pub use packets::LONGEST_HOLD;
+pub use pairing::{Claim, End, MOST_CONNECTIONS};
+use pairing::{Go, Pairing, Place, handle};
 
 /// The radio driver of a chip, for a host in one async task or several of one thread. Packets start
 /// with their type, as on a serial line.
@@ -96,10 +100,13 @@ const DATA: u8 = 2;
 const EVENT: u8 = 4;
 const COMMAND_COMPLETE: u8 = 0x0E;
 const COMMAND_STATUS: u8 = 0x0F;
+const COMPLETED_PACKETS: u8 = 0x13;
 const RESET: [u8; 2] = 0x0C03_u16.to_le_bytes();
 const SET_FLOW_CONTROL: [u8; 2] = 0x0C31_u16.to_le_bytes();
 const HOST_BUFFER_SIZE: [u8; 2] = 0x0C33_u16.to_le_bytes();
 const HOST_COMPLETED_PACKETS: [u8; 2] = 0x0C35_u16.to_le_bytes();
+/// How many packets the controller has room for, and how long they can be.
+const READ_BUFFER_SIZE: [u8; 2] = 0x2002_u16.to_le_bytes();
 const RANDOM: [u8; 2] = 0x2018_u16.to_le_bytes();
 /// Forget the phones whose changing address the controller can tell, and do that at all.
 const CLEAR_RESOLVING: [u8; 2] = 0x2029_u16.to_le_bytes();
@@ -126,6 +133,10 @@ pub struct Hci<L> {
     pairing: Pairing,
     /// The task that reads. It also gives the host its random numbers.
     reader: RefCell<Option<Waker>>,
+    /// The host waits until the controller has room for a packet.
+    writer: RefCell<Option<Waker>>,
+    /// Something in the program waits until a phone has room.
+    sender: RefCell<Option<Waker>>,
 }
 
 impl<L: Link> Hci<L> {
@@ -141,6 +152,8 @@ impl<L: Link> Hci<L> {
             is_device: false,
             pairing: Pairing::new(),
             reader: RefCell::new(None),
+            writer: RefCell::new(None),
+            sender: RefCell::new(None),
         }
     }
 
@@ -153,7 +166,17 @@ impl<L: Link> Hci<L> {
     /// turn, the program has to call [`Hci::look`], take all of [`Hci::to_end`], and answer [`Hci::claim`] if it
     /// has asked for that. Until then, the host gets nothing more. It also has to tell of each new connection
     /// with [`Hci::served`], and of each that it drops with [`Hci::give_up`].
-    pub fn for_device(self) -> Self {
+    ///
+    /// No phone can keep the others waiting. There are at most so many `phones` at once, and each has the same
+    /// share of the packets. Before each message, the program has to wait for [`Hci::poll_room`]. It also has to
+    /// call [`Hci::has_turn`] when its turn begins, [`Hci::is_queued`] when it has sent a message, and
+    /// [`Hci::has_read`]. The host can keep `unread` messages about values of one phone for the program. If more
+    /// come, those without an answer are lost, and a phone that asks without waiting for its answers has to go.
+    pub fn for_device(self, phones: u8, unread: u8) -> Self {
+        self.pairing.change_limits(|limits| {
+            limits.phones = phones;
+            limits.unread = unread;
+        });
         Self {
             is_device: true,
             ..self
@@ -165,11 +188,55 @@ impl<L: Link> Hci<L> {
         self.pairing.served(connection);
     }
 
+    /// The host had its turn, and now the program has one.
+    pub fn has_turn(&self) {
+        // While the host waits, its queue does not get shorter.
+        if self.writer.borrow().is_none() && self.pairing.queue_is_empty() {
+            wake(&self.sender);
+        }
+    }
+
+    /// Waits until this phone has room for one more message, or its connection ends. There is a little more room
+    /// for an answer than for anything else.
+    pub fn poll_room(&self, cx: &mut Context, connection: ConnHandle, is_answer: bool) -> Poll<()> {
+        if self
+            .pairing
+            .has_room(connection.raw().to_le_bytes(), is_answer)
+        {
+            return Poll::Ready(());
+        }
+        let before = self.sender.replace(Some(cx.waker().clone()));
+        // There is one place for all that wait.
+        if let Some(before) = before.filter(|before| !before.will_wake(cx.waker())) {
+            before.wake();
+        }
+        Poll::Pending
+    }
+
+    /// The program has given the host a message for this phone.
+    pub fn is_queued(&self, connection: ConnHandle) {
+        self.pairing.is_queued(connection.raw().to_le_bytes());
+        // So that there is a next turn, even if the host had nothing to send after all.
+        self.wake_reader();
+    }
+
+    /// The program has read a message about values from this phone. If it `was_last`, none is left.
+    pub fn has_read(&self, connection: ConnHandle, was_last: bool) {
+        self.pairing.read(connection.raw().to_le_bytes(), was_last);
+    }
+
+    /// An answer to this phone is lost. It would wait for that for ever, so its connection ends.
+    pub fn has_lost(&self, connection: ConnHandle) {
+        self.pairing.end_stuck(connection.raw().to_le_bytes());
+        self.wake_reader();
+    }
+
     /// `is_connected` says whether the host still has a connection that the program has taken, and is not ending
-    /// it. Also ends a pairing that takes too long.
+    /// it. Also ends a pairing that takes too long, and the connection of a phone that takes no packets.
     pub fn look(&self, is_connected: impl Fn(ConnHandle) -> bool) {
         if self.pairing.look(Instant::now(), is_connected) {
             self.wake_reader();
+            wake(&self.sender);
         }
     }
 
@@ -185,7 +252,7 @@ impl<L: Link> Hci<L> {
     }
 
     /// A connection that has to end now, because the host cannot cope with it.
-    pub fn to_end(&self) -> Option<ConnHandle> {
+    pub fn to_end(&self) -> Option<End> {
         let end = self.pairing.take_end();
         if end.is_some() {
             self.wake_reader();
@@ -228,9 +295,33 @@ impl<L: Link> Hci<L> {
     }
 
     fn wake_reader(&self) {
-        if let Some(reader) = self.reader.take() {
-            reader.wake();
+        wake(&self.reader);
+    }
+
+    /// Phones may have taken packets, or have gone.
+    fn places_change(&self) {
+        wake(&self.writer);
+        wake(&self.sender);
+    }
+
+    /// Gives a packet to the controller, or drops it if it is for a phone that is about to be disconnected.
+    fn poll_write(&self, cx: &mut Context, packet: &[u8]) -> Poll<Result<(), Error>> {
+        let to = match *packet {
+            [DATA, low, high, ..] if self.is_device => handle(low, high),
+            _ => return self.poll_send(cx, packet),
+        };
+        // Whoever looks there sees that the host waits, for a place or for the driver.
+        self.writer.replace(Some(cx.waker().clone()));
+        match self.pairing.place(to) {
+            Place::Free => {
+                ready!(self.poll_send(cx, packet))?;
+                self.pairing.has_place(to, Instant::now());
+            }
+            Place::NotNeeded => {}
+            Place::Later => return Poll::Pending,
         }
+        self.writer.take();
+        Poll::Ready(Ok(()))
     }
 
     /// How often the controller did not accept that a packet was read. It does so for a connection
@@ -292,6 +383,7 @@ impl<L: Link> Hci<L> {
             if let Some((packet, length)) = self.pairing.take_later() {
                 let to = rx.get_mut(..length).ok_or(Error::Packet)?;
                 to.copy_from_slice(&packet[..length]);
+                self.places_change();
                 return Poll::Ready(Ok(length));
             }
             if self.pairing.is_stopped() {
@@ -300,6 +392,9 @@ impl<L: Link> Hci<L> {
             let packet = ready!(self.link.poll_receive(cx));
             let to = rx.get_mut(..packet.len()).ok_or(Error::Packet)?;
             to.copy_from_slice(&packet);
+            if packet[0] == EVENT {
+                self.places_change();
+            }
             match (answered(&packet), &*packet) {
                 (Some((HOST_BUFFER_SIZE, 0)), _) => self.must_limit.set(true),
                 // The host still waits for the answer to its own command, which was this one.
@@ -352,8 +447,24 @@ impl<L: Link> Hci<L> {
                     }
                     check_values(to, !self.is_device);
                     if self.is_device {
+                        if self.pairing.arrives(to) == Go::Not {
+                            continue;
+                        }
                         self.pairing.passes(to);
                     }
+                    return Poll::Ready(Ok(packet.len()));
+                }
+                // The host would give all of them to each phone, and stop its queue for a phone that has used
+                // them up. Now it never waits for that, and `poll_write` counts instead.
+                (Some((READ_BUFFER_SIZE, 0)), &[_, _, _, _, _, _, _, _, _, places])
+                    if self.is_device && places > 0 =>
+                {
+                    self.pairing.change_limits(|limits| limits.places = places);
+                    to[9] = u8::MAX;
+                    return Poll::Ready(Ok(packet.len()));
+                }
+                (_, &[EVENT, COMPLETED_PACKETS, ..]) if self.is_device => {
+                    self.pairing.taken(to, Instant::now());
                     return Poll::Ready(Ok(packet.len()));
                 }
                 (_, &[EVENT, pairing::LE, 19, pairing::CONNECTED, ..]) if self.is_device => {
@@ -386,6 +497,12 @@ impl<L: Link> Hci<L> {
         ]);
         answer[7..].copy_from_slice(&number);
         Ok(15)
+    }
+}
+
+fn wake(place: &RefCell<Option<Waker>>) {
+    if let Some(waker) = place.take() {
+        waker.wake();
     }
 }
 
@@ -520,7 +637,7 @@ impl<L: Link> Transport for &Hci<L> {
                 _ => {}
             }
         }
-        poll_fn(|cx| self.poll_send(cx, bytes)).await
+        poll_fn(|cx| self.poll_write(cx, bytes)).await
     }
 }
 

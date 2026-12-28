@@ -9,8 +9,8 @@ use core::{
 
 use auris_bluetooth::{Link, Refused};
 
-/// How many phones there are.
-const PHONES: usize = 2;
+/// How many phones there are at most.
+const PHONES: usize = 3;
 /// The number of the connection with the first phone. The others follow. Both ends use the same.
 const CONNECTION: u8 = 0x40;
 /// The device has the address 0, and the phones 1, 2 and so on.

@@ -54,6 +54,10 @@ required-features = ["connect"]
 name = "stored_keys"
 required-features = ["bluetooth"]
 
+[[test]]
+name = "stuck_phones"
+required-features = ["bluetooth"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
