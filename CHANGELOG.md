@@ -8,7 +8,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Writing programs
 
-- Decorators: `#[auris::main]` and `#[auris::thread]` above a function make it a thread, with its priority and its stack in the same line. `auris new` writes programs this way. `app!` stays, so programs that use it need no change. Not tried on the ESP32 yet. See [the auris package](apps/docs/content/docs/sdk/package.md#threads).
+- Decorators: `#[auris::main]` and `#[auris::thread]` above a function make it a thread, with its priority and its stack in the same line. `auris new` writes programs this way. `app!` stays, so programs that use it need no change. Programs with them [passed on the ESP32](benchmarks/decorators-esp32.txt). Completion in an editor was not tried yet. See [the auris package](apps/docs/content/docs/sdk/package.md#threads).
 - Async tasks with the feature `async` of the `auris` package: `#[auris::task]`, an async `#[auris::main]`, `run_tasks`, and the packages of Embassy in tested versions. See [async tasks](apps/docs/content/docs/kernel/async-tasks.md).
 
 ### System

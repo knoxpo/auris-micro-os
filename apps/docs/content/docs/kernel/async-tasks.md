@@ -89,7 +89,7 @@ The feature is off by default. Without it, a program stays the same to the byte.
 
 ## What was tested
 
-On the computer, with a simulated chip: two executors, timers, wake-ups from a thread, from a handler, and with interrupts masked, and an async main that returns while its tasks go on. `async-test` passed on the ESP32 before it was written with the decorators. With them, it has passed only in the emulator so far. It checks that two loops of 100 timers each, side by side in one task, never come early and are less than 1 ms late, that a handler wakes a task within 1 ms, and that a less urgent thread gets at least 90 of 100 ms while the task sleeps.
+On the computer, with a simulated chip: two executors, timers, wake-ups from a thread, from a handler, and with interrupts masked, and an async main that returns while its tasks go on. `async-test` passes on the ESP32 and in the emulator, [also with the decorators](../../../../../benchmarks/decorators-esp32.txt). It checks that two loops of 100 timers each, side by side in one task, never come early and are less than 1 ms late, that a handler wakes a task within 1 ms, and that a less urgent thread gets at least 90 of 100 ms while the task sleeps.
 
 ```bash
 scripts/run.sh async-test 60 "async-test: ok"

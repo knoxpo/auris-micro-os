@@ -709,7 +709,15 @@ In the emulator, with the decorators:
 - `hello`, `buttons`, `onboard` and `bench` start and print. Nobody can press a button there, and `bench` names
   all seven devices as missing.
 
-**Not run on the ESP32 yet:** any program with decorators. `bluetooth` needs the radio, so it was only built.
+On the ESP32, with [these results](../benchmarks/decorators-esp32.txt):
+
+- `supervisor-test` passes in all four profiles, also the hang that needs the hardware watchdog.
+- `scripts/update_test.sh board` passes in Micro and both sizes of Lite.
+- `scripts/recovery_test.sh board` passes in Micro and Nano, with the project of `auris new`.
+- `async-test` and `hello` pass in Micro. `buttons` and `bench` start and print, with nothing connected.
+- `bluetooth` starts to advertise. No phone looked for it.
+
+**Not run on the ESP32 yet:** `onboard`, which needs a person at the button.
 
 ## How it stays free
 
@@ -764,9 +772,9 @@ was tried by hand, once with the packages allowed and once without.
 
 | Step | What | Done when |
 |---|---|---|
-| D1, built | `main` and `thread` in `crates/macros`, and the change of `__app!` | `hello`, `bench`, `supervisor-test` and `update-test` are written with them, and pass in the emulator or on the ESP32 as before. The check for the same bytes runs in `check.sh`. Met in the emulator |
+| D1, built | `main` and `thread` in `crates/macros`, and the change of `__app!` | `hello`, `bench`, `supervisor-test` and `update-test` are written with them, and pass in the emulator or on the ESP32 as before. The check for the same bytes runs in `check.sh`. Met. `bench` ran with nothing connected |
 | D2, built | The messages | Every row of the table above that `cargo check` can show has a test. Met |
-| D3, built | The feature `async`, with `task` and the async main | `async-test` and `bluetooth` use it. `async-test` passes on the ESP32. Without the feature, `hello` is the same to the byte. Met, except that `async-test` has passed only in the emulator |
+| D3, built | The feature `async`, with `task` and the async main | `async-test` and `bluetooth` use it. `async-test` passes on the ESP32. Without the feature, `hello` is the same to the byte. Met |
 | D4, built | `auris new` and the documentation | The new project is the decorated `hello`, and builds outside the repository. The pages below are changed, and completion was tried in an editor. Met, except for the editor |
 
 `auris new` takes its program from `hello`, so the new project is the decorated one since D1.
