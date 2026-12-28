@@ -1,11 +1,12 @@
 import { ArrowRight } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { BoardLanes } from './board-lanes';
 import { Boards } from './boards';
 import { CliScene } from './cli-scene';
 import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
+import { open } from './intro';
 import type { Outlets } from './lanes';
 import { besides, systems } from './compare';
 import { ModuleMark } from './marks';
@@ -215,6 +216,7 @@ const numbers = [
 export function Home() {
   const board = useRef<HTMLDivElement>(null);
   const [outlets] = useState<Outlets>(() => ({ rest: null, now: [] }));
+  useLayoutEffect(open, []);
   return (
     <SiteLayout title="Auris Micro OS: build closer to hardware">
       <div ref={board} className="au-board">
@@ -243,7 +245,7 @@ export function Home() {
               </Module>
               <Module
                 name="Auris Kernel"
-                url="/kernel"
+                url="/micro-os/kernel"
                 title="The most urgent thread always runs"
                 text="Threads with fixed priorities, and everything they need to work together, in a kernel that never allocates memory."
               >
@@ -251,7 +253,7 @@ export function Home() {
               </Module>
               <Module
                 name="CLI"
-                url="/cli"
+                url="/micro-os/cli"
                 title="One command from idea to board"
                 text="Create a project, build it, write it to the board and watch it run. If something is missing, auris doctor says how to fix it."
               >
@@ -259,7 +261,7 @@ export function Home() {
               </Module>
               <Module
                 name="Auris OTA"
-                url="/ota"
+                url="/micro-os/ota"
                 title="A new version has to prove itself"
                 text="Two slots, and one trial for each update. If it fails, the last good version comes back."
               >
@@ -267,7 +269,7 @@ export function Home() {
               </Module>
               <Module
                 name="Auris Connect"
-                url="/connect"
+                url="/micro-os/connect"
                 title="Next: talk to a phone"
                 text="An iPhone has paired with an example and stayed connected for an hour. Your own program cannot use Bluetooth yet."
                 note="In development"
@@ -284,7 +286,7 @@ export function Home() {
               <>
                 Watch a project from its first command to its first signal, with a button and a lamp.
                 The drivers pass their tests with simulated parts, and not with real ones yet.{' '}
-                <Link to="/cli">Try the command yourself</Link>
+                <Link to="/micro-os/cli">Try the command yourself</Link>
               </>
             }
           >

@@ -326,7 +326,7 @@ export default function Compare() {
             <Link to="/docs/quick-start" className="au-button" data-primary>
               Get started
             </Link>
-            <Link to="/cli" className="au-button">
+            <Link to="/micro-os/cli" className="au-button">
               Try the command
             </Link>
           </div>

@@ -10,7 +10,7 @@ import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
 import { ecosystem, kernel, systems } from './compare';
 import { downloads, release, ways as installs } from './install';
-import { comparePage, installPage, products } from './products';
+import { comparePage, domains, installPage, moved, parts, products } from './products';
 import { after, begin, press, running, step } from './scheduler';
 import { afterCut, phases } from './update';
 import { compared, programSize, variants } from './variants';
@@ -28,6 +28,12 @@ test('every link of the home and product pages leads somewhere', async () => {
   }
   expect(links.length).toBeGreaterThan(40);
   expect(links.filter((url) => !known.has(url) && !url.startsWith('/dev/'))).toEqual([]);
+});
+
+test('the parts of Micro OS are below it, and their old addresses lead there', () => {
+  expect(domains.map(({ url }): string => url)).toEqual(['/micro-os', '/os', '/packages', '/marketplace']);
+  expect(moved.map(({ from }) => from)).toEqual(['/kernel', '/drivers', '/cli', '/connect', '/ota']);
+  for (const { url } of parts) expect(url).toStartWith('/micro-os/');
 });
 
 test('the pump runs at once, and the others go on after it', () => {

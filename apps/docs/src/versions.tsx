@@ -13,14 +13,13 @@ function Name({ version }: { version: Version }) {
   if (version.released) return `v${version.name}`;
   return (
     <>
-      <span className="au-next">Next: </span>
-      {version.name}
+      Next: {version.name}
     </>
   );
 }
 
-/** The version in the header. It leads to its section of the change log. */
-export function VersionBadge() {
+/** The version in the footer. It leads to its section of the change log. */
+export function VersionTag() {
   const version = shownVersion(useContext(Versions));
   if (!version) return null;
   return (
