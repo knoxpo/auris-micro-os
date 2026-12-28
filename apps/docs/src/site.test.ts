@@ -2,18 +2,21 @@ import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
 import meta from '../content/docs/meta.json';
 import cli from './cli-data.json';
+import { program } from './emulator';
 import { play } from './inheritance';
+import { buttonEvents, overrun, rounds, usedBy } from './reference';
 import * as flows from './flows';
 import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
 import { ecosystem, kernel, systems } from './compare';
-import { comparePage, products } from './products';
+import { downloads, release, ways as installs } from './install';
+import { comparePage, installPage, products } from './products';
 import { after, begin, press, running, step } from './scheduler';
 import { afterCut, phases } from './update';
 import { compared, programSize, variants } from './variants';
 
 test('every link of the home and product pages leads somewhere', async () => {
-  const known = new Set<string>(['/', '/docs/changelog', comparePage.url, ...products.map(({ url }) => url)]);
+  const known = new Set<string>(['/', '/docs/changelog', comparePage.url, installPage.url, ...products.map(({ url }) => url)]);
   // Every address is in the list as text, however deep its folder is.
   for (const [, page] of JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g))
     known.add(`/docs/${page}`.replace(/\/index$/, ''));
@@ -68,13 +71,19 @@ test('the parts of each variant fill its flash', () => {
   for (const { flash, parts } of Object.values(variants))
     expect(parts.reduce((sum, [, size]) => sum + size, 0)).toBe(flash);
   for (const row of compared) expect(row.length).toBe(6);
+  // The parts of the real layouts fill the flash.
+  for (const { flash, parts } of Object.values(variants)) expect(parts.reduce((sum, [, size]) => sum + size, 0)).toBe(flash);
   expect(Math.round(Number(/program +(\d+)/.exec(cli.report)?.[1]) / 1024)).toBe(programSize);
 });
 
 test('the comparison says something about each system in each row', () => {
   for (const row of [...kernel, ...ecosystem]) {
-    expect(row.length).toBe(systems.length + 2);
-    expect(row.every(Boolean)).toBe(true);
+    expect(row.cells.length).toBe(systems.length + 1);
+    expect([row.what, row.why, ...row.cells].every(Boolean)).toBe(true);
+    if (row.score) expect(row.score.length).toBe(row.cells.length);
+    // Nobody is ahead where the pages of a project said nothing.
+    for (const [i, cell] of row.cells.entries())
+      if (cell.startsWith('Not found')) expect(row.score?.[i] ?? null).toBeNull();
   }
 });
 
@@ -84,4 +93,50 @@ test('each way to a board names parts that exist, and leaves the kernel alone', 
     expect(needs.Kernel).toBeUndefined();
     expect(needs['Your program']).toBeUndefined();
   }
+});
+
+test('the install page has the commands of the guide, and the files that a release makes', async () => {
+  const file = (path: string) => Bun.file(`${import.meta.dir}/../../../${path}`);
+  expect(await file('CHANGELOG.md').text()).toContain(`\n## ${release.version}\n`);
+  const guide = (await file('docs/install.md').text()).replaceAll('\\|', '|');
+  for (const { command } of installs) expect(guide).toContain(command);
+  const targets = [...(await file('scripts/release.py').text()).matchAll(/^    "(\w+-[\w-]+)": "/gm)];
+  expect(targets.length).toBe(downloads.length);
+  for (const [, target] of targets)
+    expect(downloads.some(({ file }) => file.includes(`-${target}.`))).toBe(true);
+});
+
+test('the pictures of the reference follow the code', async () => {
+  // The highlighted lines of hello are the ones that use the name.
+  const lines = program.split('\n');
+  const source = await Bun.file(`${import.meta.dir}/demos/hello-parts.tsx`).text();
+  const parts = [...source.matchAll(/name: '(\w+)',\n    lines: \[([\d, ]+)\]/g)];
+  expect(parts.length).toBe(5);
+  const uses: Record<string, RegExp> = { Stack: /STACK/, Thread: /HELLO/, ThreadCx: /\bcx\b/ };
+  for (const [, name, list] of parts) {
+    const used = lines.flatMap((line, i) => (i && (uses[name] ?? new RegExp(`\\b${name}\\b`)).test(line) ? [i] : []));
+    expect(list.split(',').map(Number)).toEqual(used);
+  }
+  expect(buttonEvents(40)).toEqual([]);
+  expect(buttonEvents(1000).map(({ name }) => name)).toEqual(['Pressed', 'LongPressed', 'Released']);
+  expect(rounds(30, true)[4]).toBe(400);
+  expect(rounds(30, false)[4]).toBe(520);
+  expect(overrun(usedBy(3), 1024)).toBe(false);
+  expect(overrun(usedBy(4), 1024)).toBe(true);
+});
+
+test('names on the pages lead to headings that exist', async () => {
+  const { pages } = await Bun.file(`${import.meta.dir}/../.source/reference.json`).json();
+  const all = new Map<string, string>(pages.map(({ url, html }: { url: string; html: string }) => [url, html]));
+  let links = 0;
+  for (const html of all.values())
+    for (const [, url, id] of html.matchAll(/class="au-api" href="([^"#]+)#([^"]+)"/g)) {
+      links++;
+      expect(all.get(url)).toContain(`id="${id}"`);
+    }
+  expect(links).toBeGreaterThan(200);
+  // So do the links of the pictures and the product pages.
+  for (const file of ['demos/hello-parts.tsx', 'products/micro-os.tsx'])
+    for (const [, url, id] of (await Bun.file(`${import.meta.dir}/${file}`).text()).matchAll(/"?'?(\/docs\/[\w/-]+)#([\w-]+)/g))
+      expect(all.get(url)).toContain(`id="${id}"`);
 });

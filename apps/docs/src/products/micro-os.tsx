@@ -5,6 +5,7 @@ import { Boards } from '../boards';
 import { Snippet } from '../code';
 import { Points, ProductPage, Section, Today } from '../product';
 import { profiles } from '../profiles';
+import { statusText } from '../status';
 import { compared, variants } from '../variants';
 import { after, begin, columns, press, running, step, threads } from '../scheduler';
 
@@ -144,15 +145,15 @@ function Family() {
           </div>
           <div>
             <p className="au-variant-flash">{chosen.flash}</p>
-            <p className="faint">planned for the whole flash</p>
-            <p className="au-chip" data-on={chosen.works || undefined}>
-              {chosen.works ? 'Runs today, on the first board' : 'On the roadmap, nothing runs yet'}
+            <p className="faint">budget for the whole flash</p>
+            <p className="au-chip" data-state={chosen.state}>
+              {statusText[chosen.state]}
             </p>
           </div>
         </div>
         <div className="au-variant-lists">
           <div>
-            <h3>{chosen.works ? 'Comes with it' : 'Meant to come with it'}</h3>
+            <h3>{chosen.state === 'Planned' ? 'Meant to come with it' : 'Comes with it'}</h3>
             <ul>
               {variant.comes.map((item) => (
                 <li key={item}>
@@ -176,7 +177,7 @@ function Family() {
         </div>
         <div className="au-fit">
           <h3>
-            {chosen.works ? 'Its flash' : "Today's parts in its flash"}, {variant.flashName}
+            {chosen.state === 'Planned' ? "Today's parts in its flash" : 'Its flash'}, {variant.flashName}
           </h3>
           <div aria-hidden="true">
             {variant.parts.map(([name, size, kind]) => (
@@ -220,7 +221,7 @@ function Compared() {
               <th scope="row">{what}</th>
               {marks.map((mark, i) => (
                 <td key={profiles[i].id} data-mark={mark}>
-                  {mark}
+                  {mark === 'Example' ? 'In an example' : mark}
                 </td>
               ))}
             </tr>
@@ -236,7 +237,7 @@ export default function MicroOs() {
     <ProductPage
       name="Auris Micro OS"
       headline="A small system that keeps time."
-      lead="The pump has to stop now, also while the device writes a log. Auris Micro OS always runs the most urgent thread, on microcontrollers with little memory."
+      lead="The pump has to stop now, also while the device writes a log. Auris Micro OS always runs the most urgent thread. It is written in Rust, for microcontrollers with little memory."
       start={['Get started', '/docs/quick-start']}
       hero={<Scheduler />}
       closing={{
@@ -247,14 +248,14 @@ export default function MicroOs() {
       <Section
         id="family"
         title="One system, five sizes"
-        text="Every variant is meant to be the same system, with a budget that fits the device. Your program keeps its threads and its habits when the product grows. Choose one to see what it holds."
+        text="Every variant is the same system, with a budget that fits the device. Your program keeps its threads and its habits when the product grows. Choose one to see what it holds."
       >
         <Family />
       </Section>
 
       <Section
         title="Side by side"
-        text="Only Micro exists. For the others, this is a direction that follows from measured sizes. Open means that it is not decided, or that a size has to be measured first."
+        text="Micro works today. Tested means that it passed on the board, and comes with a later version: you cannot get it yet. Planned is a direction, and open means that it is not decided."
       >
         <Compared />
       </Section>
@@ -311,7 +312,7 @@ export default function MicroOs() {
         text={
           <>
             One package, one line to start, and a stack whose size you choose.{' '}
-            <Link to="/docs/sdk/hello">Read about hello</Link>
+            <Link to="/docs/sdk/hello">Read about hello, with a picture for each name</Link>
           </>
         }
       >
@@ -319,15 +320,21 @@ export default function MicroOs() {
           <Snippet name="program" title="src/main.rs" />
           <ol>
             <li>
-              <strong>A stack of its own.</strong> 4,096 bytes, set aside when the program is built. The
+              <strong>A <Link to="/docs/kernel/reference/threads#stack">stack</Link> of its own.</strong> 4,096 bytes, set aside when the program is built. The
               kernel never allocates memory.
             </li>
             <li>
-              <strong>A priority.</strong> It decides who runs. Threads with the same one take turns.
+              <strong>A <Link to="/docs/kernel/reference/threads#priority">priority</Link>.</strong> It decides who runs. Threads with the same one take turns.
             </li>
             <li>
               <strong>Sleep until, not sleep for.</strong> The next second starts on time, however long
-              the line took to print.
+              the line took to print. That is what a{' '}
+              <Link to="/docs/kernel/reference/time#duration">duration</Link> is for.
+            </li>
+            <li>
+              <strong>A pass to wait.</strong> <code>cx</code>, the{' '}
+              <Link to="/docs/kernel/reference/context#threadcx">thread context</Link>, proves that this
+              code may sleep. An interrupt handler has none.
             </li>
           </ol>
         </div>
@@ -364,11 +371,16 @@ export default function MicroOs() {
           'A bootloader with two slots and a way back',
           'The Micro variant',
         ]}
+        tested={[
+          'The Nano and Lite variants, on a board with more flash than they use',
+          'Settings that last, in all three',
+          'A supervisor that restarts the device when a thread hangs, and names it',
+        ]}
         planned={[
           'A release. Projects use a local copy of the repository',
           'The 24-hour stress run. The longest so far took 30 minutes and found no fault',
           'Drivers with real parts. Buttons, lights, a distance and a voltage are tested with simulated ones',
-          'The second core, ports for other chips, and the other four variants',
+          'The second core, ports for other chips, Micro Plus and Edge',
         ]}
       />
     </ProductPage>

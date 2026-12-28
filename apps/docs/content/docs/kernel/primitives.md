@@ -6,7 +6,7 @@ code: [crates/kernel/src/sync.rs, crates/kernel/src/thread.rs]
 
 # Primitives
 
-Primitives let threads and interrupts work together. All of them live in statics and need no memory at run time.
+Primitives let threads and interrupts work together. All of them live in statics and need no memory at run time. Each call is explained in [Semaphore and Mutex](reference/locks.md) and [Queue and EventFlags](reference/messages.md).
 
 | To | Use |
 |---|---|

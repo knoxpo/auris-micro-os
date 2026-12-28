@@ -14,7 +14,9 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
 | M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 10 items done, the other 4 partly | `main` |
-| M4 to M10 | Not started | |
+| M4 Auris OTA core | 4 of 12 items done, 6 partly | Not in `main` yet |
+| Nano and Lite | 5 of 6 items done. Both run on the ESP32 | Not in `main` yet |
+| M5 to M10 | Not started | |
 
 A page about something that is finished on a phase branch, but not in `main` yet, says so at its top.
 
@@ -47,7 +49,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 ## What does not exist yet
 
 - **Bluetooth in the `auris` package.** Only [an example](connect/first-connection.md) can connect to a phone. It stores no keys, and anyone near can pair with it.
-- **Updates from a phone or a network.** Images are written over serial.
+- **Updates from a phone or a network.** Images are written over serial. Signed updates by cable passed on the ESP32, and are not in `main` yet.
 - **The second core.** Auris uses one core of the ESP32.
 - **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
 

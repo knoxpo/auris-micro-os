@@ -3,9 +3,10 @@ import {
   Antenna,
   BookText,
   CircuitBoard,
+  CodeXml,
   Cpu,
-  GitBranch,
   Lightbulb,
+  ListChecks,
   type LucideIcon,
   Package,
   Rocket,
@@ -37,6 +38,13 @@ const drawings: Record<string, ReactNode> = {
       <rect className="core" x="27" y="9" width="11" height="11" rx="3" />
     </>
   ),
+  // A plug that goes into the part.
+  'Auris Drivers': (
+    <>
+      <path d="M17 8v8M31 8v8M12 16h24v6a12 12 0 0 1-24 0ZM24 34v7" />
+      <rect className="core" x="20" y="19" width="8" height="8" rx="2.5" />
+    </>
+  ),
   // A prompt and its cursor.
   CLI: (
     <>
@@ -59,6 +67,30 @@ const drawings: Record<string, ReactNode> = {
       <path d="M11 20v-1.500a5 5 0 0 1 3-4.500M37 28v1.500a5 5 0 0 1-3 4.500" />
     </>
   ),
+  // Boxes to build with.
+  'Auris Packages': (
+    <>
+      <rect x="8" y="25" width="15" height="15" rx="4" />
+      <rect x="25" y="25" width="15" height="15" rx="4" />
+      <rect className="core" x="16.5" y="8" width="15" height="15" rx="4" />
+    </>
+  ),
+  // A shop with its awning.
+  'Auris Marketplace': (
+    <>
+      <path d="M11 9h26l4 10a5 5 0 0 1-8.500 2.500a5 5 0 0 1-8.500 0a5 5 0 0 1-8.500 0A5 5 0 0 1 7 19ZM11 26v13h26V26" />
+      <rect className="core" x="20" y="29" width="8" height="10" rx="2.5" />
+    </>
+  ),
+  // A branch that goes back to the trunk.
+  Contributing: (
+    <>
+      <path d="M14 14v20M14 30c0-7 20-4 20-12" />
+      <circle cx="14" cy="10" r="4" />
+      <circle cx="14" cy="38" r="4" />
+      <rect className="core" x="29" y="8" width="10" height="10" rx="3" />
+    </>
+  ),
 };
 
 /** The mark of a module. It fills its parent. */
@@ -79,7 +111,9 @@ const groups: Record<string, LucideIcon> = {
   'The chip below': Cpu,
   SDK: Package,
   Boards: CircuitBoard,
-  Contributing: GitBranch,
+  Checks: ListChecks,
+  'In a program': CodeXml,
+  Inside: Search,
   Commands: SquareTerminal,
   Reference: BookText,
   Radio: Antenna,
@@ -109,31 +143,16 @@ function grouped(nodes: PageTree.Node[], module: string): PageTree.Node[] {
   return result;
 }
 
-/** Pages that are not in the sidebar, shown there as a last group while the reader is on one. */
-export interface Aside {
-  /** The module that lists them, by its place. */
-  module: number;
-  title: string;
-  pages: Array<{ title: string; url: string }>;
-}
-
 /** Give modules their marks and groups their icons. The tree comes from JSON, which has neither. */
-export function withIcons(tree: PageTree.Root, aside?: Aside): PageTree.Root {
-  const extra = (module: number): PageTree.Node[] =>
-    aside?.module === module
-      ? [
-          { type: 'separator', name: aside.title },
-          ...aside.pages.map(({ title, url }): PageTree.Item => ({ type: 'page', name: title, url })),
-        ]
-      : [];
+export function withIcons(tree: PageTree.Root): PageTree.Root {
   return {
     ...tree,
-    children: tree.children.map((node, i) =>
+    children: tree.children.map((node) =>
       node.type === 'folder' && typeof node.name === 'string'
         ? {
             ...node,
             icon: <ModuleMark name={node.name} />,
-            children: grouped([...node.children, ...extra(i)], node.name),
+            children: grouped(node.children, node.name),
           }
         : node,
     ),

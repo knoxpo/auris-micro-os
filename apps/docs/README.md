@@ -20,8 +20,7 @@ one per product, with sections, and the pages of each. A page that is not listed
 
 An entry of a section can also be a folder: `title`, `folder` and `pages`. Boards are sorted that way,
 by manufacturer and then by board, so another board gets a folder beside `esp32-devkit-v1`, and another
-manufacturer one beside `espressif`. Sections in `hidden` are not in the sidebar. The footer links to
-them, and the sidebar shows them while a reader is there.
+manufacturer one beside `espressif`. Contributing is a module of its own, and only the footer links to it.
 
 Each page starts like this:
 
@@ -48,6 +47,20 @@ Links are relative, also to files outside this folder. The build checks each one
 its heading too. It does not check web addresses. A file that is only on a phase branch needs its full
 address on GitHub, because links to files always lead to `main`.
 
+## The reference pages
+
+The pages in a `reference` folder get their signatures and most of their text from the comments in the Rust
+code, each time the site is built. A line such as `::api crates/kernel/src/time.rs Duration` stands for a type
+with all its public methods. The lines below it, such as `- from_millis: So many milliseconds.`, explain what
+the code has no comment for. The top of [api.ts](scripts/api.ts) has the details.
+
+- The build stops if a public name has no explanation, if a page names something that the code no longer has, or
+  if no page explains a name that programs can use.
+- On every page, a name in code leads to its explanation by itself.
+- `::api-index` writes the list of all names.
+
+The examples on these pages are not compiled by the build. Compile them in a project when you change one.
+
 ## The change log
 
 The page `/docs/changelog` is [CHANGELOG.md](../../CHANGELOG.md) of the repository, so write there. The
@@ -59,7 +72,16 @@ long as no version is released, the header names the one that is prepared, in a 
 ## The comparison
 
 `src/compare.ts` holds what `/compare` says about other systems, with the sources of each. Read those again
-before you change a fact, then change the date in `checked`.
+before you change a fact, then change the date in `checked`. `score` says who is ahead in a point, by what a
+program can use today: change it with the fact. `/compare?with=zephyr` opens with that system chosen,
+and the home page links to each this way.
+
+## The install page
+
+`src/install.ts` holds the version, the commands and the files that `/install` shows. The commands are those of
+[docs/install.md](../../docs/install.md), and `src/site.test.ts` compares them. While `published` is false, the
+page says "Coming soon", and the commands cannot be copied. Once the release is public on GitHub, set it to
+true and publish the site again. For another release, change `version`.
 
 ## Figures and demos
 
@@ -103,14 +125,19 @@ crash records. Joinbud itself can be used once its packages are published.
 
 ## Product pages
 
-`/micro-os`, `/kernel`, `/cli`, `/connect` and `/ota` present one product each and lead to its documentation.
+`/micro-os`, `/kernel`, `/drivers`, `/cli`, `/connect`, `/ota` and `/packages` present one product each and lead
+to its documentation. `/marketplace` is one window that says "Coming soon".
 They are in `src/products/`, their names and addresses in `src/products.ts`, and the parts that they
 share in `src/product.tsx`. Each ends with what works today and what does not, so update that list
 when an item is finished. `src/site.test.ts` checks their links.
 
 Two of them also show plans, always marked as such: `src/flows.ts` holds the steps of each kind of
-connection, and `src/variants.ts` what each variant is meant to hold. The roadmap decides. When it
-changes, change these too.
+connection, and `src/variants.ts` what each variant is meant to hold. `/drivers` and `/packages` show the way to
+packages as steps, each with its state. The roadmap decides. When it changes, change these too.
+
+`src/status.ts` says how far a thing is: Planned, Tested on the board, or Works. Set `phase4` there to
+`Works` once phase 4 is in `main`, and the marks on all pages follow. Then read the sentences that say
+"tested" or "next" again.
 
 These pages speak of "your board" and "the first board", because Auris is meant for many. They name
 the ESP32 only where a reader needs to know what runs today. The documentation is exact about it.
@@ -121,6 +148,10 @@ of the documentation, in the colours of the brand.
 
 ## Brand and home page
 
+The header shows the lockup with only the name, because all products share it. The full lockup of Auris
+Micro OS is in the footer. Below 1024 px, the products are in the menu behind the arrow. Outside the docs, the header has no ground until the reader
+scrolls. Its height is `--au-header` in `src/style.css`.
+
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change
 there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a
 gradient, so nothing here animates it.
@@ -128,8 +159,9 @@ gradient, so nothing here animates it.
 The marks of the modules and the icons of the groups in the sidebar are in `src/marks.tsx`. A new
 group needs an icon there.
 
-The processor on the home page is `src/processor.ts`, made with three.js. `src/circuit.ts` draws its
-board, package and silicon, with a map of every path. Light can only run along those paths. It is
+The processor on the home page and on `/marketplace` is `src/processor.ts`, made with three.js. `src/circuit.ts` draws its
+board, package and silicon, with a map of every path. Light can only run along those paths. `layouts` there says which contacts
+lead out of the board to the lanes of the page. It is
 not the logo, and not the real layout of the chip. With reduced motion it stands still, and without
 WebGL the page works without it.
 
