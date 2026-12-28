@@ -1,0 +1,15 @@
+# GPIO35 does not see the pulse of the ADC.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart2]
+type = "uart"
+bind = { rx = 35 }
+baud = 9600
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }

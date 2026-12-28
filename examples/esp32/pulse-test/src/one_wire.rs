@@ -1,0 +1,201 @@
+//! 1-Wire with three temperature sensors that the same chip pretends. An interrupt at each edge of the
+//! line plays all of them, and their answers go out through the pull of the pin.
+
+use core::{
+    cell::UnsafeCell,
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+};
+
+use auris_chip_esp32::{
+    cpu,
+    pin::{Edge, Pull, take_edges},
+    timer,
+};
+use auris_ds18b20::{Ds18b20, FAMILY};
+use auris_kernel::{Duration, ThreadCx};
+use auris_kernel_esp32::one_wire::{OneWireBus, ThreadOneWire};
+use auris_one_wire::{
+    Address, Bus, Error, Search, checksum,
+    simulated::{Device, Line},
+};
+use auris_runtime_esp32::println;
+use embedded_hal::delay::DelayNs;
+
+use crate::{LINE, check, wait_us};
+
+/// Sixteenths of a degree.
+const RAW: [i16; 3] = [0x0191, -8, 0x0550];
+
+struct Shared(UnsafeCell<Line<3>>);
+// SAFETY: only `with_line` reaches the content, with interrupts masked, and one core runs.
+unsafe impl Sync for Shared {}
+static DEVICES: Shared = Shared(UnsafeCell::new(Line::new([
+    Device::new(FAMILY, [1, 2, 3, 4, 5, 6], RAW[0]),
+    Device::new(FAMILY, [1, 2, 3, 4, 5, 7], RAW[1]),
+    Device::new(FAMILY, [0xFF, 0, 0, 0, 0, 0x80], RAW[2]),
+])));
+
+fn with_line<R>(work: impl FnOnce(&mut Line<3>) -> R) -> R {
+    // SAFETY: nothing else can have a reference meanwhile, because no `work` calls this again.
+    cpu::masked(|| work(unsafe { &mut *DEVICES.0.get() }))
+}
+
+/// Without it, the handler only counts.
+static PRETEND: AtomicBool = AtomicBool::new(false);
+static EDGES: AtomicU32 = AtomicU32::new(0);
+/// Whether a device pulls the line low in the next bit. Ready before, because there is little time.
+static PULLS: AtomicBool = AtomicBool::new(false);
+/// The line was still low at the end of the last visit, and since when it is.
+static LOW: AtomicBool = AtomicBool::new(false);
+static FELL: AtomicU32 = AtomicU32::new(0);
+
+pub fn edges() -> u32 {
+    EDGES.load(Relaxed)
+}
+
+fn wait_until(start: u32, us: u32) {
+    while (timer::now() as u32).wrapping_sub(start) < us {}
+}
+
+/// The handler of all pins. In RAM, because the flash can be too slow for the answer to a bit.
+#[unsafe(link_section = ".rwtext.pulse_test.on_edge")]
+pub fn on_edge() {
+    let pulls = PULLS.load(Relaxed);
+    if PRETEND.load(Relaxed) && pulls && !LOW.load(Relaxed) {
+        LINE.set_pull(Pull::Down);
+    }
+    let now = timer::now() as u32;
+    take_edges();
+    EDGES.fetch_add(1, Relaxed);
+    if !PRETEND.load(Relaxed) {
+        return;
+    }
+    if LOW.load(Relaxed) {
+        // The line rose. After a long time, that was a reset, and the devices say that they are there.
+        LOW.store(false, Relaxed);
+        if now.wrapping_sub(FELL.load(Relaxed)) > 300 {
+            with_line(|line| line.devices.iter_mut().for_each(Device::reset));
+            PULLS.store(false, Relaxed);
+            wait_until(now, 30);
+            LINE.set_pull(Pull::Down);
+            wait_until(now, 150);
+            LINE.set_pull(Pull::Up);
+            wait_until(now, 155);
+        }
+    } else {
+        // A bit has begun. A device looks at the line about 30 us later, and holds it for as long.
+        wait_until(now, 30);
+        let high = LINE.read();
+        if pulls {
+            LINE.set_pull(Pull::Up);
+        }
+        FELL.store(now, Relaxed);
+        // If a device pulls, the line is only low because of that, or it does not matter.
+        LOW.store(!high && !pulls, Relaxed);
+        let next = with_line(|line| {
+            line.slot(high || pulls);
+            line.devices.iter().any(Device::pulls)
+        });
+        PULLS.store(next, Relaxed);
+        wait_until(now, 40);
+    }
+    take_edges();
+}
+
+fn pretend(on: bool) {
+    LINE.watch(None);
+    LINE.set_pull(Pull::Up);
+    wait_us(20);
+    PULLS.store(false, Relaxed);
+    LOW.store(false, Relaxed);
+    PRETEND.store(on, Relaxed);
+    LINE.watch(on.then_some(Edge::Both));
+}
+
+struct Sleep<'a>(&'a ThreadCx);
+impl DelayNs for Sleep<'_> {
+    fn delay_ns(&mut self, ns: u32) {
+        let us = u64::from(ns.div_ceil(1000));
+        self.0.sleep(Duration::from_micros(us));
+    }
+}
+
+/// Every byte value goes to the memory of all devices and comes back.
+fn bytes(bus: &mut ThreadOneWire) -> Result<u32, Error> {
+    let mut right = 0;
+    for byte in 0..=u8::MAX {
+        bus.select(None)?;
+        bus.write(&[0x4E, byte, !byte, 0x7F])?;
+        bus.select(None)?;
+        bus.write(&[0xBE])?;
+        let mut memory = [0; 9];
+        bus.read(&mut memory)?;
+        // The first two bytes are the temperature, which is the same before the first measurement.
+        right += u32::from(memory[2..5] == [byte, !byte, 0x7F] && checksum(&memory) == 0);
+    }
+    Ok(right)
+}
+
+fn search(bus: &mut ThreadOneWire) -> Result<[Option<Address>; 4], Error> {
+    let mut search = Search::new();
+    let mut found = [None; 4];
+    for place in &mut found {
+        *place = search.next(bus)?;
+    }
+    Ok(found)
+}
+
+pub fn run(cx: &ThreadCx) {
+    let shared = OneWireBus::new(0, LINE);
+    let mut bus = shared.in_thread(cx);
+    LINE.watch(None);
+    wait_us(20);
+    check(LINE.read(), "the 1-Wire line is free at first");
+    check(bus.reset() == Err(Error::NoDevice), "nobody answers");
+    let mut alone = true;
+    for byte in 0..=u8::MAX {
+        alone &= bus.exchange(byte, 8) == Ok(byte);
+    }
+    check(alone, "every byte comes back as it was sent");
+    LINE.set_pull(Pull::Down);
+    wait_us(20);
+    let shorted = bus.reset() == Err(Error::Shorted) && bus.write(&[1]) == Err(Error::Shorted);
+    check(shorted, "a line that stays low is shorted");
+    LINE.set_pull(Pull::Up);
+    wait_us(20);
+
+    pretend(true);
+    // So that the handler is in the cache.
+    let _ = bus.reset();
+    let _ = bus.write(&[0xCC, 0]);
+    check(bus.reset() == Ok(()), "a device answers");
+    let result = bytes(&mut bus);
+    println!("bytes: {result:?}");
+    check(result == Ok(256), "every byte goes to a device and back");
+
+    let start = cx.now();
+    let result = search(&mut bus);
+    let took = (cx.now() - start).as_micros();
+    println!("search in {took} us: {result:?}");
+    let expected = with_line(|line| line.devices.each_ref().map(Device::address));
+    let all = result.is_ok_and(|found| {
+        let there = |address| found.iter().flatten().any(|f| f.bytes() == address);
+        found[3].is_none() && expected.into_iter().all(there)
+    });
+    check(all, "the search finds all three");
+
+    let mut right = true;
+    for (address, raw) in expected.into_iter().zip(RAW) {
+        let address = Address::new(address).expect("has its checksum");
+        let value = Ds18b20::with_address(&mut bus, address).measure(&mut Sleep(cx));
+        println!("{address:?}: {value:?}");
+        let expected = (i32::from(raw) * 125).div_euclid(2);
+        right &= value.is_ok_and(|v| v.millicelsius == expected);
+    }
+    check(right, "the sensor driver reads each of them");
+    pretend(false);
+    check(bus.reset() == Err(Error::NoDevice), "they are gone again");
+    drop(bus);
+    let again = shared.in_thread(cx).reset();
+    check(again == Err(Error::NoDevice), "the bus can be taken again");
+}

@@ -13,14 +13,28 @@ use auris_boot::{Layout, Region};
 use layout::FlashLayout;
 
 pub mod adc;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+mod block;
 pub mod efuse;
 pub mod i2c;
 pub mod image;
 pub mod interrupt;
 pub mod layout;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod one_wire;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod peripheral;
 pub mod pin;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod pulse;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod pwm;
 pub mod random;
 pub mod reset;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod rmt;
+pub mod spi;
+pub mod uart;
 
 #[cfg(target_arch = "xtensa")]
 pub mod clock;

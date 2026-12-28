@@ -1,13 +1,18 @@
 ---
-description: Buttons, lights, a distance, a voltage and any other I2C device, with the drivers that Auris brings.
+description: Buttons, lights, a distance, a voltage, a temperature, PWM, pulses, serial lines and any other I2C or SPI device, with the drivers that Auris brings.
 branch: main
 code:
   - crates/auris/src/wiring.rs
+  - crates/auris/src/wiring/pwm.rs
+  - crates/auris/src/wiring/pulse.rs
+  - crates/auris/src/wiring/one_wire.rs
   - drivers/gpio-button/src/lib.rs
   - drivers/gpio-led/src/lib.rs
   - drivers/mock-indicator/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
+  - ports/esp32/chip/src/spi.rs
+  - ports/esp32/kernel/src/spi.rs
   - docs/board-files.md
 ---
 
@@ -15,9 +20,9 @@ code:
 
 The [board file](../boards/board-files.md) names the driver of each device, and the [board module](board-module.md) hands the device to your program. [Devices in detail](../drivers/reference/devices.md) has every call, result and error.
 
-**No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured.
+**No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured. **PWM, pulses and 1-Wire have not run on the ESP32 at all yet.** They pass tests with simulated hardware.
 
-The examples on this page use devices named `bell`, `light`, `distance`, `battery` and `clock`.
+The examples on this page use devices named `bell`, `light`, `distance`, `battery`, `clock` and `display`.
 
 ## Buttons
 
@@ -37,7 +42,7 @@ if board.bell.next(&cx, Deadline::NEVER) == Ok(ButtonEvent::Pressed) {
 
 ## Lights
 
-`set(true)` and `set(false)` switch it, and `is_on()` says what was set last. There is no brightness.
+`set(true)` and `set(false)` switch it, and `is_on()` says what was set last. There is no brightness. For that, use [PWM](#pwm).
 
 `Indicator` works the same and stands for a pump or a valve on a test bench. **It is only for a light.** Nothing here makes it safe to connect a real pump, valve or motor.
 
@@ -87,6 +92,109 @@ It reads the pin 16 times and gives the average. The pin itself has to be betwee
 
 The result is a voltage, and not how full a battery is.
 
+## PWM
+
+```rust
+use auris::embedded_hal::pwm::SetDutyCycle;
+
+board.fan.set_duty_cycle_percent(40)?;
+```
+
+The output is on for a part of each period. That sets the speed of a fan, the angle of a servo or the brightness of a light. The board file names the frequency:
+
+```toml
+[devices.fan]
+driver = "auris-pwm"
+bind = { output = 25 }
+frequency_hz = 25000
+```
+
+- 10 Hz to 40 kHz. The real frequency is at most 0.2 % beside it, and `frequency_millihertz()` says what it is.
+- A new duty counts from the next period on. Only 0 is off at once, so it can cut a pulse short.
+- If the duty changes several times within a period, the last one counts. The manual of the chip does not promise that, and the test on the ESP32 has not run yet.
+- 0 and the maximum are a steady level.
+- There are 8 outputs, with 4 different frequencies. The build refuses more.
+
+It is off from `Board::take` on, once the program drops it, and after a panic. **If the program hangs, it goes on.** Nothing here makes it safe to connect a heater or a motor that can hurt somebody.
+
+## Pulses
+
+```rust
+use auris::wiring::Pulse;
+
+let mut buffer = [Pulse::default(); 100];
+let deadline = Deadline::at(cx.now() + Duration::from_millis(5000));
+for pulse in board.remote.capture(&cx, &mut buffer, deadline)? {
+    println!("{} for {} us", if pulse.high { "high" } else { "low" }, pulse.us());
+}
+```
+
+This is for a remote control, or for the echo of a distance sensor. A signal starts with its first change, and is over when the level has not changed for `longest_us` of the board file. The hardware measures, so interrupts and other threads change nothing, and the thread sleeps.
+
+For a signal that repeats, such as the speed signal of a fan, `measure` gives the average:
+
+```rust
+let wave = board.speed.measure(&cx, deadline)?;
+println!("{} Hz", wave.millihertz() / 1000);
+```
+
+```toml
+[devices.remote]
+driver = "auris-pulse-input"
+bind = { input = 27 }
+pull = "up"
+longest_us = 12000              # the longest level inside a signal
+```
+
+| Error | Means |
+|---|---|
+| `TimedOut` | No signal came, or it did not end by the deadline |
+| `TooLong` | It had more than 255 levels, or more than the buffer holds. There is never a part of a signal |
+
+`longest_us` is 10 to 98,000, and 20,000 if it is not there. A smaller one measures finer: up to 409 the step is 12.5 ns, and at 98,000 it is 3 us. Pulses below 1 us are taken for noise. Between two calls nothing is measured, so a program has to check the start and the length of what it gets. There can be two pulse inputs.
+
+## A temperature
+
+```rust
+match board.room.measure(&cx) {
+    Ok(reading) => println!("{} thousandths of a degree", reading.value.millicelsius),
+    Err(error) => println!("no temperature: {error:?}"),
+}
+```
+
+This is for the sensor DS18B20 on a 1-Wire bus. It takes up to 750 ms, and the thread sleeps meanwhile. The sensor needs its own power line.
+
+```toml
+[buses.onewire0]                # onewire0 or onewire1
+type = "one-wire"
+bind = { data = 4 }
+pull_up_ohms = 4700             # the resistor from the line to 3.3 V
+
+[devices.room]
+driver = "auris-ds18b20"
+bind = { bus = "onewire0" }
+```
+
+There is a temperature or an error. A sensor that lost its power says 85 degrees by itself, and the driver reports `Restarted` instead.
+
+With several devices on one bus, each has an address of its own, which nobody can read from the outside. A search finds them, and `measure_at` takes one:
+
+```rust
+use auris::wiring::OneWireSearch;
+
+let mut search = OneWireSearch::new();
+let mut bus = board.onewire0.in_thread(&cx);
+while let Some(address) = search.next(&mut bus)? {
+    println!("{address:?}");
+}
+```
+
+`in_thread` gives this thread the whole bus until it is dropped, and other threads wait. So drop it before `measure`: a thread that asks for the bus twice panics. With the trait `OneWireTrait`, the same value has `reset`, `write` and `read` for a device that has no driver here.
+
+## A device on a serial line
+
+`board.uart1` and `board.uart2` read and write bytes. They have [a page of their own](../drivers/serial-lines.md).
+
 ## Any other device on a bus
 
 ```rust
@@ -101,3 +209,39 @@ i2c.write(board.clock.address, &[0])?;
 - Any number of devices can share one bus, also in different threads. A transaction waits until those of other threads are done, and the thread sleeps meanwhile.
 - Use `write_read` or `transaction` for steps that belong together. Another thread can come in between two calls.
 - An error frees the bus for the next device, if whatever blocks it lets go.
+
+## A device on SPI
+
+**SPI has not run on the ESP32 yet.** It passes tests on the computer, with a simulated controller and simulated devices.
+
+```toml
+[buses.spi2]                    # spi2 or spi3
+type = "spi"
+bind = { sck = 18, mosi = 23, miso = 19 }     # mosi or miso can be left out
+
+[devices.display]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 21 }
+frequency_hz = 8000000          # 100000 to 10000000
+mode = 0                        # 0 to 3, as the datasheet of the device says
+```
+
+```rust
+use auris::embedded_hal::spi::SpiDevice;
+
+let mut spi = board.display.in_thread(&cx);
+let mut answer = [0; 4];
+spi.transfer(&mut answer, &[0x9F])?;
+```
+
+`auris-spi-device` gives the `SpiDevice` trait of `embedded-hal` 1.0, so a driver that takes this trait works with it.
+
+- Any number of devices can share a bus, also in different threads. Each has its own chip select `cs`, speed and mode.
+- `transaction` keeps the bus and the chip select for several steps. The other calls are transactions with one step.
+- The clock is never faster than `frequency_hz`. Bytes go in pieces of 64 with a short pause in between, and the most significant bit goes first.
+- The thread sleeps while a piece takes longer than 20 us. That is 26 bytes or more at 10 MHz. It waits for a shorter one without letting less urgent threads run.
+- While a program only reads, the device gets 0xFF.
+
+**SPI cannot notice that a device is missing.** Such a device reads as 0xFF, or as 0x00 if a resistor pulls the line down. Read something that you know, such as the number of the model, before you trust it. The only error is `Stuck`, if the controller itself hangs. It is reset then, and the next call starts from the beginning.
+
+The chip select is high from `Board::take` on, between two calls and after a panic. While the chip resets, only a resistor on the board keeps it high: 10 kOhm from the pin to 3.3 V.

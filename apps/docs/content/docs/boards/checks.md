@@ -27,6 +27,7 @@ Mistakes in the format itself, such as an unknown setting, are refused too, but 
 | HW-007 | A binding that is missing or of the wrong kind, a pin that the module does not have, or an analog input on a pin without an ADC |
 | HW-008 | A driver, bus or profile that does not fit the target, or an address that the device cannot have |
 | HW-009 | Pull-up resistors that are too low or too high for the bus |
+| HW-010 | More PWM outputs, PWM frequencies or pulse inputs than the chip has |
 
 ## Only a warning
 
@@ -46,6 +47,8 @@ An I2C bus needs a resistor from each of its two lines to 3.3 V. `pull_up_ohms` 
 |---|---|
 | Up to 100 kHz | 1000 to 23,500 ohm |
 | Above | 1000 to 7000 ohm |
+
+A 1-Wire bus needs one from its line to 3.3 V, with 1000 to 5100 ohm.
 
 The limits are for a bus with 50 pF. Longer wires need lower values than the check asks for. The pull-ups inside the chip are about 45 kOhm, which is too weak.
 

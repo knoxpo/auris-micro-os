@@ -241,3 +241,25 @@ impl DelayNs for Sleep<'_> {
         self.0.sleep(Duration::from_micros(us));
     }
 }
+
+// One file for each. What such a driver has for programs is public there and named here.
+mod one_wire;
+mod pulse;
+mod pwm;
+mod spi;
+mod uart;
+
+#[doc(hidden)]
+pub use one_wire::__one_wire;
+pub use one_wire::{
+    OneWire, OneWireAddress, OneWireError, OneWireSearch, OneWireTrait, Temperature,
+    TemperatureError, TemperatureSensor, ThreadOneWire,
+};
+pub use pulse::{Pulse, PulseError, PulseInput, Wave};
+pub use pwm::PwmOutput;
+#[doc(hidden)]
+pub use spi::__spi_bus;
+pub use spi::{SpiBus, SpiDevice, SpiError, ThreadSpi};
+#[doc(hidden)]
+pub use uart::__uart;
+pub use uart::{LostInput, Parity, ThreadUart, Uart, UartError};

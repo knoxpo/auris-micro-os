@@ -18,7 +18,11 @@ signed-start = ["auris-boot/signed-start"]
 
 [dependencies]
 auris-boot.workspace = true
+auris-one-wire.workspace = true
 embedded-hal.workspace = true
 
 [target.'cfg(target_arch = "xtensa")'.dependencies]
 embedded-hal-async.workspace = true
+
+[dev-dependencies]
+auris-one-wire = { workspace = true, features = ["simulated"] }

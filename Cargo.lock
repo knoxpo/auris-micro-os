@@ -29,11 +29,13 @@ dependencies = [
  "auris-adc-voltage",
  "auris-async",
  "auris-crash",
+ "auris-ds18b20",
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
  "auris-macros",
  "auris-mock-indicator",
+ "auris-one-wire",
  "auris-power",
  "auris-start-esp32",
  "auris-supervisor",
@@ -44,6 +46,7 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embedded-hal 1.0.0",
+ "embedded-io",
 ]
 
 [[package]]
@@ -113,6 +116,7 @@ name = "auris-chip-esp32"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
+ "auris-one-wire",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
 ]
@@ -152,6 +156,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-ds18b20"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-one-wire",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "auris-gpio-button"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -177,8 +189,10 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-kernel",
+ "auris-one-wire",
  "auris-runtime-esp32",
  "embedded-hal 1.0.0",
+ "embedded-io",
 ]
 
 [[package]]
@@ -205,6 +219,10 @@ dependencies = [
  "auris-gpio-led",
  "embedded-hal 1.0.0",
 ]
+
+[[package]]
+name = "auris-one-wire"
+version = "0.1.0-preview.1"
 
 [[package]]
 name = "auris-ota"
@@ -979,6 +997,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-io-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+]
+
+[[package]]
 name = "example-esp32-kernel-test"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -1011,10 +1040,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-page-examples"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "example-esp32-power"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
+]
+
+[[package]]
+name = "example-esp32-pulse-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-chip-esp32",
+ "auris-ds18b20",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-one-wire",
+ "auris-runtime-esp32",
+ "embedded-hal 1.0.0",
 ]
 
 [[package]]
@@ -1042,6 +1091,14 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris",
  "auris-signature",
+]
+
+[[package]]
+name = "example-esp32-spi-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]
@@ -1095,6 +1152,17 @@ dependencies = [
  "auris-kernel-esp32",
  "auris-ota",
  "auris-storage",
+]
+
+[[package]]
+name = "example-esp32-uart-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
 ]
 
 [[package]]

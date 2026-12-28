@@ -26,6 +26,7 @@ host() {
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
     release_mode &&
+    /usr/bin/python3 -I scripts/page_examples_test.py &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
@@ -51,8 +52,8 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
-    -p auris-link -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-storage -p auris-supervisor -p auris-power \
-    -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
+    -p auris-link -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-storage -p auris-supervisor -p auris-power \
+    -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
@@ -91,7 +92,7 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test io-test storage-test signature-test supervisor-test shell-test"
     [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&

@@ -29,7 +29,7 @@ fn ring(cx: ThreadCx) -> ! {
 
 ## The types
 
-Each device comes with the driver that the board file names. The types are in `auris::wiring`.
+Each device comes with the driver that the board file names. A serial line and a 1-Wire bus are fields too. The types are in `auris::wiring`.
 
 | Type | What it does |
 |---|---|
@@ -38,7 +38,13 @@ Each device comes with the driver that the board file names. The types are in `a
 | `Indicator` | A light that stands for a pump or a valve on a test bench |
 | `DistanceSensor` | Measures how far away something is |
 | `VoltageInput` | Measures a voltage |
-| `I2cDevice` | Any other device on a bus, with a driver from your program |
+| `I2cDevice` | Any other device on an I2C bus, with a driver from your program |
+| `SpiDevice` | Any other device on an SPI bus, with a driver from your program |
+| `PwmOutput` | On for a part of each period, such as for a fan or a servo |
+| `PulseInput` | Measures how long a pin is high and low |
+| `TemperatureSensor` | Measures a temperature with a DS18B20 |
+| `OneWire` | A 1-Wire bus, for any device on it |
+| `Uart` | A device on a [serial line](../drivers/serial-lines.md) |
 
 [Devices](devices.md) shows how to use each of them.
 
@@ -52,4 +58,4 @@ A thread owns the device and passes its `&cx`, so that other threads run while t
 
 ## What was tested
 
-`board-test` uses the bus, the analog input and the drivers through the module. It passes on the ESP32, with nothing wired to the pins.
+`board-test` uses the bus, the analog input and the drivers through the module. It passes on the ESP32, with nothing wired to the pins. That was before PWM, pulses, 1-Wire, SPI and serial lines were added. **Those have not run on the ESP32 yet.**
