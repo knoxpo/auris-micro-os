@@ -1,0 +1,51 @@
+Updates over the cable, supervisor, security epoch, crash records and recovery in one version, on the ESP32.
+28 December 2026.
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash, limited to the size of each profile. Nothing wired to it
+settings commit: 14046c0
+
+                                       nano      lite 512K  lite 1M    micro
+update_test.sh board                   one slot  20 pass    20 pass    20 pass    1 skip in each
+update_test.sh board load              one slot  -          -          10 pass
+update_test.sh board resets 5          one slot  -          -          8 pass
+update_test.sh board cuts 3, without
+a person                               one slot  -          -          11 pass
+recovery_test.sh board                 8 pass    8 pass     8 pass     8 pass
+chip-test                              32 pass   32 pass    32 pass    32 pass
+supervisor-test                        7 pass    7 pass     7 pass     7 pass
+crash-test                             8 pass    8 pass     8 pass     8 pass
+start-test                             15 pass   15 pass    15 pass    15 pass
+storage-test                           15 pass   18 pass    18 pass    18 pass
+trial-test                             one slot  20 pass    20 pass    20 pass
+ota-test                               one slot  33 pass    33 pass    33 pass
+
+from a reset until the bootloader
+waits, with every slot damaged         0.6 s     1.2 s      2.7 s      4.3 s
+
+The skip: whether anything behind the profile was written. Only the emulator shows that.
+In lite 1M, one of three runs said 1.9 s. The script knows only a latest moment for the reset, so a busy
+computer makes the time look shorter.
+
+update_test.sh here has a program with a supervisor. What is new in it:
+- A version that came over the cable confirms itself once its self-test is good. One whose self-test never
+  is good goes back after a minute.
+- No update trips the supervisor, which wants to hear from the thread of the program every 2 seconds.
+- After a version with epoch 2 has confirmed itself, a release with epoch 1 is refused. An old program with
+  epoch 1, written over the cable, refuses it too, because the settings keep the 2.
+
+Updates in micro, with an image of 120,864 bytes, over a line of 115200 baud:
+
+each KiB of the transfer, on average                  111 ms
+a part of 1 KiB, from request to reply                99 to 149 ms, typically 101
+offer, with the signature check and 1 s of rest       1.27 to 1.28 s
+finish: read back, check and select the slot          193 to 205 ms
+all of `auris ota install`                            21.5 s
+requests that were sent twice                         0 of 121
+stack of the update thread                            8,032 of 16,384 bytes at most
+a less urgent thread during a flood of
+wrongly signed offers, and of hellos                  86% and 94% of its usual time
+
+What the feature `update` adds to a new project       76 KiB of program, 17 KiB of data memory
+
+Without a person, `cuts` holds the chip still with the reset line. It finds the board again, reads the version
+from flash and goes on, which shows that the script works on the board. It stops the chip and not its power.
+Nobody has pulled the cable during an update yet.

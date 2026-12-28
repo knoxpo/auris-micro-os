@@ -25,5 +25,5 @@ What only the board could show:
 - trial-test: a new version confirms itself only after its self-test, and the epoch is raised only after
   that. An older epoch is refused, also after a restart.
 
-These two commits were two branches. The version that joins them is measured on its own.
+These two commits were two branches. benchmarks/phase-4-together-esp32.txt has the version that joins them.
 The resets were software, the watchdog and the reset line. Nobody has cut the power yet.
