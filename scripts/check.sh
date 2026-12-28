@@ -52,7 +52,7 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-bluetooth-device \
-    -p auris-boot -p auris-crash -p auris-ota -p auris-ota-link -p auris-protocol -p auris-signature -p auris-storage \
+    -p auris-boot -p auris-crash -p auris-ota -p auris-ota-link -p auris-pairing -p auris-protocol -p auris-signature -p auris-storage \
     -p auris-supervisor \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv

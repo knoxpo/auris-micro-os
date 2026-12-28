@@ -1,0 +1,223 @@
+//! A device with simulated flash. The flash is that of the tests of `crates/storage`.
+#![allow(dead_code, reason = "each test file uses a part")]
+
+#[path = "../../../storage/tests/sim/mod.rs"]
+pub mod sim;
+
+use std::ops::Range;
+
+use auris_chip_esp32::layout::{self, FlashLayout};
+use auris_pairing::*;
+use auris_storage::{Error, Key, Kind, Layout, Owner, SYSTEM_OWNERS, Storage};
+use sim::{PowerCut, START, Sim};
+
+pub const PROFILES: [FlashLayout; 3] = [layout::MICRO, layout::LITE_1M, layout::LITE_512K];
+
+/// Of the product, whose settings a factory reset clears.
+const OWN: Owner = Owner::new(1, 1);
+pub const PRODUCT: Key = Key::setting(OWN, 1, 1);
+/// Written here once more, because a change of it would lose what devices hold.
+const COUNT: Key = Key::setting(Owner::new(SYSTEM_OWNERS + 2, 1), 1, 1);
+/// As in `crates/ota`.
+pub const EPOCH: Key = Key::setting(Owner::new(SYSTEM_OWNERS + 1, 1), 1, 8);
+
+pub type Outcome = Result<(), Error<PowerCut>>;
+
+pub fn id(n: u8) -> PhoneId {
+    PhoneId([n; 16])
+}
+
+/// What the code that checks the label code will give.
+pub fn proof(n: u8) -> Proof {
+    Proof {
+        id: id(n),
+        key: [n ^ 0x55; 32],
+        bond: [n ^ 0xAA; 40],
+    }
+}
+
+/// The factory reset of the product.
+pub fn clear(storage: &mut Storage, flash: &mut Sim) -> Outcome {
+    storage.clear_owner(flash, Kind::Setting, OWN.id)
+}
+
+pub fn empty(profile: &FlashLayout) -> (Sim, Layout) {
+    let (region, sector) = (profile.settings, profile.boot.sector_size);
+    let layout = Layout::new(region, sector);
+    (Sim::around(region, sector as usize), layout)
+}
+
+pub struct Device {
+    pub flash: Sim,
+    layout: Layout,
+    pub storage: Storage,
+    pub pairing: Pairing,
+    pub now: u64,
+}
+
+pub fn devices() -> impl Iterator<Item = Device> {
+    PROFILES.iter().map(Device::new)
+}
+
+impl Device {
+    pub fn new(profile: &FlashLayout) -> Self {
+        let (flash, layout) = empty(profile);
+        Self::on(flash, layout).unwrap_or_else(|(e, _)| panic!("{e:?}"))
+    }
+
+    /// The start of a device with this flash.
+    pub fn on(mut flash: Sim, layout: Layout) -> Result<Self, (Error<PowerCut>, Box<Sim>)> {
+        // Not at 0, as after a real start.
+        let now = 1_000;
+        let mut open = || {
+            let mut storage = Storage::open(&mut flash, &layout)?;
+            let pairing = Pairing::open(&mut storage, &mut flash, now, clear)?;
+            Ok((storage, pairing))
+        };
+        match open() {
+            Ok((storage, pairing)) => Ok(Self {
+                flash,
+                layout,
+                storage,
+                pairing,
+                now,
+            }),
+            Err(e) => Err((e, Box::new(flash))),
+        }
+    }
+
+    pub fn try_restart(&self, flash: Sim) -> Result<Self, (Error<PowerCut>, Box<Sim>)> {
+        Self::on(flash, self.layout)
+    }
+
+    pub fn restart(&mut self) {
+        *self = self.with(self.flash.clone());
+    }
+
+    /// The same device after a start with this flash.
+    pub fn with(&self, flash: Sim) -> Self {
+        let next = self.try_restart(flash);
+        next.unwrap_or_else(|(e, _)| panic!("{e:?}"))
+    }
+
+    pub fn check(&mut self) -> Result<(), Refusal> {
+        self.pairing
+            .check(&self.storage, &mut self.flash, None, self.now)
+    }
+
+    pub fn start(&mut self, connection: u32) -> Result<Try, Refusal> {
+        self.start_as(connection, None)
+    }
+
+    pub fn start_as(&mut self, connection: u32, known: Option<PhoneId>) -> Result<Try, Refusal> {
+        let (storage, flash) = (&mut self.storage, &mut self.flash);
+        self.pairing
+            .start(storage, flash, connection, known, self.now)
+    }
+
+    pub fn finish(&mut self, of: Try, proof: Option<Proof>) -> Result<Role, Refusal> {
+        let (storage, flash) = (&mut self.storage, &mut self.flash);
+        self.pairing.finish(storage, flash, of, proof, self.now)
+    }
+
+    /// The button and a right code.
+    pub fn pair(&mut self, n: u8) -> Result<Role, Refusal> {
+        self.now += LONGEST_WAIT_MS;
+        self.pairing.button(self.now);
+        let of = self.start(n.into())?;
+        self.finish(of, Some(proof(n)))
+    }
+
+    pub fn forget_others(&mut self, owner: &PhoneId) -> Result<(), Refusal> {
+        self.pairing
+            .forget_others(&mut self.storage, &mut self.flash, owner)
+    }
+
+    pub fn reset(&mut self) -> Outcome {
+        self.pairing
+            .reset(&mut self.storage, &mut self.flash, clear)
+    }
+
+    /// The first number of each phone, and its role. Fails if any of its bytes is wrong.
+    pub fn phones(&mut self) -> Vec<(u8, Role)> {
+        let phones = phones(&self.storage, &mut self.flash).unwrap();
+        let all = phones.into_iter().flatten().map(|phone| {
+            let n = phone.id.0[0];
+            let Proof { id, key, bond } = proof(n);
+            assert_eq!((phone.id, phone.key, phone.bond), (id, key, bond));
+            (n, phone.role)
+        });
+        all.collect()
+    }
+
+    fn setting(&mut self, key: &Key) -> Option<u8> {
+        let value = self.storage.get(&mut self.flash, key, &mut [0]).unwrap()?[0];
+        Some(value)
+    }
+
+    pub fn count(&mut self) -> Option<u8> {
+        self.setting(&COUNT)
+    }
+
+    pub fn product(&mut self) -> Option<u8> {
+        self.setting(&PRODUCT)
+    }
+
+    pub fn set_name(&mut self, name: &str) -> Result<(), Refusal> {
+        set_name(&mut self.storage, &mut self.flash, name)
+    }
+
+    pub fn name(&mut self) -> Option<String> {
+        let mut buf = [0; NAME_MAX];
+        let name = name(&self.storage, &mut self.flash, &mut buf).unwrap();
+        name.map(str::to_string)
+    }
+
+    fn sectors(&self, kind: Kind) -> Range<usize> {
+        // The last quarter is for pairing keys, as docs/storage.md says.
+        let end = self.flash.data.len() - 0x1000;
+        let split = end - (end - START) / 4;
+        match kind {
+            Kind::Setting => START..split,
+            Kind::Pairing => split..end,
+        }
+    }
+
+    pub fn settings(&self) -> Range<usize> {
+        self.sectors(Kind::Setting)
+    }
+
+    pub fn pairing_keys(&self) -> Range<usize> {
+        self.sectors(Kind::Pairing)
+    }
+
+    fn filler(n: u16) -> [Key; 2] {
+        let owner = Owner::new(2, 1);
+        [Key::setting(owner, n, 256), Key::pairing(owner, n, 256)]
+    }
+
+    /// Stores values of the program until there is no room. Returns how many of each kind.
+    pub fn fill(&mut self, length: usize) -> [usize; 2] {
+        [0, 1].map(|kind| {
+            let more = |n: &u16| {
+                let key = &Self::filler(*n)[kind];
+                let value = &[*n as u8; 256][..length];
+                self.storage.set(&mut self.flash, key, value).is_ok()
+            };
+            (0..).take_while(more).count()
+        })
+    }
+
+    /// How many of these are still there.
+    pub fn filled(&mut self, length: usize) -> [usize; 2] {
+        [0, 1].map(|kind| {
+            let there = |n: &u16| {
+                let mut buf = [0; 256];
+                let key = &Self::filler(*n)[kind];
+                let value = self.storage.get(&mut self.flash, key, &mut buf).unwrap();
+                value == Some(&[*n as u8; 256][..length])
+            };
+            (0..).take_while(there).count()
+        })
+    }
+}

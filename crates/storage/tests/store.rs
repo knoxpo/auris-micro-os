@@ -152,6 +152,26 @@ fn removed_values_stay_removed_and_there_is_always_room_to_remove() {
 }
 
 #[test]
+fn an_erased_setting_leaves_nothing_in_flash() {
+    let mut f = esp32();
+    let mut s = Storage::open(&mut f, &ESP32).unwrap();
+    s.set(&mut f, &NAME, b"secret").unwrap();
+    s.set(&mut f, &VOLUME, &[1; 4]).unwrap();
+    let found = |f: &Sim| f.data.windows(6).any(|w| w == b"secret");
+    s.remove(&mut f, &NAME).unwrap();
+    assert!(found(&f));
+    // Also if it is removed already.
+    s.erase(&mut f, &NAME).unwrap();
+    assert!(!found(&f));
+    s.set(&mut f, &NAME, b"secret").unwrap();
+    s.erase(&mut f, &NAME).unwrap();
+    assert!(!found(&f));
+    let s = Storage::open(&mut f, &ESP32).unwrap();
+    assert_eq!(get(&s, &mut f, &NAME), Ok(None));
+    assert_eq!(get(&s, &mut f, &VOLUME), Ok(Some(vec![1; 4])));
+}
+
+#[test]
 fn clearing_erases_pairing_keys_and_leaves_settings() {
     let mut f = esp32();
     let mut s = Storage::open(&mut f, &ESP32).unwrap();
@@ -616,4 +636,123 @@ fn without_a_place_for_pairing_keys_only_settings_work() {
     let s = Storage::open(&mut f, &layout).unwrap();
     assert_eq!(get(&s, &mut f, &NAME), Ok(Some(b"kitchen".to_vec())));
     assert!(f.neighbours_are_untouched());
+}
+
+/// Written by the version before the system got more room: an epoch, and one value of a program.
+#[test]
+fn a_store_of_the_first_version_is_read_and_goes_on() {
+    #[rustfmt::skip]
+    const FIRST: [u8; 176] = [
+        0x41, 0x55, 0x45, 0x52, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0x41, 0x55, 0x53, 0x54, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x5C, 0x06, 0x71, 0xD0,
+        0x41, 0x55, 0x53, 0x54, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x5C, 0x06, 0x71, 0xD0,
+        0x00, 0x00, 0x00, 0x00, 0x4D, 0x00, 0x0C, 0xA6, 0xC4, 0x1E, 0x01, 0xFF, 0xFF, 0xFF, 0x02, 0x00,
+        0x01, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0x00, 0x00, 0x00, 0x00, 0x67, 0x2D, 0xD7, 0xE6, 0xA9, 0x4E, 0x01, 0xFF, 0x01, 0x00, 0x08, 0x00,
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0x00, 0x00, 0x00, 0x00, 0x7D, 0x4A, 0x3A, 0x34, 0xB8, 0x66, 0x01, 0x00, 0xFF, 0xFF, 0x02, 0x00,
+        0x01, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0x00, 0x00, 0x00, 0x00, 0x44, 0x3C, 0xC2, 0x00, 0xCA, 0xC2, 0x01, 0x00, 0x01, 0x00, 0x07, 0x00,
+        0x6B, 0x69, 0x74, 0x63, 0x68, 0x65, 0x6E, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    ];
+    let nano = layout::NANO;
+    let layout = Layout::new(nano.settings, 0x1000);
+    let mut f = Sim::around(nano.settings, 0x1000);
+    f.data[START..][..FIRST.len()].copy_from_slice(&FIRST);
+    f.data[START + 0x1000..][..4].copy_from_slice(&FIRST[..4]);
+    let epoch = Key::setting(Owner::new(SYSTEM_OWNERS + 1, 1), 1, 8);
+    let mut s = Storage::open(&mut f, &layout).unwrap();
+    assert_eq!(f.operations, 0);
+    for n in 0..300u32 {
+        assert!(!s.has_lost(Kind::Setting) && !s.was_empty(Kind::Setting));
+        assert_eq!(get(&s, &mut f, &NAME), Ok(Some(b"kitchen".to_vec())));
+        assert_eq!(
+            get(&s, &mut f, &epoch),
+            Ok(Some(vec![1, 2, 3, 4, 5, 0, 0, 0]))
+        );
+        s.set(&mut f, &VOLUME, &n.to_le_bytes()).unwrap();
+        s = Storage::open(&mut f, &layout).unwrap();
+    }
+}
+
+/// A program takes all that it can, and the system still has its room, which can go on changing.
+#[test]
+fn a_full_program_leaves_the_system_its_room_in_each_profile() {
+    for profile in &layout::ALL {
+        let layout = Layout::new(profile.settings, 0x1000);
+        for (kind, length) in [
+            (Kind::Setting, 1),
+            (Kind::Setting, 256),
+            (Kind::Pairing, 1),
+            (Kind::Pairing, 256),
+        ] {
+            if kind == Kind::Pairing && layout.pairing.is_none() {
+                continue;
+            }
+            let key = |owner, id| match kind {
+                Kind::Setting => Key::setting(owner, id, 256),
+                Kind::Pairing => Key::pairing(owner, id, 256),
+            };
+            let system = Owner::new(SYSTEM_OWNERS + 2, 1);
+            let mut f = Sim::around(profile.settings, 0x1000);
+            let mut s = Storage::open(&mut f, &layout).unwrap();
+            let full = (0..)
+                .take_while(|&id| s.set(&mut f, &key(APP, id), &[7; 256][..length]).is_ok())
+                .count() as u16;
+            for n in 0..60 {
+                for id in 0..4 {
+                    s.set(&mut f, &key(system, id), &[n; 89]).unwrap();
+                }
+                s.set(&mut f, &key(APP, 0), &[n; 256][..length]).unwrap();
+            }
+            // Not more than its own part.
+            assert_eq!(
+                s.set(&mut f, &key(system, 9), &[0; 89]),
+                Err(Error::Full),
+                "{} {kind:?}",
+                profile.name
+            );
+            let s = Storage::open(&mut f, &layout).unwrap();
+            for id in 0..4 {
+                assert_eq!(get(&s, &mut f, &key(system, id)), Ok(Some(vec![59; 89])));
+            }
+            for id in 1..full {
+                assert_eq!(get(&s, &mut f, &key(APP, id)), Ok(Some(vec![7; length])));
+            }
+            assert!(f.neighbours_are_untouched());
+        }
+    }
+}
+
+/// Without this, the first rewrite would forget that a value had gone.
+#[test]
+fn a_loss_is_remembered_until_everything_is_cleared() {
+    let mut f = Sim::small();
+    let mut s = Storage::open(&mut f, &SMALL).unwrap();
+    s.set(&mut f, &NAME, b"older").unwrap();
+    s.set(&mut f, &NAME, b"newer").unwrap();
+    assert!(!s.has_lost(Kind::Setting));
+    let at = f.data.windows(5).position(|w| w == b"newer").unwrap();
+    f.data[at - 4] ^= 1;
+    let mut s = Storage::open(&mut f, &SMALL).unwrap();
+    assert_eq!(get(&s, &mut f, &NAME), Ok(Some(b"older".to_vec())));
+    for n in 0..100u32 {
+        assert!(s.has_lost(Kind::Setting) && !s.has_lost(Kind::Pairing));
+        s.set(&mut f, &VOLUME, &n.to_le_bytes()).unwrap();
+        s = Storage::open(&mut f, &SMALL).unwrap();
+    }
+    assert!(!s.was_damaged(Kind::Setting));
+    s.clear_owner(&mut f, Kind::Setting, APP.id).unwrap();
+    assert!(
+        Storage::open(&mut f, &SMALL)
+            .unwrap()
+            .has_lost(Kind::Setting)
+    );
+    s.clear(&mut f, Kind::Setting).unwrap();
+    assert!(!s.has_lost(Kind::Setting));
+    assert!(
+        !Storage::open(&mut f, &SMALL)
+            .unwrap()
+            .has_lost(Kind::Setting)
+    );
 }

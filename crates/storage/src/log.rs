@@ -35,6 +35,14 @@ impl Entry {
         length: 0,
     };
 
+    /// A record without a value that says that damage has taken something. An Auris that does not
+    /// know it keeps it like any other.
+    const LOST: Self = Self {
+        owner: SYSTEM_OWNERS,
+        id: 1,
+        ..Self::EMPTY
+    };
+
     pub fn is(&self, owner: u16, id: u16) -> bool {
         (self.owner, self.id) == (owner, id)
     }
@@ -57,6 +65,7 @@ pub struct Log {
     unsure: bool,
     pub damaged: bool,
     pub empty: bool,
+    pub lost: bool,
 }
 
 impl Log {
@@ -79,11 +88,18 @@ impl Log {
             _ => None,
         };
         let Some((number, sequence)) = newest else {
-            let mut log = Self::new(area, 0, 1);
+            // Preparing a new area writes only headers, also if the power goes. So anything behind them
+            // was here before. It is erased last, because only it says so until the mark counts.
+            let used =
+                |f: &mut F, n| Ok::<_, F::Error>(first_used(f, area, n, BANK_HEADER)?.is_some());
+            let used = [used(flash, 0)?, used(flash, 1)?];
+            let mut log = Self::new(area, u32::from(used[0] && !used[1]), 1);
             log.empty = true;
-            clean(flash, area, 1)?;
+            log.lost = used[0] || used[1];
             log.begin(flash)?;
+            log.mark_loss(flash)?;
             log.publish(flash)?;
+            clean(flash, area, log.bank ^ 1)?;
             return Ok(log);
         };
         clean(flash, area, number ^ 1)?;
@@ -106,6 +122,7 @@ impl Log {
             unsure: false,
             damaged: false,
             empty: false,
+            lost: false,
         }
     }
 
@@ -136,7 +153,17 @@ impl Log {
                 leftovers = true;
             }
         }
+        self.lost = self.damaged || self.has(Entry::LOST.owner, Entry::LOST.id);
         Ok(leftovers)
+    }
+
+    /// Writes down that something was lost, unless it stands there already.
+    fn mark_loss<F: Flash>(&mut self, flash: &mut F) -> Result<(), Error<F::Error>> {
+        let Entry { owner, id, .. } = Entry::LOST;
+        if self.lost && !self.has(owner, id) {
+            self.append(flash, owner, id, Some(&[]))?;
+        }
+        Ok(())
     }
 
     /// Takes a finished record into the list. Returns whether it left something useless.
@@ -247,11 +274,13 @@ impl Log {
     pub fn has_room<E>(&self, owner: u16, id: u16, length: usize) -> Result<bool, Error<E>> {
         // A quarter stays free for changes. A bank that is nearly full would be rewritten for
         // each of them, which wears it out.
+        let all = self.area.bank_size() - BANK_HEADER;
+        let program = all / 4 * 3;
         let system = owner >= SYSTEM_OWNERS;
         let (max_keys, max_live) = if system {
-            (SYSTEM_KEYS, SYSTEM_ROOM)
+            (SYSTEM_KEYS, SYSTEM_ROOM.min(all - program))
         } else {
-            (MAX_KEYS, (self.area.bank_size() - BANK_HEADER) / 4 * 3)
+            (MAX_KEYS, program)
         };
         let others = self
             .entries()
@@ -363,6 +392,7 @@ impl Log {
         let mut new = Self::new(self.area, self.bank ^ 1, self.sequence.wrapping_add(1));
         new.damaged = self.damaged;
         new.empty = self.empty;
+        new.lost = self.lost && keep(&Entry::LOST);
         new.begin(flash)?;
         let mut record = [0; RECORD_MAX];
         for entry in self.entries().iter().filter(|e| keep(e)) {
@@ -373,6 +403,8 @@ impl Log {
             place(&mut record, new.sequence, new.end as u32);
             new.write(flash, &record, entry.size())?;
         }
+        // The record that showed the damage is not copied.
+        new.mark_loss(flash)?;
         add(self, &mut new, flash)?;
         if let Err(e) = new.publish(flash) {
             // Perhaps it is valid after all. Then it would win at the next start.

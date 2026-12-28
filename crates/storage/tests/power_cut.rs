@@ -339,6 +339,7 @@ fn cuts_during_work(place: &Place, steps: usize) -> Counts {
                 cut.left = None;
                 let opened = place.open(&mut cut).unwrap();
                 let found = contents(place, &opened, &mut cut);
+                assert!(!KINDS.iter().any(|&kind| opened.has_lost(kind)));
                 assert!(
                     found == model || partly(&found, &model, &next),
                     "{step:?} cut at {at} with {damage:?}: {found:?}"
@@ -477,6 +478,10 @@ fn prepared_despite_cuts(place: &Place) {
                     g.left = None;
                     let storage = place.open(&mut g).unwrap();
                     assert_eq!(contents(place, &storage, &mut g), Model::default());
+                    // What was there before is gone, and that stays known.
+                    for &kind in place.kinds() {
+                        assert_eq!(storage.has_lost(kind), noise);
+                    }
                     if done {
                         break;
                     }

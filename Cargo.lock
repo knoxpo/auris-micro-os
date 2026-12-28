@@ -238,6 +238,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-pairing"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-storage",
+]
+
+[[package]]
 name = "auris-protocol"
 version = "0.1.0-preview.1"
 
