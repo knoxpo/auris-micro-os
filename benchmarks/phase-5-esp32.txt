@@ -19,3 +19,21 @@ distance (Rust, the code of drivers/vl53l0x) and climate (C, the code of example
 Simulated sensors: 456 mm, and 85.523 degrees and 74.585 %, as expected.
 Real I2C bus on pins 21 and 22, with nothing wired: both drivers say NoDevice.
 Not tested: a real sensor of either kind.
+
+AGAIN WITH PHASE 4 MERGED IN, 28 and 29 December 2026, commit dc3ba0f0312e, profile micro, the same board
+with nothing wired to it. One run of each.
+
+kernel-test          28 passed, 0 failed, 0 skipped
+chip-test            36 passed, 0 failed. Serial input and the comparison with an outside clock were not tested
+c-driver-test        all 8 checks passed, with a simulated sensor. Stack used: 800 of 4096 bytes
+power, for a battery starts. It says "no voltage" and "TooLow" in 11 of 13 lines, and 387 and 440 mV, "not
+                     calibrated" and "Low" in two. These mean nothing, because no battery is connected
+hello                printed every second, up to 10 s
+supervisor-test      all passed
+update_test.sh       20 checks passed, over the serial line. That nothing behind the profile was written is
+                     only shown in the emulator
+recovery_test.sh     8 checks passed
+package_test.sh      5 of 5 checks passed, with simulated sensors, and NoDevice on the real bus
+
+Not tested: power for mains with phase 4, a program that takes updates and asks the power service, a real
+battery, a real sensor of either kind.
