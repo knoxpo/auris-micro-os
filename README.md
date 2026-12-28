@@ -23,7 +23,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, and the memory of the ESP32 |
+| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, how every computer makes the [same image](docs/same-image.md), and the memory of the ESP32 |
 | `proposals/` | Plans that are not built yet |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -45,6 +45,7 @@ scripts/run.sh bluetooth 7200 "bluetooth: ok"         # a device for a phone; en
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
+scripts/same_image_test.sh                           # build twice in unlike folders, and compare the images
 scripts/setup.sh emulator                             # optional: get Espressif's emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 ```

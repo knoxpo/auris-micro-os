@@ -1,0 +1,39 @@
+# The same image on every computer
+
+The same source and the same `Cargo.lock` have to give the same unsigned image, byte for byte. Then
+anybody can check that a published image comes from the published source. This is gate R-01.
+
+```bash
+scripts/same_image_test.sh          # builds the last commit in two unlike folders, and compares
+scripts/same_image_test.sh record   # the same, and stores the hashes in benchmarks/same-image.txt
+scripts/same_image_test.sh check    # on a second computer: builds that commit, compares the hashes
+```
+
+It uses `auris build`, for the bootloader and for the examples `hello`, `bench` and `bluetooth`. The
+second folder also has another home for packages, user name, language, time zone and number of jobs. The
+first and the second command take about three minutes. None of them touches a board.
+
+`check` first needs `scripts/setup.sh`, and a copy of the repository with its history.
+
+## What made images differ
+
+| Cause | What is done |
+|---|---|
+| The text of a panic names its source file, with the full path for Rust's own library and for downloaded packages | Cargo's `trim-paths` replaces the paths. `auris new` sets it in a project, and [esp32.toml](../scripts/esp32.toml) for the examples |
+| Cargo numbers each package, and the order of constants in flash depends on it. For a package outside the project, such as a local copy of Auris, the number contains the full path. It also contains the kind of computer | `auris build` gives each package a number from its name, version and features instead, in [compiler.rs](../tools/cli/src/compiler.rs) |
+
+Nothing else was found: no date, no build ID that depends on the computer, and no difference from the
+number of jobs. The examples `benchmark` and `stress-test` hold the commit, so there the commit is part
+of the source.
+
+## Limits
+
+- It holds for `auris build`. `cargo build --release` in a project still depends on the folder of a local
+  copy of Auris.
+- Compiler flags from the environment, such as `RUSTFLAGS`, or from Cargo's settings in the home folder
+  change the program on purpose.
+- The versions of the compiler and of espflash have to be the same. `auris build` refuses others.
+- If Cargo should start `sccache` or a similar program for the compiler, `auris build` leaves it out.
+- `scripts/run.sh` and the other scripts for examples use plain Cargo. Their images are the same in every
+  folder, but another kind of computer may give another order.
+- Not tried yet: a second computer, Linux and Windows. On Windows, paths in panics may have other slashes.
