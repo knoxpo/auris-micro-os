@@ -76,7 +76,7 @@ The file holds these bytes. Numbers have the lowest byte first:
 
 ## auris ota install
 
-Checks the file, asks the device who it is, sends the release, and waits until the new version has proved itself. For 104 KiB, this took 20 seconds on the ESP32: 12 for the transfer, and the rest for the offer, the restart and the trial.
+Checks the file, asks the device who it is, sends the release, and waits until the new version has proved itself. For 120 KiB, this took 22 seconds on the ESP32: 13 for the transfer, and the rest for the offer, the restart and the trial.
 
 If the cable comes off or you press Ctrl-C during the transfer, the device goes on with its old version. Run the same command again, and it continues where the device last saved its progress, at most 64 KiB back.
 
