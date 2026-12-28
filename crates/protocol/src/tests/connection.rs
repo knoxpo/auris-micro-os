@@ -1,5 +1,7 @@
 //! Who may ask for what, in which order it is checked, and that each request gets one answer.
 
+use std::num::NonZeroU32;
+
 use super::everything;
 use super::everything::{
     Command, Grown, GrownReply, LEASE_HORN, LEASE_MOTOR, Nothing, Numbers, NumbersReply, Place,
@@ -45,7 +47,7 @@ fn proved(role: Role) -> Connection {
 }
 
 fn ask<'a>(phone: &mut Connection, message: &'a [u8]) -> Received<'a, Command<'a>> {
-    phone.receive(message, |_| true)
+    phone.receive(message, |_| Some(NonZeroU32::MIN))
 }
 
 fn no(group: u8, number: u16, reason: Reason) -> Received<'static, Command<'static>> {
@@ -262,7 +264,7 @@ fn the_order_of_the_checks() {
     let mut user = proved(Role::User);
     let mut owner = proved(Role::Owner);
     let nothing = |phone: &mut Connection, message: &[u8]| match phone
-        .receive::<Command>(message, |_| false)
+        .receive::<Command>(message, |_| None)
     {
         Received::Answer(answer) => answer[4],
         other => panic!("{other:?}"),
@@ -317,11 +319,11 @@ fn a_number_that_still_waits_is_malformed() {
     let mut owner = proved(Role::Owner);
     let _ticket = ask(&mut owner, &bytes(7, &GetDevice));
     let message = bytes(7, &title);
-    let got: Received<Command> = owner.receive(&message, |_| false);
+    let got: Received<Command> = owner.receive(&message, |_| None);
     assert_eq!(got, no(0x40, 7, Reason::Malformed));
     // Another number shows that the lease would have been missing.
     let message = bytes(8, &title);
-    let got: Received<Command> = owner.receive(&message, |_| false);
+    let got: Received<Command> = owner.receive(&message, |_| None);
     assert_eq!(got, no(0x40, 8, Reason::NeedsLease));
 }
 
@@ -334,7 +336,8 @@ fn the_lease_of_the_command_is_asked_for() {
     };
     for held in [LEASE_HORN, LEASE_MOTOR] {
         let message = bytes(5, &title);
-        let got: Received<Command> = phone.receive(&message, |scope| scope == held);
+        let got: Received<Command> =
+            phone.receive(&message, |scope| (scope == held).then_some(NonZeroU32::MIN));
         assert_eq!(matches!(got, Received::Product(..)), held == LEASE_MOTOR);
     }
     // One without a lease does not ask.

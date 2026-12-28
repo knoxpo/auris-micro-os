@@ -1,6 +1,8 @@
 //! Random and damaged bytes. Nothing may panic, and what is taken has to be the one way to write it.
 //! The numbers are always the same ones, so a failure can be repeated.
 
+use std::num::NonZeroU32;
+
 use super::Random;
 use super::everything;
 use auris_protocol::auris::{self, Role};
@@ -174,7 +176,7 @@ fn random_frames() {
         let proved = id % 4 != 0;
         if proved {
             let hello = [0, 1, 1, 0, 1, 0, 2, 3, 0, 2];
-            let _ = phone.receive::<everything::Command>(&hello, |_| true);
+            let _ = phone.receive::<everything::Command>(&hello, |_| Some(NonZeroU32::MIN));
             phone.verify(Verified::without_proof_in_a_test(Role::Owner));
         }
         let mut now = random.next();
@@ -211,7 +213,9 @@ fn random_frames() {
                         continue;
                     }
                 };
-                let received = phone.receive::<everything::Command>(message, |s| s == 9);
+                let received = phone.receive::<everything::Command>(message, |s| {
+                    (s == 9).then_some(NonZeroU32::MIN)
+                });
                 let ticket = match received {
                     Received::Answer(answer) => {
                         assert!([9, 11].contains(&answer.len()));

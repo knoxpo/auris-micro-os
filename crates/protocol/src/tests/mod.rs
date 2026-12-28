@@ -55,7 +55,7 @@ fn stranger(id: u32, schema: [u8; 2]) -> Connection {
         largest: 512,
     };
     let hello = bytes(1, &hello);
-    let received = phone.receive::<fan::Command>(&hello, |_| false);
+    let received = phone.receive::<fan::Command>(&hello, |_| None);
     assert!(matches!(received, Received::Answer(_)));
     phone
 }
@@ -68,7 +68,7 @@ fn user(id: u32) -> Connection {
 
 /// The ticket for a request to Auris.
 fn ticket<M: Message>(phone: &mut Connection, number: u16, request: &M) -> Ticket {
-    match phone.receive::<fan::Command>(&bytes(number, request), |_| false) {
+    match phone.receive::<fan::Command>(&bytes(number, request), |_| None) {
         Received::Auris(ticket, _) => ticket,
         other => panic!("{other:?}"),
     }

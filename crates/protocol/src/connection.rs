@@ -1,5 +1,6 @@
 //! The requests of one phone, from Hello to the reply.
 
+use core::num::NonZeroU32;
 use core::ops::Deref;
 
 use crate::auris::{Hello, Prove, Reason, Refused, Request, Role, VERSION, Welcome};
@@ -65,8 +66,8 @@ pub struct Ticket {
     group: u8,
     number: u16,
     reply: u8,
-    /// The scope of the lease that the command needs.
-    pub(crate) lease: Option<u8>,
+    /// The number of the lease that the command came under, if it needs one.
+    pub(crate) lease: Option<NonZeroU32>,
 }
 
 /// What a message of the phone was.
@@ -157,12 +158,12 @@ impl Connection {
     /// and kind, Hello and proof, role, fields, lease, room for a request that waits. The first that
     /// fails decides the answer.
     ///
-    /// `holds` says whether this phone holds the lease of a scope, with
-    /// [`Leases::holds`](crate::Leases::holds). A product without leases passes `|_| false`.
+    /// `holds` gives the number of the lease of a scope if this phone holds it, with
+    /// [`Leases::holds`](crate::Leases::holds). A product without leases passes `|_| None`.
     pub fn receive<'a, C: Requests<'a>>(
         &mut self,
         message: &'a [u8],
-        holds: impl FnOnce(u8) -> bool,
+        holds: impl FnOnce(u8) -> Option<NonZeroU32>,
     ) -> Received<'a, C> {
         let Some((header, fields)) = Header::split(message) else {
             return Received::Answer(Answer::refused(0, 0, Reason::Malformed.into(), 0));
@@ -183,7 +184,7 @@ impl Connection {
         &mut self,
         header: Header,
         fields: &'a [u8],
-        holds: impl FnOnce(u8) -> bool,
+        holds: impl FnOnce(u8) -> Option<NonZeroU32>,
     ) -> Result<Received<'a, C>, Reason> {
         let Header {
             group,
@@ -222,12 +223,13 @@ impl Connection {
         if (self.role as u8) < rule.role as u8 {
             return Err(Reason::NotAllowed);
         }
+        let held = rule.lease.map(holds);
         let ticket = Ticket {
             connection: self.id,
             group,
             number,
             reply: rule.reply,
-            lease: rule.lease,
+            lease: held.flatten(),
         };
         let from = &mut Reader::new(fields);
         let received = if product {
@@ -235,7 +237,8 @@ impl Connection {
         } else {
             Request::read(group, kind, from).map(|request| Received::Auris(ticket, request))
         }?;
-        if rule.lease.is_some_and(|scope| !holds(scope)) {
+        // Only now, because wrong fields come first.
+        if held == Some(None) {
             return Err(Reason::NeedsLease);
         }
         let free = self.open.iter_mut().find(|open| **open == 0);

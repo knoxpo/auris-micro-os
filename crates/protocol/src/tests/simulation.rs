@@ -85,6 +85,8 @@ struct Waiting {
     phone: usize,
     ticket: Ticket,
     what: Want,
+    /// The lease of the motor when it came, as the program counts them.
+    lease: u32,
 }
 
 struct Device {
@@ -97,6 +99,8 @@ struct Device {
     /// What the program believes: who holds the motor, and whether it turns.
     holder: Option<u32>,
     turns: bool,
+    /// How many leases of the motor were given, without renewals.
+    given: u32,
     /// How often a phone made it faster.
     faster: [u32; 2],
 }
@@ -116,6 +120,7 @@ impl Device {
             queue: VecDeque::new(),
             holder: None,
             turns: false,
+            given: 0,
             faster: [0; 2],
         };
         device.set(&Speed { level: 0 });
@@ -220,6 +225,8 @@ impl Device {
                     assert!([None, Some(id)].contains(&self.holder), "two phones steer");
                     if self.holder.is_some() {
                         seen.renewed += 1;
+                    } else {
+                        self.given += 1;
                     }
                     self.holder = Some(id);
                 } else {
@@ -242,6 +249,7 @@ impl Device {
                     phone,
                     ticket,
                     what,
+                    lease: self.given,
                 });
                 None
             }
@@ -255,6 +263,7 @@ impl Device {
             phone,
             ticket,
             what,
+            lease,
         }) = self.queue.pop_front()
         else {
             return;
@@ -263,7 +272,11 @@ impl Device {
         if what.steers() {
             // The program has heard of every end up to now, so both agree.
             let id = self.links[phone].as_ref().map(|l| l.connection.id());
-            assert!(!allowed || (id.is_some() && self.holder == id));
+            let holds = id.is_some() && self.holder == id;
+            assert!(!allowed || (holds && lease == self.given));
+            if holds && lease != self.given {
+                seen.of_an_old_lease += 1;
+            }
         }
         if !allowed {
             seen.too_late += 1;
@@ -527,6 +540,8 @@ struct Seen {
     renewed: u32,
     taken: u32,
     too_late: u32,
+    /// Commands that came under a lease that ended, while their phone holds a new one.
+    of_an_old_lease: u32,
     not_known: u32,
     repeated: u32,
     readings: u32,
@@ -785,6 +800,7 @@ fn two_hundred_disconnects() {
         assert!(seen.ends.iter().all(|n| *n > 5), "{seen:?}");
         assert!(seen.renewed > 5 && seen.taken > 5, "{seen:?}");
         assert!(seen.too_late > 0 && seen.not_known > 5, "{seen:?}");
+        assert!(seen.of_an_old_lease > 0, "{seen:?}");
         assert!(seen.repeated > 5 && seen.readings > 500, "{seen:?}");
         assert!(seen.gaps > 5, "{seen:?}");
     }
@@ -849,5 +865,5 @@ fn sizes_in_memory() {
     }
     let state = size_of::<auris_protocol::State<All, 16, 256>>();
     let readings = size_of::<auris_protocol::Readings<{ limits::TELEMETRY - 4 }>>();
-    assert_eq!((state, readings, size_of::<Leases<1>>()), (528, 560, 20));
+    assert_eq!((state, readings, size_of::<Leases<1>>()), (536, 560, 28));
 }

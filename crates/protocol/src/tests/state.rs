@@ -1,5 +1,7 @@
 //! Sync, one message after the other.
 
+use std::num::NonZeroU32;
+
 use auris_protocol::auris::{Reason, Role, Sync, Synced};
 use auris_protocol::{Answer, Connection, Header, Reader, Verified, Why};
 
@@ -362,7 +364,7 @@ fn a_phone_without_a_proof_or_version_gets_no_state() {
         revision: 0,
     };
     let message = bytes(2, &known);
-    let received = unproved.receive::<super::fan::Command>(&message, |_| true);
+    let received = unproved.receive::<super::fan::Command>(&message, |_| Some(NonZeroU32::MIN));
     let refused = Answer::refused(2, 2, Reason::NotProved.into(), 0);
     assert_eq!(received, auris_protocol::Received::Answer(refused));
     assert_eq!(state.next(&mut unproved, &mut [0; 512]), Ok(None));

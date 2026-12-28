@@ -2,6 +2,7 @@
 //! bytes come from the proposal itself, so the two cannot disagree.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use super::lamp;
 use super::lamp::{Command, LEASE_LIGHT, Light, Mode, SetLight, SetLightReply, Supply};
@@ -62,7 +63,7 @@ fn owner() -> Connection {
     let mut phone = Connection::new(1, lamp::VERSION, Role::Owner);
     let hello = message(&["hello"]);
     let welcome = Received::<Command>::Answer(answer(&["welcome"]));
-    assert_eq!(phone.receive(&hello, |_| false), welcome);
+    assert_eq!(phone.receive(&hello, |_| None), welcome);
     phone.verify(Verified::without_proof_in_a_test(Role::Owner));
     phone
 }
@@ -77,7 +78,7 @@ fn answer(names: &[&str]) -> Answer {
     }
     // Only a connection makes the others.
     let mut phone = Connection::new(1, lamp::VERSION, Role::Owner);
-    match phone.receive::<Command>(&self::message(&["hello"]), |_| false) {
+    match phone.receive::<Command>(&self::message(&["hello"]), |_| None) {
         Received::Answer(answer) => {
             assert_eq!(*answer, message[..]);
             answer
@@ -160,7 +161,7 @@ fn commands_and_their_answers() {
     for (name, fade_ms) in [("set-light", 500), ("set-light-old", 0)] {
         let mut phone = owner();
         let bytes = message(&[name]);
-        let holds = |scope| scope == LEASE_LIGHT;
+        let holds = |scope| (scope == LEASE_LIGHT).then_some(NonZeroU32::MIN);
         let Received::Product(ticket, got) = phone.receive::<Command>(&bytes, holds) else {
             panic!("{name} was not taken");
         };
@@ -171,10 +172,11 @@ fn commands_and_their_answers() {
     }
 
     let mut phone = owner();
-    let got = phone.receive::<Command>(&[0x40, 1, 8, 0, 200, 0, 0], |_| true);
+    let got = phone.receive::<Command>(&[0x40, 1, 8, 0, 200, 0, 0], |_| Some(NonZeroU32::MIN));
     assert_eq!(got, Received::Answer(answer(&["out-of-range"])));
     check_frames(&answer(&["out-of-range"]), &["out-of-range"]);
-    let Received::Product(ticket, _) = phone.receive::<Command>(&[0x40, 1, 9, 0, 40], |_| true)
+    let Received::Product(ticket, _) =
+        phone.receive::<Command>(&[0x40, 1, 9, 0, 40], |_| Some(NonZeroU32::MIN))
     else {
         panic!("the command was not taken");
     };
@@ -189,7 +191,7 @@ fn a_long_name_in_two_frames() {
     check(10, &SetName { name }, &names);
     let bytes = message(&names);
     let mut phone = owner();
-    match phone.receive::<Command>(&bytes, |_| false) {
+    match phone.receive::<Command>(&bytes, |_| None) {
         Received::Auris(_, Request::SetName(got)) => assert_eq!(got.name, name),
         other => panic!("{other:?}"),
     }
@@ -220,7 +222,7 @@ fn state_and_sync() {
     let mut phone = owner();
     let mut out = [0; 512];
     let bytes = message(&["sync"]);
-    let Received::Auris(ticket, Request::Sync(got)) = phone.receive::<Command>(&bytes, |_| false)
+    let Received::Auris(ticket, Request::Sync(got)) = phone.receive::<Command>(&bytes, |_| None)
     else {
         panic!("Sync was not taken");
     };
@@ -260,6 +262,6 @@ fn a_part_of_an_update() {
     let part = [&release[..], &offset, &[0xDE, 0xAD, 0xBE, 0xEF]].concat();
     assert_eq!(fields, part);
     let refused = Answer::refused(4, 13, Reason::Unknown.into(), 0);
-    let got = owner().receive::<Command>(&bytes, |_| true);
+    let got = owner().receive::<Command>(&bytes, |_| Some(NonZeroU32::MIN));
     assert_eq!(got, Received::Answer(refused));
 }

@@ -1,27 +1,38 @@
 //! Which phone may steer what, and for how long.
 
+use core::num::NonZeroU32;
+
 use crate::auris::{Given, Reason, Release, Released, Take};
 use crate::connection::{Answer, Connection, Ticket};
 use crate::limits::BUSY_MS;
 
 /// The leases of a device. `messages::LEASES` has the scopes of a schema.
 ///
-/// Nobody can take a lease away from the phone that holds it. It ends when that phone releases it, when
-/// its time is up, or with the connection. **Bring what it controls into its safe state each time
-/// [`next_end`](Self::next_end) names it**, and do not switch it on again for a new lease. Until the
-/// program has heard of an end, nobody gets that lease.
+/// Nobody can take a lease away from the phone that holds it, and that phone can renew it as often as it
+/// likes. It ends when that phone releases it, when its time is up, or with the connection. **Bring what
+/// it controls into its safe state each time [`next_end`](Self::next_end) names it**, and do not switch it
+/// on again for a new lease. Until the program has heard of an end, nobody gets that lease.
 ///
-/// `now_ms` is any clock that wraps at 32 bits.
+/// `now_ms` is any clock that wraps at 32 bits. If two tasks use the same `Leases`, one may come with a
+/// time that is a little older than that of the other. Up to a minute, this ends no lease.
 pub struct Leases<const SCOPES: usize> {
     limit_ms: u16,
+    /// The number of the last lease that was given.
+    given: NonZeroU32,
     scopes: [(u8, Lease); SCOPES],
 }
+
+/// A time that lies at most this much before the start of a lease is an older one. Any other is a later
+/// one, so that a lease is over if nobody asked for weeks.
+const OLDER_MS: u32 = u16::MAX as u32;
 
 #[derive(Clone, Copy)]
 enum Lease {
     Free,
     Held {
         connection: u32,
+        /// Another one for each lease, but the same after it was renewed.
+        number: NonZeroU32,
         since_ms: u32,
         time_ms: u16,
     },
@@ -55,14 +66,32 @@ impl Lease {
         match *self {
             Self::Held {
                 since_ms, time_ms, ..
-            } => u32::from(time_ms).checked_sub(now_ms.wrapping_sub(since_ms)),
+            } => {
+                let older = since_ms.wrapping_sub(now_ms) <= OLDER_MS;
+                let gone = if older {
+                    0
+                } else {
+                    now_ms.wrapping_sub(since_ms)
+                };
+                u32::from(time_ms).checked_sub(gone)
+            }
             _ => None,
         }
         .filter(|left| *left > 0)
     }
 
     fn is_held_by(&self, id: u32) -> bool {
-        matches!(*self, Self::Held { connection, .. } if connection == id)
+        self.number_for(id).is_some()
+    }
+
+    /// The number of the lease, if this connection holds it.
+    fn number_for(&self, id: u32) -> Option<NonZeroU32> {
+        match *self {
+            Self::Held {
+                connection, number, ..
+            } if connection == id => Some(number),
+            _ => None,
+        }
     }
 }
 
@@ -77,23 +106,26 @@ impl<const SCOPES: usize> Leases<SCOPES> {
         }
         Self {
             limit_ms,
+            given: NonZeroU32::MAX,
             scopes: all,
         }
     }
 
-    /// Whether this connection holds the lease now, for [`Connection::receive`].
-    pub fn holds(&self, connection: u32, scope: u8, now_ms: u32) -> bool {
-        let mut all = self.scopes.iter();
-        all.any(|(own, lease)| {
-            *own == scope && lease.is_held_by(connection) && lease.left(now_ms).is_some()
-        })
+    /// The number of the lease if this connection holds it now, for [`Connection::receive`].
+    pub fn holds(&self, connection: u32, scope: u8, now_ms: u32) -> Option<NonZeroU32> {
+        let (_, lease) = self.scopes.iter().find(|l| l.0 == scope)?;
+        lease.left(now_ms)?;
+        lease.number_for(connection)
     }
 
     /// Whether the command of this ticket may still be done. **Ask right before doing a command that
-    /// waited in a queue**, because its lease may have ended since it came.
+    /// waited in a queue**, because its lease may have ended since it came. A new lease of the same phone
+    /// does not count for it.
     pub fn allow(&self, ticket: &Ticket, now_ms: u32) -> bool {
-        let (connection, scope) = (ticket.connection, ticket.lease);
-        scope.is_none_or(|scope| self.holds(connection, scope, now_ms))
+        let (id, number) = (ticket.connection, ticket.lease);
+        let mut all = self.scopes.iter().map(|(_, lease)| lease);
+        number.is_none()
+            || all.any(|lease| lease.number_for(id) == number && lease.left(now_ms).is_some())
     }
 
     /// Ends every lease whose time is up.
@@ -141,8 +173,13 @@ impl<const SCOPES: usize> Leases<SCOPES> {
         }
         let (scope, time) = (*scope, time_ms);
         let answer = phone.answer(ticket, &Given { scope, time })?;
+        let number = lease.number_for(connection).unwrap_or_else(|| {
+            self.given = self.given.checked_add(1).unwrap_or(NonZeroU32::MIN);
+            self.given
+        });
         *lease = Lease::Held {
             connection,
+            number,
             since_ms: now_ms,
             time_ms,
         };

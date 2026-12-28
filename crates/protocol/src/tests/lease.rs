@@ -1,7 +1,7 @@
 //! Who may steer, and when that ends.
 
 use auris_protocol::auris::{Given, Reason, Release, Released, Take};
-use auris_protocol::{Answer, Connection, End, EndedBy, Leases, Received};
+use auris_protocol::{Answer, Connection, End, EndedBy, Leases, Received, Ticket};
 
 use super::fan::{Command, LEASE_LAMP, LEASE_MOTOR, LEASES, SetSpeed};
 use super::{bytes, ticket, user};
@@ -60,6 +60,18 @@ impl Device {
                  by,
              }| (scope, connection, by),
         )
+    }
+
+    /// A command that needs the motor, and waits in the program.
+    fn queue(&mut self, phone: &mut Connection) -> Ticket {
+        self.number += 1;
+        let id = phone.id();
+        let message = bytes(self.number, &SetSpeed { level: 1 });
+        let holds = |scope| self.leases.holds(id, scope, self.now);
+        match phone.receive::<Command>(&message, holds) {
+            Received::Product(ticket, _) => ticket,
+            other => panic!("{other:?}"),
+        }
     }
 
     /// Whether a command that needs the motor gets through.
@@ -203,11 +215,7 @@ fn a_command_that_waited_too_long() {
     let mut device = device(0);
     let mut phone = user(1);
     device.take(&mut phone, LEASE_MOTOR, 1_000);
-    let message = bytes(90, &SetSpeed { level: 1 });
-    let received = phone.receive::<Command>(&message, |scope| scope == LEASE_MOTOR);
-    let Received::Product(ticket, _) = received else {
-        panic!("not taken");
-    };
+    let ticket = device.queue(&mut phone);
     assert!(device.leases.allow(&ticket, 999));
     assert!(!device.leases.allow(&ticket, 1_000));
     device.leases.end(&phone);
@@ -215,11 +223,87 @@ fn a_command_that_waited_too_long() {
     // One without a lease may always be done.
     let rename = super::fan::Rename { title: "" };
     let message = bytes(91, &rename);
-    let received = phone.receive::<Command>(&message, |_| false);
+    let received = phone.receive::<Command>(&message, |_| None);
     let Received::Product(ticket, _) = received else {
         panic!("not taken");
     };
     assert!(device.leases.allow(&ticket, 1_000));
+}
+
+/// The program has made the output safe. An old command must not switch it on again.
+#[test]
+fn a_new_lease_does_not_bring_back_an_old_command() {
+    for start in TIMES {
+        for by in [EndedBy::Release, EndedBy::Time] {
+            let mut device = device(start);
+            let mut phone = user(1);
+            device.take(&mut phone, LEASE_MOTOR, 1_000);
+            let old = device.queue(&mut phone);
+            // It is still the same lease after it was renewed.
+            device.now = start.wrapping_add(900);
+            device.take(&mut phone, LEASE_MOTOR, 1_000);
+            assert!(device.leases.allow(&old, device.now));
+
+            if by == EndedBy::Release {
+                device.release(&mut phone, LEASE_MOTOR);
+            } else {
+                device.now = device.now.wrapping_add(1_000);
+            }
+            assert!(!device.leases.allow(&old, device.now));
+            assert_eq!(device.end(), Some((LEASE_MOTOR, 1, by)));
+            // Another lease in between changes nothing.
+            device.take(&mut phone, LEASE_LAMP, 1_000);
+            let answer = device.take(&mut phone, LEASE_MOTOR, 1_000);
+            assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
+            assert!(!device.leases.allow(&old, device.now), "{by:?}");
+            let new = device.queue(&mut phone);
+            assert!(device.leases.allow(&new, device.now));
+        }
+    }
+}
+
+/// Two tasks read the clock, and the one that read it first gets to the leases last.
+#[test]
+fn a_time_that_is_a_little_older_ends_nothing() {
+    for start in TIMES {
+        for older in [1, 5_000, 65_535] {
+            let mut device = device(start);
+            let (mut first, mut second) = (user(1), user(2));
+            device.take(&mut first, LEASE_MOTOR, 1_000);
+            device.now = start.wrapping_sub(older);
+            assert_eq!(device.end(), None, "{older} ms");
+            assert_eq!(device.leases.wait_ms(device.now), Some(1_000));
+            assert!(device.steers(&mut first));
+            let answer = device.take(&mut second, LEASE_MOTOR, 1_000);
+            assert_eq!(answer, device.refused(Reason::LeaseTaken, 1_000));
+            // It still ends at its time.
+            device.now = start.wrapping_add(1_000);
+            assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Time)));
+        }
+        // A time far away is a later one, so a lease that nobody looked at is over.
+        for later in [1_000, 1 << 31, u32::MAX - 65_535] {
+            let mut device = device(start);
+            let mut phone = user(1);
+            device.take(&mut phone, LEASE_MOTOR, 1_000);
+            device.now = start.wrapping_add(later);
+            assert_eq!(device.end(), Some((LEASE_MOTOR, 1, EndedBy::Time)));
+        }
+    }
+}
+
+/// How it is now. The owner of the project still has to decide whether it stays like this.
+#[test]
+fn a_phone_that_renews_in_time_keeps_its_lease() {
+    let mut device = device(0);
+    let (mut first, mut second) = (user(1), user(2));
+    for _ in 0..720 {
+        let answer = device.take(&mut first, LEASE_MOTOR, LIMIT);
+        assert_eq!(answer, device.given(LEASE_MOTOR, LIMIT));
+        let answer = device.take(&mut second, LEASE_MOTOR, LIMIT);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, LIMIT.into()));
+        device.now += u32::from(LIMIT) / 2;
+        assert_eq!(device.end(), None);
+    }
 }
 
 #[test]
