@@ -149,16 +149,18 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
             impl #this {
                 /// Runs the device in this task. `work` gets it, and says what happens. This ends with what
                 /// `work` returns, or if the radio fails.
-                pub async fn run<L: __bluetooth::Link, R>(
+                pub fn run<L: __bluetooth::Link, R>(
                     bluetooth: __bluetooth::Bluetooth<L>,
                     work: impl ::core::ops::AsyncFnOnce(&__bluetooth::Device<'_, Self, L>) -> R,
-                ) -> ::core::result::Result<R, __bluetooth::Error> {
+                ) -> impl ::core::future::Future<Output = ::core::result::Result<R, __bluetooth::Error>> {
+                    // An async function here would be a second future around this one, which has 7 KiB. The
+                    // compiler would copy this one on the stack, to put it in there.
                     __bluetooth::run::<
                         Self, L, R, _,
                         { __bluetooth::entries::<#this>() },
                         { <#this as __bluetooth::Services>::BYTES },
                         CONNECTIONS,
-                    >(bluetooth, work).await
+                    >(bluetooth, work)
                 }
             }
         };

@@ -31,11 +31,13 @@ pub type Table<'d, const N: usize> = AttributeTable<'d, NoopRawMutex, N>;
 type Server<'d, const N: usize, const C: usize> = AttributeServer<'d, NoopRawMutex, Pool, N, C>;
 
 /// The radio, ready for a device. `run`, which the decorator adds to the device, takes it.
-pub struct Bluetooth<L>(Hci<L>);
+// Only the driver, so that it is nothing to copy on the ESP32. A program holds it in its future, and the compiler
+// can only leave out copies of the whole future on the stack if there is little in it before it starts.
+pub struct Bluetooth<L>(L);
 
 impl<L: Link> Bluetooth<L> {
     pub fn new(link: L) -> Self {
-        Self(Hci::new(link).without_answers())
+        Self(link)
     }
 }
 
@@ -487,7 +489,7 @@ where
             "the radio cannot hold so many connections"
         );
     }
-    let hci = &bluetooth.0;
+    let hci = &Hci::new(bluetooth.0).without_answers();
     // No channels beside the one for values. The last number is for keys, which are only there for as long
     // as the connection.
     let mut resources: HostResources<_, Pool, C, 0, 1, C> = HostResources::new();
