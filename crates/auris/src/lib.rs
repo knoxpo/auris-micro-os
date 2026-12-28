@@ -55,6 +55,8 @@ pub use embedded_hal;
 
 // The start package has code only for the chip.
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub mod power;
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
 
 #[cfg(all(target_os = "none", not(feature = "esp32")))]

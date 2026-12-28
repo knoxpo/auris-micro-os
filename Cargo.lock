@@ -866,6 +866,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-power"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "example-esp32-radio-start"
 version = "0.1.0-preview.1"
 dependencies = [
