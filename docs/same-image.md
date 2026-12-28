@@ -9,8 +9,8 @@ scripts/same_image_test.sh record   # the same, and stores the hashes in benchma
 scripts/same_image_test.sh check    # on a second computer: builds that commit, compares the hashes
 ```
 
-It uses `auris build`, for the bootloader and for the examples `hello`, `bench` and `bluetooth`. The
-second folder also has another home for packages, user name, language, time zone and number of jobs. The
+It uses `auris build`, for the bootloader and for the examples `hello`, `bench`, `c-driver-test`
+and `bluetooth`. The second folder also has another home for packages, user name, language, time zone and number of jobs. The
 first and the second command take about three minutes. None of them touches a board.
 
 `check` first needs `scripts/setup.sh`, and a copy of the repository with its history.
@@ -21,6 +21,7 @@ first and the second command take about three minutes. None of them touches a bo
 |---|---|
 | The text of a panic names its source file, with the full path for Rust's own library and for downloaded packages | Cargo's `trim-paths` replaces the paths. `auris new` sets it in a project, and [esp32.toml](../scripts/esp32.toml) for the examples |
 | Cargo numbers each package, and the order of constants in flash depends on it. For a package outside the project, such as a local copy of Auris, the number contains the full path. It also contains the kind of computer | `auris build` gives each package a number from its name, version and features instead, in [compiler.rs](../tools/cli/src/compiler.rs) |
+| The C compiler writes the full path of its source and headers into the program | [auris-c](../tools/c/src/lib.rs) replaces them, and refuses the date and the time in C code |
 
 Nothing else was found: no date, no build ID that depends on the computer, and no difference from the
 number of jobs. The examples `benchmark` and `stress-test` hold the commit, so there the commit is part
