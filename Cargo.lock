@@ -1084,6 +1084,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-known-phone-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-pairing",
+ "auris-storage",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "example-esp32-onboard"
 version = "0.1.0-preview.1"
 dependencies = [

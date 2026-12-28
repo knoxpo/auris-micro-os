@@ -28,12 +28,15 @@
 //! - [`Refusal::Failed`] at step 5 means that the proof was right, but that flash reported an error while the phone
 //!   was stored. It has no role in this connection. As after a power cut, it may still be in flash.
 //!
+//! A phone that comes back needs none of that. It shows its stored key, with [`KnownProof`].
+//!
 //! All times are in milliseconds since the start of the device. Use one [`Pairing`] beside the one
 //! [`Storage`], in the same thread.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 mod code;
+mod known;
 mod label;
 mod records;
 mod spake;
@@ -44,6 +47,9 @@ use auris_storage::{Error, Kind, Storage};
 pub use code::{
     Answer, CODE_ANSWER, CODE_BEGIN, CODE_CONFIRM, CODE_FIRST_ANSWER, CODE_RECORD, CODE_SHARE,
     Candidate, CodeRecord, ConnectionKeys,
+};
+pub use known::{
+    CONTINUE, FIRST, FIRST_PROVE, KnownPhones, KnownProof, Proved, SECOND, SECOND_PROVE,
 };
 pub use label::{DeviceId, LabelCode};
 pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, phones, read_phones, set_name};
@@ -85,7 +91,8 @@ pub enum Refusal {
     Blocked { wait_ms: u32 },
     /// Another phone is at its proof. After this time, its place is free at the latest.
     Busy { wait_ms: u32 },
-    /// The device knows [`PHONES`] phones already, or this phone is not the owner.
+    /// The device knows [`PHONES`] phones already, or this phone is not the owner. Or it wants the place of the
+    /// owner with Bluetooth keys that came from [`Proved::replace_bond`].
     NotAllowed,
     /// The proof failed, for whatever reason, or it came too late.
     NotProved,
@@ -458,6 +465,12 @@ fn place_for<F: Flash>(
             .filter_map(|(n, p)| Some((n, p.phone()?)))
     };
     if let Some((n, phone)) = taken().find(|(_, phone)| Some(phone.id) == known) {
+        // These Bluetooth keys may be those of a relay, so they do not give anyone the place of the owner.
+        if phone.role == Role::Owner
+            && records::is_replaced(storage, flash, n).map_err(|_| Refusal::Failed)?
+        {
+            return Err(Refusal::NotAllowed);
+        }
         return Ok((n, phone.role));
     }
     let role = if taken().any(|(_, phone)| phone.role == Role::Owner) {
