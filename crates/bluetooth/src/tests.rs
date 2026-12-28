@@ -8,7 +8,7 @@ use std::{
     pin::pin,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
     },
     vec,
     vec::Vec,
@@ -24,6 +24,18 @@ use bt_hci::{
 };
 
 use super::*;
+
+/// The time is whatever a test says.
+struct Clock(AtomicU64);
+embassy_time_driver::time_driver_impl!(static CLOCK: Clock = Clock(AtomicU64::new(1_000)));
+impl embassy_time_driver::Driver for Clock {
+    fn now(&self) -> u64 {
+        self.0.load(SeqCst)
+    }
+    fn schedule_wake(&self, _: u64, _: &Waker) {
+        unreachable!("the transport only reads the clock")
+    }
+}
 
 #[derive(Default)]
 struct Wires {
@@ -232,4 +244,60 @@ fn a_reset_forgets_what_was_left_to_do() {
     write(&hci, &Reset::new());
     assert_eq!(read(&hci), None);
     assert_eq!(wires.sent(), [[1, 3, 0x0C, 0]]);
+}
+
+/// How a request to pair can arrive: the bits that mark the start of a message, and its parts.
+const REQUEST: [u8; 11] = [7, 0, 6, 0, 1, 3, 0, 0x2D, 16, 1, 1];
+
+fn data(mark: u8, bytes: &[u8]) -> Vec<u8> {
+    [&[2, 1, mark << 4, bytes.len() as u8, 0], bytes].concat()
+}
+
+#[test]
+fn a_request_to_pair_only_passes_while_that_is_allowed() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    let arrives = |mark, bytes: &[u8]| {
+        wires.arrives(&data(mark, bytes));
+        read(&hci).unwrap().unwrap()[5..].to_vec()
+    };
+    let refused = [&[7, 0, 6, 0, 0xFF], &REQUEST[5..]].concat();
+    for mark in [0, 2] {
+        assert_eq!(arrives(mark, &REQUEST), refused);
+        // The kind of the message is only in the next packet, so the channel changes.
+        assert_eq!(arrives(mark, &REQUEST[..4]), [7, 0, 0, 0]);
+        assert_eq!(arrives(1, &REQUEST[4..]), REQUEST[4..]);
+        assert_eq!(arrives(mark, &REQUEST[..5]), refused[..5]);
+    }
+    let now = Instant::now();
+    hci.allow_pairing_until(now + embassy_time::Duration::from_micros(1));
+    assert_eq!(arrives(2, &REQUEST), REQUEST);
+    CLOCK.0.fetch_add(1, SeqCst);
+    assert_eq!(arrives(2, &REQUEST), refused);
+    hci.allow_pairing_until(Instant::MAX);
+    assert_eq!(arrives(2, &REQUEST), REQUEST);
+    hci.allow_pairing_until(Instant::MIN);
+    assert_eq!(arrives(2, &REQUEST), refused);
+}
+
+#[test]
+fn nothing_but_a_request_to_pair_is_changed() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    let mut others = vec![
+        data(1, &REQUEST),
+        data(2, &[]),
+        data(2, &REQUEST[..3]),
+        // Other messages for pairing, which are longer or shorter.
+        data(2, &[65, 0, 6, 0, 0x0C]),
+        data(2, &[17, 0, 6, 0, 3]),
+        data(2, &[2, 0, 6, 0, 5, 8]),
+    ];
+    // The same length on other channels.
+    others
+        .extend([4, 5, 0x40].map(|channel| data(2, &[7, 0, channel, 0, 1, 3, 0, 0x2D, 16, 1, 1])));
+    for packet in others {
+        wires.arrives(&packet);
+        assert_eq!(read(&hci), Some(Ok(packet)));
+    }
 }

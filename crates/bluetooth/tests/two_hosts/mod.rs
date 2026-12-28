@@ -20,7 +20,7 @@ use embassy_futures::{
     join::join,
     select::{Either, select, select3},
 };
-use embassy_time::Timer;
+use embassy_time::{Instant, Timer};
 use trouble_host::prelude::*;
 
 // The controllers.
@@ -274,6 +274,7 @@ const WRITES: u8 = 100;
 
 async fn device(air: &Air) {
     let hci = Hci::new(Controller { air, me: 0 });
+    hci.allow_pairing_until(Instant::MAX);
     let mut resources: HostResources<_, DefaultPacketPool, 1, 2> = HostResources::new();
     let stack = trouble_host::new(ExternalController::<_, 1>::new(&hci), &mut resources)
         .set_random_address(Address::random(DEVICE))
@@ -337,6 +338,7 @@ async fn device(air: &Air) {
 
 async fn phone(air: &Air) {
     let hci = Hci::new(Controller { air, me: 1 });
+    hci.allow_pairing_until(Instant::MAX);
     let mut resources: HostResources<_, DefaultPacketPool, 1, 2> = HostResources::new();
     let stack = trouble_host::new(ExternalController::<_, 1>::new(&hci), &mut resources)
         .set_random_address(Address::random(PHONE))

@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 bt-hci.workspace = true
+embassy-time.workspace = true
 embedded-io.workspace = true
 
 [dev-dependencies]
@@ -19,7 +20,7 @@ auris-kernel.workspace = true
 critical-section.workspace = true
 embassy-executor.workspace = true
 embassy-futures.workspace = true
-embassy-time.workspace = true
+embassy-time-driver.workspace = true
 heapless.workspace = true
 static_cell.workspace = true
 trouble-host.workspace = true
