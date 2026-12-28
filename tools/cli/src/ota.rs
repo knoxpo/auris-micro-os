@@ -132,8 +132,9 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         }
     };
     let (layout, record, image) = release::image_in(&flash)?;
-    // Every release goes through here, whichever command built the program. Until a shell can ask for a
-    // key, there is no way around this.
+    // Every release for an update goes through here, whichever command built the program. Until a shell can
+    // ask for a key, no option allows one. `auris flash` still writes such a program, also a signed one, and
+    // only warns: development needs that.
     if auris_shell::is_in_image(image) {
         return Err(Failure::failed(
             "this program has a shell that is open to whoever has the cable, so it cannot be a release. Build it without the feature `shell` of `auris`, and without the thread that calls `shell::over_cable` or `update::with_shell`",
