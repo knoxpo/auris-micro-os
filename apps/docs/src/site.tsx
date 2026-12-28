@@ -7,13 +7,28 @@ import nameDark from '../../../brand/logos/auris-dark.svg';
 import nameLight from '../../../brand/logos/auris-light.svg';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
-import { installPage, products, repository } from './products';
-import { VersionBadge } from './versions';
+import { MicroOsMenu } from './menu';
+import { domains, installPage, parts, repository } from './products';
+import { VersionTag } from './versions';
 
-/** The menu at the top of every page. Each of these pages leads to its part of the docs. */
-export const menu = products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url }));
+const entry = ({ name, url }: { name: string; url: string }) => ({ text: name.replace(/^Auris /, ''), url });
 
-/** In a wide header the version leads there. The menu of a small screen says it in words. */
+/** What follows Micro OS in the menu at the top of every page. */
+const others = domains.slice(1).map(entry);
+
+/** The same menu where it is a list: behind the arrow, and in the sidebar of the docs. */
+export const list: LinkItemType[] = [
+  { ...entry(domains[0]), type: 'menu', on: 'menu', items: parts.map(entry) },
+  ...others.map((link) => ({ ...link, on: 'menu' as const })),
+];
+
+/** The menu in the header outside the docs. */
+export const bar: LinkItemType[] = [
+  { type: 'custom', on: 'nav', children: <MicroOsMenu as="li" /> },
+  ...others.map((link) => ({ ...link, on: 'nav' as const })),
+];
+
+/** Only in the menu of a small screen. Elsewhere the footer and the version menu of the docs lead there. */
 export const changelog: LinkItemType = { text: 'Changelog', url: '/docs/changelog', on: 'menu' };
 
 /** At the right end of the header: GitHub, then the way to get Auris. */
@@ -56,16 +71,16 @@ export function ThemeButton({ className = '' }: ComponentProps<'div'>) {
   );
 }
 
-/** What follows the logo in the docs: a badge that says where the reader is, the version, and the menu. */
+/** What follows the logo in the docs: a badge that says where the reader is, and the menu. */
 export function DocsNav() {
   return (
     <>
       <Link to="/docs" className="au-docs-badge" aria-label="Start of the docs">
         Docs
       </Link>
-      <VersionBadge />
       <nav className="au-docs-nav" aria-label="Main">
-        {menu.map(({ text, url }) => (
+        <MicroOsMenu />
+        {others.map(({ text, url }) => (
           <NavLink key={url} to={url}>
             {text}
           </NavLink>
@@ -96,7 +111,7 @@ function Logo() {
 }
 
 const columns: Array<[title: string, links: Array<[label: string, url: string]>]> = [
-  ['Products', products.map(({ name, url }) => [name === 'CLI' ? 'Auris CLI' : name, url])],
+  ['Products', domains.map(({ name, url }) => [name, url])],
   [
     'Start',
     [
@@ -153,20 +168,31 @@ export function Footer() {
                 {links.map(([label, url]) => (
                   <li key={label}>
                     <FooterLink url={url}>{label}</FooterLink>
+                    {url === '/micro-os' && (
+                      <ul>
+                        {parts.map((part) => (
+                          <li key={part.url}>
+                            <Link to={part.url}>{entry(part).text}</Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>
             </nav>
           ))}
         </div>
-        <Copyright />
+        <Copyright>
+          <VersionTag />
+        </Copyright>
       </div>
     </footer>
   );
 }
 
-/** The last line of every page. */
-export function Copyright() {
+/** The last line of every page. The docs have the version in the sidebar, so only the footer adds it here. */
+export function Copyright({ children }: { children?: ReactNode }) {
   return (
     <div className="au-copyright">
       <p>
@@ -174,8 +200,10 @@ export function Copyright() {
         <span className="au-heart" role="img" aria-label="love">
           ♥
         </span>{' '}
-        in India · © 2026 <a href="https://knoxpo.com/">Knoxpo Solutions</a> · MIT or Apache-2.0
+        in India · © 2026 <a href="https://knoxpo.com/">Knoxpo Solutions</a> ·{' '}
+        <a href={`${repository}/blob/main/LICENSING.md`}>MPL-2.0</a>
       </p>
+      {children}
     </div>
   );
 }

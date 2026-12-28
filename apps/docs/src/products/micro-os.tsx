@@ -265,7 +265,7 @@ export default function MicroOs() {
         text={
           <>
             Every device needs these, and none of them is what you sell. So they are done once, here, and
-            tested hard. <Link to="/kernel">Meet the kernel below it all</Link>
+            tested hard. <Link to="/micro-os/kernel">Meet the kernel below it all</Link>
           </>
         }
       >

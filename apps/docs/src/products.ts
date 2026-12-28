@@ -1,6 +1,6 @@
 export const repository = 'https://github.com/knoxpo/auris-micro-os';
 
-/** The products, each with a page of its own beside the documentation. */
+/** The products, each with a page of its own beside the documentation. A `part` belongs to Micro OS, and is in its menu. */
 export const products = [
   {
     name: 'Auris Micro OS',
@@ -13,7 +13,9 @@ export const products = [
   },
   {
     name: 'Auris Kernel',
-    url: '/kernel',
+    url: '/micro-os/kernel',
+    part: true,
+    menu: 'Threads, time, and ways to work together.',
     docs: '/docs/kernel',
     title: 'Auris Kernel: the base that everything stands on',
     description:
@@ -22,7 +24,9 @@ export const products = [
   },
   {
     name: 'Auris Drivers',
-    url: '/drivers',
+    url: '/micro-os/drivers',
+    part: true,
+    menu: 'Buttons, lights and sensors, by their name.',
     docs: '/docs/drivers',
     title: 'Auris Drivers: name the part, not the pin',
     description:
@@ -31,7 +35,9 @@ export const products = [
   },
   {
     name: 'CLI',
-    url: '/cli',
+    url: '/micro-os/cli',
+    part: true,
+    menu: 'Create, build, flash and watch a project.',
     docs: '/docs/cli',
     title: 'Auris CLI: one command, from idea to board',
     description:
@@ -40,7 +46,10 @@ export const products = [
   },
   {
     name: 'Auris Connect',
-    url: '/connect',
+    url: '/micro-os/connect',
+    part: true,
+    menu: 'Connections to phones and other devices.',
+    chip: 'In development',
     docs: '/docs/connect',
     title: 'Auris Connect: six ways to reach a device',
     description:
@@ -49,12 +58,23 @@ export const products = [
   },
   {
     name: 'Auris OTA',
-    url: '/ota',
+    url: '/micro-os/ota',
+    part: true,
+    menu: 'Two slots, one trial, and a way back.',
     docs: '/docs/ota',
     title: 'Auris OTA: updates that have to prove themselves',
     description:
       'Two slots and one trial for each new version. If it fails, the last good one comes back. Images come over serial today.',
     short: 'Two slots, one trial, and a way back.',
+  },
+  {
+    name: 'Auris OS',
+    url: '/os',
+    docs: '/micro-os',
+    title: 'Auris OS: coming soon',
+    description:
+      'An operating system with a kernel of its own, beside Auris Micro OS for small devices. Coming soon.',
+    short: 'An operating system with a kernel of its own. Coming soon.',
   },
   {
     name: 'Auris Packages',
@@ -75,6 +95,13 @@ export const products = [
     short: 'One place to find packages. Coming soon.',
   },
 ] as const;
+
+/** The parts of Micro OS, and the products that are at the top of the menu. */
+export const parts = products.filter((product) => 'part' in product);
+export const domains = products.filter((product) => !('part' in product));
+
+/** Where the pages of the parts were before. Links to those addresses still work. */
+export const moved = parts.map(({ url, title, description }) => ({ from: url.replace('/micro-os', ''), url, title, description }));
 
 export type ProductName = (typeof products)[number]['name'];
 

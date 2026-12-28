@@ -64,9 +64,8 @@ The examples on these pages are not compiled by the build. Compile them in a pro
 ## The change log
 
 The page `/docs/changelog` is [CHANGELOG.md](../../CHANGELOG.md) of the repository, so write there. The
-versions in the header and in the sidebar come from it too, each with the first line of its section. As
-long as no version is released, the header names the one that is prepared, in a dashed border and with
-`Next:` where there is room. The site never asks GitHub, so publish it again after a release.
+versions in the footer of the site and in the sidebar of the docs come from it too, each with the first line of its section. As
+long as no version is released, both name the one that is prepared, with `Next:`. The site never asks GitHub, so publish it again after a release.
 [Releasing](../../docs/releasing.md) has the steps.
 
 ## The comparison
@@ -126,14 +125,15 @@ crash records. Joinbud itself can be used once its packages are published.
 
 ## Product pages
 
-`/micro-os`, `/kernel`, `/drivers`, `/cli`, `/connect`, `/ota` and `/packages` present one product each and lead
-to its documentation. `/marketplace` is one window that says "Coming soon".
+`/micro-os` and its parts, such as `/micro-os/kernel`, present one product each and lead to its documentation. So
+does `/packages`. `/os` and `/marketplace` are one window each that says "Coming soon", made with `src/products/soon.tsx`.
+The parts of Micro OS were at the root before, such as `/kernel`, and those addresses still lead to them.
 They are in `src/products/`, their names and addresses in `src/products.ts`, and the parts that they
 share in `src/product.tsx`. Each ends with what works today and what does not, so update that list
 when an item is finished. `src/site.test.ts` checks their links.
 
 Two of them also show plans, always marked as such: `src/flows.ts` holds the steps of each kind of
-connection, and `src/variants.ts` what each variant is meant to hold. `/drivers` and `/packages` show the way to
+connection, and `src/variants.ts` what each variant is meant to hold. `/micro-os/drivers` and `/packages` show the way to
 packages as steps, each with its state. The roadmap decides. When it changes, change these too.
 
 `src/status.ts` says how far a thing is: Planned, Tested on the board, or Works. Set `phase4` there to
@@ -150,7 +150,8 @@ of the documentation, in the colours of the brand.
 ## Brand and home page
 
 The header shows the lockup with only the name, because all products share it. The full lockup of Auris
-Micro OS is in the footer. Below 1024 px, the products are in the menu behind the arrow. Outside the docs, the header has no ground until the reader
+Micro OS is in the footer. The menu has Micro OS, OS, Packages and Marketplace. Micro OS opens a window with its parts
+(`src/menu.tsx`), which are the products with `part` in `src/products.ts`. Below 1024 px, all of them are in the menu behind the arrow. Outside the docs, the header has no ground until the reader
 scrolls. Its height is `--au-header` in `src/style.css`.
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change
@@ -165,6 +166,12 @@ board, package and silicon, with a map of every path. Light can only run along t
 lead out of the board to the lanes of the page. It is
 not the logo, and not the real layout of the chip. With reduced motion it stands still, and without
 WebGL the page works without it.
+
+The home page opens with that processor: it builds itself in the middle of the window, seen from above, from the rim of
+its package to the paths of the board. Then it tilts and moves to its place, and the lanes, the text and the header arrive. `src/intro.ts` has the times, and the rules
+`[data-intro]` in `src/style.css` bring the page. It plays once for each load of the site. A click or a key
+makes it hurry. After a reload the page is at its top, and it does not scroll until the processor is in its
+place. It does not play with reduced motion, for a link to a section, or for a reader who goes back. If the picture is not there after 2.5 seconds, the page comes without it.
 
 `src/home.tsx` shows numbers from
 [Measured speed and memory](content/docs/kernel/performance.md) and steps from

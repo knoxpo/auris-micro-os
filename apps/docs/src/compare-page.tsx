@@ -1,7 +1,7 @@
 import { ArrowUpRight, Check, Star } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { checked, ecosystem, kernel, leads, others, systems, type Verdict, verdict } from './compare';
+import { checked, groups, leads, others, systems, type Verdict, verdict } from './compare';
 import { comparePage } from './products';
 import { Points, Section, SiteLayout, Today, Traces } from './product';
 import { repository } from './products';
@@ -75,11 +75,6 @@ function SideBySide({ system, choose }: { system: System; choose: (id: string) =
   );
 }
 
-const groups = [
-  { title: 'The kernel', text: 'Who runs, who waits, and what a mistake leads to', rows: kernel },
-  { title: 'Everything around it', text: 'Hardware, radio, updates and tools', rows: ecosystem },
-];
-
 /** The badge of the better one. */
 const Best = () => (
   <span className="au-best">
@@ -134,7 +129,7 @@ function Table({ system, all }: { system: System; all: boolean }) {
       data-all={all || undefined}
       tabIndex={0}
       role="region"
-      aria-label={all ? 'All systems, point by point' : `Auris and ${system.name}, point by point`}
+      aria-label={all ? 'All systems, question by question' : `Auris and ${system.name}, question by question`}
     >
       <table role="table">
         <thead role="rowgroup">
@@ -202,10 +197,10 @@ export default function Compare() {
       </section>
       <div className="au-wide au-sections">
         <Section
-          title="Point by point"
+          title="Question by question"
           text={
             <>
-              <Best /> marks the better one on each point, by what a program can use today. No star means that they
+              <Best /> marks the better answer to each question, by what a program can use today. No star means that they
               are even, that it is up to you, or that a project does not say. The stars are our own judgement.
             </>
           }
@@ -245,7 +240,7 @@ export default function Compare() {
             points={[
               {
                 title: 'Mistakes that do not compile',
-                text: 'Waiting in an interrupt handler is an error in the build, not a fault on the device.',
+                text: 'Some code that would freeze the device is refused on your computer, before it reaches the board.',
                 url: '/docs/kernel/interrupts',
               },
               {
@@ -255,7 +250,7 @@ export default function Compare() {
               },
               {
                 title: 'Failures that explain themselves',
-                text: 'A record survives the reset, and says which thread failed and why.',
+                text: 'A record survives the reset, and says which part of the program failed, and why.',
                 url: '/docs/kernel/crash-records',
               },
             ]}
@@ -265,17 +260,17 @@ export default function Compare() {
         <Today
           works={[
             'Kernel, bootloader, crash records and the auris command, on one ESP32 board',
-            'An update by cable that goes back if the new version fails',
+            'Signed updates by cable, which go back if the new version fails',
+            'Settings that last, and a restart if a part of the program hangs',
             'Bluetooth in an example, with an iPhone connected for an hour',
           ]}
           tested={[
-            'Signed updates by cable, and settings that last',
             'The smaller variants Nano and Lite',
           ]}
           planned={[
             'A normal release, and use in any product',
             'A second chip. The kernel builds for RISC-V, but has not run on such a chip',
-            'Wi-Fi, updates by radio, a signed start and the second core',
+            'Wi-Fi, updates by radio, and the second processor of the ESP32',
             'The 24-hour stress test. The longest run so far took 30 minutes',
           ]}
         />
@@ -326,7 +321,7 @@ export default function Compare() {
             <Link to="/docs/quick-start" className="au-button" data-primary>
               Get started
             </Link>
-            <Link to="/cli" className="au-button">
+            <Link to="/micro-os/cli" className="au-button">
               Try the command
             </Link>
           </div>

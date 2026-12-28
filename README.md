@@ -164,15 +164,22 @@ If there is more than one USB serial adapter, `auris` asks for the board's port.
 agents share the board, put `<this folder>/scripts/board.sh` in front of `auris flash` and
 `auris monitor`, so that they [take turns](docs/branches.md#sharing-the-test-board).
 
+## Contributing
+
+Changes are welcome, from a corrected word to a new driver. For something large, open an
+[issue](https://github.com/knoxpo/auris-micro-os/issues) first, so that nobody builds the same thing
+twice. Then fork the repository, make the change on a branch, run `scripts/check.sh`, and open a
+pull request. The check needs no board. [Contributing](apps/docs/content/docs/contributing/index.md)
+explains the rest.
+
+Whatever you send in is under the licence of the files that it belongs to. You keep the copyright of
+your work.
+
 ## Licence
 
-Licensed under either of
+Auris is under the [Mozilla Public License 2.0](LICENSE). Your own program stays yours, open or
+closed. If you change files of Auris and give or sell the result, you share those files under the
+same licence.
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
-
-at your option. Parts from other projects keep their own licences, which are named next to them.
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the
-work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
-additional terms or conditions.
+The examples, and what `auris new` writes, are under MIT or Apache-2.0. [Licences](LICENSING.md) has
+the details, and names the parts that come from other projects.
