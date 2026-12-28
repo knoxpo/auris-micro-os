@@ -22,8 +22,9 @@ case $mode:$# in
     [ -n "$commit" ] || fail "$file names no commit" ;;
   *) echo "usage: same_image_test.sh [record | check]" >&2; exit 2 ;;
 esac
-commit=$(git rev-parse --verify --quiet "$commit^{commit}") ||
+full=$(git rev-parse --verify --quiet "$commit^{commit}") ||
   fail "this copy of the repository does not have the commit $commit. Get it with: git fetch origin $commit"
+commit=$full
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/auris-same-image-XXXXXX")
 work=$(cd "$work" && pwd -P)

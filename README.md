@@ -45,7 +45,7 @@ scripts/run.sh bluetooth 7200 "bluetooth: ok"         # a device for a phone; en
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
-scripts/same_image_test.sh                           # build twice in unlike folders, and compare the images
+scripts/same_image_test.sh                            # build twice in unlike folders, and compare the images
 scripts/setup.sh emulator                             # optional: get Espressif's emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 ```
