@@ -203,7 +203,7 @@ impl Link {
                     State::Good if status.version == new => return Ok(()),
                     State::Good => {
                         return Err(Failure::failed(format!(
-                            "{} did not start, or did not prove that it works. The device went back to {}. `auris inspect crashes` may say why",
+                            "{} did not start, or did not prove that it works. The device went back to {}. `auris inspect crashes` may say why. If signed start is on there, the release also has to be signed with its start key",
                             release::version(new),
                             release::version(status.version)
                         )));

@@ -7,7 +7,7 @@ mod common;
 
 use std::{
     fs::{self, File},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -15,6 +15,7 @@ use std::{
 use auris_pack::{
     FlashLayout,
     layout::{ALL, LITE_1M, LITE_512K, MICRO, NANO},
+    signing::Key,
 };
 
 /// Knows one project and compiles nothing.
@@ -25,8 +26,14 @@ const RUSTUP: &str = r#"case "$*" in
   *) echo "it does not compile" >&2; exit 1 ;;
 esac"#;
 
-/// Notes every write and keeps what it wrote. OUTCOMES says which ones fail.
+/// Notes every write and keeps what it wrote. OUTCOMES says which ones fail. What it reads is the start
+/// of the bootloader on the board, in the file `on-board`.
 const ESPFLASH: &str = r#"if [ "$1" = --version ]; then echo "espflash ${FAKE_VERSION:-4.7.0}"; exit; fi
+if [ "$1" = read-flash ]; then
+  case "$*" in *" 0x1000 0x1000 "*) ;; *) echo "it reads something else: $*" >&2; exit 1 ;; esac
+  for file; do :; done
+  /bin/cp "$HERE/on-board" "$file"; exit
+fi
 echo "$@" >>"$HERE/log"
 count=$(/usr/bin/wc -l <"$HERE/log")
 for file; do :; done
@@ -87,6 +94,7 @@ impl Test {
         let system = system.display();
         test.write(&format!("{linker}/xtensa-esp32-elf-gcc"), "");
         test.write("port", "");
+        test.write("on-board", "");
         test.write(
             "auris.toml",
             &format!(
@@ -124,6 +132,7 @@ impl Test {
     fn command(&self, args: &[&str]) -> Command {
         let mut command = common::auris(&self.folder);
         command.env("PATH", self.folder.join("bin"));
+        command.env("AURIS_HOME", self.folder.join("home"));
         command.env("AURIS_PORT", self.folder.join("port"));
         // Another program's variable.
         command.env("PORT", "/no/such/port");
@@ -166,6 +175,28 @@ fn assert_fails(output: &Output, code: i32, message: &str) {
     assert!(output.stdout.is_empty(), "{output:?}");
     let text = String::from_utf8_lossy(&output.stderr);
     assert!(text.contains(message), "{message:?} is not in {text:?}");
+}
+
+/// Makes a start key for the project, and puts a build into its place as `auris build` makes it. Gives
+/// the start of its bootloader. The rest of that never runs here.
+fn signed_build(test: &mut Test, key: &Path, on: bool) -> Vec<u8> {
+    let key = Key::read(key).unwrap();
+    let mut bootloader = vec![0; 100];
+    if on {
+        bootloader[44..52].copy_from_slice(b"startkey");
+        bootloader[52..84].copy_from_slice(&key.id());
+    }
+    let app = key.sign_program(&MICRO, "app", &program(), "0.1.0");
+    let app = app.unwrap();
+    let record = auris_pack::record(&MICRO, "app", app.clone(), "0.1.0").unwrap();
+    let flash = auris_pack::flash_image(&MICRO, &bootloader, &app, &record).unwrap();
+    let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
+    let crc = |flash: &[u8]| format!("\"crc32\":{}", auris_boot::crc32(flash));
+    let note = note.replace(&crc(&test.flash), &crc(&flash));
+    test.write("target/auris/flash.json", &note);
+    fs::write(test.folder.join("target/auris/flash.bin"), &flash).unwrap();
+    test.flash = flash;
+    bootloader
 }
 
 const PROGRAM: &str = "0x20000 no-reset";
@@ -328,6 +359,98 @@ fn a_port_in_use_is_refused() {
     let message = format!("(process {}). Close that program", std::process::id());
     assert_fails(&command.output().unwrap(), 1, &message);
     assert!(test.writes().is_empty());
+}
+
+#[test]
+fn signed_start_goes_on_and_off_and_never_changes_unasked() {
+    let mut test = Test::new("signed-start");
+    for program in ["openssl", "git"] {
+        let find = ["-c", &format!("command -v {program}")];
+        let found = Command::new("sh").args(find).output().unwrap();
+        let found = String::from_utf8(found.stdout).unwrap();
+        symlink(found.trim(), test.folder.join("bin").join(program)).unwrap();
+    }
+    let start_key = |test: &Test, name: &str| {
+        let mut command = common::auris(&test.folder);
+        command.env("PATH", test.folder.join("bin"));
+        command.env("AURIS_HOME", test.folder.join("home"));
+        command.args(["start-key", name, "--json"]);
+        command.output().unwrap()
+    };
+    test.write("Cargo.toml", "[package]\nname = \"device\"\n");
+    let on = ["--no-build", "--signed-start", "on"];
+    let off = ["--no-build", "--signed-start", "off"];
+    assert_fails(
+        &test.run(&["--signed-start", "maybe"]),
+        2,
+        "is on or off, not maybe",
+    );
+    assert_fails(&test.run(&on), 1, "`auris start-key` makes one");
+
+    let made = start_key(&test, "device");
+    assert_eq!(made.status.code(), Some(0), "{made:?}");
+    let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
+    let file = PathBuf::from(made["private_key"].as_str().unwrap());
+    assert!(file.ends_with("keys/device.start.pem"), "{made}");
+    let mode = fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    // No key is ever replaced.
+    let before = fs::read(&file).unwrap();
+    assert_eq!(start_key(&test, "device").status.code(), Some(1));
+    assert!(fs::read(&file).unwrap() == before);
+    assert_eq!(start_key(&test, "../device").status.code(), Some(2));
+
+    // The last build has it off.
+    assert_fails(
+        &test.run(&on),
+        1,
+        "the last build has signed start off, and not on",
+    );
+    assert!(test.writes().is_empty());
+    let on_board = signed_build(&mut test, &file, true);
+    let output = test.run(&on);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let id = made["start_key"].as_str().unwrap();
+    assert!(
+        text.contains(&format!("signed with start key {id}")),
+        "{text}"
+    );
+    // A power cut between them leaves a signed program with the bootloader that starts everything.
+    assert_eq!(test.order(), [PROGRAM, BOOTLOADER]);
+
+    // It stays on without the option, and an earlier build with it off is not written.
+    fs::write(test.folder.join("on-board"), &on_board).unwrap();
+    let output = test.run(&["--no-build", "--json"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains(r#""signed_start":true"#), "{output:?}");
+    signed_build(&mut test, &file, false);
+    let _ = fs::remove_file(test.folder.join("log"));
+    let message = "the last build has signed start off, and not on";
+    assert_fails(&test.run(&["--no-build"]), 1, message);
+
+    // Another key on the board, or no key here.
+    let mut other = on_board.clone();
+    other[52] ^= 1;
+    fs::write(test.folder.join("on-board"), &other).unwrap();
+    let message = "which is not the key of device on this computer. Nothing was written";
+    assert_fails(&test.run(&["--no-build"]), 1, message);
+    fs::write(test.folder.join("on-board"), &on_board).unwrap();
+    fs::rename(&file, test.folder.join("away.pem")).unwrap();
+    assert_fails(&test.run(&["--no-build"]), 1, message);
+    assert!(test.writes().is_empty());
+
+    // Off always works, so the owner of a device can rescue it without the key.
+    let output = test.run(&off);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Signed start is off"), "{text}");
+    assert_eq!(test.order(), [PROGRAM, BOOTLOADER]);
+
+    // A key that others can read is no key.
+    fs::rename(test.folder.join("away.pem"), &file).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_fails(&test.run(&on), 1, "device.start.pem");
 }
 
 #[test]

@@ -5,7 +5,10 @@ use std::{convert::Infallible, error::Error};
 
 use auris_boot::{Choice, Flash, ImageRecord, Selection, Signature, Slot, StartKey};
 use auris_chip_esp32::image::{self, HEADER_LEN, Header, Load, SEGMENT_HEADER_LEN};
-pub use auris_chip_esp32::layout::{self, FlashLayout};
+pub use auris_chip_esp32::{
+    image::start_key as bootloader_start_key,
+    layout::{self, FlashLayout},
+};
 use sha2::{Digest, Sha256};
 
 pub mod signing;
@@ -203,6 +206,12 @@ fn last_slot(layout: &FlashLayout) -> auris_boot::Region {
     layout.boot.slot_region(*slot)
 }
 
+/// The SHA-256 of the key that programs in this flash have to be signed with. None if signed start is
+/// off in its bootloader.
+pub fn start_key(layout: &FlashLayout, flash: &[u8]) -> Option<[u8; 32]> {
+    bootloader_start_key(flash.get(layout.bootloader.start as usize..)?)
+}
+
 /// A flash image in memory, to run the bootloader's own code on it.
 pub struct FlashFile<'a> {
     layout: &'a FlashLayout,
@@ -246,8 +255,7 @@ impl<'a> FlashFile<'a> {
     pub fn padded(layout: &'a FlashLayout, mut bytes: Vec<u8>) -> Self {
         let end = last_slot(layout).end as usize;
         bytes.resize(bytes.len().max(end), 0xFF);
-        let bootloader = &bytes[layout.bootloader.start as usize..];
-        let start_key = image::start_key(bootloader).map(BuiltIn);
+        let start_key = start_key(layout, &bytes).map(BuiltIn);
         Self {
             layout,
             bytes,

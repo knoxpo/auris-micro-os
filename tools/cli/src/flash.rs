@@ -11,7 +11,9 @@ use crate::{
     commands::Options,
     monitor,
     output::{self, Failure, array, object, string},
-    port, project, toolchain, ui,
+    port,
+    project::{self, Project},
+    start_key, toolchain, ui,
 };
 
 /// Returns what to print.
@@ -29,7 +31,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             "--dry-run writes nothing, so there is nothing to show with --monitor",
         ));
     }
-    project::find(&project::here()?)?;
+    let project = project::find(&project::here()?)?;
     let port = match options.value("--port") {
         None if !dry_run => port::ask(),
         port => port::choose(port),
@@ -39,11 +41,24 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         port::check_free(port.as_ref().map_err(Failure::clone)?)?;
     }
 
+    let signed_start = match (options.value("--signed-start"), &port) {
+        (Some("on"), _) => Some(true),
+        (Some("off"), _) => Some(false),
+        (Some(other), _) => {
+            return Err(Failure::usage(format!(
+                "--signed-start is on or off, not {other}"
+            )));
+        }
+        (None, Ok(port)) if !dry_run => Some(on_board(port, &project)?),
+        (None, _) => None,
+    };
     let locked = options.has("--locked");
     let image = if options.has("--no-build") {
-        build::existing(locked)?
+        let image = build::existing(locked)?;
+        check_built(&image, signed_start)?;
+        image
     } else {
-        let (image, text, _) = build::build(locked, false)?;
+        let (image, text, _) = build::build(locked, false, signed_start == Some(true))?;
         if !json {
             output::print(&ui::result(&text));
         }
@@ -66,6 +81,10 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             ("version", string(&image.version)),
             ("port", port),
             ("port_problem", problem),
+            (
+                "signed_start",
+                signed_start.map_or("null".into(), |on| on.to_string()),
+            ),
             ("dry_run", dry_run.to_string()),
             ("written", array(written.iter().map(region_json))),
             ("kept", array(kept.iter().map(region_json))),
@@ -86,7 +105,19 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
                 problem.message()
             ),
         };
-        let text = format!("{first}\n{}\nKept\n{}", lines(&written), lines(&kept));
+        let signed_start = match (signed_start, image.signed_start()) {
+            (Some(true), Some(id)) => format!(
+                "\nSigned start is on. The bootloader starts only programs signed with start key {}",
+                start_key::short(&id)
+            ),
+            _ if options.has("--signed-start") => "\nSigned start is off".into(),
+            _ => String::new(),
+        };
+        let text = format!(
+            "{first}\n{}\nKept\n{}{signed_start}",
+            lines(&written),
+            lines(&kept)
+        );
         ui::result(&text)
     };
     match port {
@@ -96,6 +127,54 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         }
         _ => Ok(text),
     }
+}
+
+/// Whether signed start is on in the bootloader of the board, so that no `auris flash` turns it off
+/// unasked. It has to be on for the key of this project then.
+fn on_board(port: &Path, project: &Project) -> Result<bool, Failure> {
+    let layout = build::layout_of(project);
+    let start = layout.bootloader.start;
+    let bytes = board::read(
+        port,
+        start..start + layout.boot.sector_size,
+        "Reading the board",
+    )?;
+    let Some(there) = auris_pack::bootloader_start_key(&bytes) else {
+        return Ok(false);
+    };
+    let name = project::name(&project.folder);
+    if start_key::of(&name)?.is_some_and(|key| key.id() == there) {
+        return Ok(true);
+    }
+    Err(Failure::failed(format!(
+        "signed start is on on the board on {}, with start key {}, which is not the key of {name} on this computer. Nothing was written. `auris flash --signed-start off` turns it off, and then every program starts",
+        port.display(),
+        start_key::short(&there)
+    )))
+}
+
+/// The bootloader in an earlier build has signed start on or off. It has to be the right one.
+fn check_built(image: &Image, signed_start: Option<bool>) -> Result<(), Failure> {
+    let built = image.signed_start();
+    let good = match signed_start {
+        None => true,
+        Some(false) => built.is_none(),
+        Some(true) => {
+            let key = start_key::of(&image.name)?;
+            let key = key.ok_or_else(|| build::no_start_key(&image.name))?;
+            built == Some(key.id())
+        }
+    };
+    if good {
+        return Ok(());
+    }
+    let on = |on| if on { "on" } else { "off" };
+    Err(Failure::failed(format!(
+        "the last build has signed start {}, and not {} with the key of {}. Leave out --no-build to build it again",
+        on(built.is_some()),
+        on(signed_start == Some(true)),
+        image.name
+    )))
 }
 
 fn lines(regions: &[Region]) -> String {

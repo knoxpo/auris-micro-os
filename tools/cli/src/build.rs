@@ -7,7 +7,7 @@ use std::{
 };
 
 use auris_boot::{Slot, crc32};
-use auris_pack::{FlashFile, FlashLayout};
+use auris_pack::{FlashFile, FlashLayout, signing::Key};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -18,6 +18,7 @@ use crate::{
     program::Program,
     project::{self, Project, problems_json},
     report::{Budget, Report},
+    start_key,
     toolchain::Toolchain,
     ui,
 };
@@ -41,9 +42,16 @@ pub struct Image {
     pub layout: &'static FlashLayout,
 }
 
+impl Image {
+    /// The key that is built into the bootloader, if signed start is on in it.
+    pub fn signed_start(&self) -> Option<[u8; 32]> {
+        auris_pack::start_key(self.layout, &self.flash)
+    }
+}
+
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
-    let (_, text, report) = build(options.has("--locked"), json)?;
+    let (_, text, report) = build(options.has("--locked"), json, false)?;
     Ok(if json {
         text
     } else {
@@ -51,8 +59,13 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     })
 }
 
-/// Also returns what to print. In JSON, that has the report in it.
-pub fn build(locked: bool, json: bool) -> Result<(Image, String, Report), Failure> {
+/// Also returns what to print. In JSON, that has the report in it. With `signed_start`, the bootloader
+/// starts only programs that are signed with the start key of the project.
+pub fn build(
+    locked: bool,
+    json: bool,
+    signed_start: bool,
+) -> Result<(Image, String, Report), Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
     if !json {
@@ -60,13 +73,14 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String, Report), Failur
     }
     let warnings = problems_json(&project.files.warnings);
     let start = Instant::now();
-    let built = compile(&here, &project, locked, json).and_then(|(report, checked)| {
-        let (image, text) = checked.map_err(|failure| {
-            let failure = failure.with_field("report", report.json());
-            failure.with_list(report.text())
-        })?;
-        Ok((image, text, report))
-    });
+    let built =
+        compile(&here, &project, locked, json, signed_start).and_then(|(report, checked)| {
+            let (image, text) = checked.map_err(|failure| {
+                let failure = failure.with_field("report", report.json());
+                failure.with_list(report.text())
+            })?;
+            Ok((image, text, report))
+        });
     let built = built.map_err(|f| f.with_field("warnings", warnings))?;
     ui::took("Built", start.elapsed());
     Ok(built)
@@ -77,7 +91,7 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String, Report), Failur
 pub fn measure(locked: bool, json: bool) -> Result<(Project, Report, Option<Failure>), Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
-    let (report, checked) = compile(&here, &project, locked, json)?;
+    let (report, checked) = compile(&here, &project, locked, json, false)?;
     Ok((project, report, checked.err()))
 }
 
@@ -89,6 +103,7 @@ fn compile(
     project: &Project,
     locked: bool,
     json: bool,
+    signed_start: bool,
 ) -> Result<(Report, Checked), Failure> {
     let layout = layout_of(project);
     let header = auris_pack::header_kib(layout, project.files.target.flash_kib) / 1024;
@@ -113,6 +128,12 @@ fn compile(
     let name = root["name"].as_str().unwrap_or_default();
     let version = root["version"].as_str().unwrap_or_default();
     let numbers = version_numbers(version)?;
+    let start_key = start_key::of(name)?;
+    let start_id = start_key.as_ref().map(Key::id);
+    let built_in = match (signed_start, start_id) {
+        (true, None) => return Err(no_start_key(name)),
+        (on, id) => id.filter(|_| on),
+    };
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
         cargo.args(locked.then_some("--locked"));
@@ -126,11 +147,16 @@ fn compile(
     check_espressif(&packages.espressif(root, &built.for_chip, driver))?;
 
     ui::step(2, 3, "the bootloader");
-    let bootloader = build_bootloader(&toolchain, &system, layout, &out)?;
+    let bootloader = build_bootloader(&toolchain, &system, layout, built_in, &out)?;
     ui::step(3, 3, "checks and flash.bin");
     let boot = toolchain.save_image(&bootloader, flash_size, &out.join("bootloader.bin"))?;
     let app_file = out.join("app.bin");
-    let app = toolchain.save_image(&built.program, flash_size, &app_file)?;
+    let mut app = toolchain.save_image(&built.program, flash_size, &app_file)?;
+    // One that is over the limit is refused below, which says by how much.
+    if let Some(key) = start_key.filter(|_| app.len() <= program_limit) {
+        let signed = key.sign_program(layout, &app_file.display().to_string(), &app, version);
+        app = signed.map_err(|e| Failure::failed(format!("cannot sign the program: {e}")))?;
+    }
 
     let budget = |name: &str, bytes, limit| Budget {
         name: name.into(),
@@ -183,6 +209,11 @@ fn compile(
             ("program_bytes", app.len().to_string()),
             ("program_limit", program_limit.to_string()),
             ("bootloader_bytes", boot.len().to_string()),
+            (
+                "start_key",
+                start_id.map_or("null".into(), |id| string(&start_key::short(&id))),
+            ),
+            ("signed_start", signed_start.to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
             ("warnings", problems_json(&project.files.warnings)),
             ("report", report.json()),
@@ -191,13 +222,17 @@ fn compile(
     }
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
-        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n  for flash   {}",
+        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}  for flash   {}",
         project.files.profile_name(),
         project.target(),
         app.len().div_ceil(1024),
         program_limit / 1024,
         boot.len().div_ceil(1024),
         bootloader_limit / 1024,
+        start_id.map_or(String::new(), |id| format!(
+            "  signed      with start key {}\n",
+            start_key::short(&id)
+        )),
         shown.display()
     );
     Ok((report, Ok((image, text))))
@@ -246,6 +281,12 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
         flash,
         layout,
     })
+}
+
+pub fn no_start_key(name: &str) -> Failure {
+    Failure::failed(format!(
+        "signed start needs a start key, and this computer has none for {name}. `auris start-key` makes one"
+    ))
 }
 
 /// The start of the hash of a program, which its crash records have too.
@@ -363,6 +404,7 @@ fn build_bootloader(
     toolchain: &Toolchain,
     system: &System,
     layout: &FlashLayout,
+    start_key: Option<[u8; 32]>,
     out: &Path,
 ) -> Result<PathBuf, Failure> {
     let built = toolchain.build(&system.folder, BOOTLOADER, |cargo| {
@@ -375,6 +417,12 @@ fn build_bootloader(
             "profile.release.trim-paths='all'",
         ]);
         cargo.arg("--target-dir").arg(out.join("bootloader"));
+        cargo.env_remove("AURIS_START_KEY");
+        if let Some(id) = start_key {
+            cargo.args(["--features", &format!("{BOOTLOADER}/signed-start")]);
+            let id: String = id.iter().map(|b| format!("{b:02x}")).collect();
+            cargo.env("AURIS_START_KEY", id);
+        }
         for (name, _) in env::vars_os() {
             if name.to_str().is_some_and(changes_code) {
                 cargo.env_remove(name);

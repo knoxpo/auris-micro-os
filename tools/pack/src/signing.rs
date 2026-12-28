@@ -169,6 +169,14 @@ impl Key {
     }
 }
 
+/// The ID of the key in the signature behind a program, if there is one. Does not check it.
+pub fn signed_by(image: &[u8]) -> Option<[u8; 32]> {
+    let bytes = image.last_chunk::<SIGNATURE_LEN>()?;
+    let crc = crc32(&bytes[..CRC_AT]).to_le_bytes();
+    let whole = bytes[..4] == MAGIC && bytes[CRC_AT..CRC_AT + 4] == crc;
+    whole.then(|| Sha256::digest(&bytes[KEY_AT..SIGNATURE_AT]).into())
+}
+
 /// Whether this is a good signature of `hash` with the key that has this ID. An error if this
 /// computer cannot find out.
 pub fn verify(hash: &[u8; 32], signature: &Signature, id: &[u8; 32]) -> Result<bool> {

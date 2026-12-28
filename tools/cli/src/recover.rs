@@ -51,7 +51,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let image = if options.has("--no-build") {
         build::existing(locked)?
     } else {
-        let (image, text, _) = build::build(locked, false)?;
+        let (image, text, _) = build::build(locked, false, false)?;
         if !json {
             output::print(&ui::result(&text));
         }
@@ -80,7 +80,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         ]));
     }
     Ok(ui::result(&format!(
-        "Recovered the device on {} with {name} {version}\n  sent     {} KiB, for a program of {} KiB\n  checked  against damage. The bootloader checks no signature\n  starts   now. See it with `auris monitor`",
+        "Recovered the device on {} with {name} {version}\n  sent     {} KiB, for a program of {} KiB\n  checked  against damage. The bootloader checks a signature only if signed start is on\n  starts   now. See it with `auris monitor`",
         port.display(),
         sent.div_ceil(1024),
         program.len().div_ceil(1024),
@@ -308,6 +308,9 @@ fn refused(reason: Reason) -> Failure {
         Reason::Flash => "its flash cannot be read, or does not keep what is written",
         Reason::WrongImage => {
             "what it has is not the program that was sent. Run the same command again"
+        }
+        Reason::NotSigned => {
+            "signed start is on there, and the program is not signed with the start key of the device. Send it from the computer that has this key, or turn signed start off with `auris flash --signed-start off`"
         }
     };
     Failure::failed(format!("the bootloader refused the program: {why}"))

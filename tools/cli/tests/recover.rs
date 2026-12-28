@@ -308,7 +308,7 @@ fn a_program_gets_into_slot_a_in_every_profile() {
             "sent     22 KiB, for a program of 22 KiB",
         );
         let text = String::from_utf8_lossy(&output.stdout);
-        assert!(text.contains("checks no signature"), "{text}");
+        assert!(text.contains("only if signed start is on"), "{text}");
     }
 }
 

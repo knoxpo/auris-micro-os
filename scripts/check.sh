@@ -57,7 +57,24 @@ esp32() {
     short target/flash/micro-start-test/boot.bin &&
     small &&
     refuses_unoptimised &&
-    scripts/own_code.sh
+    scripts/own_code.sh && signed_start
+}
+# The bootloader with signed start, for every layout, with a key that nobody has. It needs a little
+# more than 32 KiB, and only Nano has no room for that.
+signed_start() {
+  local AURIS_PROFILE limit built=target/esp32/xtensa-esp32-none-elf/release
+  for AURIS_PROFILE in micro lite-1m lite-512k nano; do
+    export AURIS_PROFILE
+    choose_layout || return
+    limit=36
+    [ "$AURIS_PROFILE" != nano ] || limit=32
+    AURIS_START_KEY=$(printf '%064d' 0) cargo +esp build --locked --release --target xtensa-esp32-none-elf \
+      -Zbuild-std=core,alloc --target-dir target/esp32 -p auris-bootloader-esp32 $layout_args \
+      --features auris-bootloader-esp32/signed-start &&
+      scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-start-test" 0.0.1 \
+        "target/flash/$AURIS_PROFILE-signed-start" &&
+      short "target/flash/$AURIS_PROFILE-signed-start/boot.bin" $limit || return
+  done
 }
 # The bootloader and the tests that run on the board, in both layouts of Lite and in
 # Nano. Each has to fit. `ota-test`, `update-test` and `trial-test` need a second slot, so for Nano
@@ -82,9 +99,10 @@ small() {
     stops_for_nano trial-test "this layout has one slot, so there is no trial"
 }
 # Nano has only 32 KiB for the bootloader. The other layouts have more room, but stay below that too.
+# Usage: short <bootloader> [KiB]
 short() {
-  local size
-  size=$(wc -c <"$1") && [ "$size" -le 32768 ] || { echo "$1 has $size bytes, more than 32 KiB"; return 1; }
+  local size limit=${2:-32}
+  size=$(wc -c <"$1") && [ "$size" -le $((limit * 1024)) ] || { echo "$1 has $size bytes, more than $limit KiB"; return 1; }
 }
 # Usage: stops_for_nano <example> <message>
 stops_for_nano() {
