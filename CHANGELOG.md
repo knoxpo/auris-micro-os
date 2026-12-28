@@ -11,7 +11,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - `auris build` makes the same program from the same source and `Cargo.lock`, whatever folder it is in. [How this is checked](docs/same-image.md)
 - A package can say in its `Cargo.toml` what kind it is, which chips and profiles it supports, and what a driver needs. `auris build` refuses one that does not fit the project. See [packages](docs/packages.md).
 - `auris shell` types commands to the program that runs on the board, with history and Tab. `auris shell "threads"` runs one, for scripts. It says so if output got lost, or if nobody knows whether a command ran. A single command always ends, after 60 seconds at the latest. It was tried only with the emulator and a simulated board. See [auris shell](apps/docs/content/docs/cli/shell.md).
-- `auris build` writes the texts of log messages to `target/auris/log`, one file for each build. `auris monitor` and `auris flash --monitor` find them by the build ID, or with `--log-texts`. They never take the texts of another build.
+- `auris build` writes the texts of log messages to `target/auris/log`, one file for each build. `auris monitor` and `auris flash --monitor` find them by the build ID, or with `--log-texts`. They never take the texts of another build, and a changed text gives a new build ID.
 - The build report lists the packages with C code. `auris build` refuses a package whose metadata does not say that it contains C, and says so if the C compiler is missing.
 
 ### Boards and drivers

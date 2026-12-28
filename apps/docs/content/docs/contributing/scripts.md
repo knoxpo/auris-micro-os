@@ -31,7 +31,7 @@ code:
 | `scripts/update_test.sh emulator shell` | The same updates, but the first version has a [shell](../sdk/shell.md) in the thread of the updates. Before that, `auris ota sign` has to refuse it |
 | `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. It restarts the device, also while a version is on trial. It also prints what the shell takes |
 | `scripts/shell_test.sh size` | Only builds, and prints what the shell takes |
-| `scripts/log_test.sh emulator` | Compares what [`auris monitor`](../cli/monitor.md#log-messages) shows of the [log](../sdk/log.md) with what `log-test` has written: from threads and an interrupt handler, too many at once, right before a panic, and with wrong or missing texts |
+| `scripts/log_test.sh emulator` | Compares what [`auris monitor`](../cli/monitor.md#log-messages) shows of the [log](../sdk/log.md) with what `log-test` has written: from threads and an interrupt handler, too many at once, and with wrong or missing texts. Three panics are made on purpose: before anything ran, right after messages, and with a damaged log |
 | `scripts/log_test.sh size` | Only builds, and compares 20 messages as a log, as text, and without them |
 
 ## On the board

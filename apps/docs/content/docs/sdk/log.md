@@ -55,7 +55,7 @@ Then `auris flash --monitor` shows the messages. If the thread is missing, `auri
 | In the text | `{}`, a name such as `{degrees}`, `{:x}` and `{:#x}` for whole numbers, `{:.2}` for an `f32` |
 | Levels | `error!`, `warn!`, `info!` and `debug!` |
 
-Anything else does not compile, and the message says why. A text that is too long for the message is cut, and ends with `…`.
+Anything else does not compile, also a pattern that does not fit the type of its value. The message says why. A text that is too long for the message is cut, and ends with `…`.
 
 At the start, `debug!` is off. `log::set_level(Level::Debug)` turns it on while the program runs.
 
@@ -71,7 +71,7 @@ A message goes into a buffer of 1 KiB, and the thread sends it later. If there i
 
 It shows the same if messages got lost on the cable.
 
-If the program panics, or the supervisor stops it, the messages that still wait are sent before the report. After a power cut, the reset button or `restart` in the shell, they are gone, and nobody counts them.
+If the program panics, or the supervisor stops it, the messages that still wait are sent before the report. That also holds for a panic at the start of `main`, before the thread of the log has run. If the memory of the log itself is damaged, nonsense can come before the report, but the report and the crash record are right. After a power cut, the reset button or `restart` in the shell, they are gone, and nobody counts them.
 
 An interrupt handler can log, but no `f32`. It must not log if it can run while flash is written.
 
@@ -82,7 +82,7 @@ An interrupt handler can log, but no `f32`. It must not log if it can run while 
 | Any serial terminal | Shows odd characters | Shows the text |
 | If the cable is behind | Goes on at once, and may drop the message | Waits |
 | Time, level, file and line | In each message | Only if you print them |
-| Flash | About 3.9 KB once, then 25 bytes for a message | About 62 bytes for a message |
+| Flash | About 3.8 KB once, then 25 bytes for a message | About 62 bytes for a message |
 | Data memory | 3.1 KB, with the stack of the thread | Nothing more |
 | Stack of each thread that writes | About 400 bytes | About 200 bytes |
 

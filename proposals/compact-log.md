@@ -38,9 +38,9 @@ Then any thread or interrupt handler can write a message.
 - **Values** are whole numbers up to 64 bits, `bool`, `f32`, and texts that are fixed in the program. At most 6 in
   one message.
 - **In the text**, a value is `{}` or a name such as `{degrees}`. Whole numbers can also be `{:x}` or `{:#x}`,
-  and an `f32` can be `{:.2}`. Nothing else is taken.
-- **A mistake does not compile:** too few or too many values, a pattern that the log does not know, or a line
-  break in the text.
+  and an `f32` can be `{:.2}`. Nothing else is taken, and no pattern for a value of another type.
+- **A mistake does not compile:** too few or too many values, a pattern that the log does not know or that
+  does not fit the type of its value, or a line break in the text.
 
 ### What cannot go in
 
@@ -81,21 +81,30 @@ which nobody else uses. An `auris` that does not know them shows them as odd cha
 | 1 to 9 for each number | Its type and length in one byte, then the number without leading zeros |
 | 2 and more for each text | Its type, its length, and the text. One that is too long is cut, and shown with `…` |
 
-A state goes out at the start, and then before a message if the last one is a second old. So `auris monitor
---no-reset` knows the build after a second at most. A program that logs nothing sends nothing after its start.
+A state goes out at the start, then before a message if the last one is a second old, and wherever messages were
+dropped. The number in a message has only 16 bits, so without that a gap of more than 32,767 could not be told.
+
+So `auris monitor --no-reset` knows the build after a second at most. A program that logs nothing sends nothing
+after its start.
 
 ## When the buffer is full
 
 **A message that has no room is dropped, and counted.** Logging never waits. Each message gets a running number,
 also a dropped one. So the computer sees a gap, wherever the message got lost: in the buffer or on the cable.
+The buffer notes each gap with the whole number of the next message, so the count is right for any length.
 
 ```
 --- 13 log messages were lost here ---
 ```
 
 - If the last messages were dropped, nothing would come after the gap. So the device sends its state again.
-- After a panic, the device first switches its outputs off, and then sends what is still in the buffer. The
-  report of the panic follows. The same holds if the supervisor stops the program.
+- After a panic, the device switches its outputs off, keeps the crash record, sends what is still in the buffer,
+  and prints the report. The same holds if the supervisor stops the program.
+- That also works if the thread of the log has not run yet, such as in a panic at the start of `main`.
+- A message leaves the buffer only when its frame is in the send buffer of the chip. So a panic at any moment
+  loses none of them and sends none twice.
+- If the buffer itself is damaged, the device stops after as many bytes as it can hold. The record and the report
+  are still the right ones. What comes before the report can then be nonsense.
 - **After any other reset, the rest of the buffer is gone, and nobody counts it.** That is a power cut, the
   reset button, the hardware watchdog, or `restart` in the shell.
 
@@ -112,8 +121,9 @@ also a dropped one. So the computer sees a gap, wherever the message got lost: i
 ## What `auris` shows
 
 `auris build` writes the texts to `target/auris/log/<build ID>.txt`, if the program has any. The build ID is the
-hash that crash records have too. Files of older builds stay there, so an older program on a board can still be
-read. `cargo clean` removes them.
+hash that crash records have too. The image also holds a hash of all texts, which `auris build` puts behind a mark
+in it. So the build ID changes even if only a letter of one text did. Files of older builds stay there as they
+were, so an older program on a board can still be read. `cargo clean` removes them.
 
 `auris monitor` looks in `target` of the current folder and of all folders above it, and in `CARGO_TARGET_DIR`.
 `auris flash --monitor` looks where it has built. For any other place, `--log-texts <PATH>` names them. Whoever
@@ -143,11 +153,11 @@ cycles are from the emulator, which counts instructions. Nobody has measured the
 | | Compact log | `println!` |
 |---|---|---|
 | Flash for each message, on average of 20 | 25 bytes | 62 bytes |
-| Flash once | 3.9 KB, 0.6 KB of it also in instruction memory | Nothing. Every program has it already |
+| Flash once | 3.8 KB, 0.4 KB of it also in instruction memory | Nothing. Every program has it already |
 | Data memory once | 3.1 KB: 2 KiB for the stack of the thread, 1 KiB for the buffer | Nothing |
-| Cycles for a message with two numbers | 542, which would be 2.3 us | 761, if the send buffer is empty |
+| Cycles for a message with two numbers | 541, which would be 2.3 us | 762, if the send buffer is empty |
 | If the cable is behind | The same, and the message is dropped and counted | The thread waits, 87 us for each byte |
-| Stack that the writing thread needs | **400 bytes** | 192 bytes |
+| Stack that the writing thread needs | **432 bytes** | 240 bytes |
 | On the cable, `tank 2 is at 61 C` | 26 bytes alone, 17 if seven go out together. Once a second, 24 more for the state | 18 bytes, without time, level and place |
 
 - **A small program pays more flash and memory for the log.** It takes less flash than `println!` from about 105
