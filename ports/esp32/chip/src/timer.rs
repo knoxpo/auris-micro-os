@@ -92,7 +92,7 @@ pub fn set_alarm(mut at: u64) {
 
 /// Whether an alarm at this time is set at all. From 2^52 microseconds on, which is 142 years, it is
 /// not. The emulator counts in nanoseconds and raises an alarm at once if they overflow. The kernel
-/// would then set it again without end. The manual does not say what the chip does close to `u64::MAX`.
+/// would then set it again without end. The chip does so more than 2^63 ahead, as `chip-test` shows.
 #[inline(always)]
 pub(crate) fn comes(at: u64) -> bool {
     at >> 52 == 0

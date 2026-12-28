@@ -89,7 +89,7 @@ The store keeps 64 bytes for this number that no other value can take, so it has
 
 **This stops accidents, and nobody who has the board in hand.** The number lies in ordinary flash, and with a cable everybody can erase it or write any old program. Clearing all settings removes it too, until the next start.
 
-`trial-test` passed on the ESP32 on 28 December 2026, in Micro and both sizes of Lite, with [these results](../../../../../benchmarks/device-health-and-recovery-esp32.txt). Clearing the settings by hand and a real power cut have not been tried there.
+`trial-test` passed on the ESP32 on 28 December 2026, in Micro and both sizes of Lite, with [these results](../../../../../benchmarks/device-health-and-recovery-esp32.txt). Clearing the settings by hand has not been tried there.
 
 ## Limited flash
 
@@ -125,4 +125,4 @@ Call `begin` again with the same manifest, and go on at `written()`. What is alr
 
 Tests on the computer cut the power at every write and erase of an update, on simulated flash, with the layouts of `micro` and of both sizes of `lite`. They use the limited view. One of them does it with the real signature check.
 
-`ota-test` restarts the chip in the middle of an update, lets one version confirm itself and another one not. It also shows that these are refused: a changed manifest, a wrong key, an unknown key ID, an older version, a changed byte in the image, and a write to the running slot. It passes on the ESP32 in `micro` and in both sizes of `lite`. In `micro`, writing an image of 142,720 bytes took up to 1.5 seconds, and one part of 1024 bytes up to 33.5 ms. The board was also reset at 14 random moments and always started the confirmed version. Nobody has cut the real power yet.
+`ota-test` restarts the chip in the middle of an update, lets one version confirm itself and another one not. It also shows that these are refused: a changed manifest, a wrong key, an unknown key ID, an older version, a changed byte in the image, and a write to the running slot. It passes on the ESP32 in `micro` and in both sizes of `lite`. In `micro`, writing an image of 142,720 bytes took up to 1.5 seconds, and one part of 1024 bytes up to 33.5 ms. The board was also reset at 14 random moments and always started the confirmed version. Real power cuts were tried with [updates over the cable](cable.md).

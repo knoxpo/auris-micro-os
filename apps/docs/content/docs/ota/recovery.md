@@ -28,7 +28,7 @@ This builds the project and sends the program. The bootloader writes it to slot 
 
 With `--json`, the result has `name`, `version`, `port`, `bootloader`, `image_bytes` and `sent_bytes`. `bootloader` is [its number](#the-number-of-the-bootloader). `sent_bytes` is less than `image_bytes` if a part was there already. It can be more if the device restarted on the way, because some bytes are then sent twice.
 
-It works in the emulator and on the ESP32, in all four profiles, with [these results](../../../../../benchmarks/device-health-and-recovery-esp32.txt). A real power cut has not been tried.
+It works in the emulator and on the ESP32, in all four profiles, with [these results](../../../../../benchmarks/device-health-and-recovery-esp32.txt). A real power cut during a recovery has not been tried.
 
 ## When it begins
 

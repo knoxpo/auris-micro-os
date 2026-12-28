@@ -17,7 +17,7 @@ code:
 
 A program can take a signed update over the serial line, while it runs and prints. [`auris ota install`](../cli/ota.md#auris-ota-install) sends it.
 
-It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#what-is-tested) says what ran where. Nobody has pulled the cable or cut the power during an update yet.
+It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#what-is-tested) says what ran where. In `micro`, it also survived [6 real power cuts](../../../../../benchmarks/power-cuts-and-clock-esp32.txt).
 
 ## Add it to a program
 
@@ -194,4 +194,4 @@ In `micro`, the board was reset 35 times at random moments of updates: during th
 
 In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The test program says no at the first offer, during the transfer, and for ten seconds before the restart. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
 
-Not tested yet: a cable that is pulled and a real power cut on the ESP32, for which [a script](../contributing/scripts.md#real-power-cuts) is ready, more than one board, and Windows or Linux as the computer.
+Not tested yet: a real power cut during the check and selection, or in `lite`, more than one board, and Windows or Linux as the computer.

@@ -150,7 +150,7 @@ Here `scripts/update_line.py` stands between `auris` and the device, and sees ea
 scripts/update_test.sh board cuts
 ```
 
-**Nobody has run this with a real cable yet.** It needs a person beside the board, and about a minute for each of 6 cuts. Another number can follow. Nothing else may give the board power.
+[It passed on the ESP32](../../../../../benchmarks/power-cuts-and-clock-esp32.txt) in `micro`, with no cut in the check and selection. It needs a person beside the board, and about a minute for each of 6 cuts. Another number can follow. Nothing else may give the board power.
 
 1. Hold the USB cable at the board. Lines for you start with `>>>`.
 2. An update starts. The script counts 3, 2, 1, and says `PULL THE CABLE NOW`.

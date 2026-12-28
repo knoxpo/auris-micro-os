@@ -22,7 +22,7 @@ A page about something that is finished on a phase branch, but not in `main` yet
 
 ## Still open in the kernel phase
 
-The kernel tests pass on the computer and on the board. In the emulator, 11 tests are skipped that cannot work there, 5 of them in the kernel test itself. All 11 pass on the board. Two new tests, of very short waits and of deadlines that are ages away, passed in the emulator and have not run on the board yet.
+The kernel tests pass on the computer and on the board. In the emulator, 11 tests are skipped that cannot work there, 5 of them in the kernel test itself. All 11 pass on the board. That includes two new tests, of very short waits and of deadlines that are ages away.
 
 The stress test found no fault in a run of 1,800 seconds. The 24-hour run that the roadmap asks for has not been done yet.
 
@@ -44,10 +44,10 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Recovery](ota/recovery.md) in the bootloader | Done |
 | Recovery with every slot damaged, U-04 | Done, in all four profiles |
 | [Signing](cli/ota.md) | Works. Missing: a key that is kept in hardware |
-| [Update](ota/updates.md), also [over the cable](ota/cable.md) | Works on the ESP32. Missing: a real power cut |
-| [Settings](../../../../docs/storage.md) | Work on the ESP32. Only the security epoch uses them. Missing: a real power cut |
+| [Update](ota/updates.md), also [over the cable](ota/cable.md) | Works on the ESP32, also after [real power cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) |
+| [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. Only the security epoch uses them |
 | Diagnostics | [Crash records](kernel/crash-records.md) work on the ESP32. Missing: the compact log |
-| Power cuts at 11 points | Simulated on the computer, and resets on the ESP32. Missing: real ones. [The script](contributing/scripts.md#real-power-cuts) for them is ready |
+| Power cuts at 11 points | Simulated on the computer. On the ESP32, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed. Missing: each point by itself |
 | Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. Missing: a service that knows the power |
 | [Signed start](ota/signed-start.md), a switch in our bootloader | Works on the ESP32 in Micro. Missing there: updates and recovery with it on, Lite and Nano |
 | Secure boot of the chip | Not finished. [The software](../../../../proposals/secure-boot.md) works in the emulator. It needs a second board |
@@ -59,7 +59,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 
 | What | Works | Missing |
 |---|---|---|
-| The [decorators](sdk/package.md#threads) `auris::main`, `auris::thread` and `auris::task` | Tests on the computer, and programs in the emulator and [on the ESP32](../../../../benchmarks/decorators-esp32.txt) | A try of completion in an editor, a press of the button in `onboard`, and a phone that connects to `bluetooth` since it is written with them |
+| The [decorators](sdk/package.md#threads) `auris::main`, `auris::thread` and `auris::task` | Tests on the computer, and programs in the emulator and [on the ESP32](../../../../benchmarks/decorators-esp32.txt) | A try of completion in an editor, and a phone that connects to `bluetooth` since it is written with them |
 | I2C and the ADC | Tests on the computer, and on the ESP32 with nothing wired to it | A real I2C device, and known voltages to compare with |
 | [Drivers](sdk/devices.md) for buttons, lights, a distance and a voltage | Tests with simulated parts, and on the ESP32 with nothing connected | Any real part |
 | The [test bench](../../../../docs/bench.md) with seven devices | The program starts, and names each part as missing | The bench itself |
