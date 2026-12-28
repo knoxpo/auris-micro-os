@@ -29,7 +29,7 @@ struct Lamp {
     connect: Connect,
 }
 
-#[auris::main(priority = 10, stack = 24576)]
+#[auris::main(priority = 10, stack = 28672)]
 fn main(cx: ThreadCx) -> ! {
     let bluetooth = match bluetooth::start(&cx) {
         Ok(bluetooth) => bluetooth,
@@ -44,8 +44,9 @@ async fn lamp(bluetooth: Bluetooth) {
         device.allow_pairing_until(Instant::MAX);
         // One for each phone.
         join(serve(device), serve(device)).await;
-    });
-    panic!("Bluetooth has stopped: {:?}", ended.await);
+    })
+    .await;
+    panic!("Bluetooth has stopped: {ended:?}");
 }
 
 async fn serve(device: &Device<'_, Lamp>) {

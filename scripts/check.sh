@@ -67,22 +67,12 @@ esp32() {
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
+    /usr/bin/python3 -I scripts/bluetooth_stack.py \
+      target/esp32/xtensa-esp32-none-elf/release/example-esp32-bluetooth \
+      target/esp32/xtensa-esp32-none-elf/release/example-esp32-connect &&
     small &&
-    bluetooth_stack &&
     refuses_unoptimised &&
     scripts/own_code.sh && signed_start
-}
-# A Bluetooth program is one large future. How often the compiler copies it on the stack can change with any
-# change of the code, and no test on this computer sees that. About 8 KiB more are needed below this frame.
-bluetooth_stack() {
-  local bin frame name
-  bin=$(ls -d "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin | head -1)
-  for name in bluetooth connect; do
-    frame=$("$bin/xtensa-esp32-elf-objdump" -d "target/esp32/xtensa-esp32-none-elf/release/example-esp32-$name" |
-      sed -n '/^[0-9a-f]* <.*TaskStorage.*poll/,/entry/s/.*entry.*a1, //p' | sort -g | tail -1)
-    echo "the $name example has a frame of $((frame)) bytes, of 24576 bytes of stack"
-    [ "$((frame))" -gt 0 ] && [ "$((frame))" -le 14336 ] || return 1
-  done
 }
 # The bootloader with signed start, for every layout, with a key that nobody has. It needs a little
 # more than 32 KiB, and only Nano has no room for that.

@@ -1013,6 +1013,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-pairing-stack"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-bluetooth",
+ "bt-hci",
+ "heapless",
+ "trouble-host",
+]
+
+[[package]]
 name = "example-esp32-radio-start"
 version = "0.1.0-preview.1"
 dependencies = [

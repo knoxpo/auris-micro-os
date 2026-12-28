@@ -163,8 +163,8 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
                     bluetooth: __bluetooth::Bluetooth<L>,
                     work: impl ::core::ops::AsyncFnOnce(&__bluetooth::Device<'_, Self, L>) -> R,
                 ) -> impl ::core::future::Future<Output = ::core::result::Result<R, __bluetooth::Error>> {
-                    // Not an async function around another one: that one would be built on the stack, and
-                    // then moved. It is large.
+                    // An async function here would be a second future around this one, which has 7 KiB. The
+                    // compiler would copy this one on the stack, to put it in there.
                     __bluetooth::run::<
                         Self, L, R, _,
                         { __bluetooth::entries::<#this>() },

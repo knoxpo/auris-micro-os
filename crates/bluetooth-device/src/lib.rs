@@ -43,11 +43,13 @@ pub type Table<'d, const N: usize> = AttributeTable<'d, NoopRawMutex, N>;
 type Server<'d, const N: usize, const C: usize> = AttributeServer<'d, NoopRawMutex, Pool, N, C>;
 
 /// The radio, ready for a device. `run`, which the decorator adds to the device, takes it.
-pub struct Bluetooth<L>(Hci<L>);
+// Only the driver, so that it is nothing to copy on the ESP32. A program holds it in its future, and the compiler
+// can only leave out copies of the whole future on the stack if there is little in it before it starts.
+pub struct Bluetooth<L>(L);
 
 impl<L: Link> Bluetooth<L> {
     pub fn new(link: L) -> Self {
-        Self(Hci::new(link).for_device())
+        Self(link)
     }
 }
 
@@ -734,8 +736,7 @@ impl Reason {
 /// Runs a device until `work` returns or the radio fails. The decorator gives the right sizes: `N` entries,
 /// `B` bytes, `C` connections, `K` phones to remember, and `T`, which is both together.
 #[doc(hidden)]
-// The future has about 7.5 KiB. Made in a function of its own, it is moved once less on the stack of the program.
-#[inline(never)]
+// Not `inline(never)`: then the compiler would build the large future on the stack and copy it to its place.
 pub async fn run<
     S,
     L,
@@ -764,7 +765,7 @@ where
         assert!(K == 0 || K == PHONES);
         assert!(K == S::REMEMBER && T == C + K);
     }
-    let hci = &bluetooth.0;
+    let hci = &Hci::new(bluetooth.0).for_device();
     if K > 0 {
         hci.ask_about_claims();
     }

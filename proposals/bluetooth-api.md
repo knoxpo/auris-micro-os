@@ -239,8 +239,11 @@ The example has 3,184 bytes more in flash and 640 more in memory.
 
 What `run` returns is one future of about 7.5 KiB. The compiler copies it on the stack while a program builds it, and
 how often can change with any change of the code. At commit `edacde9` that needed a frame of 10,848 bytes in the
-example, and 16,512 in a program that only awaits `run`, with a stack of 16,384. Now it is copied at most once in the
-programs that we built, the stack is 24 KiB, and `scripts/check.sh` watches the frame of the example.
+example, and 16,512 in a program that only awaits `run`, with a stack of 16,384. Now the
+compiler builds it in its place in both examples, and `scripts/bluetooth_stack.py` calculates what pairing needs:
+about 12 KiB in the example, which has 24 KiB, and about 13 KiB in the `connect` example, which has 28 KiB because
+its future is larger. The rest leaves room for one copy. `scripts/check.sh` runs this. It is a calculation, and
+no phone has paired with these versions on an ESP32 yet.
 [The sizes](../benchmarks/bluetooth-stored-keys-ee5298f52b74.txt)
 
 ## How it is built
