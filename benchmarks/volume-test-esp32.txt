@@ -1,34 +1,40 @@
 Volumes in RAM and in flash on the ESP32, with `volume-test`. 28 December 2026.
 settings board: ESP32 DevKit V1, 4 MiB of flash
-settings commit: 308bdc4. Micro: 79 passed, 0 failed. Lite 1 MiB, Lite 512 KiB and Nano, only RAM: 16 passed, 0 failed
-settings code: 13,052 bytes for all calls with files, 15,080 with volumes and both disks, without the flash driver
+settings commit: 08910c8. Micro: 8 runs one after the other, each with 79 passed, 0 failed. Lite 1 MiB, Lite 512 KiB and Nano, only RAM: 16 passed, 0 failed
+settings code: 13,052 bytes for all calls with files, 15,960 with volumes, both disks and the flash driver, 448 of them in instruction RAM
 
-Times in flash, with a volume of 2 MiB and 512 blocks. The numbers are from the run of Micro. Three
-other runs differed by less than 8 %.
-format                                                82 ms
-mount, empty                                          54 ms
-mount, with 330 KB in two files                       52 ms
-append 100 bytes, typical of 300                      7.7 ms
-append 100 bytes, longest of 300                      43 ms
-append 5,000 bytes after a mount, typical of 60       167 ms
-append 5,000 bytes after a mount, longest of 60       275 ms, 6 sectors erased or completed; it brought pieces together
-append 1 byte to 30 pieces of 48 KiB                  1,234 ms, 26 sectors erased or completed
-mount 256 KiB, with five files and a folder           9 to 16 ms
+Times in flash, with a volume of 2 MiB and 512 blocks. The numbers are the lowest and highest of the
+8 runs of Micro.
+format                                                87 to 90 ms
+mount, empty                                          61 ms
+mount, with 330 KB in two files                       59 ms
+append 100 bytes, typical of 300                      7.8 ms
+append 100 bytes, longest of 300                      43 to 44 ms
+append 5,000 bytes after a mount, typical of 60       162 to 165 ms
+append 5,000 bytes after a mount, longest of 60       264 to 271 ms, 6 sectors erased or completed; it brought pieces together
+append 1 byte to 30 pieces of 48 KiB                  1,206 to 1,229 ms, 26 sectors erased or completed
+mount 256 KiB, with five files and a folder           9 to 25 ms
 
-Longest time that flash work stopped others:
-one flash window: only interrupt handlers in RAM run  26.9 ms
-a more urgent thread, which wakes up each millisecond 26.5 ms
-a less urgent thread, which never sleeps              176 ms
-stack of the thread with files, with the test in it   8,752 bytes
+Longest time that flash work stopped others, in all 8 runs:
+one flash window: only interrupt handlers in RAM run  28.9 ms
+a more urgent thread, which wakes up each millisecond 28.5 ms
+a less urgent thread, which never sleeps              183 ms
+stack of the thread with files, with the test in it   8,736 bytes
 
 Resets while files were written, on a volume of 256 KiB between settings that another thread changed
-and a pattern: 12 random moments by the watchdog. After each, every file was whole, and as new as the
-last call that had returned, or as the one that was on its way.
-In another run with the same commit, the reset line stopped the chip 9 times, at random moments 2.4 to
+and a pattern: 12 random moments by the watchdog in each run, so 96. After each, every file was whole,
+and as new as the last call that had returned, or as the one that was on its way.
+
+Before commit df71f6c, the program did not pass each time: 2 of 4 runs of 4053377 never ended, because
+a reset by the watchdog did not come. The files were not at fault. A watchdog that was started again
+while it ran often did not count from zero. `chip-test` checks that now: 200 rounds for each of three
+ways, and none lost. With the old code, 122 and 56 of 200 were lost.
+
+In an earlier run, with commit 308bdc4, the reset line stopped the chip 9 times, at random moments 2.4 to
 5 s after a start. Some came while it read and not while it wrote. Every file was whole.
 
 Nothing outside of the volume changed: the chip compared a checksum of all other flash up to 4 MiB,
-except for the 4 KiB at 0x019000 with the notes of the test, before and after each reset. In that other
-run, slot B, settings and crash records were first filled with random bytes. The MD5 of 0 to 0x019000
+except for the 4 KiB at 0x019000 with the notes of the test, before and after each reset. In the run
+with the reset line, slot B, settings and crash records were first filled with random bytes. The MD5 of 0 to 0x019000
 and of 0x01A000 to 0x200000, asked from the computer, was the same before and after.
 A reset stops the chip and not its power. Nobody has cut the power yet.

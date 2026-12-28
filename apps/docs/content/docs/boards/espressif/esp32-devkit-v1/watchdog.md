@@ -42,7 +42,7 @@ They are in `auris_chip_esp32::watchdog`:
 
 | Function | What it does |
 |---|---|
-| `start(seconds)` | Resets the chip after this time |
+| `start(seconds)` | Resets the chip after this time. If it runs already, the new time counts from now |
 | `feed()` | Starts the time anew |
 | `stop()` | Turns it off |
 | `reset()` | Resets the chip now |

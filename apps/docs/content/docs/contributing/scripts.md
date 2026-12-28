@@ -37,7 +37,7 @@ code:
 |---|---|
 | `scripts/run.sh hello 10` | Runs an example and shows its output for 10 seconds |
 | `scripts/run.sh kernel-test 60 "kernel tests done"` | Tests the kernel |
-| `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
+| `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts, pins and the watchdog |
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |

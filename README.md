@@ -32,7 +32,7 @@ scripts/setup.sh                                      # install the pinned toolc
 scripts/check.sh                                      # test here and build for every target
 scripts/run.sh hello 10                               # run an example; overwrites flash up to the end of slot A, 1 MiB
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
-scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
+scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins, random numbers and watchdog on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
 scripts/run.sh onboard 120 "onboard: button ok"        # the button and the light on the board; you press BOOT
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage

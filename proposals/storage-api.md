@@ -218,9 +218,10 @@ without a general heap, because a heap can run out while a device works.
 | | Code on the ESP32 | |
 |---|---|---|
 | Settings store | about 9.3 KiB, with `migrate` | Measured in `storage-test` |
-| Disk and volumes, as built in step 2 | 2.0 KiB, for a volume in RAM and one in flash | Measured with `scripts/fs_size.sh`, without the flash driver |
+| Disk and volumes, as built in step 2 | 2.8 KiB, for a volume in RAM and one in flash. 0.4 KiB of it is in instruction RAM | Measured with `scripts/fs_size.sh`, with the flash driver |
 | Files with everything in the table of calls, as built in step 1 | 12.8 KiB, or 5.5 KiB only to read | Measured with `scripts/fs_size.sh` |
-| Both together | 14.7 KiB of the 16 KiB | Measured with `scripts/fs_size.sh` |
+| Both together | 15.6 KiB of the 16 KiB | Measured with `scripts/fs_size.sh` |
+| Stack of the deepest call | 3.1 KiB, of which 0.9 KiB are the disk and the driver | Calculated by `scripts/fs_size.sh`, without the ROM |
 | Lock of the kernel, if nothing else uses it | about 2.7 KiB | Measured in `bench` |
 | Encryption | 2 to 3 KiB with Bluetooth in the program, else 7 to 8.5 KiB | Partly measured |
 
@@ -229,6 +230,11 @@ goal of 8 KiB, and a hard limit of 16 KiB. Step 1 showed that the goal is too lo
 calls: leaving out single promises saves little, and most of the code is the log itself. Each
 group of calls costs nothing if a program does not use it. The size of each is measured on every
 change, and if the limit does not hold, features go before anything else is built.
+
+The limit includes the flash driver and what is in instruction RAM. Left out is only what every program
+with the `auris` package has anyway, such as reading flash for the crash record. After step 2, 424 bytes
+are left. So each later step has to make something smaller first, or needs a new decision about the
+limit.
 
 | Profile | Room for a volume in flash |
 |---|---|
@@ -251,6 +257,8 @@ report shows it. The smallest volume has 8 blocks: 4 KiB in RAM, and 32 KiB in f
    `auris-kernel-esp32`. `volume-test` passed on the ESP32 on 28 December 2026, with
    [these results](../benchmarks/volume-test-esp32.txt). The program still names the place and size of
    its volume itself. That the build does this, and refuses volumes that overlap, comes with step 5.
+   Until then, only `volumes` keeps to the region for volumes. A program that calls `FlashDisk::new`
+   itself can give it any region, also one of the system, and nothing refuses that.
 3. **Files.** Done when: the power is cut at every write and erase, and each file is whole
    afterwards.
 4. **Encryption.** Done when: no content or name can be found on the disk, changed, swapped and older

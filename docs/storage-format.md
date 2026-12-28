@@ -324,14 +324,14 @@ said, on a volume of 2 MiB with 512 blocks.
 
 | | Typical | Longest |
 |---|---|---|
-| Format | 82 ms | |
-| Mount, empty or with 330 KB in two files | 54 ms | |
-| Mount 256 KiB, with five files and a folder | 12 ms | 16 ms |
-| Append 100 bytes | 8 ms | 43 ms |
-| Append 5,000 bytes, the first one after a mount | 167 ms | 275 ms, which also brought pieces together |
+| Format | 88 ms | 90 ms |
+| Mount, empty or with 330 KB in two files | 60 ms | 61 ms |
+| Mount 256 KiB, with five files and a folder | 13 ms | 25 ms |
+| Append 100 bytes | 8 ms | 44 ms |
+| Append 5,000 bytes, the first one after a mount | 164 ms | 271 ms, which also brought pieces together |
 | Append 1 byte to 30 pieces of 48 KiB | | 1.23 s, for 26 sectors erased or completed |
 
 While the chip erases a sector, nothing else runs, except for interrupt handlers in RAM. That took up
-to 27 ms at a time. A more urgent thread waited as long, and no longer, because it runs between two
+to 29 ms at a time. A more urgent thread waited as long, and no longer, because it runs between two
 sectors or pages. A less urgent thread only runs when the thread with the files pauses, once for each
-sector that was erased or completed. It waited up to 176 ms.
+sector that was erased or completed. It waited up to 183 ms.
