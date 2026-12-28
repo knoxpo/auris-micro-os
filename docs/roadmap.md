@@ -7,7 +7,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 ## Where we are now
 
-*Updated 27 December 2026.*
+*Updated 28 December 2026.*
 
 | Phase | Items done | State |
 |---|---|---|
@@ -15,9 +15,9 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | An iPhone paired with the ESP32, and stayed connected for an hour |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store, the crash records, the supervisor, recovery and the tests of power cuts are partly done, on `phase/4-ota-core`. Signed updates over the cable, and recovery over the cable when no program can start, work in the emulator, and have not run on the ESP32 |
+| M4 Auris OTA core | 1 of 12 | The flash driver is done. The signature check, the update, the settings store, the crash records, the supervisor, recovery and the tests of power cuts are partly done, on `phase/4-ota-core`. Signed updates over the cable work on the ESP32, also after resets at random moments. A real power cut was not tried |
 | M5 to M10 | none | Not started |
-| Nano and Lite | 4 of 6 | Both run on the ESP32, with settings in both and signed updates in Lite. Sending an update over the cable is missing |
+| Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
 **Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
 
@@ -219,16 +219,17 @@ the same work as an item from the PRD, the two are joined then.
   `signature-test` passed on the ESP32 on 27 December 2026. One check takes 159 ms.
   In the update: `auris_ota::Keys` is a fixed list of key IDs and public keys. An unknown ID, a malformed key and a wrong signature are all refused. Only a program with `auris-ota` or `auris-signature` links this check. Pairing over Bluetooth also links `p256`.
   On the computer: `auris ota key` makes a pair of keys, and `auris ota sign` makes a release of a build. The same build and key give the same signature, as in RFC 6979. The private key is not encrypted, and only its owner can read it. On Windows, `ota key` stops with an error, because it cannot make such a file there yet.
-  Missing: a release that was signed by this command, on the ESP32. A key that is kept in hardware.
+  On the ESP32: a program takes releases that this command signed, and refuses one that was signed with another key.
+  Missing: a key that is kept in hardware.
 - [ ] Update sequence. *Partly done.*
   Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
   The flash is limited: `Device::limit` can write only the other slot, the slot choice and the progress, and can only read the running slot. All tests of whole updates and power cuts use it. `crates/ota/tests/signed.rs` runs whole updates with the real signature check and cuts the power at every write and erase. The other tests use a stand-in for that check, because it is faster.
   On the ESP32: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes on the ESP32, also after 14 hard resets at random moments, with [these times](../benchmarks/ota-test-esp32.txt).
   In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes on the ESP32 in both sizes, also after 12 resets in the middle of the test in each, with [these results](../benchmarks/lite-updates-esp32.txt). Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
-  Over the cable: `auris ota install` sends a release to a program that runs, and `auris::update` takes it, beside the text that the program prints. [The messages and frames](../apps/docs/content/docs/ota/cable.md). Tests on the computer run the real command against the real service with simulated flash, with lost, damaged, doubled and cut frames, a break at every part, restarts, and a cable that goes away. `scripts/update_test.sh` runs the whole way with a real program, and passes in the emulator in Micro and in both sizes of Lite. **It has not run on the ESP32 yet.** A program that does not use it stays the same to the byte.
+  Over the cable: `auris ota install` sends a release to a program that runs, and `auris::update` takes it, beside the text that the program prints. [The messages and frames](../apps/docs/content/docs/ota/cable.md). Tests on the computer run the real command against the real service with simulated flash, with lost, damaged, doubled and cut frames, a break at every part, restarts, and a cable that goes away. `scripts/update_test.sh` runs the whole way with a real program, and passes in the emulator and on the ESP32, in Micro and in both sizes of Lite. On the ESP32, a KiB takes 111 ms, and updates also came through beside a program that prints without a pause and after floods of requests, with [these results](../benchmarks/updates-over-cable-esp32.txt). A program that does not use it stays the same to the byte.
   The bootloader has a number, which a running program reads from flash. A manifest that needs a higher one is refused. `ota-test` checks this in the emulator, not yet on the ESP32.
   The self-test within 60 seconds and the store for the security epoch are written, see Diagnostics and Supervisor. The epoch is raised only after the confirmation, and `crates/ota/tests/epoch.rs` cuts the power at every write and erase of both together. It stops accidents, and nobody who has the board in hand.
-  Missing: a real power cut, and the transfer over serial, the self-test and the epoch on the ESP32.
+  Missing: a real power cut, and the self-test and the epoch on the ESP32.
 - [ ] Storage. *Partly done.*
   Works on the host: `crates/storage`, a store for settings and pairing keys, in Micro in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
   `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
@@ -253,11 +254,11 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
 - [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*
   Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11. `crates/storage/tests/update.rs` has point 10, the settings. Both run in the layouts of Micro and of both sizes of Lite.
-  The transfer over serial exists now, but only `scripts/update_test.sh` uses it: one break after 64 KiB and a restart.
-  Missing: all of it on the ESP32 over serial.
+  On the ESP32 over serial, in Micro: `scripts/update_test.sh board resets` reset the board 20 times at random moments of the transfer, the finish, the selection, the wait for the restart and the trial. Each time a whole version started, and the update could go on or start again. The reset line stops the chip and not its power.
+  Missing: cuts of the real power, and each of the 11 points by itself on the ESP32.
 - [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks. *Partly done.*
-  Works on the computer and in the emulator: the release file, receive, resume, trial, confirm and roll back, over the cable. A program can refuse an update while it is busy, has too little power or has an output on. It is asked before each part and before the restart, and both wait for it.
-  Missing: all of it on the ESP32, and a service that knows the power.
+  Works on the computer, in the emulator and on the ESP32: the release file, receive, resume, trial, confirm and roll back, over the cable. A program can refuse an update while it is busy, has too little power or has an output on. It is asked before each part and before the restart, and both wait for it.
+  Missing: a service that knows the power.
 
 ### M5 Packages and power
 
@@ -339,9 +340,9 @@ Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
   Proof: `ports/esp32/chip/src/layout.rs` is the only place with addresses, and its tests hold the places of all four layouts.
 - [x] **L2** Lite runs, in 1 MiB and in 512 KiB.
   Proof on the ESP32: `kernel-test`, `start-test`, `crash-test` and `board-test` pass in both sizes, an update that hangs goes back, and the flash behind the profile is unchanged.
-- [ ] **L3** Lite keeps settings and takes signed updates by cable. *Partly done.*
+- [x] **L3** Lite keeps settings and takes signed updates by cable.
   Proof on the ESP32: the settings, and the part on the device that checks and writes a signed update, pass in both sizes, with [these results](../benchmarks/lite-updates-esp32.txt).
-  Missing: the transfer over the cable, see [M4](#m4-auris-ota-core-over-serial).
+  Over the cable, `scripts/update_test.sh board` passes in both sizes, with [these results](../benchmarks/updates-over-cable-esp32.txt).
 - [x] **N1** Smaller programs, without filler.
   Proof on the ESP32: `hello` takes about 40 KiB instead of 81, and in Micro it started 100 times in a row.
 - [x] **N2** Nano runs, with one slot.

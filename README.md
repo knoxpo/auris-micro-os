@@ -43,6 +43,8 @@ scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairi
 scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
 scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
 scripts/update_test.sh board                          # sign updates and send them over the cable with `auris ota`
+scripts/update_test.sh board load                     # measure that, and do it beside much text and after a flood of requests
+scripts/update_test.sh board resets 5                 # reset the board at 5 random moments of updates
 scripts/recovery_test.sh board                        # damage every slot, and bring a new program over the cable
 scripts/run.sh supervisor-test 60 "supervisor tests done"  # stop checking in and hang on purpose; restarts three times
 scripts/run.sh trial-test 180 "trial tests done"      # the self-test after an update, and the security epoch

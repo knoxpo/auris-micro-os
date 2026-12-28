@@ -60,7 +60,7 @@ board = "boards/device.toml"
 
 Lite has no place for radio data. The size may be smaller than the flash of the target, but not larger. Auris then writes nothing behind it.
 
-Lite passed its first tests on the ESP32 in both sizes. The store for settings and the signed update pass there too, also after 12 resets in the middle of the test in each size. With 188 KiB for a program, there is room for both: `ota-test`, which checks and also makes signatures, takes 112 KiB. Our only board has 4 MB of flash, so a chip with less was never tried.
+Lite passed its first tests on the ESP32 in both sizes. The store for settings and the signed update pass there too, also after 12 resets in the middle of the test in each size. [Updates over the cable](../ota/cable.md) work in both sizes. With 188 KiB for a program, there is room for both: `ota-test`, which checks and also makes signatures, takes 112 KiB. Our only board has 4 MB of flash, so a chip with less was never tried.
 
 ## Nano
 

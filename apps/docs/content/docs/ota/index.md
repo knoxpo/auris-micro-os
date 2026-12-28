@@ -11,7 +11,7 @@ Auris OTA is the part of Auris for updates. Its base is a bootloader with two sl
 On the branch of phase 4, a device also takes signed updates:
 
 - [Take an update](updates.md) describes the part that checks and writes one. Its test passed on the ESP32 with the profiles `micro` and `lite`.
-- [Updates over the cable](cable.md) describes how one gets there with [`auris ota`](../cli/ota.md). **It has not run on the ESP32 yet**, only in the emulator.
+- [Updates over the cable](cable.md) describes how one gets there with [`auris ota`](../cli/ota.md). It passed on the ESP32 with `micro` and both sizes of `lite`.
 
 **There is no transfer by radio.** A device cannot receive an update from a phone or a network. [`auris flash`](../cli/flash.md) is not an update: it always writes to slot A, without a signature.
 

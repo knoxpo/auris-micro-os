@@ -19,7 +19,7 @@ auris ota sign                                      # for each version
 auris ota install target/auris/lamp-0.2.0.ota
 ```
 
-**This has not run on the ESP32 yet.** It works on the computer against simulated flash, and in the emulator.
+This works on the ESP32, from a Mac. [What was tested](../ota/cable.md#what-is-tested) has the details.
 
 ## auris ota key
 
@@ -74,7 +74,7 @@ The file holds these bytes. Numbers have the lowest byte first:
 
 ## auris ota install
 
-Checks the file, asks the device who it is, sends the release, and waits until the new version has proved itself. For 100 KiB, expect about 20 seconds: 12 for the transfer, and the rest for the restart and the trial.
+Checks the file, asks the device who it is, sends the release, and waits until the new version has proved itself. For 104 KiB, this took 20 seconds on the ESP32: 12 for the transfer, and the rest for the offer, the restart and the trial.
 
 If the cable comes off or you press Ctrl-C during the transfer, the device goes on with its old version. Run the same command again, and it continues where the device last saved its progress, at most 64 KiB back.
 

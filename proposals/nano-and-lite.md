@@ -1,11 +1,11 @@
 # Proposal: Nano and Lite beside Micro
 
-Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1, L2,
+Status: agreed on 27 December 2026: Lite first, then Nano with one slot. L1, L2, L3,
 N1 and N2 are done, with [these results](../benchmarks/lite-and-nano-esp32.txt)
 on the ESP32. The cut write of N2 was a killed `auris flash`. Nobody has pulled the cable yet.
-L3 is partly built: the settings, and the part on the device that checks and writes a signed update.
-Both pass on the ESP32, with [these results](../benchmarks/lite-updates-esp32.txt). **Nothing sends an
-update over the cable yet.** `auris flash` writes without a signature.
+For L3, there are results of [the settings and of writing an update](../benchmarks/lite-updates-esp32.txt),
+and of [updates over the cable](../benchmarks/updates-over-cable-esp32.txt). `auris flash` still writes
+without a signature.
 
 Micro waits for its Bluetooth tests. Nano and Lite have no radio, and the parts that they need
 from phases 0, 1 and 3 work on the ESP32 already. So they can go ahead beside Micro. The PRD has
@@ -21,8 +21,8 @@ Micro as the only profile of version 0.1. This changes that.
 | Program slots | One | Two, with a trial and the way back | Two |
 | Settings that last | About 3 KiB | About 9 KiB | About 18 KiB |
 | Place for pairing keys | No | Yes | Yes |
-| Updates by cable, today | With `auris flash`, not signed | The same | The same |
-| Signed updates by cable, planned | No | Yes, once the transfer exists | Yes, once the transfer exists |
+| Updates with `auris flash`, not signed | Yes | Yes | Yes |
+| Signed updates by cable, with `auris ota` | No | Yes | Yes |
 | Bluetooth | No | No | Yes |
 
 ## What was measured
@@ -197,8 +197,7 @@ written.
 **L3. Lite keeps settings and takes signed updates by cable.** This uses the storage and the update
 of phase 4. Done when: the power-cut tests of phase 4 pass in the Lite layout. They do, on the computer,
 and `storage-test` and `ota-test` pass on the ESP32.
-Still missing: the transfer over the cable, which phase 4 does not have yet.
-Until then, only `ota-test` updates a program, with a copy of its own image.
+`scripts/update_test.sh board` sends signed updates over the cable, and passes there in both sizes.
 
 **N1. Smaller programs.** Remove the filler. Done when: `hello` takes less than 50 KiB, and starts
 100 times in a row on the ESP32. This helps Micro and Lite too.
@@ -213,7 +212,8 @@ it goes in after the flash driver.
 
 ## What L3 showed
 
-This is about the settings and the part on the device that takes an update. No update came over a cable.
+This is about the settings and the part on the device that takes an update. The updates over the cable came
+later, with [their own results](../benchmarks/updates-over-cable-esp32.txt).
 
 **On the ESP32**, all tests pass in all four layouts without a skip, and nothing behind the profile was
 written. In both sizes of Lite, 12 resets in the middle of `ota-test` did no harm. The
