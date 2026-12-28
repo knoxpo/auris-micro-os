@@ -28,7 +28,8 @@ host() {
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
-    /usr/bin/python3 -I scripts/power_cuts_test.py
+    /usr/bin/python3 -I scripts/power_cuts_test.py &&
+    /usr/bin/python3 -I scripts/cut_points_test.py
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
@@ -59,12 +60,13 @@ esp32() {
   build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
     no_paths_in_examples &&
     shell_leaves_its_mark &&
+    no_cut_points &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
     small &&
     refuses_unoptimised &&
-    scripts/own_code.sh && signed_start
+    scripts/own_code.sh && signed_start && cut_points
 }
 # The bootloader with signed start, for every layout, with a key that nobody has. It needs a little
 # more than 32 KiB, and only Nano has no room for that.
@@ -91,7 +93,7 @@ small() {
     export AURIS_PROFILE
     choose_layout || return
     tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test"
-    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
+    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test update-power trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
         scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-$test" 0.0.1 \
@@ -136,6 +138,28 @@ shell_leaves_its_mark() {
     echo "it has the mark of a shell, and no shell"
     return 1
   fi
+}
+# The code that stops the chip at a point of an update is only for `update_test.sh points` and `pull`. All
+# programs here were built together, so one that asked for it would have put it into each of them.
+no_cut_points() {
+  local built=target/esp32/xtensa-esp32-none-elf/release
+  if LC_ALL=C grep -lF "cut points: " "$built/auris-bootloader-esp32" $(ls -d examples/esp32/* | sed "s#examples/esp32/#$built/example-esp32-#"); then
+    echo "it can be stopped at the points of an update"
+    return 1
+  fi
+}
+# With it, both programs build in every layout with two slots, and the check above would find it.
+cut_points() {
+  local AURIS_PROFILE name built=target/esp32/xtensa-esp32-none-elf/release
+  for AURIS_PROFILE in micro lite-1m lite-512k; do
+    export AURIS_PROFILE
+    choose_layout || return
+    build_esp32 -p auris-bootloader-esp32 -p example-esp32-update-test $layout_args \
+      --features auris-chip-esp32/cut-points || return
+    for name in auris-bootloader-esp32 example-esp32-update-test; do
+      LC_ALL=C grep -qF "cut points: " "$built/$name" || { echo "$name with cut-points has no text of it"; return 1; }
+    done
+  done
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {
