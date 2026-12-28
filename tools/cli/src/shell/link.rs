@@ -3,6 +3,9 @@
 //!
 //! No command may run twice. So each one gets a session of its own: the device knows that session only
 //! until it restarts, and runs one number of it once. A frame that comes once more, or late, runs nothing.
+//!
+//! The shell of a release wants a signature for each command, and another one to sign in. So there one session
+//! goes on for all of them. Its numbers only rise, and the device runs none twice.
 
 use std::{
     collections::hash_map::RandomState,
@@ -12,13 +15,23 @@ use std::{
     time::{Duration, Instant},
 };
 
-use auris_link::{Receiver, encode, room};
-use auris_shell::{MAX_FRAME, MAX_LINE, Refusal, Reply, Request, State};
+use auris_link::{Receiver, encode};
+use auris_shell::{
+    ADDRESS_LEN, MAX_FRAME, MAX_LINE, MAX_TO_SIGN, RANDOM_LEN, Refusal, Reply, Request,
+    SIGNED_BUFFER, State, ToSign,
+};
 
-use crate::{monitor, output::Failure, serial::Serial};
+use crate::{
+    monitor,
+    ota::key::{self, PrivateKey},
+    output::Failure,
+    serial::Serial,
+};
 
 /// How often each request is sent, and how long to wait for an answer.
 const OPEN: (u32, Duration) = (8, Duration::from_millis(1000));
+/// The device checks the signature first, which takes 0.2 seconds.
+const SIGN_IN: (u32, Duration) = (6, Duration::from_millis(1500));
 const LIST: (u32, Duration) = (5, Duration::from_millis(1000));
 const RUN: (u32, Duration) = (10, Duration::from_millis(1500));
 /// How often to ask for the end of a command that has started. It answers after that end, however long the
@@ -26,6 +39,12 @@ const RUN: (u32, Duration) = (10, Duration::from_millis(1500));
 const STARTED: Duration = Duration::from_millis(3000);
 /// The rest of a frame does not come any more after this long.
 const QUIET: Duration = Duration::from_millis(1000);
+/// The device forgets who signed in after five minutes without a command. This is a little earlier.
+const SIGNED_IN: Duration = Duration::from_secs(4 * 60);
+/// Behind this number, a new session starts. The numbers of one must not start again.
+const LAST_NUMBER: u16 = 60_000;
+/// How often to sign in anew, if the device has restarted in between.
+const AGAIN: u32 = 3;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
@@ -52,6 +71,8 @@ pub enum End {
     WrongArguments,
     /// No shell answers. No command was sent.
     Silent,
+    /// Nobody could sign in, or the device did not take a signature. This says why. No command ran.
+    Locked(String),
     /// The command was sent, and may have run or not.
     Unknown,
     /// It has started, and nobody waits for it any more.
@@ -90,6 +111,8 @@ impl Command {
 enum Step {
     /// With the line to run after that.
     Open(Option<String>),
+    /// With the device that asks for it, and the line to run after that.
+    SignIn(Box<Locked>, Option<String>),
     List(u8),
     Run {
         line: String,
@@ -100,9 +123,23 @@ enum Step {
     },
 }
 
+/// A session with a shell that wants signatures.
+#[derive(Clone)]
+struct Locked {
+    session: u32,
+    address: [u8; ADDRESS_LEN],
+    random: [u8; RANDOM_LEN],
+    /// The number of commands is not known before somebody has signed in.
+    device: Device,
+    /// The last time that the device did something in it.
+    used: Instant,
+}
+
 struct Asked {
     step: Step,
     number: u16,
+    /// The frame, which is the same each time.
+    bytes: Vec<u8>,
     tries: u32,
     since: Instant,
 }
@@ -114,6 +151,14 @@ pub struct Link {
     session: u32,
     number: u16,
     asked: Option<Asked>,
+    /// The file of the key, if somebody has named one.
+    key_file: Option<PathBuf>,
+    /// With the name of the program that it belongs to.
+    key: Option<(String, PrivateKey)>,
+    /// Where somebody has signed in.
+    signed_in: Option<Box<Locked>>,
+    /// How often the device forgot the session while somebody signed in.
+    again: u32,
     /// Whether anything ever arrived.
     pub heard: bool,
 }
@@ -131,7 +176,8 @@ pub fn check(line: &str) -> Result<(), &'static str> {
 }
 
 impl Link {
-    pub fn open_port(port: &Path) -> Result<Self, Failure> {
+    /// `key_file` signs, if the device asks for it. Without one, it is the key with the name of the program.
+    pub fn open_port(port: &Path, key_file: Option<PathBuf>) -> Result<Self, Failure> {
         let serial = Serial::open(port)?;
         serial.release().map_err(|e| monitor::lost(port, &e))?;
         Ok(Self {
@@ -140,22 +186,41 @@ impl Link {
             splitter: Splitter::default(),
             session: 0,
             // Answers to an earlier `auris` may still arrive, so the numbers do not start the same.
-            number: random() as u16,
+            number: random() as u16 % (LAST_NUMBER / 2),
             asked: None,
+            key_file,
+            key: None,
+            signed_in: None,
+            again: 0,
             heard: false,
         })
     }
 
     /// Asks who is there.
     pub fn open(&mut self) -> Result<(), Failure> {
-        self.session = random() as u32;
-        self.ask(Step::Open(None))
+        self.start(None)
     }
 
     /// Runs this line, in a new session. It has to pass [`check`].
     pub fn run(&mut self, line: &str) -> Result<(), Failure> {
+        self.start(Some(line.to_owned()))
+    }
+
+    fn start(&mut self, line: Option<String>) -> Result<(), Failure> {
+        self.again = 0;
+        let good = |open: &Locked| open.used.elapsed() < SIGNED_IN && self.number < LAST_NUMBER;
+        if !self.signed_in.as_deref().is_some_and(good) {
+            self.new_session();
+        }
+        self.ask(Step::Open(line))
+    }
+
+    fn new_session(&mut self) {
+        self.signed_in = None;
         self.session = random() as u32;
-        self.ask(Step::Open(Some(line.to_owned())))
+        if self.number >= LAST_NUMBER {
+            self.number = random() as u16 % (LAST_NUMBER / 2);
+        }
     }
 
     pub fn list(&mut self, command: u8) -> Result<(), Failure> {
@@ -211,9 +276,42 @@ impl Link {
 
     fn ask(&mut self, step: Step) -> Result<(), Failure> {
         self.number = self.number.wrapping_add(1);
+        let (session, number) = (self.session, self.number);
+        let signature;
+        let request = match &step {
+            Step::Open(_) => Request::Open { session },
+            Step::List(command) => Request::List { command: *command },
+            Step::SignIn(open, _) => {
+                let key = self.key(&open.device.name)?;
+                signature = open.sign(number, None, key);
+                let (key, signature) = (key.id, &signature);
+                Request::SignIn {
+                    session,
+                    key,
+                    signature,
+                }
+            }
+            Step::Run { line, .. } => match self.signed_in.clone() {
+                None => Request::Run { session, line },
+                Some(open) => {
+                    signature = open.sign(number, Some(line), self.key(&open.device.name)?);
+                    let signature = &signature;
+                    Request::SignedRun {
+                        session,
+                        signature,
+                        line,
+                    }
+                }
+            },
+        };
+        let mut buffer = [0; SIGNED_BUFFER];
+        let bytes = encode(&mut buffer, request.kind(), number, |to| request.write(to))
+            .expect("the line was checked")
+            .to_vec();
         self.asked = Some(Asked {
             step,
-            number: self.number,
+            number,
+            bytes,
             tries: 0,
             since: Instant::now(),
         });
@@ -224,21 +322,47 @@ impl Link {
         let Some(asked) = &mut self.asked else {
             return Ok(());
         };
-        let session = self.session;
-        let request = match &asked.step {
-            Step::Open(_) => Request::Open { session },
-            Step::List(command) => Request::List { command: *command },
-            Step::Run { line, .. } => Request::Run { session, line },
-        };
-        let mut buffer = [0; room(4 + MAX_LINE)];
-        let bytes = encode(&mut buffer, request.kind(), asked.number, |to| {
-            request.write(to);
-        })
-        .expect("the line was checked");
         asked.tries += 1;
         asked.since = Instant::now();
-        let written = self.serial.write(bytes);
+        let written = self.serial.write(&asked.bytes);
         written.map_err(|e: io::Error| monitor::lost(&self.port, &e))
+    }
+
+    /// The key for the program with this name. Read once.
+    fn key(&mut self, name: &str) -> Result<&PrivateKey, Failure> {
+        if self.key.as_ref().is_none_or(|(owner, _)| owner != name) {
+            let key = read_key(self.key_file.as_deref(), name)?;
+            self.key = Some((name.to_owned(), key));
+        }
+        Ok(&self.key.as_ref().expect("it is there now").1)
+    }
+
+    /// Goes on once a session is open and, if the device wants that, signed in to.
+    fn is_open(
+        &mut self,
+        device: Device,
+        line: Option<String>,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Failure> {
+        events.push(Event::Opened(device));
+        match line {
+            Some(line) => self.ask(Step::Run {
+                line,
+                next: 0,
+                has_started: false,
+            }),
+            None => {
+                self.asked = None;
+                Ok(())
+            }
+        }
+    }
+
+    /// Nobody can sign in, or the device did not take a signature.
+    fn locked(&mut self, why: impl Into<String>, events: &mut Vec<Event>) {
+        self.asked = None;
+        self.signed_in = None;
+        events.push(Event::End(End::Locked(why.into())));
     }
 
     fn ask_again(&mut self, events: &mut Vec<Event>) -> Result<(), Failure> {
@@ -247,6 +371,7 @@ impl Link {
         };
         let (tries, wait) = match asked.step {
             Step::Open(_) => OPEN,
+            Step::SignIn(..) => SIGN_IN,
             Step::List(_) => LIST,
             Step::Run {
                 has_started: true, ..
@@ -285,34 +410,89 @@ impl Link {
                 Step::Open(line),
                 Reply::Opened {
                     session,
-                    version: [major, minor, patch],
+                    version,
                     state,
                     commands,
                     name,
                 },
             ) if session == self.session => {
-                let number = format!("{major}.{minor}.{patch}");
-                let version = match state {
-                    State::Confirmed => format!("{number}, confirmed"),
-                    State::OnTrial => format!("{number}, on trial"),
-                    State::Unknown if (major, minor, patch) == (0, 0, 0) => {
-                        "of an unknown version".into()
-                    }
-                    State::Unknown => number,
-                };
-                events.push(Event::Opened(Device {
+                let line = line.take();
+                let device = Device {
                     name: name.to_owned(),
                     commands,
+                    version: describe(version, state),
+                };
+                self.signed_in = None;
+                self.is_open(device, line, events)?;
+            }
+            (
+                Step::Open(line),
+                Reply::Locked {
+                    session,
                     version,
-                }));
-                match line.take() {
-                    Some(line) => self.ask(Step::Run {
-                        line,
-                        next: 0,
-                        has_started: false,
-                    })?,
-                    None => self.asked = None,
+                    state,
+                    address,
+                    random,
+                    name,
+                },
+            ) if session == self.session => {
+                let line = line.take();
+                let version = describe(version, state);
+                if let Some(open) = &mut self.signed_in
+                    && (open.address, open.random) == (*address, *random)
+                    && open.device.name == name
+                {
+                    // The version can be confirmed by now.
+                    open.device.version = version;
+                    let device = open.device.clone();
+                    return self.is_open(device, line, events);
                 }
+                self.signed_in = None;
+                let open = Locked {
+                    session,
+                    address: *address,
+                    random: *random,
+                    device: Device {
+                        name: name.to_owned(),
+                        commands: 0,
+                        version,
+                    },
+                    used: Instant::now(),
+                };
+                if let Err(e) = self.key(name) {
+                    self.locked(e.message(), events);
+                    return Ok(());
+                }
+                self.ask(Step::SignIn(Box::new(open), line))?;
+            }
+            (Step::Open(_), Reply::Refused(Refusal::NoRandom)) => {
+                self.locked(NO_RANDOM, events);
+            }
+            (Step::SignIn(open, line), Reply::SignedIn { commands }) => {
+                let line = line.take();
+                let mut open = open.clone();
+                open.device.commands = commands;
+                open.used = Instant::now();
+                let device = open.device.clone();
+                self.signed_in = Some(open);
+                self.is_open(device, line, events)?;
+            }
+            // It has restarted since, or another program talks to it. No command was sent yet.
+            (Step::SignIn(_, line), Reply::Refused(Refusal::NoSession)) if self.again < AGAIN => {
+                let line = line.take();
+                self.again += 1;
+                self.new_session();
+                self.ask(Step::Open(line))?;
+            }
+            (Step::SignIn(open, _), Reply::Refused(why)) => {
+                let why = match why {
+                    Refusal::Signature => format!(
+                        "the device does not take this key for its shell. Its public half has to be among the `keys` of `shell::Access` with the same ID, and not among the keys for updates. The device is {}",
+                        open.device.name
+                    ),
+                    _ => "the device forgets again and again that somebody wants to sign in. Perhaps it keeps restarting, or another program talks to it".into(),
+                };
+                self.locked(why, events);
             }
             (
                 Step::List(_),
@@ -357,6 +537,9 @@ impl Link {
                 if missing > 0 {
                     events.push(Event::Missing(missing.into()));
                 }
+                if let Some(open) = &mut self.signed_in {
+                    open.used = Instant::now();
+                }
                 events.push(Event::End(match problem {
                     None => End::Worked,
                     Some(problem) => End::Failed(problem.to_owned()),
@@ -371,12 +554,75 @@ impl Link {
                     // talks to it. An earlier try may have run.
                     Refusal::NoSession | Refusal::TooLate if *has_started => End::Forgotten,
                     Refusal::NoSession | Refusal::TooLate => End::Unknown,
+                    Refusal::NotSignedIn | Refusal::Signature | Refusal::NoRandom => {
+                        End::Locked(NOT_TAKEN.into())
+                    }
                 }));
+                if matches!(why, Refusal::Unknown | Refusal::Arguments) {
+                    if let Some(open) = &mut self.signed_in {
+                        open.used = Instant::now();
+                    }
+                } else {
+                    self.signed_in = None;
+                }
                 self.asked = None;
             }
             _ => {}
         }
         Ok(())
+    }
+}
+
+impl Locked {
+    /// Signs this line, or signs in.
+    fn sign(&self, number: u16, line: Option<&str>, key: &PrivateKey) -> [u8; 64] {
+        let what = ToSign {
+            key: key.id,
+            address: &self.address,
+            random: &self.random,
+            session: self.session,
+            number,
+            name: &self.device.name,
+            line,
+        };
+        let mut buffer = [0; MAX_TO_SIGN];
+        key.sign(what.write(&mut buffer).expect("both were checked"))
+    }
+}
+
+const NO_RANDOM: &str = "nobody can sign in, because the device has no random numbers. Something else in the program holds the ADC, which makes them while the radio is off";
+const NOT_TAKEN: &str = "the device did not take the signature, so the command did not run";
+
+/// The key that signs for the shell of a program with this name. The name comes from the device.
+fn read_key(file: Option<&Path>, name: &str) -> Result<PrivateKey, Failure> {
+    if let Some(file) = file {
+        return PrivateKey::read(file);
+    }
+    let own = format!("{name}-shell");
+    let file = match key::check_name(&own) {
+        Ok(()) => key::default_file(&own)?,
+        Err(_) => {
+            return Err(Failure::failed(
+                "the shell of this device asks for a signature. `--key <file>` names the key, because the name of the program cannot be that of a file",
+            ));
+        }
+    };
+    if !file.exists() {
+        return Err(Failure::failed(format!(
+            "the shell of this device asks for a signature, and there is no key {}. `auris ota key {own} --id 2` makes one. Its public half has to be among the `keys` of `shell::Access` before the release is built. `--key` names another file",
+            file.display()
+        )));
+    }
+    PrivateKey::read(&file)
+}
+
+fn describe([major, minor, patch]: [u16; 3], state: State) -> String {
+    let number = format!("{major}.{minor}.{patch}");
+    match state {
+        State::Confirmed => format!("{number}, confirmed"),
+        State::OnTrial => format!("{number}, on trial"),
+        State::Unknown if (major, minor, patch) == (0, 0, 0) => "of an unknown version".into(),
+        State::Unknown => number,
     }
 }
 

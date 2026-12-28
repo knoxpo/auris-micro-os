@@ -8,8 +8,9 @@
 //! its own in [`Commands`]. They get a value that this package only passes on, without its type. In a program, it
 //! is the `ThreadCx` of the thread of the shell.
 //!
-//! **The shell is open to whoever has the cable.** So [`Shell::new`] leaves a mark in the program, and
-//! `auris ota sign` refuses each program that has it. See [`is_in_image`].
+//! **[`Shell`] is open to whoever has the cable.** So it leaves a mark in the program, and `auris` refuses to
+//! make a release of it. See [`kind_in_image`]. A release has a [`SignedShell`] or none. That one runs only what
+//! the owner of a key has signed, and has no prompt. No outside expert has reviewed it.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -20,11 +21,13 @@ mod out;
 mod program;
 mod records;
 mod shell;
+mod signed;
 
-pub use commands::{Activity, Device, NotChanged, Thread};
-pub use mark::is_in_image;
+pub use commands::{Activity, Device, Groups, NotChanged, Thread};
+pub use mark::{Kind, kind_in_image, leave_without_key};
 pub use message::{
-    BUFFER, MAX_FRAME, MAX_LINE, MAX_NAME, MAX_OUTPUT, Refusal, Reply, Request, State,
+    ADDRESS_LEN, BUFFER, MAX_FRAME, MAX_LINE, MAX_NAME, MAX_OUTPUT, PUBLIC_KEY_LEN, RANDOM_LEN,
+    Refusal, Reply, Request, SIGNATURE_LEN, SIGNED_BUFFER, State,
 };
 pub use out::Out;
 pub use program::{
@@ -32,3 +35,4 @@ pub use program::{
 };
 pub use records::latest_before;
 pub use shell::Shell;
+pub use signed::{Guard, MAX_TO_SIGN, SignedShell, ToSign};

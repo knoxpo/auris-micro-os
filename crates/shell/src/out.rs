@@ -2,16 +2,22 @@
 
 use core::fmt;
 
-use auris_link::encode;
+use auris_link::{Writer, encode};
 
 use crate::message::{MAX_OUTPUT, REPLY, Reply};
 
 /// Sends one frame, or a piece of text that has room in the send buffer at once.
 pub type Send<'a> = &'a mut dyn FnMut(&[u8]);
 
+/// Not for a reply that only a shell with signatures sends.
 pub fn reply(reply: &Reply, number: u16, send: Send) {
+    frame(reply.kind(), number, &|to| reply.write_common(to), send);
+}
+
+/// Sends one frame.
+pub fn frame(kind: u8, number: u16, write: &dyn Fn(&mut Writer), send: Send) {
     let mut buffer = [0; REPLY];
-    if let Ok(bytes) = encode(&mut buffer, reply.kind(), number, |to| reply.write(to)) {
+    if let Ok(bytes) = encode(&mut buffer, kind, number, write) {
         send(bytes);
     }
 }

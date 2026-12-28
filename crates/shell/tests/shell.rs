@@ -6,7 +6,7 @@ use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
     Activity, App, Arguments, BUFFER, Command, Commands, Device, MAX_APP, MAX_COMMAND, MAX_FRAME,
-    MAX_LINE, NotChanged, Refusal, Reply, Request, Shell, State, Thread,
+    MAX_LINE, NotChanged, Refusal, Reply, Request, Shell, State, Thread, kind_in_image,
 };
 
 /// What the commands of the program get. It notes which of them ran.
@@ -212,6 +212,7 @@ fn answers(bytes: &[u8]) -> Vec<Answer> {
             }
             Reply::Ended { length, problem } => Answer::Ended(length, problem.map(Into::into)),
             Reply::Refused(why) => Answer::Refused(why),
+            other => panic!("only a shell with signatures sends {other:?}"),
         });
     }
     found
@@ -795,7 +796,9 @@ fn messages_come_back_and_only_whole_ones() {
                 146 => (3..=115).contains(&length),
                 147 => length == 3,
                 148 => length == 1,
+                149 => length == 1,
                 150 => length == 0,
+                151 => (50..=81).contains(&length),
                 _ => false,
             };
             assert_eq!(Reply::read(&frame).is_some(), is_reply, "{kind}, {length}");
@@ -820,12 +823,30 @@ fn a_name_that_does_not_fit_is_refused() {
 
 #[test]
 fn a_mark_is_found() {
-    let mark = b"\x01AurisShell\x01\x01";
-    let image = |parts: &[&[u8]]| auris_shell::is_in_image(&parts.concat());
-    assert!(image(&[b"code", mark, b"more"]));
-    // Also at both ends, and with a kind that does not exist yet.
-    assert!(image(&[mark]) && image(&[b"code", &mark[..12]]));
-    assert!(!image(&[b"code", &mark[..11], b"more"]) && !image(&[]));
+    use auris_shell::Kind;
+    let kind = |parts: &[&[u8]]| kind_in_image(&parts.concat());
+    let mark = |kind: u8| [&b"\x01AurisShell\x01"[..], &[kind]].concat();
+    let [open, signed, without_key] = [1, 2, 3].map(mark);
+    assert_eq!(kind(&[b"code", &open, b"more"]), Some(Kind::Open));
+    assert_eq!(kind(&[b"code", &signed]), Some(Kind::Signed));
+    assert_eq!(kind(&[&without_key]), Some(Kind::WithoutKey));
+    // A kind that does not exist yet, and a mark at the very end.
+    for unknown in [0, 4, 255] {
+        assert_eq!(kind(&[&mark(unknown), b"more"]), Some(Kind::Open));
+    }
+    assert_eq!(kind(&[b"code", &open[..12]]), Some(Kind::Open));
+    assert_eq!(kind(&[b"code", &open[..11], b"more"]), None);
+    assert_eq!(kind(&[]), None);
+    // The most open one counts, in any order.
+    for (one, other, expected) in [
+        (&open, &signed, Kind::Open),
+        (&open, &without_key, Kind::Open),
+        (&signed, &without_key, Kind::WithoutKey),
+        (&signed, &signed, Kind::Signed),
+    ] {
+        assert_eq!(kind(&[one, b"code", other]), Some(expected));
+        assert_eq!(kind(&[other, b"code", one]), Some(expected));
+    }
 }
 
 /// Notes that it ran, with its arguments, and says so.

@@ -85,71 +85,85 @@ pub struct Call<'a, 'b> {
 
 pub const HELP: &str = "help";
 
-pub const BUILT_IN: [BuiltIn; 7] = [
-    BuiltIn {
-        name: "crashes",
-        arguments: "",
-        help: "Shows what the last crashes left behind",
-        numbers: &[],
-        run: crashes,
-    },
-    BuiltIn {
-        name: HELP,
-        arguments: "[app]",
-        help: "Lists the commands, all or those of one app",
-        numbers: &[],
-        // The function `run` does it, because it needs the commands of the program.
-        run: |_, _| Ok(()),
-    },
-    BuiltIn {
-        name: "priority",
-        arguments: "<thread> <1 to 30>",
-        help: "Changes the priority of a thread, until the restart",
-        // The device knows which threads there are.
-        numbers: &[0..=u8::MAX, 1..=30],
-        run: priority,
-    },
-    BuiltIn {
-        name: "restart",
-        arguments: "",
-        help: "Switches the outputs off, and restarts",
-        numbers: &[],
-        run: restart,
-    },
-    BuiltIn {
-        name: "threads",
-        arguments: "",
-        help: "Lists the threads, and how deep their stacks went",
-        numbers: &[],
-        run: threads,
-    },
-    BuiltIn {
-        name: "uptime",
-        arguments: "",
-        help: "Says how long the device has run",
-        numbers: &[],
-        run: uptime,
-    },
-    BuiltIn {
-        name: "version",
-        arguments: "",
-        help: "Says which version runs, and if it is on trial",
-        numbers: &[],
-        run: version,
-    },
-];
+const CRASHES: BuiltIn = BuiltIn {
+    name: "crashes",
+    arguments: "",
+    help: "Shows what the last crashes left behind",
+    numbers: &[],
+    run: crashes,
+};
+const LIST: BuiltIn = BuiltIn {
+    name: HELP,
+    arguments: "[app]",
+    help: "Lists the commands, all or those of one app",
+    numbers: &[],
+    // The function `run` does it, because it needs the commands of the program.
+    run: |_, _| Ok(()),
+};
+const PRIORITY: BuiltIn = BuiltIn {
+    name: "priority",
+    arguments: "<thread> <1 to 30>",
+    help: "Changes the priority of a thread, until the restart",
+    // The device knows which threads there are.
+    numbers: &[0..=u8::MAX, 1..=30],
+    run: priority,
+};
+const RESTART: BuiltIn = BuiltIn {
+    name: "restart",
+    arguments: "",
+    help: "Switches the outputs off, and restarts",
+    numbers: &[],
+    run: restart,
+};
+const THREADS: BuiltIn = BuiltIn {
+    name: "threads",
+    arguments: "",
+    help: "Lists the threads, and how deep their stacks went",
+    numbers: &[],
+    run: threads,
+};
+const UPTIME: BuiltIn = BuiltIn {
+    name: "uptime",
+    arguments: "",
+    help: "Says how long the device has run",
+    numbers: &[],
+    run: uptime,
+};
+const VERSION: BuiltIn = BuiltIn {
+    name: "version",
+    arguments: "",
+    help: "Says which version runs, and if it is on trial",
+    numbers: &[],
+    run: version,
+};
+
+/// All of them, by name.
+pub const ALL: [BuiltIn; 7] = [CRASHES, LIST, PRIORITY, RESTART, THREADS, UPTIME, VERSION];
+const LOOK: [BuiltIn; 5] = [CRASHES, LIST, THREADS, UPTIME, VERSION];
+
+/// The built-in commands that a shell has. The program holds no code of the others.
+#[derive(Clone, Copy)]
+pub struct Groups(pub(crate) &'static [BuiltIn]);
+
+impl Groups {
+    /// `help`, `version`, `uptime`, `threads` and `crashes`. They change nothing.
+    pub const LOOK: Self = Self(&LOOK);
+    /// Also `restart` and `priority`.
+    pub const LOOK_AND_CONTROL: Self = Self(&ALL);
+}
 
 /// Runs the command of this line. If its name or its arguments are not exact, nothing runs.
 pub fn run(
     line: &str,
     cx: &dyn Any,
+    built_in: &[BuiltIn],
     commands: &Commands,
     call: &mut Call,
 ) -> Result<Done, Refusal> {
     // As bytes, because searching in text takes more code.
     let mut rest = line.as_bytes();
     let first = word(&mut rest).unwrap_or_default();
-    let Some(command) = BUILT_IN.iter().find(|c| c.name.as_bytes() == first) else {
+    let Some(command) = built_in.iter().find(|c| c.name.as_bytes() == first) else {
         let command = commands.find(first, &mut rest).ok_or(Refusal::Unknown)?;
         let arguments = Arguments::new(rest, call.out);
         return (command.run)(cx, arguments).ok_or(Refusal::Arguments);
@@ -172,21 +186,21 @@ pub fn run(
     }
     call.out.start();
     if command.name == HELP {
-        help(commands, app, call.out);
+        help(built_in, commands, app, call.out);
     }
     Ok((command.run)(call, numbers))
 }
 
 // `Out` takes everything, so writing to it never fails.
 
-fn help(commands: &Commands, app: Option<&App>, out: &mut Out) {
+fn help(built_in: &[BuiltIn], commands: &Commands, app: Option<&App>, out: &mut Out) {
     if let Some(app) = app {
         for c in app.commands {
             describe(out, ["", c.name, c.arguments], c.help);
         }
         return;
     }
-    for c in &BUILT_IN {
+    for c in built_in {
         describe(out, ["", c.name, c.arguments], c.help);
     }
     for app in commands.apps {

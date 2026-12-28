@@ -84,7 +84,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     }?;
     port::check_free(&port)?;
     serial::on_ctrl_c(&STOP);
-    let mut link = Link::open_port(&port)?;
+    let mut link = Link::open_port(&port, options.value("--key").map(Into::into))?;
     match line {
         Some(line) => run_one(&mut link, &port, &line, &app, timeout, json),
         None => {
@@ -273,6 +273,7 @@ fn run_one(
         }
         End::Worked => return Ok(output),
         End::Silent => return Err(silent(port, link.heard)),
+        End::Locked(why) => return Err(Failure::failed(why)),
         End::UnknownCommand => return Err(Failure::usage(app.unknown())),
         End::WrongArguments => return Err(Failure::usage(app.wrong(line))),
         End::Failed(problem) => Failure::failed(problem),
@@ -473,6 +474,7 @@ impl<'a> Session<'a> {
             for event in events {
                 match event {
                     Event::Program(bytes) => session.program.add(&bytes, &mut session.above),
+                    Event::End(End::Locked(why)) => return Err(Failure::failed(why)),
                     Event::End(_) => return Err(silent(session.port, session.link.heard)),
                     Event::Opened(device) => {
                         session.device = device;
@@ -685,6 +687,7 @@ impl<'a> Session<'a> {
                         "the device does not answer, so the command did not run. Perhaps the earlier one still runs".into()
                     }
                     End::Silent => "the device does not answer, so the command did not run".into(),
+                    End::Locked(why) => why,
                     End::Unknown => NOT_KNOWN.into(),
                     End::Running => RUNNING.into(),
                     End::Forgotten => FORGOTTEN.into(),

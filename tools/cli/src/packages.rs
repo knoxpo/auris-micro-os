@@ -95,6 +95,15 @@ impl<'a> Packages<'a> {
         text(self.metadata, "target_directory").into()
     }
 
+    /// Whether the program is built with this feature of Auris.
+    pub fn has_feature(&self, feature: &str) -> bool {
+        let auris = self.by_name("auris").map(|p| text(p, "id"));
+        let nodes = list(&self.metadata["resolve"], "nodes");
+        nodes
+            .filter(|node| Some(text(node, "id")) == auris)
+            .any(|node| list(node, "features").any(|f| f == feature))
+    }
+
     /// Finds the source of Auris, and makes sure that this command belongs to it.
     pub fn system(&self) -> Result<System, Failure> {
         let mut found = self.all().filter(|p| text(p, "name") == "auris");

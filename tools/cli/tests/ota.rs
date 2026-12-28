@@ -1011,9 +1011,9 @@ fn write_program(name: &str, program: &[u8]) {
     fs::write(folder().join(name), flash).unwrap();
 }
 
-/// No option helps, and nothing is written. Until a shell can ask for a key, no release has one.
+/// No option helps, and nothing is written.
 #[test]
-fn a_program_with_a_shell_is_never_signed() {
+fn a_program_with_an_open_shell_is_never_signed() {
     let folder = folder();
     let run = |args: &[&str]| {
         let _making = MAKING.lock();
@@ -1021,8 +1021,16 @@ fn a_program_with_a_shell_is_never_signed() {
     };
     let mark = b"\x01AurisShell\x01";
     let end = SIZE as usize - mark.len();
+    const OPEN: &str = "a shell that is open to whoever has the cable";
+    const NO_KEY: &str = "nobody could use the shell of this release";
     // Anywhere in the program, and with a kind of shell that does not exist yet.
-    for (at, kind) in [(0, 1), (1000, 1), (1001, 2), (end - 1, 0)] {
+    for (at, kind, why) in [
+        (0, 1, OPEN),
+        (1000, 1, OPEN),
+        (1001, 9, OPEN),
+        (end - 1, 0, OPEN),
+        (1000, 3, NO_KEY),
+    ] {
         let mut program = device::image(2).to_vec();
         program[at..at + mark.len()].copy_from_slice(mark);
         program[at + mark.len()] = kind;
@@ -1035,10 +1043,24 @@ fn a_program_with_a_shell_is_never_signed() {
             &["--epoch", "0"],
         ] {
             let output = run(&[&sign[..], args].concat());
-            assert_ends(&output, 1, "a shell that is open to whoever has the cable");
+            assert_ends(&output, 1, why);
         }
         assert!(!folder.join("shell.ota").exists() && !folder.join("lamp-0.2.0.ota").exists());
     }
+    // One that asks for a signature is fine. But not beside an open one.
+    let mut program = device::image(2).to_vec();
+    program[1000..1000 + mark.len()].copy_from_slice(mark);
+    program[1000 + mark.len()] = 2;
+    write_program("shell.bin", &program);
+    let args = ["ota", "sign", "--product", "lamp", "--file", "shell.bin"];
+    let more = ["--out", "signed-shell.ota", "--epoch", "0"];
+    let output = run(&[&args[..], &more].concat());
+    assert_ends(&output, 0, "shell    only for the owner of a key");
+    program[2000..2000 + mark.len()].copy_from_slice(mark);
+    program[2000 + mark.len()] = 1;
+    write_program("shell.bin", &program);
+    let more = ["--out", "two-shells.ota", "--epoch", "0"];
+    assert_ends(&run(&[&args[..], &more].concat()), 1, OPEN);
     // One byte of the mark is another one, so it is no mark.
     let mut program = device::image(2).to_vec();
     program[1000..1000 + mark.len()].copy_from_slice(mark);

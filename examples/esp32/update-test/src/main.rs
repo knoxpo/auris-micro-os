@@ -62,7 +62,18 @@ fn updates(cx: ThreadCx) -> ! {
     {
         const ACCESS: auris::shell::Access = auris::shell::Access {
             product: PRODUCT.name,
+            // The second is the key of the updates, which no program should name here. The shell refuses it.
+            keys: &[
+                (
+                    2,
+                    *include_bytes!(concat!(env!("OUT_DIR"), "/shell-key.pub")),
+                ),
+                PRODUCT.keys[0],
+            ],
         };
+        #[cfg(feature = "pretend-noise")]
+        // The emulator has no noise source, so nobody could sign in there.
+        auris_chip_esp32::random::pretend_noise();
         update::with_shell(cx, &PRODUCT, ready, &ACCESS, auris::shell::commands![])
     }
     #[cfg(not(feature = "shell"))]

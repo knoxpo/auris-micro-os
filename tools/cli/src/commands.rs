@@ -37,6 +37,11 @@ const LOCKED: Flag = flag(
     "",
     "fail if Cargo.lock would change. For automatic builds",
 );
+const RELEASE: Flag = flag(
+    "--release",
+    "",
+    "make a release. auris.toml says what it does with a shell: signed or off",
+);
 const PORT: Flag = flag(
     "--port",
     "<PORT>",
@@ -118,7 +123,7 @@ Compiles the project in the current folder and its bootloader, checks them, and 
 target/auris/flash.bin, which holds the start of flash with both. It reports how much flash
 and memory they take, what is in the program and why, and also writes that to
 target/auris/report.json.",
-        options: &[LOCKED],
+        options: &[RELEASE, LOCKED],
         example: "auris build --locked",
         run: build::run,
     },
@@ -139,6 +144,7 @@ project. Without --signed-start, it stays on or off as it is on the board.",
                 "<on|off>",
                 "turn signed start on or off. On needs a key from `auris start-key`",
             ),
+            RELEASE,
             flag("--no-build", "", "write the result of the last build"),
             flag(
                 "--dry-run",
@@ -199,6 +205,11 @@ if no shell answers, the time is over, or nobody knows if the command ran.",
                 "--timeout",
                 "<N>",
                 "wait this many seconds for the end of <command>, and not 60",
+            ),
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
             ),
         ],
         example: "auris shell \"priority 1 5\"",
@@ -367,6 +378,7 @@ writes only slot A, checks the SHA-256, and starts the program. It cannot check 
 anybody with the cable can do this. After a break, the same command goes on where it stopped.",
         options: &[
             PORT,
+            RELEASE,
             flag("--no-build", "", "send the result of the last build"),
             LOCKED,
         ],

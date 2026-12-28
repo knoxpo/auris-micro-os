@@ -11,11 +11,11 @@ use auris_ota_link::State;
 use auris_pack::signing;
 
 use crate::{
-    build,
+    build::{self, Wanted},
     commands::Options,
     monitor,
     output::{Failure, object, string},
-    port, project, serial, start_key, ui,
+    port, project, release_shell, serial, start_key, ui,
 };
 use key::PrivateKey;
 use link::Link;
@@ -78,6 +78,14 @@ pub fn key(options: &Options, json: bool) -> Result<String, Failure> {
         "{first}\n  private  {}\n  public   {shown}",
         private.display()
     );
+    // A name that `auris shell` looks for.
+    if name.ends_with("-shell") {
+        return Ok(format!(
+            "{}\n\nThe private key is not encrypted. Whoever has that file can use the shell of your devices, and\nwithout it nobody can. Keep a copy in a safe place, and never put it into Git.\nThe public key belongs into the program, among the `keys` of its `shell::Access`. It must not be\namong those of `update::Product`, or the shell refuses it:\n\n  ({}, *include_bytes!(\"../{name}.pub\"))",
+            ui::result(&text),
+            key.id
+        ));
+    }
     Ok(format!(
         "{}\n\nThe private key is not encrypted. Whoever has that file can sign updates for your devices, and\nwithout it nobody can. Keep a copy in a safe place, and never put it into Git.\nThe public key belongs into the program, among the `keys` of its `update::Product`:\n\n  ({}, *include_bytes!(\"../{name}.pub\"))",
         ui::result(&text),
@@ -124,22 +132,23 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         None => {
             let locked = options.has("--locked");
             let image = if options.has("--no-build") {
-                build::existing(locked)?
+                build::existing(locked, true)?
             } else {
-                build::build(locked, false, None)?.0
+                build::build(Wanted {
+                    locked,
+                    release: true,
+                    ..Wanted::default()
+                })?
+                .0
             };
             (image.flash, image.folder)
         }
     };
     let (layout, record, image) = release::image_in(&flash)?;
-    // Every release for an update goes through here, whichever command built the program. Until a shell can
-    // ask for a key, no option allows one. `auris flash` still writes such a program, also a signed one, and
-    // only warns: development needs that.
-    if auris_shell::is_in_image(image) {
-        return Err(Failure::failed(
-            "this program has a shell that is open to whoever has the cable, so it cannot be a release. Build it without the feature `shell` of `auris`, and without the thread that calls `shell::over_cable` or `update::with_shell`",
-        ));
-    }
+    // Every release for an update goes through here, whichever command built the program. No option allows an
+    // open shell.
+    let shell = auris_shell::kind_in_image(image);
+    release_shell::check(shell, None)?;
     let epoch = epoch(given_epoch, image)?;
     let build: String = record.sha256[..8]
         .iter()
@@ -190,6 +199,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
             ("epoch", epoch.to_string()),
             ("build", string(&build)),
             ("image_bytes", image.len().to_string()),
+            ("shell", string(release_shell::word(shell))),
             (
                 "start_key",
                 start.as_ref().map_or("null".into(), |id| string(id)),
@@ -204,7 +214,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         .collect();
     let shown = out.strip_prefix(&here).unwrap_or(&out).display();
     Ok(ui::result(&format!(
-        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}{}",
+        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}{}{}",
         key.id,
         layout.name,
         boards.join(", "),
@@ -212,6 +222,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         start.map_or(String::new(), |id| format!(
             "\n  start    also signed with start key {id}"
         )),
+        release_shell::text(shell).map_or(String::new(), |text| format!("\n  shell    {text}")),
     )))
 }
 

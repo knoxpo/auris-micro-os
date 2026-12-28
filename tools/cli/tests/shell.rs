@@ -7,13 +7,13 @@ mod common;
 use std::{
     any::Any,
     fmt::Write as _,
-    fs::File,
+    fs::{self, File},
     io::{Read, Write},
     os::fd::AsRawFd,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::{self, JoinHandle, sleep},
@@ -23,10 +23,11 @@ use std::{
 use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
-    Activity, App, Arguments, BUFFER, Commands, Device, MAX_FRAME, NotChanged, Reply, Request,
-    Shell, State, Thread,
+    Activity, App, Arguments, BUFFER, Commands, Device, Groups, Guard, MAX_FRAME, NotChanged,
+    Reply, Request, SIGNED_BUFFER, Shell, SignedShell, State, Thread,
 };
 use common::{Board, CTRL_C, DOWN, ENTER, MAKING, Terminal, UP, auris};
+use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
 
 /// What happens to a frame on the way.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,6 +98,37 @@ struct Hardware {
     outputs_on: bool,
     /// Whether the outputs were off at each restart.
     restarts: Vec<bool>,
+    /// Microseconds since the start.
+    now: u64,
+    /// The public keys of the shell, with their IDs.
+    keys: Vec<(u32, Vec<u8>)>,
+    /// Counts up, so that each session gets others. None is a chip without a noise source.
+    random: Option<u8>,
+    checks: usize,
+}
+
+impl Guard for Hardware {
+    fn random(&mut self) -> Option<[u8; 32]> {
+        let number = self.random.as_mut()?;
+        *number += 1;
+        Some([*number; 32])
+    }
+
+    fn address(&mut self) -> [u8; 6] {
+        [2, 0, 0, 0, 0, 1]
+    }
+
+    fn is_signed(&mut self, key: u32, message: &[u8], signature: &[u8; 64]) -> bool {
+        self.checks += 1;
+        let Some((_, key)) = self.keys.iter().find(|(id, _)| *id == key) else {
+            return false;
+        };
+        let key = VerifyingKey::from_sec1_bytes(key).unwrap();
+        let signature = Signature::from_slice(signature).unwrap();
+        key.verify(message, &signature).is_ok()
+    }
+
+    fn rest(&mut self) {}
 }
 
 impl Device for Hardware {
@@ -105,7 +137,7 @@ impl Device for Hardware {
     }
 
     fn uptime(&mut self) -> u64 {
-        61_000_000
+        self.now
     }
 
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {
@@ -159,6 +191,8 @@ struct Chip {
     line: Reader<BUFFER>,
     commands: &'static Commands,
     shell: Shell,
+    /// The shell of a release, in place of the other one.
+    signed: Option<(SignedShell, Reader<SIGNED_BUFFER>)>,
     /// A program without a shell.
     has_none: bool,
     /// Frames that came and went.
@@ -185,11 +219,16 @@ impl Chip {
                 changes: 0,
                 outputs_on: true,
                 restarts: Vec::new(),
+                now: 61_000_000,
+                keys: Vec::new(),
+                random: Some(0),
+                checks: 0,
             },
             levels: Levels::default(),
             line: Reader::new(),
             commands: NONE,
             shell: Shell::new("lamp", NONE),
+            signed: None,
             has_none: false,
             requests: 0,
             replies: 0,
@@ -210,7 +249,23 @@ impl Chip {
         }
     }
 
+    /// A release that takes the key of [`signer`].
+    fn release() -> Self {
+        let mut chip = Self::with_apps();
+        chip.hardware.keys = vec![(2, signer().1.clone())];
+        chip.signed = Some(Self::signed(APPS));
+        chip
+    }
+
+    fn signed(commands: &'static Commands) -> (SignedShell, Reader<SIGNED_BUFFER>) {
+        let shell = SignedShell::new("lamp", Groups::LOOK_AND_CONTROL, commands);
+        (shell, Reader::new())
+    }
+
     fn reset(&mut self) {
+        if let Some(signed) = &mut self.signed {
+            *signed = Self::signed(self.commands);
+        }
         self.line = Reader::new();
         self.shell = Shell::new("lamp", self.commands);
     }
@@ -232,7 +287,11 @@ impl Chip {
         let (at, fate) = self.to_device;
         let fate = if at == number { fate } else { Arrives };
         for byte in bend(frame, fate, &mut self.late[0]) {
-            let Some(input) = self.line.take(byte) else {
+            let (input, signed) = match &mut self.signed {
+                Some((shell, line)) => (line.take(byte), Some(shell)),
+                None => (self.line.take(byte), None),
+            };
+            let Some(input) = input else {
                 continue;
             };
             let before = self.hardware.restarts.len();
@@ -249,8 +308,11 @@ impl Chip {
                     out(&[self.prints, &reply].concat());
                 }
             };
-            self.shell
-                .take(&input, &self.levels, &mut self.hardware, &mut send);
+            let (cx, hardware) = (&self.levels, &mut self.hardware);
+            match signed {
+                Some(shell) => shell.take(&input, cx, hardware, &mut send),
+                None => self.shell.take(&input, cx, hardware, &mut send),
+            }
             out(self.prints);
             if self.hardware.restarts.len() > before {
                 self.reset();
@@ -333,9 +395,40 @@ impl Drop for Running {
     }
 }
 
+/// The home folder with the key for the shell of `lamp`, and the public half of that key. `auris ota key`
+/// makes it, as a person would.
+fn signer() -> &'static (PathBuf, Vec<u8>) {
+    static MADE: OnceLock<(PathBuf, Vec<u8>)> = OnceLock::new();
+    MADE.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shell-keys");
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        for (name, id) in [
+            ("lamp-shell", "2"),
+            ("foreign", "2"),
+            ("other-id", "3"),
+            ("lamp", "1"),
+        ] {
+            let mut command = auris(&folder);
+            command.env("AURIS_HOME", folder.join("home"));
+            command.args(["ota", "key", name, "--id", id]);
+            let output = run(command);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            let what = match name.ends_with("-shell") {
+                true => "among the `keys` of its `shell::Access`",
+                false => "among the `keys` of its `update::Product`",
+            };
+            assert!(text(&output.stdout).contains(what), "{output:?}");
+        }
+        let public = fs::read(folder.join("lamp-shell.pub")).unwrap();
+        (folder.join("home"), public)
+    })
+}
+
 fn command(board: &Board, args: &[&str]) -> Command {
     board.unlock();
     let mut command = auris(Path::new("/"));
+    command.env("AURIS_HOME", &signer().0);
     // Without `lsof`, which would find this test itself at the port.
     command.env("PATH", "");
     command.args(["shell", "--port", &board.name]);
@@ -1048,6 +1141,8 @@ fn another_version_is_asked_for_its_commands() {
             let (length, problem) = (0, None);
             frame(number, Reply::Ended { length, problem })
         }
+        // An open shell gets nothing that is signed.
+        Some((_, Request::SignIn { .. } | Request::SignedRun { .. })) => unreachable!(),
         None => Vec::new(),
     });
     let mut terminal = Terminal::start(command(&device.board, &[]), 24, 100);
@@ -1262,4 +1357,153 @@ fn a_restart_in_the_middle_of_a_command_is_no_success() {
     });
     let output = run(command(&device.board, &["x"]));
     assert_ends(&output, 3, "", "nobody knows if it ended");
+}
+
+/// The key has the name of the program, and `auris` finds it by that.
+#[test]
+fn a_release_runs_what_its_owner_signs() {
+    let board = Running::new(Chip::release());
+    let changed = "worker has priority 5 until the next restart\n";
+    assert_ends(&board.run(&["priority 1 5"]), 0, changed, "");
+    assert_ends(&board.run(&["lights level 30"]), 0, "lights at 30\n", "");
+    assert_eq!(*board.chip().levels.lock().unwrap(), ["lights at 30"]);
+    assert_eq!(text(&board.run(&["threads"]).stdout).lines().count(), 10);
+    assert_ends(&board.run(&["rubbish"]), 2, "", "no such command");
+    assert_ends(&board.run(&["uptime 1"]), 2, "", "does not take these");
+    assert_ends(
+        &board.run(&["priority 0 5"]),
+        1,
+        "",
+        "belongs to the system",
+    );
+    let restarts = "the outputs are off, and the device restarts\n";
+    assert_ends(&board.run(&["restart"]), 0, restarts, "");
+    let chip = board.chip();
+    assert_eq!(chip.hardware.changes, 1);
+    assert_eq!(chip.hardware.restarts, [true]);
+}
+
+/// As for the open shell, and here signing in can go wrong as well.
+#[test]
+fn a_signed_command_runs_once_whatever_happens_to_a_frame() {
+    // Open, Sign in and Run, then two more that are asked again. And their answers.
+    let places = [(true, 4), (false, 6)].map(|(to_device, count)| {
+        (0..count).flat_map(move |at| FATES.map(|fate| (to_device, at, fate)))
+    });
+    let cases: Vec<_> = places.into_iter().flatten().collect();
+    all(cases.len(), |number| {
+        let case = cases[number];
+        let (to_device, at, fate) = case;
+        let mut chip = Chip::release();
+        if to_device {
+            chip.to_device = (at, fate);
+        } else {
+            chip.to_computer = (at, fate);
+        }
+        let board = Running::new(chip);
+        let output = board.run(&["priority 1 5"]);
+        assert_eq!(output.status.code(), Some(0), "{case:?}: {output:?}");
+        let chip = board.chip();
+        assert_eq!(chip.hardware.changes, 1, "{case:?}");
+        // One to sign in, and one for the command. What comes twice costs no other.
+        assert_eq!(chip.hardware.checks, 2, "{case:?}");
+        let whole = text(&output.stdout) == "worker has priority 5 until the next restart\n";
+        let said = text(&output.stderr).contains("bytes of the output got lost here");
+        assert!(whole != said, "{case:?}: {output:?}");
+        assert!(whole || (!to_device && at == 3), "{case:?}");
+    });
+}
+
+#[test]
+fn a_release_runs_nothing_for_another_key() {
+    let (home, _) = signer();
+    let key = |name: &str| home.join(format!("keys/{name}.key")).display().to_string();
+    let board = Running::new(Chip::release());
+    // With the same ID, with an ID that the device does not know, and the key for updates.
+    for name in ["foreign", "other-id", "lamp"] {
+        for args in [&["priority 1 5"][..], &["priority 1 5", "--json"]] {
+            let output = board.run(&[args, &["--key", &key(name)]].concat());
+            assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+            let said = text(&[output.stdout, output.stderr].concat());
+            assert!(
+                said.contains("does not take this key for its shell"),
+                "{said}"
+            );
+        }
+    }
+    let output = board.run(&["priority 1 5", "--key", &key("nobody")]);
+    assert_ends(&output, 1, "", "cannot read the private key");
+    // Without a key of this name, the message says how to get one.
+    let mut command = board.command(&["priority 1 5"]);
+    command.env("AURIS_HOME", "/no-auris");
+    let output = run(command);
+    assert_ends(
+        &output,
+        1,
+        "",
+        "`auris ota key lamp-shell --id 2` makes one",
+    );
+    assert_eq!(board.chip().hardware.changes, 0);
+    // The right one still works.
+    let output = board.run(&["priority 1 5", "--key", &key("lamp-shell")]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(board.chip().hardware.changes, 1);
+}
+
+#[test]
+fn nobody_signs_in_without_random_numbers() {
+    let mut chip = Chip::release();
+    chip.hardware.random = None;
+    let board = Running::new(chip);
+    let output = board.run(&["priority 1 5"]);
+    assert_ends(&output, 1, "", "the device has no random numbers");
+    let chip = board.chip();
+    assert_eq!((chip.hardware.changes, chip.hardware.checks), (0, 0));
+}
+
+/// The chip resets at each frame, before and after it has taken it.
+#[test]
+fn a_release_that_restarts_runs_nothing_twice() {
+    let cases = [
+        (0, false, 0, 1),
+        (0, true, 0, 1),
+        // Somebody signs in to the new one by themselves.
+        (1, false, 0, 1),
+        (1, true, 0, 1),
+        (2, false, 3, 0),
+        (2, true, 3, 1),
+    ];
+    all(cases.len(), |number| {
+        let (at, after, code, changes) = cases[number];
+        let mut chip = Chip::release();
+        chip.resets_at = Some((at, after));
+        let board = Running::new(chip);
+        let output = board.run(&["priority 1 5"]);
+        assert_eq!(output.status.code(), Some(code), "{number}: {output:?}");
+        assert_eq!(board.chip().hardware.changes, changes, "{number}");
+    });
+}
+
+/// One session goes on for all commands. After five minutes, or a restart, `auris` signs in anew.
+#[test]
+fn a_person_signs_in_once() {
+    let board = Running::new(Chip::release());
+    let mut terminal = board.open();
+    terminal.press("upt\t\r");
+    terminal.wait_for("1 min 1 s\n");
+    terminal.press("priority 1 5\r");
+    terminal.wait_for("has priority 5 until");
+    // One to sign in, and one for each command.
+    assert_eq!(board.chip().hardware.checks, 3);
+    board.chip().hardware.now += 6 * 60 * 1_000_000;
+    terminal.press("priority 1 6\r");
+    terminal.wait_for("has priority 6 until");
+    assert_eq!(board.chip().hardware.checks, 5);
+    board.chip().reset();
+    terminal.press("priority 1 7\r");
+    terminal.wait_for("has priority 7 until");
+    assert_eq!(board.chip().hardware.checks, 7);
+    assert_eq!(board.chip().hardware.changes, 3);
+    terminal.press("\x04");
+    assert_eq!(terminal.end(), Some(0));
 }

@@ -8,6 +8,8 @@
 //! | 16 | Open | The session, 4 bytes. The computer takes a random number |
 //! | 17 | List | The number of a command, 1 byte |
 //! | 18 | Run | The session, 4 bytes. Then the line as it was typed, 1 to 120 visible ASCII characters and spaces |
+//! | 19 | Sign in | The session, 4 bytes. The ID of the key, 4 bytes. The signature, 64 bytes |
+//! | 20 | Signed run | The session, 4 bytes. The signature, 64 bytes. Then the line, as for 18 |
 //!
 //! | Kind | Reply | Holds |
 //! |---|---|---|
@@ -16,9 +18,12 @@
 //! | 146 | Output | Its place in the output of this command, 2 bytes. Then 1 to 113 bytes of text |
 //! | 147 | Ended | How long the output was, 2 bytes. 1 if it worked and 0 if not, 1 byte. Then the reason if it did not, as text, up to 112 |
 //! | 148 | Refused | Why the command did not run, 1 byte |
+//! | 149 | Signed in | How many commands there are, 1 byte |
 //! | 150 | Started | Nothing. The command runs, so the device answers nothing else until it has ended |
+//! | 151 | Locked | The session, version and state, as for 144. The address of the device, 6 bytes. 32 random bytes. Then the name |
 //!
-//! 149 is kept for signing in.
+//! A shell that is open answers Open with 144, and one that asks for a signature with 151. The open one knows
+//! no 19 and 20. The other one refuses 18. [`ToSign`](crate::ToSign) has the bytes that are signed.
 //!
 //! No frame of the device is longer than 126 bytes, so that it fits into the send buffer at once.
 //! The place and the length of the output start again at 0 after 65,535.
@@ -34,6 +39,15 @@ pub const MAX_FRAME: usize = 126;
 pub const MAX_OUTPUT: usize = MAX_MESSAGE - 2;
 /// The reader of the line needs this many bytes for the longest request.
 pub const BUFFER: usize = room(4 + MAX_LINE);
+/// The same for a shell that asks for a signature.
+pub const SIGNED_BUFFER: usize = room(4 + SIGNATURE_LEN + MAX_LINE);
+/// A signature: R, then S of ECDSA with P-256, each with the highest byte first.
+pub const SIGNATURE_LEN: usize = 64;
+/// A public key as SEC1 writes it: 4, then X and Y with the highest byte first.
+pub const PUBLIC_KEY_LEN: usize = 65;
+/// How many random bytes the device makes for each session.
+pub const RANDOM_LEN: usize = 32;
+pub const ADDRESS_LEN: usize = 6;
 
 /// The frame adds 8 bytes, 1 for COBS and 2 zeros.
 pub(crate) const MAX_MESSAGE: usize = MAX_FRAME - 11;
@@ -47,6 +61,18 @@ pub enum Request<'a> {
     List { command: u8 },
     /// The number of the frame names this run. The same one again runs nothing, and gets the same end.
     Run { session: u32, line: &'a str },
+    /// The number of the frame is signed too.
+    SignIn {
+        session: u32,
+        key: u32,
+        signature: &'a [u8; SIGNATURE_LEN],
+    },
+    /// Like `Run`, with a signature.
+    SignedRun {
+        session: u32,
+        signature: &'a [u8; SIGNATURE_LEN],
+        line: &'a str,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +103,18 @@ pub enum Reply<'a> {
     Refused(Refusal),
     /// The command runs now. It can take any time, and only its output comes meanwhile.
     Started,
+    /// This session needs a signature of what is in here.
+    Locked {
+        session: u32,
+        version: [u16; 3],
+        state: State,
+        address: &'a [u8; ADDRESS_LEN],
+        random: &'a [u8; RANDOM_LEN],
+        name: &'a str,
+    },
+    SignedIn {
+        commands: u8,
+    },
 }
 
 /// How the running version is doing.
@@ -94,7 +132,7 @@ pub enum State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Refusal {
-    /// The device does not know this session, for example after a restart.
+    /// The device does not know this session, for example after a restart, or because it was too old.
     NoSession = 1,
     /// A later command ran already.
     TooLate = 2,
@@ -102,14 +140,23 @@ pub enum Refusal {
     Unknown = 3,
     /// The command does not take these arguments.
     Arguments = 4,
+    /// This needs a signature, and nobody has signed in.
+    NotSignedIn = 5,
+    /// The signature is wrong, or the device does not know this key.
+    Signature = 6,
+    /// The device has no noise source for random bytes, so nobody can sign in.
+    NoRandom = 7,
 }
 
 impl Refusal {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 7] = [
         Self::NoSession,
         Self::TooLate,
         Self::Unknown,
         Self::Arguments,
+        Self::NotSignedIn,
+        Self::Signature,
+        Self::NoRandom,
     ];
 }
 
@@ -129,6 +176,8 @@ impl<'a> Request<'a> {
             Self::Open { .. } => 16,
             Self::List { .. } => 17,
             Self::Run { .. } => 18,
+            Self::SignIn { .. } => 19,
+            Self::SignedRun { .. } => 20,
         }
     }
 
@@ -138,6 +187,24 @@ impl<'a> Request<'a> {
             Self::List { command } => to.put(&[*command]),
             Self::Run { session, line } => {
                 to.put(&session.to_le_bytes());
+                to.put(line.as_bytes());
+            }
+            Self::SignIn {
+                session,
+                key,
+                signature,
+            } => {
+                to.put(&session.to_le_bytes());
+                to.put(&key.to_le_bytes());
+                to.put(*signature);
+            }
+            Self::SignedRun {
+                session,
+                signature,
+                line,
+            } => {
+                to.put(&session.to_le_bytes());
+                to.put(*signature);
                 to.put(line.as_bytes());
             }
         }
@@ -151,15 +218,65 @@ impl<'a> Request<'a> {
             (17, &[command]) => Some(Self::List { command }),
             (18, message) => {
                 let (session, line) = message.split_first_chunk()?;
-                (1..=MAX_LINE).contains(&line.len()).then_some(())?;
                 Some(Self::Run {
                     session: u32::from_le_bytes(*session),
-                    line: text(line)?,
+                    line: whole_line(line)?,
                 })
             }
             _ => None,
         }
     }
+
+    /// Reads also those that only a shell with signatures takes.
+    // Apart, so that a program with an open shell does not hold it.
+    pub fn read_signed(frame: &Frame<'a>) -> Option<Self> {
+        if !matches!(frame.kind, 19 | 20) {
+            return Self::read(frame);
+        }
+        let (session, rest) = frame.message.split_first_chunk()?;
+        let session = u32::from_le_bytes(*session);
+        if frame.kind == 19 {
+            let (key, signature) = rest.split_first_chunk()?;
+            return Some(Self::SignIn {
+                session,
+                key: u32::from_le_bytes(*key),
+                signature: signature.try_into().ok()?,
+            });
+        }
+        let (signature, line) = rest.split_first_chunk()?;
+        Some(Self::SignedRun {
+            session,
+            signature,
+            line: whole_line(line)?,
+        })
+    }
+}
+
+fn whole_line(line: &[u8]) -> Option<&str> {
+    text(line).filter(|line| (1..=MAX_LINE).contains(&line.len()))
+}
+
+/// The start of both answers to Open.
+#[inline]
+fn who(session: u32, version: &[u16; 3], state: State, to: &mut Writer) {
+    to.put(&session.to_le_bytes());
+    for number in version {
+        to.put(&number.to_le_bytes());
+    }
+    to.put(&[state as u8]);
+}
+
+fn read_who(message: &[u8]) -> Option<(u32, [u16; 3], State, &[u8])> {
+    let (session, message) = message.split_first_chunk()?;
+    let (&[a, b, c, d, e, f, state], rest) = message.split_first_chunk()?;
+    let state = match state {
+        0 => State::Confirmed,
+        1 => State::OnTrial,
+        255 => State::Unknown,
+        _ => return None,
+    };
+    let version = [[a, b], [c, d], [e, f]].map(u16::from_le_bytes);
+    Some((u32::from_le_bytes(*session), version, state, rest))
 }
 
 impl<'a> Reply<'a> {
@@ -170,11 +287,35 @@ impl<'a> Reply<'a> {
             Self::Output { .. } => 146,
             Self::Ended { .. } => 147,
             Self::Refused(_) => 148,
+            Self::SignedIn { .. } => 149,
             Self::Started => 150,
+            Self::Locked { .. } => 151,
         }
     }
 
     pub fn write(&self, to: &mut Writer) {
+        match self {
+            Self::SignedIn { commands } => to.put(&[*commands]),
+            Self::Locked {
+                session,
+                version,
+                state,
+                address,
+                random,
+                name,
+            } => {
+                who(*session, version, *state, to);
+                to.put(*address);
+                to.put(*random);
+                to.put(name.as_bytes());
+            }
+            _ => self.write_common(to),
+        }
+    }
+
+    /// Writes nothing for a reply that only a shell with signatures sends.
+    // Apart, so that a program with an open shell does not hold those.
+    pub(crate) fn write_common(&self, to: &mut Writer) {
         match self {
             Self::Opened {
                 session,
@@ -183,11 +324,8 @@ impl<'a> Reply<'a> {
                 commands,
                 name,
             } => {
-                to.put(&session.to_le_bytes());
-                for number in version {
-                    to.put(&number.to_le_bytes());
-                }
-                to.put(&[*state as u8, *commands]);
+                who(*session, version, *state, to);
+                to.put(&[*commands]);
                 to.put(name.as_bytes());
             }
             Self::Command {
@@ -215,7 +353,7 @@ impl<'a> Reply<'a> {
                 }
             }
             Self::Refused(why) => to.put(&[*why as u8]),
-            Self::Started => {}
+            Self::Started | Self::SignedIn { .. } | Self::Locked { .. } => {}
         }
     }
 
@@ -225,19 +363,28 @@ impl<'a> Reply<'a> {
         }
         match (frame.kind, frame.message) {
             (144, message) => {
-                let (session, message) = message.split_first_chunk()?;
-                let (&[a, b, c, d, e, f, state, commands], name) = message.split_first_chunk()?;
+                let (session, version, state, message) = read_who(message)?;
+                let (&commands, name) = message.split_first()?;
                 Some(Self::Opened {
-                    session: u32::from_le_bytes(*session),
-                    version: [[a, b], [c, d], [e, f]].map(u16::from_le_bytes),
-                    state: match state {
-                        0 => State::Confirmed,
-                        1 => State::OnTrial,
-                        255 => State::Unknown,
-                        _ => return None,
-                    },
+                    session,
+                    version,
+                    state,
                     commands,
                     name: text(name).filter(|name| name.len() <= MAX_NAME)?,
+                })
+            }
+            (149, &[commands]) => Some(Self::SignedIn { commands }),
+            (151, message) => {
+                let (session, version, state, message) = read_who(message)?;
+                let (address, message) = message.split_first_chunk()?;
+                let (random, name) = message.split_first_chunk()?;
+                Some(Self::Locked {
+                    session,
+                    version,
+                    state,
+                    address,
+                    random,
+                    name: text(name).filter(|name| (1..=MAX_NAME).contains(&name.len()))?,
                 })
             }
             (145, message) => {

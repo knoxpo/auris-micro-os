@@ -277,6 +277,9 @@ dependencies = [
  "auris-boot",
  "auris-crash",
  "auris-link",
+ "auris-ota",
+ "auris-signature",
+ "p256",
 ]
 
 [[package]]
@@ -309,6 +312,7 @@ dependencies = [
  "auris-ota-link",
  "auris-runtime-esp32",
  "auris-shell",
+ "auris-signature",
  "auris-supervisor",
 ]
 
@@ -1111,6 +1115,7 @@ name = "example-esp32-update-test"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]

@@ -65,8 +65,10 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
 }
 
 /// The same with the shell beside it, in this one thread. The stack is [`STACK`] too. `commands` are those
-/// of the program, as for `shell::over_cable`. While one runs, no update goes on.
+/// of the program, as for `shell::over_cable`. While one runs, no update goes on. In a release with
+/// `release = "off"`, this is [`over_cable`].
 #[cfg(feature = "shell")]
+#[cfg_attr(feature = "shell-signed", inline(always))]
 pub fn with_shell(
     cx: ThreadCx,
     product: &Product,
@@ -74,10 +76,28 @@ pub fn with_shell(
     access: &crate::shell::Access,
     commands: &'static auris_shell::Commands,
 ) -> ! {
-    let mut shell = auris_shell::Shell::new(access.product, commands);
-    run(cx, product, ready, |cx, input| {
-        crate::shell::take(&mut shell, cx, input);
-    })
+    #[cfg(feature = "shell-off")]
+    {
+        let _ = (access, commands);
+        over_cable(cx, product, ready)
+    }
+    #[cfg(not(feature = "shell-off"))]
+    {
+        crate::shell::answers::look_for_keys(access);
+        beside_shell(cx, product, ready, access, commands)
+    }
+}
+
+#[cfg(all(feature = "shell", not(feature = "shell-off")))]
+fn beside_shell(
+    cx: ThreadCx,
+    product: &Product,
+    ready: fn() -> Result<(), NotReady>,
+    access: &crate::shell::Access,
+    commands: &'static auris_shell::Commands,
+) -> ! {
+    let mut shell = crate::shell::answers::Running::new(access, product.keys, commands);
+    run(cx, product, ready, |cx, input| shell.take(cx, input))
 }
 
 /// `beside` gets everything that arrives, also the requests of updates.

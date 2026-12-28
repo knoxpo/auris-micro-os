@@ -20,6 +20,8 @@ use auris::{
 /// The shell is open to whoever has the cable, so this is only for development.
 const ACCESS: Access = Access {
     product: env!("CARGO_PKG_NAME"),
+    // The keys for the shell of a release.
+    keys: &[],
 };
 
 #[auris::main(priority = 2, stack = shell::STACK, threads = [lights::run, heater::run])]

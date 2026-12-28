@@ -8,7 +8,7 @@ use core::{
 };
 
 use crate::{
-    commands::{BUILT_IN, HELP},
+    commands::{ALL, HELP},
     message::MAX_MESSAGE,
     out::Out,
 };
@@ -146,7 +146,7 @@ pub struct Commands {
 impl Commands {
     #[doc(hidden)]
     pub const fn new(apps: &'static [&'static App]) -> Self {
-        let mut count = BUILT_IN.len();
+        let mut count = ALL.len();
         let mut at = 0;
         while at < apps.len() {
             let name = apps[at].name;
@@ -204,8 +204,8 @@ impl Commands {
 
 const fn is_built_in(name: &str) -> bool {
     let mut at = 0;
-    while at < BUILT_IN.len() {
-        if same(BUILT_IN[at].name, name) {
+    while at < ALL.len() {
+        if same(ALL[at].name, name) {
             return true;
         }
         at += 1;
