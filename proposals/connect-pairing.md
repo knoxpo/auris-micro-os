@@ -348,7 +348,7 @@ proof and when the phone is in flash. No other code can make a `Paired` or the k
 | Transcript, both confirmations, shared key | As in RFC 9383 for P256-SHA256-HKDF-SHA256-HMAC-SHA256 |
 | Phone ID | The first 16 bytes of HKDF with "auris label code 1: phone id" |
 | Phone key | HKDF with "auris label code 1: phone key" |
-| `w0` and `w1` | As RFC 9383 recommends, decided on 28 December 2026. The exact bytes are [missing here](#missing) |
+| `w0` and `w1` | As RFC 9383 recommends, decided on 28 December 2026. The exact bytes, with test values, are in [from the label code to the keys](connect-label-keys.md) |
 | Keys of this connection | HKDF with "auris label code 1: key from auris device", and with "auris label code 1: key from auris app" |
 
 HKDF uses SHA-256, the shared key of the RFC as its input, no salt, and 32 bytes of output. [Two cases with every
@@ -481,12 +481,8 @@ and the two test programs keep their records in memory.
 
 - **The outside review.**
 - **A run on the ESP32, and with a phone.** The times are estimates. Other chips were not measured, also not their stack.
-- **How `w0` and `w1` come from the code.** The hash, its cost and the salt are fixed, but not the rest: the exact
-  bytes that go into it, whether the names of the two sides are among them, the length of the output, and how it
-  becomes two numbers. RFC 9383 leaves that to us, and recommends at least 80 bytes, one half for each number, modulo the
-  order of the curve. The app and `auris provision` need the same rule, and it cannot change once a label is printed.
-  The owner decided on 28 December 2026 to follow that recommendation. The exact bytes still have to be written here, with
-  fixed test values, before `auris provision` makes the first label.
+- **A program that makes `w0` and `w1` from the code.** [The rule](connect-label-keys.md) is written byte by byte and has
+  test values. Neither `auris provision` nor an app uses it yet.
 - **`scrypt`.** The tests begin with `w0` and `w1`, so nothing checks the way from the code to them. The Python on the
   computer that ran the tests has no `scrypt`.
 - **The way to the messages.** `crates/protocol` does not pass `Prove` on yet. That is step 7.
@@ -534,7 +530,7 @@ the owner's phone. It always failed. Nobody has tried it over Bluetooth, and **n
 - Are the time differences of [`p256` and `subtle`](#a-notice-about-the-library-for-p-256) enough for an attack?
 - Is it right that stored Bluetooth keys and the label code keep the place of a user, but not that of the owner? [What a
   relay gets from that](#what-a-relay-can-still-do).
-- Is the rule for `w0` and `w1` right, once it is written?
+- Is [the rule for `w0` and `w1`](connect-label-keys.md) right?
 
 ## Stored Bluetooth keys
 
@@ -903,7 +899,7 @@ Later on 28 December 2026 the owner decided four more:
 | 9 | May an app that was installed again keep the role of the **owner**, with the stored Bluetooth keys and the right label code? | No. [Only the phone key keeps it](#only-the-phone-key-keeps-the-owner). Without that key, a factory reset is needed. Built |
 | 10 | Does [`replace_bond`](#new-bluetooth-keys-for-a-known-phone) stay, so that a known phone renews its Bluetooth keys without the label code? | Yes. An owner who did that and later loses the data of the app needs a factory reset. Built |
 | 11 | What seals the messages? | AES-CCM of our own, with AES-128. Not part of this code yet |
-| 12 | How do [`w0` and `w1`](#missing) come from the label code? | As RFC 9383 recommends. Not part of this code yet |
+| 12 | How do `w0` and `w1` come from the label code? | As RFC 9383 recommends, [byte by byte](connect-label-keys.md). No program uses it yet |
 
 ## Still to decide
 
