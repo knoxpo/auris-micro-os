@@ -11,6 +11,8 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 
 ## What is in it
 
+[All names](/docs/sdk/reference.md) explains each of them, with its calls and examples.
+
 | From `auris` | What it is |
 |---|---|
 | `app!` | Names the threads of the program |
@@ -44,6 +46,6 @@ The package brings a panic handler too. See [what happens when a program fails](
 
 ## What it does not have yet
 
-The package gives programs no interrupt handlers of their own, no flash, no async tasks and no radio. [Bluetooth](/docs/connect.md) works only in an example so far.
+The package gives programs no interrupt handlers of their own, no flash and no radio. For async tasks, add the package [`auris-async`](/docs/kernel/async-tasks.md) beside it. [Bluetooth](/docs/connect.md) works only in an example so far.
 
 The package gives programs devices, and [no pins by their number](/docs/sdk/board-module.md#no-pins-by-number).

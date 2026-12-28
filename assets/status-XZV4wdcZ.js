@@ -1,0 +1,1 @@
+var e={Works:`Works today`,Tested:`Tested on the board, comes next`,Planned:`Planned`},t=`Tested`;export{e as n,t};

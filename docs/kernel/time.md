@@ -1,6 +1,6 @@
 # Time and deadlines
 
-Time is a 64-bit number of microseconds since the start. It does not wrap in practice.
+Time is a 64-bit number of microseconds since the start. It does not wrap in practice. [Duration, Instant and Deadline](/docs/kernel/reference/time.md) explains each call.
 
 | Type | What it is | How to make one |
 |---|---|---|

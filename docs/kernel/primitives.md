@@ -1,6 +1,6 @@
 # Primitives
 
-Primitives let threads and interrupts work together. All of them live in statics and need no memory at run time.
+Primitives let threads and interrupts work together. All of them live in statics and need no memory at run time. Each call is explained in [Semaphore and Mutex](/docs/kernel/reference/locks.md) and [Queue and EventFlags](/docs/kernel/reference/messages.md).
 
 | To | Use |
 |---|---|

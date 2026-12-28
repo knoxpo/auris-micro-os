@@ -9,9 +9,8 @@
 - [Hello, line by line](/docs/sdk/hello.md): The smallest complete program, line by line.
 - [When a program fails](/docs/sdk/failures.md): What the system does after a panic, an exception, a stack overflow or a hang.
 - [The board module](/docs/sdk/board-module.md): Use devices by their name instead of pin numbers, with a module made from the board file.
-- [Devices](/docs/sdk/devices.md): Buttons, lights, a distance, a voltage and any other I2C device, with the drivers that Auris brings.
 - [Targets and boards](/docs/boards.md): The difference between a target, a board and a profile, and which ones exist.
-- [Profiles](/docs/boards/profiles.md): Five planned budgets for the flash, one family, and the one that works today.
+- [Profiles](/docs/boards/profiles.md): Five budgets for the flash, one family, and how far each one is.
 - [Board files](/docs/boards/board-files.md): Describe what is wired to which pin, in a file that the build checks.
 - [Board checks](/docs/boards/checks.md): The mistakes in the wiring that the build finds, by their code.
 - [The DevKit V1 board](/docs/boards/espressif/esp32-devkit-v1.md): The development board that Auris is tested on.
@@ -21,9 +20,8 @@
 - [Serial and pins](/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md): Serial output and input at 115200 baud, and pins as inputs, outputs and edge interrupts.
 - [Watchdog](/docs/boards/espressif/esp32-devkit-v1/watchdog.md): The watchdog that resets a hanging chip, and when it runs.
 - [Memory map](/docs/boards/espressif/esp32-devkit-v1/memory.md): What is where in the flash and the memory of the ESP32.
-- [Branches](/docs/contributing/branches.md): How work gets into main, and the rules that go with it.
-- [Sharing the test board](/docs/contributing/test-board.md): There is one test board. A lock lets people and agents take turns.
-- [Scripts and tests](/docs/contributing/scripts.md): The scripts for checks, board tests, benchmarks and the emulator.
+- [All names](/docs/sdk/reference.md): Every name that a program can use, in one list, with what it is.
+- [app!, println! and board!](/docs/sdk/reference/macros.md): The macros app!, println! and board!, and what else the auris package adds to the kernel.
 - [Auris Kernel](/docs/kernel.md): What the kernel is, what it takes care of, and how it relates to the rest of Auris.
 - [Threads and the ready queue](/docs/kernel/threads.md): How to declare threads, how the kernel chooses the one that runs, and what a thread can ask for.
 - [Time and deadlines](/docs/kernel/time.md): Instants, durations and deadlines in microseconds, and how to sleep without drifting.
@@ -35,6 +33,20 @@
 - [Measured speed and memory](/docs/kernel/performance.md): Measured times and memory of the kernel on the ESP32, with the targets and the settings.
 - [Ports](/docs/kernel/ports.md): The functions that a chip has to provide, and the calls that it makes in return.
 - [Flash windows](/docs/kernel/flash-windows.md): Why the system stands still while flash is written, and how the kernel makes that visible.
+- [All kernel names](/docs/kernel/reference.md): Every name of the kernel with what it is, and where it is explained.
+- [Thread, Stack and Priority](/docs/kernel/reference/threads.md): What a thread, a stack and a priority are, with each call and its limits.
+- [ThreadCx, IsrCx and ThreadId](/docs/kernel/reference/context.md): What a thread context is, why calls ask for it, and how to name and watch a thread.
+- [Duration, Instant and Deadline](/docs/kernel/reference/time.md): What a duration, an instant and a deadline are, and how they fit together.
+- [Semaphore and Mutex](/docs/kernel/reference/locks.md): Semaphores to signal, and mutexes to protect data, with each call.
+- [Queue and EventFlags](/docs/kernel/reference/messages.md): Queues that hand over values, and flags that say which conditions hold, with each call.
+- [Start and flash windows](/docs/kernel/reference/system.md): What only the package auris-kernel has, for ports, storage and async tasks.
+- [Trace calls](/docs/kernel/reference/trace.md): The calls that record what the scheduler does, and what an entry holds.
+- [Drivers](/docs/drivers.md): What a driver is in Auris, the five that come with it, and how far each was tested.
+- [Devices](/docs/sdk/devices.md): Buttons, lights, a distance, a voltage and any other I2C device, with the drivers that Auris brings.
+- [How a driver is made](/docs/drivers/inside.md): The rules that every Auris driver keeps to, shown with the smallest one.
+- [All driver names](/docs/drivers/reference.md): Every device type, event and error, with what it is.
+- [Devices in detail](/docs/drivers/reference/devices.md): Button, Light, DistanceSensor, VoltageInput and the others, with each call, result and error.
+- [Driver packages](/docs/drivers/reference/packages.md): The five driver packages themselves, for use without the board module or without Auris.
 - [The auris command](/docs/cli.md): What the auris command does, how to build it, and what all its commands share.
 - [A project and its files](/docs/cli/first-project.md): What auris new puts into a project, and which files you change.
 - [auris setup](/docs/cli/setup.md): Install the ESP32 compiler and the tools that auris needs, after it has shown what is missing.
@@ -57,3 +69,7 @@
 - [Bootloader and slots](/docs/ota/slots.md): Where the two versions of a program live, and what the bootloader checks before it starts one.
 - [Trial, confirm and roll back](/docs/ota/trial.md): A new version gets one start. If it does not confirm itself, the last good one comes back.
 - [Image format](/docs/ota/image-format.md): The program, its record and the slot choice, byte by byte.
+- [Contributing](/docs/contributing.md): How work on Auris is organised, from a branch to the test board to a finished item.
+- [Branches](/docs/contributing/branches.md): How work gets into main, and the rules that go with it.
+- [Sharing the test board](/docs/contributing/test-board.md): There is one test board. A lock lets people and agents take turns.
+- [Scripts and tests](/docs/contributing/scripts.md): The scripts for checks, board tests, benchmarks and the emulator.

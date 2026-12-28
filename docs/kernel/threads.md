@@ -1,6 +1,6 @@
 # Threads and the ready queue
 
-A thread has a name, a priority, a stack and an entry function that never returns:
+A thread has a name, a priority, a stack and an entry function that never returns. New to these? [Thread, Stack and Priority](/docs/kernel/reference/threads.md) explains each one with a picture.
 
 ```rust
 use auris::{Priority, Stack, Thread, ThreadCx};

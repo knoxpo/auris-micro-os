@@ -1,6 +1,6 @@
 # Devices
 
-The [board file](/docs/boards/board-files.md) names the driver of each device, and the [board module](/docs/sdk/board-module.md) hands the device to your program.
+The [board file](/docs/boards/board-files.md) names the driver of each device, and the [board module](/docs/sdk/board-module.md) hands the device to your program. [Devices in detail](/docs/drivers/reference/devices.md) has every call, result and error.
 
 **No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured.
 
