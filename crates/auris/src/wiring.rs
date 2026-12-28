@@ -248,3 +248,13 @@ mod pulse;
 mod pwm;
 mod spi;
 mod uart;
+
+/// Only for the code that `board!` makes.
+#[doc(hidden)]
+pub use one_wire::__one_wire;
+pub use one_wire::{
+    OneWire, OneWireAddress, OneWireError, OneWireSearch, OneWireTrait, Temperature,
+    TemperatureError, TemperatureSensor, ThreadOneWire,
+};
+pub use pulse::{Pulse, PulseError, PulseInput, Wave};
+pub use pwm::PwmOutput;

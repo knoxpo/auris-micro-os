@@ -379,7 +379,6 @@ mod registers {
     // Down here, because messages of a panic hold the line numbers from above.
 
     /// The output shows the opposite of the signal. Goes with the number of a signal.
-    #[allow(dead_code, reason = "for the drivers of proposals/io-drivers.md")]
     pub(crate) const INVERTED: u32 = 1 << 9;
 
     /// Pins that [`Pin::output_from`] gave to a peripheral: 0 to 31, and the others. It only counts
@@ -413,7 +412,6 @@ mod registers {
         }
     }
 
-    #[allow(dead_code, reason = "for the drivers of proposals/io-drivers.md")]
     impl Pin {
         /// Makes it an output that shows this signal of a peripheral. `off` is the level before
         /// that, after [`end_output`](Self::end_output) and after a panic: the one that does no harm
@@ -441,7 +439,6 @@ mod registers {
     }
 
     /// Gives a peripheral this level instead of a pin, as this signal. For a driver that ends.
-    #[allow(dead_code, reason = "for the drivers of proposals/io-drivers.md")]
     pub(crate) fn feed_level(signal: u32, high: bool) {
         // Section 6.2 of the ESP32 Technical Reference Manual 5.9.
         let level = if high { 0x38 } else { 0x30 };
@@ -453,7 +450,7 @@ mod registers {
 #[cfg(target_arch = "xtensa")]
 pub use registers::take_edges;
 #[cfg(target_arch = "xtensa")]
-pub(crate) use registers::{forget_edges, waiting_edges};
+pub(crate) use registers::{INVERTED, feed_level, forget_edges, waiting_edges};
 
 /// Sets every pin that is an [`Output`] to the level it started with, which has to be the one that
 /// switches it off, also if the [`Output`] was dropped. For a panic: nothing may set a pin after
@@ -462,9 +459,16 @@ pub(crate) use registers::{forget_edges, waiting_edges};
 /// Only software does this. While the chip resets, no output drives its pin, so only a resistor on
 /// the board decides its level then.
 #[cfg(target_arch = "xtensa")]
+#[inline(always)]
 pub fn outputs_off() {
-    registers::outputs_off();
+    levels_off();
     registers::take_back();
+}
+
+/// Its own function, so that a program without outputs of a peripheral stays the same to the byte.
+#[cfg(target_arch = "xtensa")]
+fn levels_off() {
+    registers::outputs_off();
 }
 
 /// The `embedded-hal` traits. An `Input` cannot be set and an `Output` always drives its pin.

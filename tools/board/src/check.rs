@@ -824,7 +824,15 @@ fn bus_name(
         return Ok(name.into());
     }
     let there = match known[..] {
-        [] => format!("There is none yet, so add one, such as [buses.{kind}0]"),
+        [] => {
+            let such_as = match kind {
+                ONE_WIRE => "onewire0",
+                SPI => "spi2",
+                UART => "uart1",
+                _ => "i2c0",
+            };
+            format!("There is none yet, so add one, such as [buses.{such_as}]")
+        }
         _ => format!("Use one of: {}", known.join(", ")),
     };
     let text = format!(

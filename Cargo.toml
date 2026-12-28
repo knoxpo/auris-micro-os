@@ -24,6 +24,7 @@ auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
 auris-link = { path = "crates/link" }
 auris-macros = { path = "crates/macros" }
+auris-one-wire = { path = "crates/one-wire" }
 auris-ota = { path = "crates/ota" }
 auris-ota-link = { path = "crates/ota-link" }
 auris-power = { path = "crates/power" }
@@ -33,6 +34,7 @@ auris-storage = { path = "crates/storage" }
 auris-supervisor = { path = "crates/supervisor" }
 # Drivers of components. They know no chip, no pin and no kernel.
 auris-adc-voltage = { path = "drivers/adc-voltage" }
+auris-ds18b20 = { path = "drivers/ds18b20" }
 auris-gpio-button = { path = "drivers/gpio-button" }
 auris-gpio-led = { path = "drivers/gpio-led" }
 auris-mock-indicator = { path = "drivers/mock-indicator" }

@@ -197,7 +197,7 @@ fn each_rule_has_a_passing_and_a_failing_example() {
             "type = \"i2c\"",
             "type = \"i2c\"\nexclusive = true",
             "type = \"can\"",
-            "there is no type can for a binding. The types are: gpio-input, gpio-output, analog-input, i2c, uart",
+            "there is no type can for a binding. The types are: gpio-input, gpio-output, analog-input, i2c, uart, one-wire",
         ),
         (
             "type = \"i2c\"",
@@ -465,6 +465,14 @@ optional = true
     let message =
         "a:16: HW-008: the package acme-bldc needs a UART, but the target esp32-wroom-32 has none";
     assert_eq!(check_for(&without, &[motor]).trim_end(), message);
+    let sensor = DRIVER.replace("\"i2c\"", "\"one-wire\"");
+    assert_eq!(check(&[&sensor]), "");
+    let without = target(
+        "{ type = \"one-wire\" }",
+        "{ type = \"other\", min_frequency_hz = 1, max_frequency_hz = 1 }",
+    );
+    let message = "a:17: HW-008: the package pressure needs a 1-Wire bus, but the target esp32-wroom-32 has none";
+    assert_eq!(check_for(&without, &[&sensor]).trim_end(), message);
     let Kind::Driver { bind, .. } = Package::read("a", motor.into()).unwrap().kind else {
         panic!("it is a driver");
     };

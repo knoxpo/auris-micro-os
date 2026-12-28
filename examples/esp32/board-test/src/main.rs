@@ -8,10 +8,14 @@
 
 use auris::{
     Deadline, Duration, Priority, Queue, Stack, Thread, ThreadCx,
-    embedded_hal::i2c::{Error, ErrorKind, I2c, NoAcknowledgeSource::Address},
+    embedded_hal::{
+        i2c::{Error, ErrorKind, I2c, NoAcknowledgeSource::Address},
+        pwm::SetDutyCycle,
+    },
     println,
     wiring::{
         AnalogError, Button, ButtonEvent, DistanceError, DistanceSensor, I2cDevice, I2cError,
+        OneWireError, Pulse, PulseError, TemperatureError,
     },
 };
 use auris_chip_esp32::pin::{self, Pin, Pull};
@@ -118,12 +122,26 @@ fn test(cx: ThreadCx) -> ! {
         follows &= board.light.is_on() == on && board.pump.is_on() == on;
     }
     check(follows, "light and pump switch their pins");
+    // Only the two ends, which are steady levels. `pulse-test` measures what is between them.
+    let mut steady = !level(26);
+    for duty in [u16::MAX, 0, u16::MAX] {
+        let Ok(()) = board.fan.set_duty_cycle(duty);
+        settle();
+        steady &= level(26) == (duty != 0);
+    }
+    check(
+        steady && board.fan.frequency_millihertz() == 1_000_000,
+        "the fan is off at first, and all on and all off",
+    );
     board.light.set(true);
     board.pump.set(true);
     // The first thing that a panic does.
     pin::outputs_off();
     settle();
-    check(!level(23) && level(25), "a panic switches both off");
+    check(
+        !level(23) && level(25) && !level(26),
+        "a panic switches light, pump and fan off",
+    );
     board.pump.set(true);
     drop(board.pump);
     settle();
@@ -154,6 +172,18 @@ fn test(cx: ThreadCx) -> ! {
     check(
         !matches!(voltage, Err(AnalogError::InUse | AnalogError::NoResult)),
         "the ADC reads the pin of the battery",
+    );
+    let mut pulses = [Pulse::default(); 8];
+    let end = cx.now() + Duration::from_millis(20);
+    let nothing = board.remote.capture(&cx, &mut pulses, Deadline::at(end));
+    check(
+        nothing == Err(PulseError::TimedOut) && cx.now() - end < Duration::from_millis(5),
+        "a pulse input without a signal gives up in time",
+    );
+    let room = board.room.measure(&cx);
+    check(
+        matches!(room, Err(TemperatureError::Bus(OneWireError::NoDevice))),
+        "no temperature sensor answers",
     );
     match failed {
         0 => println!("board tests done, all passed"),

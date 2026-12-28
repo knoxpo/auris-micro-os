@@ -44,12 +44,6 @@ const PLANNED: &[&str] = &[
     // SPI.
     SPI,
     "auris-spi-device",
-    // PWM.
-    "auris-pwm",
-    // Pulse capture.
-    "auris-pulse-input",
-    // 1-Wire.
-    ONE_WIRE,
 ];
 
 pub fn is_planned(name: &str) -> bool {
@@ -178,6 +172,13 @@ pub const DRIVERS: &[Driver] = &[
         ],
     },
     Driver {
+        name: "auris-ds18b20",
+        chips: ESP32,
+        kind: "TemperatureSensor",
+        bind: &[("bus", Bind::Bus(ONE_WIRE))],
+        settings: &[],
+    },
+    Driver {
         name: "auris-pwm",
         chips: ESP32,
         kind: "PwmOutput",
@@ -246,6 +247,7 @@ mod tests {
                 Bind::Output => Part::Output,
                 Bind::Analog => Part::Analog,
                 Bind::Bus(I2C) => Part::I2c,
+                Bind::Bus(ONE_WIRE) => Part::OneWire,
                 _ => panic!("the metadata has no word for what {name} needs"),
             };
             let needs = Binding {

@@ -132,6 +132,11 @@ fn wrong_board_files_are_refused() {
     const VOLTAGE: &str = "[devices.v]\ndriver = \"auris-adc-voltage\"\nbind = { input = 34 }\n";
     // Each file starts with the four lines of BOARD.
     for (rest, message) in [
+        // Buses.
+        (
+            "[devices.room]\ndriver = \"auris-ds18b20\"\nbind = { bus = \"x\" }",
+            ":7: HW-007: bus of auris-ds18b20 has to be the name of a bus of the type one-wire. There is none yet, so add one, such as [buses.onewire0]",
+        ),
         // Pins.
         (
             "LEDbind = { output = 24 }",
@@ -759,11 +764,7 @@ fn planned_buses_and_drivers_are_refused() {
             "the bus type uart of uart1 is planned and does not work yet. Remove uart1",
             "the bus type uart of uart2 is planned and does not work yet. Remove uart2",
             "the bus type spi of spi2 is planned and does not work yet. Remove spi2",
-            "the bus type one-wire of onewire0 is planned and does not work yet. Remove onewire0",
             "the driver auris-spi-device of display is planned and does not work yet. Remove display",
-            "the driver auris-pwm of fan is planned and does not work yet. Remove fan",
-            "the driver auris-pwm of backlight is planned and does not work yet. Remove backlight",
-            "the driver auris-pulse-input of remote is planned and does not work yet. Remove remote",
         ]
     );
 }
