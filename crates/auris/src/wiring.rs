@@ -241,3 +241,10 @@ impl DelayNs for Sleep<'_> {
         self.0.sleep(Duration::from_micros(us));
     }
 }
+
+// One file for each. What such a driver has for programs is public there and named here.
+mod one_wire;
+mod pulse;
+mod pwm;
+mod spi;
+mod uart;

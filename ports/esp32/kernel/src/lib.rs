@@ -261,3 +261,11 @@ fn auris_port_idle() {
     // SAFETY: waits for any interrupt, with all of them allowed.
     unsafe { asm!("waiti 0") };
 }
+
+// At the end, because messages of a panic hold line numbers. So a program without these drivers
+// stays the same to the byte.
+pub mod one_wire;
+pub mod pulse;
+pub mod rmt;
+pub mod spi;
+pub mod uart;

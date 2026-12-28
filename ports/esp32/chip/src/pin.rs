@@ -375,6 +375,79 @@ mod registers {
             u64::from(high) << 32 | u64::from(low)
         }
     }
+
+    // Down here, because messages of a panic hold the line numbers from above.
+
+    /// The output shows the opposite of the signal. Goes with the number of a signal.
+    #[allow(dead_code, reason = "for the drivers of proposals/io-drivers.md")]
+    pub(crate) const INVERTED: u32 = 1 << 9;
+
+    /// Pins that [`Pin::output_from`] gave to a peripheral: 0 to 31, and the others. It only counts
+    /// while the pin is in `OFF` too, so other set-ups of the pin need not know about this.
+    ///
+    /// Two statics and not one array: the compiler then sees early that a program without such a
+    /// driver never writes them, and leaves out all that reads them.
+    static FOLLOWING_LOW: AtomicU32 = AtomicU32::new(0);
+    static FOLLOWING_HIGH: AtomicU32 = AtomicU32::new(0);
+
+    /// Takes these pins back from their peripherals. They already have the level for off, so they
+    /// change to it at once.
+    #[inline(always)]
+    pub(super) fn take_back() {
+        let low = FOLLOWING_LOW.load(Relaxed);
+        if low != 0 {
+            take_back_group(0, low);
+        }
+        let high = FOLLOWING_HIGH.load(Relaxed);
+        if high != 0 {
+            take_back_group(1, high);
+        }
+    }
+
+    fn take_back_group(group: usize, pins: u32) {
+        let owned = OFF[0][group].load(Relaxed) | OFF[1][group].load(Relaxed);
+        let mut left = pins & owned;
+        while left != 0 {
+            Pin((32 * group) as u8 + left.trailing_zeros() as u8).leave_peripheral();
+            left &= left - 1;
+        }
+    }
+
+    #[allow(dead_code, reason = "for the drivers of proposals/io-drivers.md")]
+    impl Pin {
+        /// Makes it an output that shows this signal of a peripheral. `off` is the level before
+        /// that, after [`end_output`](Self::end_output) and after a panic: the one that does no harm
+        /// to what is connected.
+        ///
+        /// # Panics
+        /// As [`output`](Self::output) does.
+        pub(crate) fn output_from(self, signal: u32, off: bool) {
+            self.output(off);
+            self.remember_off(off);
+            let following = if self.0 < 32 {
+                &FOLLOWING_LOW
+            } else {
+                &FOLLOWING_HIGH
+            };
+            following.fetch_or(self.bit(), Relaxed);
+            self.follow(signal);
+        }
+
+        /// Takes the pin back from the peripheral and leaves it at the level for off.
+        pub(crate) fn end_output(self, off: bool) {
+            self.set(off);
+            self.leave_peripheral();
+        }
+    }
+
+    /// Gives a peripheral this level instead of a pin, as this signal. For a driver that ends.
+    #[allow(dead_code, reason = "for the drivers of proposals/io-drivers.md")]
+    pub(crate) fn feed_level(signal: u32, high: bool) {
+        // Section 6.2 of the ESP32 Technical Reference Manual 5.9.
+        let level = if high { 0x38 } else { 0x30 };
+        // SAFETY: as in `feed`.
+        unsafe { reg::write(IN_SOURCE + 4 * signal as usize, FROM_PIN | level) };
+    }
 }
 
 #[cfg(target_arch = "xtensa")]
@@ -391,6 +464,7 @@ pub(crate) use registers::{forget_edges, waiting_edges};
 #[cfg(target_arch = "xtensa")]
 pub fn outputs_off() {
     registers::outputs_off();
+    registers::take_back();
 }
 
 /// The `embedded-hal` traits. An `Input` cannot be set and an `Output` always drives its pin.

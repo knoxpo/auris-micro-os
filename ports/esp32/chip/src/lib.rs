@@ -18,9 +18,16 @@ pub mod i2c;
 pub mod image;
 pub mod interrupt;
 pub mod layout;
+pub mod one_wire;
+pub mod peripheral;
 pub mod pin;
+pub mod pulse;
+pub mod pwm;
 pub mod random;
 pub mod reset;
+pub mod rmt;
+pub mod spi;
+pub mod uart;
 
 #[cfg(target_arch = "xtensa")]
 pub mod clock;
