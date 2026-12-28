@@ -7,7 +7,7 @@ mod drivers;
 mod module;
 mod profile;
 mod target;
-mod toml;
+pub mod toml;
 
 use std::{cell::RefCell, fmt, fs, path::Path};
 
