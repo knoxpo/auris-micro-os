@@ -61,10 +61,12 @@ impl Deref for Answer {
 #[derive(Debug, PartialEq, Eq)]
 #[must_use = "the phone waits for an answer"]
 pub struct Ticket {
-    connection: u32,
+    pub(crate) connection: u32,
     group: u8,
     number: u16,
     reply: u8,
+    /// The scope of the lease that the command needs.
+    pub(crate) lease: Option<u8>,
 }
 
 /// What a message of the phone was.
@@ -141,6 +143,11 @@ impl Connection {
         }
     }
 
+    /// The `id` from [`new`](Self::new).
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
     /// Lets the phone do what its role allows, until the connection ends.
     pub fn verify(&mut self, proof: Verified) {
         self.role = proof.0;
@@ -150,7 +157,8 @@ impl Connection {
     /// and kind, Hello and proof, role, fields, lease, room for a request that waits. The first that
     /// fails decides the answer.
     ///
-    /// `holds` says whether this phone holds the lease of a scope. Without leases, it is `|_| false`.
+    /// `holds` says whether this phone holds the lease of a scope, with
+    /// [`Leases::holds`](crate::Leases::holds). A product without leases passes `|_| false`.
     pub fn receive<'a, C: Requests<'a>>(
         &mut self,
         message: &'a [u8],
@@ -219,6 +227,7 @@ impl Connection {
             group,
             number,
             reply: rule.reply,
+            lease: rule.lease,
         };
         let from = &mut Reader::new(fields);
         let received = if product {
@@ -284,15 +293,26 @@ impl Connection {
     fn write<'b>(
         &self,
         header: Header,
-        message: &impl Message,
+        fields: &impl Encode,
         out: &'b mut [u8],
     ) -> Result<&'b [u8], Why> {
         let room = out.len().min(self.largest).min(MESSAGE);
-        let written = header.write(message, &mut out[..room]);
-        written.map_err(|failed| match failed {
-            Failed::NoRoom => Why::TooLarge,
-            Failed::Limit => Why::Limit,
-        })
+        Ok(header.write(fields, &mut out[..room])?)
+    }
+
+    /// The reply to a request, if it is a short one. `None` if the connection is gone.
+    pub(crate) fn answer<M: Message>(&mut self, ticket: Ticket, reply: &M) -> Option<Answer> {
+        const { assert!(M::MOST <= Welcome::MOST) };
+        if !self.is_open(&ticket) || (M::GROUP, M::KIND) != (ticket.group, ticket.reply) {
+            return None;
+        }
+        self.close(&ticket);
+        let header = Header {
+            group: M::GROUP,
+            kind: M::KIND,
+            number: ticket.number,
+        };
+        Some(Answer::new(header, reply))
     }
 
     /// Writes the reply to a request into `out`.
@@ -339,22 +359,53 @@ impl Connection {
         Some(Answer::refused(group, number, reason.into(), wait_ms))
     }
 
-    /// Writes a message that nobody asked for: a changed record, a reading, or the end of a lease.
-    pub fn tell<'b, M: Message>(&self, message: &M, out: &'b mut [u8]) -> Result<&'b [u8], Why> {
+    /// Whether the phone may get messages of this group that nobody asked for.
+    fn may_hear(&self, group: u8) -> bool {
         let agreed = match self.agreed {
             Agreed::All => true,
-            Agreed::OnlyAuris => M::GROUP < 0x40,
+            Agreed::OnlyAuris => group < 0x40,
             Agreed::NoHello | Agreed::Nothing => false,
         };
-        if !agreed || self.role == Role::None {
+        agreed && self.role != Role::None
+    }
+
+    /// Whether the phone may see state and telemetry.
+    pub(crate) fn sees_product(&self) -> bool {
+        self.may_hear(0x41)
+    }
+
+    /// Writes a message that nobody asked for, such as the end of a lease. [`State`](crate::State) and
+    /// [`Readings`](crate::Readings) do this for records and telemetry.
+    pub fn tell<'b, M: Message>(&self, message: &M, out: &'b mut [u8]) -> Result<&'b [u8], Why> {
+        self.tell_fields(M::GROUP, M::KIND, message, out)
+    }
+
+    pub(crate) fn tell_fields<'b>(
+        &self,
+        group: u8,
+        kind: u8,
+        fields: &impl Encode,
+        out: &'b mut [u8],
+    ) -> Result<&'b [u8], Why> {
+        if !self.may_hear(group) {
             return Err(Why::NotAllowed);
         }
+        let number = 0;
         let header = Header {
-            group: M::GROUP,
-            kind: M::KIND,
-            number: 0,
+            group,
+            kind,
+            number,
         };
-        self.write(header, message, out)
+        self.write(header, fields, out)
+    }
+}
+
+impl From<Failed> for Why {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::NoRoom => Self::TooLarge,
+            Failed::Limit => Self::Limit,
+        }
     }
 }
 

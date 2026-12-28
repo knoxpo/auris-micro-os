@@ -403,6 +403,9 @@ class SetName extends Message {
   int get messageReply => Done.kindId;
 
   @override
+  bool get mayRepeat => true;
+
+  @override
   bool get isKept => $convert.utf8.encode(name).length <= 32;
 
   @override
@@ -431,6 +434,9 @@ class ForgetOthers extends Message {
 
   @override
   int get messageReply => Done.kindId;
+
+  @override
+  bool get mayRepeat => true;
 
   @override
   void writeTo(Writer $to) {}
@@ -484,6 +490,9 @@ class Sync extends Message {
 
   @override
   int get messageReply => Synced.kindId;
+
+  @override
+  bool get mayRepeat => true;
 
   @override
   void writeTo(Writer $to) {
@@ -552,6 +561,9 @@ class Take extends Message {
   int get messageReply => Given.kindId;
 
   @override
+  bool get mayRepeat => true;
+
+  @override
   void writeTo(Writer $to) {
     $to.u8(scope);
     $to.u16(time);
@@ -581,6 +593,9 @@ class Release extends Message {
 
   @override
   int get messageReply => Released.kindId;
+
+  @override
+  bool get mayRepeat => true;
 
   @override
   void writeTo(Writer $to) {

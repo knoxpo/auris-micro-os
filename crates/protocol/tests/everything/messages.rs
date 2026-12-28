@@ -1,7 +1,7 @@
 // Made by auris-schema from the schema every_thing 2.3. Change that file, not this one.
 
 const _: () = assert!(
-    ::auris_protocol::GENERATED == 1,
+    ::auris_protocol::GENERATED == 2,
     "this file is from another version of Auris. Make it again with auris-schema"
 );
 
@@ -13,6 +13,9 @@ pub const LEASE_MOTOR: u8 = 9;
 
 /// The scope of the lease `horn`.
 pub const LEASE_HORN: u8 = 0;
+
+/// The scopes of all leases, for `Leases::new`.
+pub const LEASES: [u8; 2] = [9, 0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -668,6 +671,19 @@ impl<'a> ::auris_protocol::Decode<'a> for Debug<'a> {
         ::core::result::Result::Ok(message)
     }
 }
+
+/// The state records of the product.
+pub enum Records {}
+
+impl ::auris_protocol::Records for Records {
+    const ALL: &'static [(u8, usize)] = &[(1, 22), (126, 0)];
+}
+
+/// What the device is now, with the 22 bytes of its records.
+pub type State = ::auris_protocol::State<Records, 2, 22>;
+
+/// The readings that wait for the phones.
+pub type Readings = ::auris_protocol::Readings<17>;
 
 /// The commands of the product.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -102,6 +102,22 @@ impl<'b> Writer<'b> {
     }
 }
 
+/// Fields that are bytes already, without a length.
+pub(crate) struct Raw<'a>(pub &'a [u8]);
+
+impl Encode for Raw<'_> {
+    fn encode(&self, to: &mut Writer<'_>) {
+        to.bytes(self.0);
+    }
+}
+
+impl<A: Encode, B: Encode> Encode for (A, B) {
+    fn encode(&self, to: &mut Writer<'_>) {
+        to.put(&self.0);
+        to.put(&self.1);
+    }
+}
+
 macro_rules! numbers {
     ($($number:ty),*) => {$(
         impl Encode for $number {

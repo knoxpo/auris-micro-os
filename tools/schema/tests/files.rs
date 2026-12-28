@@ -32,6 +32,7 @@ fn the_same_schema_gives_the_same_files() {
         ("messages.toml", true),
         ("tests/lamp/messages.toml", false),
         ("tests/everything/messages.toml", false),
+        ("tests/fan/messages.toml", false),
     ] {
         let [first, second] = both(&protocol(file), auris);
         assert_eq!(first.rust, second.rust);
@@ -63,6 +64,8 @@ fn the_dart_files_are_whole() {
         "tests/lamp/messages_test.dart",
         "tests/everything/messages.dart",
         "tests/everything/messages_test.dart",
+        "tests/fan/messages.dart",
+        "tests/fan/messages_test.dart",
     ] {
         let text = protocol(file);
         for line in text.lines().filter(|l| l.starts_with("import ")) {

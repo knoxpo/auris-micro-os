@@ -99,12 +99,12 @@ const TAKEN: &[&str] = &[
     "Command", "Request", "Reason", "Message", "Reader", "Writer", "Object",
     // Rust
     "Self", "Option", "Result", "Some", "None", "Ok", "Err", "Changed", "Reading", "Header",
-    "VERSION", "NUMBER",
+    "VERSION", "NUMBER", "State", "Records", "Readings",
     // Dart
     "Bool", "DateTime", "Duration", "Enum", "Error", "Exception", "Function", "Future", "Iterable",
     "Iterator", "List", "Map", "Never", "Null", "Pattern", "Record", "Set", "Stream", "String",
     "Symbol", "Type", "Uri", "Client", "ProtocolException", "NoAnswer", "RequestRefused", "Frames",
-    "Joiner", "Session", "Uint8List", "ByteData", "Override", "Read", "StateError",
+    "Joiner", "Session", "StateRecord", "SyncedState", "Uint8List", "ByteData", "Override", "Read", "StateError",
 ];
 
 /// The same for fields and values, as written in Dart.
@@ -114,7 +114,7 @@ const TAKEN_LOWER: &[&str] = &[
     "rethrow", "switch", "this", "throw", "var", "void", "with", "hashCode", "runtimeType",
     "toString", "noSuchMethod", "messageGroup", "messageKind", "writeTo", "toBytes", "value",
     "known", "values", "read", "override", "required", "bool", "int", "groupId", "kindId",
-    "messageReply", "isKept", "check",
+    "messageReply", "mayRepeat", "isKept", "check",
 ];
 
 fn camel(name: &str) -> bool {

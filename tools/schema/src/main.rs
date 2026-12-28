@@ -87,7 +87,7 @@ fn auris(change: bool) -> Result<(), String> {
         ("dart/auris_messages.dart".into(), dart),
         ("dart/auris_messages_test.dart".into(), dart_test),
     ]);
-    for name in ["lamp", "everything"] {
+    for name in ["lamp", "everything", "fan"] {
         let folder = Path::new("tests").join(name);
         let schema = read(&format!("tests/{name}/messages.toml"), false)?;
         let code = code(&schema, "../../dart/auris_protocol.dart", "messages.dart");

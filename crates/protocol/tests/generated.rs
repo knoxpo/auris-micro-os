@@ -27,3 +27,13 @@ mod everything {
     #[path = "../everything/messages_test.rs"]
     mod messages_test;
 }
+
+mod fan {
+    #[rustfmt::skip]
+    #[path = "../fan/messages.rs"]
+    #[allow(dead_code)]
+    pub mod messages;
+    #[rustfmt::skip]
+    #[path = "../fan/messages_test.rs"]
+    mod messages_test;
+}

@@ -322,6 +322,9 @@ class Lists extends Message {
   int get messageReply => ListsReply.kindId;
 
   @override
+  bool get mayRepeat => true;
+
+  @override
   bool get isKept => flags.length == 3 && colours.length == 2 && levels.length == 3 && levels.every(($item) => $item >= -100 && $item <= 100) && one.length == 1;
 
   @override
@@ -565,7 +568,7 @@ class NothingReply extends Message {
   void writeTo(Writer $to) {}
 }
 
-class Place extends Message {
+class Place extends StateRecord {
   const Place({required this.revision, required this.at, required this.label, this.moving = false});
 
   factory Place.read(Reader $from) {
@@ -581,6 +584,7 @@ class Place extends Message {
     return $message;
   }
 
+  @override
   final int revision;
 
   /// In mm.
@@ -615,7 +619,7 @@ class Place extends Message {
   }
 }
 
-class Empty extends Message {
+class Empty extends StateRecord {
   const Empty({required this.revision});
 
   factory Empty.read(Reader $from) {
@@ -625,6 +629,7 @@ class Empty extends Message {
     return $message;
   }
 
+  @override
   final int revision;
 
   static const groupId = 65;
