@@ -1,5 +1,5 @@
-//! `auris start-key`, and the key that signs programs for signed start. docs/signed-start.md says what
-//! that is. The `openssl` of this computer does the cryptography, through `auris_pack::signing`.
+//! `auris start-key`, and the key that signs programs for signed start. The page
+//! apps/docs/content/docs/ota/signed-start.md says what that is. The `openssl` of this computer does the cryptography, through `auris_pack::signing`.
 
 use std::{fs, path::PathBuf};
 

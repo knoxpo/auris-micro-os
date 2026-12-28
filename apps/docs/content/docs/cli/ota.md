@@ -96,4 +96,4 @@ Close `auris monitor` first: only one program can have the port. While an update
 
 ## auris ota recover
 
-For a device on which no program can start. It sends a program to the bootloader, without a signature. [Recovery over the cable](../ota/recovery.md) describes it.
+For a device on which no program can start. It sends a program to the bootloader, which checks a signature only with [signed start](../ota/signed-start.md). [Recovery over the cable](../ota/recovery.md) describes it.

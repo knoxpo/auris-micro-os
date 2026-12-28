@@ -16,6 +16,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - Signed updates over the USB cable: `auris ota key`, `auris ota sign` and `auris ota install`, with the feature `update` in the program. A new version runs on trial, and the device goes back if it does not work. See [updates over the cable](apps/docs/content/docs/ota/cable.md).
 - `auris ota recover` writes a program to a device on which no slot holds a whole one.
+- Signed start: with `auris start-key` and `auris flash --signed-start on`, the bootloader starts only programs that are signed with your key. It can be turned off again. It is not secure boot, and was not tried on a real ESP32 yet. See [signed start](apps/docs/content/docs/ota/signed-start.md).
 
 ## 0.1.0-preview.1
 

@@ -224,7 +224,8 @@
             "ota/image-format",
             "ota/updates",
             "ota/cable",
-            "ota/recovery"
+            "ota/recovery",
+            "ota/signed-start"
           ]
         }
       ]

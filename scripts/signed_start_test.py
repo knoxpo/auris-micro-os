@@ -199,6 +199,8 @@ def layer_2(folder):
     device = Device(folder, signed_on, good, fuses)
     seen = device.start()
     runs(seen, "chip: a signed bootloader starts a signed program", ROM_AGREES)
+    runs(Device(folder, signed_on, good).start(), "no fuses: the same bootloader starts it as well")
+    device = Device(folder, signed_on, good, fuses)
     end = len(signed_on) - 4096
     for name, bootloader in {
         "an unsigned bootloader": on,

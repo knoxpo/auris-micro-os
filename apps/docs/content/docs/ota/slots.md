@@ -32,6 +32,7 @@ The build allows a program 704 KiB. [Lite](../boards/profiles.md#lite) has small
 - Target: An image for another chip, or for another profile, is never started.
 - SHA-256: It must match every byte of the program.
 - Addresses: Each part must go to memory that a program may use.
+- Signature: Only with [signed start](signed-start.md), which is off by default.
 # Loads the program | Copies code and data to RAM, and maps the rest from flash
 # Jumps to it
 ```

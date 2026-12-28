@@ -65,9 +65,9 @@ The line runs at 115,200 baud. By calculation, a program of 704 KiB takes a litt
 
 ## No signature
 
-Recovery finds damage, but **it does not check who made the program**. Anybody with the cable can send one. That can also be an older version, or one with a lower [security epoch](updates.md#the-security-epoch). The epoch in the settings stays, so if that program takes updates, it still refuses releases below it.
+Recovery finds damage, but **it does not check who made the program**, unless [signed start](signed-start.md) is on. Anybody with the cable can send one. That can also be an older version, or one with a lower [security epoch](updates.md#the-security-epoch). The epoch in the settings stays, so if that program takes updates, it still refuses releases below it.
 
-The reason is that a check here would protect nothing yet. The ROM of the chip also takes any program over the same cable, and can replace the bootloader itself. Only secure boot in the hardware ends that, and Auris does not have it yet. With secure boot, recovery needs a signature too. An update for a device that runs is always [signed](updates.md).
+The reason is that a check here would protect nothing yet. The ROM of the chip also takes any program over the same cable, and can replace the bootloader itself. Only secure boot in the hardware ends that, and Auris does not have it. An update for a device that runs is always [signed](updates.md).
 
 ## If it does not help
 
