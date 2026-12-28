@@ -1,4 +1,4 @@
-import { CanvasTexture, SRGBColorSpace, type Texture } from 'three';
+import { CanvasTexture, LinearFilter, SRGBColorSpace, type Texture } from 'three';
 
 /*
  * Draws the board, the package and the silicon of the processor on the home page.
@@ -6,6 +6,10 @@ import { CanvasTexture, SRGBColorSpace, type Texture } from 'three';
  * Each surface has a map of its paths. Red is where a path is, green is how far along it a point
  * is, and blue says how the path is used: above one half, signals run on it. The shader in
  * processor.ts moves light along green, so a signal can only ever follow a drawn path.
+ *
+ * Signals go both ways, so a second, smaller map has the order in which the paths appear when the
+ * home page opens: red is how far a point is from the end nearer to the silicon, and green is
+ * different for each path, so that they do not all come at once.
  */
 
 export type Point = readonly [x: number, y: number];
@@ -51,7 +55,18 @@ function randomness(seed: number) {
   };
 }
 
+/** The paths of a surface, and the order in which they appear. */
+export interface Drawing {
+  paths: Texture;
+  order: Texture;
+}
+
+/** How much smaller the map of the order is. */
+const COARSE = 4;
+
 class Sheet {
+  private readonly order = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+  private count = 0;
   readonly canvas = document.createElement('canvas');
   readonly context: CanvasRenderingContext2D;
   constructor(
@@ -66,6 +81,29 @@ class Sheet {
     context.fillStyle = background;
     context.fillRect(0, 0, size, size);
     context.lineCap = 'round';
+    this.order.canvas.width = this.order.canvas.height = size / COARSE;
+    // What belongs to no path comes last.
+    this.order.fillStyle = 'rgb(255, 255, 0)';
+    this.order.fillRect(0, 0, size / COARSE, size / COARSE);
+    this.order.lineCap = 'round';
+  }
+  /** Returns what draws the pieces of one path into the map of the order. */
+  ordered(width: number, outward: boolean) {
+    const delay = Math.round(((this.count++ * 0.618034) % 1) * 255);
+    this.order.lineWidth = Math.max(3, (this.long(width) * 2.2) / COARSE);
+    return ([ax, ay]: Point, [bx, by]: Point, along: number) => {
+      this.order.strokeStyle = `rgb(${Math.round((outward ? along : 1 - along) * 255)}, ${delay}, 0)`;
+      this.order.beginPath();
+      this.order.moveTo(this.at(ax) / COARSE, this.at(ay) / COARSE);
+      this.order.lineTo(this.at(bx) / COARSE, this.at(by) / COARSE);
+      this.order.stroke();
+    };
+  }
+  drawing(anisotropy: number): Drawing {
+    const order = new CanvasTexture(this.order.canvas);
+    order.generateMipmaps = false;
+    order.minFilter = LinearFilter;
+    return { paths: this.texture(anisotropy, false), order };
   }
   at(value: number) {
     return ((value + this.half) / (2 * this.half)) * this.size;
@@ -91,6 +129,8 @@ function path(sheet: Sheet, points: Point[], width: number, use: number) {
   const lengths = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
   const total = lengths.reduce((sum, length) => sum + length, 0);
   context.lineWidth = Math.max(1.4, sheet.long(width));
+  const [start, end] = [points[0], points[points.length - 1]];
+  const order = sheet.ordered(width, Math.hypot(...start) <= Math.hypot(...end));
   let before = 0;
   lengths.forEach((length, i) => {
     const pieces = Math.max(1, Math.ceil(sheet.long(length) / 6));
@@ -106,6 +146,7 @@ function path(sheet: Sheet, points: Point[], width: number, use: number) {
       context.moveTo(sheet.at(a[0]), sheet.at(a[1]));
       context.lineTo(sheet.at(b[0]), sheet.at(b[1]));
       context.stroke();
+      order(a, b, along);
     }
     before += length;
   });
@@ -203,7 +244,7 @@ export function boardPaths(size: number, anisotropy: number, layout: Layout) {
     if (short ? Math.sin(angle) > -0.2 || Math.cos(angle) < -0.6 : angle > 1.7 && angle < 2.5) continue;
     via(sheet, [Math.cos(angle) * away, Math.sin(angle) * away], 0.06);
   }
-  return sheet.texture(anisotropy, false);
+  return sheet.drawing(anisotropy);
 }
 
 /** The paths inside the package: from the bond wires out to the contacts at its edge. */
@@ -224,7 +265,7 @@ export function packagePaths(size: number, anisotropy: number) {
       const busy = random() < (side === 0 ? 0.6 : 0.35);
       path(sheet, side === 0 || random() < 0.5 ? points.toReversed() : points, 0.04, busy ? 0.55 + random() * 0.45 : 0.2);
     }
-  return sheet.texture(anisotropy, false);
+  return sheet.drawing(anisotropy);
 }
 
 interface Block {
@@ -366,5 +407,5 @@ export function diePaths(size: number, anisotropy: number) {
     const y = -0.11 + (2 + i) * lane;
     path(sheet, cut([[DIE - 0.09, wireAt(8 + i)], [1.56 + i * 0.012, wireAt(8 + i)], [1.56 + i * 0.012, y], [-0.95 + i * lane, y], [-0.95 + i * lane, 0.3]], 0.03), width, 0.7 + i * 0.07);
   }
-  return sheet.texture(anisotropy, false);
+  return sheet.drawing(anisotropy);
 }

@@ -1,24 +1,38 @@
 /*
- * How the home page opens: the processor wakes in the middle of the window, seen from straight
- * above. Light goes out from the silicon to the board. Then it tilts, moves to its place, and the
- * lanes, the text and the header arrive.
+ * How the home page opens: the processor builds itself in the middle of the empty window, seen from
+ * straight above. Light draws the rim of its package, and the threads inside grow from there to the
+ * silicon. The silicon wakes, and the paths of the board grow out of the pins to the memory and the
+ * other parts. Then it tilts, moves to its place, and the lanes, the text and the header arrive.
  *
  * It plays once for each load of the site, and not with reduced motion. Any key, press or scroll
  * makes it hurry. If the picture is late or fails, the page comes without it.
  */
 
 /** Seconds from the first light to the moment when the text arrives, and to the end. */
-export const ARRIVE = 2.55;
-export const END = 3.1;
+export const ARRIVE = 3.05;
+export const END = 3.6;
 
-export interface Moment {
-  /** How far from the middle of the silicon the parts are there, in the units of the scene. */
-  wake: number;
-  /** The light at the edge of that. */
-  rim: number;
+/** The parts in the order in which they come. Each is 0 before and 1 when it is there. */
+export const parts = ['rim', 'threads', 'body', 'wires', 'die', 'pins', 'lines', 'parts', 'board'] as const;
+export type Part = (typeof parts)[number];
+
+/** When each of them begins to come, and when it is there. */
+const times: Record<Part, [from: number, to: number]> = {
+  rim: [0.1, 0.85],
+  threads: [0.65, 1.3],
+  body: [0.8, 1.5],
+  wires: [1.15, 1.4],
+  die: [1.2, 1.6],
+  pins: [1.35, 1.75],
+  lines: [1.5, 2.5],
+  parts: [1.75, 2.45],
+  board: [1.7, 2.6],
+};
+
+export interface Moment extends Record<Part, number> {
   /** How much brighter than usual the paths are. */
   surge: number;
-  /** The glow behind the silicon before it is there. */
+  /** The glow around the package while the silicon wakes. */
   core: number;
   /** 0 in the middle of the window, 1 in its place. */
   move: number;
@@ -29,17 +43,18 @@ const soft = (x: number) => x * x * (3 - 2 * x);
 const swing = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
 
 /** The picture as it is without an opening, and after it. */
-export const rest: Moment = { wake: 99, rim: 0, surge: 1, core: 0, move: 1 };
+const all = (value: (part: Part) => number) =>
+  Object.fromEntries(parts.map((each) => [each, value(each)])) as Record<Part, number>;
+export const rest: Moment = { ...all(() => 1), surge: 1, core: 0, move: 1 };
 
 export function momentAt(time: number): Moment {
   if (time >= END) return rest;
   return {
-    // The silicon, then its package, then the board.
-    wake: 2.5 * soft(part(time, 0.15, 0.75)) + 3 * soft(part(time, 0.85, 1.35)) + 8 * soft(part(time, 1.35, 2.2)),
-    rim: part(time, 0.1, 0.3) * (1 - part(time, 1.7, 2.2)),
-    surge: 1 + 1.6 * soft(part(time, 0.3, 0.8)) * (1 - soft(part(time, 1.9, END))),
-    core: soft(part(time, 0, 0.45)) * (1 - soft(part(time, 1.2, 2.4))),
-    move: swing(part(time, 1.6, END)),
+    ...all((each) => soft(part(time, ...times[each]))),
+    // The silicon wakes with a burst, which goes out over the paths.
+    surge: 1 + 1.8 * soft(part(time, 1.2, 1.6)) * (1 - soft(part(time, 2.3, END))),
+    core: soft(part(time, 1.15, 1.6)) * (1 - soft(part(time, 1.7, 2.8))) * 0.75,
+    move: swing(part(time, 2.1, END)),
   };
 }
 
