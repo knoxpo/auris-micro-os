@@ -212,7 +212,7 @@ fn cuts(d: &Device, step: Step, rng: &mut Rng, counts: &mut Counts) {
                     flash.left = Some((again, damages(rng)[rng.clone().below(6)]));
                     match d.try_restart(flash) {
                         Ok(_) => break,
-                        Err((_, flash)) if chosen_cut(again, usize::MAX) => check(flash),
+                        Err((_, flash)) if chosen_cut(again, usize::MAX) => check(*flash),
                         Err(_) => {}
                     }
                     counts.again += 1;

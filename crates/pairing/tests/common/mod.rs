@@ -66,7 +66,7 @@ impl Device {
     }
 
     /// The start of a device with this flash.
-    pub fn on(mut flash: Sim, layout: Layout) -> Result<Self, (Error<PowerCut>, Sim)> {
+    pub fn on(mut flash: Sim, layout: Layout) -> Result<Self, (Error<PowerCut>, Box<Sim>)> {
         // Not at 0, as after a real start.
         let now = 1_000;
         let mut open = || {
@@ -82,11 +82,11 @@ impl Device {
                 pairing,
                 now,
             }),
-            Err(e) => Err((e, flash)),
+            Err(e) => Err((e, Box::new(flash))),
         }
     }
 
-    pub fn try_restart(&self, flash: Sim) -> Result<Self, (Error<PowerCut>, Sim)> {
+    pub fn try_restart(&self, flash: Sim) -> Result<Self, (Error<PowerCut>, Box<Sim>)> {
         Self::on(flash, self.layout)
     }
 
