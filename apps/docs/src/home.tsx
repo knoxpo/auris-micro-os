@@ -1,11 +1,12 @@
 import { ArrowRight } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { BoardLanes } from './board-lanes';
 import { Boards } from './boards';
 import { CliScene } from './cli-scene';
 import SystemLayers from './demos/system-layers';
 import { Hero } from './hero';
+import { open } from './intro';
 import type { Outlets } from './lanes';
 import { besides, systems } from './compare';
 import { ModuleMark } from './marks';
@@ -215,6 +216,7 @@ const numbers = [
 export function Home() {
   const board = useRef<HTMLDivElement>(null);
   const [outlets] = useState<Outlets>(() => ({ rest: null, now: [] }));
+  useLayoutEffect(open, []);
   return (
     <SiteLayout title="Auris Micro OS: build closer to hardware">
       <div ref={board} className="au-board">

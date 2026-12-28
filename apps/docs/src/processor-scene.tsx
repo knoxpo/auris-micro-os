@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Layout } from './circuit';
+import { arrive, begin, waiting } from './intro';
 import type { Outlets } from './lanes';
 import type { Scene } from './processor';
 
@@ -26,6 +27,7 @@ export function ProcessorScene({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [scene, setScene] = useState<Scene | null>(null);
+  const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const dark = useDark();
 
@@ -37,10 +39,17 @@ export function ProcessorScene({
       .then(({ createProcessor }) => {
         if (gone || !canvas.current || !gap.current) return;
         const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        made = createProcessor(canvas.current, gap.current, still, outlets, layout);
+        made = createProcessor(canvas.current, gap.current, still, outlets, layout, waiting() ? {
+          begin: () => begin(() => made?.hurry()),
+          arrive,
+        } : undefined);
         setScene(made);
+        return made.ready.then(() => !gone && setReady(true));
       })
-      .catch(() => setFailed(true));
+      .catch(() => {
+        setFailed(true);
+        arrive();
+      });
     return () => {
       gone = true;
       made?.dispose();
@@ -51,7 +60,7 @@ export function ProcessorScene({
   return (
     <div
       className="au-scene"
-      data-ready={scene ? true : undefined}
+      data-ready={ready || undefined}
       data-failed={failed || undefined}
     >
       <canvas

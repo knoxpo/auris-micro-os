@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
+import { onIntro, waiting } from './intro';
 import { bundle, draw, type Outlet, type Outlets, out, type Point, route } from './lanes';
 
 /** One lane, and the stretch of the page over which the light runs along it. */
@@ -322,6 +323,8 @@ export function BoardLanes({ root, outlets }: { root: RefObject<HTMLElement | nu
     let light = -1;
     /** A little below the middle of the window, and at its lower edge at the end of the page. */
     const goal = () => {
+      // The light comes out of the circuit when the opening is over.
+      if (waiting()) return 0;
       const page = document.documentElement;
       const room = page.scrollHeight - innerHeight;
       const share = room > 0 ? Math.min(1, Math.max(0, scrollY / room)) : 1;
@@ -341,9 +344,11 @@ export function BoardLanes({ root, outlets }: { root: RefObject<HTMLElement | nu
     else show((light = goal()));
     addEventListener('scroll', wake, { passive: true });
     addEventListener('resize', wake);
+    const forget = onIntro(wake);
     still.addEventListener('change', wake);
     return () => {
       cancelAnimationFrame(frame);
+      forget();
       follow.current = undefined;
       removeEventListener('scroll', wake);
       removeEventListener('resize', wake);

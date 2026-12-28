@@ -164,6 +164,12 @@ lead out of the board to the lanes of the page. It is
 not the logo, and not the real layout of the chip. With reduced motion it stands still, and without
 WebGL the page works without it.
 
+The home page opens with that processor: it builds itself in the middle of the window, seen from above, from the rim of
+its package to the paths of the board. Then it tilts and moves to its place, and the lanes, the text and the header arrive. `src/intro.ts` has the times, and the rules
+`[data-intro]` in `src/style.css` bring the page. It plays once for each load of the site. A key, a press or a
+scroll makes it hurry. It does not play with reduced motion, or for a reader who comes back to a place further
+down. If the picture is not there after 2.5 seconds, the page comes without it.
+
 `src/home.tsx` shows numbers from
 [Measured speed and memory](content/docs/kernel/performance.md) and steps from
 [How it works](content/docs/how-it-works.md). Change them together.

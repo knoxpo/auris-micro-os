@@ -931,6 +931,49 @@ a:has(> .au-install-link):hover {
   }
 }
 
+/* The opening of the home page, see intro.ts. The page waits, and then arrives part by part. */
+[data-intro] .au-scene {
+  transition-duration: 200ms;
+}
+[data-intro="wait"] :is(#nd-nav, .au-hero-text > *, .au-board-lanes, .au-sections, .au-footer) {
+  opacity: 0;
+  pointer-events: none;
+}
+[data-intro="arrive"] {
+  #nd-nav {
+    animation: au-from-above 700ms 350ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .au-hero-text > * {
+    animation: au-from-below 800ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .au-hero-text > :nth-child(2) {
+    animation-delay: 140ms;
+  }
+  .au-hero-text > :nth-child(3) {
+    animation-delay: 280ms;
+  }
+  :is(.au-board-lanes, .au-sections, .au-footer) {
+    animation: au-appear 700ms 200ms backwards;
+  }
+}
+@keyframes au-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes au-from-below {
+  from {
+    opacity: 0;
+    transform: translateY(1.75rem);
+  }
+}
+@keyframes au-from-above {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
 /* Room for the lanes to turn below the circuit. */
 @media (min-width: 56rem) and (max-width: 63.999rem) {
   .au-board .au-hero {
