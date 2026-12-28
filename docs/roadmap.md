@@ -100,19 +100,29 @@ To leave this phase, on one core:
 
 - [ ] **K-02** All kernel tests pass on host, emulator and hardware, and a 24-hour stress run misses no wake-up. *Partly done.*
   Done: the kernel tests pass on the host and on the board. In Espressif's emulator, everything in
-  `kernel-test`, `start-test` and `crash-test` passes except 12 tests that cannot work there and
-  are skipped: it loses an alarm whose time has already passed, erases flash at once, counts
-  instructions instead of time, has no working watchdog, and does not stop a stack that is too
-  full or a jump into data. All 12 pass on the board.
+  `kernel-test`, `start-test` and `crash-test` passes except 11 tests that cannot work there and
+  are skipped: it erases flash at once, counts instructions instead of time, has no working
+  watchdog, and does not stop a stack that is too full or a jump into data. All 11 pass on the board.
+  The emulator never raises an alarm whose time has passed before it is set, so a program could
+  wait there for ever. Now the clock moves such an alarm by up to 2 µs, only in the emulator. The clock wrap
+  runs there too since then. The chip raises such an alarm at once. Espressif's manual says so, and
+  `chip-test` has shown it on the board for an alarm 5 µs in the past. `chip-test` and `kernel-test`
+  now also set 60,000 alarms in the past, now and up to 15 µs ahead, while other interrupts come. This
+  passes in the emulator, and fails there without the change. [The numbers](../benchmarks/clock-alarm-emulator.txt).
+  Some deadlines more than about 292 years ahead also made the emulator interrupt without end. The clock now takes
+  everything from 142 years on as never, and both tests check that. What the chip itself does with such an alarm
+  is not known. `chip-test` prints it.
+  Missing: the same on the board, with `scripts/run.sh chip-test 60 "chip tests done"` and
+  `scripts/run.sh kernel-test 60 "kernel tests done"`.
   `stress-test` found no fault on the board in 1,800 seconds, with 7.6 million waits. It notices ten faults made on purpose.
   With a kernel that now and then does not wake a waiter, on seven different paths, it failed each
   time, mostly at the first loss. It does not see a loss that the next wake-up repairs within a
   fraction of a millisecond.
   Missing: the 24-hour run. In a clean checkout of `phase/1-kernel`, with the board connected and
   the Mac on power with its lid open: `scripts/stress.sh 86400`. The result goes to `benchmarks/`.
-  Decided on 27 December 2026: the 6 of these 12 that belong to `kernel-test` may be skipped in the
+  Decided on 27 December 2026: 6 tests of `kernel-test` may be skipped in the
   emulator. They are the length of a flash window, waking right after one, the clock wrap, and the
-  10 µs limits for threads, interrupts and switches. Any other skip there needs a new decision.
+  10 µs limits for threads, interrupts and switches. The clock wrap no longer needs that. Any other skip there needs a new decision.
 - [x] **K-03** Speed and memory targets met.
   Proof on the ESP32, in [the result](../benchmarks/esp32-5b446970b735.txt), each for 99 of 100 samples: thread switch 4.0 µs (limit 5), interrupt to waiting thread 5.2 µs (limit 20). Kernel memory is 3.3 KiB (limit 4). The longest single switch of 10,000 took 6.1 µs. It is the very first one, whose code still comes from flash. All others stayed below 5 µs.
   A thread that gives up the processor itself now switches inside the call, without an interrupt. So a waiting thread has either called the kernel or was interrupted. `kernel-test` mixes both in every order, with interrupts of level 1 to 3 at any moment, and no register changed in 1.5 million switches. 19 breakages on purpose were each noticed.
@@ -222,7 +232,7 @@ the same work as an item from the PRD, the two are joined then.
 - [x] Own flash driver
   Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and each profile has its own layout of them. A test shows that in none of the four layouts two parts overlap or one lies outside. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
   `flash-test` passed on the ESP32 on 27 December 2026. Of 224 erases of 4 KiB, the longest took 23.8 ms and the typical one 20.1 ms. Writing 256 bytes took at most 0.6 ms.
-  Still open: the same measurement on worn or warm flash, where an erase takes longer. The emulator loses an alarm whose time has already passed, so some builds of `flash-test` stand still there in the middle.
+  Still open: the same measurement on worn or warm flash, where an erase takes longer. Some builds of `flash-test` stood still in the emulator, which lost an alarm whose time had passed. That is repaired, see K-02.
 - [ ] Signing. *Partly done.*
   Written: `auris-signature` checks an ECDSA P-256 signature, with the `p256` and `ecdsa` packages of RustCrypto. Its tests use the published examples of RFC 6979. It adds about 44 KB to `hello`, less in a program that also pairs over Bluetooth, because both use `p256`.
   `signature-test` passed on the ESP32 on 27 December 2026. One check takes 159 ms.

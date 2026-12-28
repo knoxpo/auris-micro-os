@@ -22,7 +22,7 @@ A page about something that is finished on a phase branch, but not in `main` yet
 
 ## Still open in the kernel phase
 
-The kernel tests pass on the computer and on the board. In the emulator, 12 tests are skipped that cannot work there, 6 of them in the kernel test itself. All 12 pass on the board.
+The kernel tests pass on the computer and on the board. In the emulator, 11 tests are skipped that cannot work there, 5 of them in the kernel test itself. All 11 pass on the board. Two new tests, of very short waits and of deadlines that are ages away, passed in the emulator and have not run on the board yet.
 
 The stress test found no fault in a run of 1,800 seconds. The 24-hour run that the roadmap asks for has not been done yet.
 
