@@ -1,7 +1,7 @@
 //! Tests the chip basics: clock, flash, timer, interrupts, thread switch, pins, factory data,
 //! random numbers, watchdog and serial input.
 //!
-//! `scripts/run.sh chip-test 30 "chip tests done"` runs what the board can do alone. That does not
+//! `scripts/run.sh chip-test 60 "chip tests done"` runs what the board can do alone. That does not
 //! show how fast the processor really is.
 //! `HOST=chip_test.py scripts/run.sh chip-test 120` also sends serial input, and compares the
 //! clock with this computer's for 120 seconds, three times.
@@ -20,6 +20,7 @@ use auris_chip_esp32::{
 };
 use auris_runtime_esp32::{interrupt, interrupt::Level, println};
 
+mod alarms;
 mod asm;
 mod facts;
 mod hang;
@@ -56,6 +57,7 @@ fn main() -> ! {
     counter();
     interrupt::connect(Source::TIMER, Level::Two, tick::on_alarm);
     alarm();
+    alarms::run();
     levels();
     flash();
     switch::run();

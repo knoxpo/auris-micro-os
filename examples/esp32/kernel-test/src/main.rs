@@ -5,6 +5,7 @@
 
 mod mixed;
 mod registers;
+mod short;
 
 use core::{
     arch::asm,
@@ -192,7 +193,7 @@ fn skip(name: &str, why: &str) -> bool {
 fn test(cx: ThreadCx) -> ! {
     println!("kernel started, {} us", cx.now().as_micros());
     let mut longest = Longest::default();
-    let parts: [(&str, fn(&ThreadCx)); 9] = [
+    let parts: [(&str, fn(&ThreadCx)); 10] = [
         ("sleeping", sleeping),
         ("primitives", primitives),
         ("inheritance", inheritance),
@@ -200,6 +201,7 @@ fn test(cx: ThreadCx) -> ! {
         ("benchmark", benchmark),
         ("registers", register_test),
         ("mixed switches", mixed::run),
+        ("short waits", short::run),
         ("flash windows", flash_windows),
         ("the clock wrap", clock_wrap),
     ];
@@ -497,9 +499,6 @@ fn interrupts_in_window(cx: &ThreadCx, flash: &mut WindowedFlash) {
 /// minutes after a reset.
 fn clock_wrap(cx: &ThreadCx) {
     // The jump passes the deadlines of other threads.
-    if skip("clock wrap", "drops an alarm whose time has passed") {
-        return;
-    }
     const WRAP: u64 = 1 << 32;
     let mut ok = cx.now().as_micros() < WRAP - 20_000;
     // SAFETY: a test, and forwards as was just checked.

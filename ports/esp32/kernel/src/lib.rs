@@ -233,6 +233,8 @@ fn auris_port_cycles() -> u32 {
 pub unsafe fn set_clock(us: u64) {
     // SAFETY: promised by the caller.
     unsafe { timer::set(us) };
+    // The emulator loses an alarm that the clock jumps over. The kernel then sets the right one.
+    timer::set_alarm(us);
 }
 
 #[unsafe(no_mangle)]
