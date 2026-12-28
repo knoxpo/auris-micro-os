@@ -173,6 +173,7 @@
             "cli/monitor",
             "cli/ota",
             "cli/crashes",
+            "cli/publish",
             "cli/doctor"
           ]
         },

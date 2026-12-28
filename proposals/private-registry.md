@@ -1,7 +1,9 @@
 # Proposal: private registry
 
-Status: proposed on 28 December 2026. Nothing of this is built. [What was tried](#what-was-tried)
-was done by hand and with throwaway scripts.
+Status: proposed on 28 December 2026. The owner decided the place, the address and the prefix on
+29 December 2026, see [Decisions](#decisions). Step 2, `auris publish`, is built and tested on one Mac
+with registries that the tests make themselves. `auris add` and the checks in `auris build` are not
+built. [What was tried](#what-was-tried) before that was done by hand and with throwaway scripts.
 
 The plan (PRD 9.4) wants path and Git packages in v0.1, plus one self-hosted Cargo registry for
 private use. A public index comes later.
@@ -73,7 +75,10 @@ local-registry = "/path/to/auris-packages"
 
 The path has to be written out, because Cargo does not know `~`.
 
-The address goes into every `Cargo.lock`, so it has to be decided now, although nothing has to answer
+The owner's address is `packages.auris.knoxpo.com`, in place of `packages.example.com` here. `auris`
+has no address in its code. It takes the one in these settings.
+
+The address goes into every `Cargo.lock`, so it is fixed from now on, although nothing has to answer
 there yet. It must be a domain that the owner keeps: on a computer without the last two tables, Cargo
 asks that address, and whoever has the domain then could answer with packages of their own.
 
@@ -167,13 +172,22 @@ It pulls the checkout first. Then it refuses, before it writes anything:
   Cargo leaves it out.
 - A dependency from crates.io whose name belongs to the owner, by the rules below.
 - A `.cargo` folder in the package. Cargo packs it, and a token can be in it.
-- A name that breaks the rules below.
-- Changes that are not committed, as `cargo package` does.
+- A name that breaks the rules below, or that belongs to Auris itself.
+- Changes that are not committed, as `cargo package` does. Also a package that is in no Git repository.
+- A checkout with changes that are not committed. They could end up in the commit.
+- C code or a finished library without `c_code = true`. This shows only after Cargo has built the
+  package, but still before anything is written.
 
-Then it runs `cargo package`, which also builds the package from its packed form, shows the list of
-packed files, copies the package and adds the line to the index. One trap is in that line: `cargo
+Then it runs `cargo package`, which also builds the package from its packed form, copies the package,
+adds the line to the index, makes the commit and shows the list of packed files. One trap is in that line: `cargo
 metadata` writes `null` for crates.io, but in an index `null` means "this registry". It has to be
 translated.
+
+If something fails, the package and its line are taken back. What the pull brought stays. A checkout
+without a remote works too: nothing is pulled then, and `auris publish` says so.
+
+It looks only at the dependencies that the package names itself. Those that a package from crates.io
+brings along are left to the check in `auris build`, step 4.
 
 If somebody else published in the meantime, Git refuses the push. Two new versions of one package
 collide in its index file. In that case the commit is thrown away and `auris publish` runs again.
@@ -184,17 +198,37 @@ A package called `acme-pressure` here can also exist on crates.io, made by someb
 `Cargo.toml` forgets `registry = "auris-private"`, Cargo takes that one without a word. This was seen
 in the trial. So:
 
-- Every package has a prefix of the owner. `auris-` is refused, because it means Auris itself. Only
-  small letters, digits and `-`, and `-` and `_` count as the same.
+- Every package has a prefix of the owner. It is `auris-`, and it is read from a file, so that somebody
+  else can have another one. Only small letters, digits and `-`, and `-` and `_` count as the same.
+- `auris publish` refuses the name of every package in the repository of Auris itself, also with
+  `auris-` added or left out. So `auris-kernel` and `auris-example-esp32-hello` are both refused. The
+  names are one list in `tools/cli/src/publish.rs`. A test compares it with the repository, so a new
+  package there cannot be forgotten.
 - `auris add` always writes the registry down, and shows where each package comes from.
 - `auris add`, `auris publish` and `auris build` refuse a package from crates.io if its name is also in
   the checkout, or starts with the prefix. So a name with a typing mistake is refused too. The prefix
-  stands in a small file in the checkout, for example `prefix`.
+  stands in the file `prefix` in the checkout.
+- The packages of Auris itself come from Git or a folder today, not from crates.io. So a project from
+  `auris new` breaks no rule, although its packages start with `auris-` too. The third rule looks only
+  at packages from crates.io.
 
 A prefix cannot be reserved on crates.io. It only makes an accident unlikely, so the third rule is the
 one that protects. It does not cover `cargo build` or an editor: those take the wrong package and run
 its build script. A `Cargo.lock` that is in Git, and `--locked`, stop them if the project was right
 before.
+
+**What the prefix `auris-` costs.** The name alone no longer says whether a package is part of Auris
+or belongs to the owner. A person has to look at where it comes from. If Auris later wants a name that
+is in the registry already, it has to take another one: the list only knows today's packages. And
+anybody can put a package that starts with `auris-` on crates.io, where it looks like one of Auris.
+
+**On the day Auris itself is on crates.io**, the third rule would refuse it. These have to change first:
+
+- `auris add`, `auris publish` and `auris build` have to accept a name from crates.io that starts with
+  the prefix, if it is in the list of Auris's own names. Each of these names has to belong to Auris on
+  crates.io by then, also those that are not published there. Otherwise the list lets in a stranger.
+- `auris publish` refuses every dependency on Auris itself today. That can then go.
+- A new package of Auris must not have a name that is in the registry already.
 
 ### Packages that need Auris itself
 
@@ -258,7 +292,7 @@ small stand-in, which showed what the real one needs:
 | Step | Work | Done when |
 |---|---|---|
 | 1 | The private repository, with `index/config.json`, a `.gitattributes` with `* -text`, no force pushes, and the page for the setup | A second computer clones it, and Cargo finds a package in it |
-| 2 | `auris publish` | One driver is published. Each refusal above has a test, and a second publish of the same version changes no file |
+| 2, built | `auris publish` | One driver is published. Each refusal above has a test, and a second publish of the same version changes no file. The tests do this with small packages of their own. The code of `drivers/vl53l0x` under another name was published once by hand to a local registry, and `auris build` made an image for the ESP32 with it. No driver is in the real registry yet |
 | 3 | `auris add` | It adds that driver to a new project from `auris new`, and `auris build` makes an image. A package with a build script is shown before the script runs, and nothing in the project changes before "yes" |
 | 4 | The checks in `auris build`: names, and `build_scripts = "refuse"` | A test has a package with the same name from crates.io, one with only the prefix, and one with a build script. All are refused before anything is compiled |
 | 5 | A test of the whole way in `scripts/project_test.sh`, with a registry that it makes itself and no network | It publishes, adds, builds, yanks, and sees a changed package refused |
@@ -267,16 +301,25 @@ small stand-in, which showed what the real one needs:
 After step 5, the item in the roadmap is done. `remove`, `tree` and `update` can stay with Cargo. `search`
 and a command for yanking can wait.
 
-## Decisions for the owner
+## Decisions
+
+The owner decided these on 29 December 2026:
+
+| Decision | Answer |
+|---|---|
+| Where is it hosted? | In a new private Git repository, which exists, read from checkouts. No web server until somebody needs one |
+| Which address goes into `Cargo.lock`? | `packages.auris.knoxpo.com`. Changing it later changes every `Cargo.lock` |
+| Which prefix do packages have? | `auris-`. [What this costs](#names) |
+
+These are still open. The code uses the recommendations as working names. The name of the registry and
+the folder of the checkout are each in one place, in `tools/cli/src/publish.rs`, and the name of the
+command is in `commands.rs`:
 
 | Decision | Recommendation |
 |---|---|
-| Where is it hosted? | A new private Git repository at the host that this project uses already, read from checkouts. No web server until somebody needs one |
-| Which address goes into `Cargo.lock`? | `packages.` on a domain that the owner has and keeps. Changing it later changes every `Cargo.lock` |
 | Who may read? | Only people who work on these packages, and one key that can only read for automatic builds |
 | Who may publish? | The owner alone at first. With a second person, every publish is a pull request, and somebody else makes the package again and compares it |
 | What is the registry called? | `auris-private`. It stands in every `Cargo.toml`. `auris` stays free for the public index |
-| Which prefix do packages have? | A short word of the owner's company, not `auris-` and not the name of a product. The names are not in this public repository |
 | What is the command called? | `auris publish`. The plan says `auris package publish` |
 | What about packages that run code on the computer? | Show and ask, and let a project refuse them with a setting. Refusing them always would also stop C drivers, which need a build script |
 
