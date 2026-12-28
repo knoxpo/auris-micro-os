@@ -1,10 +1,7 @@
 # Proposal: a shell on the device
 
-Status: proposed on 28 December 2026. Nothing of this is built. Agreed so far: it can be reached with
-`auris shell` and with any serial terminal, it may also change things, and it is off unless a program
-turns it on. The owner also asked that a release has the shell only if the developer chose that, and that
-it then needs a signature. [How that could work](#development-and-release) is proposed here.
-[Five decisions](#still-open) are open.
+Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-28-december-2026). Nothing of
+this is built. It starts in phase 5, once phase 4 is in `main`.
 
 Today a running device only prints. To see how deep a stack went, or to try another value, a developer
 changes the program, builds it and writes it again. With a shell, they ask the device:
@@ -322,15 +319,16 @@ running program cannot say which threads it has. It would work only with program
 - Roles for single commands, hidden answers, and the shell over Bluetooth
 - A serial terminal with history and Tab on the device
 
-## Still open
+## Decided on 28 December 2026
 
-1. **Which phase?** Recommended: phase 5, after phase 4 is in `main`. The shell needs the frames, the update
-   thread and the decorators of phase 4, and that phase should not wait for it.
-2. **May `pin` change a pin that a device uses, if somebody insists?** Recommended: no. A command of the
-   program does it better. A way to force it can come later, but is hard to take away again.
-3. **An item in the PRD.** It has no shell yet. Recommended: add one, so that the shell has a number and a
-   "done when" like everything else.
-4. **A key of its own for the shell?** Recommended: yes, made and kept like the one for updates. One key for both
-   is less to look after, but then everyone who may use the shell can also replace the program.
-5. **Only signed, or also hidden?** Recommended: only signed at first. It keeps strangers out with code that is
-   there already. No built-in command shows a secret, so hiding can wait for a review.
+- **Both ways in:** `auris shell`, and in development any serial terminal.
+- **It may change things,** and it is off unless a program turns it on.
+- **A release has a shell only by choice,** and then only with a signature.
+- **Phase 5,** after phase 4 is in `main`. The shell needs the frames, the update thread and the decorators of
+  phase 4, and that phase does not wait for it.
+- **`pin` refuses a pin that a device uses,** and nothing forces it. A command of the program does it better.
+- **The PRD has the shell** in section 13, with the gate SH-01.
+- **A key of its own,** made and kept like the one for updates. With one key for both, everyone who may use the
+  shell could also replace the program.
+- **Signed, not hidden.** It keeps strangers out with code that is there already. No built-in command shows a
+  secret, so hiding can wait for a review.
