@@ -132,7 +132,7 @@ not sign one without signed start.
 | `auris` calls the `openssl` of the computer? | Yes for now. It needs no new package. Before a normal release, decide on an RSA package, because Windows has no `openssl` |
 | Plain `auris flash` leaves the switch as it is on the board? | Yes. Otherwise the first flash without the option turns it off unnoticed |
 | Builds are signed as soon as the project has a start key? | Yes. An unsigned release for a device with signed start is hard to notice before it is refused |
-| A limit of 36 KiB for the bootloader with signed start, in Micro and Lite? | Yes. It has 32,816 bytes, 48 more than our target. The chip takes 48 KiB. Nano has 29,776 bytes and stays below its 32 KiB |
+| A limit of 36 KiB for the bootloader with signed start, in Micro and Lite? | Yes. It has 32,816 bytes, 48 more than our target. The chip takes 48 KiB. Nano has 29,760 bytes and stays below its 32 KiB |
 | One RSA key for both layers, or two? | Two for a product: the one for the ROM is used rarely and stays offline. One is enough for tests |
 | The bootloader refuses older signed programs? | Not now. It needs a counter that a program cannot turn back, which is fuses again |
 | Who sets the fuses, and with what? | Open. Decide it with the second board on the table |
