@@ -1,0 +1,17 @@
+[package]
+name = "example-esp32-spi-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-spi-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+# To look at the pins from the side, and to join output and input.
+auris-chip-esp32.workspace = true

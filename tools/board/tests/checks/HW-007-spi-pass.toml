@@ -1,0 +1,15 @@
+# A bus with only one direction of data is enough for a display.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.spi3]
+type = "spi"
+bind = { sck = 18, mosi = 23 }
+
+[devices.display]
+driver = "auris-spi-device"
+bind = { bus = "spi3", cs = 21 }
+frequency_hz = 1000000

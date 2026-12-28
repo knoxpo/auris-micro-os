@@ -453,7 +453,7 @@ mod registers {
 #[cfg(target_arch = "xtensa")]
 pub use registers::take_edges;
 #[cfg(target_arch = "xtensa")]
-pub(crate) use registers::{forget_edges, waiting_edges};
+pub(crate) use registers::{feed_level, forget_edges, waiting_edges};
 
 /// Sets every pin that is an [`Output`] to the level it started with, which has to be the one that
 /// switches it off, also if the [`Output`] was dropped. For a panic: nothing may set a pin after

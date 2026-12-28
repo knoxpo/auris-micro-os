@@ -144,6 +144,11 @@ mod registers {
         pub const fn peripheral(&self) -> Peripheral {
             self.0
         }
+
+        /// Resets it, for a driver whose peripheral hangs. The clock runs again after this.
+        pub fn restart(&mut self) {
+            restart(self.0, true);
+        }
     }
 
     impl Drop for Claim {

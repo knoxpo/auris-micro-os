@@ -41,9 +41,6 @@ pub const ONE_WIRE: &str = "one-wire";
 const PLANNED: &[&str] = &[
     // UART.
     UART,
-    // SPI.
-    SPI,
-    "auris-spi-device",
     // PWM.
     "auris-pwm",
     // Pulse capture.

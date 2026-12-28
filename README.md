@@ -34,6 +34,7 @@ scripts/run.sh hello 10                               # run an example; overwrit
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
+scripts/run.sh spi-test 30 "spi tests done"            # test SPI, with nothing wired to its pins
 scripts/run.sh onboard 120 "onboard: button ok"        # the button and the light on the board; you press BOOT
 scripts/run.sh power 20 "power ready"                 # battery or mains, and whether there is enough
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
