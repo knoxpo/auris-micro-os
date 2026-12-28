@@ -125,6 +125,19 @@ test('the pictures of the reference follow the code', async () => {
   expect(overrun(usedBy(4), 1024)).toBe(true);
 });
 
+test('a program that a page shows from its first line has all of it', async () => {
+  let programs = 0;
+  for await (const file of new Glob('**/*.md').scan(`${import.meta.dir}/../.source/docs`)) {
+    const text = await Bun.file(`${import.meta.dir}/../.source/docs/${file}`).text();
+    for (const [block] of text.matchAll(/^```rust[\s\S]*?^```/gm)) {
+      if (!block.includes('#![no_std]') || !block.includes('#[auris::main')) continue;
+      programs++;
+      if (!block.includes('#![no_main]')) throw new Error(`A program in ${file} has #![no_std], but not #![no_main]`);
+    }
+  }
+  expect(programs).toBeGreaterThan(1);
+});
+
 test('names on the pages lead to headings that exist', async () => {
   const { pages } = await Bun.file(`${import.meta.dir}/../.source/reference.json`).json();
   const all = new Map<string, string>(pages.map(({ url, html }: { url: string; html: string }) => [url, html]));

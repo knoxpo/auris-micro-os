@@ -19,7 +19,7 @@ fn hello(cx: ThreadCx) -> ! {
 ```
 
 ::api crates/auris/src/lib.rs app
-- app= Names the threads of a program that does not use `#[auris::main]`. The system starts all of them once the chip is ready. Use it once, outside any function. More threads than `MAX_APP_THREADS` do not compile. After a `;`, it can name a `Supervisor`: `app!(PUMP; supervisor = SUPERVISOR)`.
+- app= Names the threads of a program that does not use `#[auris::main]`. The system starts all of them once the chip is ready. Use it once, outside any function. More threads than `MAX_APP_THREADS` do not compile. After a `;`, it can name a `Supervisor`: `app!(PUMP; supervisor = SUPERVISOR)`. [The supervisor](../supervisor.md) says what that does.
 
 The decorators use it too, so most programs do not name it. It is for threads that are made by hand:
 

@@ -18,6 +18,8 @@ A **decorator** is a line above a function that says what the function is for. I
 
 ::api crates/auris/src/lib.rs main
 
+[The supervisor](../supervisor.md) says what it notices, and how to write a self-test.
+
 ::api crates/auris/src/lib.rs thread
 
 If the compiler warns that the function is never used, the `threads` of main do not list it:

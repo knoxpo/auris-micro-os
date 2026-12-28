@@ -3,7 +3,7 @@
 //! A thread is a function with a decorator. The one under [`main`] is the first, and lists the others:
 //!
 //! ```
-//! #![no_std]
+//! # #![no_std]
 //! # extern crate std;
 //! # fn main() {}
 //! use auris::{Duration, ThreadCx};
@@ -75,7 +75,9 @@ pub use auris_macros::board;
 /// - `threads`, the other threads, by the names of their functions. The system starts all of them
 ///   once the chip is ready. A thread that is not in this list does not run, and the compiler
 ///   warns about it. A [`Thread`] that is made by hand has no such function, and needs [`app!`].
-/// - `supervisor`, a [`Supervisor`]. [`app!`] describes what it does.
+/// - `supervisor`, a [`Supervisor`]. It resets the device if a thread does not check in before its
+///   limit, and lets a new version stay after an update only if it passes its self-test within 60
+///   seconds. Without one, nothing watches the program after the first 5 seconds.
 ///
 /// ```
 /// # fn main() {}
@@ -107,7 +109,7 @@ pub use auris_macros::main;
 /// Makes an `async fn` a task, which an async [`main`] or [`run_tasks`] spawns. Needs the feature `async`.
 ///
 /// ```
-/// #![no_std]
+/// # #![no_std]
 /// # extern crate std;
 /// # fn main() {}
 /// use auris::{Spawner, embassy_time::Timer};
