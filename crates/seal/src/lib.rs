@@ -8,8 +8,9 @@
 //!
 //! 1. [`Sealing::new`] when the phone connects. It seals and opens nothing.
 //! 2. [`Sealing::start`] after the proof, with two keys that are new for this connection.
-//! 3. [`Sender::seal`] for each message, and [`Receiver::open`] for each that has come, in their order.
-//! 4. If one of them gives [`Ended`], disconnect. [`Sealing::end`] when the connection is over.
+//! 3. [`Sealing::seal`] for each message, and [`Sealing::open`] for each that has come, in their order.
+//! 4. If one of them gives [`Ended`], disconnect. Both directions are over then. [`Sealing::end`] when the
+//!    connection is over for another reason.
 //!
 //! **Leave a [`Sealing`] in its place** while it holds keys. When Rust moves a value, the old place keeps
 //! a copy that nothing clears.
@@ -87,10 +88,11 @@ pub struct Keys<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BadKeys;
 
-/// Both directions of one connection.
+/// Both directions of one connection. They start and end together, so after a wrong message nothing is sealed
+/// any more either.
 pub struct Sealing {
-    pub sender: Sender,
-    pub receiver: Receiver,
+    sends: Direction,
+    receives: Direction,
 }
 
 impl Default for Sealing {
@@ -103,8 +105,8 @@ impl Sealing {
     /// Without keys. It seals and opens nothing.
     pub const fn new() -> Self {
         Self {
-            sender: Sender(Direction::ENDED),
-            receiver: Receiver(Direction::ENDED),
+            sends: Direction::ENDED,
+            receives: Direction::ENDED,
         }
     }
 
@@ -122,13 +124,13 @@ impl Sealing {
                     Side::App => (&*keys.from_app, &*keys.from_device),
                     Side::Device => (&*keys.from_device, &*keys.from_app),
                 };
-                self.sender.0.start(own);
-                self.receiver.0.start(other);
+                self.sends.start(own);
+                self.receives.start(other);
             }
             good
         });
-        self.sender.0.from = side;
-        self.receiver.0.from = match side {
+        self.sends.from = side;
+        self.receives.from = match side {
             Side::App => Side::Device,
             Side::Device => Side::App,
         };
@@ -137,17 +139,6 @@ impl Sealing {
         if good { Ok(()) } else { Err(BadKeys) }
     }
 
-    /// Clears the keys of both directions. Dropping it does the same.
-    pub fn end(&mut self) {
-        self.sender.0.end();
-        self.receiver.0.end();
-    }
-}
-
-/// Seals what this side sends.
-pub struct Sender(Direction);
-
-impl Sender {
     /// Seals `message` into `out`, and gives the part of `out` to send. Every sealed message has to be sent,
     /// in this order, or the other side ends the connection.
     pub fn seal<'a>(
@@ -156,39 +147,31 @@ impl Sender {
         message: &[u8],
         out: &'a mut [u8; SEALED_MAX],
     ) -> Result<&'a [u8], NotSealed> {
-        if self.0.aes.is_none() {
+        if self.is_ended() {
             return Err(NotSealed::Ended);
         }
-        if characteristic.from() != self.0.from || !(1..=MESSAGE_MAX).contains(&message.len()) {
+        if characteristic.from() != self.sends.from || !(1..=MESSAGE_MAX).contains(&message.len()) {
             return Err(NotSealed::Message);
         }
         let out = &mut out[..message.len() + ADDED];
-        if leaving_nothing::<MESSAGE, _>(|| self.0.seal(characteristic, message, out)).is_none() {
-            self.0.end();
+        if leaving_nothing::<MESSAGE, _>(|| self.sends.seal(characteristic, message, out)).is_none()
+        {
+            self.end();
             return Err(NotSealed::Ended);
         }
         Ok(out)
     }
 
-    /// Whether it has no keys, so that the connection has to end.
-    pub fn is_ended(&self) -> bool {
-        self.0.aes.is_none()
-    }
-}
-
-/// Opens what the other side has sent.
-pub struct Receiver(Direction);
-
-impl Receiver {
     /// Opens the whole message that has come in `characteristic`, in place, and gives its text. If anything is
-    /// wrong with it, `sealed` holds only zeros, the key is cleared, and the connection has to end.
+    /// wrong with it, `sealed` holds only zeros, the keys of both directions are cleared, and the connection
+    /// has to end.
     pub fn open<'a>(
         &mut self,
         characteristic: Characteristic,
         sealed: &'a mut [u8],
     ) -> Result<&'a [u8], Ended> {
-        if leaving_nothing::<MESSAGE, _>(|| self.0.open(characteristic, sealed)).is_none() {
-            self.0.end();
+        if leaving_nothing::<MESSAGE, _>(|| self.receives.open(characteristic, sealed)).is_none() {
+            self.end();
             sealed.zeroize();
             return Err(Ended);
         }
@@ -197,7 +180,13 @@ impl Receiver {
 
     /// Whether it has no keys, so that the connection has to end.
     pub fn is_ended(&self) -> bool {
-        self.0.aes.is_none()
+        self.sends.aes.is_none()
+    }
+
+    /// Clears the keys of both directions. Dropping it does the same.
+    pub fn end(&mut self) {
+        self.sends.end();
+        self.receives.end();
     }
 }
 
@@ -285,6 +274,10 @@ const MESSAGE: usize = 1024 / 4;
 
 /// Does `work`, and then clears the registers and `N` words of the stack that it used. The compiler and
 /// interrupts leave secrets there that no name in Rust reaches.
+///
+/// **It reaches only the stack of its own thread.** If an interrupt switches to another thread during `work`, the
+/// registers still hold values from the middle of the calculation, and calls there can write them to the stack
+/// of that thread. They stay until it uses that place again. Only the kernel could prevent that.
 fn leaving_nothing<const N: usize, T>(work: impl FnOnce() -> T) -> T {
     let result = below(work);
     // Before the stack, because an interrupt can put what is still in them there.

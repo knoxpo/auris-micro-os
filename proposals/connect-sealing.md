@@ -49,25 +49,26 @@ It would cost one more block for each message, about 5,000 instructions.
 
 ## Rules
 
-The package has one type for sending and one for receiving, and both start together from the two keys.
+The package has one type for a connection. It seals what this side sends with one key and opens what the other side
+sends with the other. Both directions start together and end together.
 
 1. **Only the next message opens.** A repeated, missing, swapped or old one, one from another characteristic, from the
    other direction or from another connection, a wrong length and any changed bit end the connection.
-2. **After one fault, nothing opens again.** The key is cleared and the buffer is zero. The caller hears only that the
-   connection has to end, not why.
+2. **After one fault, nothing opens again, and nothing is sealed.** Both keys are cleared and the buffer is zero. The
+   caller hears only that the connection has to end, not why.
 3. **The counters only go up.** The only way back to 1 is a start with keys, and that clears the keys that it was given.
    So the same variables cannot start twice. A copy of the keys still could: the program has to make new ones each time.
 4. **Equal keys or a key of zeros are refused.**
 5. **A mistake of the program does not end the connection:** an empty or too long message, or a characteristic
    where this side never sends. Nothing is used up.
 6. **The keys are cleared** at the end and when the value is dropped, also those that AES makes from them. After each
-   call, the stack and the registers that it used are cleared.
+   call, the registers and the stack of the same thread are cleared. **The stacks of other threads are not**, see
+   [below](#what-it-does-not-do).
 
 For step 7, which joins this with the messages and Bluetooth:
 
 - `Proved` is the first sealed message, so it has the counter 1 in the reply.
-- If one direction ends, end the other one too, and disconnect. The package cannot do that by itself, because
-  the two types can be in different places.
+- If sealing or opening says that the connection has ended, disconnect. The package has then ended both directions.
 - Seal a message only when it will be sent, and send in the order of sealing. If old telemetry is dropped
   after sealing, the other side ends the connection.
 - After the proof, refuse every frame with `80`.
@@ -80,8 +81,15 @@ For step 7, which joins this with the messages and Bluetooth:
 - **The last messages can be missing.** If somebody breaks the connection, each side only knows what came before.
 - **Anybody between the two can end the connection**, with one wrong byte. He can do that without sealing as well.
 - Who gets a key of a connection can read all of its messages, also earlier ones.
-- An interrupt in the middle of a calculation puts registers on the stack. They are cleared together with it, but
-  until then they are there. Somebody who can read the memory at that time gets the keys anyway.
+- **A switch to another thread in the middle of a calculation can leave values of it in the stack of that thread.** The
+  kernel saves the registers, but does not clear them. Calls in the other thread can then write them to its own stack,
+  where the package cannot clear them. They stay there after the connection has ended, until that thread uses the place
+  again. In the emulator, this happened in [66 of 200 connections](../benchmarks/seal-esp32.txt) with a thread made for it. The values
+  come from the middle of AES. No whole word of a key or a text was found there, but nobody has tried to calculate a key
+  from them. **The security review has to look at this.** To close it, the kernel could clear the registers at each switch,
+  or interrupts could wait during each AES call. Both cost time, and neither is built.
+- An interrupt also puts registers on the stack of the thread that seals. They are cleared together with it, but until
+  then they are there. Somebody who can read the memory at that time gets the keys anyway.
 - Current, radio waves and faults made on purpose were not looked at.
 
 ## Examples
@@ -192,14 +200,14 @@ From the build and the emulator, **not from an ESP32**. [All numbers](../benchma
 
 | | |
 |---|---|
-| Flash, in the Bluetooth example | 3,264 bytes |
+| Flash, in the Bluetooth example | 3,200 bytes |
 | Memory for a connection, both directions | 744 bytes |
 | Stack | 1,392 bytes to start, 1,144 for each message |
 | Instructions to start | 17,239 |
-| Instructions for a message of 100 bytes | 43,335 to seal, 43,697 to open |
-| Instructions for the longest message, 488 bytes | 166,046 to seal, 166,842 to open |
+| Instructions for a message of 100 bytes | 43,335 to seal, 43,699 to open |
+| Instructions for the longest message, 488 bytes | 166,046 to seal, 166,843 to open |
 
-`aes` clears its keys only with its feature `zeroize`. That brings no new package. It is 560 of the 3,264 bytes, about
+`aes` clears its keys only with its feature `zeroize`. That brings no new package. It is 480 of the 3,200 bytes, about
 1,000 instructions at the start and 900 at the end, and nothing for a message or for the stack. **It is also on for the
 keys of Bluetooth in a program that has both**, because Cargo turns a feature on for the whole program. Without
 sealing, no program changes: all 26 examples from before have the same bytes.
@@ -210,20 +218,27 @@ sealing, no program changes: all 26 examples from before have the same bytes.
   RFC 3610, whose tags have 8 and 10 bytes, so only the tests take those. The text of one example of SP 800-38C.
   And 271 random cases against a second version in Python.
 - **Each rule above**, every changed bit of messages, and every other length.
-- **The tests themselves.** On the computer, the code was broken on purpose in 55 ways, one at a time. 54 times a test
-  failed, and once it did not build. In the emulator, clearing and the check of the tag were broken in 6 ways. 5
-  times the program failed. Once nothing was noticed: without clearing the right tag after the check, the clearing of the
-  stack still removes it.
-- **What stays in the memory of the emulator:** after messages, a wrong tag and the end, none of the round keys, texts,
-  tags and hidden bytes were found, also with interrupts at different times. That is a search for words of
-  4 bytes without a zero byte. It does not find a secret that was changed by a calculation. So a second test compares what 16
-  other keys and texts leave: there was no difference.
+- **The longest message on the ESP32 code.** `aes` uses other code there than on a computer. So the emulator compares three
+  sealed messages with those from Python, one of them with 488 bytes. All other values are only compared on a computer.
+- **The tests themselves.** On the computer, the code was broken on purpose in 57 ways, one at a time. 56 times a test failed, and once it did not
+  build. In the emulator, clearing, the check of the tag, the end of both directions and a compared value were broken in
+  9 ways. 8 times the program failed. Once nothing was noticed: without clearing the right tag after the check, the
+  clearing of the stack still removes it.
+- **What stays in the memory of the emulator:** after messages, a wrong tag, the end and a drop without an end, none of the round
+  keys, texts, tags and hidden bytes were found. For messages, that was also so with interrupts at different times and
+  another thread that uses all registers. That is a search for words of 4 bytes without a zero byte. It does not find a
+  secret that was changed by a calculation.
+- **Values that a calculation has changed:** two more tests look for these. One compares what 16 other keys and texts leave. There was
+  no difference, but it runs **without interrupts and looks only at the stack of the same thread**. The other one knows 3,845
+  values from the middle of AES for one message and searches all memory, with interrupts. It found none in the stack
+  of the same thread, but some in that of the other one, as [above](#what-it-does-not-do). It reports that and does not fail.
 - **Time:** 160 wrong tags took the same number of instructions, wherever the wrong byte was, and so did 64 keys and texts. An
   emulator does not show what the memory and the cache of the real chip do.
 
 ## What is missing
 
 - The outside security review.
+- A decision about the values that a switch can leave in the stack of another thread.
 - A run on an ESP32, with the real time and stack.
 - The app side in Dart, and a phone.
 - Joining it with the messages and Bluetooth, which is step 7. Until then no program can use it.

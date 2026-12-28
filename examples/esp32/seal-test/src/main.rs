@@ -11,6 +11,7 @@
 use core::{
     array,
     hint::black_box,
+    mem::MaybeUninit,
     ptr,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
@@ -20,13 +21,13 @@ use auris_chip_esp32::cpu::{cycles, masked};
 use auris_seal::{
     ADDED,
     Characteristic::{self, Reply, Request, Telemetry},
-    Ended, Keys, SEALED_MAX, Sealing, Side,
+    Ended, Keys, MESSAGE_MAX, SEALED_MAX, Sealing, Side,
 };
 
 const SIZE: usize = 40 * 1024;
 static STACK: Stack<SIZE> = Stack::new();
 static MAIN: Thread = Thread::new("main", Priority::new(5), &STACK, main);
-static OTHER_STACK: Stack<2048> = Stack::new();
+static OTHER_STACK: Stack<4096> = Stack::new();
 static OTHER: Thread = Thread::new("other", Priority::new(9), &OTHER_STACK, interrupt);
 auris::app!(MAIN, OTHER);
 
@@ -35,8 +36,11 @@ static EVERY_US: AtomicU32 = AtomicU32::new(0);
 static INTERRUPTS: AtomicU32 = AtomicU32::new(0);
 
 /// Interrupts the main thread again and again, so that its registers go to its stack in the middle of the work.
+/// Its own calls use all registers of the chip, as those of a larger thread can. How many calls decides which
+/// old values they write to its stack.
 fn interrupt(cx: ThreadCx) -> ! {
     loop {
+        registers_to_stack(8 + INTERRUPTS.load(Relaxed) % 6);
         match EVERY_US.load(Relaxed) {
             0 => cx.sleep(Duration::from_millis(5)),
             // Not always at the same places.
@@ -214,7 +218,7 @@ fn timed<R>(work: impl FnOnce() -> R) -> (u32, R) {
 fn seal(sealing: &mut Sealing, on: Characteristic, out: &mut [u8; SEALED_MAX]) {
     let mut text = [0; LENGTH];
     fill(&mut text, TEXT);
-    sealing.sender.seal(on, &text, out).unwrap();
+    sealing.seal(on, &text, out).unwrap();
     clear(&mut text);
 }
 
@@ -248,14 +252,35 @@ fn examples(test: &mut Test, app: &mut Sealing, device: &mut Sealing) {
     ];
     let mut out = [0; SEALED_MAX];
     let text = &[0x40, 1, 7, 0, 0x28, 0xF4, 1];
-    let sealed = app.sender.seal(Request, text, &mut out) == Ok(&request);
-    let opened = device.receiver.open(Request, &mut out[..request.len()]) == Ok(text);
+    let sealed = app.seal(Request, text, &mut out) == Ok(&request);
+    let opened = device.open(Request, &mut out[..request.len()]) == Ok(text);
     test.check(sealed && opened, "the request of the proposal");
     let text = &[0x40, 0x81, 7, 0];
-    let sealed = device.sender.seal(Reply, text, &mut out) == Ok(&reply);
-    let opened = app.receiver.open(Reply, &mut out[..reply.len()]) == Ok(text);
+    let sealed = device.seal(Reply, text, &mut out) == Ok(&reply);
+    let opened = app.open(Reply, &mut out[..reply.len()]) == Ok(text);
     test.check(sealed && opened, "the reply of the proposal");
+
+    // The other values are only compared on a computer, where `aes` uses other code than here.
+    let mut long = [0; SEALED_MAX];
+    let digits = LONG.bytes().filter(|digit| *digit != b'\n');
+    for (i, digit) in digits.enumerate() {
+        long[i / 2] = long[i / 2] << 4 | (digit as char).to_digit(16).unwrap() as u8;
+    }
+    let text: [u8; MESSAGE_MAX] = array::from_fn(|i| (i * 7) as u8);
+    for (side, sealing) in [(Side::App, &mut *app), (Side::Device, &mut *device)] {
+        let keys = Keys {
+            from_app: &mut [1; 16],
+            from_device: &mut array::from_fn(|i| 0xD0 + i as u8),
+        };
+        sealing.start(side, keys).unwrap();
+    }
+    let sealed = device.seal(Reply, &text, &mut out) == Ok(&long);
+    let opened = app.open(Reply, &mut long) == Ok(&text);
+    test.check(sealed && opened, "the longest message, as made with Python");
 }
+
+/// Made by long.py there.
+const LONG: &str = include_str!("../../../../crates/seal/cases/long.txt");
 
 /// The stack and the instructions of each step.
 fn cost(app: &mut Sealing, device: &mut Sealing) {
@@ -278,10 +303,10 @@ fn cost(app: &mut Sealing, device: &mut Sealing) {
         start(device, Side::Device);
         let text = &text[..length];
         let mut good = false;
-        let (sealed, seal_stack) = run(|| good = app.sender.seal(Request, text, &mut out).is_ok());
+        let (sealed, seal_stack) = run(|| good = app.seal(Request, text, &mut out).is_ok());
         assert!(good);
         let out = &mut out[..length + ADDED];
-        let (opened, open_stack) = run(|| good = device.receiver.open(Request, out).is_ok());
+        let (opened, open_stack) = run(|| good = device.open(Request, out).is_ok());
         assert!(good && out[4..][..length] == *text);
         println!(
             "text of {length}: seal {sealed} instructions, {seal_stack} bytes of stack; open {opened}, {open_stack}"
@@ -306,6 +331,7 @@ impl Range {
     }
 }
 
+#[inline(never)]
 fn time(test: &mut Test, app: &mut Sealing, device: &mut Sealing) {
     // To clear earlier keys would take time too.
     device.end();
@@ -330,7 +356,7 @@ fn time(test: &mut Test, app: &mut Sealing, device: &mut Sealing) {
         refused &= range.add(|| {
             buffer.copy_from_slice(&wrong);
             start(device, Side::Device);
-            device.receiver.open(Request, &mut buffer) == Err(Ended)
+            device.open(Request, &mut buffer) == Err(Ended)
         });
         refused &= buffer == [0; LENGTH + ADDED];
         device.end();
@@ -359,9 +385,9 @@ fn time(test: &mut Test, app: &mut Sealing, device: &mut Sealing) {
         good &= range.add(|| {
             start_with(app, Side::App, key, other);
             start_with(device, Side::Device, key, other);
-            let sealed = app.sender.seal(Request, &text, &mut out).is_ok();
+            let sealed = app.seal(Request, &text, &mut out).is_ok();
             let out = &mut out[..LENGTH + ADDED];
-            sealed && device.receiver.open(Request, out).is_ok()
+            sealed && device.open(Request, out).is_ok()
         });
         good &= out[4..][..LENGTH] == text;
         app.end();
@@ -426,6 +452,12 @@ fn clear_stack() {
     }
 }
 
+/// Clears the first bytes below the caller, which [`clear_stack`] leaves out.
+#[inline(never)]
+fn clear_next() {
+    black_box(&mut [0u32; 512]);
+}
+
 /// How many secrets are in the memory after `work`, which has to clear what the test itself needs.
 #[inline(never)]
 fn left(secrets: &Secrets, work: impl FnOnce()) -> usize {
@@ -442,9 +474,8 @@ fn left(secrets: &Secrets, work: impl FnOnce()) -> usize {
 fn wrong(device: &mut Sealing, sealed: &[u8; LENGTH + ADDED]) {
     let mut buffer = *sealed;
     start(device, Side::Device);
-    assert!(device.receiver.open(Request, &mut buffer) == Err(Ended));
-    // For the key of the sender.
-    device.end();
+    // This also clears the key for what the device sends.
+    assert!(device.open(Request, &mut buffer) == Err(Ended));
 }
 
 /// A message goes from one side to the other, and then the connection ends.
@@ -458,7 +489,7 @@ fn right(from: &mut Sealing, to: &mut Sealing, on: Characteristic) {
     start(from, sender);
     start(to, receiver);
     seal(from, on, &mut out);
-    to.receiver.open(on, &mut out[..LENGTH + ADDED]).unwrap();
+    to.open(on, &mut out[..LENGTH + ADDED]).unwrap();
     // The text belongs to the program now.
     clear(&mut out);
     from.end();
@@ -472,6 +503,7 @@ fn forgets() {
     fill(&mut black_box(&mut deep)[..LENGTH], TEXT);
 }
 
+#[inline(never)]
 fn nothing_stays(test: &mut Test, cx: &ThreadCx, app: &mut Sealing, device: &mut Sealing) {
     let mut secrets = Secrets::new();
     collect(&mut secrets, app, device);
@@ -479,6 +511,8 @@ fn nothing_stays(test: &mut Test, cx: &ThreadCx, app: &mut Sealing, device: &mut
     start(app, Side::App);
     app.end();
     clear_stack();
+    // The other thread writes over what this left in its stack.
+    cx.sleep(Duration::from_millis(50));
     let all = secrets.count;
     secrets.without_known();
     println!(
@@ -503,6 +537,15 @@ fn nothing_stays(test: &mut Test, cx: &ThreadCx, app: &mut Sealing, device: &mut
     println!("while the keys are in use, {found} are there");
     test.check(found >= 120, "the search finds keys that are in use");
     device.end();
+    // Without `end`. The place stays, so nothing else writes over it.
+    let mut place = MaybeUninit::new(Sealing::new());
+    // SAFETY: it holds a value until it is dropped, once.
+    let found = left(&secrets, || unsafe {
+        start(place.assume_init_mut(), Side::Device);
+        place.assume_init_drop();
+    });
+    black_box(&mut place);
+    test.check(found == 0, "no key stays after a drop without an end");
     let found = left(&secrets, forgets);
     println!("of a text that nobody clears, {found} of 25 are there");
     test.check(
@@ -534,8 +577,118 @@ fn nothing_stays(test: &mut Test, cx: &ThreadCx, app: &mut Sealing, device: &mut
     EVERY_US.store(0, Relaxed);
 }
 
+/// The values in the middle of AES for one message, sorted, each as [`hidden`] makes it. inside.py has made them.
+static INSIDE: &[u8] = include_bytes!("../inside.bin");
+/// The length of that message.
+const SHORT: usize = 32;
+/// None of the values belongs to this key.
+const OTHER_KEY: u32 = 7;
+
+fn is_inside(word: u32) -> bool {
+    let word = hidden(word);
+    let at = |i: usize| u32::from_le_bytes(array::from_fn(|byte| INSIDE[i * 4 + byte]));
+    let (mut from, mut to) = (0, INSIDE.len() / 4);
+    while from < to {
+        let middle = (from + to) / 2;
+        if at(middle) < word {
+            from = middle + 1;
+        } else {
+            to = middle;
+        }
+    }
+    from < INSIDE.len() / 4 && at(from) == word
+}
+
+/// How many of these values are in the stack of this thread, in that of the other, and in all other memory.
+#[inline(never)]
+fn inside_left() -> [u32; 3] {
+    let own = &raw const STACK as usize;
+    let other = &raw const OTHER_STACK as usize;
+    masked(|| {
+        let mut found = [0; 3];
+        for at in (MEMORY.0..MEMORY.1).step_by(4) {
+            // SAFETY: all of `MEMORY` can be read.
+            let word = unsafe { ptr::read_volatile(at as *const u32) };
+            if word != 0 && is_inside(word) {
+                let place = match at {
+                    _ if (own..own + size_of_val(&STACK)).contains(&at) => 0,
+                    _ if (other..other + size_of_val(&OTHER_STACK)).contains(&at) => 1,
+                    _ => 2,
+                };
+                found[place] += 1;
+            }
+        }
+        found
+    })
+}
+
+/// The device opens one message, and then the connection ends.
+#[inline(never)]
+fn opens_short(device: &mut Sealing, app_key: u32, sealed: &[u8; SHORT + ADDED]) {
+    let mut buffer = *sealed;
+    start_with(device, Side::Device, app_key, FROM_DEVICE);
+    assert!(device.open(Request, &mut buffer).is_ok());
+    device.end();
+    clear(&mut buffer);
+}
+
+/// Looks for values from the middle of the calculation, with interrupts and in the whole memory. **Some are found
+/// in the stack of the other thread**: the kernel does not clear the registers when it switches, and the other
+/// thread writes them to its stack. The package cannot reach that. So this says how often, and does not fail.
+fn inside_other_threads(test: &mut Test, cx: &ThreadCx, app: &mut Sealing, device: &mut Sealing) {
+    let keys = [FROM_APP, OTHER_KEY];
+    let mut sealed = [[0; SHORT + ADDED]; 2];
+    for (key, sealed) in keys.into_iter().zip(&mut sealed) {
+        let (mut text, mut out) = ([0; SHORT], [0; SEALED_MAX]);
+        fill(&mut text, TEXT);
+        start_with(app, Side::App, key, FROM_DEVICE);
+        sealed.copy_from_slice(app.seal(Request, &text, &mut out).unwrap());
+        app.end();
+    }
+    start(device, Side::Device);
+    let in_use = inside_left();
+    device.end();
+    println!(
+        "of {} values from the middle of AES, {} are there while the keys are in use",
+        INSIDE.len() / 4,
+        in_use.iter().sum::<u32>()
+    );
+    test.check(in_use[0] >= 40, "the search finds keys that are in use");
+    for (us, which, rounds) in [(0, 0, 20), (40, 1, 200), (40, 0, 200)] {
+        EVERY_US.store(us, Relaxed);
+        cx.sleep(Duration::from_millis(20));
+        let mut with = [0; 3];
+        for _ in 0..rounds {
+            clear_stack();
+            opens_short(device, keys[which], &sealed[which]);
+            for (with, found) in with.iter_mut().zip(inside_left()) {
+                *with += u32::from(found > 0);
+            }
+        }
+        let what = match (us, which) {
+            (0, _) => "without interrupts",
+            (_, 1) => "with interrupts and another key",
+            _ => "with interrupts",
+        };
+        let [own, other, rest] = with;
+        println!(
+            "{what}, {rounds} times: {own} left some in the own stack, {other} in that of the other thread, {rest} elsewhere"
+        );
+        test.check(own + rest == 0, "none stay in the own stack or elsewhere");
+        if (us, which) == (40, 0) {
+            println!(
+                "known gap: a switch left some in the stack of the other thread {other} times"
+            );
+        } else {
+            test.check(other == 0, "none stay in the stack of the other thread");
+        }
+    }
+    EVERY_US.store(0, Relaxed);
+}
+
 /// What a connection leaves in the stack and in the registers has to be the same for every key and text. This
-/// also finds what is not in the list above, such as a sum in the middle of the calculation.
+/// also finds what is not in the list above, such as a sum in the middle of the calculation. It looks only at the
+/// own stack, and at work without interrupts.
 fn rest_is_the_same(test: &mut Test, app: &mut Sealing, device: &mut Sealing) {
     let mut first = [[0; REST]; 3];
     let mut different = [0; 3];
@@ -547,7 +700,7 @@ fn rest_is_the_same(test: &mut Test, app: &mut Sealing, device: &mut Sealing) {
             let (key, other) = (seed * 3 + 101, seed * 3 + 102);
             fill(&mut text, seed * 3 + 100);
             start_with(app, Side::App, key, other);
-            app.sender.seal(Request, &text, &mut out).unwrap();
+            app.seal(Request, &text, &mut out).unwrap();
             app.end();
             if what == 1 {
                 out[LENGTH + 4] ^= 1;
@@ -567,15 +720,9 @@ fn rest_is_the_same(test: &mut Test, app: &mut Sealing, device: &mut Sealing) {
                 };
                 device.start(Side::Device, keys).unwrap();
                 let good = match what {
-                    0 => device
-                        .receiver
-                        .open(Request, &mut out[..LENGTH + ADDED])
-                        .is_ok(),
-                    1 => device
-                        .receiver
-                        .open(Request, &mut out[..LENGTH + ADDED])
-                        .is_err(),
-                    _ => device.sender.seal(Reply, &text, &mut out).is_ok(),
+                    0 => device.open(Request, &mut out[..LENGTH + ADDED]).is_ok(),
+                    1 => device.open(Request, &mut out[..LENGTH + ADDED]).is_err(),
+                    _ => device.seal(Reply, &text, &mut out).is_ok(),
                 };
                 device.end();
                 assert!(good);
@@ -633,8 +780,11 @@ fn main(cx: ThreadCx) -> ! {
     examples(&mut test, &mut app, &mut device);
     cost(&mut app, &mut device);
     time(&mut test, &mut app, &mut device);
+    // The tags from `time` are also in the list of secrets, and could stay in unused places of the next frame.
+    clear_next();
     nothing_stays(&mut test, &cx, &mut app, &mut device);
     rest_is_the_same(&mut test, &mut app, &mut device);
+    inside_other_threads(&mut test, &cx, &mut app, &mut device);
     println!("seal tests done, {} failed", test.failed);
     cx.exit()
 }

@@ -180,22 +180,23 @@ fn both() -> (Sealing, Sealing) {
 
 fn seal(from: &mut Sealing, on: Characteristic, message: &[u8]) -> Vec<u8> {
     let mut out = [0; SEALED_MAX];
-    from.sender.seal(on, message, &mut out).unwrap().to_vec()
+    from.seal(on, message, &mut out).unwrap().to_vec()
 }
 
 fn opens(by: &mut Sealing, on: Characteristic, sealed: &[u8], message: &[u8]) {
-    assert_eq!(by.receiver.open(on, &mut sealed.to_vec()), Ok(message));
+    assert_eq!(by.open(on, &mut sealed.to_vec()), Ok(message));
 }
 
 /// This message ends the connection and leaves nothing in the buffer. After it, not even `next` opens, which
-/// is the message that was right.
+/// is the message that was right, and nothing is sealed.
 fn ends(by: &mut Sealing, on: Characteristic, wrong: &[u8], next: (Characteristic, &[u8])) {
     for (on, sealed) in [(on, wrong), next] {
         let mut buffer = sealed.to_vec();
-        assert_eq!(by.receiver.open(on, &mut buffer), Err(Ended));
+        assert_eq!(by.open(on, &mut buffer), Err(Ended));
         assert!(is_clear(&buffer));
-        assert!(by.receiver.is_ended());
+        assert!(by.is_ended());
     }
+    does_nothing(by);
 }
 
 #[test]
@@ -222,7 +223,7 @@ fn the_examples_of_the_proposal() {
             Request => (&mut app, &mut device),
             _ => (&mut device, &mut app),
         };
-        assert_eq!(from.sender.0.nonce(on).unwrap(), example("nonce")[..]);
+        assert_eq!(from.sends.nonce(on).unwrap(), example("nonce")[..]);
         let sealed = seal(from, on, example("text"));
         assert_eq!(&sealed, example("sealed"));
         opens(to, on, &sealed, example("text"));
@@ -239,6 +240,15 @@ fn the_examples_of_the_proposal() {
         used += 3 + frames.len();
     }
     assert_eq!(used, examples.len());
+}
+
+/// The ESP32 compares the same message in `seal-test`.
+#[test]
+fn the_longest_message_as_made_with_python() {
+    let key = core::array::from_fn(|i| 0xD0 + i as u8);
+    let text: [u8; MESSAGE_MAX] = core::array::from_fn(|i| (i * 7) as u8);
+    let sealed = seal(&mut start(Side::Device, APP_KEY, key), Reply, &text);
+    assert_eq!(sealed, unhex(include_str!("../cases/long.txt")));
 }
 
 #[test]
@@ -319,8 +329,7 @@ fn an_empty_or_too_long_message_ends_the_connection() {
     for length in [0, MESSAGE_MAX + 1] {
         let mut app = both().1;
         let mut sealed = vec![0; length + ADDED];
-        app.sender
-            .0
+        app.sends
             .seal(Request, &vec![1; length], &mut sealed)
             .unwrap();
         ends(&mut both().0, Request, &sealed, (Request, &next));
@@ -358,8 +367,8 @@ fn a_message_in_another_characteristic_ends_the_connection() {
     ends(&mut both().0, Reply, &request, (Request, &request));
     let mut foreign = [0; 5 + ADDED];
     let mut other = both().1;
-    other.sender.0.from = Side::Device;
-    other.sender.0.seal(Reply, b"reply", &mut foreign).unwrap();
+    other.sends.from = Side::Device;
+    other.sends.seal(Reply, b"reply", &mut foreign).unwrap();
     ends(&mut both().0, Reply, &foreign, (Request, &request));
 }
 
@@ -393,21 +402,21 @@ fn a_message_of_an_earlier_connection_ends_the_connection() {
 #[test]
 fn a_counter_never_starts_again() {
     let (mut device, mut app) = both();
-    app.sender.0.next[0] = u32::MAX;
-    device.receiver.0.next[0] = u32::MAX;
+    app.sends.next[0] = u32::MAX;
+    device.receives.next[0] = u32::MAX;
     let last = seal(&mut app, Request, b"last");
     assert_eq!(last[..4], [0xFF; 4]);
     opens(&mut device, Request, &last, b"last");
 
     let mut out = [0; SEALED_MAX];
-    let next = app.sender.seal(Request, b"next", &mut out);
+    let next = app.seal(Request, b"next", &mut out);
     assert_eq!(next, Err(NotSealed::Ended));
-    assert!(is_clear(&out) && app.sender.is_ended());
+    assert!(is_clear(&out) && app.is_ended());
 
     // Neither counter 0 nor 1 follows on the last one, also with a right tag.
     for counter in [0u32, 1] {
         let (mut device, _) = both();
-        device.receiver.0.next[0] = 0;
+        device.receives.next[0] = 0;
         let mut nonce = [0; 13];
         nonce[0] = Request as u8;
         nonce[9..].copy_from_slice(&counter.to_le_bytes());
@@ -422,13 +431,28 @@ fn a_counter_never_starts_again() {
 #[test]
 fn the_end_of_one_counter_ends_the_others() {
     let mut device = both().0;
-    device.sender.0.next[2] = 0;
+    device.sends.next[2] = 0;
     seal(&mut device, Reply, b"fine");
     let mut out = [0; SEALED_MAX];
-    let end = device.sender.seal(Telemetry, b"text", &mut out);
+    let end = device.seal(Telemetry, b"text", &mut out);
     assert_eq!(end, Err(NotSealed::Ended));
-    let end = device.sender.seal(Reply, b"text", &mut out);
-    assert_eq!(end, Err(NotSealed::Ended));
+    // Also what the other side sends.
+    does_nothing(&mut device);
+}
+
+/// Each direction has its own key, but a fault in one is the end of both.
+#[test]
+fn a_wrong_message_also_ends_what_this_side_sends() {
+    let (mut device, mut app) = both();
+    seal(&mut device, Reply, b"fine");
+    let mut wrong = seal(&mut app, Request, b"text");
+    wrong[5] ^= 1;
+    assert_eq!(device.open(Request, &mut wrong), Err(Ended));
+    let mut out = [0; SEALED_MAX];
+    for on in [Reply, Telemetry] {
+        assert_eq!(device.seal(on, b"text", &mut out), Err(NotSealed::Ended));
+    }
+    assert!(is_clear(&out) && device.sends.aes.is_none());
 }
 
 #[test]
@@ -441,10 +465,10 @@ fn a_mistake_of_the_program_uses_up_nothing() {
         (Reply, 5),
         (Telemetry, 5),
     ] {
-        let refused = app.sender.seal(on, &vec![1; length], &mut out);
+        let refused = app.seal(on, &vec![1; length], &mut out);
         assert_eq!(refused, Err(NotSealed::Message));
     }
-    let refused = device.sender.seal(Request, b"text", &mut out);
+    let refused = device.seal(Request, b"text", &mut out);
     assert_eq!(refused, Err(NotSealed::Message));
     assert!(is_clear(&out));
     let sealed = seal(&mut app, Request, b"text");
@@ -452,12 +476,13 @@ fn a_mistake_of_the_program_uses_up_nothing() {
 }
 
 fn does_nothing(sealing: &mut Sealing) {
-    assert!(sealing.sender.is_ended() && sealing.receiver.is_ended());
+    assert!(sealing.is_ended());
+    assert!(sealing.sends.aes.is_none() && sealing.receives.aes.is_none());
     let mut out = [0; SEALED_MAX];
     for on in [Request, Reply, Telemetry] {
-        let sealed = sealing.sender.seal(on, b"text", &mut out);
+        let sealed = sealing.seal(on, b"text", &mut out);
         assert_eq!(sealed, Err(NotSealed::Ended));
-        assert_eq!(sealing.receiver.open(on, &mut [1; 30]), Err(Ended));
+        assert_eq!(sealing.open(on, &mut [1; 30]), Err(Ended));
     }
     assert!(is_clear(&out));
 }
