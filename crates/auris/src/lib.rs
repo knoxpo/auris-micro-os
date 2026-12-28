@@ -74,7 +74,7 @@ pub use auris_macros::board;
 ///
 /// - `threads`, the other threads, by the names of their functions. The system starts all of them
 ///   once the chip is ready. A thread that is not in this list does not run, and the compiler
-///   warns about it.
+///   warns about it. A [`Thread`] that is made by hand has no such function, and needs [`app!`].
 /// - `supervisor`, a [`Supervisor`]. [`app!`] describes what it does.
 ///
 /// ```
@@ -265,7 +265,7 @@ macro_rules! __app {
     ($supervisor:expr; $($thread:expr),+) => {
         const _: () = {
             const THREADS: &[&$crate::Thread] = &[$(&$thread),+];
-            assert!(
+            ::core::assert!(
                 THREADS.len() <= $crate::MAX_APP_THREADS,
                 "the program has more threads than auris::MAX_APP_THREADS"
             );

@@ -1,7 +1,7 @@
 //! `#[auris::main]`, `#[auris::thread]` and `#[auris::task]`.
 
 use proc_macro2::{Span, TokenStream, TokenTree};
-use quote::{ToTokens, format_ident, quote, quote_spanned};
+use quote::{ToTokens, quote, quote_spanned};
 use syn::{
     Attribute, Error, Expr, FnArg, Ident, Path, Result, ReturnType, Signature, Token, Type,
     Visibility, bracketed,
@@ -61,10 +61,13 @@ impl Settings {
                 "threads" if is_main => {
                     let list;
                     bracketed!(list in input);
-                    let list = Punctuated::<Path, Token![,]>::parse_terminated(&list)?;
+                    let read = |list: ParseStream| read_name(list, "threads = [level]");
+                    let list = Punctuated::<_, Token![,]>::parse_terminated_with(&list, read)?;
                     settings.threads = list.into_iter().collect();
                 }
-                "supervisor" if is_main => settings.supervisor = Some(input.parse()?),
+                "supervisor" if is_main => {
+                    settings.supervisor = Some(read_name(input, "supervisor = SUPERVISOR")?);
+                }
                 "threads" | "supervisor" => {
                     return refuse(&name, format!("only `#[auris::main]` takes `{name}`"));
                 }
@@ -84,6 +87,18 @@ impl Settings {
             }
         }
         Ok(settings)
+    }
+}
+
+/// Reads the name of something, with the modules that it is in.
+fn read_name(input: ParseStream, example: &str) -> Result<Path> {
+    let start = input.span();
+    match input.parse() {
+        Ok(path) if input.is_empty() || input.peek(Token![,]) => Ok(path),
+        _ => {
+            let text = format!("only a name can stand here, such as `{example}`");
+            Err(Error::new(start, text))
+        }
     }
 }
 
@@ -123,31 +138,37 @@ fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> R
     // With these spans, a wrong number is underlined, and not the decorator.
     let priority = quote_spanned!(priority.span()=> ::auris::Priority::new(#priority));
     let new_stack = quote_spanned!(stack.span()=> ::auris::Stack::new());
-    // A thread that runs the async main as its first task.
-    let (task, run, entry) = if sig.asyncness.is_some() {
-        let run = quote! {
-            fn __run(cx: ::auris::ThreadCx) -> ! {
-                ::auris::run_tasks(&cx, |spawner| spawner.spawn(#name(spawner).unwrap()))
-            }
+    let (task, entry) = if sig.asyncness.is_some() {
+        // Local names from here hide none of the program. This one also gets the place of the argument,
+        // which is underlined if it has another type.
+        let place = sig.inputs[0].span();
+        let spawner = Ident::new("spawner", Span::mixed_site().located_at(place));
+        let cx = Ident::new("cx", Span::mixed_site());
+        // A thread that runs the async main as its first task.
+        let entry = quote! {
+            |#cx| ::auris::run_tasks(&#cx, |#spawner| #spawner.spawn(#name(#spawner).unwrap()))
         };
-        (task(TokenStream::new()), run, format_ident!("__run"))
+        (task(TokenStream::new()), entry)
     } else {
-        (TokenStream::new(), TokenStream::new(), name.clone())
+        (TokenStream::new(), name.to_token_stream())
     };
     let app = (decorator == Decorator::Main).then(|| {
         let threads = &settings.threads;
         let supervisor = match &settings.supervisor {
-            Some(path) => quote!(::core::option::Option::Some(&#path)),
+            Some(path) => quote_spanned!(path.span()=> ::core::option::Option::Some(&#path)),
             None => quote!(::core::option::Option::None),
         };
         // `<level>` makes a better message than `level` if there is no such thread.
+        let threads = threads
+            .iter()
+            .map(|path| quote_spanned!(path.span()=> <#path>::THREAD));
         quote! {
             #(#cfgs)*
-            ::auris::__app!(#supervisor; #name::THREAD #(, <#threads>::THREAD)*);
+            ::auris::__app!(#supervisor; #name::THREAD #(, #threads)*);
         }
     });
-    // The type has the name of the function, so whoever finds the function finds the thread. The size
-    // of the stack is set outside the block, where the program's own `STACK` is not hidden.
+    // The type has the name of the function, so whoever finds the function finds the thread. What
+    // comes from the program is outside the block, where its own `STACK` and `THREAD` are not hidden.
     Ok(quote! {
         #(#attrs)*
         #task
@@ -155,17 +176,17 @@ fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> R
 
         #(#cfgs)*
         #[doc(hidden)]
-        #[allow(non_camel_case_types)]
+        #[allow(non_camel_case_types, clippy::empty_enums)]
         #vis enum #name {}
         #(#cfgs)*
         impl #name {
             const STACK: usize = #stack;
             const PRIORITY: ::auris::Priority = #priority;
+            const ENTRY: fn(::auris::ThreadCx) -> ! = #entry;
             pub const THREAD: &'static ::auris::Thread = {
-                #run
                 static STACK: ::auris::Stack<{ #name::STACK }> = #new_stack;
                 static THREAD: ::auris::Thread =
-                    ::auris::Thread::new(#label, #name::PRIORITY, &STACK, #entry);
+                    ::auris::Thread::new(#label, #name::PRIORITY, &STACK, #name::ENTRY);
                 &THREAD
             };
         }
@@ -209,7 +230,7 @@ fn check_signature(decorator: Decorator, sig: &Signature) -> Result<()> {
         }
         return Ok(());
     }
-    let never = matches!(&sig.output, ReturnType::Type(_, t) if matches!(**t, Type::Never(_)));
+    let never = matches!(&sig.output, ReturnType::Type(_, t) if is_never(t));
     if !one || !never {
         let text = format!(
             "a thread looks like `fn {}(cx: ThreadCx) -> !`. \
@@ -219,6 +240,15 @@ fn check_signature(decorator: Decorator, sig: &Signature) -> Result<()> {
         return refuse(sig, text);
     }
     Ok(())
+}
+
+fn is_never(result: &Type) -> bool {
+    match result {
+        Type::Never(_) => true,
+        // From a macro, as in `$result:ty`.
+        Type::Group(group) => is_never(&group.elem),
+        _ => false,
+    }
 }
 
 /// Compares only what is written. The kernel finds the rest at the start.
