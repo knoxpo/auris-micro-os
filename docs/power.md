@@ -20,13 +20,17 @@ example and not a recommendation.
 ## In a program
 
 ```rust
+use auris::power::Supply;
+
 auris::board!();
 
 fn watch(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only this thread takes the board");
     loop {
-        let supply = board.power.measure(&cx);
-        println!("{supply:?}, enough: {}", supply.is_enough());
+        match board.power.measure(&cx) {
+            Supply::Mains => println!("mains"),
+            Supply::Battery { level, voltage } => println!("{level:?}, {voltage:?}"),
+        }
         cx.sleep(Duration::from_millis(2000));
     }
 }
@@ -41,6 +45,9 @@ fn watch(cx: ThreadCx) -> ! {
   field of that device. The voltage is in the result of `measure`.
 - **The program has to call `measure` every few seconds**, in a thread of its choice. The service has no
   thread of its own, because a stack would cost more memory than all the rest.
+- `Supply` cannot be printed with `{:?}`, only its parts. Printing all of it would put battery code into a
+  program on mains. Handle it where `measure` is called, as above, so that the compiler sees which of the
+  two it is and drops the other.
 - Without the table, neither name exists, and a program that uses one does not compile.
 
 The example is [`power`](../examples/esp32/power/src/main.rs).

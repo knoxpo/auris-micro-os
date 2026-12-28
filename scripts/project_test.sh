@@ -396,6 +396,19 @@ for name in ("auris-power", "auris-adc-voltage"):
 assert not code["radio"]["compiled"] and not code["update"]["compiled"], code
 END
 }
+# The program in docs/power.md, on mains. Its board has no ADC, so the build refuses code for that.
+{
+  echo '#![no_std]
+#![no_main]
+use auris::{Duration, Priority, Stack, Thread, ThreadCx, println};
+static STACK: Stack<4096> = Stack::new();
+static WATCH: Thread = Thread::new("watch", Priority::new(5), &STACK, watch);
+auris::app!(WATCH);'
+  sed -n '/^```rust$/,/^```$/p' "$repo/docs/power.md" | sed '/^```/d'
+} >src/main.rs
+service 'source = "mains"'
+auris build >/dev/null
+power_report mains
 cp "$repo/examples/esp32/power/src/main.rs" src/main.rs
 sed "s/^board = .*/board = \"boards\/device.toml\"/" "$repo/examples/esp32/power/auris.toml" >auris.toml
 cp "$repo/examples/esp32/power/boards/power.toml" boards/device.toml
@@ -425,7 +438,7 @@ refuses 1 "auris.toml:8: the source usb is planned and does not work yet"
 cat "$repo/examples/esp32/buttons/boards/buttons.toml" \
   <(sed -n '/^\[devices.battery\]/,$p' "$repo/examples/esp32/power/boards/power.toml") >boards/device.toml
 sed 's/^    let mut buttons = .*/    let mut power = board.power;\n&/
-  s/^        cx.sleep.*/        println!("{:?}", power.measure(\&cx));\n&/' \
+  s/^        cx.sleep.*/        if power.measure(\&cx).is_enough() { println!("enough"); }\n&/' \
   "$repo/examples/esp32/buttons/src/main.rs" >src/main.rs
 service "$on_battery"
 auris build >/dev/null

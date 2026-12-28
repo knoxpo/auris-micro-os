@@ -22,7 +22,10 @@ use crate::{
 static LATEST: Latest = Latest::new();
 
 /// Where the power comes from, and what is known about it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// There is no `Debug`, because one would show both variants, and so put the code for a battery into a
+/// program on mains. `match` leaves it out.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Supply {
     Mains,
     Battery {
