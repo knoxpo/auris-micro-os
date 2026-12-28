@@ -132,6 +132,11 @@ fn wrong_board_files_are_refused() {
     const VOLTAGE: &str = "[devices.v]\ndriver = \"auris-adc-voltage\"\nbind = { input = 34 }\n";
     // Each file starts with the four lines of BOARD.
     for (rest, message) in [
+        // Buses.
+        (
+            "[devices.room]\ndriver = \"auris-ds18b20\"\nbind = { bus = \"x\" }",
+            ":7: HW-007: bus of auris-ds18b20 has to be the name of a bus of the type one-wire. There is none yet, so add one, such as [buses.onewire0]",
+        ),
         // Pins.
         (
             "LEDbind = { output = 24 }",
@@ -737,29 +742,11 @@ wake = true
     assert!(code == expected, "the module is now:\n{code}");
 }
 
-/// What the builders of the new drivers have to provide in `auris::wiring`.
 #[test]
-fn the_module_of_the_planned_drivers_is_as_expected() {
-    let project = read(APP, include_str!("planned.toml"), TARGETS).unwrap();
+fn the_module_with_every_peripheral_is_as_expected() {
+    let project = read(APP, include_str!("io.toml"), TARGETS).unwrap();
     assert_eq!(lines(&project.warnings), "");
     let code = project.module();
-    let expected = include_str!("planned.txt");
+    let expected = include_str!("io.txt");
     assert!(code == expected, "the module is now:\n{code}");
-}
-
-/// They pass the checks, but a program cannot have them yet.
-#[test]
-fn planned_buses_and_drivers_are_refused() {
-    let board = include_str!("planned.toml");
-    let refused = read_board("b.toml", |_| Ok(board.to_owned())).unwrap_err();
-    let found: Vec<_> = refused.problems.iter().map(|p| p.text.as_str()).collect();
-    assert_eq!(
-        found,
-        [
-            "the bus type one-wire of onewire0 is planned and does not work yet. Remove onewire0",
-            "the driver auris-pwm of fan is planned and does not work yet. Remove fan",
-            "the driver auris-pwm of backlight is planned and does not work yet. Remove backlight",
-            "the driver auris-pulse-input of remote is planned and does not work yet. Remove remote",
-        ]
-    );
 }

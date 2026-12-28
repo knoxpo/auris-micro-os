@@ -1,4 +1,4 @@
-# Every bus and driver of proposals/io-drivers.md. UART works, and the others are planned.
+# Every bus and driver of proposals/io-drivers.md.
 schema = 1
 
 [board]
@@ -32,6 +32,10 @@ driver = "auris-spi-device"
 bind = { bus = "spi2", cs = 21 }
 frequency_hz = 8000000
 mode = 3
+
+[devices.room]
+driver = "auris-ds18b20"
+bind = { bus = "onewire0" }
 
 [devices.fan]
 driver = "auris-pwm"

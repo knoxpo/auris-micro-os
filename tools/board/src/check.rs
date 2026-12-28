@@ -4,7 +4,7 @@ use crate::{
     Problem,
     drivers::{
         ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, FREQUENCY, I2C, LOWER,
-        ONE_WIRE, PULL, SPI, Setting, UART, UPPER, is_planned,
+        ONE_WIRE, PULL, SPI, Setting, UART, UPPER,
     },
     power::Power,
     target::Target,
@@ -220,7 +220,6 @@ impl Checker<'_> {
         let Some(port) = buses.iter().find(|p| p.name == name && p.kind == kind) else {
             let known: Vec<_> = buses
                 .iter()
-                .filter(|p| !is_planned(&p.kind))
                 .map(|p| format!("{} (type {})", p.name, p.kind))
                 .collect();
             let text = format!(
@@ -584,11 +583,7 @@ impl Checker<'_> {
     fn driver(&self, section: &Section) -> Result<&'static Driver, Problem> {
         let name = section.text("driver")?;
         let Some(driver) = DRIVERS.iter().find(|d| d.name == name) else {
-            let known: Vec<_> = DRIVERS
-                .iter()
-                .map(|d| d.name)
-                .filter(|name| !is_planned(name))
-                .collect();
+            let known: Vec<_> = DRIVERS.iter().map(|d| d.name).collect();
             let text = format!(
                 "there is no driver {name}. The drivers are: {}",
                 known.join(", ")
@@ -824,7 +819,15 @@ fn bus_name(
         return Ok(name.into());
     }
     let there = match known[..] {
-        [] => format!("There is none yet, so add one, such as [buses.{kind}0]"),
+        [] => {
+            let such_as = match kind {
+                ONE_WIRE => "onewire0",
+                SPI => "spi2",
+                UART => "uart1",
+                _ => "i2c0",
+            };
+            format!("There is none yet, so add one, such as [buses.{such_as}]")
+        }
         _ => format!("Use one of: {}", known.join(", ")),
     };
     let text = format!(
@@ -879,21 +882,6 @@ fn check_name(section: &Section, name: &str, buses: &[Section]) -> Result<(), Pr
         ));
     }
     Ok(())
-}
-
-/// What the board names but no program can use yet. [`board`] has checked it all the same.
-pub fn planned(board: &Board, file: &str) -> Vec<Problem> {
-    let problem = |what: &str, name: &str, line: Option<usize>| Problem {
-        file: file.into(),
-        line,
-        code: None,
-        text: format!("{what} of {name} is planned and does not work yet. Remove {name}"),
-    };
-    let buses = board.buses.iter().filter(|bus| is_planned(bus.kind));
-    let buses = buses.map(|b| problem(&format!("the bus type {}", b.kind), &b.name, b.line));
-    let devices = board.devices.iter().filter(|d| is_planned(d.driver));
-    let devices = devices.map(|d| problem(&format!("the driver {}", d.driver), &d.name, d.line));
-    buses.chain(devices).collect()
 }
 
 /// In a constant, so that a pin that programs cannot use does not compile.

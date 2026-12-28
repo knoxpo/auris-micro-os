@@ -11,17 +11,19 @@ pub struct Board {
     pub onewire0: ::auris::wiring::OneWire,
     /// For auris-spi-device, on spi2 (line 30).
     pub display: ::auris::wiring::SpiDevice,
-    /// For auris-pwm, on GPIO25 (line 36).
+    /// For auris-ds18b20, on onewire0 (line 36).
+    pub room: ::auris::wiring::TemperatureSensor,
+    /// For auris-pwm, on GPIO25 (line 40).
     pub fan: ::auris::wiring::PwmOutput,
-    /// For auris-pwm, on GPIO26 (line 41).
+    /// For auris-pwm, on GPIO26 (line 45).
     pub backlight: ::auris::wiring::PwmOutput,
-    /// For auris-pulse-input, on GPIO27 (line 47).
+    /// For auris-pulse-input, on GPIO27 (line 51).
     pub remote: ::auris::wiring::PulseInput,
 }
 
 impl Board {
     /// Sets up the pins, with every output switched off, and hands out the board. Only the first
-    /// call gets it. The pins of buses and analog inputs are set up when they are first used.
+    /// call gets it. The pins of I2C, SPI, 1-Wire and analog inputs are set up at their first use.
     pub fn take() -> ::core::option::Option<Self> {
         static TAKEN: ::core::sync::atomic::AtomicBool =
             ::core::sync::atomic::AtomicBool::new(false);
@@ -90,6 +92,10 @@ impl Board {
                 8000000,
                 // mode
                 3,
+            ),
+            room: ::auris::wiring::TemperatureSensor::new(
+                // bus
+                onewire0,
             ),
             fan: ::auris::wiring::PwmOutput::new(
                 // output

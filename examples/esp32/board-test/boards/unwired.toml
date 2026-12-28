@@ -53,3 +53,24 @@ bind = { input = 34 }
 upper_ohms = 100000
 lower_ohms = 47000
 calibration = "boards/calibration.toml"
+
+[devices.fan]
+driver = "auris-pwm"
+bind = { output = 26 }
+frequency_hz = 1000
+
+[devices.remote]
+driver = "auris-pulse-input"
+bind = { input = 27 }
+pull = "up"
+longest_us = 5000
+
+# The pull-up of the chip is enough for a line without any device. So the warning about its resistor is
+# right too.
+[buses.onewire0]
+type = "one-wire"
+bind = { data = 16 }
+
+[devices.room]
+driver = "auris-ds18b20"
+bind = { bus = "onewire0" }

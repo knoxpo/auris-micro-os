@@ -122,7 +122,7 @@ pub struct Board {{{fields}
 
 impl Board {{
     /// Sets up the pins, with every output switched off, and hands out the board. Only the first
-    /// call gets it. The pins of buses and analog inputs are set up when they are first used.
+    /// call gets it. The pins of I2C, SPI, 1-Wire and analog inputs are set up at their first use.
     pub fn take() -> ::core::option::Option<Self> {{
         static TAKEN: ::core::sync::atomic::AtomicBool =
             ::core::sync::atomic::AtomicBool::new(false);

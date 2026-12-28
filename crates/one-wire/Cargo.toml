@@ -1,0 +1,15 @@
+[package]
+name = "auris-one-wire"
+description = "What every 1-Wire bus and every driver of a 1-Wire device share: bytes, checksum, addresses and the search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Pretended devices, for tests.
+simulated = []
+
+[lib]
+doctest = false

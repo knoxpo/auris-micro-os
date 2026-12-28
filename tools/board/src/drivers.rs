@@ -36,21 +36,6 @@ pub const UART: &str = "uart";
 pub const SPI: &str = "spi";
 pub const ONE_WIRE: &str = "one-wire";
 
-/// Buses and drivers that the checks know, but that no program can use yet. Whoever builds one takes
-/// its line out.
-const PLANNED: &[&str] = &[
-    // PWM.
-    "auris-pwm",
-    // Pulse capture.
-    "auris-pulse-input",
-    // 1-Wire.
-    ONE_WIRE,
-];
-
-pub fn is_planned(name: &str) -> bool {
-    PLANNED.contains(&name)
-}
-
 /// `false`, `None` or this value if it is not in the file.
 #[derive(Clone, Copy)]
 pub enum Setting {
@@ -173,6 +158,13 @@ pub const DRIVERS: &[Driver] = &[
         ],
     },
     Driver {
+        name: "auris-ds18b20",
+        chips: ESP32,
+        kind: "TemperatureSensor",
+        bind: &[("bus", Bind::Bus(ONE_WIRE))],
+        settings: &[],
+    },
+    Driver {
         name: "auris-pwm",
         chips: ESP32,
         kind: "PwmOutput",
@@ -241,6 +233,7 @@ mod tests {
                 Bind::Output => Part::Output,
                 Bind::Analog => Part::Analog,
                 Bind::Bus(I2C) => Part::I2c,
+                Bind::Bus(ONE_WIRE) => Part::OneWire,
                 _ => panic!("the metadata has no word for what {name} needs"),
             };
             let needs = Binding {

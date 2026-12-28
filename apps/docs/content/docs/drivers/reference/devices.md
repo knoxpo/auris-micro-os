@@ -1,9 +1,15 @@
 ---
-description: Button, Light, DistanceSensor, VoltageInput and the others, with each call, result and error.
+description: Button, Light, DistanceSensor, PwmOutput, PulseInput and the others, with each call, result and error.
 branch: main
 code:
   - crates/auris/src/wiring.rs
   - crates/auris/src/wiring/uart.rs
+  - crates/auris/src/wiring/pwm.rs
+  - crates/auris/src/wiring/pulse.rs
+  - crates/auris/src/wiring/one_wire.rs
+  - crates/one-wire/src/lib.rs
+  - drivers/ds18b20/src/lib.rs
+  - ports/esp32/chip/src/pulse.rs
   - drivers/gpio-button/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
@@ -90,6 +96,21 @@ fn check(cx: &ThreadCx, battery: &mut VoltageInput) {
 
 ::api crates/auris/src/wiring.rs I2cDevice
 
+::api crates/auris/src/wiring/pwm.rs PwmOutput
+
+::api crates/auris/src/wiring/pulse.rs PulseInput
+
+::api ports/esp32/chip/src/pulse.rs Pulse
+
+::api ports/esp32/chip/src/pulse.rs Wave
+
+::api ports/esp32/chip/src/pulse.rs Error as PulseError
+
+::api crates/auris/src/wiring/one_wire.rs TemperatureSensor
+
+::api drivers/ds18b20/src/lib.rs Temperature
+
+::api drivers/ds18b20/src/lib.rs Error as TemperatureError
 **Serial lines.** The board module has one of these for each UART that the board file names. [Serial lines](../serial-lines.md) shows them in use, and says that **they have not run on the ESP32 yet**.
 
 ::api crates/auris/src/wiring/uart.rs Uart
@@ -132,6 +153,17 @@ fn check(cx: &ThreadCx, battery: &mut VoltageInput) {
 
 ::api ports/esp32/kernel/src/spi.rs SpiBus
 - new: The board module calls it, so a program does not have to.
+::api crates/auris/src/wiring/one_wire.rs OneWire
+
+::api ports/esp32/kernel/src/one_wire.rs ThreadOneWire
+
+::api crates/one-wire/src/lib.rs Bus as OneWireTrait
+
+::api crates/one-wire/src/lib.rs Search as OneWireSearch
+
+::api crates/one-wire/src/lib.rs Address as OneWireAddress
+
+::api crates/one-wire/src/lib.rs Error as OneWireError
 
 **Pins.** The devices above are made of these. They are public so that the board module can name them. A program has [no way to a pin by its number](../../sdk/board-module.md#no-pins-by-number).
 
