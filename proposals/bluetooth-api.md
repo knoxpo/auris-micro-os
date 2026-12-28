@@ -167,10 +167,10 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
   computer with two real hosts and no radio.
 - `crates/bluetooth` is the transport as before. It now also refuses pairing outside the window, because
   every packet passes there.
-- Both packages work around four faults of TrouBLE 0.7.0, which nobody has reported to it yet. It panics on
-  a message about values that is too short. It accepts an MTU below 23. It compares a value that needs
-  pairing with a guess of a phone that has not paired. And it forgets the end of a connection if two
-  other events wait.
+- Both packages work around four faults of TrouBLE 0.7.0. It panics on a message about values that is too
+  short. It accepts an MTU below 23. It compares a value that needs pairing with a guess of a phone that
+  has not paired. And it forgets the end of a connection if two other events wait. On 28 December 2026,
+  the main branch of TrouBLE had repaired the first three, but no release had: 0.8.0 is the newest.
 - `auris::bluetooth` passes this on, with the radio of the chip filled in. The start package starts it.
 - The host stays TrouBLE, in the same version. No outside package is new.
 - `auris build` takes the feature as the wish for a radio, and counts the radio's heap in its budget.
