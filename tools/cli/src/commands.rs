@@ -2,8 +2,8 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, build, completion, crashes, doctor, explain, flash, inspect, monitor, new, ota,
-    output::Failure, publish, recover, setup, start_key, wiring,
+    IS_RELEASE, add, build, completion, crashes, doctor, explain, flash, inspect, monitor, new,
+    ota, output::Failure, publish, recover, setup, start_key, wiring,
 };
 
 pub struct Command {
@@ -371,6 +371,42 @@ says whether it is in the program, why, and what it takes.",
         options: &[LOCKED],
         example: "auris explain auris-kernel",
         run: explain::run,
+    },
+    Command {
+        name: "add",
+        about: "Add a package to the project, after showing what it brings",
+        word: "<package>",
+        details: "\
+Looks at a package in a copy of the project first: where it and every other new package come from,
+whether they fit the project, and which of them run code on this computer when they are built.
+Then it asks. Before a yes, nothing of them runs and the project does not change. <package> is a
+name, or a name with a version, such as acme-pressure@1.2. Without a terminal it does not ask, and
+adds only packages that run no code, unless --allow-build-scripts is there.",
+        options: &[
+            flag("--registry", "<NAME>", publish::REGISTRY_HELP),
+            flag(
+                "--git",
+                "<URL>",
+                "take it from this Git repository. --tag or --rev fixes the version",
+            ),
+            flag("--tag", "<TAG>", "the tag in the Git repository"),
+            flag("--rev", "<COMMIT>", "the commit in the Git repository"),
+            flag("--path", "<DIR>", "take it from this folder"),
+            flag("--features", "<LIST>", "features to turn on, such as a,b"),
+            flag(
+                "--no-default-features",
+                "",
+                "without the features that are on by default",
+            ),
+            flag(
+                "--allow-build-scripts",
+                "",
+                "add it without asking, even if packages run code on this computer",
+            ),
+            flag("--checkout", "<DIR>", publish::CHECKOUT_HELP),
+        ],
+        example: "auris add acme-pressure",
+        run: add::run,
     },
     Command {
         name: "publish",

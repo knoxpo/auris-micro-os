@@ -400,7 +400,7 @@ fn program_of(package: &Value) -> Result<&str, Failure> {
 }
 
 /// What the packages of the program say about themselves. Before Cargo compiles or runs any of them.
-fn check_packages(manifests: &[&str], project: &Project) -> Result<(), Failure> {
+pub fn check_packages(manifests: &[&str], project: &Project) -> Result<(), Failure> {
     let open = |file: &str| fs::read_to_string(file).map_err(|e| e.to_string());
     let files = &project.files;
     refuse(auris_board::check_packages(

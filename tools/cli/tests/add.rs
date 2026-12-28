@@ -1,0 +1,545 @@
+//! `auris add` with the real Cargo, in a world of its own. scripts/registry_test.sh does the same
+//! with a project from `auris new` and the compiler for the ESP32.
+#![cfg(unix)]
+
+mod common;
+
+use std::{fs, process::Output};
+
+use common::{
+    CTRL_C, DOWN, ENTER, ESC, Terminal, UP,
+    registry::{ADDRESS, METADATA, World, manifest, plain_manifest, run, write},
+};
+use serde_json::{Value, json};
+
+const DRIVER: &str = "\n[package.metadata.auris]\nschema = 1\nkind = \"driver\"\nadi = 1\nchips = [\"esp32\"]\nstack_bytes = 200\nheap = false\n[package.metadata.auris.bind.bus]\ntype = \"i2c\"\n[package.metadata.auris.bind.ready]\ntype = \"gpio-input\"\noptional = true\n";
+/// Ends the registry in a Cargo.toml.
+const PRIVATE: &str = "registry = \"auris-private\"";
+
+/// The two files of the project that may change.
+type Files = [String; 2];
+
+impl World {
+    /// With a project in `device`. It uses `tiny`, and this computer can build it.
+    fn with_project(test: &str) -> Self {
+        let world = Self::new(test);
+        let at = |name: &str| world.0.join("device").join(name);
+        write(
+            at("Cargo.toml"),
+            "# Mine\n[package]\nname = \"device\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n\n[dependencies]\ntiny = \"1\" # small\n",
+        );
+        write(at("src/main.rs"), "fn main() {}\n");
+        write(
+            at("auris.toml"),
+            "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n",
+        );
+        write(
+            at("boards/device.toml"),
+            "schema = 1\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
+        );
+        run(world.cargo("device").arg("generate-lockfile"));
+        world
+    }
+
+    /// Publishes a package whose build script writes the file `ran`. Then it is as if it was never
+    /// built here.
+    fn publish_with_script(&self, name: &str, rest: &str) {
+        write(self.0.join(name).join("build.rs"), &self.script());
+        self.package(name, &manifest(name, rest));
+        self.publishes(name);
+        fs::remove_file(self.0.join("ran")).unwrap();
+    }
+
+    fn script(&self) -> String {
+        format!(
+            "fn main() {{ std::fs::write({:?}, \"\").unwrap() }}\n",
+            self.0.join("ran")
+        )
+    }
+
+    fn ran(&self) -> bool {
+        self.0.join("ran").exists()
+    }
+
+    fn files(&self) -> Files {
+        ["Cargo.toml", "Cargo.lock"]
+            .map(|name| fs::read_to_string(self.0.join("device").join(name)).unwrap())
+    }
+
+    fn add(&self, args: &[&str]) -> Output {
+        let output = self
+            .auris("device", &[&["add"], args].concat())
+            .output()
+            .unwrap();
+        self.leaves_nothing();
+        output
+    }
+
+    fn ask(&self, args: &[&str]) -> Terminal {
+        Terminal::start(self.auris("device", &[&["add"], args].concat()), 40, 200)
+    }
+
+    /// The copies of the project are gone. Every test has a folder for them of its own.
+    fn leaves_nothing(&self) {
+        let left: Vec<_> = fs::read_dir(self.0.join("tmp")).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Adding has to fail with this code and these words, and to change nothing in the project.
+    #[track_caller]
+    fn add_fails(&self, args: &[&str], code: i32, messages: &[&str]) -> String {
+        let before = self.files();
+        let output = self.add(args);
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(code), "{said}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        for message in messages {
+            assert!(said.contains(message), "{message:?} is not in {said}");
+        }
+        assert_eq!(self.files(), before, "{said}");
+        said
+    }
+
+    #[track_caller]
+    fn adds(&self, args: &[&str]) -> Value {
+        let output = self.add(&[args, &["--json"]].concat());
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    /// Builds the project for this computer, which runs every build script.
+    fn build(&self) {
+        run(self.cargo("device").args(["build", "-q", "--locked"]));
+    }
+}
+
+fn from_crates_io(name: &str) -> Value {
+    json!([{
+        "name": name, "req": "^1", "features": [], "optional": false, "default_features": true,
+        "target": null, "kind": "normal", "registry": null, "package": null,
+    }])
+}
+
+fn private(name: &str) -> String {
+    format!("{name} = {{ version = \"1\", {PRIVATE} }}\n")
+}
+
+#[test]
+fn a_driver_comes_with_what_it_needs() {
+    let world = World::with_project("add-driver");
+    write(world.0.join("small/src/lib.rs"), "");
+    world.on_crates_io("small", &plain_manifest("small"), &json!([]));
+    let uses = format!("{DRIVER}[dependencies]\nsmall = \"1\"\ntiny = \"1\"\n");
+    world.package("pressure", &manifest("acme-pressure", &uses));
+    world.publishes("pressure");
+
+    // From a folder inside the project, and without a question, because nobody is there.
+    let output = world
+        .auris("device/src", &["add", "acme-pressure"])
+        .output()
+        .unwrap();
+    let (out, err) = (
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    assert!(output.status.success(), "{err}");
+    assert_eq!(
+        err,
+        "acme-pressure 1.0.0, from auris-private\n  driver, needs an I2C bus, fits esp32 and micro\n  Also new: small 1.0.0, from crates.io\n  Runs code on this computer when it is built: nothing\n"
+    );
+    assert!(
+        out.starts_with("Added acme-pressure 1.0.0 to device\n  from     auris-private\n"),
+        "{out}"
+    );
+    let [manifest, lock] = world.files();
+    assert!(manifest.starts_with("# Mine\n"));
+    assert!(manifest.contains("tiny = \"1\" # small"), "{manifest}");
+    assert!(manifest.contains(&format!(
+        "acme-pressure = {{ version = \"1.0.0\", {PRIVATE} }}"
+    )));
+    assert!(lock.contains(&format!("source = \"{ADDRESS}\"")), "{lock}");
+    world.build();
+
+    // Once more changes nothing.
+    let before = world.files();
+    let shown = world.adds(&["acme_pressure"]);
+    assert_eq!(
+        (&shown["name"], &shown["added"]),
+        (&json!("acme-pressure"), &json!(false))
+    );
+    assert_eq!(world.files(), before);
+}
+
+#[test]
+fn a_build_script_runs_only_after_a_yes() {
+    let world = World::with_project("add-script");
+    world.publish_with_script("acme-x", METADATA);
+    let before = world.files();
+    let shown = "Runs code on this computer when it is built: acme-x 1.0.0, with a build script";
+
+    // Ctrl-C, Esc, and the first answer, which is no.
+    for (key, code) in [(CTRL_C, 130), (ESC, 130), (ENTER, 1)] {
+        let mut ask = world.ask(&["acme-x"]);
+        ask.wait_for("Add it?");
+        let text = ask.screen.text();
+        assert!(text.contains(shown), "{text}");
+        assert!(!world.ran(), "it ran before the answer");
+        assert_eq!(world.files(), before, "the project changed too early");
+        ask.press(key);
+        assert_eq!(ask.end(), Some(code), "{}", ask.screen.text());
+        assert_eq!(world.files(), before);
+        world.leaves_nothing();
+    }
+
+    // Nobody to ask.
+    let message = "--allow-build-scripts adds them without a question";
+    world.add_fails(&["acme-x"], 2, &[shown, message]);
+    world.add_fails(&["acme-x", "--no-input"], 2, &[message]);
+    let output = world.add(&["acme-x", "--json"]);
+    assert_eq!(output.status.code(), Some(2));
+    let failed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(failed["ok"], false);
+    assert_eq!(failed["runs_code"][0]["name"], "acme-x");
+    assert_eq!(failed["runs_code"][0]["what"], "a build script");
+    assert_eq!(world.files(), before);
+
+    let mut ask = world.ask(&["acme-x"]);
+    ask.wait_for("Add it?");
+    ask.press(UP);
+    ask.press(ENTER);
+    assert_eq!(ask.end(), Some(0), "{}", ask.screen.text());
+    assert!(world.files()[0].contains("acme-x"));
+    world.leaves_nothing();
+    // Adding builds nothing. The script does what the test thinks it does.
+    assert!(!world.ran());
+    world.build();
+    assert!(world.ran());
+}
+
+#[test]
+fn the_option_adds_without_a_question() {
+    let world = World::with_project("add-allow");
+    world.publish_with_script("acme-x", METADATA);
+    let shown = world.adds(&["acme-x", "--allow-build-scripts"]);
+    assert_eq!(shown["added"], true);
+    assert_eq!(shown["runs_code"].as_array().unwrap().len(), 1);
+    assert!(!world.ran() && world.files()[0].contains("acme-x"));
+
+    // In a terminal too. Without code, the first answer is yes.
+    world.package("y", &manifest("acme-y", METADATA));
+    world.publishes("y");
+    let mut quiet = world.ask(&["acme-y", "--allow-build-scripts"]);
+    assert_eq!(quiet.end(), Some(0), "{}", quiet.screen.text());
+    assert_eq!(quiet.screen.count("Add it?"), 0);
+    world.package("z", &manifest("acme-z", METADATA));
+    world.publishes("z");
+    let mut ask = world.ask(&["acme-z"]);
+    ask.wait_for("Add it?");
+    ask.press(DOWN);
+    ask.press(UP);
+    ask.press(ENTER);
+    assert_eq!(ask.end(), Some(0), "{}", ask.screen.text());
+    assert!(world.files()[0].contains("acme-z"));
+}
+
+#[test]
+fn code_behind_the_added_package_is_shown_too() {
+    let world = World::with_project("add-behind");
+    // added -> library with a script, and for its own script only -> macros -> library with a script
+    world.publish_with_script("acme-behind", METADATA);
+    write(world.0.join("deep/build.rs"), &world.script());
+    world.on_crates_io("deep", &plain_manifest("deep"), &json!([]));
+    write(world.0.join("macros/src/lib.rs"), "");
+    let macros = format!(
+        "{}[lib]\nproc-macro = true\n[dependencies]\ndeep = \"1\"\n",
+        plain_manifest("macros")
+    );
+    world.on_crates_io("macros", &macros, &from_crates_io("deep"));
+    write(world.0.join("top/build.rs"), "fn main() {}\n");
+    let uses = format!(
+        "{METADATA}[dependencies]\n{}[target.'cfg(unix)'.build-dependencies]\nmacros = \"1\"\n",
+        private("acme-behind")
+    );
+    world.package("top", &manifest("acme-top", &uses));
+    world.publishes("top");
+    let _ = fs::remove_file(world.0.join("ran"));
+
+    let said = world.add_fails(&["acme-top"], 2, &["--allow-build-scripts"]);
+    for line in [
+        "Runs code on this computer when it is built:\n",
+        "    acme-top 1.0.0, with a build script\n",
+        "    acme-behind 1.0.0, with a build script\n",
+        "    deep 1.0.0, with a build script\n",
+        "    macros 1.0.0, with macros\n",
+        "    acme-behind 1.0.0, from auris-private\n",
+        "    macros 1.0.0, from crates.io\n",
+    ] {
+        assert!(said.contains(line), "{line:?} is not in {said}");
+    }
+    assert!(!world.ran());
+}
+
+#[test]
+fn a_name_of_the_registry_is_refused_from_crates_io() {
+    let world = World::with_project("add-names");
+    // The same name in both places.
+    world.package("x", &manifest("acme-x", METADATA));
+    world.publishes("x");
+    write(world.0.join("acme-x/build.rs"), &world.script());
+    world.on_crates_io("acme-x", &plain_manifest("acme-x"), &json!([]));
+    // One that brings it along, and one that has only the prefix.
+    let brings = format!(
+        "{}[dependencies]\nacme-x = \"1\"\n",
+        plain_manifest("brings")
+    );
+    world.on_crates_io("brings", &brings, &from_crates_io("acme-x"));
+    world.on_crates_io("acme-typo", &plain_manifest("acme-typo"), &json!([]));
+    world.on_crates_io("auris-kernel", &plain_manifest("auris-kernel"), &json!([]));
+    let from = "comes from crates.io, but its name belongs to auris-private";
+    let allow = "--allow-build-scripts";
+    for (name, messages) in [
+        ("acme-x", ["the package acme-x", from]),
+        ("brings", ["the package acme-x", from]),
+        ("acme-typo", ["the package acme-typo", from]),
+        (
+            "auris-kernel",
+            ["the package auris-kernel", "a package of Auris itself"],
+        ),
+    ] {
+        world.add_fails(&[name, "--registry", "crates-io", allow], 1, &messages);
+    }
+    // The one with only the prefix is not in the registry.
+    world.add_fails(
+        &["acme-typo"],
+        1,
+        &["Cargo cannot add acme-typo", "The project was not changed"],
+    );
+    // Without the option, it is the one of the registry.
+    let shown = world.adds(&["acme-x"]);
+    assert_eq!(shown["from"], "auris-private");
+    assert_eq!(shown["runs_code"], json!([]));
+    world.build();
+    assert!(!world.ran());
+}
+
+#[test]
+fn a_project_cannot_give_the_registry_another_address() {
+    let world = World::with_project("add-address");
+    world.package("x", &manifest("acme-x", METADATA));
+    world.publishes("x");
+    let settings = |address: &str| {
+        write(
+            world.0.join("device/.cargo/config.toml"),
+            &format!("[registries.auris-private]\nindex = \"{address}\"\n"),
+        );
+    };
+    settings("sparse+https://other.example.com/index/");
+    world.add_fails(
+        &["acme-x"],
+        1,
+        &["the address sparse+https://other.example.com/index/, but yours is"],
+    );
+    settings(ADDRESS);
+    assert_eq!(world.adds(&["acme-x"])["added"], true);
+}
+
+#[test]
+fn a_package_that_does_not_fit_is_refused() {
+    let world = World::with_project("add-checks");
+    let other = METADATA.replace("schema = 1\n", "schema = 1\nprofiles = [\"nano\"]\n");
+    world.package("x", &manifest("acme-x", &other));
+    world.publishes("x");
+    world.add_fails(
+        &["acme-x"],
+        1,
+        &["HW-008", "does not support the profile micro"],
+    );
+    // Behind another one too.
+    let uses = format!("{METADATA}[dependencies]\n{}", private("acme-x"));
+    world.package("y", &manifest("acme-y", &uses));
+    world.publishes("y");
+    let output = world.add(&["acme-y", "--json"]);
+    let failed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(failed["problems"][0]["code"], "HW-008", "{failed}");
+
+    // A problem of the project itself has the name of its real file.
+    let file = world.0.join("device/Cargo.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, format!("{text}{METADATA}wrong = 1\n")).unwrap();
+    world.package("z", &manifest("acme-z", METADATA));
+    world.publishes("z");
+    let shown = format!("{}:15:", file.display());
+    world.add_fails(&["acme-z"], 1, &[&shown]);
+}
+
+#[test]
+fn a_change_while_the_question_is_open_is_noticed() {
+    let world = World::with_project("add-meanwhile");
+    let text = manifest("acme-x", METADATA);
+    world.package("x", &text);
+    world.publishes("x");
+    let file = world.0.join("device/Cargo.toml");
+    let before = world.files();
+
+    // Somebody publishes a new version with a build script.
+    let mut ask = world.ask(&["acme-x"]);
+    ask.wait_for("Add it?");
+    write(world.0.join("x/build.rs"), "fn main() {}\n");
+    world.package("x", &text.replace("1.0.0", "1.1.0"));
+    world.publishes("x");
+    ask.press(ENTER);
+    assert_eq!(ask.end(), Some(1), "{}", ask.screen.text());
+    let said = ask.screen.text().replace('\n', "");
+    assert!(
+        said.contains("something else for the project than what was shown: acme-x 1.1.0"),
+        "{said}"
+    );
+    assert!(said.contains("Cargo.toml and Cargo.lock are as before"));
+    assert_eq!(world.files(), before);
+
+    // Somebody edits the project. That must not get lost.
+    let mut ask = world.ask(&["acme-x@=1.0.0"]);
+    ask.wait_for("Add it?");
+    let edited = format!("{}# more\n", before[0]);
+    fs::write(&file, &edited).unwrap();
+    ask.press(ENTER);
+    assert_eq!(ask.end(), Some(1));
+    assert!(ask.screen.text().contains("was changed in the meantime"));
+    assert_eq!(world.files(), [edited, before[1].clone()]);
+    fs::write(&file, &before[0]).unwrap();
+
+    // A project without a Cargo.lock has none after a failure either.
+    let lock = world.0.join("device/Cargo.lock");
+    fs::remove_file(&lock).unwrap();
+    let mut ask = world.ask(&["acme-x@~1.0"]);
+    ask.wait_for("Add it?");
+    world.package("x", &text.replace("1.0.0", "1.0.1"));
+    world.publishes("x");
+    ask.press(ENTER);
+    assert_eq!(ask.end(), Some(1), "{}", ask.screen.text());
+    assert!(!lock.exists());
+    assert_eq!(fs::read_to_string(&file).unwrap(), before[0]);
+}
+
+#[test]
+fn a_package_can_come_from_a_folder_or_from_git() {
+    let world = World::with_project("add-places");
+    world.package("near", &manifest("acme-near", METADATA));
+    let shown = world.adds(&["acme-near", "--path", "../near"]);
+    let folder = world.0.join("near").display().to_string();
+    assert_eq!(shown["from"], format!("the folder {folder}"));
+    assert!(world.files()[0].contains("acme-near = { version = \"1.0.0\", path = \"../near\" }"));
+    // The path in the project is right in its copy too.
+    let far = format!("{METADATA}[features]\nfast = []\ndefault = []\n");
+    world.package("far", &manifest("acme-far", &far));
+    world.git("far", &["tag", "v1"]);
+    let address = format!("file://{}", world.0.join("far").display());
+    let args = [
+        "add",
+        "acme-far",
+        "--git",
+        &address,
+        "--tag=v1",
+        "--features=fast",
+        "--no-default-features",
+        "--json",
+    ];
+    // Git counts as the network for Cargo, also from a folder.
+    let mut command = world.auris("device", &args);
+    let output = command.env("CARGO_NET_OFFLINE", "false").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let shown: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(shown["from"].as_str().unwrap().starts_with("Git, file://"));
+    let [manifest, _] = world.files();
+    let line = manifest.lines().find(|l| l.starts_with("acme-far"));
+    let line = line.unwrap();
+    for part in ["tag = \"v1\"", "\"fast\"", "default-features = false"] {
+        assert!(line.contains(part), "{line}");
+    }
+    world.build();
+}
+
+#[test]
+fn a_workspace_needs_its_own_cargo_toml() {
+    let world = World::with_project("add-workspace");
+    world.package("x", &manifest("acme-x", METADATA));
+    world.publishes("x");
+    // One more package beside the project, whose needs the copy does not know.
+    world.on_crates_io("small", &plain_manifest("small"), &json!([]));
+    write(
+        world.0.join("device/logic/Cargo.toml"),
+        "[package]\nname = \"logic\"\nversion = \"0.1.0\"\nedition.workspace = true\n[dependencies]\nsmall = \"1\"\n",
+    );
+    write(world.0.join("device/logic/src/lib.rs"), "");
+    let file = world.0.join("device/Cargo.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let text = text.replace(
+        "[workspace]\n",
+        "[workspace]\nmembers = [\"logic\"]\npackage.edition = \"2024\"\n",
+    );
+    fs::write(&file, text).unwrap();
+    run(world.cargo("device").arg("generate-lockfile"));
+    assert_eq!(world.adds(&["acme-x"])["added"], true);
+    world.build();
+
+    // A project that is itself part of another one.
+    write(
+        world.0.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"device\"]\nresolver = \"3\"\n",
+    );
+    let text = fs::read_to_string(&file).unwrap();
+    let start = text.find("[workspace]").unwrap();
+    let end = text.find("[dependencies]").unwrap();
+    fs::write(&file, format!("{}{}", &text[..start], &text[end..])).unwrap();
+    world.add_fails(&["acme-x"], 1, &["belongs to the Cargo workspace of"]);
+}
+
+#[test]
+fn wrong_usage_and_missing_parts() {
+    let world = World::with_project("add-usage");
+    for (args, code, message) in [
+        (&[][..], 2, "the package is missing"),
+        (&["./x"], 2, "is no package name"),
+        (&["x", "--path", ".", "--git", "y"], 2, "do not go together"),
+        (&["x", "--tag", "v1"], 2, "--tag needs --git as well"),
+        (&["nothere"], 1, "add --registry crates-io"),
+        (&["x", "--checkout", "nowhere"], 1, "there is no checkout"),
+    ] {
+        world.add_fails(args, code, &[message]);
+    }
+    let output = world.auris("home", &["add", "x"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("there is no auris.toml"));
+
+    // Without a private registry on this computer, the rest works.
+    world.on_crates_io("small", &plain_manifest("small"), &json!([]));
+    fs::rename(
+        world.0.join("home/auris-packages"),
+        world.0.join("elsewhere"),
+    )
+    .unwrap();
+    world.add_fails(&["acme-x"], 1, &["there is no checkout of auris-private"]);
+    let settings = world.0.join("cargo/config.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let start = text.find("[source.crates-io]").unwrap();
+    fs::write(
+        &settings,
+        format!("[net]\noffline = true\n{}", &text[start..]),
+    )
+    .unwrap();
+    let output = world.add(&["small", "--registry", "crates-io"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{said}");
+    assert!(said.contains("so no name was compared"), "{said}");
+    assert!(said.contains("no metadata for Auris"), "{said}");
+
+    // With the checkout, but without the address.
+    fs::rename(
+        world.0.join("elsewhere"),
+        world.0.join("home/auris-packages"),
+    )
+    .unwrap();
+    let message = "Cargo does not know the address of auris-private";
+    world.add_fails(&["acme-x"], 1, &[message]);
+}

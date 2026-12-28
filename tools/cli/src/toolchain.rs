@@ -296,7 +296,7 @@ impl Toolchain {
     }
 }
 
-fn parse_metadata(output: &[u8]) -> Result<Value, Failure> {
+pub fn parse_metadata(output: &[u8]) -> Result<Value, Failure> {
     serde_json::from_slice(output)
         .map_err(|e| Failure::failed(format!("cannot understand `cargo metadata`: {e}")))
 }

@@ -1,5 +1,6 @@
 //! The `auris` command. It runs on your computer and reaches a board only through a serial port.
 
+mod add;
 mod board;
 mod build;
 mod commands;

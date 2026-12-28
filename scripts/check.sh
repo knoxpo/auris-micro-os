@@ -1,6 +1,7 @@
 #!/bin/bash
-# Tests on the host, builds for RISC-V and the ESP32, builds a new project, compiles the `auris`
-# command for other systems, and tests the installers with stand-ins, side by side.
+# Tests on the host, builds for RISC-V and the ESP32, builds a new project, adds a package from a
+# private registry, compiles the `auris` command for other systems, and tests the installers with
+# stand-ins, side by side.
 # Never touches a board.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -156,6 +157,7 @@ host >target/logs/host.log 2>&1 & host_pid=$!
 riscv >target/logs/riscv.log 2>&1 & riscv_pid=$!
 esp32 >target/logs/esp32.log 2>&1 & esp32_pid=$!
 scripts/project_test.sh >target/logs/project.log 2>&1 & project_pid=$!
+scripts/registry_test.sh >target/logs/registry.log 2>&1 & registry_pid=$!
 hosts >target/logs/hosts.log 2>&1 & hosts_pid=$!
 installers >target/logs/installers.log 2>&1 & installers_pid=$!
 
@@ -167,6 +169,7 @@ report host "$host_pid"
 report riscv "$riscv_pid"
 report esp32 "$esp32_pid"
 report project "$project_pid"
+report registry "$registry_pid"
 report hosts "$hosts_pid"
 report installers "$installers_pid"
 exit $status
