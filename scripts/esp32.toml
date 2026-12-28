@@ -1,0 +1,8 @@
+# Settings for Cargo in every release build for the ESP32, as in a project of `auris new`. They keep
+# the paths of this computer out of the program. The Rust for this computer does not know them, so
+# they cannot be in Cargo.toml.
+[unstable]
+trim-paths = true
+
+[profile.release]
+trim-paths = "all"
