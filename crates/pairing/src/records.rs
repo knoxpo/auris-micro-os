@@ -1,7 +1,7 @@
 //! What is in flash. The settings hold the count of tries and the name, and the pairing keys one
 //! record for each phone.
 
-use core::fmt;
+use core::{fmt, ops::Range};
 
 use auris_boot::Flash;
 use auris_storage::{Error, Key, Kind, Owner, SYSTEM_OWNERS, Storage};
@@ -22,6 +22,9 @@ const RESETTING: [u8; 1] = [0xFF];
 
 /// Role, ID, key, and the Bluetooth keys and address.
 const RECORD: usize = 1 + 16 + 32 + 40;
+
+/// Where the address of the phone is in its Bluetooth keys, with its kind in front: see `Key` of `auris::bluetooth`.
+const ADDRESS: Range<usize> = 1..8;
 
 /// Stands in the byte of the role once `Proved::replace_bond` has changed the Bluetooth keys. A new proof of the
 /// label code writes a record without it.
@@ -73,6 +76,11 @@ impl Phone {
             key: *key,
             bond: bond.try_into().ok()?,
         })
+    }
+
+    /// Whether these Bluetooth keys are for the same address. It is no secret.
+    pub(crate) fn has_address(&self, bond: &[u8; 40]) -> bool {
+        self.bond[ADDRESS] == bond[ADDRESS]
     }
 
     /// One record, so a power cut leaves the whole phone or none.

@@ -8,7 +8,7 @@
 //! change what comes after the proof. Sealing does not stop him from getting his own Bluetooth keys stored:
 //! [`Proved::replace_bond`].
 
-use core::{fmt, ops::Range};
+use core::fmt;
 
 use auris_boot::Flash;
 use auris_storage::Storage;
@@ -39,9 +39,6 @@ const DEVICE_PROOF: &[u8] = b"auris known phone 1: proof of auris device\0";
 const APP_PROOF: &[u8] = b"auris known phone 1: proof of auris app\0";
 const TO_APP: &[u8] = b"auris known phone 1: key from auris device\0";
 const TO_DEVICE: &[u8] = b"auris known phone 1: key from auris app\0";
-
-/// Where the address of the phone is in its Bluetooth keys, with its kind in front: see `Key` of `auris::bluetooth`.
-const ADDRESS: Range<usize> = 1..8;
 
 /// One for the whole device, for all connections.
 pub struct KnownPhones {
@@ -77,7 +74,7 @@ impl KnownPhones {
 }
 
 /// A phone that has shown its key in this connection. Only [`KnownProof::finish`] makes one. It cannot be copied,
-/// and it ends with its [`KnownProof`].
+/// and it ends with its [`KnownProof`]. Its keys are inside that one, so do not move that either.
 ///
 /// ```compile_fail,E0451
 /// use auris_pairing::{PhoneId, Proved, Role};
@@ -96,8 +93,13 @@ impl Proved {
         self.id
     }
 
-    /// As stored when the proof ended. After [`crate::Pairing::forget_others`] and a reset, the program has to
-    /// end the connections of the phones that are gone.
+    /// As stored when the proof ended. **It does not change if the device forgets this phone.** So the program has to
+    /// end the connections of the phones that are gone, in these cases:
+    ///
+    /// - after [`crate::Pairing::forget_others`] and a reset;
+    /// - when another phone took the place of this one with the label code: [`crate::Paired::replaced`]. Otherwise there
+    ///   are two owners until this connection ends;
+    /// - when [`crate::Pairing::finish`] gave [`Refusal::Failed`] for a phone that wanted the place of this one.
     pub fn role(&self) -> Role {
         self.role
     }
@@ -145,7 +147,7 @@ impl Proved {
             // It may have been removed since its proof.
             let place = phones.iter().position(is_mine).ok_or(Refusal::NotProved)?;
             let mut others = phones.iter().flatten().filter(|p| p.id != self.id);
-            let is_taken = others.any(|other| other.bond[ADDRESS] == bond[ADDRESS]);
+            let is_taken = others.any(|other| other.has_address(bond));
             if is_taken || taken.is_some_and(|taken| taken != place) {
                 return Err(Refusal::NotAllowed);
             }
@@ -218,7 +220,13 @@ enum State {
     Ended,
 }
 
-/// The proof of one connection. Make one for each, when Welcome goes out, and drop it when the connection ends.
+/// The proof of one connection. Make one for each, when Welcome goes out, and call [`KnownProof::end`] when the
+/// connection ends.
+///
+/// **After the second step it holds the two keys of the connection, so do not move it any more.** Each move leaves a copy
+/// in memory that nobody clears. `drop` and `Option::take` move it too. To write `None` or a new one in its place is as
+/// good as `end`.
+///
 /// It allows **one** proof, so a phone without the key gets at most four HMACs out of a connection. A wrong key is
 /// not counted beyond that, and does not keep out other phones.
 ///
@@ -341,6 +349,12 @@ impl KnownProof {
             State::Proved(_) => State::Ended,
             _ => core::mem::replace(&mut self.0, State::Ended),
         }
+    }
+
+    /// The connection has ended. Clears its keys in the place where they are. Nothing can be proved with this one
+    /// any more.
+    pub fn end(&mut self) {
+        self.0 = State::Ended;
     }
 
     /// The phone, once it has shown its key.

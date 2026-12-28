@@ -45,3 +45,16 @@ In the machine code for the ESP32, our own has 4 branches: one for different len
 ends of the loops. None depends on the bytes. That with `subtle` has one more in the loop, which skips an instruction if the byte is
 right. Before this, the label code used `subtle`, and the known phone already had a comparison of its own. The time on a chip
 was not measured
+
+The sizes at the top are higher than those of each proof alone: 23,616 bytes in pairing-label-code-b289ccc8b317.txt and 15,696 in
+known-phone-esp32.txt. The first was measured in the example `bluetooth`, and the code was changed when the two were joined.
+How much each of that counts was not measured, so the reason is not known.
+
+LATER ON THE SAME DAY, with three changes: a new phone with the address of another known one is refused, `Paired` names the phone that
+it replaced, and `KnownProof::end` clears the keys of a connection. In the emulator, NOT ON A BOARD:
+pairing-test: 76 passed, 0 failed. known-phone-test: ok, with the same cycles and the same stack as above.
+finish, with the phone: 209,227 instructions, 5,124 bytes of stack. The other rows differ by less than 0.1%, and their stack is the same
+a wrong last message of the label code: 13,816 to 13,817 instructions. A wrong proof of a known phone: as above
+If the program ends the connection with `drop(proof)` instead, 8 words of each later key are left in memory, and the test fails.
+So it does if `end` moves the keys before it clears them.
+The size of an image was not measured again.

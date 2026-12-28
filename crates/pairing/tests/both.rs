@@ -89,6 +89,88 @@ fn a_phone_comes_back_with_the_key_from_its_label_code() {
     }
 }
 
+/// As `again`, but with these Bluetooth keys, and with everything that the program gets.
+fn pair_as(d: &mut Device, known: Option<u8>, n: u8, bond: &[u8; 40]) -> Result<Paired, Refusal> {
+    d.now += LONGEST_WAIT_MS;
+    d.pairing.button(d.now);
+    d.start_as(9, known.map(|n| PhoneId(kept(n).id)), n)?;
+    let place = (&mut d.storage, &mut d.flash);
+    app::finish(&mut d.pairing, place, 9, n, bond, d.now)
+}
+
+/// The old phone is still connected while a new one takes its place. Its `Proved` cannot notice that, so the program has
+/// to hear whose connection it must end.
+#[test]
+fn the_program_hears_which_phone_was_replaced() {
+    for mut d in devices() {
+        for (n, role) in [(1, Role::Owner), (2, Role::User)] {
+            let paired = pair_as(&mut d, None, n, &bond(n)).unwrap();
+            assert_eq!((paired.role(), paired.replaced()), (role, None));
+        }
+        for (old, new, role) in [(1, 3, Role::Owner), (2, 4, Role::User)] {
+            let mut proof = prove(&mut d, &kept(old), 1).unwrap();
+            let paired = pair_as(&mut d, Some(old), new, &bond(old)).unwrap();
+            assert_eq!(paired.role(), role);
+            assert_eq!(paired.replaced(), Some(PhoneId(kept(old).id)));
+            // That is why. It can change nothing in flash, but the role is still there.
+            let proved = proof.proved().unwrap();
+            assert_eq!(proved.role(), role);
+            let refused = proved.replace_bond(&mut d.storage, &mut d.flash, None, &NEW);
+            assert_eq!(refused, Err(Refusal::NotProved));
+            proof.end();
+            assert!(proof.proved().is_none());
+            let second = [SECOND; SECOND_PROVE];
+            let refused = proof.finish(&d.storage, &mut d.flash, &second, d.now);
+            assert_eq!(refused.unwrap_err(), Refusal::NotProved);
+            assert_eq!(comes_back(&mut d, old), None);
+            assert_eq!(comes_back(&mut d, new), Some(role));
+        }
+        // One that was removed during the proof is not replaced: the new phone gets a free place.
+        d.now += LONGEST_WAIT_MS;
+        d.pairing.button(d.now);
+        d.forget_others(&PhoneId(kept(3).id)).unwrap();
+        let paired = pair_as(&mut d, Some(4), 2, &bond(2)).unwrap();
+        assert_eq!((paired.role(), paired.replaced()), (Role::User, None));
+    }
+}
+
+/// Otherwise the phone that has the address could never get new Bluetooth keys for it.
+#[test]
+fn a_new_phone_cannot_have_the_address_of_another_one() {
+    for mut d in devices() {
+        assert_eq!(d.pair(1), Ok(Role::Owner));
+        assert_eq!(d.pair(2), Ok(Role::User));
+        // The kind of address and the address are the same, and all the rest is not.
+        let with_address_of = |n: u8| {
+            let mut keys = NEW;
+            keys[1..8].copy_from_slice(&bond(n)[1..8]);
+            keys
+        };
+        let before = all(&mut d);
+        // As a new phone, and as a known one with the address of the other.
+        for (known, address) in [(None, 1), (None, 2), (Some(1), 2), (Some(2), 1)] {
+            let refused = pair_as(&mut d, known, 3, &with_address_of(address));
+            assert_eq!(refused.unwrap_err(), Refusal::NotAllowed);
+            assert_eq!(all(&mut d), before);
+            // The proof was right, but the try stays counted, and the place for a proof is free.
+            assert!(d.count().unwrap() > 0);
+            assert_eq!(d.check(), Ok(()));
+        }
+        // The owner can still get new keys for his own address.
+        let proof = prove(&mut d, &kept(1), 1).unwrap();
+        let proved = proof.proved().unwrap();
+        let own = with_address_of(1);
+        let stored = proved.replace_bond(&mut d.storage, &mut d.flash, None, &own);
+        assert_eq!(stored, Ok(()));
+        // An app that was installed again keeps its address, and another kind of address is another one.
+        assert!(pair_as(&mut d, Some(2), 3, &with_address_of(2)).is_ok());
+        let mut other = with_address_of(1);
+        other[1] ^= 1;
+        assert!(pair_as(&mut d, None, 4, &other).is_ok());
+        assert_eq!(d.count(), Some(0));
+    }
+}
+
 /// The keys of the first connection, with the label code, are not those of any later one.
 #[test]
 fn a_connection_with_the_label_code_and_later_ones_have_other_keys() {

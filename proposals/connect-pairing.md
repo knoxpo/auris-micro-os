@@ -230,6 +230,7 @@ the owner is next. The same holds the other way round.
 |---|---|
 | The app was installed again | Button and label. It keeps its role, if the connection uses the stored Bluetooth keys. In a new Bluetooth pairing anyone can claim an address, so that alone is not enough. [This has a weakness](#known-weaknesses). An owner whose Bluetooth keys [were replaced](#new-bluetooth-keys-for-a-known-phone) before gets `NotAllowed`, and needs a factory reset |
 | The phone has forgotten the device in its Bluetooth settings | Button, but no label: the app still has its key. The new Bluetooth key can only be stored after that proof. `auris::bluetooth` does not give it out yet |
+| The same, and the data of the app is gone too | `NotAllowed`, although the label code is right: [the address belongs to the old record](#what-a-failure-does). The owner can remove a user with `ForgetOthers`. For the owner himself, only a factory reset helps |
 | The device was reset | Button and label. The person may have to remove the device in the Bluetooth settings of the phone first. To be tried |
 | The owner has lost his phone | Factory reset |
 
@@ -282,8 +283,13 @@ These comparisons are in packages, and we cannot change them there:
 | `primeorder` 0.13.6 | Whether a point is on the curve, and whether a result is the identity. In the program, one branch of `subtle` is left there, and three where our code asks whether a number or point was valid |
 | TrouBLE 0.7.0, pairing over Bluetooth | The confirm values and the last check of LE Secure Connections, with a plain `!=`. Each belongs to one pairing. They are part of the Bluetooth that Auris has today |
 
-In our own code, `auris-bluetooth-device` also compares stored Bluetooth keys with each other with a plain `==`. Nobody
-outside picks one side of that. It was not changed.
+In our own code, these comparisons of keys are still plain ones, which stop at the first difference. They were not changed:
+
+| Where | What it compares | Why it matters little |
+|---|---|---|
+| `auris-bluetooth-device` | Stored Bluetooth keys with each other | Nobody outside picks one side of that |
+| `Storage::set` in `crates/storage` | The new record of a phone with the old one, so that the same value is not written again. `replace_bond` comes there when the Bluetooth keys differ. In the emulator, each byte at the start that was right cost 8 instructions more | It needs a right proof of that phone, and each try overwrites the old keys. So nobody can try twice against the same ones |
+| `program` in `crates/storage` | What was written with what flash gives back | They only differ if flash is faulty |
 
 **But the same problem is in `p256` itself**, which the notice does not name. It has its own additions, subtractions and
 multiplications in `arithmetic/util.rs`. The compiler for the ESP32 makes branches out of their carries, a few hundred of them in
@@ -306,7 +312,7 @@ The new code goes into `crates/pairing`. It knows neither Bluetooth nor a chip, 
 | 4 | SPAKE2+, device side | The values of the RFC, 200 random cases against Python, all bad points and shares, and both sides against `spake2plus`. In the emulator, no secret is left on the stack. Size, stack and instructions are written down | **Built**, and tested like that. [What it does](#step-4-the-check-of-the-label-code). Not on the ESP32, not with a phone, and not reviewed |
 | 5 | Proof with the phone key | Fixed test values from a second version. A replay, a changed byte and a swapped direction are refused | **Built**, and tested like that. [What it does](#the-proof-of-a-known-phone). Not on the ESP32, not with a phone, and not reviewed |
 | 6 | Sealing | Published test values of AES-CCM. Every changed bit, repeated or missing message is refused. No request without a seal passes after the proof | After the trial of `ccm` outside the repository |
-| 7 | Joined with `crates/protocol` and Bluetooth | Two hosts on a computer: pair, become the owner, second phone, reconnect, reset. A relay in the middle cannot read or change anything | After 1 to 6, and both other parts |
+| 7 | Joined with `crates/protocol` and Bluetooth | Two hosts on a computer: pair, become the owner, second phone, reconnect, reset. The connection of a phone [whose place another one took](#when-a-phone-takes-the-place-of-another-one) ends. A phone with the address of another known one is refused. A relay in the middle cannot read or change anything | After 1 to 6, and both other parts |
 | 8 | The app side | The same test values in the app. The hash takes less than 2 s on the oldest phone that we support | Looking for libraries: **now**. Building: after 4 to 6 |
 | 9 | On the ESP32, with iPhone and Android | C-03 and C-04, and the measured size and time | After 7 and 8 |
 | 10 | Outside review | Its findings are fixed. Until then, the documentation says that pairing is not reviewed | After 7, and before the format is frozen |
@@ -350,6 +356,10 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
 - A last message that comes before the answer, or from another connection, or after 10 seconds, is `NotProved` too.
 - If the right confirmation came but flash reports an error while the phone is stored, `finish` says `Failed`, and the
   phone has no role in this connection. As after a power cut, it may still be in flash.
+- If the right confirmation came but another known phone has the same Bluetooth address, `finish` says `NotAllowed` and
+  stores nothing. Otherwise two records would have one address, and the phone that had it first could never [get new
+  Bluetooth keys](#new-bluetooth-keys-for-a-known-phone). The try stays counted. `Phone::key` of Bluetooth already says `Taken` for
+  such an address, so the program can refuse before the person types.
 - The secrets are cleared after success, failure, the end of the connection, a reset, and when the `Pairing` is dropped.
   After each step, 5 KiB of the stack below it are cleared.
 - **After the 10 seconds, the program has to say so.** `Pairing` has no clock. It clears the secrets at the next `tick`,
@@ -357,6 +367,14 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
   says when to call it again. `check` changes nothing, so it does not clear them.
 - The keys of the stored phones are cleared from the stack too, after each call that reads them, also at the start. A
   program reads them with `read_phones`, and has to overwrite them itself, by writing `None` into each place.
+
+### When a phone takes the place of another one
+
+An app that was installed again takes the place of its old record. The device does not know the old phone any more. **But if the old
+one is still connected, its `Proved` stays as it was, also with the role of the owner.** Nothing in `crates/pairing` can end a
+connection, so until the program does that, there are two owners. `Paired::replaced` names the phone that is gone. After
+`Failed` the program has to end that connection too, because the new phone may be in flash already. No program does any of this yet. It
+belongs to step 7.
 
 ### Tests
 
@@ -376,7 +394,7 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
 | Instructions for the answer | 38.9 million, about 0.25 s on the ESP32 by estimate |
 | Stack | 5.2 KiB. The calculation itself needs 4.0 KiB |
 | Memory | 768 bytes for the rules and the one proof |
-| Flash, in the Bluetooth example | 23.1 KiB for the calculation, and 13.9 KiB for the rules, the records and the storage |
+| Flash, in the example `bluetooth`, before it was joined with the known phone | 23.1 KiB for the calculation, and 13.9 KiB for the rules, the records and the storage. [After the join](#both-proofs-together) it is more |
 
 ### Missing
 
@@ -609,8 +627,12 @@ phone of the first case for the label code.
   every phone.
 - The list of phones is read again at the second step. A phone that was removed in between is refused, also if its
   place has a new one.
-- Only `KnownProof::finish` makes a `Proved`, and only that has the role and the keys. It cannot be copied. It is
-  cleared when the connection drops it.
+- Only `KnownProof::finish` makes a `Proved`, and only that has the role and the keys. It cannot be copied.
+- **The program ends it with `KnownProof::end`**, which clears both keys in the place where they are. To write `None` or a new one in
+  its place does the same. `drop` and `Option::take` move it first, and then a copy of both keys stays in memory. The emulator
+  shows that for `drop`.
+- A `Proved` does not notice when the device forgets its phone. After `ForgetOthers`, a reset, and [when another phone took its
+  place](#when-a-phone-takes-the-place-of-another-one), the program has to end that connection.
 
 ### New Bluetooth keys for a known phone
 
@@ -655,7 +677,8 @@ label again and becomes a new phone.
 
 **What is missing in Bluetooth:** when a known address pairs again, `Phone::key` gives only `NoKey::Taken` with the
 place. The new key is held back, so the program cannot pass it on. It has to give out the key together with the place.
-After `replace_bond`, the program gives the new list to `Device::know`. Both have to be tested with two hosts, and
+It also has to go to `Pairing::finish`, which
+refuses an address of another phone. After `replace_bond`, the program gives the new list to `Device::know`. Both have to be tested with two hosts, and
 with a real phone.
 
 ### Tests
@@ -677,9 +700,10 @@ with a real phone.
   improved.
 
 `examples/esp32/known-phone-test` looks for secrets on the stack, in the emulator. It found some at first, so the
-device now clears more of the stack after each step. The proof adds 15,696 bytes to a program. 12,975 of them are
-SHA-256, which the check of the label code needs too.
-[The numbers](../benchmarks/known-phone-esp32.txt) are from the build and the emulator, not from a board.
+device now clears more of the stack after each step. Before it was joined with the label code, the proof added 15,696 bytes to a
+program. 12,975 of them are SHA-256, which the check of the label code needs too.
+[The numbers](../benchmarks/known-phone-esp32.txt) are from the build and the emulator, not from a board. [Those after
+the join](#both-proofs-together) are higher.
 
 ### Both proofs together
 
@@ -692,12 +716,15 @@ Steps 4 and 5 were built apart and then joined. **No outside expert has reviewed
     sizes of Lite, with free and with full flash. The steps are the first phone, the second, new Bluetooth keys, and an app
     that was installed again. Exactly the phones from before or from after came back, and always those from after if the
     phone had heard that it is done;
-  - while another phone is at any point of its label code. Both proofs ended right.
+  - while another phone is at any point of its label code. Both proofs ended right;
+  - while its old connection is still there and an app that was installed again takes its place. The old role stays until
+    that connection ends, and the program hears whose it is.
+- A new phone with the address of another known one is refused, also if its label code is right.
 - After an app was installed again, the old key is refused.
 - **In the emulator**, `pairing-test` is one program with both proofs. The phone proves the label code, comes back, and
   gets new Bluetooth keys. No secret was left after any step.
 - 15 breaks on purpose of the comparison, of the mark for replaced keys and of the keys were each
-  noticed by a test.
+  noticed by a test. So were seven later ones, of the address, of the replaced phone and of the end of a connection.
 
 | Measured in the build or in the emulator, not on a board | |
 |---|---|
@@ -705,7 +732,11 @@ Steps 4 and 5 were built apart and then joined. **No outside expert has reviewed
 | SHA-256 | There once |
 | Deepest stack | 6,084 bytes, for the first step of a known phone. The label code needs 5,272 |
 
-[All numbers](../benchmarks/pairing-both-proofs.txt).
+[All numbers](../benchmarks/pairing-both-proofs.txt). They are the newest ones for the size. The older ones for each proof alone
+are lower: 23,616 bytes for the label code, and 15,696 for the known phone. The label code was measured in another example then, and
+the code was changed when the two were joined. How much each of that counts was not measured, so **the reason for the
+difference is not known**. The rule about the address of another phone, `Paired::replaced` and `KnownProof::end` came after all of
+these sizes.
 
 ### Still open
 

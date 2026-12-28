@@ -549,6 +549,19 @@ fn comes_back(w: &mut World) {
     let asked = w.pairing.check(&w.storage, &mut w.flash, owner, w.now);
     let is_refused = asked == Err(Refusal::NotAllowed);
     check("the replaced keys do not get the owner's place", is_refused);
+    // Not with `drop`, as above.
+    proof.end();
+    black_box(&proof);
+    is_clear("nothing is left after the end of the connection");
+    // The other way: the next connection has the same place.
+    let mut phones = known_phones();
+    proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
+    w.known_begin(&mut phones, &mut proof).unwrap();
+    let (storage, flash) = (&w.storage, &mut w.flash);
+    let proved = proof.finish(storage, flash, &SECOND_MESSAGE, w.now);
+    check("the phone comes back once more", proved.is_ok());
+    let count = search("", true);
+    check("the two later keys are there again", count == 2);
     proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
     black_box(&proof);
 }

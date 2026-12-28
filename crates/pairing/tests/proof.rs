@@ -14,7 +14,12 @@ use common::{
     sim::{Damage, Sim},
 };
 
-const RESULT_BOND: [u8; 40] = [7; 40];
+/// The Bluetooth keys of the phone in this connection. Each has its own address.
+fn result_bond(connection: u32) -> [u8; 40] {
+    let mut bond = [7; 40];
+    bond[2] = connection as u8;
+    bond
+}
 
 fn open() -> Device {
     let mut d = Device::new(&LITE_512K);
@@ -72,7 +77,7 @@ fn finish_with_keys(
     // Those of another connection must not stay there after an error.
     let mut keys = OLD_KEYS.with(|old| old.take());
     let (storage, flash) = (&mut d.storage, &mut d.flash);
-    let bond = &RESULT_BOND;
+    let bond = &result_bond(connection);
     let paired = d
         .pairing
         .finish(storage, flash, connection, proof, bond, &mut keys, d.now);
@@ -134,7 +139,7 @@ fn one_case(case: &Case) {
     };
     assert_eq!((phone.id, phone.role), (paired.id(), Role::Owner));
     assert_eq!(phone.key, case.array("phone_key"));
-    assert_eq!(phone.bond, RESULT_BOND);
+    assert_eq!(phone.bond, result_bond(1));
     assert_eq!(d.count(), Some(0));
 }
 
