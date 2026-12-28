@@ -115,15 +115,16 @@ also a dropped one. So the computer sees a gap, wherever the message got lost: i
 hash that crash records have too. Files of older builds stay there, so an older program on a board can still be
 read. `cargo clean` removes them.
 
-`auris monitor` looks in the project around the current folder. `auris flash --monitor` does the same. For any
-other place, `--log-texts <FILE OR FOLDER>` names them. Whoever makes a release should keep the file with it.
+`auris monitor` looks in `target` of the current folder and of all folders above it, and in `CARGO_TARGET_DIR`.
+`auris flash --monitor` looks where it has built. For any other place, `--log-texts <PATH>` names them. Whoever
+makes a release should keep the file with it.
 
 | What happens | What `auris monitor` shows |
 |---|---|
 | The texts of this build are there | The message |
 | There are none for this build | One line with the build ID and what to do. Then each message as numbers, such as `text 0x01a4: 2, 61` |
 | The file belongs to another build | The same. **It never guesses:** the same number is another text in another build |
-| The state has not come yet | The message waits until it comes, for a second at most |
+| The state has not come yet | The message waits until it comes, which is within a second if the program goes on logging |
 | A frame is damaged | Its bytes, as they came. The gap shows how many messages that were |
 
 - A message never breaks a line of `println!`. It waits for the end of that line, for 0.2 seconds at most.
@@ -136,7 +137,24 @@ other place, `--log-texts <FILE OR FOLDER>` names them. Whoever makes a release 
 
 ## What it costs, against `println!`
 
-COSTS
+[Measured](../benchmarks/compact-log-emulator.txt) with the profile `micro`. **The sizes are from the build. The
+cycles are from the emulator, which counts instructions. Nobody has measured them on the ESP32 yet.**
+
+| | Compact log | `println!` |
+|---|---|---|
+| Flash for each message, on average of 20 | 25 bytes | 62 bytes |
+| Flash once | 3.9 KB, 0.6 KB of it also in instruction memory | Nothing. Every program has it already |
+| Data memory once | 3.1 KB: 2 KiB for the stack of the thread, 1 KiB for the buffer | Nothing |
+| Cycles for a message with two numbers | 537, which would be 2.2 us | 761, if the send buffer is empty |
+| If the cable is behind | The same, and the message is dropped and counted | The thread waits, 87 us for each byte |
+| Stack that the writing thread needs | 144 bytes | 192 bytes |
+| On the cable, `tank 2 is at 61 C` | 26 bytes alone, 17 if seven go out together. Once a second, 24 more for the state | 18 bytes, without time, level and place |
+
+- **A small program pays more flash and memory for the log.** It takes less flash than `println!` from about 105
+  messages on.
+- The gain is somewhere else: a thread never waits for the cable, an interrupt handler can write a message, and
+  each message has its time, level, file and line without extra bytes.
+- A program without the feature stays the same to the byte. `hello` and `buttons` show that.
 
 ## Not in the first version
 

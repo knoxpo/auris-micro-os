@@ -15,7 +15,7 @@ Builds the project, writes the program and the bootloader to the board, and rest
 | Option | Meaning |
 |---|---|
 | `--port <PORT>` | The [serial port](index.md#which-port) of the board |
-| `--monitor` | Shows the output afterwards, as [`auris monitor`](monitor.md) does. Takes `--seconds`, `--until`, `--screen` and `--save` too |
+| `--monitor` | Shows the output afterwards, as [`auris monitor`](monitor.md) does. Takes `--seconds`, `--until`, `--screen`, `--save` and `--log-texts` too |
 | `--signed-start <on\|off>` | Turns [signed start](../ota/signed-start.md) on or off. Without it, it stays as it is on the board |
 | `--no-build` | Writes the result of the last build |
 | `--dry-run` | Builds, then shows what would be written and what stays. Does not open the port, and does not go with `--monitor` |

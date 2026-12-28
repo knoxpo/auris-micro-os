@@ -1,0 +1,32 @@
+What a message of the compact log takes, against `println!`.
+29 December 2026.
+settings profile micro, release build, scripts/log_test.sh size and scripts/log_test.sh emulator
+settings emulator of Espressif, 9.2.2-20261109. It counts 4 ns for each instruction, so the cycles are counts
+settings of instructions and not times of the chip. NOT HARDWARE: nothing here ran on a board. The sizes are
+settings from the build, and are the same for a board
+
+A program with the same 20 messages, with 28 values in all      flash    instruction   data
+                                                                          memory        memory
+as text, with println!                                           1,232    0             0
+as a log, with its thread                                        4,432    616           3,108
+The data memory of the log is 2,048 bytes for the stack of the thread, 1,024 for the buffer, and 36 more.
+The function with the 20 messages alone takes 504 bytes as a log. So a message takes 25 bytes of flash, and
+as text 62. The texts of the log are 1,486 bytes in a file on the computer.
+From about 105 such messages on, the log takes less flash than println!. Below that, it takes more.
+
+Cycles of one message in a thread, 50 times, with interrupts masked   fewest   typical   most
+no value                                                               306      306       307
+two whole numbers                                                      489      537       538
+a text of 61 bytes, which is cut                                       532      538       548
+println! with two whole numbers, into an empty send buffer             738      761       782
+At 240 cycles in a microsecond, 537 are 2.2 us. On the ESP32 it takes longer, because code also comes from
+flash. Nobody has measured that yet.
+
+Stack                                             bytes used of 2,048
+a thread that only sleeps                         288
+a thread that prints one line and sleeps          480
+a thread that writes log messages and sleeps      432
+the thread that sends the log                     992
+
+300 messages with one value at once: 78 arrived, 222 had no room and were counted.
+In all, the program wrote 856 messages. 634 arrived and 222 were counted as lost.

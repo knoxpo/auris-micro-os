@@ -32,6 +32,8 @@ After this, it prints the [build report](build-report.md): what takes flash and 
 
 If the program has the [shell](../sdk/shell.md), a line `shell` says that it is open to whoever has the cable. If the program is also signed for [signed start](../ota/signed-start.md), there is a warning.
 
+If the program has [log messages](../sdk/log.md), a line `log texts` names the file with their texts. There is a warning if no thread sends them.
+
 | Option | Meaning |
 |---|---|
 | `--locked` | Fails if `Cargo.lock` would change. For automatic builds |
