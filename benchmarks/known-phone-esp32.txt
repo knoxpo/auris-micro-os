@@ -24,3 +24,11 @@ With flash that is simulated in memory. Cycles of the emulator are not those of 
 stack: 5632 bytes at most, of which up to 4608 are only cleared
 no secret was left on the stack after each step, and no key of the connection after it ended
 Broken on purpose: without clearing the stack, and without clearing the keys of the connection, it fails
+
+LATER ON THE SAME DAY, with the address of other phones compared and a mark for replaced Bluetooth keys. In the emulator:
+                       cycles
+first step              88475
+second step            145689
+new Bluetooth keys     109193
+stack: 5632 bytes at most, and no secret was left. The image of known-phone-test grew from 92800 to 92832 bytes.
+The sizes at the top were not measured again.

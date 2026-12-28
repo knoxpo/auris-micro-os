@@ -5,9 +5,10 @@
 //!
 //! **No outside expert has reviewed this code or its messages.** Until messages are sealed with
 //! the keys in [`Proved`], which is not built, somebody who relays all messages between the phone and the device can
-//! change what comes after the proof.
+//! change what comes after the proof. Sealing does not stop him from getting his own Bluetooth keys stored:
+//! [`Proved::replace_bond`].
 
-use core::{fmt, hint::black_box};
+use core::{fmt, hint::black_box, ops::Range};
 
 use auris_boot::Flash;
 use auris_storage::Storage;
@@ -37,6 +38,9 @@ const DEVICE_PROOF: &[u8] = b"auris known phone 1: proof of auris device\0";
 const APP_PROOF: &[u8] = b"auris known phone 1: proof of auris app\0";
 const TO_APP: &[u8] = b"auris known phone 1: key from auris device\0";
 const TO_DEVICE: &[u8] = b"auris known phone 1: key from auris app\0";
+
+/// Where the address of the phone is in its Bluetooth keys, with its kind in front: see `Key` of `auris::bluetooth`.
+const ADDRESS: Range<usize> = 1..8;
 
 /// The stack below a call that may still hold secrets, for the largest one here.
 const USED_STACK: usize = 4608;
@@ -117,8 +121,15 @@ impl Proved {
     ///
     /// `bond` is `to_bytes` of the key that `auris::bluetooth` gives. **It has to come from the connection of this
     /// proof.** `taken` is the place of a known phone that has the same address, as the reason `Taken` of
-    /// `auris::bluetooth` names it. If that is another phone, this one is refused, so that no phone can take the
-    /// address of another one.
+    /// `auris::bluetooth` names it. If that is another phone, or if another record has this address, this one is
+    /// refused, so that no phone can take the address of another one.
+    ///
+    /// **The new keys may be those of a relay.** Somebody who has paired with the phone and with the device, and
+    /// passes the proof on unchanged, gets his own keys stored here. The app cannot see the keys of Bluetooth, so the
+    /// proof does not cover them, and sealed messages do not change that. He can then come back without the button
+    /// and use the values with `paired`, until this phone gets new keys again, is removed, or the device is reset. He
+    /// gets no role, and not the phone key. So that he cannot become the owner with the label code later, the record
+    /// remembers that its keys were replaced, and [`crate::Pairing::check`] refuses them the place of the owner.
     ///
     /// Give the list of [`phones`] to Bluetooth again afterwards.
     pub fn replace_bond<F: Flash>(
@@ -130,18 +141,20 @@ impl Proved {
     ) -> Result<(), Refusal> {
         apart(|| {
             let mut phones = ready(storage, flash)?;
-            let mut all = phones.iter_mut().enumerate();
-            let mine = all.find_map(|(place, phone)| {
-                let phone = phone.as_mut()?;
-                (phone.id == self.id).then_some((place, phone))
-            });
+            let is_mine = |phone: &Option<Phone>| phone.as_ref().is_some_and(|p| p.id == self.id);
             // It may have been removed since its proof.
-            let (place, phone) = mine.ok_or(Refusal::NotProved)?;
-            if taken.is_some_and(|taken| taken != place) {
+            let place = phones.iter().position(is_mine).ok_or(Refusal::NotProved)?;
+            let mut others = phones.iter().flatten().filter(|p| p.id != self.id);
+            let is_taken = others.any(|other| other.bond[ADDRESS] == bond[ADDRESS]);
+            if is_taken || taken.is_some_and(|taken| taken != place) {
                 return Err(Refusal::NotAllowed);
             }
+            let phone = phones[place].as_mut().ok_or(Refusal::NotProved)?;
+            if is_same(&phone.bond, bond) {
+                return Ok(());
+            }
             phone.bond = *bond;
-            let stored = phone.store(storage, flash, place);
+            let stored = phone.store_replaced(storage, flash, place);
             stored.map_err(|_| Refusal::Failed)
         })
     }

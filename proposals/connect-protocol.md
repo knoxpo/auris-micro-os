@@ -530,7 +530,7 @@ seconds are proposed. The phone has the last word on it.
 
 ## Pairing
 
-The [proposal for pairing](connect-pairing.md) has the messages, records and steps. It is not agreed yet.
+The [proposal for pairing](connect-pairing.md) has the messages, records and steps. It is agreed since 28 December 2026.
 
 1. Someone presses the button. The device allows pairing for 60 seconds, and shows that with its
    light.
@@ -544,7 +544,7 @@ The [proposal for pairing](connect-pairing.md) has the messages, records and ste
 | Rule | Proposal |
 |---|---|
 | Button not pressed | New phones get `Closed`. Phones that the device knows connect at any time |
-| Wrong code | 3 tries for each press of the button. After 10 in a row, `Blocked`: 1 minute, then twice as long each time, up to 1 hour. A right code starts the count again |
+| Wrong code | 3 tries for each press of the button. After 10 in a row, `Blocked`: 1 minute, then twice as long each time, up to 5 minutes. A right code starts the count again |
 | When a try counts | **Before the device answers the share of the phone**, and after the count is in flash. That answer already shows whether the code was right, so a power cut after it must not give the try back |
 | What a failure shows | From the share on, each one gets the same answer and counts the same |
 | Two phones at once | One proof at a time, and one count for the device |
@@ -573,7 +573,7 @@ Android, and measured on the ESP32.
 **SPAKE2+ on P-256** is an RFC, it lets a short code be safe, and the device does not store the code. The
 crate was [tested on 28 December](connect-pairing.md#the-test-of-the-library), on a computer and in the
 emulator. It is correct as far as we could see, but large, and not constant time on the ESP32. The recommendation is now
-a small device side of our own on the P-256 that is there. The owner has not decided this yet. The phone needs an
+a small device side of our own on the P-256 that is there. The owner agreed to that on 28 December 2026. The phone needs an
 implementation too, and we have not looked for one in Dart.
 
 For the code itself: at least 40 random bits, for example 8 characters from an alphabet of 32
@@ -617,8 +617,8 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 |---|---|---|
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
 | Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. By taking no packets, make the other phone wait, lose its messages and [get it disconnected](#what-the-way-over-bluetooth-had-to-decide), also without pairing. Try codes after the button was pressed | Send a command or become the owner |
-| Relays during pairing | Break it off. Read and change messages if they are **not** sealed | Read or change sealed messages |
-| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, keep a lease for as long as he is connected | Take over from an owner, without a factory reset |
+| Relays during pairing | Break it off. Read and change messages if they are **not** sealed. Get [his own Bluetooth key stored](connect-pairing.md#a-relay-in-the-60-seconds) in place of that of the phone, also if they are sealed, and then use the values marked `paired` without the button | Read or change sealed messages, or get a role without the label |
+| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, keep a lease for as long as he is connected | Take over from an owner, without a factory reset. **Except** if he was a relay when the owner paired with the label: [that is open](connect-pairing.md#a-relay-in-the-60-seconds) |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
 | Has the unlocked phone of the owner | Everything that the owner can | |
 | Sends wrong bytes | Get errors, and be disconnected | Fill the memory, since every size is fixed |

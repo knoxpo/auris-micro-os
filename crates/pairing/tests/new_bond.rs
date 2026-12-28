@@ -77,6 +77,20 @@ fn only_the_bluetooth_keys_of_this_phone_change() {
             assert_eq!(all(&mut d), expected);
         }
         assert!(holds(&d, &NEW) && !holds(&d, &old) && !holds(&d, &[0x22; 40]));
+        // The address of another phone, also if Bluetooth did not say so. The rest of the keys does not matter.
+        for other in [0, 1, 3] {
+            let mut bond = NEW;
+            bond[1..8].copy_from_slice(&expected[other].as_ref().unwrap().bond[1..8]);
+            for taken in [None, Some(2)] {
+                let refused = replace(&mut d, &proof, taken, &bond);
+                assert_eq!(refused, Err(Refusal::NotAllowed));
+            }
+            assert_eq!(all(&mut d), expected);
+            // Another kind of address is another address.
+            let mut d = d.with(d.flash.clone());
+            bond[1] ^= 1;
+            assert_eq!(replace(&mut d, &proof, None, &bond), Ok(()));
+        }
         // The same again writes nothing.
         d.flash.operations = 0;
         replace(&mut d, &proof, Some(2), &NEW).unwrap();
@@ -85,6 +99,60 @@ fn only_the_bluetooth_keys_of_this_phone_change() {
         assert_eq!(all(&mut d), expected);
         // The phone key stays, so the phone can prove itself again.
         assert_eq!(prove(&mut d, 3).proved().unwrap().role(), Role::User);
+    }
+}
+
+/// Whether a phone with these Bluetooth keys may try the label code now, to take the place of a known one. With
+/// `None`, a new phone.
+fn may_take(d: &mut Device, bond: Option<&[u8; 40]>) -> Result<(), Refusal> {
+    let phones = all(d);
+    let mut known = phones.iter().flatten();
+    let known = bond.map(|bond| known.find(|p| p.bond == *bond).unwrap().id);
+    d.now += LONGEST_WAIT_MS;
+    d.pairing.button(d.now);
+    d.pairing.check(&d.storage, &mut d.flash, known, d.now)
+}
+
+/// Somebody has paired with the phone and with the device, and passes the proof on unchanged. **His Bluetooth keys
+/// are stored then, which nothing here can notice.** But they must not make him the owner, also if he knows the
+/// label code later.
+#[test]
+fn a_relay_gets_his_bluetooth_keys_stored_and_does_not_become_the_owner() {
+    const RELAY: [u8; 40] = [0xEE; 40];
+    for mut d in devices() {
+        pair(&mut d, 1);
+        pair(&mut d, 2);
+        // The app was installed again, and the Bluetooth keys are still those from the label code.
+        for n in [1, 2] {
+            let bond = phone(n, Role::User).bond;
+            // Storing what is there already changes nothing.
+            let proof = prove(&mut d, n);
+            replace(&mut d, &proof, None, &bond).unwrap();
+            assert_eq!(may_take(&mut d, Some(&bond)), Ok(()));
+        }
+        // `prove` hands over all bytes between app and device as they are, which is all that a relay does.
+        let proof = prove(&mut d, 1);
+        replace(&mut d, &proof, None, &RELAY).unwrap();
+        for _ in 0..2 {
+            assert_eq!(all(&mut d)[0].as_ref().unwrap().bond, RELAY);
+            assert_eq!(may_take(&mut d, Some(&RELAY)), Err(Refusal::NotAllowed));
+            // The same keys again do not clear the mark.
+            replace(&mut d, &proof, Some(0), &RELAY).unwrap();
+            d.restart();
+        }
+        assert_eq!(all(&mut d)[0].as_ref().unwrap().role, Role::Owner);
+        // Without them he is a new phone, and becomes a user.
+        assert_eq!(may_take(&mut d, None), Ok(()));
+        // The real phone still has its key. Once it pairs without him, his keys are gone.
+        let proof = prove(&mut d, 1);
+        assert_eq!(proof.proved().unwrap().role(), Role::Owner);
+        replace(&mut d, &proof, None, &NEW).unwrap();
+        assert!(all(&mut d).iter().flatten().all(|p| p.bond != RELAY));
+        assert_eq!(may_take(&mut d, Some(&NEW)), Err(Refusal::NotAllowed));
+        // A user keeps his place, because he takes nothing over from the owner.
+        let proof = prove(&mut d, 2);
+        replace(&mut d, &proof, None, &RELAY).unwrap();
+        assert_eq!(may_take(&mut d, Some(&RELAY)), Ok(()));
     }
 }
 
@@ -163,6 +231,11 @@ fn cuts_in(profile: &FlashLayout, full: bool) {
                     assert!(found == before || found == after, "cut at {at} {damage:?}");
                     // If the phone heard that it is done, it is.
                     assert!(done.is_err() || found == after);
+                    // The new keys are never there without the mark that they are new.
+                    let bond = found[place].as_ref().unwrap().bond;
+                    let may = may_take(&mut next, Some(&bond));
+                    let is_marked = found == after && n == 1;
+                    assert_eq!(may == Err(Refusal::NotAllowed), is_marked);
                     if found == after {
                         new += 1;
                     } else {

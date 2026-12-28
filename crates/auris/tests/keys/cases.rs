@@ -48,7 +48,7 @@ pub async fn run() {
 /// The main thing: a known phone comes back after a restart without the button, and a new one does not get in.
 async fn comes_back(resolves: bool, person: fn(u8) -> Person) {
     let (known, new) = (person(1), person(2));
-    let disk = device(Disk::new(), air(resolves), async |world| {
+    let mut disk = device(Disk::new(), air(resolves), async |world| {
         // Nobody has pressed the button.
         assert!(!known.visit(world.air, 1).await);
         assert_eq!(world.saw(), []);
@@ -61,6 +61,9 @@ async fn comes_back(resolves: bool, person: fn(u8) -> Person) {
         assert_eq!(world.saw(), [Known(0)]);
     })
     .await;
+    // `crates/pairing` compares the kind and address of phones, and looks for them here.
+    let stored = disk.keys()[0].as_ref().unwrap().to_bytes();
+    assert_eq!((stored[1], &stored[2..8]), (0, &known.own[..]));
     device(disk, air(resolves), async |world| {
         assert!(!new.visit(world.air, 1).await);
         assert_eq!(world.saw(), []);

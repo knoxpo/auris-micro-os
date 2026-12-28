@@ -1,8 +1,8 @@
 //! The rules of pairing: when a new phone may try the label code, how often, and which phones the
 //! device knows. It knows neither Bluetooth nor a chip. proposals/connect-pairing.md has the reasons.
 //!
-//! **It does not check the code itself.** That part is not built, because the owner of Auris has not
-//! agreed how it works. It gets a [`Try`] and gives back a [`Proof`] or nothing, and without a proof
+//! **It does not check the code itself.** That is step 4 of the proposal, and not in this
+//! package yet. It gets a [`Try`] and gives back a [`Proof`] or nothing, and without a proof
 //! [`Pairing::finish`] refuses every phone.
 //!
 //! For a new phone, in this order:
@@ -44,7 +44,8 @@ pub const TRIES: u8 = 3;
 pub const WRONG_IN_A_ROW: u8 = 10;
 /// The first wait. Each further wrong code doubles it.
 pub const FIRST_WAIT_MS: u64 = 60_000;
-/// The longest wait. **Not decided yet:** it is question 7 of proposals/connect-pairing.md.
+/// The longest wait. With it, a year has room for about 105,000 tries, and only if somebody presses the button
+/// all year.
 pub const LONGEST_WAIT_MS: u64 = 5 * 60_000;
 
 /// The wait after this many wrong codes in a row.
@@ -64,7 +65,8 @@ pub enum Refusal {
     Blocked { wait_ms: u32 },
     /// Another phone is at its proof. After this time, its place is free at the latest.
     Busy { wait_ms: u32 },
-    /// The device knows [`PHONES`] phones already, or this phone is not the owner.
+    /// The device knows [`PHONES`] phones already, or this phone is not the owner. Or it wants the place of the
+    /// owner with Bluetooth keys that came from [`Proved::replace_bond`].
     NotAllowed,
     /// The proof failed, for whatever reason, or it came too late.
     NotProved,
@@ -318,6 +320,12 @@ fn place_for<F: Flash>(
             .filter_map(|(n, p)| Some((n, p.phone()?)))
     };
     if let Some((n, phone)) = taken().find(|(_, phone)| Some(phone.id) == known) {
+        // These Bluetooth keys may be those of a relay, so they do not give anyone the place of the owner.
+        if phone.role == Role::Owner
+            && records::is_replaced(storage, flash, n).map_err(|_| Refusal::Failed)?
+        {
+            return Err(Refusal::NotAllowed);
+        }
         return Ok((n, phone.role));
     }
     let role = if taken().any(|(_, phone)| phone.role == Role::Owner) {
