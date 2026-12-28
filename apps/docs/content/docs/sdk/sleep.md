@@ -8,7 +8,7 @@ code: [crates/auris/src/sleep/mod.rs, crates/auris/src/sleep/device.rs, crates/s
 
 A device that measures every 15 minutes has nothing to do in between. In deep sleep almost the whole chip is off. A clock wakes it, or a button.
 
-**Waking up is a new start.** The program begins at its top, and its variables are gone. Only what it marked as kept is still there.
+**Waking up is a new start.** The program begins at its top, and its variables are gone. Only what it marked as kept is still there. A device that has to answer a button at once, or that only pauses for seconds, uses [light sleep](light-sleep.md).
 
 > **It has not run on a real chip yet.** The emulator cannot sleep. There, a restart took the place of sleep. [What is tested](#what-is-tested) has the details.
 
@@ -48,6 +48,8 @@ fn sensor(cx: ThreadCx) -> ! {
 }
 ```
 
+[`auris inspect power`](../cli/power.md) says what woke the device and what keeps it awake, if you ask while it is awake.
+
 `sleep::now` comes back only if something keeps the device awake. So the loop at the end belongs to every program that sleeps. The thread that sleeps has to take the board first, because the board brings the settings.
 
 Threads do not get a warning. Whatever they are doing ends. If one of them must finish, let the thread that sleeps wait for it.
@@ -74,6 +76,7 @@ A button has to be on one of these pins: 4, 13, 14, 25 to 27, 32 to 36 or 39. **
 | `Pressed` | A button that wakes the device is pressed. It would wake again at once |
 | `Radio` | The radio is on |
 | `NoWakeUp` | Nothing would ever wake it |
+| `Lock` | A [wake lock](light-sleep.md#wake-locks) is held, and this is its name. `cable` means that something came over the cable in the last 30 seconds, and `i2c` that a transfer goes on |
 | `Emulator` | The emulator cannot sleep |
 
 So a sensor that is awake for 2 seconds stays awake a little longer once, after an update. The supervisor goes on watching all threads meanwhile.
@@ -130,4 +133,4 @@ The bootloader runs its clock faster after a wake-up and prints nothing. It leav
 | **Real sleep, a wake-up by a pin, pins that hold their level, the speed of the clock in sleep, the time of the start** | **Not tested.** `scripts/sleep_test.sh board` is written for it |
 | Current | Not measured. It needs a meter |
 
-Light sleep, times of day and sleep after a time without use [are planned](../../../../../proposals/sleep.md). The [reference](reference/sleep.md) has every call.
+Times of day and sleep after a time without use [are planned](../../../../../proposals/sleep.md). The [reference](reference/sleep.md) has every call.

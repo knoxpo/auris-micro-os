@@ -1,0 +1,127 @@
+---
+description: Let the device sleep by itself while all threads wait, and keep it awake with a wake lock.
+branch: phase/5-packages-and-power
+code: [crates/auris/src/sleep/device.rs, crates/sleep/src/light.rs, crates/sleep/src/locks.rs, ports/esp32/start/src/light.rs, examples/esp32/light-sleep-test/src/main.rs]
+---
+
+# Light sleep
+
+A program waits most of the time: for a button, for the next measurement, for a second to pass. With light sleep, the device sleeps in those pauses by itself. **The program stays as it is.** It goes on where it was, with all its data, and its waits end when they should.
+
+> **It has not run on a real chip yet.** The emulator cannot sleep. There, waiting took the place of sleep. [What is tested](#what-is-tested) has the details.
+
+It is on when `auris.toml` has this table:
+
+```toml
+[services.sleep]
+mode = "light"
+```
+
+For a device that has nothing to do for minutes or hours, there is [deep sleep](sleep.md). After that, the program starts from its top.
+
+## A program
+
+```rust
+use auris::{Deadline, Duration, ThreadCx, println, sleep, wiring::ButtonEvent};
+
+auris::board!();
+
+#[auris::main(priority = 5, stack = 4096)]
+fn panel(cx: ThreadCx) -> ! {
+    let mut board = board::Board::take().expect("only this thread takes the board");
+    loop {
+        // The device sleeps here until somebody presses the button.
+        if board.start.next(&cx, Deadline::NEVER) != Ok(ButtonEvent::Pressed) {
+            continue;
+        }
+        let _awake = sleep::stay_awake("work", Duration::from_millis(10_000));
+        for round in 1..=3 {
+            println!("round {round}");
+            cx.sleep(Duration::from_millis(1000));
+        }
+    }
+}
+```
+
+The thread that takes the board has to do that at the start, because the board brings the settings.
+
+## When it sleeps
+
+The device sleeps when all threads wait, nothing [keeps it awake](#what-keeps-it-awake), and the next deadline is at least a few milliseconds away.
+
+| What wakes it | |
+|---|---|
+| The next deadline of any thread | A `cx.sleep`, or a wait with a time limit. The chip wakes a little before it |
+| A button | On every pin, and any number of them. It needs no `wake = true` |
+| Something on the cable | If the program has [the shell](shell.md) or takes [updates](../ota/cable.md). **What is sent before the chip is awake gets lost.** `auris` asks again by itself. In another terminal, press Enter twice |
+
+It sleeps for at most 10 seconds at a time, because it then counts its clock anew. A program with a [supervisor](supervisor.md) wakes at least once each second. The threads notice neither.
+
+**Short waits keep it awake.** A thread that calls `poll` of its buttons every 5 ms leaves almost no time to sleep. Give each button a thread that calls [`next`](devices.md#buttons), or wait for longer.
+
+## Is the clock right?
+
+The clock of the system stands still in light sleep. A second, slower clock goes on, and after each sleep the first one is moved on by the time that passed there. That happens before any thread runs, so time never goes back.
+
+The slow clock changes with the temperature. It is counted against the crystal every 10 seconds. How exact that is on a real chip **is not measured yet**.
+
+**A deadline can be late.** The chip needs time to wake. Auris measures how long that takes and wakes it that much earlier. It begins with 3 ms and learns with each sleep. If it was late all the same, `auris inspect power` shows the longest delay.
+
+## What keeps it awake
+
+| | For how long |
+|---|---|
+| `sleep::stay_awake` | Until its result goes away |
+| The I2C bus | During a transfer |
+| A write to flash | Until it is done |
+| Something that came over the cable | 30 seconds |
+| An update | 30 seconds after its last message, and until its restart |
+| The radio | As long as it is on |
+
+These wake locks also keep the device from [deep sleep](sleep.md#what-keeps-it-awake). A version [on trial](../ota/trial.md) sleeps too: light sleep needs no new start, so it does not end the trial.
+
+Text that is still being sent goes out before the device sleeps.
+
+**Other hardware of the chip stands still in light sleep.** If you use a timer, a second serial line or another part of the chip with code of your own, hold a wake lock while it runs. A pin that watches for edges with such code keeps the device awake, because sleep would miss them.
+
+## Wake locks
+
+```rust
+let _awake = sleep::stay_awake("calibration", Duration::from_millis(120_000));
+calibrate(&cx);
+```
+
+It ends when the variable goes away, also if the function returns early. Give it a name such as `_awake`: with a plain `_`, it would end at once. Several can be held at the same time.
+
+The second value is the time that the work should not exceed. **After it, the lock still holds,** because sleep would cut into the work. The device prints a warning once, with the name:
+
+```text
+the wake lock calibration is held for more than its 120000 ms, and the device cannot sleep
+```
+
+So a mistake in a program can empty a battery, and this line is the way to find it.
+
+## Outputs
+
+Outputs stay as they are in light sleep, with `in_sleep` and without. Otherwise a light would flicker in each pause. `sleep::deep` and `sleep::off` still switch them off.
+
+## Ask the device
+
+[`auris inspect power`](../cli/power.md) shows how much the device sleeps, how late a deadline was at most, and which locks are held.
+
+## What it takes
+
+Two small programs in Micro, which differ only in the table. By the build report, light sleep takes 4,944 bytes more of flash, 152 of them also in instruction memory, and 260 bytes more of data memory. The first use of `stay_awake` and of `next` adds a little more. It needs no stack of its own.
+
+A program without the table holds nothing of it.
+
+## What is tested
+
+| | |
+|---|---|
+| The rules for deadlines, the clock, the margin and the locks | Tests on the computer |
+| 60 waits of different lengths, the clock against the slow clock, locks, the warning, an interrupt in the middle of a sleep, the supervisor, a trial, and `auris inspect power` | In the emulator, with waiting in place of sleep. The clock stands still there too |
+| **Real sleep, waking by a pin or the cable, how long waking takes, how exact the clock is** | **Not tested.** `scripts/light_sleep_test.sh board` is written for it |
+| Current | Not measured. It needs a meter |
+
+The [reference](reference/sleep.md) has every call.

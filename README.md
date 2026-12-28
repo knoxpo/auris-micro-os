@@ -12,7 +12,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records, the rules of the power service and of deep sleep |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records, the rules of the power service and of sleep |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
@@ -157,6 +157,7 @@ Most of these commands need no board, and those about board files no compiler ei
 | `auris inspect pins` | Shows which pins are used and which are free |
 | `auris inspect memory` | Builds, and shows what takes the memory |
 | `auris inspect crashes` | Reads the crash records from the board, which has to be connected, and restarts it |
+| `auris inspect power` | Asks the running device how it sleeps and what keeps it awake. The program needs the shell |
 | `auris explain <what>` | Says what a code such as HW-001 means, or builds and says why a package, a driver or a device's code is in the program |
 
 After an update of this folder, build the `auris` command again.

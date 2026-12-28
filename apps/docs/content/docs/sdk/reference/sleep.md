@@ -1,12 +1,18 @@
 ---
-description: Deep sleep with every call, the reasons to wake and to stay awake, and data that is kept.
+description: Every call for deep sleep and wake locks, the reasons to wake and to stay awake, and data that is kept.
 branch: phase/5-packages-and-power
 code: [crates/auris/src/sleep/mod.rs, crates/auris/src/sleep/device.rs, crates/sleep/src/place.rs, ports/esp32/start/src/sleep.rs]
 ---
 
 # Sleep
 
-These are in `auris::sleep`. They exist in a program for the ESP32 when `auris.toml` has `[services.sleep]`. If you build with Cargo alone, turn on the feature `sleep` of the `auris` package. [Deep sleep](../sleep.md) shows how to use them.
+These are in `auris::sleep`. They exist in a program for the ESP32 when `auris.toml` has `[services.sleep]`. If you build with Cargo alone, turn on the feature `sleep` of the `auris` package. For light sleep, that is the feature `light-sleep`, which brings `sleep` too. [Light sleep](../light-sleep.md) and [Deep sleep](../sleep.md) show how to use them.
+
+Light sleep itself needs no call.
+
+::api crates/auris/src/sleep/device.rs stay_awake
+
+::api crates/auris/src/sleep/device.rs Awake
 
 ::api crates/auris/src/sleep/device.rs now
 

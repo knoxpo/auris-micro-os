@@ -9,7 +9,7 @@ Each fact has one place:
 |---|---|
 | `targets/<id>.toml` | What the module has: pins, buses, flash, and the faults of its chip |
 | The board file | The wiring, and the target that it is for |
-| `auris.toml` | The profile, its flash size if it has several, which board file the project uses, the [power service](power.md), and [deep sleep](../apps/docs/content/docs/sdk/sleep.md) |
+| `auris.toml` | The profile, its flash size if it has several, which board file the project uses, the [power service](power.md), [light sleep](../apps/docs/content/docs/sdk/light-sleep.md) and [deep sleep](../apps/docs/content/docs/sdk/sleep.md) |
 
 ```toml
 schema = 1                      # version of this format
@@ -204,7 +204,8 @@ are first used.
 
 `wake` and `in_sleep` belong to [deep sleep](../apps/docs/content/docs/sdk/sleep.md), and only some pins can do
 it: 4, 13, 14, 25 to 27, 32 and 33 for both, and 34, 35, 36 and 39 for `wake` alone. `auris build` refuses any
-other, and too many buttons to ground. Without `[services.sleep]` in `auris.toml`, they do nothing.
+other, and too many buttons to ground. Without `[services.sleep]` in `auris.toml`, they do nothing. In
+[light sleep](../apps/docs/content/docs/sdk/light-sleep.md) every button wakes the device, and outputs stay as they are.
 
 ## Checks
 
