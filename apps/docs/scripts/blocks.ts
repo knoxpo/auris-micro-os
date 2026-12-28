@@ -15,6 +15,9 @@ import { docsDir } from './paths';
  */
 const pattern = /^\x60{3}(layers|steps|states|map) (.+)\n([\s\S]+?)\n\x60{3}$|^::demo ([\w-]+) (.+)$/gm;
 
+/** Whether a fence is a figure, and not code. */
+export const isFigure = (fence: string) => fence.replace(pattern, '') === '';
+
 function groups(source: string, title: string, path: string): BlockGroup[] {
   const out: BlockGroup[] = [];
   for (const line of source.split('\n').filter((text) => text.trim())) {

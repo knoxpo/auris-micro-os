@@ -4,7 +4,7 @@ import { Index } from 'flexsearch';
 import { loader, type StaticSource } from 'fumadocs-core/source';
 import { markdownPath, type Page } from '../src/model';
 import { snippets } from '../src/snippets';
-import { type GuideFile, guideFiles, type PageData } from './guides';
+import { type GuideFile, guideFiles, type PageData, versionsOf } from './guides';
 import { highlightInner } from './highlight';
 import { docsDir } from './paths';
 
@@ -33,6 +33,9 @@ await index.export((key, data) => {
   search[key] = data;
 });
 
+const changes = entries.find((page) => page.url === '/docs/changelog');
+if (!changes) throw new Error('There is no change log');
+
 const output = join(docsDir, '.source');
 /** The Markdown address of a page, below the path that the site is served from. */
 const base = (process.env.DOCS_BASE ?? '/').replace(/\/$/, '');
@@ -58,6 +61,7 @@ await writeFile(
     pages,
     search,
     tree: source.getPageTree(),
+    versions: versionsOf(changes),
     snippets: Object.fromEntries(
       Object.entries(snippets).map(([name, { code, language }]) => [
         name,

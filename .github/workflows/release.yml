@@ -2,7 +2,7 @@
 # With `publish` on a version tag, it then makes a draft release and hands the packages to npm. Both
 # stay hidden until a person publishes the draft and approves the packages on npm.
 # Only starts by hand. It is not CI. The button on GitHub appears once this file is on main.
-# How a release is made: docs/install.md
+# `scripts/release.sh publish` starts it on the tag. How a release is made: docs/releasing.md
 name: Release
 on:
   workflow_dispatch:
@@ -96,6 +96,7 @@ jobs:
         run: |
           python3 -I scripts/release.py test
           python3 -I scripts/release_test.py
+          python3 -I scripts/release_steps_test.py
           scripts/install_test.sh
       - name: Show what would be published, and what is in the way
         run: |

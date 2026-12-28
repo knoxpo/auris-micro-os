@@ -49,7 +49,8 @@ import { type Block, branchNote, markdownPath, type Page, type SiteData } from '
 import { restoreSearch } from './search';
 import { withIcons } from './marks';
 import { repository } from './products';
-import { actions, Copyright, DocsNav, HeaderLogo, menu, ThemeButton } from './site';
+import { actions, changelog, Copyright, DocsNav, HeaderLogo, menu, ThemeButton } from './site';
+import { VersionMenu, Versions } from './versions';
 import './style.css';
 
 type Data = SiteData<PageTree.Root>;
@@ -156,21 +157,23 @@ function Article({ page }: { page: Page }) {
         {page.branch !== 'main' && <p className="au-note">{branchNote(page.branch)}</p>}
         <Body html={page.html} />
       </DocsBody>
-      <details className="text-sm text-fd-muted-foreground">
-        <summary className="cursor-pointer">Code that this page describes</summary>
-        <ul className="mt-2 grid gap-1 font-mono text-xs">
-          {page.code.map((path) => (
-            <li key={path}>
-              <a
-                href={`${repository}/blob/${page.branch}/${path}`}
-                className="underline underline-offset-2 hover:text-fd-foreground"
-              >
-                {path}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </details>
+      {page.code.length > 0 && (
+        <details className="text-sm text-fd-muted-foreground">
+          <summary className="cursor-pointer">Code that this page describes</summary>
+          <ul className="mt-2 grid gap-1 font-mono text-xs">
+            {page.code.map((path) => (
+              <li key={path}>
+                <a
+                  href={`${repository}/blob/${page.branch}/${path}`}
+                  className="underline underline-offset-2 hover:text-fd-foreground"
+                >
+                  {path}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <EditOnGitHub href={`${repository}/blob/main/${page.source}`} />
     </DocsPage>
   );
@@ -225,8 +228,18 @@ function Documentation({ data }: { data: Data }) {
       tree={tree}
       nav={{ title: <HeaderLogo />, url: '/', mode: 'top', children: <DocsNav /> }}
       // On a narrow screen the same links are at the top of the sidebar.
-      links={[...menu.map((link) => ({ ...link, on: 'menu' as const })), ...actions]}
+      links={[...menu.map((link) => ({ ...link, on: 'menu' as const })), changelog, ...actions]}
       slots={{ themeSwitch: ThemeButton }}
+      // The change log is in the header, and is not a part of the system to choose.
+      tabs={{ transform: (option, node) => (node.name === 'Changelog' ? null : option) }}
+      sidebar={{
+        banner: ({ children, ...props }) => (
+          <div {...props} className="flex flex-col gap-2 p-4 pb-2">
+            {children}
+            <VersionMenu />
+          </div>
+        ),
+      }}
     >
       {page ? <Article key={page.url} page={page} /> : <NotFound />}
     </DocsLayout>
@@ -241,9 +254,10 @@ function App({ data }: { data: Data }) {
   return (
     <RootProvider search={{ SearchDialog: SearchDialogWithData }}>
       {/* A new page starts at the top, and Back returns to where the reader was. */}
-      {/* Every first page of a visit has the key `default`, so those go by their address. */}
+      {/* Every first page of a visit has the key `default`, so those go by their address. The
+          section is a part of it, or a link to one would open where the reader was before. */}
       <ScrollRestoration
-        getKey={({ key, pathname }) => (key === 'default' ? pathname : key)}
+        getKey={({ key, pathname, hash }) => (key === 'default' ? pathname + hash : key)}
       />
       <Routes>
         <Route path="/" element={<Home />} />
@@ -277,7 +291,9 @@ try {
   root.render(
     <StrictMode>
       <Snippets value={data.snippets}>
-        <RouterProvider router={router} />
+        <Versions value={data.versions}>
+          <RouterProvider router={router} />
+        </Versions>
       </Snippets>
     </StrictMode>,
   );

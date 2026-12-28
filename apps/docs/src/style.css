@@ -598,7 +598,7 @@ button.au-part:hover,
 .au-docs-nav {
   display: none;
   gap: 1.5rem;
-  margin-inline-start: 1.75rem;
+  margin-inline: 1.75rem 1rem;
   font-size: 0.875rem;
   white-space: nowrap;
 }
@@ -635,7 +635,7 @@ button.au-part:hover,
   }
 }
 /* There the search of the docs is only its icon. */
-@media (min-width: 48rem) and (max-width: 79.99rem) {
+@media (min-width: 48rem) and (max-width: 84.99rem) {
   #nd-subnav > [data-header-body] > div {
     flex: none;
   }
@@ -667,6 +667,106 @@ button.au-part:hover,
   outline: 2px solid var(--color-fd-ring);
   outline-offset: 3px;
   border-radius: 0.375rem;
+}
+
+/* The version in the header. One that is not out yet has a dashed border. */
+.au-version {
+  margin-inline-start: 0.625rem;
+  padding: 0.1875rem 0.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.375rem;
+  color: var(--color-fd-muted-foreground);
+  font: 500 0.75rem / 1.25 var(--font-mono);
+  white-space: nowrap;
+  transition: border-color 150ms, color 150ms;
+}
+.au-version[data-next] {
+  border-style: dashed;
+}
+/* Where the header is narrow, it does without the word `Next:`, and then the dashed border says that.
+   Where there is no room at all, it goes. The sidebar of the docs has the version menu at every size. */
+@media (max-width: 23.99rem), (min-width: 64rem) and (max-width: 71.99rem) {
+  .au-version > .au-next {
+    display: none;
+  }
+}
+@media (max-width: 26.99rem) {
+  #nd-subnav .au-version > .au-next {
+    display: none;
+  }
+}
+@media (max-width: 23.99rem) {
+  #nd-subnav .au-version {
+    display: none;
+  }
+}
+@media (min-width: 64rem) and (max-width: 69.99rem) {
+  .au-version {
+    display: none;
+  }
+}
+.au-version:hover {
+  border-color: var(--color-fd-primary);
+  color: var(--color-fd-primary);
+}
+
+/* The version menu in the sidebar, in the form of the module menu above it. */
+.au-versions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--color-fd-secondary) 50%, transparent);
+  font: 500 0.8125rem / 1.25 var(--font-mono);
+  text-align: start;
+  transition: background-color 150ms;
+}
+.au-versions:is(:hover, [data-state="open"], [data-popup-open]) {
+  background: var(--color-fd-accent);
+}
+.au-versions > svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-fd-muted-foreground);
+}
+.au-versions-list {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 14rem;
+  max-height: min(24rem, 70dvh);
+  padding: 0.25rem;
+  overflow-y: auto;
+}
+.au-versions-list > a {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.4375rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+}
+.au-versions-list > a:hover {
+  background: var(--color-fd-accent);
+}
+.au-versions-list > a > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: 500 0.8125rem / 1.25 var(--font-mono);
+}
+.au-versions-list small {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.75rem;
+}
+.au-versions-list hr {
+  margin-block: 0.25rem;
+  border-color: var(--color-fd-border);
+}
+:is(.au-version, .au-versions, .au-versions-list > a):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
 }
 
 /* The controls of the header have the corners of everything else. */
@@ -760,6 +860,7 @@ a:has(> .au-install-link):hover {
 }
 #nd-home-layout #nd-nav nav {
   padding-inline: 1.25rem;
+  white-space: nowrap;
 }
 
 /* ---- home page ---- */

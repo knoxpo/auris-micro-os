@@ -96,6 +96,7 @@ const shiki = await createHighlighterCore({
 const aliases: Record<string, string> = {
   sh: 'command',
   bash: 'command',
+  powershell: 'command',
   rs: 'rust',
   text: 'output',
 };

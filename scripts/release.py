@@ -1,9 +1,11 @@
-"""Builds, packs, tests and publishes a release of the `auris` command. See docs/install.md.
+"""Builds, packs, tests and publishes a release of the `auris` command. See docs/releasing.md.
 Start it with `python3 -I`, after `. scripts/env.sh`.
 
   scripts/release.py check               the version, and what is in the way of a release
-  scripts/release.py version X.Y.Z       set the version. Commits and tags nothing
+  scripts/release.py version X.Y.Z       set the version, and move what is under Unreleased in
+                                         CHANGELOG.md into its section. Commits and tags nothing
                                          A preview is X.Y.Z-preview.N
+  scripts/release.py notes               the text of the release page, from CHANGELOG.md
   scripts/release.py build [--target T]  build the command, its archive and its npm package
   scripts/release.py pack                the npm launcher, the install scripts and SHA256SUMS
   scripts/release.py test                install the files for this computer and start the command
@@ -19,6 +21,13 @@ import subprocess, sys, tarfile, tempfile, threading, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# `python3 -I` does not look beside this file. A compiled copy there would be a change that is not
+# committed.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "scripts"))
+import changelog
+from changelog import VERSION, is_preview
+
 # Rust's name of each system, and npm's.
 TARGETS = {
     "aarch64-apple-darwin": "darwin-arm64",
@@ -27,8 +36,6 @@ TARGETS = {
     "x86_64-pc-windows-msvc": "win32-x64",
 }
 WINDOWS = "x86_64-pc-windows-msvc"
-# A release, or a preview of one. scripts/install.sh and install.ps1 take the same.
-VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?"
 # The first npm that can stage a package.
 NPM = (11, 15, 0)
 # One time for every packed file, so that the same input gives the same bytes. npm uses it too.
@@ -68,13 +75,31 @@ def current_version():
     return version
 
 
-def is_preview(version):
-    return "-" in version
+def log():
+    return (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+
+
+def log_problems():
+    """What is wrong with the change log, also with its links to files."""
+    text = log()
+    gone = [name for name in dict.fromkeys(changelog.linked_files(text)) 
+            if name and not ((ROOT / name).exists() and (ROOT / name).resolve().is_relative_to(ROOT))]
+    return changelog.problems(text) + [f"a link names {name}, which is not in the repository" for name in gone]
 
 
 def notes(version):
     """The text of the release page."""
-    return ROOT / f"docs/releases/{version}.md"
+    try:
+        return changelog.notes(log(), version)
+    except changelog.Problem as problem:
+        fail(f"CHANGELOG.md cannot be used: {problem}")
+
+
+def notes_file(version):
+    path = ROOT / "target/release-files/notes.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(notes(version).encode())
+    return path
 
 
 def licence_files():
@@ -91,8 +116,8 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
-def obstacles(version):
-    """Every reason why this checkout cannot be published now."""
+def obstacles(version, tagged=True):
+    """Every reason why this checkout cannot be published now. Without `tagged`, before its tag."""
     found = []
     if version == "0.0.0":
         found.append("the version is 0.0.0. Set one with `scripts/release.py version X.Y.Z`")
@@ -103,11 +128,16 @@ def obstacles(version):
     old = [name for name in TEXTS if UNPUBLISHED.search((ROOT / name).read_text(encoding="utf-8"))]
     if old:
         found.append(f"these still say that there is no release: {', '.join(old)}")
-    if not notes(version).is_file():
-        found.append(f"there are no release notes in {notes(version).relative_to(ROOT).as_posix()}")
+    text = log()
+    found += [f"in CHANGELOG.md, {problem}" for problem in log_problems()]
+    if not changelog.section(text, version):
+        found.append(f"CHANGELOG.md has no text under `## {version}`")
+    if changelog.unreleased(text):
+        found.append("CHANGELOG.md has changes under Unreleased, which would be in this version and not in its "
+                     f"notes. `scripts/release.sh prepare {version}` moves them")
     if git("status", "--porcelain"):
         found.append("the checkout has changes that are not committed")
-    if f"v{version}" not in git("tag", "--points-at", "HEAD").split():
+    if tagged and f"v{version}" not in git("tag", "--points-at", "HEAD").split():
         found.append(f"the tag v{version} is not on this commit")
     return found
 
@@ -127,13 +157,24 @@ def set_version(version):
     if not re.fullmatch(VERSION, version):
         fail(f"{version} is not a version such as 0.1.0 or 0.1.0-preview.1")
     old = current_version()
+    try:
+        new_log = changelog.cut(log(), version)
+    except changelog.Problem as problem:
+        fail(f"CHANGELOG.md is not ready: {problem}")
     text = re.sub(rf'(^\[workspace\.package\]\n(?:(?!\[).*\n)*?version *= *"){re.escape(old)}"',
                   rf'\g<1>{version}"', cargo_toml(), count=1, flags=re.M)
     if workspace_setting(text, "version") != version:
         fail("could not change the version in Cargo.toml")
     (ROOT / "Cargo.toml").write_bytes(text.encode())
-    subprocess.run([cargo(), "update", "--workspace", "--offline"], cwd=ROOT, check=True)
-    print(f"The version is {version} now, and was {old}. Read the changes, commit them, and tag v{version}.")
+    if subprocess.run([cargo(), "update", "--quiet", "--workspace", "--offline"], cwd=ROOT).returncode:
+        fail("cargo could not write the version into Cargo.lock")
+    (ROOT / "CHANGELOG.md").write_bytes(new_log.encode())
+    if is_preview(version):
+        # The page about installing names the newest preview in its commands.
+        page = ROOT / "docs/install.md"
+        text = re.sub(rf"/download/v{VERSION}/", f"/download/v{version}/", page.read_text(encoding="utf-8"))
+        page.write_bytes(text.encode())
+    print(f"The version is {version} now, and was {old}.")
 
 
 # Archives. The same input always gives the same bytes.
@@ -426,8 +467,10 @@ def draft(live):
         found.append(f"the workflow was started on {started}, and not on the tag {tag}")
     for reason in found:
         print(f"in the way: {reason}")
+    if not changelog.section(log(), version):
+        fail("no draft was made")
     create = ["release", "create", tag, *map(str, files), "--draft", "--verify-tag", "--title", f"Auris {version}",
-              "--notes-file", str(notes(version)), *(["--prerelease"] if is_preview(version) else [])]
+              "--notes-file", str(notes_file(version)), *(["--prerelease"] if is_preview(version) else [])]
     if not live:
         return print(f"would run: gh {' '.join(create)}\nThis was a dry run. There is no draft.")
     if found:
@@ -532,6 +575,8 @@ def main(args):
         check()
     elif len(args) == 2 and args[0] == "version":
         set_version(args[1])
+    elif args == ["notes"]:
+        print(notes(current_version()), end="")
     elif args == ["build"]:
         build(this_target())
     elif len(args) == 3 and args[:2] == ["build", "--target"]:

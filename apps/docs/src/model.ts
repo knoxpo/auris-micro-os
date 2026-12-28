@@ -23,11 +23,27 @@ export interface TocEntry {
   depth: number;
 }
 
+/** A version in the change log. */
+export interface Version {
+  name: string;
+  /** Its section on the page. */
+  url: string;
+  /** For example `Released 5 January 2027` or `Not released yet`. */
+  state: string;
+  released: boolean;
+}
+
+/** The newest version that is out. Before the first one, the version that comes next. */
+export const shownVersion = (versions: Version[]) =>
+  versions.find(({ released }) => released) ?? versions.find(({ state }) => state === 'Not released yet');
+
 /** What `scripts/generate.ts` writes and the site loads. */
 export interface SiteData<Tree> {
   pages: Page[];
   search: Record<string, string>;
   tree: Tree;
+  /** Newest first. */
+  versions: Version[];
   /** The coloured code of `snippets.ts`. */
   snippets: Record<string, string>;
 }

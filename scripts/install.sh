@@ -432,7 +432,7 @@ main() {
     shift
   done
   version=${version#v}
-  if [ -n "$version" ] && ! printf '%s\n' "$version" | LC_ALL=C grep -qxE '[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?'; then
+  if [ -n "$version" ] && ! printf '%s\n' "$version" | LC_ALL=C grep -qxE '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}(-preview\.[1-9][0-9]*)?'; then
     fail "'$version' is not a version, such as 0.1.0 or 0.1.0-preview.1"
   fi
   # It would leave files in your home folder that belong to the administrator.
