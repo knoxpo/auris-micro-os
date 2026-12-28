@@ -8,7 +8,7 @@ import { buttonEvents, overrun, rounds, usedBy } from './reference';
 import * as flows from './flows';
 import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
-import { ecosystem, kernel, systems } from './compare';
+import { groups, systems } from './compare';
 import { downloads, release, ways as installs } from './install';
 import { comparePage, domains, installPage, moved, parts, products } from './products';
 import { after, begin, press, running, step } from './scheduler';
@@ -83,7 +83,7 @@ test('the parts of each variant fill its flash', () => {
 });
 
 test('the comparison says something about each system in each row', () => {
-  for (const row of [...kernel, ...ecosystem]) {
+  for (const row of groups.flatMap(({ rows }) => rows)) {
     expect(row.cells.length).toBe(systems.length + 1);
     expect([row.what, row.why, ...row.cells].every(Boolean)).toBe(true);
     if (row.score) expect(row.score.length).toBe(row.cells.length);
