@@ -6,6 +6,8 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+- A package can say in its `Cargo.toml` what kind it is, which targets and profiles it supports, and what a driver needs. `auris build` refuses one that does not fit the project. See [packages](docs/packages.md).
+
 ## 0.1.0-preview.1
 
 Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.

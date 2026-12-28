@@ -15,7 +15,9 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 to M10 | none | Not started |
+| M4 Auris OTA core | none | Not started |
+| M5 Packages and power | 1 of 7 | `auris build` checks what a package says about itself |
+| M6 to M10 | none | Not started |
 
 **Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
 
@@ -223,7 +225,10 @@ the same work as an item from the PRD, the two are joined then.
 
 ### M5 Packages and power
 
-- [ ] Package metadata
+- [x] Package metadata
+  Done when: a package says in its `Cargo.toml` what it is and what it needs, the drivers of Auris do so, `auris build` refuses a package that does not fit the project with its file, line and reason, and each rule has an example that passes and one that does not.
+  Proof: `tools/board/tests/packages.rs` has the rules. `scripts/project_test.sh` builds a project with such a package, and sees it refused three times before anything is compiled. The [page](packages.md) describes the format.
+  Not covered: what a driver says about its stack, buffers and heap is not compared with anything. Auris has no device interface yet, so that check was seen only with made-up packages. The checks for a missing bus or analog input were seen only with made-up targets. A board file cannot name the driver of another package yet.
 - [ ] Private registry
 - [ ] C driver
 - [ ] Power service
