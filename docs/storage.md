@@ -32,10 +32,14 @@ const BOND: Key = Key::pairing(APP, 1, 64);
 
 Each value takes 16 bytes more than its length, which is rounded up to a multiple of 16.
 
-- Owner numbers from `0xFF00` belong to the system. Their values have 64 bytes and two keys of their
-  own, so a program that fills the store does not lock them out. `0xFF01` is the lowest security epoch that
+- Owner numbers from `0xFF00` belong to the system. Of each kind, their values have 496 bytes and six
+  keys of their own, so a program that fills the store does not lock them out. `0xFF01` is the lowest security epoch that
   updates may have, with the start of the SHA-256 of the product name. `clear` removes that too, and the next start of a program that uses it stores
-  its own again.
+  its own again. `0xFF02` belongs to `crates/pairing`: the count of wrong label codes, the name, and
+  the known phones. `0xFF00` is the mark of a loss, see [Damage](#damage).
+- The first version of the store had 64 bytes and two keys for the system. The format is the same, so each
+  version reads what the other wrote. But if a program with the first version returns to a device
+  with values of `crates/pairing`, it cannot raise its epoch, and gets `Full`.
 - `clear` empties one kind and does not touch the sectors of the other. `clear_owner` removes
   only one owner's values.
 - A pairing key that is replaced, removed or cleared is erased from flash before the call
@@ -75,6 +79,11 @@ Each record has a checksum. If a value changed in flash, `get` returns `Damaged`
 wrong value. If the header of a record is damaged, its key is not known any more. Then
 `was_damaged` is true, and that key has its older value or none. `was_empty` says that `open`
 found nothing at all.
+
+`has_lost` is true if damage took a value or brought back an older one. A record without a value keeps that
+through rewrites and restarts, until `clear`. It is also true if the area held something but no valid
+bank, for example what another firmware left there. An area that was only erased has lost nothing,
+also if the power went while it was prepared.
 
 Not covered: a sector that is worn out is an error, and not replaced by another one. One cell that
 does not erase is enough: changes fail, and after a restart `open` fails too, also if the values

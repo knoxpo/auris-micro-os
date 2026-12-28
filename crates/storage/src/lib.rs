@@ -39,10 +39,12 @@ pub const MAX_KEYS: usize = 64;
 /// The numbers of owners from here on belong to the system. Their values have room of their own, so
 /// a program that fills the store does not lock them out: [`SYSTEM_KEYS`] and [`SYSTEM_ROOM`].
 pub const SYSTEM_OWNERS: u16 = 0xFF00;
-/// The most keys of all system owners together, with one for the version of each.
-pub const SYSTEM_KEYS: usize = 2;
-/// The most bytes in flash that these take.
-pub const SYSTEM_ROOM: usize = 64;
+/// The most keys of all system owners together in each [`Kind`], with one for the version of each. The
+/// pairing keys need most: a version and four phones, and the mark of [`Storage::has_lost`].
+pub const SYSTEM_KEYS: usize = 6;
+/// The most bytes in flash that these take. In a small area, at most the quarter that programs leave
+/// free.
+pub const SYSTEM_ROOM: usize = 32 + 4 * 112 + 16;
 
 /// What a value belongs to. The two are in separate sectors, so clearing one never touches
 /// the other.
@@ -244,6 +246,14 @@ impl Storage {
     /// has an older value or none. Damage to a value alone is an error of [`Storage::get`].
     pub fn was_damaged(&self, kind: Kind) -> bool {
         self.log::<()>(kind).is_ok_and(|log| log.damaged)
+    }
+
+    /// Whether damage has taken a value of this kind, or brought back an older one, since the last
+    /// [`Storage::clear`]. A key without a value may have had one then. It stays so through restarts
+    /// and rewrites, and also counts an area that had to be prepared again although something was in
+    /// it. Damage to a value alone is an error of [`Storage::get`].
+    pub fn has_lost(&self, kind: Kind) -> bool {
+        self.log::<()>(kind).is_ok_and(|log| log.lost)
     }
 
     /// Reads a value into `buf` and returns the part that it fills.
