@@ -132,6 +132,13 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         }
     };
     let (layout, record, image) = release::image_in(&flash)?;
+    // Every release goes through here, whichever command built the program. Until a shell can ask for a
+    // key, there is no way around this.
+    if auris_shell::is_in_image(image) {
+        return Err(Failure::failed(
+            "this program has a shell that is open to whoever has the cable, so it cannot be a release. Build it without the feature `shell` of `auris`, and without the thread that calls `shell::over_cable` or `update::with_shell`",
+        ));
+    }
     let epoch = epoch(given_epoch, image)?;
     let build: String = record.sha256[..8]
         .iter()

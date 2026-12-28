@@ -129,6 +129,7 @@ dependencies = [
  "auris-ota",
  "auris-ota-link",
  "auris-pack",
+ "auris-shell",
  "cliclack",
  "console",
  "crossterm",

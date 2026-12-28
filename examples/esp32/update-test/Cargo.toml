@@ -17,6 +17,8 @@ failing = []
 old-epoch = []
 # One that prints without a pause.
 loud = []
+# One with the shell beside the updates, in the same thread.
+shell = ["auris/shell"]
 
 [[bin]]
 name = "example-esp32-update-test"
