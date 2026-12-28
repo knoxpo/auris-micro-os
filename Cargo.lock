@@ -292,6 +292,7 @@ dependencies = [
  "auris-crash",
  "auris-kernel",
  "auris-kernel-esp32",
+ "auris-link",
  "auris-ota",
  "auris-ota-link",
  "auris-runtime-esp32",

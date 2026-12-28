@@ -12,7 +12,7 @@ use auris_chip_esp32::SETTINGS;
 use auris_kernel::{Duration, Instant};
 use auris_ota::{Device, epoch};
 use auris_ota_link::{
-    PART, Reason, Receiver, Reply, Request, Service, State, encode as frame, release_id,
+    BUFFER, PART, Reason, Receiver, Reply, Request, Service, State, encode as frame, release_id,
 };
 use auris_supervisor::{CheckIn, Step, Supervisor, Watch};
 use common::*;
@@ -168,11 +168,14 @@ impl Running {
         let bytes = frame(&mut buffer, request.kind(), 1, |to| request.write(to)).unwrap();
         let clock = &self.clock;
         let mut flash = Timed(&mut self.flash, clock);
-        let mut sent = Vec::new();
+        let (mut line, mut sent) = (Receiver::<BUFFER>::new(), Vec::new());
         for &byte in bytes.iter() {
+            let Some(asked) = line.take(byte) else {
+                continue;
+            };
             let pause = || clock.borrow_mut().rest(PAUSE);
             self.service.take(
-                byte,
+                &asked,
                 &device,
                 &mut flash,
                 pause,

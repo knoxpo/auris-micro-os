@@ -24,8 +24,9 @@ use std::{
 };
 
 use auris_boot::Slot;
+use auris_link::{Input, Reader};
 use auris_ota::{Device, Keys, MAX_MANIFEST, NotReady};
-use auris_ota_link::{Receiver, Reply, Service, encode};
+use auris_ota_link::{BUFFER, Receiver, Reply, Service, encode};
 use common::{Board, MAKING, auris};
 use device::{FLASH, LAYOUT, PROGRESS, SIZE, Sim};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
@@ -57,6 +58,7 @@ type Fates = fn(usize) -> Fate;
 struct Chip {
     flash: Sim,
     slot: Slot,
+    line: Reader<BUFFER>,
     service: Service,
     ready: Result<(), NotReady>,
     /// The program never agrees to the restart.
@@ -99,6 +101,7 @@ impl Chip {
         Self {
             flash,
             slot: Slot::A,
+            line: Reader::new(),
             service: Service::new(),
             ready: Ok(()),
             stays: false,
@@ -124,6 +127,7 @@ impl Chip {
     fn reset(&mut self) {
         let (_, choice) = device::boot(&mut self.flash);
         self.slot = choice.slot;
+        self.line = Reader::new();
         self.service = Service::new();
         self.selected = None;
         self.started = Instant::now();
@@ -190,10 +194,13 @@ impl Chip {
         };
         let mut out = Vec::new();
         for byte in arrives {
+            let Some(Input::Frame(frame)) = self.line.take(byte) else {
+                continue;
+            };
             let ready = self.ready;
             let mut reply = None;
             self.service.take(
-                byte,
+                &frame,
                 &device,
                 &mut self.flash,
                 || (),
