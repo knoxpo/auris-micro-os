@@ -1,5 +1,7 @@
 # Thread, Stack and Priority
 
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
+
 A **thread** is a job that runs beside other jobs, as if it had the processor to itself. Each one needs two things of its own: a **stack**, which is the memory it works in, and a **priority**, which says how urgent it is.
 
 What one thread is made of, from top to bottom:
@@ -11,16 +13,21 @@ What one thread is made of, from top to bottom:
    - Entry: The function that it runs. It gets a ThreadCx and never returns
 
 ```rust
-static STACK: Stack<4096> = Stack::new();
-static PUMP: Thread = Thread::new("pump", Priority::new(20), &STACK, pump);
-
-auris::app!(PUMP);
-
+#[auris::main(priority = 20, stack = 4096)]
 fn pump(cx: ThreadCx) -> ! {
     loop {
         cx.sleep(Duration::from_millis(100));
     }
 }
+```
+
+The decorator makes the `Stack`, the `Priority` and the `Thread`. So most programs never name these three types, and this is the same program with them:
+
+```rust
+static STACK: Stack<4096> = Stack::new();
+static PUMP: Thread = Thread::new("pump", Priority::new(20), &STACK, pump);
+
+auris::app!(PUMP);
 ```
 
 [Threads and the ready queue](/docs/kernel/threads.md) explains how the kernel chooses between them.
@@ -33,7 +40,7 @@ pub struct Thread { /* private */ }
 
 A thread declared at build time.
 
-It only describes the thread. The thread starts when `app!` names it.
+It only describes the thread. A decorator such as `#[auris::thread]` makes it, or a program by hand. The thread starts when `#[auris::main]` or `app!` names it.
 
 [In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/kernel/src/thread.rs#L260)
 
@@ -133,7 +140,7 @@ which must be a thread or the boot code before `start`.
 **Safety.** `stack` must be `size` bytes, aligned to 16, and belong to this thread until it ends.
 `entry` must be sound to call with `arg`.
 
-Most programs do not need it, because `app!` starts their threads. In `entry`, `ThreadCx::new` makes the context.
+Most programs do not need it, because `#[auris::main]` starts their threads. In `entry`, `ThreadCx::new` makes the context.
 
 [In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/kernel/src/thread.rs#L342)
 

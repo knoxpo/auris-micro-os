@@ -1,19 +1,25 @@
 # Async tasks
 
-`auris-async` runs async tasks inside a kernel thread. It uses the executor of the [Embassy](https://embassy.dev) project. The [Bluetooth host](/docs/connect/host.md) runs this way.
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
 
-**It is not part of the `auris` package yet.** So far, only examples in the repository use it.
+Async tasks run inside a kernel thread, on the executor of the [Embassy](https://embassy.dev) project. The [Bluetooth host](/docs/connect/host.md) runs this way.
+
+They need the feature `async` of the `auris` package, and no other package:
+
+```toml
+[dependencies]
+auris = { path = "<the repository>/crates/auris", features = ["esp32", "async"] }
+```
 
 ```rust
-static STACK: Stack<16384> = Stack::new();
-static MAIN: Thread = Thread::new("main", Priority::new(10), &STACK, main);
-auris::app!(MAIN);
+use auris::{Spawner, embassy_time::Timer, println};
 
-fn main(cx: ThreadCx) -> ! {
-    auris_async::run(&cx, |spawner| spawner.spawn(blink().unwrap()))
+#[auris::main(priority = 10, stack = 16384)]
+async fn main(spawner: Spawner) {
+    spawner.spawn(blink().unwrap());
 }
 
-#[embassy_executor::task]
+#[auris::task]
 async fn blink() {
     loop {
         Timer::after_millis(500).await;
@@ -22,7 +28,30 @@ async fn blink() {
 }
 ```
 
-`run` never returns. The function that it takes spawns the first tasks.
+- **`#[auris::main]` on an `async fn`** makes a thread that runs the function as its first task. It takes [the same settings](/docs/sdk/package.md#threads) as a plain main.
+- **Main may return.** The tasks that it has spawned go on.
+- **`#[auris::task]`** is Embassy's decorator, and takes the same settings. With `#[auris::task(pool_size = 2)]`, two of the task can run at once.
+- `blink()` only makes the task, and `spawn` starts it. `unwrap` panics if as many as `pool_size` run already.
+
+[Decorators and async tasks](/docs/sdk/reference/decorators.md#for-async-tasks) has each of these names with its details.
+
+Embassy's packages come through `auris`, in the versions that were tested together: `auris::embassy_time`, `auris::embassy_sync` and `auris::embassy_futures`. The small packages below them are in the `Cargo.lock` of the repository. The first build of a project drops from its own copy what the project does not use. So if you turn the feature on later, copy that file into the project again, and build once without `--locked`.
+
+`embassy_time` has a `Duration` of its own, which is not `auris::Duration`.
+
+## Tasks in a plain thread
+
+An async main gets no `ThreadCx`, because that is what the blocking calls need. A program that has to block first, such as to start the radio, has a plain main that ends with `run_tasks`:
+
+```rust
+#[auris::main(priority = 10, stack = 16384)]
+fn main(cx: ThreadCx) -> ! {
+    // Calls that block go here.
+    auris::run_tasks(&cx, |spawner| spawner.spawn(blink().unwrap()))
+}
+```
+
+`run_tasks` never returns. The function that it takes spawns the first tasks. Any other thread can run tasks of its own in the same way.
 
 ## Threads and tasks
 
@@ -46,9 +75,13 @@ A task can be woken from another task, from a thread and from an interrupt handl
 
 **A task must not call the blocking functions of the kernel**, such as `cx.sleep` or `Semaphore::acquire`. All tasks of its thread would wait too. Nothing checks this yet.
 
+## What it costs
+
+The feature is off by default. Without it, a program stays the same to the byte. With it, and with nothing async in the program, `hello` grew by 148 bytes of flash. The small program from the top of this page has 43,700 bytes of flash, 2,096 more than `hello`, and its stack is 16 KiB instead of 4.
+
 ## What was tested
 
-On the computer, with a simulated chip: two executors, timers, and wake-ups from a thread, from a handler, and with interrupts masked. On the ESP32, `async-test` passed. It checks that two loops of 100 timers each, side by side in one task, never come early and are less than 1 ms late, that a handler wakes a task within 1 ms, and that a less urgent thread gets at least 90 of 100 ms while the task sleeps.
+On the computer, with a simulated chip: two executors, timers, wake-ups from a thread, from a handler, and with interrupts masked, and an async main that returns while its tasks go on. `async-test` passes on the ESP32 and in the emulator, [also with the decorators](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/decorators-esp32.txt). It checks that two loops of 100 timers each, side by side in one task, never come early and are less than 1 ms late, that a handler wakes a task within 1 ms, and that a less urgent thread gets at least 90 of 100 ms while the task sleeps.
 
 ```bash
 scripts/run.sh async-test 60 "async-test: ok"

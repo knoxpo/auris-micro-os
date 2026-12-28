@@ -1,17 +1,31 @@
 # All names
 
-A program starts with a line such as `use auris::{Duration, Priority, Stack, Thread, ThreadCx, println};`. This is what each of these names is, and all others. Choose one for its calls and an example.
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
 
-New to them? [Hello, line by line](/docs/sdk/hello.md) explains the first five with pictures.
+A program starts with a line such as `use auris::{Duration, ThreadCx, println};`. This is what each of these names is, and all others. Choose one for its calls and an example.
 
-## Macros and constants
+New to them? [Hello, line by line](/docs/sdk/hello.md) explains these, and the decorator `#[auris::main]`, with pictures.
+
+## Decorators, macros and constants
 
 | Name | What it is |
 |---|---|
-| [`app!`](/docs/sdk/reference/macros.md#app) | Names the threads of the program. |
+| [`#[auris::main]`](/docs/sdk/reference/decorators.md#aurismain) | Makes a function the first thread of the program. |
+| [`#[auris::task]`](/docs/sdk/reference/decorators.md#auristask) | Makes an `async fn` a task, which an async `main` or `run_tasks` spawns. |
+| [`#[auris::thread]`](/docs/sdk/reference/decorators.md#auristhread) | Makes a function a thread, with the name of the function. |
+| [`app!`](/docs/sdk/reference/macros.md#app) | Names the threads of a program that does not use `#[auris::main]`. |
 | [`board!`](/docs/sdk/reference/macros.md#board) | Makes the module `board` from the board file of the project. |
+| [`Check`](/docs/sdk/reference/device-health.md#check) | A name for the record, and whether that part of the program works. |
+| [`CheckIn`](/docs/sdk/reference/device-health.md#checkin) | The sign of life of one thread. |
+| [`crash_record`](/docs/sdk/reference/device-health.md#crashrecord-1) | Reads a crash record from flash. |
+| [`CrashKind`](/docs/sdk/reference/device-health.md#crashkind) | Why the device was reset. |
+| [`CrashRecord`](/docs/sdk/reference/device-health.md#crashrecord) | What is known about one crash. |
 | [`MAX_APP_THREADS`](/docs/sdk/reference/macros.md#maxappthreads) | The most threads that `app!` takes. |
 | [`println!`](/docs/sdk/reference/macros.md#println) | Prints one line on the serial port, at 115200 baud. |
+| [`run_tasks`](/docs/sdk/reference/decorators.md#runtasks) | Runs async tasks in this thread for good. |
+| [`Spawner`](/docs/sdk/reference/decorators.md#spawner) | Starts async tasks. |
+| [`StackUse`](/docs/sdk/reference/device-health.md#stackuse) | The most that a stack ever held, in bytes. |
+| [`Supervisor`](/docs/sdk/reference/device-health.md#supervisor) | What to watch. |
 
 ## Threads, time and working together
 

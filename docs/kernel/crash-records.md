@@ -1,16 +1,30 @@
 # Crash records
 
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
+
 When a program crashes, the device resets and starts again. A crash record tells you afterwards what happened.
 
 | Field | Holds |
 |---|---|
-| `kind` | `Panic`, or `Watchdog` if the system hung |
+| `kind` | `Panic`, `Watchdog` if the system hung, `Deadline` if a thread did not [check in](/docs/sdk/supervisor.md), or `SelfTest` if a new version did not pass its self-test |
 | `sequence` | The number of this record on the device |
-| `uptime_us` | How long the program had run. 0 after a hang, because nobody could write it down |
-| `thread` | The name of the thread that was running, up to 16 bytes |
-| `message` | File, line and text of the panic, up to 160 bytes |
+| `uptime_us` | How long the program had run. After a hang, the last sign of life of the supervisor, or 0 without one |
+| `thread` | The name of the thread, up to 16 bytes. For a self-test, the name of the check |
+| `message` | File, line and text of the panic, up to 120 bytes |
+| `address` | The instruction that failed, after a processor exception. If it used a memory address that is not allowed, that one is in the message |
+| `build` | The first 8 bytes of the program's SHA-256, as [`auris build`](/docs/cli/build.md) shows them |
+| `stack` | The most that this thread ever used of its stack |
+| `fullest` | The same for the thread that has the least room left |
+
+A record holds no memory of the program, so no key gets there by itself. The text of a panic is yours, so do not put a key or user data in it.
+
+After a hang, nobody could look at the stacks, so that record has neither them nor an address. Records of older versions of Auris stay readable, without the new fields.
 
 Processor exceptions and overrun stacks end in a panic, so they leave a record too.
+
+Only the first crash counts. The marks of the stacks come last, because they need the kernel's own data. If that is damaged, the record stays as it was and has no marks.
+
+A panic before the program has looked at the last crash has no thread and no build ID, because the ones that are still there belong to the program before. A hang in that short time, right after the bootloader, still gets the thread and the build ID of the program before.
 
 ## Two steps
 
@@ -24,7 +38,7 @@ From the crash to the record in flash:
 4. **The chip resets**: The bootloader starts a slot as usual
 5. **The next start stores the record in flash**: And prints it
 
-A hang leads to a reset only while a [watchdog](/docs/boards/espressif/esp32-devkit-v1/watchdog.md) runs. With the `auris` package, that is for the first five seconds. Nothing of the program could run any more then. The next start sees that the watchdog caused the reset and makes the record itself. The name of the running thread is still in RTC memory.
+A hang leads to a reset only while a [watchdog](/docs/boards/espressif/esp32-devkit-v1/watchdog.md) runs. With the `auris` package, that is for the first five seconds, or all the time with a [supervisor](/docs/sdk/supervisor.md). Nothing of the program could run any more then. The next start sees that the watchdog caused the reset and makes the record itself. The name of the running thread is still in RTC memory. The profile `nano` has no trial, so there the watchdog stops before the threads start, and a hang leaves no record unless the program has a supervisor.
 
 Where a record is:
 
@@ -49,8 +63,14 @@ last crash: Panic in thread "pump": main.rs:42 the tank is empty
 
 ## In flash
 
-On the ESP32, the records are in the 64 KiB from `0x1F0000`. There are 16 sectors with one record each, and the newest replaces the oldest.
+On the ESP32, the records are in the 64 KiB from `0x1F0000`. There are 16 sectors with one record each, and the newest replaces the oldest. The profile `lite` has four sectors, at [another place](/docs/boards/profiles.md#lite), and [`nano`](/docs/boards/profiles.md#nano) has two.
 
 Each record has a checksum. A power cut while one is stored can lose that record and the oldest ones, but never the newest one before it. A sector that does not keep the data is skipped.
 
-No command reads the records from flash yet. The `crash-test` example does it with the packages of the port. A program with only `auris` has no access to flash.
+[`auris inspect crashes`](/docs/cli/crashes.md) shows them on the computer, and `auris::crash_record(&cx, 0)` returns the latest one to the program.
+
+## What it costs
+
+The records are in every program with the `auris` package. The address, the build ID, the marks of the stacks and the function that reads records made `hello` larger by 664 bytes of flash in `micro`, 588 in `lite` and 828 in `nano`, and by 64 bytes of data RAM.
+
+`crash-test` and `supervisor-test` pass on the ESP32 in all four profiles, with [these results](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/device-health-and-recovery-esp32.txt).

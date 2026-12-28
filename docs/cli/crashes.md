@@ -1,0 +1,34 @@
+# auris inspect crashes
+
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
+
+```bash
+auris inspect crashes
+```
+
+Reads the [crash records](/docs/kernel/crash-records.md) from the flash of the board, the latest first. It writes nothing there, but it restarts the board. The program does not have to run, so this works too when it crashes at every start.
+
+If a new version is still [on trial](/docs/ota/trial.md), the restart ends the trial, and the old version comes back.
+
+```text
+Crashes on the board on /dev/cu.usbserial-1, the latest first
+
+7. missed deadline in "sensor", 93.120 s after the start
+   no check-in for 500 ms
+   build    15b24a11e030fa0b
+   stack    812 of 4096 bytes used
+   least room left on the stack of "screen", 1904 of 2048 bytes used
+```
+
+Run it in the folder of the project. The place of the records depends on its [profile](/docs/boards/profiles.md).
+
+| Line | Means |
+|---|---|
+| `7.` | The number of this record on the device |
+| `build` | The program that crashed. [`auris build`](/docs/cli/build.md) shows the same number |
+| `at` | The instruction that failed, after a processor exception. The memory address that it used is in the message. `--json` calls it `address` |
+| `stack` | The most that the thread ever used of its stack |
+
+`--json` prints all fields for a script. `--port` chooses the board.
+
+Tests on the computer use a stand-in for the program that reads the flash. Nobody has run this command with a real board yet.

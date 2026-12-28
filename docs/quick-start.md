@@ -1,5 +1,7 @@
 # Quick start
 
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
+
 This page assumes that the [tools are installed](/docs/installation.md), and that your shell finds `cargo`.
 
 ## 1. Build the command
@@ -34,14 +36,10 @@ The [new project](/docs/cli/new.md) holds this program:
 #![no_std]
 #![no_main]
 
-use auris::{Duration, Priority, Stack, Thread, ThreadCx, println};
+use auris::{Duration, ThreadCx, println};
 
-static STACK: Stack<4096> = Stack::new();
-static HELLO: Thread = Thread::new("hello", Priority::new(5), &STACK, hello);
-
-auris::app!(HELLO);
-
-fn hello(cx: ThreadCx) -> ! {
+#[auris::main(priority = 5, stack = 4096)]
+fn main(cx: ThreadCx) -> ! {
     let mut next = cx.now();
     loop {
         println!("hello, running for {} s", next.as_micros() / 1_000_000);

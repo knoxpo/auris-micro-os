@@ -1,5 +1,7 @@
 # Watchdog
 
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
+
 A watchdog resets the chip unless the program shows in time that it still works. Auris uses the RTC watchdog, which resets the whole chip. This is what brings back the old version when a new one hangs.
 
 Which watchdog runs when:
@@ -13,7 +15,7 @@ The watchdog during the life of a program:
 
 - **Bootloader**: 9 seconds
    - to Trial: The start package takes over
-   - to Reset: The image cannot start, or the bootloader hangs
+   - to Reset: The bootloader hangs, or no program can start and no computer [sends one](/docs/ota/recovery.md)
 - **Trial**: 10 seconds
    - to Off: The program has run for 5 seconds
    - to After a panic: The program panics
@@ -25,7 +27,9 @@ The watchdog during the life of a program:
 - **Reset**: The chip starts again
    - to Bootloader: The ROM loads it
 
-After the trial, no watchdog runs in a program that uses the `auris` package.
+After the trial, no watchdog runs in a program that uses the `auris` package. The profile `nano` has no trial, so there it stops as soon as the program starts.
+
+With a [supervisor](/docs/sdk/supervisor.md), it is different in every profile: the watchdog runs for good, with 3 seconds, and the supervisor feeds it at least once a second. `supervisor-test` shows it on the ESP32 in all four profiles.
 
 ## Functions
 

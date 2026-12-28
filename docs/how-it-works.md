@@ -1,5 +1,7 @@
 # How it works
 
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
+
 ## From power-on to your program
 
 The start of a program on the ESP32:
@@ -12,7 +14,7 @@ The start of a program on the ESP32:
    - [Start-up](/docs/boards/espressif/esp32-devkit-v1/start-up.md): Stack, vectors, 240 MHz, and the clock in microseconds.
 4. **The start package**: Prepares the system
    - [Crash records](/docs/kernel/crash-records.md): If the last run crashed, its record is printed and moved to flash.
-5. **The kernel**: Starts all threads that app! names
+5. **The kernel**: Starts main and the threads that it lists
    - [Threads](/docs/kernel/threads.md): The most urgent one runs first.
 6. **Five seconds later**: The program confirms itself
    - [Trial](/docs/ota/trial.md): If this was a trial, this version is now the one to go back to.
@@ -22,7 +24,7 @@ The start of a program on the ESP32:
 Which package uses which. Choose one to see why:
 
 - **Your program**: Threads, and one dependency
-   - uses auris: The threads and primitives, app! and println!
+   - uses auris: The threads and primitives, the decorators and println!
 - **auris**: The package for programs
    - uses auris-start-esp32: Starts the program on the chip
    - uses auris-kernel: Passes on its threads and primitives
@@ -58,7 +60,7 @@ The packages of the port use some of the lower ones directly too. The map leaves
 
 **The kernel does not know the chip.** It needs a short list of functions from a [port](#ports), such as reading the clock and switching the stack.
 
-**A failure leaves a trace.** A panic or an overrun stack ends in a reset and a [record](/docs/kernel/crash-records.md) of what happened. So does a hang of the whole system in the first five seconds. After that, no watchdog runs yet.
+**A failure leaves a trace.** A panic or an overrun stack ends in a reset and a [record](/docs/kernel/crash-records.md) of what happened. So does a hang of the whole system in the first five seconds. After that, no watchdog runs, unless the program has a [supervisor](/docs/sdk/supervisor.md).
 
 ## Ports
 

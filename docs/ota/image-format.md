@@ -14,7 +14,7 @@ It is in the last sector of the slot, and is written after the program.
 |---|---|
 | 0 to 3 | `AUIM` |
 | 4 to 7 | Format, 1 |
-| 8 to 11 | Target, `ES32` for the ESP32 |
+| 8 to 11 | Target: `ES32` for `micro` on the ESP32, `EL1M` and `EL5K` for `lite` with 1 MB and 512 KB, `EN25` for `nano` |
 | 12 to 15 | Length of the program, a multiple of 4 |
 | 16 to 21 | Version: major, minor and patch, 2 bytes each |
 | 22 to 23 | Reserved, zero |
@@ -23,7 +23,7 @@ It is in the last sector of the slot, and is written after the program.
 
 ## The slot choice
 
-There are two of these, in one sector each. The one with the higher number is newer.
+There are two of these, in one sector each. `nano` has none. The one with the higher number is newer.
 
 | Bytes | Holds |
 |---|---|
@@ -43,9 +43,11 @@ The last three are not set while all their bits are 1, as after an erase. Writin
 `auris build` makes everything that a project needs. For tests, `auris-pack` works on single files. It never touches a device. In the folder of the repository:
 
 ```bash
-cargo run -p auris-pack -- record app.bin 1.2.3 record.bin
+cargo run -p auris-pack -- record micro app.bin 1.2.3 record.bin
 cargo run -p auris-pack -- select b 1 select.bin
-cargo run -p auris-pack -- check first.img
+cargo run -p auris-pack -- check micro first.img
 ```
 
-`check` runs the bootloader's own code on a file. It shows what the next three resets would start if nothing confirms itself. The file must reach at least to the end of slot B, so the `flash.bin` of `auris build` is too short for it. `scripts/image.sh` makes a longer one.
+`micro` is the flash layout. The others are `lite-1m`, `lite-512k` and `nano`.
+
+`check` runs the bootloader's own code on a file. It shows the number of the bootloader in it, and what the next three resets would start if nothing confirms itself. The file must reach at least to the end of slot B, so the `flash.bin` of `auris build` is too short for it. `scripts/image.sh` makes a longer one. `nano` has no slot B, so its `flash.bin` is long enough.

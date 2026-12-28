@@ -1,5 +1,7 @@
 # Start and flash windows
 
+> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
+
 The package `auris` starts the kernel and answers for the chip, so a program does not need this page. It is for those who write a port, a driver of the system or a test. All names are in the package `auris-kernel`, except `run`.
 
 ## `start`
@@ -11,7 +13,7 @@ pub fn start(threads: &'static [&'static Thread]) -> !
 Starts the kernel with these threads. The boot code calls it once, with interrupts
 masked. Panics if two threads share a stack, there are too many, or it already ran.
 
-With the package `auris`, `app!` leads here.
+With the package `auris`, `#[auris::main]` and `app!` lead here.
 
 [In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/kernel/src/thread.rs#L309)
 
@@ -153,7 +155,7 @@ Microseconds since reset, for code without a context.
 
 [In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/kernel/src/port.rs#L93)
 
-**For async tasks.** This one is in the package `auris-async`. [Async tasks](/docs/kernel/async-tasks.md) has an example.
+**For async tasks.** This one is in the package `auris-async`. Programs know it as `run_tasks`. [Async tasks](/docs/kernel/async-tasks.md) has an example.
 
 ## `run`
 

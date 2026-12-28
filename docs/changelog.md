@@ -6,7 +6,24 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
-Nothing yet.
+### Writing programs
+
+- Decorators: `#[auris::main]` and `#[auris::thread]` above a function make it a thread, with its priority and its stack in the same line. `auris new` writes programs this way. `app!` stays, so programs that use it need no change. Programs with them [passed on the ESP32](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/decorators-esp32.txt). Completion in an editor was not tried yet. See [the auris package](/docs/sdk/package.md#threads).
+- Async tasks with the feature `async` of the `auris` package: `#[auris::task]`, an async `#[auris::main]`, `run_tasks`, and the packages of Embassy in tested versions. `async-test`, which uses the decorators, passed on the ESP32 too. See [async tasks](/docs/kernel/async-tasks.md).
+
+### System
+
+- A supervisor watches the threads of a program, and restarts the device if one hangs. `auris inspect crashes` shows what the last crashes left behind.
+- The profiles `lite` and `nano`, for less flash. Nano has one slot, so it takes no updates by itself.
+- Fixed: in Espressif's emulator, a program could wait for ever if the time of a deadline passed just before the kernel set its alarm. The ESP32 itself raises such an alarm at once, so nothing changes there. [The numbers](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/clock-alarm-emulator.txt)
+- Fixed: some deadlines more than about 292 years ahead stopped a program in Espressif's emulator. Everything from 142 years after the start on now means never, also on the ESP32.
+- Fixed: the hardware watchdog sometimes did not restart a hanging device, if it was started again while it ran.
+
+### Updates
+
+- Signed updates over the USB cable: `auris ota key`, `auris ota sign` and `auris ota install`, with the feature `update` in the program. A new version runs on trial, and the device goes back if it does not work. See [updates over the cable](/docs/ota/cable.md).
+- `auris ota recover` writes a program to a device on which no slot holds a whole one.
+- Signed start: with `auris start-key` and `auris flash --signed-start on`, the bootloader starts only programs that are signed with your key. It can be turned off again. It is not secure boot. It works on the ESP32 in the profile `micro`. See [signed start](/docs/ota/signed-start.md).
 
 ## 0.1.0-preview.1
 
