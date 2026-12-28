@@ -238,7 +238,8 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Reconnect
 - [ ] Protocol document. *Partly done.* The eight decisions at its end were agreed on 28 December 2026.
   The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes that a script on the computer checked. Nothing of it is built.
-  Missing: the test of the library that proves the label code, a comparison with the Auris Connect plan, which could not be read, and the security review.
+  The library for the label code was tested on a computer and in the emulator. The [proposal for pairing](../proposals/connect-pairing.md) has the result and the plan, and is not agreed.
+  Missing: the owner's decisions about pairing, a comparison with the Auris Connect plan, which could not be read, and the security review.
 - [ ] Second core, steps 1 and 2
 - [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases
 - [ ] **C-01** 200 disconnects and reconnects with state restored, and unpaired requests refused
