@@ -49,6 +49,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
       ['Installation', '/docs/installation'],
       ['Quick start', '/docs/quick-start'],
       ['How it works', '/docs/how-it-works'],
+      ['Compare', '/compare'],
       ['Project status', '/docs/status'],
     ],
   ],

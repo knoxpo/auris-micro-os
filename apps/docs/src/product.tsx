@@ -70,7 +70,7 @@ export function Command() {
 }
 
 /** Paths of a circuit board that lead to the piece beside the text. Decoration only. */
-function Traces() {
+export function Traces() {
   const paths = [
     'M0 84H250l46 46H620l40 40H1280',
     'M0 116H236l46 46H590l40 40H1280',

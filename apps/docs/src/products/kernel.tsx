@@ -230,7 +230,8 @@ export default function Kernel() {
         text={
           <>
             On the first board, with one core at 240 MHz. The times hold for 99 of 100 samples.{' '}
-            <Link to="/docs/kernel/performance">See all results</Link>
+            <Link to="/docs/kernel/performance">See all results</Link>, or{' '}
+            <Link to="/compare">compare the kernel with others</Link>
           </>
         }
       >

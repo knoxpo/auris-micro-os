@@ -28,7 +28,7 @@ interface Radio {
 const rings = ['A room', 'A house', 'Kilometres', 'Mobile network'];
 const radios: Radio[] = [
   {
-    name: 'Bluetooth® LE',
+    name: 'Bluetooth LE',
     id: 'bluetooth',
     ring: 0,
     state: 'An example works, the rest is for version 0.1',
@@ -44,7 +44,7 @@ const radios: Radio[] = [
     hardware: 'Built into some chips',
   },
   {
-    name: 'Wi-Fi®',
+    name: 'Wi-Fi',
     id: 'wifi',
     ring: 1,
     state: 'After version 0.1',
@@ -52,7 +52,7 @@ const radios: Radio[] = [
     hardware: 'Built into some chips',
   },
   {
-    name: 'Zigbee® and Thread',
+    name: 'Zigbee and Thread',
     id: 'far',
     ring: 1,
     state: 'After version 0.1',
@@ -60,7 +60,7 @@ const radios: Radio[] = [
     hardware: 'Built into some chips. Others need a second radio',
   },
   {
-    name: 'LoRa®',
+    name: 'LoRa',
     id: 'far',
     ring: 2,
     state: 'After version 0.1',
@@ -324,7 +324,7 @@ export default function Connect() {
     <ProductPage
       name="Auris Connect"
       headline="Six ways to reach a device."
-      lead="Find it, know it, pair it, and keep track of it. Auris Connect is meant to do that the same careful way over each radio, beginning with Bluetooth® LE. An iPhone has paired with an example. The rest of this page is the plan, and how far it is."
+      lead="Find it, know it, pair it, and keep track of it. Auris Connect is meant to do that the same careful way over each radio, beginning with Bluetooth LE. An iPhone has paired with an example. The rest of this page is the plan, and how far it is."
       chip="In development"
       start={['See what exists', '/docs/connect']}
       hero={<Reach />}
@@ -409,7 +409,7 @@ export default function Connect() {
             {
               name: 'LoRa',
               flow: lora,
-              text: 'For fields, tanks and meters that report a few bytes. Shown with LoRaWAN®.',
+              text: 'For fields, tanks and meters that report a few bytes. Shown with LoRaWAN.',
             },
             {
               name: 'GSM and cellular',

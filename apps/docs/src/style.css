@@ -1885,6 +1885,106 @@ button.au-part:hover,
   }
 }
 
+/* Seven systems with a few words in each cell. */
+.au-compared-systems table {
+  min-width: 76rem;
+  font-size: 0.875rem;
+}
+.au-compared-systems :is(th, td) {
+  width: 9.5rem;
+  padding: 0.75rem 1rem;
+  line-height: 1.45;
+  vertical-align: top;
+}
+.au-compared-systems td {
+  white-space: normal;
+}
+.au-compared-systems :is(thead td, tbody th) {
+  position: sticky;
+  left: 0;
+  background: var(--color-fd-card);
+}
+.au-compared-systems tr > :nth-child(2) {
+  background: color-mix(in srgb, var(--color-fd-primary) 8%, transparent);
+  color: var(--color-fd-foreground);
+}
+.au-points[data-count="4"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
+.au-versus [role="status"] {
+  margin-top: 1.5rem;
+}
+.au-versus [role="status"] > p {
+  max-width: 46rem;
+  line-height: 1.6;
+}
+.au-versus-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 2rem 3rem;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid #343849;
+}
+.au-versus-sides > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.au-versus h2 {
+  font: 600 1.125rem var(--font-display);
+}
+.au-versus ul {
+  display: grid;
+  gap: 0.75rem;
+}
+.au-versus li {
+  display: grid;
+  grid-template-columns: 1rem 1fr;
+  gap: 0.75rem;
+  color: #b8bbcb;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.au-versus li svg {
+  width: 1rem;
+  color: #b0b1ff;
+}
+.au-versus-sides p {
+  margin-top: auto;
+  padding: 0.875rem 1rem;
+  border-radius: var(--auris-radius-control);
+  background: #26284a;
+  line-height: 1.5;
+}
+@media (min-width: 64rem) {
+  .au-versus .au-choices {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  /* The longest text fits, so nothing below moves when another system is chosen. */
+  .au-versus [role="status"] {
+    min-height: 27rem;
+  }
+}
+.au-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 2rem 1.5rem;
+  font-size: 0.875rem;
+}
+.au-sources dt {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+.au-sources dd {
+  margin-top: 0.375rem;
+  color: var(--color-fd-muted-foreground);
+}
+.au-sources a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .au-ruler {
   display: grid;
   grid-template-columns: repeat(12, 1fr);

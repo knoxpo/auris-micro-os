@@ -48,6 +48,11 @@ Links are relative, also to files outside this folder. The build checks each one
 its heading too. It does not check web addresses. A file that is only on a phase branch needs its full
 address on GitHub, because links to files always lead to `main`.
 
+## The comparison
+
+`src/compare.ts` holds what `/compare` says about other systems, with the sources of each. Read those again
+before you change a fact, then change the date in `checked`.
+
 ## Figures and demos
 
 A fence named `layers` or `steps` makes a figure. `# * Name` highlights a group:
