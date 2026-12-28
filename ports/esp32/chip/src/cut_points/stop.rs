@@ -10,6 +10,7 @@ use auris_boot::Flash;
 use super::{
     Finder, Operation,
     hooked::plain_flash::{RomFlash, running_slot},
+    step, steps,
 };
 use crate::{FLASH, LAYOUT, SETTINGS, console::Console, cpu, reg, serial, watchdog};
 
@@ -32,7 +33,9 @@ const CHECK_US: u32 = 100_000;
 /// How long the bootloader waits for the computer to ask.
 const ASK_MS: u32 = 500;
 /// The worst that this does to one sector is about 3,000 erases, of 100,000 that it lasts.
-const OVER_AND_OVER_MS: u32 = 60_000;
+const OVER_AND_OVER_US: u32 = 60_000_000;
+/// How long a write lasts in small steps after each erase. An erase is short beside it.
+const ROUND_US: u32 = 200_000;
 /// As much as one write of a page.
 const PAGE: usize = 256;
 
@@ -85,13 +88,12 @@ fn with<R>(work: impl FnOnce(&mut State) -> R) -> R {
     cpu::masked(|| work(unsafe { &mut *STATE.0.get() }))
 }
 
-macro_rules! say {
-    ($($part:tt)*) => {{
-        // Text of a thread may be in the middle of a line.
-        let _ = write!(Console, "\ncut points: ");
-        let _ = writeln!(Console, $($part)*);
-        Console::flush();
-    }};
+/// One function for every message, because the bootloader has little room.
+#[inline(never)]
+fn say(text: &str, number: u32, rest: &str) {
+    // Text of a thread may be in the middle of a line.
+    let _ = writeln!(Console, "\ncut points: {text}{number}{rest}");
+    Console::flush();
 }
 
 /// Takes each byte of input, beside whoever reads it.
@@ -110,10 +112,10 @@ pub fn heard(byte: u8) {
         Some(request)
     });
     if let Some(r) = request {
-        say!("asked for point {}, {}", r.point, name(r.way));
+        say("asked for point ", r.point.into(), name(r.way));
         // Nothing is written during the trial, so there is no operation to wait for.
         if r.point == 8 {
-            stand_still(8, "in the trial");
+            stand_still(8, ", in the trial");
         }
     }
 }
@@ -146,10 +148,10 @@ fn parse(line: &[u8; LINE]) -> Option<Request> {
 
 fn name(way: Way) -> &'static str {
     match way {
-        Way::Before => "before",
-        Way::After => "after",
-        Way::During => "during",
-        Way::Repeat => "over and over",
+        Way::Before => ", before",
+        Way::After => ", after",
+        Way::During => ", during",
+        Way::Repeat => ", over and over",
     }
 }
 
@@ -171,7 +173,7 @@ pub fn before(flash: &mut RomFlash, operation: Operation, data: &[u8]) {
     }
     // The bootloader reads no input, so the computer hears that it may ask now.
     if point == 11 && with(|state| state.request.is_none()) {
-        say!("point 11 is next");
+        say("point ", 11, " is next");
         let begin = cpu::cycles();
         while with(|state| state.request.is_none())
             && cpu::cycles().wrapping_sub(begin) < ASK_MS * 1000 * cycles_per_us()
@@ -192,7 +194,7 @@ pub fn before(flash: &mut RomFlash, operation: Operation, data: &[u8]) {
         return;
     };
     match request.way {
-        Way::Before => stand_still(point, "before the operation"),
+        Way::Before => stand_still(point, ", before the operation"),
         Way::After => STOP_AFTER.store(u32::from(point), Relaxed),
         Way::During => {
             let usual = match operation {
@@ -202,12 +204,12 @@ pub fn before(flash: &mut RomFlash, operation: Operation, data: &[u8]) {
             };
             let cycles = (usual / 100 * u32::from(request.percent)).max(1);
             let us = cycles / cycles_per_us();
-            say!("a reset comes in the middle of point {point}, after {us} us");
+            say("a reset comes in the middle, after ", us, " us");
             ARMED.store(u32::from(point), Relaxed);
             ARMED_AT.store(cpu::cycles(), Relaxed);
             arm(cycles);
         }
-        Way::Repeat => repeat(flash, point, operation, data),
+        Way::Repeat => repeat(flash, request, operation, data),
     }
 }
 
@@ -220,7 +222,7 @@ pub fn after() {
     }
     let point = STOP_AFTER.load(Relaxed);
     if point != 0 {
-        stand_still(point as u8, "after the operation");
+        stand_still(point as u8, ", after the operation");
     }
 }
 
@@ -230,7 +232,7 @@ pub fn restart() {
         state.finder.is_selected() && state.request.as_ref().is_some_and(|r| r.point == 7)
     });
     if asked {
-        stand_still(7, "before the restart");
+        stand_still(7, ", before the restart");
     }
 }
 
@@ -238,15 +240,15 @@ fn over(point: u32) -> ! {
     let cycles = cpu::cycles().wrapping_sub(ARMED_AT.load(Relaxed));
     disarm();
     let us = cycles / cycles_per_us();
-    say!("missed point {point}, it was over after {us} us");
-    stand_still(point as u8, "after the operation")
+    say("missed, it was over after ", us, " us");
+    stand_still(point as u8, ", after the operation")
 }
 
 /// Nothing runs any more, and no watchdog ends it. Only a reset or a loss of power does.
 fn stand_still(point: u8, place: &str) -> ! {
     cpu::masked(|| {
         watchdog::stop();
-        say!("stopped at point {point}, {place}");
+        say("stopped at point ", point.into(), place);
         loop {
             core::hint::spin_loop();
         }
@@ -260,42 +262,87 @@ fn time_of_write(flash: &mut RomFlash, at: u32, length: usize) -> u32 {
     cpu::cycles().wrapping_sub(begin)
 }
 
-fn repeat(flash: &mut RomFlash, point: u8, operation: Operation, data: &[u8]) -> ! {
+/// Counts microseconds for longer than the cycle counter does. Somebody has to ask every few seconds.
+struct Clock {
+    us: u32,
+    counted: u32,
+}
+
+impl Clock {
+    #[inline(never)]
+    fn us(&mut self) -> u32 {
+        let passed = cpu::cycles().wrapping_sub(self.counted) / cycles_per_us();
+        self.us += passed;
+        self.counted = self.counted.wrapping_add(passed * cycles_per_us());
+        self.us
+    }
+}
+
+fn repeat(flash: &mut RomFlash, request: Request, operation: Operation, data: &[u8]) -> ! {
     watchdog::stop();
-    let sector = LAYOUT.sector_size;
+    let point = request.point;
+    say("point ", point.into(), " over and over");
     let mut old = [0; 64];
-    if let Operation::Erase(at) = operation {
-        let _ = flash.read(at, &mut old);
-    }
-    say!("point {point} over and over");
-    let begin = cpu::cycles();
-    let (mut count, mut ms, mut counted) = (0u32, 0, begin);
-    while ms < OVER_AND_OVER_MS {
-        let _ = match operation {
-            Operation::Erase(at) => {
-                // The first time, they are there.
-                if count > 0 {
-                    let _ = flash.program(at, &old);
-                }
-                flash.erase_sector(at)
+    let mut clock = Clock {
+        us: 0,
+        counted: cpu::cycles(),
+    };
+    let (Operation::Read(at) | Operation::Erase(at) | Operation::Program(at, _)) = operation;
+    let _ = flash.read(at, &mut old);
+    // The confirmation, the mark and the settings share their sector with the rest of what is valid, and
+    // most pages of the image with the ones before. Those are never erased here, so they are written once.
+    let alone = at.is_multiple_of(LAYOUT.sector_size) && matches!(point, 2 | 4 | 6);
+    let whole = if alone {
+        ROUND_US
+    } else {
+        OVER_AND_OVER_US / 100 * u32::from(request.percent)
+    };
+    let hold = whole / steps(data).max(1);
+    // In the emulator, a write takes no time, so a round of 0.2 s would be 100,000 writes there.
+    let most = if alone { 20 } else { u32::MAX };
+    let mut rounds = 0;
+    while clock.us() < OVER_AND_OVER_US {
+        let begin = clock.us();
+        if let Operation::Read(_) = operation {
+            let _ = flash.read(at, &mut old);
+        } else if let Operation::Erase(_) = operation {
+            // The first time, they are there.
+            if rounds > 0 {
+                let _ = flash.program(at, &old);
             }
-            Operation::Program(at, _) => {
-                // The confirmation, the mark and the settings share their sector with the rest of what is
-                // valid. They are written again as they are.
-                if count > 0 && at.is_multiple_of(sector) && matches!(point, 2 | 4 | 6) {
-                    let _ = flash.erase_sector(at);
-                }
-                flash.program(at, data)
+            let _ = flash.erase_sector(at);
+        } else {
+            if alone && rounds > 0 {
+                let _ = flash.erase_sector(at);
             }
-            Operation::Read(at) => flash.read(at, &mut old),
-        };
-        count += 1;
-        let passed = cpu::cycles().wrapping_sub(counted) / (1000 * cycles_per_us());
-        ms += passed;
-        counted = counted.wrapping_add(passed * 1000 * cycles_per_us());
+            let erased = clock.us();
+            slowly(flash, at, data, (hold, most), &mut clock);
+            // The first round had no erase.
+            if alone && rounds == 1 {
+                let share = (erased - begin) * 100 / (clock.us() - begin).max(1);
+                say("the erase is ", share, " percent of a round");
+            }
+        }
+        rounds += 1;
     }
-    say!("done over and over, {count} times");
-    stand_still(point, "after the operation")
+    say("done over and over at point ", point.into(), "");
+    stand_still(point, ", after the operation")
+}
+
+/// Stores `data` bit by bit. Each small write is repeated for `hold` microseconds, or `most` times, so
+/// one is always under way.
+fn slowly(flash: &mut RomFlash, at: u32, data: &[u8], (hold, most): (u32, u32), clock: &mut Clock) {
+    let mut number = 0;
+    while let Some((word, bytes)) = step(data, number) {
+        let end = clock.us() + hold;
+        for _ in 0..most {
+            let _ = flash.program(at + word, &bytes);
+            if clock.us() >= end {
+                break;
+            }
+        }
+        number += 1;
+    }
 }
 
 /// 240 in a program and 40 in the bootloader, which runs from the crystal.

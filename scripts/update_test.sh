@@ -21,8 +21,8 @@
 #                               resets it there, before and during the write or the erase. Needs nobody. The
 #                               power stays on, so it does not replace a real cut. All 11 without a list such
 #                               as 4,5,6
-#   pull [points]               the same points with real power cuts: the device waits at the point, or writes
-#                               there over and over, until a person pulls the cable. Without points such as
+#   pull [points]               the same points with real power cuts: the device waits at the point, or erases or
+#                               writes there over and over, until a person pulls the cable. Without points such as
 #                               4,5,6, it takes the 7 that no real cut has met. NO_PERSON=1 as for `cuts`
 #   power                       a device that asks the power service first, with examples/esp32/update-power:
 #                               on mains, on a made-up battery, and on a battery that is not there. Needs
@@ -47,6 +47,7 @@ usage() {
 mode=${2:-}
 [ "$mode" != signed-start ] || [ "$1" = emulator ] || usage
 [ $# -lt 3 ] || [[ $mode =~ ^(resets|cuts)$ && $3 != *,* || $mode =~ ^(points|pull)$ ]] || usage
+[[ ! $mode =~ ^(points|pull)$ || ,${3:-1} =~ ^(,([1-9]|1[01]))+$ ]] || { echo "the points are 1 to 11, such as 4,5,6" >&2; exit 2; }
 resets=${3:-$([ "$mode" = cuts ] && echo 6 || echo 15)}
 # For `points` and `pull`: the number of releases with the first epoch, and then of those with a higher one.
 plain=40

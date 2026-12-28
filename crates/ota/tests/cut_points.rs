@@ -7,7 +7,7 @@ mod common;
 use auris_boot::{Flash, Reason, Slot};
 use auris_chip_esp32::{
     SETTINGS,
-    cut_points::{Finder, Operation},
+    cut_points::{Finder, Operation, step, steps},
 };
 use auris_ota::epoch;
 use common::*;
@@ -18,6 +18,8 @@ struct Watched<'a> {
     finder: Finder,
     running: Option<Slot>,
     found: Vec<(u8, Operation)>,
+    /// Each write at a point: what flash held before it, and what it stores where.
+    writes: Vec<(u8, Sim, u32, Vec<u8>)>,
 }
 
 impl<'a> Watched<'a> {
@@ -28,14 +30,16 @@ impl<'a> Watched<'a> {
             finder: Finder::new(),
             running,
             found: Vec::new(),
+            writes: Vec::new(),
         }
     }
 
-    fn note(&mut self, operation: Operation) {
+    fn note(&mut self, operation: Operation) -> Option<u8> {
         let point = self
             .finder
             .next(&LAYOUT, Some(PROGRESS), SETTINGS, self.running, operation);
         self.found.extend(point.map(|point| (point, operation)));
+        point
     }
 
     fn count(&self, point: u8) -> usize {
@@ -54,7 +58,10 @@ impl Flash for Watched<'_> {
     }
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
         for (at, part) in (offset..).step_by(256).zip(data.chunks(256)) {
-            self.note(Operation::Program(at, part.len()));
+            if let Some(point @ 3..) = self.note(Operation::Program(at, part.len())) {
+                self.writes
+                    .push((point, self.sim.clone(), at, part.to_vec()));
+            }
             self.sim.program(at, part)?;
         }
         Ok(())
@@ -155,4 +162,77 @@ fn going_on_after_a_break_is_not_the_check() {
     update.finish(&mut device.limit(&mut f, || ())).unwrap();
     let points: Vec<_> = f.found.iter().map(|(point, _)| *point).collect();
     assert_eq!(points, [3, 4, 5, 6]);
+}
+
+#[test]
+fn small_steps_store_the_same() {
+    let data: Vec<u8> = (0..=255).chain([0xFF; 4]).chain([0; 4]).collect();
+    let mut flash = vec![0xFF; data.len()];
+    for number in 0..steps(&data) {
+        let (at, bytes) = step(&data, number).unwrap();
+        let before = steps(&flash);
+        for (cell, byte) in flash[at as usize..].iter_mut().zip(bytes) {
+            assert_eq!(byte & !*cell, 0, "it would need an erase");
+            *cell &= byte;
+        }
+        assert_eq!(steps(&flash), before + 1, "each step changes one bit");
+        assert_eq!(flash == data, number + 1 == steps(&data));
+    }
+    assert_eq!(step(&data, steps(&data)), None);
+}
+
+/// Every state in which the test build can leave a write that it splits into small steps, and what has to
+/// start then. scripts/cut_points.py expects the same of a device.
+#[test]
+fn a_write_in_small_steps_can_end_anywhere() {
+    let mut sim = from_cable();
+    sim.data[SETTINGS.start as usize..SETTINGS.end as usize].fill(0xFF);
+    let mut writes = Vec::new();
+
+    let mut f = Watched::new(&mut sim, Some(Slot::A));
+    let (device, release) = (device(Slot::A), release(2));
+    let mut limited = device.limit(&mut f, || ());
+    let begin = device.begin(&mut limited, &release.manifest, &release.signature, |_| {
+        Ok(())
+    });
+    let mut update = begin.unwrap();
+    send(&mut limited, &mut update, &release).unwrap();
+    update.finish(&mut limited).unwrap();
+    writes.append(&mut f.writes);
+    let mut f = Watched::new(&mut sim, None);
+    auris_boot::choose(&mut f, &LAYOUT).unwrap();
+    writes.append(&mut f.writes);
+    let mut f = Watched::new(&mut sim, Some(Slot::B));
+    let raise = |f: &mut Watched| epoch::raise_in(f, SETTINGS, &LAYOUT, Slot::B, "lamp", 3, || ());
+    auris_boot::confirm(&mut f, &LAYOUT, Slot::B).unwrap();
+    raise(&mut f).unwrap();
+    writes.append(&mut f.writes);
+
+    let mut seen: Vec<_> = writes.iter().map(|(point, ..)| *point).collect();
+    seen.dedup();
+    assert_eq!(seen, [4, 6, 11, 9, 10]);
+    for (point, before, at, data) in writes {
+        let mut sim = before;
+        for number in 0..steps(&data) {
+            let (word, bytes) = step(&data, number).unwrap();
+            sim.program(at + word, &bytes).unwrap();
+            let mut after = sim.clone();
+            let choice = auris_boot::choose(&mut after, &LAYOUT).unwrap();
+            let whole = number + 1 == steps(&data);
+            let expected = match point {
+                // Before the last bit, the new version is not selected, not confirmed, or not yet tried.
+                6 if whole => (Slot::B, Reason::Trial),
+                9 if whole => (Slot::B, Reason::Confirmed),
+                11 if !whole => (Slot::B, Reason::Trial),
+                10 => (Slot::B, Reason::Confirmed),
+                _ => (Slot::A, choice.reason),
+            };
+            let told = format!("point {point}, step {number}");
+            assert_eq!((choice.slot, choice.reason), expected, "{told}");
+            if point == 10 {
+                let mut f = Watched::new(&mut after, Some(Slot::B));
+                assert_eq!(raise(&mut f).unwrap().epoch, 3, "{told}");
+            }
+        }
+    }
 }

@@ -13,18 +13,21 @@
 //! - `a`: it stands still right after it.
 //! - `d`: a watchdog resets the chip while the operation runs, after this part of its usual time. If the
 //!   operation was over before, the chip says so and stands still.
-//! - `r`: it does the operation over and over, until the power goes or somebody resets it. Before each
-//!   erase, the first bytes come back, and before each write, the sector is erased, if nothing else is in
-//!   it. So the sector is always in a state that one operation can leave.
+//! - `r`: it does the operation over and over, until the power goes or somebody resets it, or for a minute.
+//!   Before each erase, the first bytes come back. A write is split into [`steps`] of one bit. If nothing
+//!   else is in the sector, it is erased and written again every 0.2 s, and says how much of that the erase
+//!   takes. If something is, the write happens once, and lasts for the percentage of a minute.
 //!
 //! What this can hide: with `b` and `a`, nothing is written when the power goes. With `d`, the flash chip
-//! keeps its power and ends an erase by itself. With `r`, each operation but the first meets flash that
-//! was changed a moment before.
+//! keeps its power and ends an erase by itself. With `r`, most of the small writes store what is there
+//! already, and only some change a bit. An end at a write can also meet the erase that this adds before it.
 
 mod finder;
 #[cfg(target_arch = "xtensa")]
 pub(crate) mod hooked;
+mod steps;
 #[cfg(target_arch = "xtensa")]
 mod stop;
 
 pub use finder::{Finder, Operation};
+pub use steps::{step, steps};

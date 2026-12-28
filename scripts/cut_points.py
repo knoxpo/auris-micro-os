@@ -11,9 +11,9 @@ What a run can end like:
   during   a watchdog resets the chip in the middle of the write, the erase or the check. The flash chip may
            still finish the one that it was told, because it keeps its power
   over and over
-           the device repeats the write or the erase, with the old contents back in between, until it is ended.
-           So the end meets one that is under way, almost always. For points 9, 10 and 11 it writes the same bytes
-           again to where they are already, because the rest of that sector is in use
+           the device goes on until it is ended. It repeats an erase, with the old contents back in between. It
+           splits a write into small ones of one bit each, so the end leaves the write half done. MEETS says what
+           that is at each point
 
 Only `pull` with a person takes the power from the flash chip."""
 import os, random, re, time, types
@@ -38,6 +38,30 @@ WAYS = {"b": "before", "d": "during", "r": "over and over"}
 # Point 10 needs releases with a higher epoch, which are the last ones.
 PLAN = (1, "bdr"), (2, "bdr"), (3, "bd"), (4, "bdr"), (5, "bdr"), (6, "bdr"), (7, "b"), (8, "b"), \
     (9, "bdr"), (11, "bdr"), (10, "bdr")
+# What an end meets when the device goes on over and over, and how sure that is.
+ONCE = "the write, half done. It happens once, and slowly, because the rest of the sector is in use. Most of the small " \
+    "writes store what is there already"
+AGAIN = "the write, half done, and about one time in ten the erase that this test adds before it"
+MEETS = {
+    1: "the erase",
+    2: "the write, half done",
+    3: "reading the start of the image. Nothing is written",
+    4: AGAIN,
+    5: "the erase",
+    6: AGAIN,
+    7: "nothing under way",
+    8: "nothing under way",
+    9: ONCE,
+    10: ONCE,
+    11: ONCE,
+}
+# The points where the device erases before it writes again, and says how much of the time that takes.
+ERASED_AGAIN = 4, 6
+# The most of such a round that the erase may be.
+ERASE_PERCENT = 25
+# How long a write that happens once lasts, as a percentage of a minute. For `points`, longer than the 1.5
+# seconds until the reset. For `pull`, until the device stops by itself.
+SHORT, LONG = 3, 100
 # The points that no real power cut has met for sure. In the order of `PLAN`.
 PULL = 3, 4, 5, 6, 9, 11, 10
 # How often `during` is tried with less and less time, if the operation was over before the reset.
@@ -62,6 +86,27 @@ def allowed(point, way, old, new, bounced=False):
 def request(point, way, skip, percent):
     """What the device takes. The first line end closes whatever came before."""
     return b"\ncut %02d %s %03d %03d\n" % (point, way.encode(), skip, percent)
+
+
+def planned(points):
+    """The points of `points` and their ways, or all without a list. A list with another number is an error,
+    because it would test less than it says."""
+    if wrong := set(points) - set(NAMES):
+        raise SystemExit(f"there is no point {', '.join(map(str, sorted(wrong)))}, only 1 to 11")
+    return [(point, ways) for point, ways in PLAN if point in (points or NAMES)]
+
+
+def moments_of(seed, point, way, attempt):
+    """The random numbers of one end. They depend on nothing that happened before, so a run of one point with
+    the same seed has the same ones."""
+    return random.Random(f"{seed} {point} {way} {attempt}")
+
+
+def long_write(said):
+    """Reads how much of a round the erase takes. Whether the writes are most of it, or None if the device did
+    not say it."""
+    found = re.search(r"the erase is (\d+) percent of a round", said)
+    return int(found[1]) <= ERASE_PERCENT if found else None
 
 
 def later(moments, point):
@@ -140,6 +185,15 @@ class Update:
             self.process, self.said = None, self.said + out
 
 
+def mostly_writes(tools, update, point, since):
+    """At a point where the device erases before each write: whether an end meets the write, and not that erase."""
+    if point not in ERASED_AGAIN:
+        return True
+    found = update.find(rb"(percent of a round)", since, 10 if tools.real else SLOW)
+    text = found[2].removeprefix("cut points: ") if found else "the device did not say how much of a round the erase is"
+    return tools.check(f"      {text}", long_write(text), f"the erase may be {ERASE_PERCENT} percent at most")
+
+
 def settings_good(tools, since):
     lost = [text for t, text in tools.line.lines if t >= since and any(lost in text for lost in SETTINGS_LOST)]
     return tools.check("      the settings are good", not lost, str(lost))
@@ -188,23 +242,23 @@ class Releases:
 
 def run(tools, plain, points, slots):
     """All 11 points without a person, or the given ones."""
+    plan = planned(points)
     line, check = tools.line, tools.check
     cable = (power_cuts.Cable(line.device, tools.port) if tools.real else power_cuts.StandIn(line.device, tools.work))
     seed = int(os.environ.get("SEED") or random.randrange(1 << 32))
-    moments = random.Random(seed)
-    print(f"      SEED={seed} for the same moments again. The power stays on in this test")
+    print(f"      SEED={seed} for the same waits and places again. Which operation of the flash chip a reset meets\n"
+          "      still differs from run to run. The power stays on in this test")
     releases, met = Releases(plain), {}
     if not check("0.0.1 runs", line.running(0) == ("0.0.1", GOOD)):
         return
-    plan = [(point, ways) for point, ways in PLAN if point in (points or NAMES)]
     for point, ways in plan:
         print(f"\npoint {point}: {NAMES[point]}", flush=True)
         new = None
         for way in ways:
-            percent = moments.randint(20, 80)
-            for _ in range(TRIES if way == "d" else 1):
+            percent = SHORT if way == "r" else moments_of(seed, point, way, "part").randint(20, 80)
+            for attempt in range(TRIES if way == "d" else 1):
                 new = releases.next(point)
-                result = one(tools, releases, point, way, later(moments, point), percent)
+                result = one(tools, releases, point, way, percent, moments_of(seed, point, way, attempt))
                 if result is None:
                     return
                 if result != "missed":
@@ -233,10 +287,10 @@ def run(tools, plain, points, slots):
         print(f"  {point:2}  {NAMES[point]}: {', '.join(met.get(point, ['none']))}")
 
 
-def one(tools, releases, point, way, skip, percent):
+def one(tools, releases, point, way, percent, moments):
     """One end at a point. Returns what the device said, or None after a failure."""
     line, check, old, new = tools.line, tools.check, releases.now, releases.next(point)
-    update = Update(tools, new)
+    update, skip = Update(tools, new), later(moments, point)
     found = update.reach(point, way, skip, percent)
     update.stop()
     if not check(f"it comes to point {point} ({WAYS[way]})", found, update.said):
@@ -249,7 +303,11 @@ def one(tools, releases, point, way, skip, percent):
             return None
     else:
         if word == "over and over":
-            time.sleep(random.uniform(0.3, 1.5))
+            if not mostly_writes(tools, update, point, when):
+                return None
+            wait = moments.uniform(0.3, 1.5)
+            print(f"      after {skip} others, the reset comes in {wait:.2f} s", flush=True)
+            time.sleep(wait)
         line.device.reset()
         # What the chip sent before may still be on its way.
         reset = time.monotonic() + 0.05
@@ -275,7 +333,7 @@ def pull(tools, plain, points, slots):
     cable = power_cuts.cable_of(tools)
     person = type(cable) is power_cuts.Cable
     cut = "cut" if person else "stop"
-    points = [point for point, _ in PLAN if point in (points or PULL)]
+    points = [point for point, _ in planned(points or PULL)]
     say(f"You will pull the USB cable {len(points)} times. Hold it at the board, so that the plug comes out there.\n"
         "      Nothing else may give the board power. There is no countdown and no hurry: the device waits for you.\n"
         "      Pull within 50 seconds after each PULL THE CABLE NOW. It takes about a minute for each time.")
@@ -285,16 +343,18 @@ def pull(tools, plain, points, slots):
     left = list(points)
     while left:
         point = left[0]
-        # Nothing is written at these.
-        way = "b" if point in (3, 7, 8) else "r"
+        # No operation of the flash chip belongs to these.
+        way = "b" if point in (7, 8) else "r"
         old, new = releases.now, releases.next(point)
         others = cable.ports() - {cable.port}
         say(f"{cut.capitalize()} {len(met) + 1} of {len(points)}, point {point}: {NAMES[point]}.\n"
             f"      The update to {new} starts. Do not pull yet.")
         update = Update(tools, new)
-        found = update.reach(point, way, 0, 50)
+        found = update.reach(point, way, 0, LONG)
         update.stop()
         if not check(f"it comes to point {point} ({WAYS[way]})", found, update.said):
+            return None
+        if way == "r" and not mostly_writes(tools, update, point, found[0]):
             return None
         try:
             ask(cable, "pull", "PULL THE CABLE NOW", lambda: not cable.connected())
@@ -335,7 +395,9 @@ def pull(tools, plain, points, slots):
             left.pop(0)
     if releases.number > plain:
         power_cuts.keeps_the_epoch(tools, cable, releases.now, f"below-{releases.now}")
-    print(f"\n{cut}s that count: " + (", ".join(f"point {point} ({NAMES[point]})" for point in met) or "none"), flush=True)
+    print(f"\n{cut}s that count, and what each meets:" + ("" if met else " none"))
+    for point in met:
+        print(f"  {point:2}  {NAMES[point]}: {MEETS[point]}", flush=True)
     if left:
         return types.SimpleNamespace(text="INCONCLUSIVE, because no cut met " + ", ".join(f"point {p}" for p in left),
                                      status=3)
