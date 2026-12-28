@@ -27,6 +27,8 @@ async = [
 ]
 # The module `bluetooth`, for a Bluetooth device with services. It runs in async tasks.
 bluetooth = ["async", "auris-start-esp32?/bluetooth", "dep:auris-bluetooth-device"]
+# The module `connect`, for the messages between a device and an app. They go over Bluetooth.
+connect = ["bluetooth", "dep:auris-connect"]
 # The flash layout, if it is not that of Micro. `auris build` chooses it from `auris.toml`, so a
 # project does not name it.
 nano = ["auris-start-esp32?/nano"]
@@ -44,10 +46,15 @@ required-features = ["async"]
 name = "bluetooth"
 required-features = ["bluetooth"]
 
+[[test]]
+name = "connect"
+required-features = ["connect"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
 auris-bluetooth-device = { workspace = true, optional = true }
+auris-connect = { workspace = true, optional = true }
 auris-crash.workspace = true
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true
@@ -65,6 +72,8 @@ embedded-hal.workspace = true
 
 [dev-dependencies]
 auris-bluetooth.workspace = true
+# The messages that auris-schema makes name this package.
+auris-protocol.workspace = true
 bt-hci.workspace = true
 critical-section.workspace = true
 heapless.workspace = true

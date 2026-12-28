@@ -21,6 +21,7 @@ auris-async = { path = "crates/async" }
 auris-bluetooth = { path = "crates/bluetooth" }
 auris-bluetooth-device = { path = "crates/bluetooth-device" }
 auris-boot = { path = "crates/boot" }
+auris-connect = { path = "crates/connect" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
 auris-macros = { path = "crates/macros" }

@@ -1,0 +1,22 @@
+[package]
+name = "auris-connect"
+description = "Carries the messages of auris-protocol over Bluetooth. Programs use it through the auris package"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# How it works with phones is tested with the auris package, which has the decorators.
+doctest = false
+
+[dependencies]
+auris-bluetooth-device.workspace = true
+auris-protocol.workspace = true
+embassy-futures.workspace = true
+embassy-time.workspace = true
+heapless.workspace = true
+
+[dev-dependencies]
+embassy-time-driver.workspace = true
