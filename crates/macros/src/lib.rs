@@ -1,4 +1,4 @@
-//! See `auris::board!`, `#[auris::main]` and `#[auris::thread]`.
+//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]` and `#[auris::task]`.
 
 mod entry;
 
@@ -28,6 +28,14 @@ pub fn main(settings: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn thread(settings: TokenStream, item: TokenStream) -> TokenStream {
     entry::expand(entry::Decorator::Thread, settings.into(), item.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `async`.
+#[proc_macro_attribute]
+pub fn task(settings: TokenStream, item: TokenStream) -> TokenStream {
+    let mut task = TokenStream::from(entry::task(settings.into()));
+    task.extend(item);
+    task
 }
 
 fn module() -> Result<String, String> {

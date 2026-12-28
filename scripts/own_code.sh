@@ -20,15 +20,18 @@ driver=auris-radio-esp32
 radio_package=esp-wifi-sys-esp32
 radio_files='lib(btdm-app|phy|rtc|coexist|printf)\.a'
 radio_names=' __esp_radio_printf$'
-# What only a program with Bluetooth may hold: the host, the async layer below it, and for pairing the
-# cryptography. In this order: Bluetooth, Embassy, small parts, cryptography, and what only runs on
-# this computer to make code.
+# What only a program with async tasks may hold, so with the feature `async` of the `auris` package:
+# Embassy, and small parts.
+async=auris-async
+async_packages='embassy-(executor|executor-timer-queue|futures|sync|time|time-driver|time-queue-utils)'
+async_packages+='|byteorder|cordyceps|critical-section|embedded-io|embedded-io-async|futures-(core|sink)|hash32'
+async_packages+='|heapless|nb|stable_deref_trait|void'
+# What only a program with Bluetooth may hold, beside those: the host, and for pairing the cryptography.
+# In this order: Bluetooth, small parts, cryptography, and what only runs on this computer to make code.
 bluetooth=auris-bluetooth
 bluetooth_packages='trouble-host|bt-hci|btuuid|uuid'
-bluetooth_packages+='|embassy-(executor|executor-timer-queue|futures|sync|time|time-driver|time-queue-utils)'
-bluetooth_packages+='|byteorder|cordyceps|critical-section|embedded-hal|embedded-hal-async|embedded-io'
-bluetooth_packages+='|embedded-io-async|futures|futures-(channel|core|intrusive|io|sink|task|util)|hash32|heapless'
-bluetooth_packages+='|lock_api|nb|pin-project-lite|portable-atomic|scopeguard|stable_deref_trait|static_cell|void|zerocopy'
+bluetooth_packages+='|futures|futures-(channel|intrusive|io|task|util)'
+bluetooth_packages+='|lock_api|pin-project-lite|portable-atomic|scopeguard|static_cell|zerocopy'
 bluetooth_packages+='|aes|base16ct|cipher|cmac|const-oid|crypto-bigint|dbl|der|elliptic-curve|ff|generic-array|group|hkdf'
 bluetooth_packages+='|hmac|inout|p256|ppv-lite86|primeorder|rand|rand_chacha|rand_core|sec1|subtle|zeroize'
 bluetooth_packages+='|convert_case|darling|darling_core|darling_macro|document-features|embassy-executor-macros|fnv'
@@ -55,8 +58,9 @@ for package in $programs; do
   packages=$(tree -p "$package")
   allowed=$packages_ok files_ok='' names_ok='' result="none from Espressif"
   if grep -qx "$signature" <<<"$packages"; then allowed+="|$signature_packages"; fi
+  if grep -qxF "$async" <<<"$packages"; then allowed+="|$async_packages"; fi
   if grep -qxF "$bluetooth" <<<"$packages"; then
-    allowed+="|$bluetooth_packages"
+    allowed+="|$async_packages|$bluetooth_packages"
   fi
   if grep -qxF "$driver" <<<"$packages"; then
     allowed+="|$radio_package" files_ok="|$radio_files" names_ok=$radio_names

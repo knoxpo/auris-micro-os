@@ -1,7 +1,7 @@
-//! `#[auris::main]` and `#[auris::thread]`.
+//! `#[auris::main]`, `#[auris::thread]` and `#[auris::task]`.
 
 use proc_macro2::{Span, TokenStream, TokenTree};
-use quote::{ToTokens, quote, quote_spanned};
+use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
     Attribute, Error, Expr, FnArg, Ident, Path, Result, ReturnType, Signature, Token, Type,
     Visibility, bracketed,
@@ -87,6 +87,12 @@ impl Settings {
     }
 }
 
+/// Embassy's decorator does the work. It only has to know where its package is.
+pub fn task(settings: TokenStream) -> TokenStream {
+    let more = (!settings.is_empty()).then(|| quote!(, #settings));
+    quote!(#[::auris::__embassy_executor::task(embassy_executor = ::auris::__embassy_executor #more)])
+}
+
 pub fn expand(decorator: Decorator, settings: TokenStream, item: TokenStream) -> TokenStream {
     // Whatever is wrong, the function stays, so that an editor still knows it.
     decorate(decorator, settings, item.clone()).unwrap_or_else(|error| {
@@ -117,6 +123,17 @@ fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> R
     // With these spans, a wrong number is underlined, and not the decorator.
     let priority = quote_spanned!(priority.span()=> ::auris::Priority::new(#priority));
     let new_stack = quote_spanned!(stack.span()=> ::auris::Stack::new());
+    // A thread that runs the async main as its first task.
+    let (task, run, entry) = if sig.asyncness.is_some() {
+        let run = quote! {
+            fn __run(cx: ::auris::ThreadCx) -> ! {
+                ::auris::run_tasks(&cx, |spawner| spawner.spawn(#name(spawner).unwrap()))
+            }
+        };
+        (task(TokenStream::new()), run, format_ident!("__run"))
+    } else {
+        (TokenStream::new(), TokenStream::new(), name.clone())
+    };
     let app = (decorator == Decorator::Main).then(|| {
         let threads = &settings.threads;
         let supervisor = match &settings.supervisor {
@@ -133,6 +150,7 @@ fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> R
     // of the stack is set outside the block, where the program's own `STACK` is not hidden.
     Ok(quote! {
         #(#attrs)*
+        #task
         #vis #sig #body
 
         #(#cfgs)*
@@ -144,9 +162,10 @@ fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> R
             const STACK: usize = #stack;
             const PRIORITY: ::auris::Priority = #priority;
             pub const THREAD: &'static ::auris::Thread = {
+                #run
                 static STACK: ::auris::Stack<{ #name::STACK }> = #new_stack;
                 static THREAD: ::auris::Thread =
-                    ::auris::Thread::new(#label, #name::PRIORITY, &STACK, #name);
+                    ::auris::Thread::new(#label, #name::PRIORITY, &STACK, #entry);
                 &THREAD
             };
         }
@@ -156,13 +175,15 @@ fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> R
 
 fn check_signature(decorator: Decorator, sig: &Signature) -> Result<()> {
     if let Some(word) = &sig.asyncness {
-        return refuse(
-            word,
-            match decorator {
-                Decorator::Main => "main cannot be async yet",
-                Decorator::Thread => "a thread is not async",
-            },
-        );
+        if decorator == Decorator::Thread {
+            let text =
+                "a thread is not async. Use `#[auris::task]`, and spawn the task in an async main";
+            return refuse(word, text);
+        }
+        if !cfg!(feature = "async") {
+            let text = "an async main needs the feature `async` of the auris package";
+            return refuse(word, text);
+        }
     }
     if !sig.generics.params.is_empty() {
         return refuse(&sig.generics, "a thread cannot be generic");
@@ -178,6 +199,16 @@ fn check_signature(decorator: Decorator, sig: &Signature) -> Result<()> {
         return refuse(word, "a thread is a plain Rust function");
     }
     let one = sig.inputs.len() == 1 && matches!(sig.inputs[0], FnArg::Typed(_));
+    if sig.asyncness.is_some() {
+        if !one {
+            let text = format!(
+                "an async main looks like `async fn {}(spawner: Spawner)`",
+                sig.ident
+            );
+            return refuse(sig, text);
+        }
+        return Ok(());
+    }
     let never = matches!(&sig.output, ReturnType::Type(_, t) if matches!(**t, Type::Never(_)));
     if !one || !never {
         let text = format!(

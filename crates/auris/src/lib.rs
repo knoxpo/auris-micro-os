@@ -26,6 +26,28 @@ pub use auris_kernel::{
     ThreadInfo, TimedOut, Wait, info, spawn_raw,
 };
 
+/// Runs async tasks in this thread for good. The function that it takes spawns the first ones. Several
+/// threads can each run tasks of their own. Needs the feature `async`.
+///
+/// ```
+/// # fn main() {}
+/// use auris::{ThreadCx, embassy_time::Timer};
+///
+/// #[auris::main(priority = 10, stack = 16384)]
+/// fn lamp(cx: ThreadCx) -> ! {
+///     // Calls that block go here.
+///     auris::run_tasks(&cx, |spawner| spawner.spawn(blink().unwrap()))
+/// }
+///
+/// #[auris::task]
+/// async fn blink() {
+///     loop {
+///         Timer::after_millis(500).await;
+///     }
+/// }
+/// ```
+#[cfg(feature = "async")]
+pub use auris_async::run as run_tasks;
 /// Makes the module `board` from `auris.toml` and the board file that it names. Use it once,
 /// at the top of the program.
 ///
@@ -78,8 +100,41 @@ pub use auris_macros::board;
 /// }
 /// ```
 ///
+/// With the feature `async`, main can be an `async fn` that takes a `Spawner`. `auris::task` shows one.
+///
 /// The decorators use [`app!`], so a program has either this or `app!`.
 pub use auris_macros::main;
+/// Makes an `async fn` a task, which an async [`main`] or [`run_tasks`] spawns. Needs the feature `async`.
+///
+/// ```
+/// #![no_std]
+/// # extern crate std;
+/// # fn main() {}
+/// use auris::{Spawner, embassy_time::Timer};
+///
+/// #[auris::main(priority = 10, stack = 16384)]
+/// async fn lamp(spawner: Spawner) {
+///     spawner.spawn(blink().unwrap());
+/// }
+///
+/// #[auris::task]
+/// async fn blink() {
+///     loop {
+///         Timer::after_millis(500).await;
+///     }
+/// }
+/// ```
+///
+/// Tasks run inside a thread, and share its stack. While none of them has anything to do, the thread
+/// sleeps. An async main is the first task of its thread. It may return, and the others go on.
+///
+/// **A task must not block**, or all tasks of its thread wait too. So it gets no [`ThreadCx`]. A program
+/// that needs one first has a plain main that ends with [`run_tasks`].
+///
+/// This is the decorator of Embassy's executor, and takes the same settings. With
+/// `#[auris::task(pool_size = 2)]`, two of the task can run at once.
+#[cfg(feature = "async")]
+pub use auris_macros::task;
 /// Makes a function a thread, with the name of the function. It runs if [`main`] lists it.
 ///
 /// Both settings have to be there:
@@ -90,8 +145,18 @@ pub use auris_macros::main;
 /// Each takes a number or a constant. The function takes a [`ThreadCx`] and never returns, but can
 /// end with `cx.exit()`. [`app!`] takes the thread too, as `sensor::THREAD` for a function `sensor`.
 pub use auris_macros::thread;
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub use embassy_executor as __embassy_executor;
+/// Starts async tasks. An async [`main`] gets one. Needs the feature `async`.
+#[cfg(feature = "async")]
+pub use embassy_executor::Spawner;
 /// The traits of the pins, so that a program needs no other package for them.
 pub use embedded_hal;
+/// Timers, channels and joins for async tasks, from the Embassy project, in the versions that were tested
+/// together. Need the feature `async`.
+#[cfg(feature = "async")]
+pub use {embassy_futures, embassy_sync, embassy_time};
 
 // The start package has code only for the chip.
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]

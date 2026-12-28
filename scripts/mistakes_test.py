@@ -1,4 +1,4 @@
-"""Compiles each file in crates/auris/tests/mistakes, and compares what the compiler says about it with
+"""Compiles each file in crates/auris/tests/mistakes, and in mistakes_async with the feature `async`, and compares what the compiler says about it with
 the comments in the file:
 
     //~ error at `prio`: there is no setting `prio`. There are `priority` and `stack`
@@ -9,12 +9,12 @@ it. The first line of the message has to be equal, and there may be no other mes
 `cargo check`. Argument: the folder for builds."""
 import json, os, re, subprocess, sys
 
-FOLDER = "crates/auris/tests/mistakes"
+FOLDERS = {"crates/auris/tests/mistakes": [], "crates/auris/tests/mistakes_async": ["--features=async"]}
 
 
-def libraries(target):
+def libraries(target, features):
     """The file of the auris package, and the folders of everything that it uses."""
-    command = ["cargo", "build", "--locked", "-p", "auris", "--message-format=json", "--target-dir", target]
+    command = ["cargo", "build", "--locked", "-p", "auris", *features, "--message-format=json", "--target-dir", target]
     out = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=True).stdout
     built = [m for m in map(json.loads, out.splitlines()) if m["reason"] == "compiler-artifact"]
     auris, = [f for m in built if m["target"]["name"] == "auris" for f in m["filenames"] if f.endswith(".rlib")]
@@ -57,17 +57,20 @@ def said(path, auris, folders):
     return [((m["level"], *place(m, path), m["message"]), m["rendered"]) for m in messages]
 
 
-auris, folders = libraries(sys.argv[1])
-files = sorted(os.listdir(FOLDER))
-failed = 0
-for name in files:
-    path = f"{FOLDER}/{name}"
-    want, got = expected(path), said(path, auris, folders)
-    same = [w for w, _ in want] == [g for g, _ in got]
-    if not same or any(text not in all_of_it for (_, also), (_, all_of_it) in zip(want, got) for text in also):
-        failed += 1
-        print(f"FAIL {path}\n  expected {want}\n  but the compiler says:")
-        for message, all_of_it in got:
-            print(f"  {message}\n{all_of_it}")
-print(f"{len(files) - failed} of {len(files)} files with mistakes: the messages are as expected")
-sys.exit(1 if failed or not files else 0)
+count = failed = 0
+for folder, features in FOLDERS.items():
+    auris, folders = libraries(sys.argv[1], features)
+    names = sorted(os.listdir(folder))
+    assert names, f"{folder} is empty"
+    count += len(names)
+    for name in names:
+        path = f"{folder}/{name}"
+        want, got = expected(path), said(path, auris, folders)
+        same = [w for w, _ in want] == [g for g, _ in got]
+        if not same or any(text not in all_of_it for (_, also), (_, all_of_it) in zip(want, got) for text in also):
+            failed += 1
+            print(f"FAIL {path}\n  expected {want}\n  but the compiler says:")
+            for message, all_of_it in got:
+                print(f"  {message}\n{all_of_it}")
+print(f"{count - failed} of {count} files with mistakes: the messages are as expected")
+sys.exit(1 if failed else 0)

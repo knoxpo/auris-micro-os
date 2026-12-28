@@ -2,4 +2,4 @@
 
 #[auris::main(priority = 5, stack = 4096)]
 async fn main() {}
-//~ error at `async`: main cannot be async yet
+//~ error at `async`: an async main needs the feature `async` of the auris package
