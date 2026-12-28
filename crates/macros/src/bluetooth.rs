@@ -98,6 +98,12 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
         const _: () = ::core::assert!(CONNECTIONS > 0, "a device needs at least one connection");
     };
     let this = &item.ident;
+    let check_notify = quote_spanned! {this.span()=>
+        const _: () = ::core::assert!(
+            <#this as __bluetooth::Services>::NOTIFY <= __bluetooth::MOST_NOTIFY,
+            "a Bluetooth device has at most 10 values with `notify`"
+        );
+    };
     let fields: Vec<_> = item
         .fields
         .iter()
@@ -122,11 +128,13 @@ fn device(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
             const CONNECTIONS: usize = #connections;
             #check_name
             #check_connections
+            #check_notify
             impl __bluetooth::Services for #this {
                 const NAME: &'static str = NAME;
                 const UUID: __bluetooth::Uuid = #first::UUID;
                 const ENTRIES: usize = 0 #(+ #service::ENTRIES)*;
                 const BYTES: usize = 0 #(+ #service::BYTES)*;
+                const NOTIFY: usize = 0 #(+ #service::NOTIFY)*;
                 fn build<'d, const N: usize>(
                     table: &mut __bluetooth::Table<'d, N>,
                     store: &mut &'d mut [u8],
@@ -170,8 +178,10 @@ fn service(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
 
     let mut uuids: Vec<String> = Vec::new();
     let mut limits = Vec::new();
-    let (mut entries, mut sizes, mut builds, mut checks) =
-        (1_usize, Vec::new(), Vec::new(), Vec::new());
+    // Of the service itself.
+    let mut entries = 1_usize;
+    let mut notify = 0_usize;
+    let (mut sizes, mut builds, mut checks) = (Vec::new(), Vec::new(), Vec::new());
     for field in &mut item.fields {
         let name = field.ident.clone().expect("`structure` has looked");
         let ty = field.ty.to_token_stream();
@@ -187,7 +197,11 @@ fn service(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
             return refuse(&name, "another value of this service has the same `uuid`");
         }
         uuids.push(text);
-        entries += if uses & NOTIFY != 0 { 3 } else { 2 };
+        entries += 2;
+        if uses & NOTIFY != 0 {
+            entries += 1;
+            notify += 1;
+        }
         let size = quote_spanned!(ty.span()=> <#ty as ::auris::bluetooth::AsGatt>::MAX_SIZE);
         limits.push(quote_spanned! {ty.span()=>
             const _: () = ::core::assert!(#size <= 512, "a value in Bluetooth has at most 512 bytes");
@@ -210,6 +224,7 @@ fn service(settings_in: TokenStream, item: TokenStream) -> Result<TokenStream> {
                 const UUID: __bluetooth::Uuid = #service_uuid;
                 const ENTRIES: usize = #entries;
                 const BYTES: usize = 0 #(+ #sizes)*;
+                const NOTIFY: usize = #notify;
                 fn build<const N: usize>(mut to: __bluetooth::Builder<'_, '_, N>) -> Self {
                     Self { #(#builds),* }
                 }

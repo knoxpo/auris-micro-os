@@ -11,7 +11,9 @@ pub use auris_bluetooth::Link;
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::Instant;
-use trouble_host::{Error as HostError, attribute::Service as NewService, prelude::*};
+use trouble_host::{
+    Error as HostError, attribute::Service as NewService, config::CLIENT_ATT_TABLE_SIZE, prelude::*,
+};
 /// What the type of a value needs: how it becomes bytes, and how it is read from them. Numbers, `bool`,
 /// arrays of bytes, and the `Vec` and `String` of the package `heapless` have both.
 pub use trouble_host::{
@@ -91,6 +93,8 @@ pub trait Service: Sized {
     const ENTRIES: usize;
     /// How many bytes its values need at most.
     const BYTES: usize;
+    /// How many of its values have `notify`.
+    const NOTIFY: usize;
     fn build<const N: usize>(to: Builder<'_, '_, N>) -> Self;
     fn check(&self, handle: u16, bytes: &[u8]) -> Option<bool>;
 }
@@ -103,9 +107,16 @@ pub trait Services: Sized {
     const UUID: Uuid;
     const ENTRIES: usize;
     const BYTES: usize;
+    const NOTIFY: usize;
     fn build<'d, const N: usize>(table: &mut Table<'d, N>, store: &mut &'d mut [u8]) -> Self;
     fn check(&self, handle: u16, bytes: &[u8]) -> Option<bool>;
 }
+
+/// How many values with `notify` a device can have. The host writes down in 64 bytes what a phone has
+/// subscribed to, and panics if that is too little.
+#[doc(hidden)]
+pub const MOST_NOTIFY: usize = 10;
+const _: () = assert!(4 + 6 * MOST_NOTIFY <= CLIENT_ATT_TABLE_SIZE);
 
 /// Adds one service.
 #[doc(hidden)]
