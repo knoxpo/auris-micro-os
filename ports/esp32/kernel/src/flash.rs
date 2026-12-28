@@ -28,7 +28,22 @@ impl<'a> WindowedFlash<'a> {
 
     /// How large the chip itself says that it is.
     pub fn chip_size(&mut self) -> Option<u32> {
-        flash_window(self.cx, || self.flash.chip_size())
+        let mut size = None;
+        let _ = self.window(&mut |flash| {
+            size = flash.chip_size();
+            Ok(())
+        });
+        size
+    }
+
+    /// The only place that opens a window. The compiler makes each one large, and this package is in
+    /// instruction RAM.
+    #[inline(never)]
+    fn window(
+        &mut self,
+        work: &mut dyn FnMut(&mut RomFlash) -> Result<(), FlashError>,
+    ) -> Result<(), FlashError> {
+        flash_window(self.cx, || work(&mut self.flash))
     }
 }
 
@@ -43,7 +58,7 @@ impl Flash for WindowedFlash<'_> {
         // As a whole first, so that a refused operation does nothing.
         self.flash.check(offset, buf.len(), 4)?;
         for (at, part) in (offset..).step_by(PAGE).zip(buf.chunks_mut(PAGE)) {
-            flash_window(self.cx, || self.flash.read(at, part))?;
+            self.window(&mut |flash| flash.read(at, part))?;
         }
         Ok(())
     }
@@ -51,13 +66,13 @@ impl Flash for WindowedFlash<'_> {
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), FlashError> {
         self.flash.check(offset, data.len(), 4)?;
         for (at, part) in (offset..).step_by(PAGE).zip(data.chunks(PAGE)) {
-            flash_window(self.cx, || self.flash.program(at, part))?;
+            self.window(&mut |flash| flash.program(at, part))?;
         }
         Ok(())
     }
 
     fn erase_sector(&mut self, offset: u32) -> Result<(), FlashError> {
-        flash_window(self.cx, || self.flash.erase_sector(offset))
+        self.window(&mut |flash| flash.erase_sector(offset))
     }
 }
 

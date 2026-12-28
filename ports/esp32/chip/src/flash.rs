@@ -140,7 +140,8 @@ impl Flash for RomFlash {
         for (at, part) in (offset..).step_by(256).zip(buf.chunks_mut(256)) {
             // SAFETY: `words` holds 256 bytes, and a part is never longer.
             unsafe { self.read_to(at, words.as_mut_ptr(), part.len() as u32)? };
-            for (bytes, word) in part.chunks_mut(4).zip(words) {
+            // By reference, or a second copy of `words` goes on the stack.
+            for (bytes, word) in part.chunks_mut(4).zip(&words) {
                 bytes.copy_from_slice(&word.to_le_bytes());
             }
         }
