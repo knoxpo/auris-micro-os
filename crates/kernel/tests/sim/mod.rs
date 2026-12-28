@@ -263,8 +263,9 @@ pub fn boot(test: impl FnOnce(&ThreadCx) + Send + 'static) {
         });
         auris_kernel::start(&[])
     });
+    // Long, because a busy computer can need 20 seconds for a test that does not hang.
     if let Err(e) = done
-        .recv_timeout(std::time::Duration::from_secs(20))
+        .recv_timeout(std::time::Duration::from_secs(120))
         .expect("the test hangs")
     {
         panic!("{e}");

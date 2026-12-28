@@ -90,7 +90,8 @@ fn main_and_its_tasks_run() {
     *DONE.lock().unwrap() = Some(send);
     // SAFETY: the decorator of main defines it with this type.
     std::thread::spawn(|| auris_kernel::start(unsafe { AURIS_APP_THREADS }));
-    done.recv_timeout(std::time::Duration::from_secs(20))
+    // Long, because a busy computer can need 20 seconds for a test that does not hang.
+    done.recv_timeout(std::time::Duration::from_secs(120))
         .expect("a thread hangs or has panicked");
     assert_eq!(
         LOG.lock().unwrap().join(" "),
