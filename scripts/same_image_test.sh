@@ -5,7 +5,8 @@
 #   same_image_test.sh record         the same, and stores the hashes in benchmarks/same-image.txt
 #   same_image_test.sh check          builds the commit that this file names, and compares with its
 #                                     hashes. This is for a second computer
-# The images are those of `auris build`: the bootloader, and the examples hello, bench and bluetooth.
+# The images are those of `auris build`: the bootloader, and the examples hello, bench, c-driver-test
+# and bluetooth.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -42,12 +43,14 @@ build() (
   auris=$root/host/debug/auris
   "$auris" new device --profile micro --target esp32-wroom-32 --os-path "$root/auris" >/dev/null
   cd device
-  for name in hello bench bluetooth; do
+  cp Cargo.toml "$root/plain.toml"
+  for name in hello bench c-driver-test bluetooth; do
     example=$root/auris/examples/esp32/$name
     cp "$example"/src/*.rs src
     if [ $name = bench ]; then cp "$root/auris/boards/esp32-bench/board.toml" boards/device.toml; fi
+    cp "$root/plain.toml" Cargo.toml
+    add_packages "$root/auris" "$example/Cargo.toml"
     if [ $name = bluetooth ]; then
-      add_packages "$root/auris" "$example/Cargo.toml"
       sed -i.bak 's/^\(.*\)-Tauris-kernel.x\(.*\)/&\n\1-Tauris-radio.x\2/' build.rs
     fi
     # The build before has dropped what it did not need. All versions have to come from here.
@@ -62,7 +65,7 @@ build() (
 # Usage: add_packages <copy of the repository> <Cargo.toml of the example>
 add_packages() {
   local name line
-  for name in $(sed -n 's/^\([a-z0-9_-]*\)\.workspace = true$/\1/p' "$2" | grep -vxE 'version|edition|rust-version|license|publish'); do
+  for name in $(sed -n 's/^\([a-z0-9_-]*\)\.workspace = true$/\1/p' "$2" | grep -vxE 'version|edition|rust-version|license|publish' || true); do
     line=$(grep "^$name = " "$1/Cargo.toml")
     echo "${line/path = \"/path = \"$1/}"
   done >lines

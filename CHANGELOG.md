@@ -10,6 +10,11 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - `auris build` makes the same program from the same source and `Cargo.lock`, whatever folder it is in. [How this is checked](docs/same-image.md)
 - A package can say in its `Cargo.toml` what kind it is, which chips and profiles it supports, and what a driver needs. `auris build` refuses one that does not fit the project. See [packages](docs/packages.md).
+- The build report lists the packages with C code. `auris build` refuses a package whose metadata does not say that it contains C, and says so if the C compiler is missing.
+
+### Boards and drivers
+
+- A package can bring a driver in C, with a Rust adapter. See [drivers in C](docs/c-drivers.md), with an example for the temperature and humidity sensors SHT30, SHT31 and SHT35. It is tested only with a simulated sensor.
 
 ## 0.1.0-preview.1
 

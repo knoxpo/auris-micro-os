@@ -14,7 +14,7 @@ mod toml;
 use std::{cell::RefCell, fmt, fs, path::Path};
 
 pub use check::{Board, Device};
-pub use package::{Binding, Interface, Kind, Package, Part, check_packages};
+pub use package::{Binding, Interface, Kind, Package, Part, check_c_code, check_packages};
 pub use profile::{PROFILES, Profile, profile};
 pub use target::{Target, flash_kib};
 use toml::File;

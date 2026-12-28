@@ -265,6 +265,140 @@ metadata 'chip = "esp32"'
 refuses 1 "pressure/Cargo.toml:9: unknown setting chip in [package.metadata.auris]"
 cp "$work/Cargo.toml" Cargo.toml
 
+# A package from outside this repository with a driver in C, on a real bus.
+mkdir -p "$work/sensor"
+cp -R "$repo/examples/packages/sht3x/src" "$repo/examples/packages/sht3x/build.rs" "$work/sensor"
+rm "$work/sensor/src/tests.rs"
+sensor() {
+  cat >"$work/sensor/Cargo.toml" <<END
+[package]
+name = "sensor"
+version = "2.0.1"
+edition = "2024"
+links = "sensor"
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+$1
+stack_bytes = 176
+heap = false
+[package.metadata.auris.bind.bus]
+type = "i2c"
+[dependencies]
+embedded-hal = "1"
+[build-dependencies]
+auris-c = { path = "$repo/tools/c" }
+END
+}
+sensor 'c_code = true'
+sed "s|^auris = .*|&\nsensor = { path = \"$work/sensor\" }|" "$work/Cargo.toml" >Cargo.toml
+cat >>boards/device.toml <<'END'
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+pull_up_ohms = 4700
+[devices.climate]
+driver = "auris-i2c-device"
+bind = { bus = "i2c0" }
+address = 0x44
+END
+cat >>src/main.rs <<'END'
+auris::board!();
+struct Sleep<'a>(&'a ThreadCx);
+impl auris::embedded_hal::delay::DelayNs for Sleep<'_> {
+    fn delay_ns(&mut self, ns: u32) {
+        self.0.sleep(auris::Duration::from_micros(u64::from(ns.div_ceil(1000))));
+    }
+}
+#[used]
+static CLIMATE: fn(&ThreadCx) -> Option<i32> = |cx| {
+    let device = board::Board::take()?.climate;
+    let mut sensor = sensor::Sht3x::new(device.bus.in_thread(cx), device.address);
+    Some(sensor.measure(&mut Sleep(cx)).ok()?.millicelsius)
+};
+END
+out=$(auris build)
+grep -A2 "^C code" <<<"$out" | tee "$work/c.txt"
+grep -qx "  sensor" "$work/c.txt" || fail "the report does not name the package with C"
+grep -qx "  C code shares the memory of the firmware and can corrupt it" "$work/c.txt" || fail "no warning"
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+packages = {p["name"]: p for p in json.load(open(sys.argv[1]))["packages"]}
+assert [name for name, p in packages.items() if p["c_code"]] == ["sensor"], packages
+# The C code counts for its package, with its file.
+assert packages["sensor"]["in_image"], packages["sensor"]
+assert packages["sensor"]["files"] == ["lib.rs", "sht3x.c"], packages["sensor"]
+END
+no_paths "$result/flash.bin"
+no_paths "$CARGO_TARGET_DIR/$built/device"
+no_paths_in_report
+# Nothing of the C library, neither its headers nor its functions.
+cp "$work/sensor/src/sht3x.c" "$work/sht3x.c"
+echo '#include <stdio.h>' >>"$work/sensor/src/sht3x.c"
+refuses 1 "sensor does not compile"
+refuses 1 "stdio.h: No such file or directory"
+cp "$work/sht3x.c" "$work/sensor/src/sht3x.c"
+sed -i.bak 's|^    if (port == NULL|    extern int rand(void); address += (uint8_t)rand();\n&|' "$work/sensor/src/sht3x.c"
+refuses 1 "undefined reference to \`rand'"
+rm "$work/sensor/src/sht3x.c.bak"
+cp "$work/sht3x.c" "$work/sensor/src/sht3x.c"
+# What Auris would not start: a variable for each thread, and a function that runs before main.
+sed 's|^    if (port == NULL|    static _Thread_local volatile uint32_t last = 7; port_size += last - 7;\n&|' "$work/sht3x.c" >"$work/sensor/src/sht3x.c"
+refuses 1 "a variable for each thread, such as _Thread_local in C, does not work in Auris"
+{ cat "$work/sht3x.c"; echo '__attribute__((constructor)) static void early(void) { __asm__ volatile("nop"); }'; } >"$work/sensor/src/sht3x.c"
+refuses 1 "a function that runs before main, such as a constructor in C, does not work in Auris"
+# A header outside src, where a change would not compile the C code again.
+echo '#define LIMIT 5' >"$work/sensor/limit.h"
+{ cat "$work/sht3x.c"; echo '#include "../limit.h"'; } >"$work/sensor/src/sht3x.c"
+refuses 1 "the C code of the package sensor reads src/../limit.h, which is outside its folder src"
+rm "$work/sensor/limit.h"
+cp "$work/sht3x.c" "$work/sensor/src/sht3x.c"
+# Two packages, each with a helper of the same name in a C file of its own. The linker must not give
+# one package the helper of the other.
+for name in one two; do
+  mkdir -p "$work/$name/src"
+  printf '[package]\nname = "%s"\nversion = "1.0.0"\nedition = "2024"\n[build-dependencies]\nauris-c = { path = "%s/tools/c" }\n' $name "$repo" >"$work/$name/Cargo.toml"
+  echo 'fn main() { auris_c::compile(&["src/main.c", "src/help.c"], &[]); }' >"$work/$name/build.rs"
+  echo "int help(void); int $name(void) { return help(); }" >"$work/$name/src/main.c"
+  echo "int help(void) { return sizeof(\"$name\"); }" >"$work/$name/src/help.c"
+  printf '#![no_std]\nunsafe extern "C" { safe fn %s() -> i32; }\npub fn go() -> i32 { %s() }\n' $name $name >"$work/$name/src/lib.rs"
+done
+cp Cargo.toml "$work/with_sensor.toml"
+cp src/main.rs "$work/with_sensor.rs"
+sed "s|^auris = .*|&\none = { path = \"$work/one\" }\ntwo = { path = \"$work/two\" }|" "$work/with_sensor.toml" >Cargo.toml
+echo '#[used] static BOTH: fn() -> i32 = || one::go() + two::go();' >>src/main.rs
+refuses 1 "multiple definition of \`help'"
+# As it has to be: static, or with the name of the package.
+sed -i.bak 's/help(void)/two_help(void)/; s/return help()/return two_help()/' "$work"/two/src/*.c
+rm "$work"/two/src/*.bak
+auris build >/dev/null
+cp "$work/with_sensor.toml" Cargo.toml
+cp "$work/with_sensor.rs" src/main.rs
+# A package that hides its C code.
+sensor ''
+refuses 1 "sensor/Cargo.toml:6: the package sensor contains C code or a finished library, but does not say so. Write c_code = true"
+sensor 'c_code = true'
+# A toolchain that links, but has no C compiler. Nothing is compiled then.
+mkdir -p "$work/bin" "$work/sysroot/xtensa-esp-elf/bin"
+cat >"$work/bin/rustup" <<END
+#!/bin/bash
+[ "\$*" != "run esp rustc --print=sysroot" ] || { echo "$work/sysroot"; exit; }
+exec "$(PATH=$plain_path command -v rustup)" "\$@"
+END
+cat >"$work/sysroot/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc" <<END
+#!/bin/bash
+[ "\$1" != -print-prog-name=cc1 ] || { echo cc1; exit; }
+exec "$(command -v xtensa-esp32-elf-gcc)" "\$@"
+END
+chmod +x "$work/bin/rustup" "$work/sysroot/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc"
+fake=$work/bin: refuses 1 "the program uses C code, in sensor, but the C compiler is missing: xtensa-esp32-elf-gcc has no cc1. Run \`auris setup\`"
+rm -r "$work/bin"
+cp "$work/board.toml" boards/device.toml
+cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
+
 echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 refuses 1 "error[E0308]: mismatched types"
 cp "$work/main.rs" src/main.rs

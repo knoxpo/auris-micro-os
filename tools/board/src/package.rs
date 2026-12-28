@@ -25,6 +25,8 @@ const ADI: u32 = 1;
 pub struct Package {
     pub name: String,
     pub kind: Kind,
+    /// It says that it contains C code.
+    pub c_code: bool,
     /// Such as esp32. Empty if it works on every one.
     pub chips: Vec<String>,
     /// IDs. Empty if it works with every one.
@@ -120,6 +122,7 @@ impl Package {
         known.extend(match kind {
             "driver" => &[
                 "adi",
+                "c_code",
                 "chips",
                 "provides",
                 "uses",
@@ -128,7 +131,7 @@ impl Package {
                 "buffer_bytes",
                 "heap",
             ][..],
-            "service" | "library" => &["chips", "provides", "uses"],
+            "service" | "library" => &["c_code", "chips", "provides", "uses"],
             "board" => &["target"],
             _ => {
                 let text = if PLANNED.contains(&kind) {
@@ -150,6 +153,7 @@ impl Package {
                 "library" => Kind::Library,
                 _ => board(section)?,
             },
+            c_code: section.has("c_code") && section.flag("c_code")?,
             // Any name, because a package can work on a chip that this Auris does not know.
             chips: texts(section, "chips")?,
             profiles: profiles(section)?,
@@ -292,6 +296,32 @@ pub fn check_packages(
         problems.extend(found.err());
     }
     problems
+}
+
+/// The problem of a package whose build has linked C code or a finished library, if its metadata does
+/// not say so.
+pub fn check_c_code(manifest: &str, text: String) -> Option<Problem> {
+    let found = || {
+        let file = File::parse_any(manifest, text)?;
+        let section = section(&file)?;
+        let package = Package::from(&section, &file)?;
+        if package.c_code {
+            return Ok(());
+        }
+        if let Kind::Board { .. } = package.kind {
+            let text = format!(
+                "the package {} contains C code or a finished library, which a board cannot have. Move it to a package of the kind driver or library",
+                package.name
+            );
+            return Err(section.problem("kind", None, text));
+        }
+        let text = format!(
+            "the package {} contains C code or a finished library, but does not say so. Write c_code = true",
+            package.name
+        );
+        Err(section.problem("c_code", None, text))
+    };
+    found().err()
 }
 
 fn fits<'a>(

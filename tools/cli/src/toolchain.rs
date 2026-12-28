@@ -104,6 +104,8 @@ pub struct Toolchain {
 pub struct Built {
     /// The IDs of all packages that Cargo compiled for the chip.
     pub for_chip: HashSet<String>,
+    /// The IDs of those whose build script links C code or a finished library.
+    pub with_c: HashSet<String>,
     pub program: PathBuf,
 }
 
@@ -146,6 +148,28 @@ impl Toolchain {
             )));
         }
         parse_metadata(&output.stdout)
+    }
+
+    /// The program that links also compiles C, but only with `cc1` beside it. `packages` contain C.
+    pub fn check_c_compiler(&self, packages: &[&str]) -> Result<(), Failure> {
+        if packages.is_empty() {
+            return Ok(());
+        }
+        const PART: &str = "cc1";
+        let output = Command::new(self.folder.join(exe(LINKER)))
+            .arg(format!("-print-prog-name={PART}"))
+            .output()
+            .map_err(|e| no_start(LINKER, &e))?;
+        // Only the name if it is not there.
+        let found = String::from_utf8_lossy(&output.stdout);
+        let found = Path::new(found.trim());
+        if output.status.success() && found.is_absolute() && found.is_file() {
+            return Ok(());
+        }
+        Err(Failure::failed(format!(
+            "the program uses C code, in {}, but the C compiler is missing: {LINKER} has no {PART}. {INSTALL}",
+            packages.join(", ")
+        )))
     }
 
     /// Runs `cargo build` for one program, with these arguments as well.
@@ -544,13 +568,21 @@ fn too_big(program: &str, messages: &str) -> Option<Failure> {
 
 fn read_messages(messages: &[Value]) -> Option<Built> {
     let mut for_chip = HashSet::new();
+    let mut with_c = HashSet::new();
     let mut program = None;
     for message in messages {
         let files = message["filenames"].as_array().into_iter().flatten();
         // Build scripts and macros run on this computer, so they are in another folder.
-        let on_chip = files
-            .filter_map(Value::as_str)
-            .any(|file| Path::new(file).iter().any(|part| part == TRIPLE));
+        let for_target = |file: &str| Path::new(file).iter().any(|part| part == TRIPLE);
+        let on_chip = files.filter_map(Value::as_str).any(for_target);
+        if message["reason"] == "build-script-executed"
+            && message["out_dir"].as_str().is_some_and(for_target)
+            && message["linked_libs"]
+                .as_array()
+                .is_some_and(|l| !l.is_empty())
+        {
+            with_c.extend(message["package_id"].as_str().map(str::to_owned));
+        }
         if message["reason"] == "compiler-artifact" && on_chip {
             for_chip.extend(message["package_id"].as_str().map(str::to_owned));
             if let Some(file) = message["executable"].as_str() {
@@ -560,6 +592,7 @@ fn read_messages(messages: &[Value]) -> Option<Built> {
     }
     Some(Built {
         for_chip,
+        with_c,
         program: program?,
     })
 }
@@ -594,11 +627,49 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_linker_without_a_c_compiler_is_enough_only_without_c() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = env::temp_dir().join(format!("auris-test-cc1-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let linker = folder.join(LINKER);
+        fs::write(&linker, "#!/bin/sh\ncat \"$0.answer\"\n").unwrap();
+        fs::set_permissions(&linker, fs::Permissions::from_mode(0o755)).unwrap();
+        let toolchain = Toolchain {
+            path: OsString::new(),
+            folder: folder.clone(),
+        };
+        let part = folder.join("cc1");
+        let mut found = Vec::new();
+        // gcc says only the name of a part that it does not find.
+        for answer in ["cc1", part.to_str().unwrap()] {
+            fs::write(folder.join(format!("{LINKER}.answer")), answer).unwrap();
+            found.push(toolchain.check_c_compiler(&["sensor"]).is_ok());
+            assert!(toolchain.check_c_compiler(&[]).is_ok());
+        }
+        let error = toolchain.check_c_compiler(&["sensor", "motor"]);
+        let error = format!("{:?}", error.unwrap_err());
+        fs::write(&part, "").unwrap();
+        found.push(toolchain.check_c_compiler(&["sensor"]).is_ok());
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(found, [false, false, true]);
+        assert!(
+            error.contains("the program uses C code, in sensor, motor, but the C compiler is missing: xtensa-esp32-elf-gcc has no cc1. Run `auris setup`"),
+            "{error}"
+        );
+    }
+
     #[test]
     fn only_what_was_compiled_for_the_chip_counts() {
         let line = |id: &str, file: &str, executable: &str| {
             format!(
                 r#"{{"reason":"compiler-artifact","package_id":"{id}","filenames":["{file}"],"executable":{executable}}}"#
+            )
+        };
+        let script = |id: &str, folder: &str, libraries: &str| {
+            format!(
+                r#"{{"reason":"build-script-executed","package_id":"{id}","out_dir":"{folder}","linked_libs":[{libraries}]}}"#
             )
         };
         let device = "/t/xtensa-esp32-none-elf/release/device";
@@ -610,6 +681,17 @@ mod tests {
                 "null",
             ),
             line("device", device, &format!("{device:?}")),
+            script(
+                "driver",
+                "/t/xtensa-esp32-none-elf/release/build/driver/out",
+                r#""static=c""#,
+            ),
+            script(
+                "other",
+                "/t/xtensa-esp32-none-elf/release/build/other/out",
+                "",
+            ),
+            script("macros", "/t/release/build/macros/out", r#""static=c""#),
             r#"{"reason":"build-finished","success":true}"#.into(),
         ]
         .map(|line: String| serde_json::from_str(&line).unwrap());
@@ -617,6 +699,7 @@ mod tests {
         assert_eq!(built.program, Path::new(device));
         let expected = ["hal", "device"].map(str::to_owned);
         assert_eq!(built.for_chip, HashSet::from(expected));
+        assert_eq!(built.with_c, HashSet::from(["driver".to_owned()]));
         assert!(read_messages(&messages[1..2]).is_none());
     }
 
