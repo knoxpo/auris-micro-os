@@ -3,7 +3,7 @@
 use core::num::NonZeroU32;
 use core::ops::Deref;
 
-use crate::auris::{Hello, Prove, Reason, Refused, Request, Role, VERSION, Welcome};
+use crate::auris::{Hello, Prove, Reason, Refused, Request, Role, Take, VERSION, Welcome};
 use crate::limits::{BUSY_MS, MESSAGE, OPEN};
 use crate::message::{HEADER, Header, Message, Requests};
 use crate::wire::{Encode, Failed, Reader, Wrong};
@@ -163,6 +163,9 @@ impl Connection {
     /// and kind, Hello and proof, role, fields, lease, room for a request that waits. The first that
     /// fails decides the answer.
     ///
+    /// `Take` can keep another phone from a lease. So it is only for a phone that could use the lease: one
+    /// that knows the commands of the product, and whose role allows one of those that need it.
+    ///
     /// `holds` gives the number of the lease of a scope if this phone holds it, with
     /// [`Leases::holds`](crate::Leases::holds). A product without leases passes `|_| None`.
     pub fn receive<'a, C: Requests<'a>>(
@@ -204,9 +207,10 @@ impl Connection {
             return self.hello(number, fields).map(Received::Answer);
         }
         let product = matches!(group, 0x40..=0x42);
+        let take = (group, kind) == (Take::GROUP, Take::KIND);
         match self.agreed {
             Agreed::Nothing => return Err(Reason::Version),
-            Agreed::OnlyAuris if product => return Err(Reason::Version),
+            Agreed::OnlyAuris if product || take => return Err(Reason::Version),
             _ => {}
         }
         let rule = if product {
@@ -243,6 +247,11 @@ impl Connection {
             Request::read(group, kind, from).map(|request| Received::Auris(ticket, request))
         }?;
         // Only now, because wrong fields come first.
+        if let Received::Auris(_, Request::Take(take)) = &received
+            && least_role::<C>(take.scope).is_some_and(|least| (self.role as u8) < least)
+        {
+            return Err(Reason::NotAllowed);
+        }
         if held == Some(None) {
             return Err(Reason::NeedsLease);
         }
@@ -406,6 +415,13 @@ impl Connection {
         };
         self.write(header, fields, out)
     }
+}
+
+/// The lowest role that can give a command under this lease. `None` if no command needs it.
+fn least_role<'a, C: Requests<'a>>(scope: u8) -> Option<u8> {
+    let rules = (1..=127).filter_map(|kind| C::rule(0x40, kind));
+    let of_scope = rules.filter(|rule| rule.lease == Some(scope));
+    of_scope.map(|rule| rule.role as u8).min()
 }
 
 impl From<Failed> for Why {

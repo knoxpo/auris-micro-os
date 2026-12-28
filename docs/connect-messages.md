@@ -175,8 +175,25 @@ In its loop, the program does this, in this order:
    `Synced`. Send what it gives, or end the connection. It must not be dropped.
 4. **`readings.next(&phone, &mut out)`**, for each phone that wants telemetry. The first call only begins.
 
-A phone can renew its lease again and again, and then nobody else gets it, not even the owner. Whether that
-stays is [not decided](../proposals/connect-protocol.md#what-c4-had-to-decide).
+**A phone cannot renew its lease once another phone has asked for it.** `leases.take` sees to that. The program
+does nothing more for it than for any lease: it answers `Take` and `Release` with `leases`, calls `next_end` before
+each message, calls `allow` before a command that waited in a queue, and calls `end` for each phone that goes. Then
+this happens:
+
+- The holder gets `LeaseTaken` when it wants to renew. It still holds the lease for the `wait` in that answer.
+  Then the lease ends like any other, and the output goes off.
+- The phone that asked is next. Until 2 seconds after the time that it was told, nobody else gets the lease.
+  `limits::TURN_MS` has these 2 seconds.
+- It loses its turn if it disconnects, sends `Release`, or does not ask again in time.
+
+In the app, `LeaseTaken` means “another phone wants to steer” if this phone holds the lease. If it does not, it means
+“another phone is steering, or it is its turn”. During that turn, nobody may be steering. The app cannot tell the two
+apart. `waitMs` of `RequestRefused` is the time after which to ask again. The other phone may have the lease by then,
+and the answer is `LeaseTaken` once more. Send `release` if the person no longer wants to wait.
+[Every case, and why](../proposals/connect-protocol.md#when-another-phone-asks).
+
+`Take` is `NotAllowed` for a user if only an owner has commands that need the lease, and `Version` for an app with
+another major version of the messages.
 
 When a connection ends, call `end(&phone)` on all three. Without it, the place of that phone stays taken, and
 there are only two.
@@ -251,9 +268,11 @@ then stop the build with a message.
 | The same with state, telemetry and leases | 12,158 bytes, 4,831 more | 352 bytes more |
 
 The fan has five records, two leases and two kinds of readings. With 16 records of together 256 bytes, the
-largest readings and one lease, these three take 1,124 bytes of RAM. The buffer for a message of 512 bytes
+largest readings and one lease, these three take 1,140 bytes of RAM. The buffer for a message of 512 bytes
 takes 528 bytes. Without a call, the package adds nothing. This was measured by
 [building such a program](../benchmarks/connect-sync-a017640d8935.txt) with the settings of Auris, not by running it.
+The table is from before a phone could wait for a lease. That needs 16 bytes of RAM more for each lease, and some more
+code, which was not measured.
 
 Over Bluetooth, the `connect` example is 8,736 bytes larger than the same program that only sends frames back
 without reading them, and takes 2,880 bytes more RAM, half of it for each phone. That is

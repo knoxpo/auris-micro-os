@@ -22,6 +22,7 @@ use super::fan::{
 use super::{Random, bytes};
 
 const BREAKS: usize = 200;
+const TURN_MS: u32 = limits::TURN_MS;
 /// After this time without the other side, a connection is gone.
 const SUPERVISION_MS: u32 = 4_000;
 
@@ -101,6 +102,9 @@ struct Device {
     turns: bool,
     /// How many leases of the motor were given, without renewals.
     given: u32,
+    /// The phone that was refused because another one held the motor, and the end of its turn. From what
+    /// the phones were told, and not from `Leases`.
+    asked: Option<(u32, u32)>,
     /// How often a phone made it faster.
     faster: [u32; 2],
 }
@@ -121,6 +125,7 @@ impl Device {
             holder: None,
             turns: false,
             given: 0,
+            asked: None,
             faster: [0; 2],
         };
         device.set(&Speed { level: 0 });
@@ -168,6 +173,7 @@ impl Device {
             self.state.end(&link.connection);
             self.readings.end(&link.connection);
             self.leases.end(&link.connection);
+            self.asked = self.asked.filter(|a| a.0 != link.connection.id());
         }
     }
 
@@ -178,6 +184,10 @@ impl Device {
             assert_eq!(self.holder, Some(end.connection), "an end came twice");
             self.holder = None;
             self.turns = false;
+            if let Some((_, until)) = &mut self.asked {
+                let left = until.wrapping_sub(now) as i32;
+                *until = now.wrapping_add(left.max(TURN_MS as i32) as u32);
+            }
             seen.ends[end.by as usize] += 1;
             let mut links = self.links.iter_mut().flatten();
             let link = links.find(|l| l.connection.id() == end.connection);
@@ -221,21 +231,45 @@ impl Device {
             }
             Received::Auris(ticket, Request::Take(take)) => {
                 let answer = self.leases.take(connection, ticket, &take, now).unwrap();
+                // The other phone that waits, if its turn is not over.
+                let waits = self.asked.filter(|(other, until)| {
+                    let over = self.holder.is_none() && until.wrapping_sub(now) as i32 <= 0;
+                    *other != id && !over
+                });
                 if answer[1] == 129 {
                     assert!([None, Some(id)].contains(&self.holder), "two phones steer");
+                    assert_eq!(waits, None, "it was not its turn");
                     if self.holder.is_some() {
                         seen.renewed += 1;
                     } else {
+                        assert!(!self.turns, "the output was not off");
                         self.given += 1;
+                        seen.turns += u32::from(self.asked.is_some_and(|a| a.0 == id));
+                        seen.missed += u32::from(self.asked.is_some_and(|a| a.0 != id));
                     }
+                    self.asked = None;
                     self.holder = Some(id);
                 } else {
                     assert_eq!(answer[4], Reason::LeaseTaken as u8);
-                    seen.taken += 1;
+                    let wait = u32::from_le_bytes(answer[5..9].try_into().unwrap());
+                    assert!(wait > 0 && wait <= 2_000 + TURN_MS, "{wait}");
+                    if self.holder.is_none_or(|holder| holder == id) {
+                        assert!(waits.is_some(), "refused, but nobody waits");
+                        seen.not_renewed += u32::from(self.holder.is_some());
+                        seen.too_early += u32::from(self.holder.is_none());
+                    } else {
+                        let until = now.wrapping_add(wait + TURN_MS);
+                        self.asked.get_or_insert((id, until));
+                        seen.taken += 1;
+                    }
                 }
                 Some(answer)
             }
             Received::Auris(ticket, Request::Release(release)) => {
+                if self.asked.is_some_and(|a| a.0 == id) {
+                    self.asked = None;
+                    seen.given_up += 1;
+                }
                 self.leases.release(connection, ticket, &release, now)
             }
             Received::Auris(_, other) => panic!("{other:?}"),
@@ -387,6 +421,8 @@ struct Phone {
     /// Nobody knows whether these happened.
     again: Vec<Want>,
     holds: bool,
+    /// Whether the person wants to steer. Otherwise the phone never asks for the lease.
+    steers: bool,
     last_count: Option<u16>,
     /// One in so many steps, it takes a frame.
     pace: usize,
@@ -408,6 +444,7 @@ impl Phone {
             waiting: BTreeMap::new(),
             again: Vec::new(),
             holds: false,
+            steers: true,
             last_count: None,
             pace,
             faster: [0; 2],
@@ -514,10 +551,21 @@ impl Phone {
         if !self.app.current || self.waiting.len() >= 3 {
             return;
         }
+        // Someone who has asked for the lease can lose interest.
+        if random.one_in(20) {
+            self.steers = !self.steers;
+        }
         let want = match random.below(12) {
-            0..5 if !self.holds => Want::Take(500 + random.below(4_000) as u16),
+            0..5 if !self.holds && self.steers => Want::Take(500 + random.below(4_000) as u16),
+            // Not needed any more, or a reply was lost.
+            5 if !self.holds && random.one_in(3) => Want::Release,
+            // It lets go, and at once wants it again. The commands before that still wait.
+            0 if self.waiting.len() < 2 => {
+                self.ask(Want::Release);
+                Want::Take(1_000)
+            }
             0 => Want::Release,
-            1 => Want::Take(1_000),
+            1 if self.steers => Want::Take(1_000),
             2..6 => Want::Speed(random.below(100) as u8),
             6..9 => Want::Faster,
             _ => Want::Rename("x".repeat(random.below(40)) + "y"),
@@ -539,6 +587,17 @@ struct Seen {
     ends: [u32; 3],
     renewed: u32,
     taken: u32,
+    /// The holder wanted to renew while another phone waited.
+    not_renewed: u32,
+    /// The phone that waited got the lease.
+    turns: u32,
+    /// It did not come in time, and another one got it.
+    missed: u32,
+    given_up: u32,
+    /// Another phone came during its turn.
+    too_early: u32,
+    /// Breaks of a phone that waited.
+    while_it_waited: u32,
     too_late: u32,
     /// Commands that came under a lease that ended, while their phone holds a new one.
     of_an_old_lease: u32,
@@ -674,7 +733,9 @@ impl World {
             let within = |frames: &VecDeque<Vec<u8>>| frames.front().is_some_and(|f| f[0] < 0x80);
             seen.in_a_message[0] += u32::from(within(&phone.to_device));
             seen.in_a_message[1] += u32::from(within(&link.outbox) || within(&phone.to_phone));
-            seen.with_a_lease += u32::from(self.device.holder == Some(link.connection.id()));
+            let id = link.connection.id();
+            seen.with_a_lease += u32::from(self.device.holder == Some(id));
+            seen.while_it_waited += u32::from(self.device.asked.is_some_and(|a| a.0 == id));
         }
         match kind {
             // The phone leaves.
@@ -766,7 +827,7 @@ fn two_hundred_disconnects() {
         let mut world = World::new(seed, now);
         world.settle();
         for number in 0..BREAKS {
-            for _ in 0..world.random.below(80) {
+            for _ in 0..world.random.below(200) {
                 world.step(true);
             }
             let (kind, at) = (number % 4, number / 4 % 2);
@@ -799,6 +860,9 @@ fn two_hundred_disconnects() {
         assert!(seen.in_a_message.iter().all(|n| *n > 0), "{seen:?}");
         assert!(seen.ends.iter().all(|n| *n > 5), "{seen:?}");
         assert!(seen.renewed > 5 && seen.taken > 5, "{seen:?}");
+        assert!(seen.not_renewed > 5 && seen.turns > 5, "{seen:?}");
+        assert!(seen.missed > 0 && seen.given_up > 5, "{seen:?}");
+        assert!(seen.too_early > 5 && seen.while_it_waited > 0, "{seen:?}");
         assert!(seen.too_late > 0 && seen.not_known > 5, "{seen:?}");
         assert!(seen.of_an_old_lease > 0, "{seen:?}");
         assert!(seen.repeated > 5 && seen.readings > 500, "{seen:?}");
@@ -865,5 +929,5 @@ fn sizes_in_memory() {
     }
     let state = size_of::<auris_protocol::State<All, 16, 256>>();
     let readings = size_of::<auris_protocol::Readings<{ limits::TELEMETRY - 4 }>>();
-    assert_eq!((state, readings, size_of::<Leases<1>>()), (536, 560, 28));
+    assert_eq!((state, readings, size_of::<Leases<1>>()), (536, 560, 44));
 }
