@@ -232,6 +232,7 @@ the same work as an item from the PRD, the two are joined then.
   Not covered: what a driver says about its stack, buffers and heap is not compared with anything, and neither are `interrupt` and `exclusive`. Auris has no device interface yet, so that check was seen only with made-up packages. The checks for a missing bus or analog input were seen only with made-up targets. A board file cannot name the driver of another package yet.
 - [ ] Private registry
 - [ ] C driver
+  Done when: a package with C source of its own, a build script and a Rust adapter builds with `auris build` in a project outside this repository, and passes its tests on the computer and on the ESP32. Between C and Rust there are only fixed-width types, opaque handles, explicit sizes and status codes. The adapter gives the C code its bus and its delay. The metadata, the build report and the page of the package say that it contains C, which shares the memory of the firmware and can corrupt it.
 - [ ] Power service
 - [ ] **D-01** One native driver and one C driver installed as packages and tested
 - [ ] **P-01** Battery and mains builds work, and turning power off removes its code
