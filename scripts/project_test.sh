@@ -41,7 +41,7 @@ no_paths() {
   done
 }
 
-cargo build --locked -p auris-cli --target-dir target/host
+cargo build --locked -p auris-cli -p auris-pack --target-dir target/host
 rm -rf "$work" "$result/flash.bin"
 mkdir "$work"
 cd "$work"
@@ -91,6 +91,7 @@ assert report["main_stack_bytes"] + main["used_bytes"] == main["size_bytes"]
 flash = sum(p["flash_bytes"] for p in report["packages"])
 flash += report["unnamed_flash_bytes"] + report["padding_bytes"]
 assert flash == build["program_bytes"] == report["budgets"][0]["bytes"]
+assert build["program_bytes"] < 50 * 1024 and report["padding_bytes"] < 256, report["budgets"]
 END
 cmp "$result/report.json" "$work/report.json" || fail "the same program gave another report"
 no_paths_in_report() {
@@ -226,8 +227,6 @@ refuses 1 "that are not allowed: esp-hal (used by device)"
 # With the radio driver, its closed libraries are allowed, but only the driver may use them.
 sed "s|^auris = .*|&\nauris-radio-esp32 = { path = \"$repo/ports/esp32/radio\" }\nauris-chip-esp32 = { path = \"$repo/ports/esp32/chip\" }|" "$work/Cargo.toml" >Cargo.toml
 # The program has to start the radio, or the linker would leave the libraries out.
-cp build.rs "$work/build.rs"
-sed 's|^\(.*\)-Tauris-kernel.x\(.*\)|&\n\1-Tauris-radio.x\2|' "$work/build.rs" >build.rs
 cat >>src/main.rs <<'END'
 fn radio(cx: &ThreadCx) {
     // SAFETY: this program never runs.
@@ -244,11 +243,23 @@ cp "$work/radio.toml" Cargo.toml
 refuses 1 "that are not allowed: esp-wifi-sys-esp32 (used by device)"
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs
-cp "$work/build.rs" build.rs
 
 echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 refuses 1 "error[E0308]: mismatched types"
 cp "$work/main.rs" src/main.rs
+
+# Fills the program up to the limit of the profile, builds it, and prints the numbers for `fill`.
+full_program() {
+  fill 16 16 16 16 16 16
+  auris build >&2
+  /usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+budget = json.load(open(sys.argv[1]))["budgets"][0]
+left = budget["limit_bytes"] - budget["bytes"]
+# Most of it as constants, because code reaches only 256 KiB far for its own.
+print(16 + left // 65536 * 65536, 16 + left % 65536, 16, 16, 16, 16)
+END
+}
 
 # Every budget, full and then a little over. In bytes: constants, data between the code,
 # main data RAM, upper data RAM, instruction RAM, RTC memory.
@@ -271,8 +282,9 @@ full=$(/usr/bin/python3 -I - "$result/report.json" <<'END'
 import json, sys
 left = [b["limit_bytes"] - b["bytes"] for b in json.load(open(sys.argv[1]))["budgets"]]
 program, _, main, upper, code, rtc = left
-# Full instruction RAM is in the program too, but first fills the padding, so measure again then.
-print(16, 16, *(16 + n for n in (main, upper, code, rtc)))
+# Full instruction RAM is in the program too, so measure again then.
+# Main data RAM fills up in steps of 64 bytes, because one variable starts on such an address.
+print(16, 16, *(16 + n for n in (main // 64 * 64, upper, code, rtc)))
 END
 )
 fill $full
@@ -281,24 +293,74 @@ full=$(/usr/bin/python3 -I - "$result/report.json" $full <<'END'
 import json, sys
 budgets = json.load(open(sys.argv[1]))["budgets"]
 left = [b["limit_bytes"] - b["bytes"] for b in budgets]
-# A page of constants moves everything behind it by a page.
+# Most of it as constants, because code reaches only 256 KiB far for its own.
 print(16 + left[0] // 65536 * 65536, 16 + left[0] % 65536, *sys.argv[4:])
 END
 )
 echo "full: $full"
 fill $full
 auris build
-/usr/bin/python3 -I - "$result/report.json" <<'END'
+main_left=$(/usr/bin/python3 -I - "$result/report.json" <<'END'
 import json, sys
 for budget in json.load(open(sys.argv[1]))["budgets"]:
     left = budget["limit_bytes"] - budget["bytes"]
-    # Main data RAM fills up in steps of 64 bytes, because one variable starts on such an address.
     most = {"bootloader": 49152, "main data RAM": 63}.get(budget["name"], 0)
     assert budget["ok"] and 0 <= left <= most, budget
+    if budget["name"] == "main data RAM":
+        print(left)
+END
+)
+# Constants that end around the start of a flash page. The code has to follow them directly: there
+# must be no filler of up to 64 KiB, which espflash adds if an address does not fit.
+fill 16 16 16 16 16 16
+auris build >/dev/null
+to_page=$(/usr/bin/python3 -I - "$result/app.bin" <<'END'
+import struct, sys
+address, length = struct.unpack_from("<II", open(sys.argv[1], "rb").read(), 24)
+assert address == 0x3F400020
+print(16 + 0x10000 - 0x20 - length)
+END
+)
+for past in -12 -8 -4 0 4 32 36 40; do
+  fill $((to_page + past)) 16 16 16 16 16
+  auris build >/dev/null
+  /usr/bin/python3 -I - "$result/app.bin" "$past" <<'END'
+import struct, sys
+app, past, at, parts = open(sys.argv[1], "rb").read(), int(sys.argv[2]), 24, []
+for _ in range(app[1]):
+    address, length = struct.unpack_from("<II", app, at)
+    parts.append((address, at + 8, at + 8 + length))
+    at += 8 + length
+(_, _, constants_end), (code, code_at, _) = parts[:2]
+# espflash wants at least 36 bytes in the last page.
+assert constants_end == 0x10000 + (past if past < 0 else max(past, 36)), hex(constants_end)
+assert code >> 16 == 0x400D and code % 65536 == code_at % 65536 and code_at == constants_end + 8
+assert all(address for address, _, _ in parts), parts
+END
+done
+# A constant with a large alignment must not move the others away from the headers. That could bring
+# up to 64 KiB of filler back, depending on the parts in RAM.
+cat "$work/main.rs" - >src/main.rs <<'END'
+#[repr(align(64))]
+struct Wide([u32; 16]);
+#[used]
+static WIDE: Wide = Wide([7; 16]);
+END
+auris build >/dev/null
+/usr/bin/python3 -I - "$result/app.bin" <<'END'
+import struct, sys
+app = open(sys.argv[1], "rb").read()
+constants, length = struct.unpack_from("<II", app, 24)
+code, = struct.unpack_from("<I", app, 32 + length)
+assert constants == 0x3F400020 and code == 0x400D0000 + 40 + length, (hex(constants), hex(code))
 END
 read -r constants code main upper iram rtc <<<"$full"
 fill "$constants" $((code + 16)) "$main" "$upper" "$iram" "$rtc"
 refuses 4 "the program is 705 KiB, but the limit is 704 KiB. Make it 16 bytes smaller"
+# What takes the memory can still be seen, with the reason.
+out=$(auris inspect memory 2>&1) || fail "inspect memory needs a program that fits"
+grep -qF "refuses this program: the program is 705 KiB" <<<"$out" || { echo "$out"; fail "no reason"; }
+grep -qF "main stack, which gets the rest" <<<"$out" || { echo "$out"; fail "no stacks"; }
 /usr/bin/python3 -I - "$result/report.json" <<'END'
 import json, sys
 over = [b["name"] for b in json.load(open(sys.argv[1]))["budgets"] if not b["ok"]]
@@ -311,7 +373,7 @@ done
 fill 16 16 $((main + 64)) 16 16 16
 refuses 4 "main data RAM has less than 8 KiB left for the main stack"
 fill 16 16 $((main + 8192 + 64)) 16 16 16
-refuses 4 "main data RAM is 16 bytes over its limit"
+refuses 4 "main data RAM is $((64 - main_left)) bytes over its limit"
 cp "$work/main.rs" src/main.rs
 
 # A project with a library of its own. It is one package in the report, not two.
@@ -342,6 +404,31 @@ assert devices == ["action_button", "battery", "liquid_sensor", "power_button", 
 asked = [c["name"] for c in report["optional_code"] if c["compiled"]]
 assert asked == ["ADC"], asked
 END
+# The commands that show parts of this report. They say the same as the build, and keep its result.
+auris inspect memory
+auris inspect memory --json >"$work/memory.json"
+auris explain battery
+auris explain battery --json >"$work/battery.json"
+auris explain auris_kernel --json >"$work/kernel.json"
+[ -e "$result/flash.bin" ] || fail "inspect or explain removed flash.bin"
+/usr/bin/python3 -I - "$result/report.json" "$work"/{memory,battery,kernel}.json <<'END'
+import json, sys
+report, memory, battery, kernel = (json.load(open(name)) for name in sys.argv[1:])
+assert memory["ok"] and memory["name"] == "device" and memory["build_refused"] is None
+for field in ("memory", "main_stack_bytes", "stacks", "largest_in_memory", "packages"):
+    assert memory[field] == report[field], field
+# The name of a device, and also of optional code that is not there.
+code, device, driver = battery["found"]
+assert (code["kind"], code["compiled"]) == ("optional_code", False), code
+assert (device["driver"], device["place"]) == ("auris-adc-voltage", "GPIO34"), device
+assert driver["devices"] == ["battery"] and driver["in_image"], driver
+[kernel] = kernel["found"]
+assert kernel["path"] == ["device", "auris", "auris-kernel"], kernel
+same = next(p for p in report["packages"] if p["name"] == "auris-kernel")
+assert same.items() <= kernel.items(), kernel
+END
+if out=$(auris explain auris-kernl 2>&1); then fail "it explained an unknown name"; fi
+grep -qF "Did you mean auris-kernel?" <<<"$out" || { echo "$out"; fail "no hint"; }
 rm src/states.rs
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
@@ -371,6 +458,9 @@ refuses 1 "radio code (trouble-host), ADC code (fast-adc1), update code (auris-u
 if /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"; then
   fail "the list of known code let something else in"
 fi
+# Even then, it can be explained who brings it.
+out=$(auris explain trouble-host 2>&1) || fail "a refused program cannot be explained"
+grep -qF "why       device -> helper -> trouble-host" <<<"$out" || { echo "$out"; fail "wrong reason"; }
 # The project may ask for one of them, and then only the others are refused.
 echo "fast-adc1 = { path = \"$work/fast-adc1\" }" >"$work/line"
 sed -i.bak "/^helper = /r $work/line" Cargo.toml
@@ -380,9 +470,128 @@ cp "$work/Cargo.toml" Cargo.toml
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 
-# An espflash that makes random data.
+# The decorators add nothing: a program with them is the same to the byte as one with their code written
+# by hand.
+for way in by_hand decorators; do
+  cp "$repo/crates/auris/tests/same_bytes/$way.rs" src/main.rs
+  auris build >/dev/null
+  cp "$CARGO_TARGET_DIR/$built/device" "$work/$way.elf"
+done
+/usr/bin/python3 -I "$repo/scripts/same_bytes.py" "$work/by_hand.elf" "$work/decorators.elf"
+cp "$work/main.rs" src/main.rs
+
+# Async tasks need the feature `async`, and no package beside `auris`. The first build has dropped what
+# they need from the project's Cargo.lock, so it starts from that of Auris again.
+cp Cargo.lock "$work/Cargo.lock"
+cp "$repo/Cargo.lock" Cargo.lock
+sed 's/"esp32"/"esp32", "async"/' "$work/Cargo.toml" >Cargo.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+#![forbid(unsafe_code)]
+
+use auris::{Spawner, embassy_time::Timer, println};
+
+#[auris::main(priority = 10, stack = 16384)]
+async fn main(spawner: Spawner) {
+    spawner.spawn(blink().unwrap());
+}
+
+#[auris::task]
+async fn blink() {
+    loop {
+        Timer::after_millis(500).await;
+        println!("half a second");
+    }
+}
+END
+CARGO_NET_OFFLINE=true auris build
+no_paths_in_report
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+used = {p["name"] for p in report["packages"] if p["in_image"]}
+assert {"auris-async", "embassy-executor"} <= used, used
+assert report["budgets"][0]["bytes"] < 50 * 1024, report["budgets"]
+END
+# A Bluetooth device needs only the feature `bluetooth`, and nothing in the build script.
+sed 's/"esp32"/"esp32", "bluetooth"/' "$work/Cargo.toml" >Cargo.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+#![forbid(unsafe_code)]
+
+use auris::{
+    ThreadCx,
+    bluetooth::{self, Bluetooth, Device, Event},
+};
+
+#[bluetooth::device(name = "Auris lamp")]
+struct Lamp {
+    light: Light,
+}
+
+#[bluetooth::service(uuid = "6b2f0010-7f0a-4c39-9d3c-1f6a3d1c5e20")]
+struct Light {
+    #[value(uuid = "6b2f0011-7f0a-4c39-9d3c-1f6a3d1c5e20", read, write)]
+    on: bool,
+}
+
+#[auris::main(priority = 10, stack = 16384)]
+fn main(cx: ThreadCx) -> ! {
+    // This blocks, so it cannot be in an async task.
+    let bluetooth = bluetooth::start(&cx).expect("the radio starts");
+    auris::run_tasks(&cx, |spawner| spawner.spawn(lamp(bluetooth).unwrap()))
+}
+
+#[auris::task]
+async fn lamp(bluetooth: Bluetooth) {
+    let ended = Lamp::run(bluetooth, serve).await;
+    panic!("Bluetooth has stopped: {ended:?}");
+}
+
+async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
+    loop {
+        let phone = match lamp.advertise().await {
+            Ok(phone) => phone,
+            Err(error) => return error,
+        };
+        loop {
+            match phone.next().await {
+                Event::Write(write) => {
+                    if let Some(on) = write.get(&lamp.light.on) {
+                        auris::println!("light {on}");
+                    }
+                    write.accept().await;
+                }
+                Event::Disconnected(_) => break,
+                _ => {}
+            }
+        }
+    }
+}
+END
+CARGO_NET_OFFLINE=true auris build
+no_paths_in_report
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+used = {p["name"] for p in report["packages"] if p["in_image"]}
+assert {"auris-bluetooth", "auris-bluetooth-device", "auris-radio-esp32", "trouble-host"} <= used, used
+radio = next(c for c in report["optional_code"] if c["name"] == "radio")
+assert radio["compiled"] and radio["asked_by"] == ["the feature bluetooth of auris in Cargo.toml"], radio
+budgets = {b["name"]: b for b in report["budgets"]}
+assert all(b["ok"] for b in budgets.values()), budgets
+# The heap of the radio.
+assert budgets["upper data RAM"]["bytes"] >= 48 * 1024, budgets
+END
+cp "$work/Cargo.lock" Cargo.lock
+cp "$work/Cargo.toml" Cargo.toml
+cp "$work/main.rs" src/main.rs
+
+# An espflash that makes random data. As much as a bootloader may have, and more than the program.
 mkdir "$work/bin"
-printf '#!/bin/bash\n[ "$1" != --version ] || { echo "espflash 4.7.0"; exit; }\nhead -c 40960 /dev/urandom >"${@: -1}"\n' >"$work/bin/espflash"
+printf '#!/bin/bash\n[ "$1" != --version ] || { echo "espflash 4.7.0"; exit; }\nhead -c 49152 /dev/urandom >"${@: -1}"\n' >"$work/bin/espflash"
 chmod +x "$work/bin/espflash"
 fake=$work/bin: refuses 1 "is not a program that the ESP32 bootloader can load"
 
@@ -413,6 +622,133 @@ echo 'fn wrong() -> u32 { "text" }' >>src/main.rs
 if fake=$work/bin: auris flash --port "$work/port"; then fail "a broken program was written"; fi
 [ "$(wc -l <"$work/writes")" -eq 2 ] || fail "it wrote after a failed build"
 cp "$work/main.rs" src/main.rs
+
+# The compiler has to get the layout too, not only what puts the parts together. Its mark is a
+# number that the code compares with, so it is in the bootloader and in the program. A program for
+# Nano has no other version to look at, so it has no mark.
+only_mark() {
+  local file mark
+  for file in "$result/bootloader.bin" "$result/app.bin"; do
+    for mark in ES32 EL1M EL5K EN25; do
+      if LC_ALL=C grep -qaF $mark "$file"; then
+        [ $mark = "$1" ] || fail "$file is compiled for $mark, not $1"
+      elif [ "$1:$file" != "EN25:$result/app.bin" ]; then
+        [ $mark != "$1" ] || fail "$file is not compiled for $1"
+      fi
+    done
+  done
+}
+
+# Lite in both sizes, and Nano. The stand-in has Micro at first, then 1 MB, 512 KB and 256 KB, and
+# then Micro again.
+micro_flash=$work/micro-flash.bin
+auris build >/dev/null
+only_mark ES32
+command cp -f "$result/flash.bin" "$micro_flash"
+cp auris.toml "$work/auris.toml"
+choose() { sed "s/^profile = .*/profile = \"$1\"\nflash_size = \"$2\"/" "$work/auris.toml" >auris.toml; }
+# What is behind the profile must stay, whatever it is.
+/usr/bin/python3 -I - "$work/board" <<'END'
+import sys
+board = open(sys.argv[1], "r+b")
+board.seek(0x100000)
+board.write(b"\x33" * 0x300000)
+END
+# `end` is where slot A ends, and `boot_end` where the write of the bootloader ends.
+for size in lite:1MB:lite-1m:0x80000:0x10000:444:EL1M lite:512KB:lite-512k:0x40000:0x10000:188:EL5K \
+  nano:256KB:nano:0x40000:0xA000:188:EN25; do
+  IFS=: read -r profile size layout end boot_end limit mark <<<"$size"
+  choose "$profile" "$size"
+  if fake=$work/bin: auris flash --no-build --port "$work/port" 2>"$work/other"; then
+    fail "it wrote a build for another layout"
+  fi
+  grep -qF "profile was " "$work/other" || { cat "$work/other"; fail "no reason"; }
+  auris build --json >"$work/build.json"
+  only_mark "$mark"
+  AURIS_PROFILE=$layout "$repo/scripts/flash_file.sh" "$result/bootloader/$built/auris-bootloader-esp32" \
+    "$CARGO_TARGET_DIR/$built/device" 0.1.0 "$result/compare"
+  cmp "$result/flash.bin" "$result/compare/all.img"
+  no_paths "$result/flash.bin"
+  "$repo/target/host/debug/auris-pack" check "$layout" <(cat "$result/flash.bin" "$result/flash.bin") >"$work/start"
+  grep -qx "bootloader number [1-9][0-9]*" "$work/start" || { cat "$work/start"; fail "the bootloader has no number"; }
+  grep -qF "slot A" "$work/start" || { cat "$work/start"; fail "the bootloader does not start it"; }
+  cp "$work/board" "$work/before"
+  : >"$work/writes"
+  fake=$work/bin: auris flash --no-build --port "$work/port"
+  [ "$(paste -sd ' ' "$work/writes")" = "0x10000 0x1000" ] || fail "wrong writes: $(cat "$work/writes")"
+  command cp -f "$result/app.bin" "$work/program.bin"
+  command cp -f "$result/report.json" "$work/report.json"
+  /usr/bin/python3 -I - "$work" "$result/flash.bin" "$end" "$boot_end" "$limit" "$profile" "$size" <<'END'
+import json, sys
+work, flash, end, boot_end, limit, profile, size = sys.argv[1:]
+before, board, flash = (open(f, "rb").read() for f in (f"{work}/before", f"{work}/board", flash))
+end, boot_end = int(end, 0), int(boot_end, 0)
+assert len(board) == 4 << 20 and len(flash) == end
+assert board[0x1000:boot_end] == flash[0x1000:boot_end]
+assert board[0x10000:end] == flash[0x10000:]
+for kept in (slice(0, 0x1000), slice(boot_end, 0x10000), slice(end, None)):
+    assert board[kept] == before[kept], kept
+# Both images say 1 MB, the smallest that there is.
+assert [flash[at + 3] >> 4 for at in (0x1000, 0x10000)] == [0, 0]
+build = json.load(open(f"{work}/build.json"))
+assert (build["profile"], build["flash_size"]) == (profile, size), build
+assert build["program_limit"] == int(limit) * 1024, build
+# Only two slots need the thread that ends a trial. It has a stack of its own.
+program = open(f"{work}/program.bin", "rb").read()
+assert (b"auris trial" in program) == (profile != "nano")
+assert len(json.load(open(f"{work}/report.json"))["stacks"]) == (3 if profile == "nano" else 4)
+END
+  # The largest program, to the last byte, and then one word more.
+  full=$(full_program)
+  fill $full
+  auris build
+  /usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+program = json.load(open(sys.argv[1]))["budgets"][0]
+assert program["bytes"] == program["limit_bytes"], program
+END
+  read -r constants code _ <<<"$full"
+  fill "$constants" $((code + 16)) 16 16 16 16
+  refuses 4 "the program is $((limit + 1)) KiB, but the limit is $limit KiB. Make it 16 bytes smaller"
+  cp "$work/main.rs" src/main.rs
+  # For the next one to refuse.
+  auris build >/dev/null
+done
+for wrong in 'lite"' 'lite"\nflash_size = "2MB"' 'micro"\nflash_size = "1MB"' 'nano"\nflash_size = "32KB"' 'edge"'; do
+  sed "s/^profile = .*/profile = \"$wrong/" "$work/auris.toml" >auris.toml
+  # These settings stop everything before the build, so an old program stays, but cannot be written.
+  : >"$work/writes"
+  if fake=$work/bin: auris flash --no-build --port "$work/port" 2>/dev/null; then fail "wrong settings"; fi
+  [ ! -s "$work/writes" ] || fail "it wrote with wrong settings"
+  rm -f "$result/flash.bin"
+  case $wrong in
+    edge*) refuses 1 "the profile edge is planned and does not work yet. Use nano, lite or micro" ;;
+    nano*) refuses 1 "the profile nano takes 256KB of flash, not 32KB" ;;
+    micro*) refuses 1 "the profile micro takes 2MB of flash, not 1MB" ;;
+    *MB*) refuses 1 "the profile lite takes 1MB or 512KB of flash, not 2MB" ;;
+    *) refuses 1 "the profile lite needs a flash_size, which is 1MB or 512KB" ;;
+  esac
+done
+# A layout that only Cargo.toml asks for.
+cp "$work/auris.toml" auris.toml
+sed 's/^\(auris = .*features = \[\)/\1"lite-1m", /' "$work/Cargo.toml" >Cargo.toml
+refuses 1 "a Cargo.toml asks for the flash layout lite-1m, but auris.toml says micro"
+for other in "lite 512KB" "nano 256KB"; do
+  choose $other
+  refuses 1 "chooses nano, lite-512k or lite-1m, so leave all of them out of Cargo.toml"
+done
+cp "$work/auris.toml" auris.toml
+cp "$work/Cargo.toml" Cargo.toml
+# Micro again, after the others were built in the same folder.
+fake=$work/bin: auris flash --port "$work/port"
+cmp "$result/flash.bin" "$micro_flash" || fail "Micro is not the same after the others"
+/usr/bin/python3 -I - "$work/board" "$micro_flash" <<'END'
+import sys
+board, flash = (open(name, "rb").read() for name in sys.argv[1:])
+assert board[0x1000:0x12000] == flash[0x1000:0x12000]
+assert board[0x20000:0x100000] == flash[0x20000:]
+assert board[0x100000:] == b"\x33" * 0x300000
+END
 
 # Leaves a good build behind.
 auris build

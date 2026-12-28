@@ -12,6 +12,8 @@ pub struct Extra {
     words: &'static [&'static str],
     /// Packages whose names do not say it.
     known: &'static [&'static str],
+    /// The feature of the `auris` package that asks for it.
+    feature: Option<&'static str>,
 }
 
 pub const EXTRAS: [Extra; 4] = [
@@ -27,21 +29,25 @@ pub const EXTRAS: [Extra; 4] = [
             "bluedroid",
         ],
         known: &["trouble-host", "esp-phy"],
+        feature: Some("bluetooth"),
     },
     Extra {
         name: "ADC",
         words: &["adc"],
         known: &[],
+        feature: None,
     },
     Extra {
         name: "update",
         words: &["update", "updates", "updater", "ota"],
         known: &[],
+        feature: Some("update"),
     },
     Extra {
         name: "battery",
         words: &["battery", "power", "charger"],
         known: &[],
+        feature: None,
     },
 ];
 
@@ -113,6 +119,15 @@ impl Extra {
         }
         found.sort();
         found.dedup();
+        if let Some(feature) = self.feature {
+            let asks = |(user, features): &(String, Vec<String>)| {
+                user == root && features.iter().any(|f| f == feature)
+            };
+            let auris = packages.iter().filter(|p| p.auris && p.name == "auris");
+            if auris.flat_map(|p| &p.used_by).any(asks) {
+                asked_by.push(format!("the feature {feature} of auris in Cargo.toml"));
+            }
+        }
         // The services for the others do not work yet, so nothing but Cargo.toml can ask for them.
         if self.name == "ADC" {
             let devices = board.devices.iter().filter(|d| d.kind == "VoltageInput");
@@ -263,6 +278,28 @@ mod tests {
         assert_eq!(unwanted(None, NO_FILE, name, &none), expected);
         let radio = ("auris_chip_esp32", "radio.rs");
         assert!(unwanted(None, radio, "", &none).starts_with("radio: "));
+        // Only the project itself can ask with a feature of `auris`.
+        for (name, package_name, file) in [
+            ("update", "auris-ota", "update.rs"),
+            ("radio", "auris-radio-esp32", "bluetooth.rs"),
+        ] {
+            let extra = EXTRAS.iter().find(|e| e.name == name).unwrap();
+            let feature = extra.feature.unwrap();
+            for (user, feature, wanted) in [
+                ("battery-lamp", feature, true),
+                ("battery-lamp", "print", false),
+                ("other", feature, false),
+            ] {
+                let auris = Package {
+                    used_by: vec![(user.into(), vec![feature.into()])],
+                    ..package("auris", true, "")
+                };
+                let packages = [auris, package(package_name, true, "auris-start-esp32")];
+                let files = [("auris_start_esp32", file)].into_iter();
+                let found = extra.find("battery-lamp", &packages, files, [].into_iter(), &none);
+                assert_eq!(found.is_unwanted(), !wanted, "{found:?}");
+            }
+        }
         // A device asks for the ADC, but not for the radio.
         let analog = board(&["VoltageInput"]);
         assert_eq!(unwanted(None, file, name, &analog), "");

@@ -72,6 +72,7 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const hero = one('.au-hero');
   const name = one('.au-name');
   const modules = all('.au-module');
+  const around = one('.au-ecosystem');
   const emulator = one('.au-emulator');
   const screens = all('.au-emulator > *');
   const layers = one('.au-layers');
@@ -82,8 +83,9 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const choice = one('.au-boards-ways > button');
   const numbers = all('.au-panels[data-count="3"] > *');
   const family = all('.au-family > *');
+  const rivals = one('.au-rivals');
   const closing = one('.au-closing');
-  if (!hero || !name || modules.length !== 5 || !emulator || !layers || !text || !boards || !choice || !closing) return null;
+  if (!hero || !name || modules.length !== 5 || !around || !emulator || !layers || !text || !boards || !choice || !rivals || !closing) return null;
   if (!slabs.length || !sides.length || !numbers.length || !family.length) return null;
 
   const width = origin.width;
@@ -136,39 +138,31 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   link(begin, through(name.top), hero.bottom, name.top, { first: true });
   reach(name);
   const [micro, kernel, cli, ota, connect] = modules;
-  const inTwo = (left: Box, y: number): Point[] => [
-    ...row(bundle(left.left + (left.right - left.left) * 0.7, 2, pitch), y),
-    ...row(bundle(corridor, 4, pitch).slice(2), y),
-  ];
   if (wide) {
     link(through(name.bottom), through(micro.top), name.bottom, micro.top);
-    for (const [above, below] of [[micro, kernel], [micro, cli], [kernel, ota], [cli, connect]]) {
+    for (const [above, below] of [[micro, kernel], [micro, cli], [kernel, ota], [cli, connect], [ota, around], [connect, around]]) {
+      const narrow = below === around ? above : below;
       const xs = [0.3, 0.7].flatMap((share) =>
-        bundle(below.left + (below.right - below.left) * share, 2, pitch),
+        bundle(narrow.left + (narrow.right - narrow.left) * share, 2, pitch),
       );
       for (const x of xs) {
         lanes.push({ path: `M${x} ${above.bottom}V${below.top}`, from: above.bottom, to: below.top });
         pins.push([x, above.bottom], [x, below.top]);
       }
     }
-    link(inTwo(ota, ota.bottom), row(bundle(port, count, pitch), emulator.top), ota.bottom, emulator.top);
   } else {
     link(through(name.bottom), through(micro.top), name.bottom, micro.top);
-    for (const [i, above] of modules.slice(0, -1).entries()) {
-      const below = modules[i + 1];
+    const column = [...modules, around];
+    for (const [i, above] of column.slice(0, -1).entries()) {
+      const below = column[i + 1];
       for (const x of bundle(port, count, pitch)) {
         lanes.push({ path: `M${x} ${above.bottom}V${below.top}`, from: above.bottom, to: below.top });
         pins.push([x, above.bottom], [x, below.top]);
       }
     }
-    link(
-      row(bundle(port, count, pitch), connect.bottom),
-      row(bundle(port, count, pitch), emulator.top),
-      connect.bottom,
-      emulator.top,
-    );
   }
-  for (const panel of [...modules, ...screens]) reach(panel);
+  link(through(around.bottom), through(emulator.top), around.bottom, emulator.top);
+  for (const panel of [...modules, around, ...screens]) reach(panel);
 
   // Onto the uppermost layer. The layers are drawn from the lowest to the uppermost.
   const upper = slabs[slabs.length - 1];
@@ -226,8 +220,15 @@ function plan(root: HTMLElement, circuit: Outlet[] | null): Plan | null {
   const centre = closing.middle;
   link(
     spread(family, 'bottom').map(([x]) => [x, profilesBox.bottom]),
-    row(bundle(centre, wide ? family.length : count, pitch), closing.top),
+    row(bundle(port, wide ? family.length : count, pitch), rivals.top),
     profilesBox.bottom,
+    rivals.top,
+  );
+  reach(rivals);
+  link(
+    row(bundle(centre, count, pitch), rivals.bottom),
+    row(bundle(centre, count, pitch), closing.top),
+    rivals.bottom,
     closing.top,
     { middle: centre },
   );

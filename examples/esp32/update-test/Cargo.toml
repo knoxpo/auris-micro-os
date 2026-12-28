@@ -1,0 +1,28 @@
+[package]
+name = "example-esp32-update-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Another program, to update to.
+second = []
+# One that crashes in its trial.
+broken = []
+# One that runs, but never passes its self-test.
+failing = []
+# One with the security epoch of the first version, which is lower than that of `second`.
+old-epoch = []
+# One that prints without a pause.
+loud = []
+
+[[bin]]
+name = "example-esp32-update-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "update"] }
+auris-chip-esp32.workspace = true

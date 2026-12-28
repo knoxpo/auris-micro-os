@@ -41,7 +41,7 @@ let (radio, calibration) = match Radio::start(&cx, &mut flash) {
 };
 ```
 
-The program needs `-Tauris-radio.x` in its build script, next to `-Tauris-kernel.x`. A [host](host.md) takes `radio` from here.
+The package brings its own linker script, so a program needs nothing more in its build script. A [host](host.md) takes `radio` from here.
 
 The radio has to be calibrated. The first start measures and stores the result at `0x012000` in flash, and later starts reuse it. Now and then the library refuses good stored data. Then the start measures again and stores the new result. The record has a checksum, and belongs to one chip and one version of the library. [`auris flash`](../cli/flash.md#what-it-writes) keeps it, and `scripts/run.sh` erases it.
 

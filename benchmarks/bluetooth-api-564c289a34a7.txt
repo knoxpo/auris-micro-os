@@ -1,0 +1,24 @@
+The Bluetooth API of the `auris` package after its review. Built on 28 December 2026.
+settings builds: before at 125b27cdd7a7, after at 564c289a34a7, example `bluetooth`, profile micro
+settings compiler and image: as in bluetooth-api-125b27cdd7a7.txt
+NOT RUN ON A BOARD. These are sizes from the build
+
+SIZES in bytes
+                               before    after
+image                          398368   400496
+code in flash                  295024   297016
+constants in flash              40248    40392
+main data RAM, zeroed at start  42180    42180
+largest frame of the task        3776     3776  of the 16384 bytes of stack
+`hello`, without Bluetooth      41856    41856
+The image is still 2144 bytes smaller than that of the example without the API, 402640.
+
+SEVERAL CONNECTIONS in the example after, with only `connections` changed
+                                    1        2        3
+image                          400496   400496   400784
+main data RAM, zeroed at start  42180    43076    43908
+largest frame of the task        3776     4496     5856
+
+IN THE EMULATOR, not hardware
+`async-test` passes in 1121 ms, with 43472 bytes of heap and 30476 of its 32768 bytes of stack. That stack
+also holds the hosts of two phones.

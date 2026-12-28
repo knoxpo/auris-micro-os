@@ -15,6 +15,24 @@ pub(crate) const REJECTED_AT: u32 = 28;
 /// A state word that is set. Erased flash reads as all ones, which is "not set".
 pub(crate) const SET: [u8; 4] = [0; 4];
 
+const BOOTLOADER_MAGIC: u32 = u32::from_le_bytes(*b"AUBL");
+pub const BOOTLOADER_MARK_LEN: usize = 12;
+
+/// What a bootloader holds to say its number. The port chooses a fixed place for it.
+pub const fn bootloader_mark(number: u32) -> [u32; BOOTLOADER_MARK_LEN / 4] {
+    [BOOTLOADER_MAGIC.to_le(), number.to_le(), (!number).to_le()]
+}
+
+/// The number in a mark. A bootloader from before there were numbers has no mark, and counts as 0.
+pub fn bootloader_number(mark: &[u8; BOOTLOADER_MARK_LEN]) -> u32 {
+    let number = word(mark, 4);
+    if word(mark, 0) == BOOTLOADER_MAGIC && word(mark, 8) == !number {
+        number
+    } else {
+        0
+    }
+}
+
 /// Describes the program in a slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageRecord {
@@ -27,6 +45,9 @@ pub struct ImageRecord {
 }
 
 impl ImageRecord {
+    /// Where the hash is in the record.
+    pub const SHA256_AT: u32 = 24;
+
     pub fn to_bytes(&self) -> [u8; IMAGE_RECORD_LEN] {
         let mut b = [0; IMAGE_RECORD_LEN];
         b[0..4].copy_from_slice(&IMAGE_MAGIC.to_le_bytes());
@@ -37,7 +58,7 @@ impl ImageRecord {
             b[16 + i * 2..18 + i * 2].copy_from_slice(&part.to_le_bytes());
         }
         // 22..24 is reserved and stays zero.
-        b[24..56].copy_from_slice(&self.sha256);
+        b[Self::SHA256_AT as usize..56].copy_from_slice(&self.sha256);
         let crc = crc32(&b[..56]);
         b[56..60].copy_from_slice(&crc.to_le_bytes());
         b
@@ -49,7 +70,7 @@ impl ImageRecord {
         }
         let part = |at: usize| u16::from_le_bytes([b[at], b[at + 1]]);
         let mut sha256 = [0; 32];
-        sha256.copy_from_slice(&b[24..56]);
+        sha256.copy_from_slice(&b[Self::SHA256_AT as usize..56]);
         Some(Self {
             target: word(b, 8),
             length: word(b, 12),
@@ -133,14 +154,18 @@ fn word(b: &[u8], at: usize) -> u32 {
 
 /// The common CRC-32, one bit at a time. The records are too short to need a table.
 pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = u32::MAX;
+    !crc32_add(u32::MAX, data)
+}
+
+/// Goes on with a CRC-32 that began with all ones. At its end, all bits are turned around.
+pub(crate) fn crc32_add(mut crc: u32, data: &[u8]) -> u32 {
     for &byte in data {
         crc ^= u32::from(byte);
         for _ in 0..8 {
             crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
         }
     }
-    !crc
+    crc
 }
 
 #[cfg(test)]
@@ -150,6 +175,30 @@ mod tests {
     #[test]
     fn crc_matches_the_published_check_value() {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    }
+
+    #[test]
+    fn a_bootloader_says_its_number() {
+        let bytes = |mark: [u32; 3]| {
+            let mut bytes = [0; BOOTLOADER_MARK_LEN];
+            for (to, word) in bytes.chunks_mut(4).zip(mark) {
+                to.copy_from_slice(&word.to_ne_bytes());
+            }
+            bytes
+        };
+        for number in [0, 1, 7, u32::MAX] {
+            let mark = bytes(bootloader_mark(number));
+            assert_eq!(bootloader_number(&mark), number);
+            for bit in 0..mark.len() * 8 {
+                let mut damaged = mark;
+                damaged[bit / 8] ^= 1 << (bit % 8);
+                assert_eq!(bootloader_number(&damaged), 0, "bit {bit}");
+            }
+        }
+        // An old bootloader has something else there.
+        assert_eq!(bootloader_number(&[0; 12]), 0);
+        assert_eq!(bootloader_number(&[0xFF; 12]), 0);
+        assert_eq!(bootloader_number(b"bootloader {"), 0);
     }
 
     #[test]

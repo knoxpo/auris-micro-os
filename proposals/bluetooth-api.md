@@ -1,0 +1,185 @@
+# Proposal: Bluetooth in the `auris` package
+
+Status: built on `feature/connect-bluetooth` and tested without a radio. Not agreed yet, and no phone has
+tried it. This is the first part of C1 in the
+[roadmap](../docs/roadmap.md). Everything above it, such as pairing with a label code and messages, is in
+the [proposal for the protocol](connect-protocol.md).
+
+Today a program that wants Bluetooth names six packages, starts the radio with `unsafe`, and sets up the
+host by hand. With the feature `bluetooth` of the `auris` package, it says what the device offers, and
+then waits for phones.
+
+## Before and after
+
+Before, shortened from `examples/esp32/bluetooth`:
+
+```rust
+#[gatt_server(connections_max = 1)]
+struct Server {
+    test: TestService,
+}
+
+#[gatt_service(uuid = "6b2f0000-7f0a-4c39-9d3c-1f6a3d1c5e20")]
+struct TestService {
+    #[characteristic(uuid = "6b2f0001-7f0a-4c39-9d3c-1f6a3d1c5e20", read, notify, permissions(encrypted))]
+    seconds: u32,
+}
+
+#[auris::main(priority = 10, stack = 16384)]
+fn main(cx: ThreadCx) -> ! {
+    static HCI: StaticCell<Hci<Radio>> = StaticCell::new();
+    // SAFETY: nothing else in this program uses flash commands.
+    let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
+    let (radio, _) = Radio::start(&cx, &mut flash).unwrap();
+    let hci = &*HCI.init(Hci::new(radio));
+    auris::run_tasks(&cx, |spawner| spawner.spawn(bluetooth(hci).unwrap()))
+}
+
+#[auris::task]
+async fn bluetooth(hci: &'static Hci<Radio>) {
+    let mut resources: HostResources<_, DefaultPacketPool, 1, 2> = HostResources::new();
+    let stack = trouble_host::new(ExternalController::<_, 1>::new(hci), &mut resources).build();
+    let mut runner = stack.runner();
+    let mut peripheral = stack.peripheral();
+    let server = Server::new_with_config(GapConfig::default("Auris")).unwrap();
+    join(runner.run(), async {
+        loop {
+            // Encode the advertisement, advertise, accept, attach the server, answer every event.
+        }
+    })
+    .await;
+}
+```
+
+After, with only `auris = { ..., features = ["esp32", "bluetooth"] }`. This is a whole program:
+
+```rust
+#![no_std]
+#![no_main]
+
+use auris::{
+    ThreadCx,
+    bluetooth::{self, Bluetooth, Device, Event},
+    embassy_futures::select::{Either, select},
+    embassy_time::{Duration, Instant, Timer},
+    println,
+};
+
+#[bluetooth::device(name = "Auris lamp")]
+struct Lamp {
+    light: Light,
+}
+
+#[bluetooth::service(uuid = "6b2f0010-7f0a-4c39-9d3c-1f6a3d1c5e20")]
+struct Light {
+    #[value(uuid = "6b2f0011-7f0a-4c39-9d3c-1f6a3d1c5e20", read, write, paired)]
+    on: bool,
+    /// Seconds since the start.
+    #[value(uuid = "6b2f0012-7f0a-4c39-9d3c-1f6a3d1c5e20", read, notify)]
+    seconds: u32,
+}
+
+#[auris::main(priority = 10, stack = 16384)]
+fn main(cx: ThreadCx) -> ! {
+    let bluetooth = bluetooth::start(&cx).expect("the radio starts");
+    auris::run_tasks(&cx, |spawner| spawner.spawn(lamp(bluetooth).unwrap()))
+}
+
+#[auris::task]
+async fn lamp(bluetooth: Bluetooth) {
+    let ended = Lamp::run(bluetooth, serve).await;
+    println!("Bluetooth has stopped: {ended:?}");
+}
+
+async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
+    // Phones can pair in the first minute only.
+    lamp.allow_pairing_until(Instant::now() + Duration::from_secs(60));
+    loop {
+        let phone = match lamp.advertise().await {
+            Ok(phone) => phone,
+            Err(error) => return error,
+        };
+        loop {
+            match select(phone.next(), Timer::after_secs(1)).await {
+                Either::First(Event::Write(write)) => {
+                    if let Some(on) = write.get(&lamp.light.on) {
+                        println!("light {on}");
+                    }
+                    write.accept().await;
+                }
+                Either::First(Event::Disconnected(reason)) => {
+                    println!("{reason:?}");
+                    break;
+                }
+                Either::First(_) => {}
+                Either::Second(()) => {
+                    let _ = phone.notify(&lamp.light.seconds, &(Instant::now().as_secs() as u32)).await;
+                }
+            }
+        }
+    }
+}
+```
+
+## What there is
+
+| | What it does |
+|---|---|
+| `#[bluetooth::device(name, connections)]` | On a struct of services. Gives it `run`. `connections` is 1 if it is not there |
+| `#[bluetooth::service(uuid)]` | On a struct of values. In the program, a field `on: bool` becomes a `Value<bool>` |
+| `#[value(uuid, read, write, write_without_response, notify, paired, initial)]` | What a phone may do with it. With `paired`, only over an encrypted link |
+| `bluetooth::start` | Starts the radio. It blocks, so it belongs in a plain main |
+| `Device` | `advertise`, `set` a value, `allow_pairing_until`. It also has the services |
+| `Phone` | One connection: `next` event, `notify`, `longest`. Dropping it disconnects |
+| `Event` | `Write`, `Paired`, `PairingFailed`, `Disconnected` |
+
+- The decorators work out all sizes, so the program names none. A name that is too long, a wrong UUID, or
+  a value that nobody can use does not compile.
+- A device has at most 10 values with `notify`, because the host has 64 bytes for what a phone has
+  subscribed to. More do not compile.
+- A write that does not fit the type is refused, and the program never sees it.
+- `advertise` stops when it is given up, so a program can advertise only while a button was pressed. A
+  phone that connects at that moment is disconnected.
+- After `Disconnected`, the program drops the `Phone`. Until then, the same phone is disconnected again
+  when it comes back, because the host has one list of subscriptions for each address.
+- If the program does not call `next` for a while, `Paired` can get lost, and the reason for the end. The
+  end itself does not.
+- With `connections = 2`, two tasks or two halves of a `join` each run a loop as above. While one has its
+  phone, the other advertises.
+- The advertisement holds the UUID of the first service, and the answer to a scan holds the name, as the
+  protocol wants it. A name can have up to 29 bytes.
+- The project does not change its build script. The radio package brings its own linker script.
+- More `connections` than the radio can hold, 3 on the ESP32, do not compile.
+
+## Pairing: what it does and does not do
+
+- **Nobody can pair until the program calls `allow_pairing_until`.** The [answers for the
+  protocol](connect-protocol.md#what-c1-has-to-find-out-first) say how the refusal works.
+- **Pairing proves nothing about who the phone is.** The device has no screen and no keys, so Bluetooth
+  only gives an encrypted link. The window makes it harder for others, but a phone nearby can use it too.
+  The label code of the protocol is what will prove the owner. It is not decided, so it is not here.
+- **Keys are not stored.** The phone pairs again on each connection, and a phone that has kept its own
+  key cannot use it. The device therefore tells the phone at pairing that it keeps none.
+
+## How it is built
+
+- `crates/bluetooth-device` holds all of it except the decorators, for any `Link`. So it runs on the
+  computer with two real hosts and no radio.
+- `crates/bluetooth` is the transport as before. It now also refuses pairing outside the window, because
+  every packet passes there.
+- Both packages work around four faults of TrouBLE 0.7.0, which nobody has reported to it yet. It panics on
+  a message about values that is too short. It accepts an MTU below 23. It compares a value that needs
+  pairing with a guess of a phone that has not paired. And it forgets the end of a connection if two
+  other events wait.
+- `auris::bluetooth` passes this on, with the radio of the chip filled in. The start package starts it.
+- The host stays TrouBLE, in the same version. No outside package is new.
+- `auris build` takes the feature as the wish for a radio, and counts the radio's heap in its budget.
+
+The `bluetooth` example written this way has 2,144 bytes less in flash than before, and 848 less in memory.
+A second connection takes 896 bytes. [The sizes](../benchmarks/bluetooth-api-564c289a34a7.txt)
+
+## Left out
+
+Stored keys, private addresses, passkeys, indications, long writes, a name that changes at run time, and
+the phone's side. Each can come later without changing what is here. A program that needs one of them now
+can still use TrouBLE directly, as before.

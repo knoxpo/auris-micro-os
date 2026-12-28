@@ -1,3 +1,5 @@
+import { phase4 } from './status';
+
 /*
  * The steps of an update, and what starts after a power cut in each of them, as in the table of
  * content/docs/ota/trial.md and in `choose` of crates/boot/src/lib.rs.
@@ -29,8 +31,8 @@ export function afterCut(at: number): { slot: 'A' | 'B'; text: string } {
 /** The way of an update from the source to a confirmed version. */
 export const path = [
   { name: 'Build', state: 'Works', text: 'auris build makes the image, with its version, its target and a SHA-256 over every byte.' },
-  { name: 'Sign', state: 'Planned', text: 'A signature shows that the image comes from you. Images are not signed yet.' },
-  { name: 'Send', state: 'Cable only', text: 'The image goes to the device over serial. A device in the field cannot receive one yet.' },
+  { name: 'Sign', state: phase4, text: 'A signature shows that the update comes from you. A device refuses one that was signed with another key. It passed on the board, and comes next.' },
+  { name: 'Send', state: 'Cable only', text: 'The image goes to the device by cable. Tested, and next: the program goes on running meanwhile, and a broken transfer goes on where it stopped. By radio is still to come.' },
   { name: 'Check', state: 'Works', text: 'Before each start, the bootloader checks the record, the target and every byte.' },
   { name: 'Try', state: 'Works', text: 'The new version gets a single start. The bootloader notes that before it jumps to it.' },
   { name: 'Confirm', state: 'Works', text: 'After five seconds, the program confirms itself. Otherwise the old one comes back at the next start.' },
@@ -68,6 +70,6 @@ export const outcomes: Array<{ name: string; text: string; steps: string[]; runs
     text: 'The others go on',
     steps: ['The bootloader starts version 2 and notes that the trial is used', 'One thread waits forever, but the system runs', 'Version 2 confirms itself after five seconds'],
     runs: 2,
-    note: 'This is a limit of the trial today. It notices a crash and a standstill, but not a thread that waits forever.',
+    note: 'This is a limit of the trial today. It notices a crash and a standstill, but not a thread that waits forever. A supervisor that does is tested, and comes next.',
   },
 ];

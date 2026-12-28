@@ -9,6 +9,13 @@ publish.workspace = true
 
 [features]
 panic-handler = []
+# Takes signed updates over the serial line.
+update = ["dep:auris-ota", "dep:auris-ota-link"]
+# Starts the Bluetooth radio.
+bluetooth = ["dep:auris-radio-esp32"]
+nano = ["auris-chip-esp32/nano"]
+lite-512k = ["auris-chip-esp32/lite-512k"]
+lite-1m = ["auris-chip-esp32/lite-1m"]
 
 [lib]
 test = false
@@ -20,4 +27,8 @@ auris-chip-esp32.workspace = true
 auris-crash.workspace = true
 auris-kernel.workspace = true
 auris-kernel-esp32.workspace = true
+auris-ota = { workspace = true, optional = true }
+auris-ota-link = { workspace = true, optional = true }
+auris-radio-esp32 = { workspace = true, optional = true }
 auris-runtime-esp32.workspace = true
+auris-supervisor.workspace = true

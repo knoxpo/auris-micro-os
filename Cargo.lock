@@ -27,14 +27,27 @@ name = "auris"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-adc-voltage",
+ "auris-async",
+ "auris-bluetooth",
+ "auris-bluetooth-device",
+ "auris-crash",
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
  "auris-macros",
  "auris-mock-indicator",
  "auris-start-esp32",
+ "auris-supervisor",
  "auris-vl53l0x",
+ "bt-hci",
+ "critical-section",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
  "embedded-hal 1.0.0",
+ "heapless",
+ "trouble-host",
 ]
 
 [[package]]
@@ -58,16 +71,20 @@ dependencies = [
 name = "auris-bluetooth"
 version = "0.1.0-preview.1"
 dependencies = [
- "auris-async",
- "auris-kernel",
  "bt-hci",
- "critical-section",
- "embassy-executor",
- "embassy-futures",
  "embassy-time",
+ "embassy-time-driver",
  "embedded-io",
- "heapless",
- "static_cell",
+]
+
+[[package]]
+name = "auris-bluetooth-device"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-bluetooth",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
  "trouble-host",
 ]
 
@@ -83,7 +100,7 @@ dependencies = [
 name = "auris-boot"
 version = "0.1.0-preview.1"
 dependencies = [
- "sha2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -92,6 +109,7 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
+ "auris-ota-link",
 ]
 
 [[package]]
@@ -109,17 +127,23 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-board",
  "auris-boot",
+ "auris-chip-esp32",
+ "auris-crash",
+ "auris-ota",
+ "auris-ota-link",
  "auris-pack",
  "cliclack",
  "console",
  "crossterm",
  "libc",
+ "p256",
  "serde_json",
- "sha2",
+ "sha2 0.11.3",
  "strsim",
  "toml_edit",
  "unicode-width",
  "windows-sys 0.101.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -164,6 +188,9 @@ name = "auris-macros"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-board",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -175,12 +202,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-ota"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-signature",
+ "auris-storage",
+ "p256",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "auris-ota-link"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-ota",
+ "auris-storage",
+ "auris-supervisor",
+ "p256",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "auris-pack"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
- "sha2",
+ "auris-crash",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -217,6 +271,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-signature"
+version = "0.1.0-preview.1"
+dependencies = [
+ "p256",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "auris-start-esp32"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -225,7 +287,27 @@ dependencies = [
  "auris-crash",
  "auris-kernel",
  "auris-kernel-esp32",
+ "auris-ota",
+ "auris-ota-link",
+ "auris-radio-esp32",
  "auris-runtime-esp32",
+ "auris-supervisor",
+]
+
+[[package]]
+name = "auris-storage"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "auris-supervisor"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-kernel",
 ]
 
 [[package]]
@@ -520,6 +602,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer 0.10.4",
+ "const-oid",
  "crypto-common 0.1.7",
  "subtle",
 ]
@@ -552,6 +635,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
+]
+
+[[package]]
+name = "ecdsa"
+version = "0.16.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee27f32b5c5292967d2d4a9d7f1e0b0aed2c15daded5a60300e4abb9d8020bca"
+dependencies = [
+ "der",
+ "digest 0.10.7",
+ "elliptic-curve",
+ "rfc6979",
+ "signature",
 ]
 
 [[package]]
@@ -731,16 +827,11 @@ name = "example-esp32-async-test"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
- "auris-async",
  "auris-bluetooth",
  "auris-chip-esp32",
  "auris-runtime-esp32",
  "bt-hci",
- "embassy-executor",
- "embassy-futures",
- "embassy-sync",
- "embassy-time",
- "static_cell",
+ "heapless",
  "trouble-host",
 ]
 
@@ -776,17 +867,6 @@ name = "example-esp32-bluetooth"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
- "auris-async",
- "auris-bluetooth",
- "auris-chip-esp32",
- "auris-kernel-esp32",
- "auris-radio-esp32",
- "bt-hci",
- "embassy-executor",
- "embassy-futures",
- "embassy-time",
- "static_cell",
- "trouble-host",
 ]
 
 [[package]]
@@ -848,6 +928,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-flash-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+]
+
+[[package]]
 name = "example-esp32-hello"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -873,6 +964,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-ota-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-ota",
+ "auris-runtime-esp32",
+ "p256",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "example-esp32-radio-start"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -881,6 +986,14 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-radio-esp32",
+]
+
+[[package]]
+name = "example-esp32-signature-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-signature",
 ]
 
 [[package]]
@@ -893,6 +1006,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-storage-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "auris-storage",
+]
+
+[[package]]
 name = "example-esp32-stress-test"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -902,6 +1027,34 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-supervisor-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+]
+
+[[package]]
+name = "example-esp32-trial-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel-esp32",
+ "auris-ota",
+ "auris-storage",
+]
+
+[[package]]
+name = "example-esp32-update-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]
@@ -1341,8 +1494,10 @@ version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9863ad85fa8f4460f9c48cb909d38a0d689dba1f6f6988a5e3e0d31071bcd4b"
 dependencies = [
+ "ecdsa",
  "elliptic-curve",
  "primeorder",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -1479,6 +1634,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "rfc6979"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8dd2a808d456c4a54e300a23e9f5a67e122c3024119acbfd73e3bf664491cb2"
+dependencies = [
+ "hmac",
+ "subtle",
+]
+
+[[package]]
 name = "rustix"
 version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1567,6 +1732,17 @@ dependencies = [
 
 [[package]]
 name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "sha2"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
@@ -1614,6 +1790,16 @@ checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
 dependencies = [
  "errno",
  "libc",
+]
+
+[[package]]
+name = "signature"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de"
+dependencies = [
+ "digest 0.10.7",
+ "rand_core",
 ]
 
 [[package]]

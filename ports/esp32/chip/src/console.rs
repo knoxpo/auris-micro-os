@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::reg;
+use crate::{cpu, reg};
 
 /// The send buffer at its second address. Writes through the usual one can get lost.
 const FIFO: usize = 0x6000_0000;
@@ -29,6 +29,19 @@ impl Console {
     fn waiting() -> u32 {
         // SAFETY: reading the status changes nothing.
         (unsafe { reg::read(STATUS) } >> 16) & 0xFF
+    }
+
+    /// Puts these bytes into the send buffer, if there is room for all of them. No text of another
+    /// thread or an interrupt gets between them. At most 126 bytes.
+    pub fn send_together(bytes: &[u8]) -> bool {
+        cpu::masked(|| {
+            let fits = Self::waiting() as usize + bytes.len() <= 126;
+            for &byte in bytes.iter().filter(|_| fits) {
+                // SAFETY: there is room in the send buffer.
+                unsafe { reg::write(FIFO, u32::from(byte)) };
+            }
+            fits
+        })
     }
 
     /// Waits until everything has left the buffer, plus the byte being sent.

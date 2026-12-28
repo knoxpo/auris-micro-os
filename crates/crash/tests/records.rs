@@ -1,9 +1,10 @@
 use std::{convert::Infallible, fmt::Write};
 
 use auris_boot::Flash;
-use auris_crash::{Area, Kind, RECORD_LEN, Record, StoreError, Text};
+use auris_crash::{Area, Kind, RECORD_LEN, Record, StackUse, StoreError, Text};
 
 /// Flash, and the offset of a sector that keeps nothing.
+#[derive(Clone)]
 struct Ram(Vec<u8>, Option<u32>);
 impl Flash for Ram {
     type Error = Infallible;
@@ -39,6 +40,10 @@ fn record(message: &str) -> Record {
         uptime_us: 1 << 40,
         thread: Text::new("radio"),
         message: Text::new(message),
+        address: Some(0x400D_1234),
+        build: [1, 2, 3, 4, 5, 6, 7, 8],
+        stack: StackUse::new(900, 4096),
+        fullest: (Text::new("sensor"), StackUse::new(1000, 1024)),
     }
 }
 
@@ -58,6 +63,9 @@ fn the_newest_replaces_the_oldest() {
     let mut kept: Vec<u32> = (0..3)
         .map(|s| AREA.read(&mut flash, s).unwrap().unwrap().sequence)
         .collect();
+    let latest = |n| AREA.nth_latest(&mut flash.clone(), n).unwrap();
+    let in_order = [0, 1, 2].map(|n| latest(n).unwrap().sequence);
+    assert_eq!((in_order, latest(3)), ([7, 6, 5], None));
     kept.sort();
     assert_eq!(kept, [5, 6, 7]);
     assert!(
@@ -76,6 +84,47 @@ fn damage_is_noticed() {
         let mut bad = bytes;
         bad[i] ^= 1;
         assert_eq!(Record::from_bytes(&bad), None, "byte {i}");
+    }
+}
+
+#[test]
+fn what_is_not_known_stays_unknown() {
+    let short = Record::new(Kind::Watchdog, 0, Text::new("radio"), "no sign of life");
+    let long = Record::new(Kind::SelfTest, 7, Text::EMPTY, &"x".repeat(300));
+    let zero = Record {
+        address: Some(0),
+        kind: Kind::Deadline,
+        ..short
+    };
+    for record in [short, long, zero] {
+        assert_eq!(Record::from_bytes(&record.to_bytes()), Some(record));
+    }
+    assert_eq!(StackUse::new(70_000, 100_000).size, u16::MAX);
+}
+
+/// Up to version 0.0.0, the message had 160 bytes and nothing followed it.
+#[test]
+fn records_without_details_stay_readable() {
+    let old = |message: &str| {
+        let mut bytes = [0; RECORD_LEN];
+        bytes[..36].copy_from_slice(&record("").to_bytes()[..36]);
+        bytes[36..][..message.len()].copy_from_slice(message.as_bytes());
+        let crc = auris_boot::crc32(&bytes[..196]);
+        bytes[196..].copy_from_slice(&crc.to_le_bytes());
+        Record::from_bytes(&bytes).unwrap()
+    };
+    for (message, rest) in [("on purpose", ""), (&*"y".repeat(120), "\x03\x03\x03")] {
+        let expected = Record::new(Kind::Panic, 1 << 40, Text::new("radio"), message);
+        assert_eq!(old(&(message.to_owned() + rest)), expected);
+    }
+}
+
+/// What a version that knows no details does with a record that has them.
+#[test]
+fn an_older_version_reads_the_message() {
+    for message in ["on purpose", &"z".repeat(120)] {
+        let bytes = record(message).to_bytes();
+        assert_eq!(Text::<160>::from_bytes(&bytes[36..196]).as_str(), message);
     }
 }
 

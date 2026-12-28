@@ -1,4 +1,4 @@
-/* For programs with the radio, next to auris-kernel.x.
+/* For programs with the radio. The build script of this package hands it to the linker.
    The functions and variables in the ESP32's ROM that the closed radio libraries use. The
    addresses are fixed in the chip. PROVIDE leaves a name alone that a library defines itself. */
 PROVIDE(__popcountsi2 = 0x40002ed0);

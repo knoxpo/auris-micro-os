@@ -142,7 +142,7 @@ export default function Kernel() {
     <ProductPage
       name="Auris Kernel"
       headline="The base that everything stands on."
-      lead="The kernel decides which thread runs, wakes those that wait, and keeps the time. It knows no chip, never allocates memory, and rests when there is nothing to do."
+      lead="Written in Rust, the kernel decides which thread runs, wakes those that wait, and keeps the time. It knows no chip, never allocates memory, and rests when there is nothing to do."
       start={['Read about the kernel', '/docs/kernel']}
       hero={<PriorityInheritance />}
       closing={{

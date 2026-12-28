@@ -20,8 +20,8 @@
             "sdk/package",
             "sdk/hello",
             "sdk/failures",
-            "sdk/board-module",
-            "sdk/devices"
+            "sdk/supervisor",
+            "sdk/board-module"
           ]
         },
         {
@@ -51,15 +51,15 @@
               ]
             }
           ]
-        }
-      ],
-      "hidden": [
+        },
         {
-          "title": "Contributing",
+          "title": "Reference",
           "pages": [
-            "contributing/branches",
-            "contributing/test-board",
-            "contributing/scripts"
+            "sdk/reference/index",
+            "sdk/reference/decorators",
+            "sdk/reference/bluetooth",
+            "sdk/reference/macros",
+            "sdk/reference/device-health"
           ]
         }
       ]
@@ -103,6 +103,51 @@
             "kernel/ports",
             "kernel/flash-windows"
           ]
+        },
+        {
+          "title": "Reference",
+          "pages": [
+            "kernel/reference/index",
+            "kernel/reference/threads",
+            "kernel/reference/context",
+            "kernel/reference/time",
+            "kernel/reference/locks",
+            "kernel/reference/messages",
+            "kernel/reference/system",
+            "kernel/reference/trace"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Auris Drivers",
+      "description": "The parts that you connect, and how a program uses them",
+      "sections": [
+        {
+          "title": "Getting started",
+          "pages": [
+            "drivers/index"
+          ]
+        },
+        {
+          "title": "In a program",
+          "pages": [
+            "sdk/devices"
+          ]
+        },
+        {
+          "title": "Inside",
+          "pages": [
+            "drivers/inside"
+          ]
+        },
+        {
+          "title": "Reference",
+          "pages": [
+            "drivers/reference/index",
+            "drivers/reference/devices",
+            "drivers/reference/packages"
+          ]
         }
       ]
     },
@@ -125,6 +170,8 @@
             "cli/build",
             "cli/flash",
             "cli/monitor",
+            "cli/ota",
+            "cli/crashes",
             "cli/doctor"
           ]
         },
@@ -145,7 +192,8 @@
           "title": "Getting started",
           "pages": [
             "connect/index",
-            "connect/first-connection"
+            "connect/first-connection",
+            "connect/device"
           ]
         },
         {
@@ -176,7 +224,35 @@
           "pages": [
             "ota/slots",
             "ota/trial",
-            "ota/image-format"
+            "ota/image-format",
+            "ota/updates",
+            "ota/cable",
+            "ota/recovery"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Contributing",
+      "description": "Branches, the shared test board, scripts and tests",
+      "sections": [
+        {
+          "title": "Getting started",
+          "pages": [
+            "contributing/index"
+          ]
+        },
+        {
+          "title": "Working together",
+          "pages": [
+            "contributing/branches",
+            "contributing/test-board"
+          ]
+        },
+        {
+          "title": "Checks",
+          "pages": [
+            "contributing/scripts"
           ]
         }
       ]

@@ -1,0 +1,11 @@
+[package]
+name = "auris-supervisor"
+description = "Notices threads that stop working, and whether a new version works"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+auris-kernel.workspace = true

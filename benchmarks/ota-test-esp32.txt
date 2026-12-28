@@ -1,0 +1,16 @@
+Signed updates on the ESP32, with `ota-test`. 27 December 2026.
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash
+settings commit: 59c7bba, and again as merged in 2786fa0. Both runs: 31 passed, 0 failed
+settings image: 142,720 bytes in parts of 1024 bytes, signed with ECDSA P-256
+
+begin, with the signature check and the first erase   258 to 296 ms
+write the whole image                                 1,123 and 1,432 ms
+longest part of 1024 bytes                            33.5 ms
+finish: read back, check and select the slot          182 to 191 ms
+stack of the thread, with signing in it               8,668 bytes at most
+stack in starts 1 and 3                               8,012 bytes
+
+The board was then reset by its reset line at 14 random moments, 0.6 to 9 s after a start. Each time
+it started again from the confirmed version, and the run after the last reset passed in full.
+The reset line stops the chip and not its power. Nobody has cut the power yet.
+These are times for writing to flash. The transfer over a cable or radio comes on top.

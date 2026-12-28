@@ -1,7 +1,8 @@
 # Proposal: command line and workspace
 
-Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor` and `setup` work,
-for projects that use a local copy of this repository. [Installing](../docs/install.md) says how releases are made.
+Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor`, `setup`, `board check`,
+`board init`, `inspect pins`, `inspect memory` and `explain` work, for projects that use a local copy of
+this repository. [Installing](../docs/install.md) says how releases are made.
 
 ## Decided
 
@@ -36,16 +37,19 @@ A profile is a budget. The sizes are planned budgets for the whole flash, not me
 
 | ID | Planned total flash budget | |
 |---|---|---|
-| `nano` | 32-256 KiB | |
-| `lite` | 512 KiB-1 MiB | |
+| `nano` | 32-256 KiB | With 256 KiB, works on the ESP32 |
+| `lite` | 512 KiB-1 MiB | Works on the ESP32 |
 | `micro` | 2 MiB | First target |
 | `micro-plus` | 4-16 MiB | |
 | `edge` | 32 MiB or more | |
 
-Until another profile works, `new` shows it as planned and refuses to create a project with it.
+`new` shows the others as planned and refuses to create a project with them.
 
-A budget may be smaller than the flash. The current flash layout ends at 2 MiB, so it fits
-`micro`, although the test board has 4 MB.
+A budget may be smaller than the flash. The flash layout of `micro` ends at 2 MiB, although the test
+board has 4 MB. `lite` has two layouts, for 1 MB and 512 KB. `flash_size` in `auris.toml` says which.
+`nano` has one, for 256 KB.
+`new --flash-size` writes it there, and without the option it takes the largest that the target has.
+[Nano and Lite](nano-and-lite.md) has the addresses and the reasons.
 
 ## Target and board
 
@@ -79,7 +83,7 @@ boards/esp32-devkit-v1/board.toml     name, target = "esp32-wroom-32", usb_seria
 |---|---|
 | `Cargo.toml` | Name, version, release tag of the operating system, and the optimisation settings |
 | `Cargo.lock` | The package versions that the release was tested with |
-| `auris.toml` | Format version, profile and board |
+| `auris.toml` | Format version, profile, board, and the flash size if the profile has several |
 | `boards/<name>.toml` | Target and wiring, in [this format](../docs/board-files.md) |
 | `build.rs`, `.cargo/config.toml`, `rust-toolchain.toml` | Linker flags, chip and compiler |
 | `src/main.rs` | A small program that prints a line every second |
@@ -194,13 +198,14 @@ which of the two it is.
 
 - **`build`** first checks the settings, the board file and the target, and shows warnings. With
   `--json` they are in `warnings` and `problems`. Then it compiles the program, and the bootloader from the same release. It then checks
-  the images with the code that the bootloader itself uses. An image over 704 KiB or a
-  full memory region fails with exit code 4. Every build has a [report](../docs/build-report.md).
+  the images with the code that the bootloader itself uses. A program over the limit of
+  the [profile](nano-and-lite.md#flash-layouts), 704 KiB for `micro`, or a full memory region fails with exit code 4. Every build has a [report](../docs/build-report.md).
   Espressif code outside the radio driver fails with exit code 1. The result is `target/auris/flash.bin`,
-  the first 1 MiB of flash. Compiler settings in the developer's environment reach the program,
+  flash up to the end of slot A. Compiler settings in the developer's environment reach the program,
   but not the bootloader.
 - **`flash`** builds first. It writes slot A, then the bootloader and an empty slot choice, and
-  restarts the board only at the end. The area for radio calibration and factory data stays.
+  restarts the board only at the end. The area for radio calibration and factory data stays, as long as the profile and its size stay.
+  Nothing beyond the size of the profile is written.
   It uses espflash, and only version 4.7.0. Each write gets three tries. `--no-build` writes
   the last build, but refuses a damaged one, or one for another project version, profile,
   target or Auris release. It cannot see that source files or a local copy of Auris have
@@ -217,6 +222,20 @@ which of the two it is.
   None, or
   a board that does not answer, ends with exit code 3. A port that another program uses is
   refused with exit code 1, and the message names the program.
+- **`board check`** runs the checks of `tools/board`, as `build` does, but needs no compiler. With a
+  file, it checks only that one, also outside a project. A file that this board file names, such as a
+  calibration, is looked for in the folder of the project. A problem ends with exit code 1, and a warning
+  with 0.
+- **`board init`** writes `boards/<name>.toml` with the module and examples in comments, or with the
+  wiring of a known board. It replaces no file, and leaves the choice in `auris.toml` alone. It asks for
+  the name and the module. It does not ask for each device, because an option for every answer would be
+  a second format for wiring.
+- **`inspect pins`** joins the target file and the board file: who uses a pin, and what to know about a
+  free one. It is refused if the board file has a problem.
+- **`inspect memory`** and **`explain`** always build first, so that they never show an old program.
+  They also work if the program is refused because of its size or its optional code, end with exit code
+  0 then, and give the reason. If a memory region overflows there is no program, so they fail as `build`
+  does. `explain` with a code such as HW-001 needs no project. An unknown name ends with exit code 2.
 - **`doctor`** checks rustup, both compilers, the linker and espflash, with their exact
   versions, and the C linker of this computer. Inside a project it also checks the settings, whether Cargo can get the project's
   Auris, and whether this command belongs to it. Every problem comes with its fix, and what
@@ -234,6 +253,16 @@ which of the two it is.
 - Images contain no paths from the developer's computer.
 - `new --os-path <folder>` uses a local copy of this repository. It is for people who work on
   Auris.
+
+## Commands that wait
+
+PRD section 11 also lists these for M1. Each needs something that is not there yet:
+
+| Command | Why it waits |
+|---|---|
+| `test` | A project's program is for the chip and has no tests that run on a computer. Tests on the board need an agreed way to say which test runs and how it ended. Until then, `cargo test` works for logic in a package of its own, and `monitor --until` lets a script wait for a text of a test program |
+| `bench` | The measurements are in `examples/esp32/benchmark` and measure the kernel, not a project. `scripts/benchmark.sh` runs them, stores them with the build ID, and takes the lock of the test board, which `auris` does not know |
+| `inspect tasks` | A running program does not say which threads it has, how deep their stacks went or how much time they took. The kernel would have to count that, and send it over the serial port, which belongs to the diagnostics of M4. `inspect memory` shows the stacks as they are planned |
 
 ## Order of work
 
@@ -273,6 +302,9 @@ next `flash` repaired it each time. `monitor` and `scripts/serial_log.py` showed
 `doctor` passed with the real programs and the real board. With a rustup without toolchains, an
 Auris folder that is gone, and a GitHub address that does not exist, it named the problem.
 
+`board check`, `board init`, `inspect` and `explain` ran on a Mac, with the board file of the test bench,
+and with programs that `build` refuses. For Linux and Windows they are only compiled.
+
 The questions, the list, `setup` and completion were tried in pseudo terminals of several sizes,
 with stand-ins for the board and for the programs that `setup` runs, on a Mac. Completion was tried
 in Bash 3.2 and zsh. The files that `setup` downloads itself were downloaded, compared and started
@@ -297,5 +329,5 @@ setup test, which is started by hand, runs it there.
 
 ## Later
 
-When a second profile works: for a flash size between two profiles, such as 384 KiB or 24 MiB,
+For a flash size between two profiles, such as 384 KiB or 24 MiB,
 suggest the largest profile that fits.

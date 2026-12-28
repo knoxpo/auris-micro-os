@@ -15,6 +15,8 @@ A program holds code for four things only if the project asks for it: the **radi
 ## How a project asks
 
 - **With a package** in its own `Cargo.toml`. If only another package brings it, that does not count.
+- **With the feature `update`** of `auris` in its own `Cargo.toml`, for [updates over the cable](../ota/cable.md).
+- **With the feature `bluetooth`** of `auris` in its own `Cargo.toml`, for the [radio](../connect/device.md).
 - **With an analog device** in the board file, for the ADC.
 
 ## How the build finds such code
@@ -43,4 +45,4 @@ Every program can confirm itself to the bootloader after a trial, and store a cr
 
 The `buttons` example is a program with two buttons. A test builds it as a project and compares every package and every Auris file in it with a list. None of the four is in it.
 
-The ADC code of Auris is found too, in a project that has a voltage in its board file. That the build refuses the other three was tested with stand-in packages. The [radio driver](../connect/radio-copy.md) has a name that the check finds, and a project that names the driver itself builds. There is no real code for updates and the battery yet.
+The ADC code of Auris is found too, in a project that has a voltage in its board file. So is the update code. That the build refuses the other two was tested with stand-in packages. The [radio driver](../connect/radio-copy.md) has a name that the check finds, and a project that names the driver itself builds. There is no real code for the battery yet.

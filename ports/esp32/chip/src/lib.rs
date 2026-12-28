@@ -9,13 +9,15 @@
 #[cfg(test)]
 extern crate std;
 
-use auris_boot::Layout;
+use auris_boot::{Layout, Region};
+use layout::FlashLayout;
 
 pub mod adc;
 pub mod efuse;
 pub mod i2c;
 pub mod image;
 pub mod interrupt;
+pub mod layout;
 pub mod pin;
 pub mod random;
 pub mod reset;
@@ -41,17 +43,34 @@ pub mod watchdog;
 #[cfg(target_arch = "xtensa")]
 pub mod wiring;
 
-/// Marks images built for this chip.
-pub const TARGET: u32 = u32::from_le_bytes(*b"ES32");
+#[cfg(any(
+    all(feature = "nano", feature = "lite-512k"),
+    all(feature = "nano", feature = "lite-1m"),
+    all(feature = "lite-512k", feature = "lite-1m"),
+))]
+compile_error!(
+    "`auris build` chooses nano, lite-512k or lite-1m, so leave all of them out of Cargo.toml"
+);
 
-/// Slots start on a 64 KiB boundary because the flash cache maps whole pages.
-pub const LAYOUT: Layout = Layout {
-    selection: [0x1_0000, 0x1_1000],
-    slots: [0x2_0000, 0x10_0000],
-    slot_size: 0xE_0000,
-    sector_size: 0x1000,
-    target: TARGET,
+/// The layout that this bootloader or program is built for.
+pub const FLASH: FlashLayout = if cfg!(feature = "nano") {
+    layout::NANO
+} else if cfg!(feature = "lite-512k") {
+    layout::LITE_512K
+} else if cfg!(feature = "lite-1m") {
+    layout::LITE_1M
+} else {
+    layout::MICRO
 };
+
+// Short names for its parts.
+pub const LAYOUT: Layout = FLASH.boot;
+pub const BOOTLOADER: Region = FLASH.bootloader;
+/// Settings, and pairing keys where there is room for them.
+pub const SETTINGS: Region = FLASH.settings;
+pub const CRASH_AND_LOGS: Region = FLASH.crash_and_logs;
+/// What a test may erase. Any other program must not.
+pub const TEST_SECTOR: Region = FLASH.test_sector();
 
 #[cfg(target_arch = "xtensa")]
 pub mod reg {

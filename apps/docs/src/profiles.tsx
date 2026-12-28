@@ -10,6 +10,7 @@ import microPlusLight from '../../../brand/logos/auris-micro-plus-light.svg';
 import nanoDark from '../../../brand/logos/auris-nano-dark.svg';
 import nanoLight from '../../../brand/logos/auris-nano-light.svg';
 import tokens from '../../../brand/tokens/auris.tokens.json';
+import { phase4, type Status, statusText } from './status';
 
 const pictures = {
   nano: { light: nanoLight, dark: nanoDark },
@@ -27,6 +28,14 @@ const purposes = {
   edge: 'Richer embedded and edge computing',
 };
 
+const states: Record<keyof typeof pictures, Status> = {
+  nano: phase4,
+  lite: phase4,
+  micro: 'Works',
+  'micro-plus': 'Planned',
+  edge: 'Planned',
+};
+
 /** The five profiles, with the names, colours and flash budgets of the brand kit. */
 export const profiles = (Object.keys(pictures) as Array<keyof typeof pictures>).map((id) => ({
   id,
@@ -35,7 +44,7 @@ export const profiles = (Object.keys(pictures) as Array<keyof typeof pictures>).
   flash: tokens.profiles[id].flashTier,
   mark: tokens.profiles[id].mark,
   purpose: purposes[id],
-  works: id === 'micro',
+  state: states[id],
 }));
 
 /** The family in one panel: each profile with its own logo and colour. */
@@ -56,8 +65,8 @@ export function ProfilePanel() {
           <img src={profile.dark} alt={profile.name} className="not-dark:hidden" />
           <p className="au-flash">{profile.flash}</p>
           <p className="au-purpose">{profile.purpose}</p>
-          <p className="au-chip" data-on={profile.works || undefined}>
-            {profile.works ? 'First target' : 'Roadmap'}
+          <p className="au-chip" data-state={profile.state}>
+            {profile.state === 'Tested' ? 'Tested, comes next' : statusText[profile.state]}
           </p>
         </li>
       ))}

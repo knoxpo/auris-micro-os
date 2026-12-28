@@ -15,10 +15,10 @@ callback-test = []
 doctest = false
 
 [dependencies]
+auris-chip-esp32.workspace = true
 auris-boot.workspace = true
 
 [target.'cfg(target_arch = "xtensa")'.dependencies]
-auris-chip-esp32.workspace = true
 auris-bluetooth.workspace = true
 auris-kernel.workspace = true
 auris-kernel-esp32.workspace = true

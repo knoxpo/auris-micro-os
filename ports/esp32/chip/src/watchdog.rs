@@ -30,8 +30,10 @@ pub fn start(seconds: u32) {
         reg::write(CONFIG0, 0);
         reg::write(REGULATOR, reg::read(REGULATOR) | SLOW_CLOCK_TRIM);
         reg::write(STAGE0_TIMEOUT, seconds * TICKS_PER_SECOND);
-        reg::write(FEED, 1 << 31);
         reg::write(CONFIG0, config);
+        // Last. Between off and on, a watchdog that ran before often misses it. Its count is then
+        // behind the new time already, and the reset does not come for hours. `chip-test` checks this.
+        reg::write(FEED, 1 << 31);
         reg::write(PROTECT, 0);
     }
 }

@@ -1,0 +1,20 @@
+[package]
+name = "auris-bluetooth-device"
+description = "A Bluetooth device with services. Programs use it through the auris package"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# The tests need the decorators, so they are with the auris package.
+test = false
+doctest = false
+
+[dependencies]
+auris-bluetooth.workspace = true
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+embassy-time.workspace = true
+trouble-host.workspace = true

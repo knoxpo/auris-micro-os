@@ -7,17 +7,13 @@
 #![no_main]
 
 use auris::{
-    Priority, Stack, Thread, ThreadCx, println,
+    ThreadCx, println,
     wiring::{Button, ButtonEvent},
 };
 
 auris::board!();
 
-static STACK: Stack<4096> = Stack::new();
-static WATCH: Thread = Thread::new("watch", Priority::new(5), &STACK, watch);
-
-auris::app!(WATCH);
-
+#[auris::main(priority = 5, stack = 4096)]
 fn watch(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only this thread takes the board");
     println!("press BOOT briefly, then hold it for two seconds. The light at D2 follows it");

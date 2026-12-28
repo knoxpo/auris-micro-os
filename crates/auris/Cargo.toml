@@ -14,17 +14,58 @@ esp32 = ["dep:auris-start-esp32"]
 # A panic prints its reason, leaves a crash record and resets the chip. Without this
 # feature, the program has to bring its own panic handler.
 panic-handler = ["auris-start-esp32?/panic-handler"]
+# The module `update`, which takes signed updates over the serial line.
+update = ["auris-start-esp32?/update"]
+# Async tasks inside a thread, an async main, and the packages of the Embassy project that they need.
+async = [
+    "auris-macros/async",
+    "dep:auris-async",
+    "dep:embassy-executor",
+    "dep:embassy-futures",
+    "dep:embassy-sync",
+    "dep:embassy-time",
+]
+# The module `bluetooth`, for a Bluetooth device with services. It runs in async tasks.
+bluetooth = ["async", "auris-start-esp32?/bluetooth", "dep:auris-bluetooth-device"]
+# The flash layout, if it is not that of Micro. `auris build` chooses it from `auris.toml`, so a
+# project does not name it.
+nano = ["auris-start-esp32?/nano"]
+lite-512k = ["auris-start-esp32?/lite-512k"]
+lite-1m = ["auris-start-esp32?/lite-1m"]
 
 [lib]
 test = false
 
+[[test]]
+name = "decorators_async"
+required-features = ["async"]
+
+[[test]]
+name = "bluetooth"
+required-features = ["bluetooth"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
+auris-async = { workspace = true, optional = true }
+auris-bluetooth-device = { workspace = true, optional = true }
+auris-crash.workspace = true
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true
 auris-kernel.workspace = true
 auris-macros.workspace = true
 auris-mock-indicator.workspace = true
 auris-start-esp32 = { workspace = true, optional = true }
+auris-supervisor.workspace = true
 auris-vl53l0x.workspace = true
+embassy-executor = { workspace = true, optional = true }
+embassy-futures = { workspace = true, optional = true }
+embassy-sync = { workspace = true, optional = true }
+embassy-time = { workspace = true, optional = true }
 embedded-hal.workspace = true
+
+[dev-dependencies]
+auris-bluetooth.workspace = true
+bt-hci.workspace = true
+critical-section.workspace = true
+heapless.workspace = true
+trouble-host.workspace = true

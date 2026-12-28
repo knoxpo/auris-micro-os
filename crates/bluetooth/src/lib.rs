@@ -1,13 +1,17 @@
 //! Between a Bluetooth host and the radio driver of a chip.
 //!
 //! [`Hci`] is a transport of the `bt-hci` package, which the TrouBLE host uses, on top of any
-//! [`Link`]. It passes packets on, and does two things that the host leaves out:
+//! [`Link`]. It passes packets on, and does four things that the host leaves out:
 //!
 //! - Flow control for incoming data. The controller may send only [`BUFFERS`] packets of data that
 //!   the host has not read, so a slow host cannot fill the memory of the driver. The controller
 //!   makes the other device wait instead.
 //! - Random numbers. The host asks the controller for them to make its keys. The answer comes from
 //!   [`Link::fill_random`] instead, which fails rather than give a number that could be guessed.
+//! - A time for pairing. The host answers whoever asks to pair. Here nobody can start to pair, except
+//!   for as long as [`Hci::allow_pairing_until`] says.
+//! - A check of messages about values. TrouBLE 0.7.0 panics on one that is too short, and accepts a limit
+//!   for the length of messages that is below the least one of Bluetooth, even 0.
 #![no_std]
 
 use core::{
@@ -22,10 +26,13 @@ use bt_hci::{
     ControllerToHostPacket, FromHciBytes, FromHciBytesError, HostToControllerPacket, WriteHci,
     transport::{Transport, WithIndicator},
 };
+use embassy_time::Instant;
 
 /// The radio driver of a chip, for a host in one async task or several of one thread. Packets start
 /// with their type, as on a serial line.
 pub trait Link {
+    /// How many connections the controller can hold at once.
+    const CONNECTIONS: usize;
     type Packet: Deref<Target = [u8]>;
 
     /// The next packet from the controller.
@@ -101,6 +108,7 @@ pub struct Hci<L> {
     credits_refused: Cell<u32>,
     /// How many random numbers the host has asked for and not received.
     random_asked: Cell<u8>,
+    pairing_until: Cell<Instant>,
     /// The task that reads. It also gives the host its random numbers.
     reader: RefCell<Option<Waker>>,
 }
@@ -114,6 +122,7 @@ impl<L: Link> Hci<L> {
             gave_way: Cell::new(false),
             credits_refused: Cell::new(0),
             random_asked: Cell::new(0),
+            pairing_until: Cell::new(Instant::MIN),
             reader: RefCell::new(None),
         }
     }
@@ -122,6 +131,13 @@ impl<L: Link> Hci<L> {
     /// that has just ended. Anything beyond that would slowly stop the data.
     pub fn credits_refused(&self) -> u32 {
         self.credits_refused.get()
+    }
+
+    /// Other devices can start to pair until then. Before the first call, none can. A time in the past
+    /// ends it, and [`Instant::MAX`] never does. Pairing that has begun may still finish, and a device
+    /// that has paired stays connected.
+    pub fn allow_pairing_until(&self, end: Instant) {
+        self.pairing_until.set(end);
     }
 
     fn poll_send(&self, cx: &mut Context, packet: &[u8]) -> Poll<Result<(), Error>> {
@@ -180,6 +196,10 @@ impl<L: Link> Hci<L> {
                 (_, &[DATA, low, high, ..]) => {
                     self.owed.set(Some([low, high & 0x0F]));
                     self.gave_way.set(false);
+                    if starts_pairing(to) && Instant::now() >= self.pairing_until.get() {
+                        refuse_pairing(to);
+                    }
+                    check_values(to);
                     return Poll::Ready(Ok(packet.len()));
                 }
                 _ => return Poll::Ready(Ok(packet.len())),
@@ -216,6 +236,83 @@ fn answered(packet: &[u8]) -> Option<([u8; 2], u8)> {
         [EVENT, COMMAND_COMPLETE, _, _, low, high, code, ..]
         | [EVENT, COMMAND_STATUS, _, code, _, low, high, ..] => Some(([low, high], code)),
         _ => None,
+    }
+}
+
+/// What comes before the message in a packet of data: the type, the connection, the length of the packet,
+/// the length of the message, and its channel.
+const BEFORE_MESSAGE: usize = 9;
+/// The channel for pairing, and the length of the message that starts it. Of the messages that a phone
+/// sends there, no other is this long.
+const PAIRING_REQUEST: [u8; 4] = [7, 0, 6, 0];
+
+/// Whether this goes on with a message from an earlier packet.
+fn continues(packet: &[u8]) -> bool {
+    packet[2] >> 4 & 3 == 1
+}
+
+fn starts_pairing(packet: &[u8]) -> bool {
+    !continues(packet) && packet.get(5..BEFORE_MESSAGE) == Some(&PAIRING_REQUEST)
+}
+
+/// Turns the request into something that the host does not know, so that the host itself refuses it and
+/// changes nothing.
+fn refuse_pairing(packet: &mut [u8]) {
+    match packet.get_mut(BEFORE_MESSAGE) {
+        // A message for pairing that does not exist. The other device gets the answer
+        // "command not supported".
+        Some(kind) => *kind = 0xFF,
+        // The message itself comes in the next packet.
+        None => drop_message(packet),
+    }
+}
+
+/// There is no channel 0, so the host takes neither this packet nor the rest of the message.
+fn drop_message(packet: &mut [u8]) {
+    packet[7..BEFORE_MESSAGE].fill(0);
+}
+
+/// The channel for values.
+const VALUES: [u8; 2] = [4, 0];
+/// The least limit for the length of a message about values.
+const LEAST_LIMIT: u16 = 23;
+
+/// Drops a message about values that is too short for its kind, and raises a limit that is too low.
+fn check_values(packet: &mut [u8]) {
+    if continues(packet) || packet.get(7..BEFORE_MESSAGE) != Some(&VALUES) {
+        return;
+    }
+    let length = u16::from_le_bytes([packet[5], packet[6]]);
+    let good = match &mut packet[BEFORE_MESSAGE..] {
+        // A request for a limit, or the answer to one. No controller cuts it in two without need.
+        [2 | 3, rest @ ..] => match rest {
+            [low, high, ..] if length >= 3 => {
+                let limit = u16::from_le_bytes([*low, *high]).max(LEAST_LIMIT);
+                [*low, *high] = limit.to_le_bytes();
+                true
+            }
+            _ => false,
+        },
+        [kind, ..] => length >= least_length(*kind),
+        [] => false,
+    };
+    if !good {
+        drop_message(packet);
+    }
+}
+
+/// How long a message about values has to be, with the byte for its kind.
+fn least_length(kind: u8) -> u16 {
+    match kind {
+        // Find values of a type.
+        0x06 => 7,
+        // Find or read in a range, read from a place on, and prepare a write.
+        0x04 | 0x08 | 0x0C | 0x10 | 0x16 => 5,
+        // Read, and write with and without an answer.
+        0x0A | 0x12 | 0x52 => 3,
+        // End a long write.
+        0x18 => 2,
+        _ => 1,
     }
 }
 

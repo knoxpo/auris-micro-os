@@ -8,7 +8,24 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Connect
 
-- A first try of the messages between a device and an app, in `crates/protocol`, and a tool that makes them in Rust and Dart from one schema. The format is not agreed, a device refuses every request until the proof of the label code exists, and the `auris` package does not have it yet. [How it works](docs/connect-messages.md)
+- A first try of the messages between a device and an app, in `crates/protocol`, and a tool that makes them in Rust and Dart from one schema. The format can still change, a device refuses every request until the proof of the label code exists, and the `auris` package does not have it yet. [How it works](docs/connect-messages.md)
+
+### Writing programs
+
+- Decorators: `#[auris::main]` and `#[auris::thread]` above a function make it a thread, with its priority and its stack in the same line. `auris new` writes programs this way. `app!` stays, so programs that use it need no change. Programs with them [passed on the ESP32](benchmarks/decorators-esp32.txt). Completion in an editor was not tried yet. See [the auris package](apps/docs/content/docs/sdk/package.md#threads).
+- Async tasks with the feature `async` of the `auris` package: `#[auris::task]`, an async `#[auris::main]`, `run_tasks`, and the packages of Embassy in tested versions. `async-test`, which uses the decorators, passed on the ESP32 too. See [async tasks](apps/docs/content/docs/kernel/async-tasks.md).
+- Bluetooth with the feature `bluetooth` of the `auris` package. `#[bluetooth::device]` and `#[bluetooth::service]` above two structs say what a phone sees, and the program waits for phones, writes and pairing. Nobody can pair until the program allows it for a time. Keys are not stored, and pairing does not prove who the phone is. It was tested without a radio, and no phone has tried it yet. See [Bluetooth in your program](apps/docs/content/docs/connect/device.md).
+
+### System
+
+- A supervisor watches the threads of a program, and restarts the device if one hangs. `auris inspect crashes` shows what the last crashes left behind.
+- The profiles `lite` and `nano`, for less flash. Nano has one slot, so it takes no updates by itself.
+- Fixed: the hardware watchdog sometimes did not restart a hanging device, if it was started again while it ran.
+
+### Updates
+
+- Signed updates over the USB cable: `auris ota key`, `auris ota sign` and `auris ota install`, with the feature `update` in the program. A new version runs on trial, and the device goes back if it does not work. See [updates over the cable](apps/docs/content/docs/ota/cable.md).
+- `auris ota recover` writes a program to a device on which no slot holds a whole one.
 
 ## 0.1.0-preview.1
 

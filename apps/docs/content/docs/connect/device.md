@@ -1,0 +1,134 @@
+---
+description: Offer values to a phone over Bluetooth LE from your own program, with the feature bluetooth.
+branch: feature/connect-bluetooth
+code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates/macros/src/bluetooth.rs]
+---
+
+# Bluetooth in your program
+
+With the feature `bluetooth`, a program can show itself to phones under a name, offer values to read and write, and send new ones.
+
+**No phone has tried this interface yet.** It was tested on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
+
+## A lamp
+
+```toml
+[dependencies]
+auris = { path = "<the repository>/crates/auris", features = ["esp32", "bluetooth"] }
+```
+
+The build script of the project stays as it is.
+
+```rust
+#![no_std]
+#![no_main]
+
+use auris::{
+    ThreadCx,
+    bluetooth::{self, Bluetooth, Device, Event},
+};
+
+#[bluetooth::device(name = "Auris lamp")]
+struct Lamp {
+    light: Light,
+}
+
+#[bluetooth::service(uuid = "6b2f0010-7f0a-4c39-9d3c-1f6a3d1c5e20")]
+struct Light {
+    #[value(uuid = "6b2f0011-7f0a-4c39-9d3c-1f6a3d1c5e20", read, write)]
+    on: bool,
+}
+
+#[auris::main(priority = 10, stack = 16384)]
+fn main(cx: ThreadCx) -> ! {
+    // This blocks, so it cannot be in an async task.
+    let bluetooth = bluetooth::start(&cx).expect("the radio starts");
+    auris::run_tasks(&cx, |spawner| spawner.spawn(lamp(bluetooth).unwrap()))
+}
+
+#[auris::task]
+async fn lamp(bluetooth: Bluetooth) {
+    let ended = Lamp::run(bluetooth, serve).await;
+    panic!("Bluetooth has stopped: {ended:?}");
+}
+
+async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
+    loop {
+        let phone = match lamp.advertise().await {
+            Ok(phone) => phone,
+            Err(error) => return error,
+        };
+        loop {
+            match phone.next().await {
+                Event::Write(write) => {
+                    if let Some(on) = write.get(&lamp.light.on) {
+                        auris::println!("light {on}");
+                    }
+                    write.accept().await;
+                }
+                Event::Disconnected(_) => break,
+                _ => {}
+            }
+        }
+    }
+}
+```
+
+- **A service** is a group of values, and a **value** is what Bluetooth calls a characteristic. Each has a UUID, a long number that phones know it by. Make a random one for your service.
+- **`serve` runs as long as the device does.** It waits for a phone, handles what the phone does, and starts again.
+- **Call `next` again and again**, even if the program does not care about events. Reads are answered in there.
+- **Leave the inner loop after `Disconnected`**, so that `phone` is dropped. Until then, the same phone cannot come back.
+- **A write that does not fit the type is refused**, and the program never sees it. `write.refuse()` refuses one that fits.
+
+The project needs no other package. [All names and settings](../sdk/reference/bluetooth.md)
+
+## Send a value
+
+A value with `notify` can go to the phone without being asked for. It is only sent if the phone has subscribed:
+
+```rust
+let sent = phone.notify(&lamp.light.on, &true).await?;
+```
+
+To do something else while waiting for the phone, use `select` from [`auris::embassy_futures`](../sdk/reference/decorators.md#the-packages-of-embassy).
+
+## Who may pair
+
+Everyone near can connect, and use each value without `paired`. For one with `paired`, the phone has to pair first, which encrypts the connection.
+
+**Nobody can pair until the program allows it**, for a time that it chooses. A button is a good reason:
+
+```rust
+lamp.allow_pairing_until(Instant::now() + Duration::from_secs(60));
+```
+
+Two limits matter for a product:
+
+- **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. A way to prove the owner is [planned](../../../../../proposals/connect-protocol.md), and not decided.
+- **Keys are not stored.** A phone pairs again on each connection, so it needs such a time each time.
+
+## More than one phone
+
+`#[bluetooth::device(name = "Auris lamp", connections = 2)]` allows two at once. Each needs its own loop, for example with `join(serve(lamp), serve(lamp))`. While one has its phone, the other one waits for the next.
+
+In the `bluetooth` example, a second connection takes 896 bytes more of the main data RAM. The controller allows 3, and more do not compile. What it needs itself for a second phone was not measured.
+
+## What it needs
+
+| | |
+|---|---|
+| Flash | 391 KiB for the whole `bluetooth` example |
+| Main data RAM | 50,044 bytes in that example, with all stacks |
+| Upper data RAM | 49,152 bytes, for the radio |
+| Stack of the thread | 16 KiB. The older version of the example used 12,352 bytes |
+
+A program without the feature holds none of it. The first three are [from the build](https://github.com/knoxpo/auris-micro-os/tree/main/benchmarks).
+
+## What it does not have
+
+- Stored keys, and addresses that change. So the device can be recognised by its address
+- A code to type in when pairing
+- Values over 248 bytes in one write or notification
+- More than 10 values with `notify` in one device. They do not compile
+- A name that changes while the program runs
+- The side of the phone: a device cannot connect to another one

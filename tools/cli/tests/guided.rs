@@ -124,7 +124,7 @@ fn a_key_never_prints_the_list_again() {
     for (rows, columns) in [(24, 80), (10, 80), (8, 40), (5, 40)] {
         let mut menu = Terminal::start(command(&folder, &[]), rows, columns);
         menu.wait_for("└");
-        for _ in 0..7 {
+        for _ in 0..10 {
             menu.press(DOWN);
         }
         for _ in 0..3 {
@@ -159,6 +159,35 @@ fn a_key_never_prints_the_list_again() {
 }
 
 #[test]
+fn new_asks_for_the_size_of_lite() {
+    let folder = empty("new lite");
+    let mut new = auris(&folder);
+    new.args(["new", "small", "--target", "esp32-wroom-32"]);
+    let mut new = terminal(new);
+    new.wait_for("How much flash may it take?");
+    new.press(UP);
+    new.press(ENTER);
+    new.wait_for("How large is that flash?");
+    new.press(DOWN);
+    new.press(ENTER);
+    assert_eq!(new.end(), Some(0), "{}", new.screen.text());
+    let raw = String::from_utf8_lossy(&new.screen.raw).into_owned();
+    assert!(
+        raw.contains("--profile lite --flash-size 512KB --target"),
+        "{raw}"
+    );
+    let settings = fs::read_to_string(folder.join("small/auris.toml")).unwrap();
+    assert!(settings.contains("profile = \"lite\"\nflash_size = \"512KB\"\n"));
+
+    // A size that no profile has can not become right by answering.
+    let mut new = auris(&folder);
+    new.args(["new", "other", "--flash-size", "3MB"]);
+    let mut new = terminal(new);
+    assert_eq!(new.end(), Some(2), "{}", new.screen.text());
+    assert!(new.screen.text().contains("no profile takes 3MB of flash"));
+}
+
+#[test]
 fn new_asks_only_for_what_is_missing() {
     // The folder has a space, and so may the one of the repository.
     let folder = empty("new with space");
@@ -173,10 +202,13 @@ fn new_asks_only_for_what_is_missing() {
     assert!(new.screen.text().contains("cannot be a project name"));
     new.press("\x7fpump\r");
     new.wait_for("How much flash may it take?");
-    // The list starts at the only one that works, with a planned one above it.
-    new.press(UP);
+    // The list starts at micro, with a planned one below it.
+    new.press(DOWN);
     new.press(ENTER);
-    new.wait_for("the profile lite is planned and does not work yet");
+    new.wait_for(
+        "the profile micro-plus is planned and does not work yet. Use nano, lite or micro",
+    );
+    // It starts at micro again.
     new.press(ENTER);
     new.wait_for("Which board do you have?");
     assert!(
@@ -213,11 +245,50 @@ fn new_asks_only_for_what_is_missing() {
 }
 
 #[test]
+fn board_init_asks_only_for_what_is_missing() {
+    let folder = project("board-init");
+    let file = folder.join("device/boards/lamp.toml");
+    let mut init = terminal(command(&folder, &["board", "init"]));
+    init.wait_for("What is the board called?");
+    init.press("device\r");
+    let text = init.screen.text();
+    assert!(text.contains("boards/device.toml exists already"), "{text}");
+    init.press("\x7f\x7f\x7f\x7f\x7f\x7flamp\r");
+    init.wait_for("Which board do you have?");
+    init.press(ESC);
+    assert_cancelled(init);
+    assert!(!file.exists());
+
+    let mut init = terminal(command(&folder, &["board", "init", "lamp"]));
+    init.wait_for("Which board do you have?");
+    init.press(ENTER);
+    assert_eq!(init.end(), Some(0), "{}", init.screen.text());
+    let raw = String::from_utf8_lossy(&init.screen.raw).replace("\r\n", "\n");
+    let shown = raw.split("The same without questions:\n").nth(1).unwrap();
+    let shown = shown.lines().next().unwrap().trim();
+    assert!(
+        shown.ends_with("board init lamp --board esp32-devkit-v1"),
+        "{shown}"
+    );
+    // The command that it shows makes the same file.
+    let first = fs::read_to_string(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    let mut again = Command::new("sh");
+    again
+        .args(["-c", shown])
+        .current_dir(folder.join("device/src"));
+    assert!(again.output().unwrap().status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), first);
+    // None of this needs another program.
+    assert!(!folder.join("ran").exists());
+}
+
+#[test]
 fn new_checks_what_is_there_before_the_first_question() {
     let folder = empty("new-check");
     fs::write(folder.join("taken"), "").unwrap();
     for (words, message) in [
-        ("new --profile nano", "nano is planned"),
+        ("new --profile edge", "edge is planned"),
         ("new Pump", "cannot be a project name"),
         ("new taken", "taken exists already"),
         ("new --target esp8266", "no target esp8266"),

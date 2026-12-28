@@ -1,9 +1,10 @@
 ---
 description: The package between a Bluetooth host and the radio driver of a chip, and what it adds.
-branch: main
+branch: feature/connect-bluetooth
 code:
   - crates/bluetooth/src/lib.rs
-  - crates/bluetooth/tests/two_hosts/mod.rs
+  - crates/auris/tests/hosts/mod.rs
+  - crates/auris/tests/hosts/faults.rs
   - ports/esp32/radio/src/link.rs
   - Cargo.toml
 ---
@@ -14,16 +15,18 @@ Bluetooth has two halves. The **controller** sends and receives, and is part of 
 
 Auris did not write a host. It uses [TrouBLE](https://github.com/embassy-rs/trouble), the package `trouble-host` 0.7.0, for Bluetooth LE. The package `auris-bluetooth` connects it to a radio driver, and knows no chip.
 
-**Programs with only the `auris` package cannot use it yet.** The [`bluetooth` example](first-connection.md) names the packages itself.
+Programs do not name any of these packages. They use [`auris::bluetooth`](device.md), which is built on them.
 
 ## What it adds
 
-`Hci` passes packets between the two halves, and does two things that the host leaves out:
+`Hci` passes packets between the two halves, and does four things that the host leaves out:
 
 | | Why |
 |---|---|
 | **A limit for incoming data** | The controller may send at most 8 packets that the host has not read. So a slow host cannot fill the memory. The other device has to wait instead |
 | **Safe random numbers** | The host asks for them to make its keys. They come from [`random::fill`](random-numbers.md), which fails rather than give a number that somebody could work out |
+| **A time for pairing** | The host cannot refuse to pair. So a request outside the time that the program allows is made unreadable on its way, and the host answers the phone that it does not know such a request |
+| **A check of messages about values** | The host panics on one that is too short, so any phone near could restart the device. Such a message is dropped, and the phone gets no answer. A limit for the length of messages below 23 bytes, the least in Bluetooth, becomes 23 |
 
 ## What a chip has to bring
 
@@ -31,6 +34,8 @@ A radio driver implements the trait `Link`:
 
 ```rust
 pub trait Link {
+    /// How many connections the controller can hold at once.
+    const CONNECTIONS: usize;
     type Packet: Deref<Target = [u8]>;
 
     fn poll_receive(&self, cx: &mut Context) -> Poll<Self::Packet>;
@@ -43,9 +48,9 @@ The [driver of the ESP32](radio-copy.md) does. It is the only one so far.
 
 ## Pairing
 
-The example pairs with LE Secure Connections. The older way of pairing is switched off. Keys are not stored, and there is no code yet that decides who may pair.
+The host pairs with LE Secure Connections. The older way of pairing is switched off. Keys are not stored. A program can choose [when a phone may pair](device.md#who-may-pair), but nothing proves who the phone is.
 
 ## What was tested
 
-- **Without a radio**, two of the real hosts connect, pair and exchange data through this package, on the computer and in the emulator. 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait.
+- **Without a radio**, a device and two phones, all with the real host, connect and exchange data through this package, on the computer and in the emulator. One phone pairs, and is refused before the time for it. 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait. On the computer, a phone also sends bad messages, guesses a value that it may not read, and comes back too early.
 - **On the ESP32**, the host resets the controller and reads its version, which is Bluetooth 4.2. An iPhone and a Mac have connected and paired. [The numbers](measured.md)

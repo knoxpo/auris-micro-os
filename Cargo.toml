@@ -19,11 +19,17 @@ auris = { path = "crates/auris" }
 # The operating system. Runs on any processor that has a port.
 auris-async = { path = "crates/async" }
 auris-bluetooth = { path = "crates/bluetooth" }
+auris-bluetooth-device = { path = "crates/bluetooth-device" }
 auris-boot = { path = "crates/boot" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
 auris-macros = { path = "crates/macros" }
+auris-ota = { path = "crates/ota" }
+auris-ota-link = { path = "crates/ota-link" }
 auris-protocol = { path = "crates/protocol" }
+auris-signature = { path = "crates/signature" }
+auris-storage = { path = "crates/storage" }
+auris-supervisor = { path = "crates/supervisor" }
 # Drivers of components. They know no chip, no pin and no kernel.
 auris-adc-voltage = { path = "drivers/adc-voltage" }
 auris-gpio-button = { path = "drivers/gpio-button" }
@@ -47,6 +53,10 @@ embedded-hal-async = "=1.0.0"
 
 # Checks images in the bootloader. Reviewed cryptography is not something to rewrite.
 sha2 = { version = "=0.11.3", default-features = false }
+# Checks the signature of an update, for the same reason. It brings ecdsa, signature and rfc6979.
+p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
+# Clears a private key from the memory of this computer. p256 uses the same one.
+zeroize = "=1.9.2"
 # Lists, text input and the spinner of the auris command. It draws again in place, and gives the
 # terminal back after Ctrl-C.
 cliclack = "=0.5.8"
@@ -70,6 +80,11 @@ windows-sys = { version = "=0.101.0", features = [
 # Finds the command that was meant when one is mistyped.
 strsim = "=0.11.1"
 toml_edit = { version = "=0.25.22", default-features = false, features = ["parse"] }
+# The decorators read a function and write code with these. They run only while a program is compiled.
+# syn 2, because the macros of Embassy and TrouBLE use the same one.
+proc-macro2 = "=1.0.109"
+quote = "=1.0.47"
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "proc-macro"] }
 
 # The async layer: Embassy's executor and time, on our kernel. The state is what `auris_port_enter`
 # returns.
@@ -85,7 +100,6 @@ embassy-time-queue-utils = "=0.3.2"
 bt-hci = "=0.9.0"
 embedded-io = "=0.7.1"
 heapless = "=0.9.4"
-static_cell = "=2.1.1"
 trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "default-packet-pool-mtu-255", "derive", "gatt", "peripheral", "security"] }
 
 [profile.release]

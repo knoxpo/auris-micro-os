@@ -10,17 +10,25 @@ const names = (input: string, shell = home) => candidates(input, shell).map(({ n
 // The expected texts were printed by the real command, at the commit in cli-data.json.
 test('says what the real command says', () => {
   expect(text('auris biuld')).toBe(
-    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, setup, doctor, completion, help. See auris --help',
+    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, board check, board init, inspect pins, inspect memory, inspect crashes, ota key, ota sign, ota install, ota recover, explain, setup, doctor, completion, help. See auris --help',
   );
   expect(text('auris flash --mointor', inside)).toBe(
     'error: `flash` does not take --mointor. Did you mean --monitor? See auris flash --help',
   );
   expect(text('auris new x --profile micor')).toBe(
-    'error: there is no profile micor. The profiles are nano, lite, micro, micro-plus, edge. Only micro works so far. Did you mean micro?',
+    'error: there is no profile micor. The profiles are nano, lite, micro, micro-plus, edge. Only nano, lite and micro work so far. Did you mean micro?',
   );
   expect(text('auris build', inside)).toContain(
-    'Built device 0.1.0\n  profile     micro\n  target      esp32-wroom-32\n  program     81 of 704 KiB\n  bootloader  23 of 48 KiB',
+    'Built device 0.1.0\n  profile     micro\n  target      esp32-wroom-32\n  program     41 of 704 KiB\n  bootloader  31 of 48 KiB',
   );
+  expect(text('auris ota')).toBe(
+    'error: `ota` needs one more word. Use `auris ota key` or `auris ota sign` or `auris ota install` or `auris ota recover`',
+  );
+  expect(text('auris ota sig')).toContain('there is no command ota sig. Did you mean ota sign?');
+  // Only explained here, and it says so.
+  expect(text('auris ota install x.ota')).toContain('The emulation only shows the help of `auris ota install`');
+  expect(text('auris inspect crashes --help')).toContain('crash');
+  expect(text('auris new x --profile lite')).toContain('this emulation has only micro');
   expect(text('auris setup --dry-run')).toContain('  ESP32 compiler 1.100.0.0   already there');
   expect(text('auris doctor')).toContain('ok       Rust              1.100.1\n');
   expect(text('auris erase')).not.toContain('Did you mean');
@@ -56,11 +64,12 @@ test('opens a list when auris is alone', () => {
 test('completes as the real command does', () => {
   expect(names('auris f')).toBe('flash');
   expect(names('auris --')).toBe('--version --help');
-  expect(names('auris new device --profile ')).toBe('micro');
+  expect(names('auris new device --profile ')).toBe('nano lite micro');
   expect(names('auris new --profile=m')).toBe('--profile=micro');
   expect(names('auris new --board ')).toBe('esp32-devkit-v1 esp32-bench');
   expect(names('auris new --board=esp32-devkit-v1 --b')).toBe('');
   expect(names('auris new --target e')).toBe('esp32-wroom-32');
+  expect(names('auris ota s')).toBe('sign');
   expect(names('auris help mo')).toBe('monitor');
   expect(names('auris help monitor mo')).toBe('');
   expect(names('auris completion ')).toBe('bash zsh fish powershell --json --no-input --help');

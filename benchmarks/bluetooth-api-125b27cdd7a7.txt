@@ -1,0 +1,33 @@
+The Bluetooth API of the `auris` package compared with the example before it. Built on 28 December 2026.
+settings builds: before 018d924, after 125b27cdd7a7, example `bluetooth`, profile micro
+settings compiler: as in bluetooth-fa7c9ffdc383.txt, with the same packages
+settings image: espflash 4.7.0, dio, 40 MHz, 4 MB
+NOT RUN ON A BOARD. These are sizes from the build. No phone has seen the example as it is written now
+
+SIZES in bytes
+                               before    after
+image                          402640   398368
+code in flash                  297108   295024
+constants in flash              42448    40248
+main data RAM, zeroed at start  43028    42180
+upper data RAM                  49152    49152  the radio's heap
+largest frame of the task        4256     3776  of the 16384 bytes of stack
+`hello`, without Bluetooth      41856    41856  the feature is off, and costs nothing
+
+The two do not do quite the same. The one before also printed the version of the controller, the calls
+of the closed library and the refused credits. The one after refuses to pair outside a time, but the
+example leaves that time open.
+
+SEVERAL CONNECTIONS in the example after, with only `connections` changed
+                                    1        2        3
+image                          398368   398352   398640
+main data RAM, zeroed at start  42180    43012    43908
+largest frame of the task        3776     4496     5856
+A program also needs a task or a part of a `join` for each phone. More than 3 do not compile, because the
+controller is set up for 3. What the controller takes from its heap for each was NOT MEASURED. That needs
+the board, and so does the use of the stack.
+
+IN THE EMULATOR, not hardware
+`async-test` passes: a device and two phones, three real hosts without a radio, connect. One phone connects
+and pairs twice. All of it takes 1120 ms, 43600 bytes of heap and 27548 bytes of stack. That stack also
+holds the hosts of the phones, so it says nothing about a program with one device.

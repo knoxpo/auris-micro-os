@@ -7,13 +7,14 @@ use std::{
 };
 
 use auris_boot::{Slot, crc32};
-use auris_pack::FlashFile;
+use auris_pack::{FlashFile, FlashLayout};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
     commands::Options,
     output::{Failure, object, string},
-    packages::{self, Espressif, Packages, System},
+    packages::{self, Espressif, Package, Packages, System},
     program::Program,
     project::{self, Project, problems_json},
     report::{Budget, Report},
@@ -21,15 +22,12 @@ use crate::{
     ui,
 };
 
-/// The largest program for the profile micro. A slot could hold more, but the rest is
-/// reserved for growth.
-const MAX_PROGRAM: usize = 704 * 1024;
-const MAX_BOOTLOADER: usize = 48 * 1024;
 const FLASH_FILE: &str = "flash.bin";
 const REPORT_FILE: &str = "report.json";
 /// Says what `flash.bin` was built for, and holds its checksum.
 const BUILT_FOR: &str = "flash.json";
 const BOOTLOADER: &str = "auris-bootloader-esp32";
+const CHIP: &str = "auris-chip-esp32";
 
 /// A finished build.
 pub struct Image {
@@ -39,6 +37,8 @@ pub struct Image {
     pub folder: PathBuf,
     /// The contents of `flash.bin`.
     pub flash: Vec<u8>,
+    /// Where they go.
+    pub layout: &'static FlashLayout,
 }
 
 /// Returns what to print.
@@ -60,23 +60,45 @@ pub fn build(locked: bool, json: bool) -> Result<(Image, String, Report), Failur
     }
     let warnings = problems_json(&project.files.warnings);
     let start = Instant::now();
-    let built = compile(&here, &project, locked, json);
+    let built = compile(&here, &project, locked, json).and_then(|(report, checked)| {
+        let (image, text) = checked.map_err(|failure| {
+            let failure = failure.with_field("report", report.json());
+            failure.with_list(report.text())
+        })?;
+        Ok((image, text, report))
+    });
     let built = built.map_err(|f| f.with_field("warnings", warnings))?;
     ui::took("Built", start.elapsed());
     Ok(built)
 }
+
+/// Builds, and returns the project and its report. If the program is refused only because of what
+/// is in the report, such as its size, there is a report too, and the reason beside it.
+pub fn measure(locked: bool, json: bool) -> Result<(Project, Report, Option<Failure>), Failure> {
+    let here = project::here()?;
+    let project = project::find(&here)?;
+    let (report, checked) = compile(&here, &project, locked, json)?;
+    Ok((project, report, checked.err()))
+}
+
+/// The image, and what to print about it. An error if the report has something that is refused.
+type Checked = Result<(Image, String), Failure>;
 
 fn compile(
     here: &Path,
     project: &Project,
     locked: bool,
     json: bool,
-) -> Result<(Image, String, Report), Failure> {
-    let flash_size = &project.files.target.flash_size;
+) -> Result<(Report, Checked), Failure> {
+    let layout = layout_of(project);
+    let header = auris_pack::header_kib(layout, project.files.target.flash_kib) / 1024;
+    let flash_size = &format!("{header}MB");
+    let program_limit = layout.program_limit as usize;
+    let bootloader_limit = layout.bootloader_limit() as usize;
     let toolchain = Toolchain::find()?;
 
     ui::step(1, 3, "the program");
-    let metadata = toolchain.metadata(&project.folder, locked)?;
+    let metadata = toolchain.metadata(&project.folder, locked, &feature("auris", layout))?;
     let packages = Packages::new(&metadata);
     let out = packages.target_folder().join("auris");
     let flash_file = out.join(FLASH_FILE);
@@ -94,6 +116,7 @@ fn compile(
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
         cargo.args(locked.then_some("--locked"));
+        cargo.args(feature("auris", layout));
         // The report reads names and source files from the program. They never reach the board.
         for setting in ["debug=2", "strip='none'"] {
             cargo.args(["--config", &format!("profile.release.{setting}")]);
@@ -103,7 +126,7 @@ fn compile(
     check_espressif(&packages.espressif(root, &built.for_chip, driver))?;
 
     ui::step(2, 3, "the bootloader");
-    let bootloader = build_bootloader(&toolchain, &system, &out)?;
+    let bootloader = build_bootloader(&toolchain, &system, layout, &out)?;
     ui::step(3, 3, "checks and flash.bin");
     let boot = toolchain.save_image(&bootloader, flash_size, &out.join("bootloader.bin"))?;
     let app_file = out.join("app.bin");
@@ -114,23 +137,24 @@ fn compile(
         bytes,
         limit,
     };
+    let compiled = packages.compiled(&built.for_chip, &system.folder);
+    check_layout(&compiled, layout)?;
     let report = Report::new(
         &Program::read(&toolchain, &built.program)?,
-        packages.compiled(&built.for_chip, &system.folder),
+        compiled,
         name,
         &project.files.board,
         vec![
-            budget("program", app.len(), MAX_PROGRAM),
-            budget("bootloader", boot.len(), MAX_BOOTLOADER),
+            budget("program", app.len(), program_limit),
+            budget("bootloader", boot.len(), bootloader_limit),
         ],
     );
     write(&report_file, report.json().as_bytes())?;
-    check_report(&report).map_err(|failure| {
-        let failure = failure.with_field("report", report.json());
-        failure.with_list(report.text())
-    })?;
+    if let Err(failure) = check_report(&report) {
+        return Ok((report, Err(failure)));
+    }
 
-    let flash = pack(&app_file, &boot, &app, version, numbers)?;
+    let flash = pack(layout, &app_file, &boot, &app, version, numbers)?;
     // The program last, so that it is never there with an older note.
     let mut note = built_for(project, &system, name, version)
         .map(|(key, value)| (key, string(&value)))
@@ -143,43 +167,49 @@ fn compile(
         version: version.into(),
         folder: out,
         flash,
+        layout,
     };
 
+    let id = id_text(Sha256::digest(&app).first_chunk().expect("it is longer"));
     if json {
         let text = object(&[
             ("ok", "true".into()),
             ("name", string(name)),
             ("version", string(version)),
+            ("build_id", string(&id)),
             ("profile", string(project.files.profile.id)),
+            ("flash_size", string(project.files.flash_size.id)),
             ("target", string(project.target())),
             ("program_bytes", app.len().to_string()),
-            ("program_limit", MAX_PROGRAM.to_string()),
+            ("program_limit", program_limit.to_string()),
             ("bootloader_bytes", boot.len().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
             ("warnings", problems_json(&project.files.warnings)),
             ("report", report.json()),
         ]);
-        return Ok((image, text, report));
+        return Ok((report, Ok((image, text))));
     }
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
-        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  for flash   {}",
-        project.files.profile.id,
+        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n  for flash   {}",
+        project.files.profile_name(),
         project.target(),
         app.len().div_ceil(1024),
-        MAX_PROGRAM / 1024,
+        program_limit / 1024,
         boot.len().div_ceil(1024),
-        MAX_BOOTLOADER / 1024,
+        bootloader_limit / 1024,
         shown.display()
     );
-    Ok((image, text, report))
+    Ok((report, Ok((image, text))))
 }
 
 /// The result of an earlier build, if it still fits the project.
 pub fn existing(locked: bool) -> Result<Image, Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
-    let metadata = Toolchain::find()?.metadata(&project.folder, locked)?;
+    let layout = layout_of(&project);
+    let metadata =
+        Toolchain::find()?.metadata(&project.folder, locked, &feature("auris", layout))?;
     let packages = Packages::new(&metadata);
     let system = packages.system()?;
     let root = packages.root()?;
@@ -214,7 +244,13 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
         version: version.into(),
         folder,
         flash,
+        layout,
     })
+}
+
+/// The start of the hash of a program, which its crash records have too.
+pub fn id_text(id: &[u8; 8]) -> String {
+    format!("{:016x}", u64::from_be_bytes(*id))
 }
 
 /// What has to be the same for `flash --no-build`.
@@ -227,10 +263,40 @@ fn built_for(
     [
         ("name", name.into()),
         ("version", version.into()),
-        ("profile", project.files.profile.id.into()),
+        ("profile", project.files.profile_name()),
         ("target", project.target().into()),
         ("auris", system.source.clone()),
     ]
+}
+
+pub fn layout_of(project: &Project) -> &'static FlashLayout {
+    let name = project.files.flash_size.layout;
+    FlashLayout::named(name).unwrap_or_else(|| panic!("there is no flash layout {name}"))
+}
+
+/// What Cargo needs to build for this layout. `package` has a feature with the name of each,
+/// except for Micro, whose layout needs none.
+fn feature(package: &str, layout: &FlashLayout) -> Vec<String> {
+    match layout.name {
+        "micro" => Vec::new(),
+        name => vec!["--features".into(), format!("{package}/{name}")],
+    }
+}
+
+/// A feature in Cargo.toml could choose another layout than auris.toml. Such a program would look
+/// for its slot and its crash records in the wrong places.
+fn check_layout(compiled: &[Package], layout: &FlashLayout) -> Result<(), Failure> {
+    let chip = compiled.iter().filter(|p| p.name == CHIP);
+    let other = chip
+        .flat_map(|p| &p.features)
+        .find(|f| **f != layout.name && FlashLayout::named(f).is_some());
+    match other {
+        None => Ok(()),
+        Some(name) => Err(Failure::failed(format!(
+            "a Cargo.toml asks for the flash layout {name}, but auris.toml says {}. Remove the feature {name} there. auris.toml alone chooses the layout",
+            layout.name
+        ))),
+    }
 }
 
 fn version_numbers(version: &str) -> Result<[u16; 3], Failure> {
@@ -296,10 +362,12 @@ fn check_espressif(found: &[Espressif]) -> Result<(), Failure> {
 fn build_bootloader(
     toolchain: &Toolchain,
     system: &System,
+    layout: &FlashLayout,
     out: &Path,
 ) -> Result<PathBuf, Failure> {
     let built = toolchain.build(&system.folder, BOOTLOADER, |cargo| {
         cargo.args(["--locked", "--package", BOOTLOADER, "-Zbuild-std=core"]);
+        cargo.args(feature(CHIP, layout));
         // Keeps the paths of this computer out.
         cargo.args([
             "-Ztrim-paths",
@@ -313,7 +381,7 @@ fn build_bootloader(
             }
         }
     })?;
-    let metadata = toolchain.metadata(&system.folder, true)?;
+    let metadata = toolchain.metadata(&system.folder, true, &[])?;
     let packages = Packages::new(&metadata);
     let root = packages.by_name(BOOTLOADER).unwrap_or(&Value::Null);
     let found = packages.espressif(root, &built.for_chip, |_| false);
@@ -372,6 +440,7 @@ fn check_budgets(budgets: &[Budget]) -> Result<(), Failure> {
 
 /// Puts everything where it belongs in flash, and lets the bootloader's own code choose.
 fn pack(
+    layout: &FlashLayout,
     app_file: &Path,
     boot: &[u8],
     app: &[u8],
@@ -379,10 +448,18 @@ fn pack(
     numbers: [u16; 3],
 ) -> Result<Vec<u8>, Failure> {
     let failed = |e: Box<dyn std::error::Error>| Failure::failed(e.to_string());
-    let record = auris_pack::record(&app_file.display().to_string(), app.to_vec(), version);
-    let flash = auris_pack::flash_image(boot, app, &record.map_err(failed)?).map_err(failed)?;
-    let choice = FlashFile::padded(flash.clone()).reset().map_err(failed)?;
-    let choice = choice.choice;
+    let record = auris_pack::record(
+        layout,
+        &app_file.display().to_string(),
+        app.to_vec(),
+        version,
+    );
+    let flash =
+        auris_pack::flash_image(layout, boot, app, &record.map_err(failed)?).map_err(failed)?;
+    let choice = FlashFile::padded(layout, flash.clone())
+        .reset()
+        .map_err(failed)?
+        .choice;
     if choice.slot != Slot::A || choice.image.version != numbers {
         return Err(Failure::failed(format!(
             "the bootloader would start something else: {choice:?}. This is a fault in Auris"
@@ -393,6 +470,8 @@ fn pack(
 
 #[cfg(test)]
 mod tests {
+    use auris_board::PROFILES;
+    use auris_pack::layout;
     use serde_json::json;
 
     use super::*;
@@ -421,34 +500,89 @@ mod tests {
     }
 
     #[test]
-    fn the_limits_are_704_and_48_kib() {
-        let check = |program, bootloader| {
+    fn a_program_over_the_limit_is_refused() {
+        let check = |layout: &FlashLayout, program, bootloader| {
             let budget = |name: &str, bytes, limit| Budget {
                 name: name.into(),
                 bytes,
                 limit,
             };
             check_budgets(&[
-                budget("program", program, MAX_PROGRAM),
-                budget("bootloader", bootloader, MAX_BOOTLOADER),
+                budget("program", program, layout.program_limit as usize),
+                budget("bootloader", bootloader, layout.bootloader_limit() as usize),
             ])
         };
-        assert!(check(720_896, 49_152).is_ok());
-        for (program, bootloader, message) in [
+        for (layout, limit, bootloader) in [
+            (layout::MICRO, 720_896, 49_152),
+            (layout::LITE_1M, 454_656, 49_152),
+            (layout::LITE_512K, 192_512, 49_152),
+            (layout::NANO, 192_512, 32_768),
+        ] {
+            assert!(check(&layout, limit, bootloader).is_ok(), "{}", layout.name);
+            assert!(check(&layout, limit + 1, bootloader).is_err());
+            assert!(check(&layout, limit, bootloader + 1).is_err());
+        }
+        for (layout, program, bootloader, message) in [
             (
+                layout::LITE_512K,
+                192_516,
+                49_152,
+                "the program is 189 KiB, but the limit is 188 KiB. Make it 4 bytes smaller",
+            ),
+            (
+                layout::MICRO,
                 720_900,
                 49_152,
                 "the program is 705 KiB, but the limit is 704 KiB. Make it 4 bytes smaller",
             ),
             (
+                layout::MICRO,
                 720_896,
                 49_153,
                 "the bootloader is 49 KiB, but the limit is 48 KiB. Make it 1 bytes smaller",
             ),
+            (
+                layout::NANO,
+                192_512,
+                32_772,
+                "the bootloader is 33 KiB, but the limit is 32 KiB. Make it 4 bytes smaller",
+            ),
         ] {
-            let error = format!("{:?}", check(program, bootloader).unwrap_err());
+            let error = format!("{:?}", check(&layout, program, bootloader).unwrap_err());
             assert!(error.contains("code: 4"), "{error}");
             assert!(error.contains(message), "{error}");
+        }
+    }
+
+    #[test]
+    fn every_size_has_its_layout() {
+        let sizes: Vec<_> = PROFILES.iter().flat_map(|p| p.sizes).collect();
+        assert_eq!(sizes.len(), layout::ALL.len());
+        for size in sizes {
+            let layout = FlashLayout::named(size.layout).unwrap();
+            assert_eq!(layout.size, size.kib * 1024, "{}", size.layout);
+            assert_eq!(auris_board::flash_kib(size.id), Some(size.kib));
+        }
+    }
+
+    #[test]
+    fn a_layout_from_cargo_toml_is_refused() {
+        let chip = |features: &[&str]| Package {
+            name: CHIP.into(),
+            features: features.iter().map(|f| (*f).into()).collect(),
+            ..Package::default()
+        };
+        assert!(check_layout(&[chip(&[])], &layout::MICRO).is_ok());
+        assert!(check_layout(&[chip(&["lite-1m"])], &layout::LITE_1M).is_ok());
+        assert!(check_layout(&[chip(&["nano"])], &layout::NANO).is_ok());
+        assert!(check_layout(&[chip(&["nano"])], &layout::MICRO).is_err());
+        for (layout, expected) in [
+            (layout::MICRO, "says micro"),
+            (layout::LITE_512K, "says lite-512k"),
+        ] {
+            let error = check_layout(&[chip(&["default", "lite-1m"])], &layout).unwrap_err();
+            assert!(error.message().contains("the flash layout lite-1m"));
+            assert!(error.message().contains(expected));
         }
     }
 

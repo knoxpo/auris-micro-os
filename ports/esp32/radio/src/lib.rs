@@ -18,7 +18,7 @@
 //! It cannot be switched off, because the kernel cannot end the library's thread from outside. The
 //! controller never sleeps.
 //!
-//! A program needs `-Tauris-radio.x` in its build script, next to `-Tauris-kernel.x`.
+//! This package brings its own linker script, `auris-radio.x`, into a program.
 #![no_std]
 // On this computer, only the tests use the parts without hardware.
 #![cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
