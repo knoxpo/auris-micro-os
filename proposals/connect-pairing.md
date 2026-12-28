@@ -202,7 +202,8 @@ device.
 | Open pairing, factory reset | Only at the device | Only at the device | Only at the device |
 
 `Connection` in `crates/protocol` already checks the role of each request. The owner has no right to a lease that a user
-holds.
+holds, and a user can renew it again and again. [Whether that stays](connect-protocol.md#what-c4-had-to-decide) is
+open.
 
 ## Two phones, and coming back
 

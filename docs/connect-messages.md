@@ -75,7 +75,7 @@ match phone.receive::<messages::Command>(message, holds) {
 - **`phone.tell`** writes `Ended`, which nobody asked for. It refuses for a phone without a proof. State and
   telemetry have their own way, [below](#state-telemetry-and-leases).
 - **`Frames::new(message, room)`** cuts what is sent. `room` is the ATT MTU less 3.
-- **Without leases** in the schema, pass `|_| false`.
+- **Without leases** in the schema, pass `|_| None`.
 - **Text and bytes** in a message stay in the buffer of the `Joiner`. A program that keeps a command for
   later has to copy them.
 
@@ -108,13 +108,23 @@ In its loop, the program does this, in this order:
    this before each message of a phone. Until then, nobody else gets that lease and `Take` is `Busy`.
    `leases.wait_ms` says how long nothing will end.
 2. **For a command that waited in a queue, `leases.allow(&ticket, now_ms)`**, right before doing it. Its lease
-   may have ended since it came.
+   may have ended since it came. If the phone has a new lease by then, the old command is still refused.
 3. **`state.next(&mut phone, &mut out)`**, when there is room for one more message. It gives the changes and
    `Synced`. Send what it gives, or end the connection. It must not be dropped.
 4. **`readings.next(&phone, &mut out)`**, for each phone that wants telemetry. The first call only begins.
 
+A phone can renew its lease again and again, and then nobody else gets it, not even the owner. Whether that
+stays is [not decided](../proposals/connect-protocol.md#what-c4-had-to-decide).
+
 When a connection ends, call `end(&phone)` on all three. Without it, the place of that phone stays taken, and
 there are only two.
+
+### Phones that stay silent
+
+**The package does not end a connection, and does not measure how long a phone takes.** The proposal gives a
+phone 30 seconds to encrypt, 5 for Hello and 60 for the proof. None of these limits is built. Until they are,
+the program has to measure them itself and disconnect such a phone. Otherwise two phones that never prove who
+they are keep both places, and the owner cannot connect.
 
 ### Where the proof comes in
 
@@ -182,10 +192,10 @@ then stop the build with a message.
 
 | A program for the ESP32 with the messages of a small fan | Code and constants | RAM |
 |---|---|---|
-| It joins frames, checks requests, answers them and cuts the replies | 7,501 bytes | |
-| The same with state, telemetry and leases | 12,628 bytes, 5,127 more | 332 bytes more |
+| It joins frames, checks requests, answers them and cuts the replies | 7,327 bytes | |
+| The same with state, telemetry and leases | 12,158 bytes, 4,831 more | 352 bytes more |
 
 The fan has five records, two leases and two kinds of readings. With 16 records of together 256 bytes, the
-largest readings and one lease, these three take 1,108 bytes of RAM. The buffer for a message of 512 bytes
+largest readings and one lease, these three take 1,124 bytes of RAM. The buffer for a message of 512 bytes
 takes 528 bytes. Without a call, the package adds nothing. This was measured by
-[building such a program](../benchmarks/connect-sync-041d73f16c85.txt) with the settings of Auris, not by running it.
+[building such a program](../benchmarks/connect-sync-a017640d8935.txt) with the settings of Auris, not by running it.
