@@ -99,6 +99,75 @@ fn pump(cx: ThreadCx) -> ! {
     // wakes the thread, and never waits
 }`,
   },
+  buttonWiring: {
+    language: 'toml',
+    code: `[devices.bell]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+active_low = true
+pull = "up"`,
+  },
+  buttonUse: {
+    language: 'rust',
+    code: `if let Ok(event) = board.bell.next(&cx, Deadline::NEVER) {
+    println!("the bell: {event:?}");
+}`,
+  },
+  lightWiring: {
+    language: 'toml',
+    code: `[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 23 }`,
+  },
+  lightUse: {
+    language: 'rust',
+    code: `board.light.set(true);`,
+  },
+  distanceWiring: {
+    language: 'toml',
+    code: `[devices.distance]
+driver = "auris-vl53l0x"
+bind = { bus = "i2c0" }
+address = 0x29`,
+  },
+  distanceUse: {
+    language: 'rust',
+    code: `match board.distance.measure(&cx) {
+    Ok(reading) => println!("{} mm", reading.value.millimeters),
+    Err(error) => println!("no distance: {error:?}"),
+}`,
+  },
+  voltageWiring: {
+    language: 'toml',
+    code: `[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }
+upper_ohms = 100000
+lower_ohms = 100000`,
+  },
+  voltageUse: {
+    language: 'rust',
+    code: `match board.battery.measure(&cx) {
+    Ok(reading) => println!("{} mV", reading.value.millivolts),
+    Err(error) => println!("no voltage: {error:?}"),
+}`,
+  },
+  led: {
+    language: 'rust',
+    code: `impl<P: OutputPin> Led<P> {
+    pub fn set(&mut self, on: bool) -> Result<(), P::Error> {
+        self.output.set_state((on != self.active_low).into())?;
+        self.on = on;
+        Ok(())
+    }
+}`,
+  },
+  dependency: {
+    language: 'toml',
+    code: `[dependencies]
+auris = { path = "../auris-micro-os/crates/auris", features = ["esp32"] }
+heapless = "0.9"`,
+  },
   boardFile: { language: 'toml', code: boardFile },
   lampProgram: { language: 'rust', code: lampProgram },
   report: {

@@ -46,7 +46,7 @@ $running.WaitForExit()
 
 # Nothing looser than a release or a preview. None of these gets as far as a download.
 $before = $env:AURIS_VERSION
-foreach ($wrong in '0.1', '0.1.0-preview', '0.1.0-preview.0', '0.1.0-preview.1.2', '0.1.0-Preview.1', '0.1.0-rc.1', '../0.1.0') {
+foreach ($wrong in '0.1', '0.01.0', '0.1.0-preview', '0.1.0-preview.0', '0.1.0-preview.1.2', '0.1.0-Preview.1', '0.1.0-rc.1', '../0.1.0') {
   $env:AURIS_VERSION = $wrong
   $message = ''
   try { $installer | Invoke-Expression } catch { $message = "$_" }

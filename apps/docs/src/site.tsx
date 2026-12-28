@@ -1,21 +1,69 @@
-import type { ReactNode } from 'react';
+import { type LinkItemType, resolveLinkItems } from 'fumadocs-ui/layouts/shared';
+import { useTheme } from 'fumadocs-ui/provider/base';
+import { Monitor, Moon, Sun } from 'lucide-react';
+import { type ComponentProps, type ReactNode, useSyncExternalStore } from 'react';
 import { Link, NavLink } from 'react-router';
+import nameDark from '../../../brand/logos/auris-dark.svg';
+import nameLight from '../../../brand/logos/auris-light.svg';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
-import { products } from './products';
-
-export const repository = 'https://github.com/knoxpo/auris-micro-os';
+import { installPage, products, repository } from './products';
+import { VersionBadge } from './versions';
 
 /** The menu at the top of every page. Each of these pages leads to its part of the docs. */
 export const menu = products.map(({ name, url }) => ({ text: name.replace(/^Auris /, ''), url }));
 
-/** What follows the logo in the docs: a badge that says where the reader is, and the menu. */
+/** In a wide header the version leads there. The menu of a small screen says it in words. */
+export const changelog: LinkItemType = { text: 'Changelog', url: '/docs/changelog', on: 'menu' };
+
+/** At the right end of the header: GitHub, then the way to get Auris. */
+export const actions: LinkItemType[] = [
+  ...resolveLinkItems({ githubUrl: repository }),
+  {
+    type: 'icon',
+    url: installPage.url,
+    label: 'Install',
+    text: 'Install',
+    icon: <span className="au-install-link">Install</span>,
+  },
+];
+
+const themes = [
+  { id: 'system', Icon: Monitor },
+  { id: 'light', Icon: Sun },
+  { id: 'dark', Icon: Moon },
+];
+const never = () => () => {};
+
+/** One button for the theme. Each press goes on: system, light, dark, and system again. */
+export function ThemeButton({ className = '' }: ComponentProps<'div'>) {
+  const { theme, setTheme } = useTheme();
+  const mounted = useSyncExternalStore(never, () => true, () => false);
+  const at = Math.max(0, themes.findIndex(({ id }) => mounted && id === theme));
+  const { id, Icon } = themes[at];
+  const next = themes[(at + 1) % themes.length].id;
+  const label = `Theme: ${id}. Change to ${next}`;
+  return (
+    <button
+      type="button"
+      className={`au-theme ${className}`}
+      aria-label={label}
+      title={label}
+      onClick={() => setTheme(next)}
+    >
+      <Icon aria-hidden="true" />
+    </button>
+  );
+}
+
+/** What follows the logo in the docs: a badge that says where the reader is, the version, and the menu. */
 export function DocsNav() {
   return (
     <>
       <Link to="/docs" className="au-docs-badge" aria-label="Start of the docs">
         Docs
       </Link>
+      <VersionBadge />
       <nav className="au-docs-nav" aria-label="Main">
         {menu.map(({ text, url }) => (
           <NavLink key={url} to={url}>
@@ -27,15 +75,22 @@ export function DocsNav() {
   );
 }
 
-/**
- * The full lockup. In the header it is 88 px wide by choice of the project owner, below the 160 px
- * that the brand guide asks for. Everywhere else it keeps to the guide.
- */
-export function Logo({ className = 'w-22' }: { className?: string }) {
+/** The logo of the header: only the name, because every product of the family is below it. */
+export function HeaderLogo() {
+  return (
+    <span className="au-header-logo" role="img" aria-label="Auris">
+      <img src={nameLight} alt="" className="dark:hidden" />
+      <img src={nameDark} alt="" className="not-dark:hidden" />
+    </span>
+  );
+}
+
+/** The full lockup, in the footer. */
+function Logo() {
   return (
     <span className="au-logo">
-      <img src={light} alt="Auris Micro OS" className={`${className} dark:hidden`} />
-      <img src={dark} alt="Auris Micro OS" className={`${className} not-dark:hidden`} />
+      <img src={light} alt="Auris Micro OS" className="w-44 dark:hidden" />
+      <img src={dark} alt="Auris Micro OS" className="w-44 not-dark:hidden" />
     </span>
   );
 }
@@ -46,9 +101,10 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     'Start',
     [
       ['Overview', '/docs'],
-      ['Installation', '/docs/installation'],
+      ['Install', '/install'],
       ['Quick start', '/docs/quick-start'],
       ['How it works', '/docs/how-it-works'],
+      ['Compare', '/compare'],
       ['Project status', '/docs/status'],
     ],
   ],
@@ -56,6 +112,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     'System',
     [
       ['Kernel', '/docs/kernel'],
+      ['Drivers', '/docs/drivers'],
       ['SDK', '/docs/sdk/package'],
       ['Boards', '/docs/boards'],
       ['Profiles', '/docs/boards/profiles'],
@@ -66,8 +123,9 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     'Project',
     [
       ['GitHub', repository],
+      ['Changelog', '/docs/changelog'],
       ['Roadmap', `${repository}/blob/main/docs/roadmap.md`],
-      ['Contributing', '/docs/contributing/branches'],
+      ['Contributing', '/docs/contributing'],
       ['llms.txt', `${import.meta.env.BASE_URL}llms.txt`],
       ['Knoxpo', 'https://knoxpo.com'],
     ],
@@ -85,8 +143,8 @@ export function Footer() {
       <div className="au-wide">
         <div className="au-footer-top">
           <div>
-            <Logo className="w-44" />
-            <p>A small real-time operating system in Rust, for constrained microcontrollers.</p>
+            <Logo />
+            <p>The small operating system below your product.</p>
           </div>
           {columns.map(([title, links]) => (
             <nav key={title} aria-label={title}>

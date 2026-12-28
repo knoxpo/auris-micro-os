@@ -1,5 +1,5 @@
 ---
-description: Five planned budgets for the flash, one family, and the three that work in the tools.
+description: Five budgets for the flash, one family, and how far each one is.
 branch: main
 code: [brand/README.md, brand/tokens/auris.tokens.json, tools/cli/src/new.rs]
 ---
@@ -8,17 +8,17 @@ code: [brand/README.md, brand/tokens/auris.tokens.json, tools/cli/src/new.rs]
 
 A profile is a budget for the whole flash of a device. All profiles are the same system, for hardware of different sizes. They are not separate operating systems.
 
-::demo profiles The five profiles. Micro is the first target. Lite and Nano work in the tools and the emulator. The others are on the roadmap, and nothing runs on them yet.
+::demo profiles The five profiles. Micro, Lite and Nano work on the ESP32. The others are planned.
 
-| Name | ID in `auris.toml` | Planned budget for the whole flash | State |
+| Name | ID in `auris.toml` | Budget for the whole flash | State |
 |---|---|---|---|
-| Auris Nano | `nano` | 32 to 256 KiB | Only 256 KiB. Works on the ESP32 |
-| Auris Lite | `lite` | 512 KiB to 1 MiB | Works on the ESP32 |
-| **Auris Micro** | `micro` | 2 MiB | First target |
-| Auris Micro Plus | `micro-plus` | 4 to 16 MiB | Roadmap |
-| Auris Edge | `edge` | 32 MiB or more | Roadmap |
+| Auris Nano | `nano` | 32 to 256 KiB | Works on the ESP32, only with 256 KiB |
+| Auris Lite | `lite` | 512 KiB to 1 MiB | Works on the ESP32 in both sizes |
+| **Auris Micro** | `micro` | 2 MiB | Works |
+| Auris Micro Plus | `micro-plus` | 4 to 16 MiB | Planned |
+| Auris Edge | `edge` | 32 MiB or more | Planned |
 
-These sizes are goals for a design, not measured sizes of a firmware.
+The sizes of Micro Plus and Edge are goals for a design. The tests of Nano and Lite ran on a board with 4 MB of flash, limited to the size of the profile. A chip with less was never tried.
 
 ## What you can use
 

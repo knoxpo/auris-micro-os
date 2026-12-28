@@ -123,9 +123,6 @@ h3 {
   display: none;
 }
 @media (min-width: 64rem) {
-  #nd-notebook-layout:has(> #nd-subnav) {
-    --fd-header-height: 4.25rem;
-  }
   #nd-subnav > [data-header-body] > div:first-child {
     flex: none;
   }
@@ -565,6 +562,17 @@ button.au-part:hover,
   stroke: none;
 }
 
+/* The name from the brand folder. */
+.au-header-logo {
+  display: inline-flex;
+  align-items: center;
+}
+.au-header-logo img {
+  width: auto;
+  max-width: none;
+  height: 1.625rem;
+}
+
 /* The space that the brand guide asks for around the logo. */
 .au-logo {
   display: inline-flex;
@@ -590,25 +598,44 @@ button.au-part:hover,
 .au-docs-nav {
   display: none;
   gap: 1.5rem;
-  margin-inline-start: 1.75rem;
+  margin-inline: 1.75rem 1rem;
   font-size: 0.875rem;
   white-space: nowrap;
 }
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .au-docs-nav {
     display: flex;
   }
   /* The header has the menu, so the sidebar does not repeat it. */
-  #nd-sidebar a.lg\:hidden:not([href^="https:"]) {
+  #nd-sidebar a.lg\:hidden:not([href^="https:"], :has(> .au-install-link)) {
     display: none;
   }
 }
-/* On a tablet the search is only its icon, to leave room for the menu. */
-@media (min-width: 48rem) and (max-width: 63.99rem) {
-  .au-docs-nav {
-    gap: 1rem;
-    margin-inline-start: 1.25rem;
+/* Eight products need a wide window. Below that, they are in the menu behind the arrow. */
+@media (max-width: 63.99rem) {
+  #nd-nav nav > ul {
+    display: none;
   }
+  #nd-nav .sm\:flex-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #nd-nav .sm\:hidden {
+    display: inline-flex;
+  }
+}
+@media (min-width: 64rem) and (max-width: 79.99rem) {
+  .au-docs-nav {
+    gap: 0.875rem;
+    margin-inline-start: 1rem;
+  }
+  #nd-nav nav > ul {
+    gap: 0;
+    padding-inline: 1rem 0.5rem;
+  }
+}
+/* There the search of the docs is only its icon. */
+@media (min-width: 48rem) and (max-width: 84.99rem) {
   #nd-subnav > [data-header-body] > div {
     flex: none;
   }
@@ -642,21 +669,190 @@ button.au-part:hover,
   border-radius: 0.375rem;
 }
 
-/* Fumadocs draws its controls as pills. Here they have the corners of everything else. */
-:is(#nd-nav, #nd-subnav) :is([data-search-full], [data-theme-toggle], [data-theme-toggle] *) {
-  border-radius: var(--auris-radius-control);
+/* The version in the header. One that is not out yet has a dashed border. */
+.au-version {
+  margin-inline-start: 0.625rem;
+  padding: 0.1875rem 0.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.375rem;
+  color: var(--color-fd-muted-foreground);
+  font: 500 0.75rem / 1.25 var(--font-mono);
+  white-space: nowrap;
+  transition: border-color 150ms, color 150ms;
+}
+.au-version[data-next] {
+  border-style: dashed;
+}
+/* Where the header is narrow, it does without the word `Next:`, and then the dashed border says that.
+   Where there is no room at all, it goes. The sidebar of the docs has the version menu at every size. */
+@media (max-width: 23.99rem), (min-width: 64rem) and (max-width: 71.99rem) {
+  .au-version > .au-next {
+    display: none;
+  }
+}
+@media (max-width: 26.99rem) {
+  #nd-subnav .au-version > .au-next {
+    display: none;
+  }
+}
+@media (max-width: 23.99rem) {
+  #nd-subnav .au-version {
+    display: none;
+  }
+}
+@media (min-width: 64rem) and (max-width: 69.99rem) {
+  .au-version {
+    display: none;
+  }
+}
+.au-version:hover {
+  border-color: var(--color-fd-primary);
+  color: var(--color-fd-primary);
 }
 
-/* Room for the logo at the size that the brand guide asks for. */
+/* The version menu in the sidebar, in the form of the module menu above it. */
+.au-versions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--color-fd-secondary) 50%, transparent);
+  font: 500 0.8125rem / 1.25 var(--font-mono);
+  text-align: start;
+  transition: background-color 150ms;
+}
+.au-versions:is(:hover, [data-state="open"], [data-popup-open]) {
+  background: var(--color-fd-accent);
+}
+.au-versions > svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-fd-muted-foreground);
+}
+.au-versions-list {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 14rem;
+  max-height: min(24rem, 70dvh);
+  padding: 0.25rem;
+  overflow-y: auto;
+}
+.au-versions-list > a {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.4375rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+}
+.au-versions-list > a:hover {
+  background: var(--color-fd-accent);
+}
+.au-versions-list > a > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: 500 0.8125rem / 1.25 var(--font-mono);
+}
+.au-versions-list small {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.75rem;
+}
+.au-versions-list hr {
+  margin-block: 0.25rem;
+  border-color: var(--color-fd-border);
+}
+:is(.au-version, .au-versions, .au-versions-list > a):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+
+/* The controls of the header have the corners of everything else. */
+:is(#nd-nav, #nd-subnav) [data-search-full] {
+  height: 2.125rem;
+  border-radius: var(--auris-radius-control);
+}
+.au-theme {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: var(--auris-radius-control);
+  color: var(--color-fd-muted-foreground);
+  transition: color 150ms, background-color 150ms;
+}
+.au-theme:hover {
+  background: var(--color-fd-accent);
+  color: var(--color-fd-accent-foreground);
+}
+.au-theme svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+/* Fumadocs draws every link of this kind as a square for an icon. */
+a:has(> .au-install-link) {
+  width: auto;
+  height: 2.125rem;
+  margin-inline: 0.25rem 0;
+  padding: 0 0.875rem;
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+a:has(> .au-install-link):hover {
+  background: color-mix(in oklab, var(--color-fd-primary) 88%, var(--color-fd-foreground));
+  color: var(--color-fd-primary-foreground);
+}
+:is(.au-theme, a:has(> .au-install-link)):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+
+/* The same order in the docs as elsewhere: theme, GitHub, Install. */
+@media (min-width: 48rem) {
+  #nd-subnav > [data-header-body] > div:last-child > div:last-child {
+    display: contents;
+  }
+  #nd-subnav .au-theme {
+    order: -1;
+  }
+}
+:is(#nd-nav, #nd-subnav) a[href^="https://github.com"]:not(:hover) {
+  color: var(--color-fd-muted-foreground);
+}
+
+/* One slim header for the whole site. */
+:root {
+  --au-header: 3.25rem;
+}
 #nd-notebook-layout:has(> #nd-subnav) {
-  --fd-header-height: 4.25rem;
+  --fd-header-height: var(--au-header);
 }
-#nd-subnav > [data-header-body] {
-  height: 4.25rem;
-}
-#nd-nav > *:first-child,
+#nd-subnav > [data-header-body],
+#nd-nav,
 #nd-nav nav {
-  min-height: 4.25rem;
+  height: var(--au-header);
+}
+/* At the top of a page outside the docs, the header is only its content, and what is behind it
+   starts at the edge of the window. The ground and the line come with the first scroll. */
+#nd-nav nav > ul a {
+  white-space: nowrap;
+}
+#nd-nav > div {
+  transition: background-color 250ms, border-color 250ms;
+}
+#nd-nav > div:not(.bg-fd-background\/80) {
+  border-color: transparent;
+  backdrop-filter: none;
+}
+.au-product,
+.au-board {
+  margin-top: calc(-1 * var(--au-header));
 }
 
 #nd-home-layout {
@@ -664,6 +860,7 @@ button.au-part:hover,
 }
 #nd-home-layout #nd-nav nav {
   padding-inline: 1.25rem;
+  white-space: nowrap;
 }
 
 /* ---- home page ---- */
@@ -703,9 +900,9 @@ button.au-part:hover,
   align-items: center;
   width: 100%;
   max-width: 80rem;
-  min-height: min(46rem, calc(100svh - 4.25rem));
+  min-height: min(49.25rem, 100svh);
   margin-inline: auto;
-  padding: 3rem 1.25rem;
+  padding: calc(3rem + var(--au-header)) 1.25rem 3rem;
 }
 .au-scene {
   position: absolute;
@@ -749,7 +946,7 @@ button.au-part:hover,
 @media (max-width: 63.999rem) {
   .au-hero {
     min-height: 0;
-    padding-block: 2.5rem 1rem;
+    padding-block: calc(2.5rem + var(--au-header)) 1rem;
   }
   .au-scene:not([data-failed]) ~ .au-gap {
     display: block;
@@ -1169,10 +1366,15 @@ button.au-part:hover,
   line-height: 1.25;
   white-space: nowrap;
 }
-.au-chip[data-on] {
+.au-chip:is([data-on], [data-state="Works"]) {
   border-color: transparent;
   background: var(--color-fd-primary);
   color: var(--color-fd-primary-foreground);
+}
+.au-chip[data-state="Tested"] {
+  border-color: color-mix(in oklab, var(--color-fd-primary) 55%, transparent);
+  background: color-mix(in oklab, var(--color-fd-primary) 12%, transparent);
+  color: var(--color-fd-foreground);
 }
 
 @media (max-width: 40rem) {
@@ -1408,7 +1610,7 @@ button.au-part:hover,
   display: grid;
   align-items: center;
   gap: 3rem;
-  padding-block: clamp(3rem, 7vw, 6rem);
+  padding-block: calc(clamp(3rem, 7vw, 6rem) + var(--au-header)) clamp(3rem, 7vw, 6rem);
 }
 @media (min-width: 64rem) {
   .au-product:not([data-wide]) > .au-wide {
@@ -1857,6 +2059,14 @@ button.au-part:hover,
   border-color: var(--color-fd-primary);
   background: var(--color-fd-primary);
 }
+.au-compared td[data-mark="Tested"] {
+  color: var(--color-fd-foreground);
+}
+/* Half full: it runs, but nobody can get it yet. */
+.au-compared td:is([data-mark="Tested"], [data-mark="Example"])::before {
+  border-color: var(--color-fd-primary);
+  background: linear-gradient(90deg, var(--color-fd-primary) 50%, transparent 50%);
+}
 .au-compared td[data-mark="Planned"] {
   color: var(--color-fd-foreground);
 }
@@ -1883,6 +2093,428 @@ button.au-part:hover,
   .au-compared :is(th, td) {
     padding-inline: 1rem;
   }
+}
+
+/* Auris beside one system, or beside all of them with a few words in each cell. */
+.au-compared-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+.au-compared-choices button {
+  min-height: 2.5rem;
+  padding: 0.375rem 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.au-compared-choices button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-compared-choices button[aria-pressed="true"] {
+  border-color: var(--color-fd-primary);
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+}
+.au-compared-choices button:focus-visible {
+  outline: 3px solid var(--color-fd-primary);
+  outline-offset: 3px;
+}
+.au-compared-systems table {
+  min-width: 0;
+  table-layout: fixed;
+}
+.au-compared-systems :is(th, td) {
+  padding-block: 1rem;
+  line-height: 1.5;
+  vertical-align: top;
+}
+.au-compared-systems td {
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+.au-compared-systems :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 26%;
+  background: var(--color-fd-card);
+}
+.au-compared-systems tr:not(.au-compared-group) > :nth-child(2) {
+  background: color-mix(in srgb, var(--color-fd-primary) 8%, transparent);
+  color: var(--color-fd-foreground);
+}
+.au-compared-systems .au-compared-group th {
+  padding-block: 1.125rem 0.875rem;
+  background: color-mix(in oklab, var(--color-fd-muted) 55%, var(--color-fd-card));
+  font: 600 1rem var(--font-display);
+}
+/* It stays in view while all systems scroll to the side. */
+.au-compared-group span {
+  position: sticky;
+  left: 0.75rem;
+}
+.au-compared-group small {
+  margin-inline-start: 0.625rem;
+  color: var(--color-fd-muted-foreground);
+  font: 400 0.875rem var(--font-sans);
+}
+.au-compared-systems[data-all] table {
+  min-width: 76rem;
+  font-size: 0.875rem;
+}
+.au-compared-systems[data-all] :is(th, td) {
+  padding-inline: 1rem;
+}
+.au-compared-systems[data-all] :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
+  width: 9.5rem;
+}
+.au-compared-systems tbody th > small {
+  display: block;
+  margin-top: 0.375rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.au-compared-systems:not([data-all]) :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
+  width: 40%;
+}
+.au-compared-systems tr > td[data-ahead] {
+  color: var(--color-fd-foreground);
+  font-weight: 600;
+}
+/* A gold star, as the contacts of the circuit. */
+.au-best {
+  margin-inline-end: 0.4375rem;
+}
+:is(.au-best, .au-tally li) svg {
+  display: inline-block;
+  width: 1.0625rem;
+  height: 1.0625rem;
+  fill: #d9b45f;
+  color: #b28a35;
+  vertical-align: -0.1875rem;
+}
+/* On a phone, a point stands above its two answers. */
+@media (max-width: 40rem) {
+  .au-compared-group small {
+    display: block;
+    margin: 0.25rem 0 0;
+  }
+  .au-compared-systems:not([data-all]) :is(table, thead, tbody) {
+    display: block;
+  }
+  .au-compared-systems:not([data-all]) tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .au-compared-systems:not([data-all]) thead td {
+    display: none;
+  }
+  .au-compared-systems:not([data-all]) :is(thead th, td) {
+    width: auto;
+  }
+  .au-compared-systems:not([data-all]) tr:not(.au-compared-group) > :is(td:nth-child(2), th:nth-child(2)) {
+    background: color-mix(in srgb, var(--color-fd-primary) 8%, transparent);
+  }
+  .au-compared-systems:not([data-all]) tr:not(.au-compared-group) > th[scope="row"],
+  .au-compared-systems:not([data-all]) .au-compared-group > th {
+    position: static;
+    grid-column: 1 / -1;
+    width: auto;
+  }
+}
+
+/* The score of the chosen pair. Each colour stands beside its name. */
+.au-tally {
+  display: grid;
+  gap: 1.5rem 3.5rem;
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+}
+.au-versus .au-tally h3 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.au-tally-bar {
+  display: flex;
+  gap: 3px;
+  height: 0.625rem;
+  margin-block: 0.875rem 0.75rem;
+}
+.au-tally-bar i {
+  flex-basis: 0;
+  border-radius: 2px;
+}
+.au-tally [data-who="auris"] {
+  --au-who: #7475d6;
+}
+.au-tally [data-who="even"] {
+  --au-who: #8b8fa3;
+}
+.au-tally [data-who="other"] {
+  --au-who: #b99b58;
+}
+.au-tally-bar i,
+.au-tally li::before {
+  background: var(--au-who);
+}
+.au-versus .au-tally ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+}
+.au-versus .au-tally li svg {
+  width: 1rem;
+  height: 1rem;
+  margin-inline-end: -0.125rem;
+  color: #b28a35;
+}
+.au-versus .au-tally li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+.au-tally li::before {
+  content: "";
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 2px;
+}
+@media (min-width: 64rem) {
+  .au-tally {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.au-points[data-count="4"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
+.au-product:has(.au-versus) .au-traces {
+  /* Only beside the heading: below it, the lanes between the two boards are the ones to see. */
+  mask-image: linear-gradient(#000 12%, transparent 30%);
+}
+.au-versus {
+  display: grid;
+  gap: 1.5rem;
+}
+.au-versus-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.au-versus-choices button {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  text-align: start;
+  transition: border-color 200ms;
+}
+.au-versus-choices strong {
+  font: 600 1.0625rem var(--font-display);
+}
+.au-versus-choices span {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.au-versus-choices button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-versus-choices button[aria-pressed="true"] {
+  border-color: var(--color-fd-primary);
+  background: color-mix(in oklab, var(--color-fd-primary) 14%, var(--color-fd-card));
+}
+.au-versus-sides {
+  position: relative;
+  display: grid;
+  gap: 1.25rem;
+}
+.au-versus-sides > article {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.75rem;
+}
+.au-versus-sides > article:first-child {
+  border-color: #7475d6;
+}
+.au-versus h2 {
+  font: 700 1.75rem / 1.1 var(--font-display);
+  letter-spacing: -0.03em;
+}
+.au-versus article > p {
+  color: #b8bbcb;
+}
+.au-versus h3 {
+  margin-top: 0.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid #343849;
+  font: 600 1.0625rem var(--font-display);
+}
+.au-versus ul {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+.au-versus li {
+  display: grid;
+  grid-template-columns: 1rem 1fr;
+  gap: 0.75rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.au-versus li svg {
+  width: 1rem;
+  height: 1.40625rem;
+  color: #b0b1ff;
+}
+.au-versus article > .au-versus-take {
+  margin-top: auto;
+  padding: 0.875rem 1rem;
+  border-radius: var(--auris-radius-control);
+  background: #26284a;
+  color: #f8f7f3;
+  line-height: 1.5;
+}
+/* Four lanes with a contact at each end join the two, as between the panels of the home page. */
+.au-versus-plug {
+  position: absolute;
+  display: none;
+}
+@media (min-width: 48rem) {
+  .au-versus-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 64rem) {
+  .au-versus-choices {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .au-versus-sides {
+    grid-template-columns: 1fr 1fr;
+    gap: 3.5rem;
+    /* The longest text fits, so nothing below moves when another system is chosen. */
+    min-height: 32.5rem;
+  }
+  .au-versus-plug {
+    top: 2.125rem;
+    left: 50%;
+    display: grid;
+    gap: 0.5rem;
+    width: 4rem;
+    translate: -50% 0;
+  }
+  .au-versus-plug i {
+    height: 6px;
+    background:
+      linear-gradient(#b99b58, #b99b58) left / 10px 6px no-repeat,
+      linear-gradient(#b99b58, #b99b58) right / 10px 6px no-repeat,
+      linear-gradient(#7475d6, #7475d6) center / 100% 2px no-repeat;
+  }
+}
+
+/* The way there from the home page. */
+.au-rivals {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-border);
+  transition: border-color 300ms;
+}
+.au-rivals > div {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1rem;
+  padding: 2rem;
+  background: var(--color-fd-card);
+}
+.au-rivals h3 {
+  font: 700 1.5rem / 1.2 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.au-rivals p {
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.6;
+}
+.au-rivals .au-button {
+  margin-top: 0.5rem;
+}
+.au-rivals ul {
+  display: grid;
+  gap: 1px;
+}
+.au-rivals li a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  height: 100%;
+  padding: 1.25rem 1.5rem;
+  background: var(--color-fd-card);
+  transition: background 200ms;
+}
+.au-rivals li a:hover {
+  background: color-mix(in oklab, var(--color-fd-primary) 10%, var(--color-fd-card));
+}
+.au-rivals li strong {
+  font: 600 1.0625rem var(--font-display);
+}
+.au-rivals li span {
+  grid-row: 2;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-rivals li svg {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  width: 1rem;
+  color: var(--color-fd-primary);
+}
+.au-rivals a:focus-visible {
+  outline-offset: -3px;
+}
+@media (min-width: 40rem) {
+  .au-rivals ul {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (min-width: 64rem) {
+  .au-rivals {
+    grid-template-columns: 1fr 2fr;
+  }
+}
+.au-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 2rem 1.5rem;
+  font-size: 0.875rem;
+}
+.au-sources dt {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+.au-sources dd {
+  margin-top: 0.375rem;
+  color: var(--color-fd-muted-foreground);
+}
+.au-sources a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .au-ruler {
@@ -2173,7 +2805,7 @@ button.au-part:hover,
   width: 1rem;
   margin-top: 0.1875rem;
 }
-.au-state[data-on] li {
+.au-state:is([data-on], [data-state="Tested"]) li {
   color: var(--color-fd-foreground);
 }
 .au-state[data-on] svg {
@@ -2185,6 +2817,10 @@ button.au-part:hover,
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
   gap: 1rem;
   margin-top: -3rem;
+}
+/* Seven cards: the last one is as wide as the row that it would leave open. */
+.au-others a:last-child {
+  grid-column: 1 / -1;
 }
 .au-others a {
   display: flex;
@@ -2738,7 +3374,7 @@ button.au-part:hover,
   background: var(--color-fd-primary);
   color: var(--color-fd-primary-foreground);
 }
-.au-path [data-state="Cable only"] i {
+.au-path :is([data-state="Cable only"], [data-state="Tested"]) i {
   border: 2px solid var(--color-fd-primary);
 }
 .au-path i svg {
@@ -4305,4 +4941,580 @@ button.au-part:hover,
     grid-template-columns: auto 1fr;
     padding-block: 0.375rem;
   }
+}
+
+/* ---- the install page ---- */
+.au-install .au-choices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 0;
+}
+.au-install .au-choices button {
+  min-height: 2.75rem;
+}
+.au-install .au-command {
+  width: 100%;
+  margin-block: 1.25rem 1rem;
+  background: #1b1e2a;
+}
+.au-install .au-command svg {
+  margin-inline-start: auto;
+}
+/* The longest line fits, so nothing moves when another system is chosen. */
+.au-install [role="status"] {
+  min-height: 8.25rem;
+}
+.au-soon {
+  padding: 0.1875rem 0.5rem;
+  border-radius: 0.375rem;
+  background: #26284a;
+  color: #c6c7ff;
+}
+.au-section > header code {
+  font-size: 0.9375em;
+}
+.au-sources-lines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 1.25rem;
+}
+.au-lines pre {
+  display: grid;
+  overflow-x: auto;
+  margin-bottom: 1.25rem;
+  font: 0.875rem / 1.9 var(--font-mono);
+}
+.au-lines code::before {
+  content: "$ ";
+  color: #b0b1ff;
+}
+.au-downloads thead th {
+  color: var(--color-fd-foreground);
+}
+.au-downloads td:last-child {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+}
+.au-downloads a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-fd-primary);
+}
+.au-downloads a svg {
+  width: 1rem;
+}
+.au-facts dt {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+@media (max-width: 40rem) {
+  .au-install .au-choices {
+    grid-template-columns: 1fr 1fr;
+  }
+  .au-install [role="status"] {
+    min-height: 13rem;
+  }
+}
+
+/* ---- drivers, packages and the marketplace ---- */
+.au-ecosystem {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-border);
+  transition: border-color 300ms;
+}
+.au-ecosystem a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: start;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 1.75rem;
+  background: var(--color-fd-card);
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.6;
+}
+.au-ecosystem a > :not(:first-child, .au-chip) {
+  grid-column: 1 / -1;
+}
+.au-ecosystem h3 {
+  margin-top: 0.5rem;
+  color: var(--color-fd-foreground);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.au-ecosystem a:hover h3 {
+  color: var(--color-fd-primary);
+}
+.au-ecosystem a:hover .au-more svg {
+  translate: 0.25rem 0;
+}
+@media (min-width: 56rem) {
+  .au-ecosystem {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .au-ecosystem a {
+    grid-template-rows: auto auto 1fr auto;
+  }
+  .au-ecosystem p {
+    align-self: start;
+  }
+}
+
+.au-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 2rem 0;
+}
+/* A line with a contact for each step, as on a board. */
+.au-steps li {
+  position: relative;
+  padding: 2rem 1.75rem 0 0;
+}
+.au-steps li::before {
+  position: absolute;
+  top: 0.4375rem;
+  left: 0;
+  width: 100%;
+  border-top: 2px dashed var(--color-fd-border);
+  content: "";
+}
+.au-steps li[data-state="Works"]::before {
+  border-top: 2px solid var(--color-fd-primary);
+}
+.au-steps li::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--color-fd-primary);
+  border-radius: 0.3125rem;
+  background: var(--color-fd-background);
+  content: "";
+}
+.au-steps li[data-state="Works"]::after {
+  background: var(--color-fd-primary);
+}
+.au-steps h3 {
+  margin-top: 0.875rem;
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.au-steps p {
+  margin-top: 0.5rem;
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.55;
+}
+
+.au-devices .au-choices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-block: 0 1rem;
+}
+.au-devices .au-choices button {
+  min-height: 2.75rem;
+}
+/* The longest pair decides, so that nothing moves with the choice. */
+.au-devices [role="status"] {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  min-height: 24rem;
+}
+.au-devices figure {
+  margin: 0;
+}
+
+.au-kinds .au-choices {
+  margin-top: 0;
+}
+.au-kinds svg {
+  display: block;
+  width: 100%;
+}
+.au-kinds path {
+  fill: none;
+  stroke: #343849;
+  stroke-width: 2;
+}
+.au-kinds path[data-on] {
+  stroke: #b0b1ff;
+}
+.au-kinds-program {
+  padding: 0.875rem;
+  border: 1px solid #b0b1ff;
+  border-radius: var(--auris-radius-control);
+  background: #26284a;
+  font-weight: 600;
+  text-align: center;
+}
+.au-kinds-text {
+  min-height: 7.5rem;
+  margin-block: 1.5rem 1rem;
+}
+.au-kinds-text ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.875rem;
+}
+.au-kinds-text li {
+  padding: 0.25rem 0.75rem;
+  border: 1px dashed #4a4e6b;
+  border-radius: 0.375rem;
+  color: #b8bbcb;
+  font-size: 0.875rem;
+}
+
+.au-market {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 1rem;
+  width: 100%;
+  min-height: max(100svh, 40rem);
+  margin-top: calc(-1 * var(--au-header));
+  padding: calc(clamp(1.5rem, 5svh, 3.5rem) + var(--au-header)) 1.25rem clamp(1.5rem, 5svh, 3.5rem);
+  text-align: center;
+}
+.au-market .au-scene {
+  mask-image: linear-gradient(transparent, #000 25%, #000 80%, transparent);
+}
+.au-market > :not(.au-scene) {
+  position: relative;
+}
+.au-market header {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+}
+.au-market h1 {
+  font-size: clamp(3rem, 8vw, 5.5rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.au-market-way {
+  display: grid;
+  grid-template-columns: 14rem 1fr 14rem;
+  align-items: end;
+  width: 100%;
+  max-width: 77.5rem;
+  margin-inline: auto;
+}
+.au-market-gap {
+  align-self: stretch;
+  min-height: 15rem;
+}
+.au-market-card {
+  position: relative;
+  padding: 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+  text-align: start;
+}
+.au-market-card h2 {
+  margin-bottom: 0.75rem;
+  font: 600 1.0625rem var(--font-display);
+}
+.au-market-card ul {
+  position: relative;
+  display: grid;
+  gap: 0.875rem;
+}
+.au-market-card li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: clamp(2.5rem, 6.5svh, 3.5rem);
+  padding-inline: 0.875rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-background);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.au-market-card li svg {
+  width: 1.125rem;
+  color: var(--color-fd-primary);
+}
+.au-market .au-market-lanes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.au-market-lanes path {
+  fill: none;
+  stroke: color-mix(in oklab, var(--auris-brand) 62%, var(--color-fd-background));
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.au-market-lanes path.light {
+  stroke: color-mix(in oklab, var(--color-fd-primary) 60%, var(--color-fd-foreground));
+  stroke-dasharray: 14 86;
+  animation: au-run 4s linear infinite;
+}
+.au-market footer {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: center;
+}
+.au-market footer p {
+  max-width: 34rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  text-wrap: balance;
+}
+.au-market footer div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+.au-market a:focus-visible {
+  outline: 3px solid var(--color-fd-primary);
+  outline-offset: 3px;
+}
+@media (max-width: 47.999rem) {
+  .au-devices .au-choices {
+    grid-template-columns: 1fr 1fr;
+  }
+  .au-kinds .au-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 63.999rem) {
+  .au-market-way {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+  }
+  .au-market-card {
+    padding: 0.75rem;
+  }
+  .au-market-card h2 {
+    margin-bottom: 0.5rem;
+    font-size: 0.9375rem;
+    text-align: center;
+  }
+  .au-market-card ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  .au-market-card li {
+    justify-content: center;
+    gap: 0.375rem;
+    height: 2.75rem;
+    padding-inline: 0.25rem;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  .au-market-card li svg {
+    width: 0.875rem;
+  }
+  /* No room beside the processor, so the cards stand above and below it. */
+  .au-market .au-market-lanes {
+    display: none;
+  }
+}
+@media (max-width: 40rem) {
+  .au-market {
+    padding-inline: 0.75rem;
+  }
+  .au-market-gap {
+    min-height: 13rem;
+  }
+  .au-market footer a:not([data-primary]) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-market-lanes .light {
+    display: none;
+  }
+}
+
+/* The reference pages: names that lead to their explanation, and the pictures. */
+.au-api {
+  color: inherit;
+  text-decoration: underline dotted color-mix(in oklab, currentColor 55%, transparent);
+  text-underline-offset: 0.2em;
+}
+.au-api:hover {
+  text-decoration: underline solid var(--color-fd-primary);
+}
+.prose code > .au-api {
+  font-weight: inherit;
+}
+.au-hello {
+  display: grid;
+  gap: 0.75rem;
+}
+.au-hello pre {
+  overflow-x: auto;
+  padding-block: 0.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.625rem;
+  background: var(--color-fd-background);
+  font: 0.75rem / 1.7 var(--font-mono);
+}
+.au-hello pre code {
+  display: grid;
+  min-width: max-content;
+}
+.au-hello-line {
+  padding-inline: 0.75rem;
+  border-inline-start: 3px solid transparent;
+  white-space: pre;
+}
+.au-hello-line[data-on] {
+  border-color: var(--color-fd-primary);
+  background: color-mix(in oklab, var(--color-fd-primary) 14%, transparent);
+}
+.au-hello .au-panel {
+  align-items: center;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.au-hello .au-panel a {
+  color: var(--color-fd-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@container (min-width: 34rem) {
+  .au-hello .au-panel {
+    grid-template-columns: 15rem 1fr;
+    gap: 1.25rem;
+  }
+}
+.au-hello-picture {
+  width: 100%;
+  max-width: 17rem;
+  color: var(--color-fd-muted-foreground);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.au-hello-picture .on {
+  stroke: var(--color-fd-primary);
+  stroke-width: 2;
+}
+.au-hello-picture .fill {
+  fill: var(--color-fd-primary);
+  stroke: none;
+}
+.au-hello-picture text {
+  fill: var(--color-fd-foreground);
+  stroke: none;
+  font: 500 11px var(--font-mono);
+  text-anchor: middle;
+}
+.au-hello-picture text.start {
+  text-anchor: start;
+}
+.au-depth {
+  position: relative;
+  height: 15rem;
+  overflow: hidden;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.5rem;
+  background: var(--color-fd-background);
+  font-size: 0.75rem;
+}
+.au-depth[data-broken] {
+  border-color: var(--au-off);
+}
+.au-depth-call {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--color-fd-background);
+  background: color-mix(in oklab, var(--color-fd-primary) 22%, var(--color-fd-background));
+}
+.au-depth-most {
+  position: absolute;
+  inset-inline: 0;
+  padding-inline: 0.75rem;
+  border-top: 2px dashed var(--au-info);
+  color: var(--au-info);
+  text-align: end;
+}
+.au-depth-guard {
+  position: absolute;
+  inset: auto 0 0;
+  background: var(--au-warn);
+}
+.au-depth[data-broken] .au-depth-guard {
+  background: var(--au-off);
+}
+.au-pace,
+.au-press {
+  position: relative;
+  height: 2.25rem;
+  margin-top: 0.375rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.375rem;
+  background: var(--color-fd-background);
+}
+.au-pace i {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--color-fd-border);
+}
+.au-pace b {
+  position: absolute;
+  inset-block: 0.5rem;
+  border-radius: 0.1875rem;
+  background: var(--color-fd-primary);
+}
+.au-queue {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.au-queue li {
+  padding-block: 0.75rem;
+  border: 1px dashed var(--color-fd-border);
+  border-radius: 0.5rem;
+  color: var(--color-fd-muted-foreground);
+  text-align: center;
+}
+.au-queue li[data-full] {
+  border: 1px solid var(--color-fd-primary);
+  background: color-mix(in oklab, var(--color-fd-primary) 14%, var(--color-fd-background));
+  color: var(--color-fd-foreground);
+  font-weight: 600;
+}
+.au-press b {
+  position: absolute;
+  inset-block: 0.5rem;
+  border-radius: 0.1875rem;
+  background: color-mix(in oklab, var(--color-fd-primary) 22%, var(--color-fd-background));
+}
+.au-press i {
+  position: absolute;
+  inset-block: 0;
+  width: 3px;
+  background: var(--au-on);
+}
+.au-press i[data-name="LongPressed"] {
+  background: var(--au-warn);
+}
+.au-press i[data-name="Released"] {
+  background: var(--au-info);
+}
+.au-code ol a {
+  color: var(--color-fd-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

@@ -3,8 +3,10 @@ import { ArrowRight, Check, Circle, Copy } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ModuleMark } from './marks';
-import { type ProductName, products } from './products';
-import { Footer, Logo, menu, repository } from './site';
+import { type ProductName, products, repository } from './products';
+import { actions, changelog, Footer, HeaderLogo, menu, ThemeButton } from './site';
+import { phase4 } from './status';
+import { VersionBadge } from './versions';
 
 /** The frame of the home page and of the product pages. */
 export function SiteLayout({ title, children }: { title: string; children: ReactNode }) {
@@ -13,9 +15,9 @@ export function SiteLayout({ title, children }: { title: string; children: React
   }, [title]);
   return (
     <HomeLayout
-      nav={{ title: <Logo />, url: '/' }}
-      links={menu}
-      githubUrl={repository}
+      nav={{ title: <HeaderLogo />, url: '/', transparentMode: 'top', children: <VersionBadge /> }}
+      links={[...menu, changelog, ...actions]}
+      slots={{ themeSwitch: ThemeButton }}
     >
       {children}
       <Footer />
@@ -50,19 +52,40 @@ export function Section({
 }
 
 /** The address is the one in scripts/install.sh. */
-const command =
+const latest =
   'curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/latest/download/install.sh | sh';
 
-export function Command() {
+export function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    await navigator.clipboard.writeText(command);
+    await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
+  return [copied, copy] as const;
+}
+
+/** A line for the terminal. One that does not work yet is shown, but cannot be copied. */
+export function Command({
+  command = latest,
+  prompt = '$',
+  soon = false,
+}: {
+  command?: string;
+  prompt?: string;
+  soon?: boolean;
+}) {
+  const [copied, copy] = useCopy(command);
+  if (soon)
+    return (
+      <p className="au-command">
+        <span aria-hidden="true">{prompt}</span>
+        <code>{command}</code>
+      </p>
+    );
   return (
     <button type="button" className="au-command" onClick={copy} aria-label={`Copy: ${command}`}>
-      <span aria-hidden="true">$</span>
+      <span aria-hidden="true">{prompt}</span>
       <code>{command}</code>
       {copied ? <Check /> : <Copy />}
     </button>
@@ -70,7 +93,7 @@ export function Command() {
 }
 
 /** Paths of a circuit board that lead to the piece beside the text. Decoration only. */
-function Traces() {
+export function Traces() {
   const paths = [
     'M0 84H250l46 46H620l40 40H1280',
     'M0 116H236l46 46H590l40 40H1280',
@@ -206,8 +229,34 @@ export function Points({
   );
 }
 
+export type State = 'Works' | 'Partly' | 'Planned';
+
+/** The way of something from today on, in the order of the roadmap. */
+export function Steps({ steps }: { steps: Array<{ state: State; title: string; text: string }> }) {
+  return (
+    <ol className="au-steps">
+      {steps.map(({ state, title, text }) => (
+        <li key={title} data-state={state}>
+          <span className="au-chip" data-on={state === 'Works' || undefined}>
+            {state === 'Partly' ? 'In progress' : state}
+          </span>
+          <h3>{title}</h3>
+          <p>{text}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** What works and what does not, side by side and in plain words. */
-export function Today({ works, planned }: { works: string[]; planned: string[] }) {
+export function Today({ works, tested = [], planned }: { works: string[]; tested?: string[]; planned: string[] }) {
+  // Once phase 4 is in `main`, what was tested simply works.
+  const done = phase4 === 'Works';
+  const states = [
+    { title: 'Works today', items: done ? [...works, ...tested] : works, Icon: Check, state: 'Works' },
+    { title: 'Tested, comes next', items: done ? [] : tested, Icon: Check, state: 'Tested' },
+    { title: 'Not yet', items: planned, Icon: Circle, state: 'Planned' },
+  ].filter(({ items }) => items.length > 0);
   return (
     <Section
       title="Where it stands"
@@ -218,12 +267,9 @@ export function Today({ works, planned }: { works: string[]; planned: string[] }
         </>
       }
     >
-      <div className="au-panels" data-count="2">
-        {[
-          { title: 'Works today', items: works, Icon: Check, on: true },
-          { title: 'Not yet', items: planned, Icon: Circle, on: false },
-        ].map(({ title, items, Icon, on }) => (
-          <div key={title} className="au-state" data-on={on || undefined}>
+      <div className="au-panels" data-count={states.length}>
+        {states.map(({ title, items, Icon, state }) => (
+          <div key={title} className="au-state" data-on={state === 'Works' || undefined} data-state={state}>
             <h3>{title}</h3>
             <ul>
               {items.map((item) => (

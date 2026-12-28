@@ -34,19 +34,26 @@ import {
 } from 'react-router';
 import { Illustration } from './blocks';
 import { Code, Snippets } from './code';
+import Compare from './compare-page';
+import Install from './install-page';
 import { Home } from './home';
 import Cli from './products/cli';
 import Connect from './products/connect';
+import Drivers from './products/drivers';
 import Kernel from './products/kernel';
+import Marketplace from './products/marketplace';
 import MicroOs from './products/micro-os';
 import Ota from './products/ota';
+import Packages from './products/packages';
 import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
 import { restoreSearch } from './search';
-import { type Aside, withIcons } from './marks';
-import { Copyright, DocsNav, Logo, menu, repository } from './site';
+import { withIcons } from './marks';
+import { repository } from './products';
+import { actions, changelog, Copyright, DocsNav, HeaderLogo, menu, ThemeButton } from './site';
+import { VersionMenu, Versions } from './versions';
 import './style.css';
 
-type Data = SiteData<PageTree.Root> & { asides: Aside[] };
+type Data = SiteData<PageTree.Root>;
 
 /** The path that the site is served below, such as `/` or `/docs-site/`. */
 const base = import.meta.env.BASE_URL;
@@ -150,21 +157,23 @@ function Article({ page }: { page: Page }) {
         {page.branch !== 'main' && <p className="au-note">{branchNote(page.branch)}</p>}
         <Body html={page.html} />
       </DocsBody>
-      <details className="text-sm text-fd-muted-foreground">
-        <summary className="cursor-pointer">Code that this page describes</summary>
-        <ul className="mt-2 grid gap-1 font-mono text-xs">
-          {page.code.map((path) => (
-            <li key={path}>
-              <a
-                href={`${repository}/blob/${page.branch}/${path}`}
-                className="underline underline-offset-2 hover:text-fd-foreground"
-              >
-                {path}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </details>
+      {page.code.length > 0 && (
+        <details className="text-sm text-fd-muted-foreground">
+          <summary className="cursor-pointer">Code that this page describes</summary>
+          <ul className="mt-2 grid gap-1 font-mono text-xs">
+            {page.code.map((path) => (
+              <li key={path}>
+                <a
+                  href={`${repository}/blob/${page.branch}/${path}`}
+                  className="underline underline-offset-2 hover:text-fd-foreground"
+                >
+                  {path}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <EditOnGitHub href={`${repository}/blob/main/${page.source}`} />
     </DocsPage>
   );
@@ -213,15 +222,24 @@ function Search({ data, ...props }: SharedProps & { data: Data }) {
 function Documentation({ data }: { data: Data }) {
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const page = data.pages.find((entry) => entry.url === pathname);
-  const aside = data.asides.find(({ pages }) => pages.some(({ url }) => url === pathname));
-  const tree = useMemo(() => withIcons(data.tree, aside), [data.tree, aside]);
+  const tree = useMemo(() => withIcons(data.tree), [data.tree]);
   return (
     <DocsLayout
       tree={tree}
-      nav={{ title: <Logo />, url: '/', mode: 'top', children: <DocsNav /> }}
+      nav={{ title: <HeaderLogo />, url: '/', mode: 'top', children: <DocsNav /> }}
       // On a narrow screen the same links are at the top of the sidebar.
-      links={menu.map((link) => ({ ...link, on: 'menu' }))}
-      githubUrl={repository}
+      links={[...menu.map((link) => ({ ...link, on: 'menu' as const })), changelog, ...actions]}
+      slots={{ themeSwitch: ThemeButton }}
+      // The change log is in the header, and is not a part of the system to choose.
+      tabs={{ transform: (option, node) => (node.name === 'Changelog' ? null : option) }}
+      sidebar={{
+        banner: ({ children, ...props }) => (
+          <div {...props} className="flex flex-col gap-2 p-4 pb-2">
+            {children}
+            <VersionMenu />
+          </div>
+        ),
+      }}
     >
       {page ? <Article key={page.url} page={page} /> : <NotFound />}
     </DocsLayout>
@@ -236,17 +254,23 @@ function App({ data }: { data: Data }) {
   return (
     <RootProvider search={{ SearchDialog: SearchDialogWithData }}>
       {/* A new page starts at the top, and Back returns to where the reader was. */}
-      {/* Every first page of a visit has the key `default`, so those go by their address. */}
+      {/* Every first page of a visit has the key `default`, so those go by their address. The
+          section is a part of it, or a link to one would open where the reader was before. */}
       <ScrollRestoration
-        getKey={({ key, pathname }) => (key === 'default' ? pathname : key)}
+        getKey={({ key, pathname, hash }) => (key === 'default' ? pathname + hash : key)}
       />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/micro-os" element={<MicroOs />} />
         <Route path="/kernel" element={<Kernel />} />
+        <Route path="/drivers" element={<Drivers />} />
         <Route path="/cli" element={<Cli />} />
         <Route path="/connect" element={<Connect />} />
         <Route path="/ota" element={<Ota />} />
+        <Route path="/packages" element={<Packages />} />
+        <Route path="/marketplace" element={<Marketplace />} />
+        <Route path="/compare" element={<Compare />} />
+        <Route path="/install" element={<Install />} />
         <Route path="*" element={<Documentation data={data} />} />
       </Routes>
     </RootProvider>
@@ -267,7 +291,9 @@ try {
   root.render(
     <StrictMode>
       <Snippets value={data.snippets}>
-        <RouterProvider router={router} />
+        <Versions value={data.versions}>
+          <RouterProvider router={router} />
+        </Versions>
       </Snippets>
     </StrictMode>,
   );

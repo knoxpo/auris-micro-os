@@ -1,0 +1,96 @@
+# Changelog
+
+What is new in each version of Auris Micro OS. The system and the `auris` command share one version. Below 1.0, any version can change names, commands and file formats. Each change that breaks an existing project is listed under **Breaking changes**.
+
+A version such as `0.1.0-preview.1` is a preview. It is for trying out, and comes only to those who ask for it.
+
+## Unreleased
+
+### System
+
+- A supervisor watches the threads of a program, and restarts the device if one hangs. `auris inspect crashes` shows what the last crashes left behind.
+- The profiles `lite` and `nano`, for less flash. Nano has one slot, so it takes no updates by itself.
+- Fixed: the hardware watchdog sometimes did not restart a hanging device, if it was started again while it ran.
+
+### Updates
+
+- Signed updates over the USB cable: `auris ota key`, `auris ota sign` and `auris ota install`, with the feature `update` in the program. A new version runs on trial, and the device goes back if it does not work. See [updates over the cable](apps/docs/content/docs/ota/cable.md).
+- `auris ota recover` writes a program to a device on which no slot holds a whole one.
+
+## 0.1.0-preview.1
+
+Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+
+The first preview of Auris Micro OS, a small real-time operating system in Rust for the ESP32. Names, commands and file formats may change in the next version, without a way to convert a project. The [roadmap](docs/roadmap.md) says how each part was tested.
+
+### Install
+
+macOS on Apple silicon, and Linux on x64 and arm64:
+
+```bash
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
+```
+
+Windows on x64, in PowerShell:
+
+```powershell
+irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 | iex
+```
+
+With npm: `npm install -g @auris-os/auris@preview`. The part `@preview` is needed.
+
+Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a project. [More about installing](docs/install.md)
+
+### Kernel
+
+- Threads with 31 priorities. A more urgent thread runs at once, and equal ones take turns of 10 ms.
+- Sleeping and deadlines, with a clock in microseconds.
+- Semaphores, mutexes with priority inheritance, queues, event flags and notifications.
+- Work that an interrupt handler may not do, such as waiting, does not compile there.
+- A watchdog, and a record of the last crash that survives a restart: a panic, a stack overflow or a hang.
+- Measured on the ESP32: 4.0 µs for a thread switch, 5.2 µs from an interrupt to a waiting thread, each for 99 of 100 samples, and 3.3 KiB of memory without stacks. [The result](benchmarks/esp32-5b446970b735.txt)
+
+### Bootloader
+
+- Written for Auris. It has two slots, and checks every byte of a program before it starts it.
+- A new version has to confirm itself. If it panics, or hangs completely, before that, the last good one comes back.
+
+### Boards and drivers
+
+- The ESP32, revision 3.0 or newer, on one core, with start-up code and chip drivers of its own.
+- The Micro profile: a program of up to 704 KiB on a board with 4 MB of flash.
+- Board files name the devices on a board. They are checked before a build, and a mistake in the wiring is refused with its line and its reason.
+- A board module that hands the devices to the program by name.
+- Drivers for buttons, lights, the distance sensor VL53L0X and a voltage. They are tested only without the real parts.
+- `auris`, the one package that a program needs.
+
+### Command line
+
+- `auris setup` installs the compiler and tools for the ESP32, after it has shown what is missing.
+- `auris new` creates a project, and asks for whatever is missing.
+- `auris build` compiles the program and its bootloader, and reports what takes flash and memory.
+- `auris flash` writes both to the board, and `auris monitor` shows the output, also on a full screen with search.
+- `auris doctor` finds what is wrong with the tools, the project or the board, and says how to fix it.
+- `auris completion` prints the script for the Tab key.
+- An install script for macOS and Linux, one for Windows, and an npm package.
+
+### Bluetooth
+
+- An example in the repository, and only there. An iPhone paired with it and stayed connected for an hour. It stores no keys, and anyone near can pair with it.
+
+### Documentation
+
+- A [documentation site](https://auris.knoxpo.com/) with a quick start, guides, and the `auris` command, emulated in the browser.
+
+### Known limits
+
+- Your own project cannot use Bluetooth yet. The `auris` package has none.
+- This version has only the Micro profile. It has no Lite and no Nano, no updates over the cable, and no stored settings.
+- There is no Wi-Fi, no update by radio, and no use of the second core.
+- If only one thread hangs, a new version still confirms itself, and the last good one does not come back.
+- Programs for the ESP32 are not signed. The bootloader starts any undamaged one.
+- Only one board has been used: an ESP32 DevKit V1 with chip revision 3.1, connected to a Mac.
+- On Linux and Windows, `setup`, `new`, `build` and `doctor` ran on GitHub's computers, without a board. On Windows, `flash`, `monitor` and the questions have never been tried.
+- The kernel has not finished its 24-hour test. The longest run so far was 30 minutes.
+- There is nothing for Intel Macs, because Espressif has no ESP32 compiler for them, and nothing yet for Windows on ARM.
+- The programs are not signed by Apple or Microsoft, so macOS or Windows may warn about a file that you downloaded with a browser.

@@ -8,7 +8,7 @@
 A small real-time operating system in Rust, with its own kernel and bootloader. The first
 supported chip is the ESP32, revision 3.0 or newer.
 
-**Where the project stands:** see the [roadmap](docs/roadmap.md).
+**Where the project stands:** see the [roadmap](docs/roadmap.md). **What is new:** see the [change log](CHANGELOG.md).
 
 | Folder | Contents |
 |---|---|
@@ -23,7 +23,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, the wiring of the test bench, the build report, how branches work, the memory of the ESP32, and [how settings are stored](docs/storage.md) |
+| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, the memory of the ESP32, and [how settings are stored](docs/storage.md) |
 | `proposals/` | Plans. The one for Nano and Lite also has its results |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 

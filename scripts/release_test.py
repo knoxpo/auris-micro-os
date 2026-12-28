@@ -10,6 +10,7 @@ here = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("release", here / "release.py")
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
+changelog = release.changelog
 temporary = tempfile.TemporaryDirectory()
 work = Path(temporary.name).resolve()
 runtimes = [found for found in map(shutil.which, ("node", "bun")) if found]
@@ -18,13 +19,14 @@ runtimes = [found for found in map(shutil.which, ("node", "bun")) if found]
 root = work / "repository"
 shutil.copytree(here.parent / "npm", root / "npm")
 (root / "scripts").mkdir()
-(root / "docs/releases").mkdir(parents=True)
+(root / "docs").mkdir()
 for name in ("install.sh", "install.ps1"):
     shutil.copy(here / name, root / "scripts")
 for name in ("README.md", "docs/install.md"):
     shutil.copy(here.parent / name, root / name)
 texts = {name: (root / name).read_text() for name in release.TEXTS}
 (root / ".gitignore").write_text("/target/\n")
+(root / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n")
 CARGO = '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.0.0"\nedition = "2024"\n\n' \
         '[workspace.dependencies]\nversion = "=9.9.9"\n'
 (root / "Cargo.toml").write_text(CARGO)
@@ -93,17 +95,17 @@ PROGRAM = b"#!/bin/sh\necho auris 0.1.0\n"
 licensed = CARGO.replace("0.0.0", "0.1.0").replace('edition', 'license = "TEST"\nedition')
 
 
-def prepare(cargo=licensed, licence=True, tag="v0.1.0", dirty=False, missing=False, old=None, notes=True):
+def prepare(cargo=licensed, licence=True, tag="v0.1.0", dirty=False, missing=False, old=None, notes=True,
+            late=False):
     """A checkout that could be published, except for one thing."""
     (root / "Cargo.toml").write_text(cargo)
     for name, text in texts.items():
         (root / name).write_text(text if name == old else release.UNPUBLISHED.sub("", text))
     (root / "LICENSE").write_text("test") if licence else (root / "LICENSE").unlink(missing_ok=True)
     shutil.rmtree(root / "target", ignore_errors=True)
-    shutil.rmtree(root / "docs/releases")
-    (root / "docs/releases").mkdir()
-    if notes:
-        release.notes(release.current_version()).write_text("what is new")
+    section = f"\n## {release.current_version()}\n\nReleased 5 January 2027.\n\n### Kernel\n\n- What is new.\n"
+    more = "\n### Kernel\n\n- Later.\n" if late else ""
+    (root / "CHANGELOG.md").write_text(f"# Changelog\n\n## Unreleased\n{more}{section if notes else ''}")
     git("add", ".")
     git("commit", "--allow-empty", "-qm", "next")
     subprocess.run(["git", "tag", "-d", "v0.1.0", "v0.0.0", "v9", "v0.1.0-preview.1"], cwd=root, capture_output=True)
@@ -122,7 +124,8 @@ for changes, reason in [
     (dict(licence=False), "there is no LICENSE file"),
     (dict(cargo=licensed.replace("license", "licence")), "Cargo.toml has no license"),
     (dict(dirty=True), "changes that are not committed"),
-    (dict(notes=False), "there are no release notes in docs/releases/0.1.0.md"),
+    (dict(notes=False), "CHANGELOG.md has no text under `## 0.1.0`"),
+    (dict(late=True), "CHANGELOG.md has changes under Unreleased"),
     (dict(tag="v9"), "the tag v0.1.0 is not on this commit"),
     (dict(missing=True), "is missing"),
     *((dict(old=name), f"there is no release: {name}") for name in release.TEXTS if release.UNPUBLISHED.search(texts[name])),
@@ -243,7 +246,8 @@ def drafted(on_github, live=True):
 out, code, asked = drafted("")
 assert code == 0 and len(asked) == 1 and asked[0].startswith("release create v0.1.0 "), (out, asked)
 assert "--draft --verify-tag" in asked[0] and "--prerelease" not in asked[0], asked
-assert all(str(path) in asked[0] for path in github.iterdir()) and "docs/releases/0.1.0.md" in asked[0], asked
+assert all(str(path) in asked[0] for path in github.iterdir()) and str(release.notes_file("0.1.0")) in asked[0], asked
+assert (root / "target/release-files/notes.md").read_text() == "### Kernel\n\n- What is new.\n"
 out, code, asked = drafted("true")
 assert code == 0 and len(asked) == 2 and asked[0] == "release edit v0.1.0 --prerelease=false", asked
 assert asked[1].startswith("release upload v0.1.0 ") and asked[1].endswith(" --clobber"), asked
@@ -279,16 +283,123 @@ prepare()
 for name in ("install.sh", "install.ps1"):
     assert (github / name).read_bytes() == (root / "scripts" / name).read_bytes()
 
-# Only the version of the workspace changes.
+# The change log: what is under Unreleased becomes the section of a version.
+LOG = """# Changelog
+
+Intro.
+
+## Unreleased
+
+### Kernel
+
+- New thing. [More](docs/new.md)
+
+## 0.1.0
+
+Released 14 December 2026.
+
+### Kernel
+
+- First.
+"""
+assert changelog.problems(LOG) == [] and changelog.write(*changelog.parse(LOG)) == LOG
+cut = changelog.cut(LOG, "0.2.0-preview.1")
+assert cut == LOG.replace("""## Unreleased
+""", f"""## Unreleased
+
+## 0.2.0-preview.1
+
+{changelog.PENDING}
+
+### Install
+
+{changelog.install("0.2.0-preview.1")}
+""") and changelog.problems(cut) == [], cut
+assert changelog.pending(cut) == ["0.2.0-preview.1"] and changelog.unreleased(cut) == ""
+text = changelog.notes(cut, "0.2.0-preview.1")
+assert text.startswith("### Install\n") and "Not released" not in text and "download/v0.2.0-preview.1/install.sh" in text
+assert f"[More]({changelog.REPOSITORY}/blob/v0.2.0-preview.1/docs/new.md)" in text, text
+assert "latest/download/install.sh" in changelog.install("0.2.0") and "preview" not in changelog.install("0.2.0")
+# Changes that came after that go into the same section, below the headings that it has.
+later = cut.replace("## Unreleased\n", "## Unreleased\n\n### Kernel\n\n- Later.\n\n### Bluetooth\n\n- Other.\n", 1)
+folded = changelog.cut(later, "0.2.0-preview.1")
+assert "[More](docs/new.md)\n- Later.\n\n### Bluetooth\n\n- Other.\n\n## 0.1.0" in folded, folded
+assert folded.count("### Install") == 1 and changelog.unreleased(folded) == ""
+# Two branches may each bring the same heading. Everything below both stays, in one part.
+twice = "## Unreleased\n\n### Kernel\n\n- A.\n\n### Bluetooth\n\n- B.\n\n### Kernel\n\n- C.\n\n### Kernel\n"
+for text, version in ((LOG, "0.2.0"), (cut, "0.2.0-preview.1"), (cut + "\n### Kernel\n\n- D.\n", "0.2.0-preview.1")):
+    both = changelog.cut(text.replace("## Unreleased\n", twice, 1), version)
+    kernel = changelog.groups(changelog.section(both, version))[1]["Kernel"]
+    assert "- A.\n- C." in kernel and changelog.section(both, version).count("### Kernel") == 1, both
+    assert "- B." in both and both.count("- First.") == 1 and changelog.problems(both) == [], both
+waiting = cut.replace("- New thing. [More](docs/new.md)", "- New thing.\n\n### Bluetooth\n\n- E.\n\n### Kernel\n\n- F.")
+both = changelog.cut(waiting.replace("## Unreleased\n", twice, 1), "0.2.0-preview.1")
+assert "### Kernel\n\n- New thing.\n- F.\n- A.\n- C.\n\n### Bluetooth\n\n- E.\n- B.\n\n## 0.1.0" in both, both
+assert changelog.join("Text.", "- One.") == "Text.\n\n- One."
+# The date comes later, and only the first line of that version changes.
+dated = changelog.with_status(cut, "0.2.0-preview.1", changelog.released("2027-01-05T12:00:00Z"))
+assert dated == cut.replace(changelog.PENDING, "Released 5 January 2027.") and changelog.pending(dated) == []
+# A version that was given up cannot be installed.
+never = changelog.with_status(cut, "0.2.0-preview.1", changelog.NEVER)
+assert "## 0.2.0-preview.1\n\nNever released.\n\n### Kernel\n\n- New thing." in never and "curl" not in never, never
+assert changelog.problems(never) == []
+# Only links change in the notes, and not code that looks like one.
+code = "`a](b)` and ``a`](b)`` and [t](docs/a.md \"Title\") and [`x`](docs/b.md#c)\n\n```\n[a](b)\n```"
+text = changelog.notes(cut.replace("- New thing. [More](docs/new.md)", f"- {code}"), "0.2.0-preview.1")
+blob = f"{changelog.REPOSITORY}/blob/v0.2.0-preview.1"
+assert code.replace("](docs/", f"]({blob}/docs/") in text, text
+assert changelog.linked_files(code) == ["docs/a.md", "docs/b.md"]
+
+
+def refused(function, *args):
+    try:
+        function(*args)
+    except changelog.Problem as problem:
+        return str(problem)
+    raise AssertionError("it was not refused")
+
+
+assert "nothing under" in refused(changelog.cut, cut, "0.3.0")
+assert "nothing under" in refused(changelog.cut, LOG.replace("- New thing. [More](docs/new.md)", ""), "0.2.0")
+assert "is there already" in refused(changelog.cut, LOG, "0.1.0")
+assert "has to be newer than 0.1.0" in refused(changelog.cut, LOG, "0.1.0-preview.1")
+assert "no text under `## 0.3.0`" in refused(changelog.notes, LOG, "0.3.0")
+for wrong, reason in [
+    (LOG.replace("## Unreleased", "## New"), "has to be `## Unreleased`"),
+    (LOG.replace("## 0.1.0", "## v0.1.0"), "is not a version"),
+    (LOG.replace("## 0.1.0", "## 0.1.0-preview.1") + "\n## 0.1.0\n\nNever released.\n\n### Kernel\n\n- x\n", "not in order"),
+    (LOG.replace("### Kernel", "Kernel", 1), "below a heading"),
+    (LOG.replace("Released 14 December 2026.", "Soon."), "does not start with a line"),
+    (LOG.replace("- First.", ""), "has no changes"),
+    (LOG + "\n### Bluetooth\n", "`### Bluetooth` in `## 0.1.0` has nothing below it"),
+    (LOG.replace("### Kernel", "### Install", 1), "`prepare` writes that part"),
+]:
+    assert reason in changelog.problems(wrong)[0] and reason in refused(changelog.cut, wrong, "0.2.0"), reason
+assert sorted(["0.1.0", "0.1.0-preview.10", "0.1.0-preview.9", "0.0.9"], key=changelog.order) == \
+    ["0.0.9", "0.1.0-preview.9", "0.1.0-preview.10", "0.1.0"]
+# The real one.
+ours = (here.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+assert changelog.problems(ours) == [], changelog.problems(ours)
+for heading in changelog.pending(ours):
+    assert changelog.install(heading) in changelog.section(ours, heading), "the commands for installing differ"
+
+# Only the version of the workspace changes, with the change log and the commands for a preview.
 os.environ["PATH"] = f"{tools}:/usr/bin:/bin"
 (tools / "cargo").write_text("#!/bin/sh\n")
 (tools / "cargo").chmod(0o755)
 for wrong in ("1.2", "1.2.3-preview", "1.2.3-preview.0", "1.2.3-preview.01", "1.2.3-preview.1.2", "1.2.3-Preview.1",
-              "1.2.3-rc.1", "1.2.3+preview.1", "v1.2.3", "1.2.3 ", "1.2.3\n", "\u0661.2.3"):
+              "1.2.3-rc.1", "1.2.3+preview.1", "1.02.3", "01.2.3", "1.2.00", "v1.2.3", "1.2.3 ", "1.2.3\n", "\u0661.2.3"):
     assert "is not a version such as" in run(release.set_version, wrong)[1], wrong
-for new in ("1.2.3", "1.2.3-preview.1", "1.2.3-preview.12", "1.2.3"):
+(root / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n")
+assert "nothing under `## Unreleased`" in run(release.set_version, "1.2.3")[1]
+assert (root / "Cargo.toml").read_text() == licensed
+for new in ("1.2.2", "1.2.3-preview.1", "1.2.3-preview.12", "1.2.3"):
+    (root / "CHANGELOG.md").write_text(release.log().replace("## Unreleased\n", "## Unreleased\n\n### Kernel\n\n- x\n"))
     assert run(release.set_version, new)[1] == 0
+    assert run(release.notes, new)[1] == 0 and changelog.pending(release.log())[0] == new
     assert (root / "Cargo.toml").read_text() == licensed.replace("0.1.0", new)
+page = (root / "docs/install.md").read_text()
+assert page.count("/download/v1.2.3-preview.12/") == 2 and "/download/v0.1.0-preview.1/" not in page
 
 
 # The checks of a built program: a Linux one with and without a loader, and folders in it.

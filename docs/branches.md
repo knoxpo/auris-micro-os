@@ -6,6 +6,7 @@
 |---|---|---|---|
 | `phase/<number>-<title>`, such as `phase/0-facts` | `main` | `main`, by pull request | The whole phase is done |
 | `feature/<name>`, such as `feature/radio-size-test` | Its phase branch | Its phase branch | The feature is done |
+| `release/<version>` | `main` | `main`, by pull request | `scripts/release.sh` makes it, for a [release](releasing.md) |
 
 - One feature, one branch, one agent or developer. Features of a phase can run side by side,
   each in its own Git worktree.
@@ -16,6 +17,8 @@
 - After each merge to `main`, open phase branches take in `main`.
 - Merged branches stay, so that work can be reverted. Only Nayan removes old ones: no agent
   deletes a branch, on the computer or on GitHub.
+- Every change worth telling users about adds a line under `## Unreleased` in the
+  [change log](../CHANGELOG.md), in the same pull request.
 - No branch stays open without a plan to merge it.
 - The commit that finishes an item also ticks it in the [roadmap](roadmap.md).
 
