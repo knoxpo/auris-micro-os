@@ -1,6 +1,6 @@
 ---
 description: From the repository to a program of your own that prints a line every second on the ESP32.
-branch: phase/4-ota-core
+branch: main
 code: [README.md, tools/cli/src/new.rs, tools/cli/src/flash.rs, examples/esp32/hello/src/main.rs]
 ---
 

@@ -1,6 +1,6 @@
 ---
 description: How a program checks a signed update, writes it to the other slot, and goes on after a break.
-branch: phase/4-ota-core
+branch: main
 code:
   - crates/ota/src/lib.rs
   - crates/ota/src/keys.rs

@@ -1,6 +1,6 @@
 ---
 description: What happens when no program on the device can start, and how to bring a new one over the cable.
-branch: phase/4-ota-core
+branch: main
 code:
   - crates/boot/src/recovery.rs
   - ports/esp32/bootloader/src/main.rs

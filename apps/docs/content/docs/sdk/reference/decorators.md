@@ -1,6 +1,6 @@
 ---
 description: The decorators main, thread and task, and what a program needs to run async tasks.
-branch: phase/4-ota-core
+branch: main
 code: [crates/auris/src/lib.rs, crates/macros/src/entry.rs, crates/async/src/lib.rs]
 ---
 

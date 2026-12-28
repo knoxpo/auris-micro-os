@@ -1,6 +1,6 @@
 ---
 description: Make a key, sign a release, and send it over the USB cable to a device that runs.
-branch: phase/4-ota-core
+branch: main
 code:
   - tools/cli/src/ota.rs
   - tools/cli/src/ota/key.rs

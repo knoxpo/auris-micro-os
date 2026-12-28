@@ -8,7 +8,7 @@ code: [crates/boot/src/lib.rs, crates/boot/tests/power_cut.rs, ports/esp32/bootl
 
 Auris OTA is the part of Auris for updates. Its base is a bootloader with two slots, that goes back when a new version fails.
 
-On the branch of phase 4, a device also takes signed updates:
+A device also takes signed updates:
 
 - [Take an update](updates.md) describes the part that checks and writes one. Its test passed on the ESP32 with the profiles `micro` and `lite`.
 - [Updates over the cable](cable.md) describes how one gets there with [`auris ota`](../cli/ota.md). It passed on the ESP32 with `micro` and both sizes of `lite`.
