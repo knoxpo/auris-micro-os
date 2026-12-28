@@ -1,8 +1,10 @@
 #!/bin/bash
-# Runs examples/esp32/shell-test, sends commands to its shell over the serial line, in frames and as
-# somebody types them, and measures what the shell costs. Usage:
+# Runs examples/esp32/shell-test, sends commands to its shell with the real `auris` command, in frames, and
+# as somebody types them, and measures what the shell costs. Usage:
 #   shell_test.sh emulator      in Espressif's emulator. Needs no board
-#   shell_test.sh board         on the board. PORT chooses it if there are several
+#   shell_test.sh board         on the board. PORT chooses it if there are several. It needs nobody, and ends
+#                               by itself after at most 15 minutes, once the program is built and no other
+#                               script has the board. The last line says if all passed
 #   shell_test.sh size          only builds, and compares with the same program without a shell
 # AURIS_PROFILE chooses the profile, as in run.sh.
 # On the board, it writes the bootloader, the program and an empty slot choice, as run.sh does.
@@ -28,6 +30,10 @@ make() {
 }
 make without --no-default-features
 make with
+if [ "$1" != size ]; then
+  cargo build --quiet --locked --target-dir target/host -p auris-cli
+  auris=$PWD/target/host/debug/auris
+fi
 # What a program takes: the file in flash, and the parts of memory.
 for name in without with; do
   "$size" -A "$work/$name.elf" | awk -v name="$name" -v file="$(wc -c <"$work/$name/app.bin")" '
@@ -40,11 +46,20 @@ awk '{ flash[NR] = $2; code[NR] = $6; data[NR] = $10 } END {
     flash[2] - flash[1], code[2] - code[1], data[2] - data[1] }' "$work/size.txt"
 case $1 in
   emulator)
-    /usr/bin/python3 -I scripts/shell_test.py "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$work/with/all.img" "$(of_layout size)"
+    # Slot A as an update that has not confirmed itself yet. Nano has no trials.
+    on_trial=
+    if choice=$(of_layout slot_choice) && [ -n "$choice" ]; then
+      on_trial=$work/on-trial.img
+      /usr/bin/python3 -I scripts/on_trial.py "$work/with/all.img" "$choice" "$on_trial"
+    fi
+    make test --features example-esp32-shell-test/crash-once
+    /usr/bin/python3 -I scripts/shell_test.py "$auris" "$work/test/all.img" \
+      "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$(of_layout size)" "$on_trial"
     ;;
   board)
+    make test --features example-esp32-shell-test/crash-once
     # Nobody else gets the board in between.
-    scripts/board.sh bash -c 'scripts/flash.sh 0 "$1" && . scripts/env.sh && check_port &&
-      exec /usr/bin/python3 -I scripts/shell_test.py "$port"' "shell_test.sh board" "$work/with/all.img"
+    AURIS_AGENT=${AURIS_AGENT:-shell_test.sh} scripts/board.sh /usr/bin/python3 -I scripts/shell_test.py \
+      "$auris" "$work/test/all.img" "$port"
     ;;
 esac

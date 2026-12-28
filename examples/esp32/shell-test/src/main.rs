@@ -47,6 +47,11 @@ fn text(cx: ThreadCx) -> ! {
             timer::set_alarm(timer::now() + 50);
         }
         next += Duration::from_millis(200);
+        #[cfg(feature = "crash-once")]
+        if next.as_micros() / 1000 == 1000 && auris::crash_record(&cx, 0).is_none() {
+            // The code would clear the screen, if the shell let it through.
+            panic!("made for this test \x1b[2J");
+        }
     }
 }
 

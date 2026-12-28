@@ -10,6 +10,8 @@ publish.workspace = true
 default = ["shell"]
 # Without it, the same program has no shell. The difference is what the shell costs.
 shell = ["auris/shell"]
+# Crashes once, so that there is a crash record to show. By itself, so that it is not part of the size.
+crash-once = []
 
 [[bin]]
 name = "example-esp32-shell-test"
