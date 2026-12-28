@@ -25,6 +25,10 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - `auris ota recover` writes a program to a device on which no slot holds a whole one.
 - Signed start: with `auris start-key` and `auris flash --signed-start on`, the bootloader starts only programs that are signed with your key. It can be turned off again. It is not secure boot. It works on the ESP32 in the profile `micro`. See [signed start](apps/docs/content/docs/ota/signed-start.md).
 
+### Licence
+
+- Auris is now under the [Mozilla Public License 2.0](LICENSE), and no longer under MIT or Apache-2.0. Your own programs stay yours. Whoever changes files of Auris and gives or sells the result shares those files. The examples, and what `auris new` writes, stay under MIT or Apache-2.0. [What this means for you](LICENSING.md)
+
 ## 0.1.0-preview.1
 
 Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.

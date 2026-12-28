@@ -314,7 +314,7 @@ export const choosing: Row[] = [
   {
     what: 'May I use it in a product that I sell?',
     why: 'All are open source. Read the terms before you sell something.',
-    cells: ['Yes. MIT or Apache-2.0', 'Yes. MIT or Apache-2.0', 'Yes. MIT or Apache-2.0', 'Yes. MIT', 'Yes. Apache-2.0', 'Yes. Apache-2.0', 'Yes, with conditions. LGPL-2.1 for the core'],
+    cells: ['Yes. MPL-2.0: if you change Auris itself, you share those changes', 'Yes. MIT or Apache-2.0', 'Yes. MIT or Apache-2.0', 'Yes. MIT', 'Yes. Apache-2.0', 'Yes. Apache-2.0', 'Yes, with conditions. LGPL-2.1 for the core'],
     score: null,
   },
 ];
