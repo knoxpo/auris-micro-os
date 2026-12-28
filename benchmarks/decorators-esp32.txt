@@ -1,0 +1,45 @@
+Programs with the decorators, and the other board tests in the same version, on the ESP32. 28 December 2026.
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash, limited to the size of each profile. Nothing wired to it
+settings commit: f720cfb
+
+Written with the decorators              nano      lite 512K  lite 1M    micro
+hello, for 10 s                          -         -          -          a line every second
+supervisor-test                          7 pass    7 pass     7 pass     7 pass
+async-test                               -         -          -          ok
+update_test.sh board                     one slot  20 pass    20 pass    20 pass    1 skip in each
+recovery_test.sh board, which sends the
+project of `auris new`                   8 pass    -          -          8 pass
+buttons, bench                           -         -          -          start and print
+bluetooth, for about a minute            -         -          -          starts to advertise
+onboard                                  -         -          -          not run
+
+Written without them                     nano      lite 512K  lite 1M    micro
+kernel-test                              26 pass   26 pass    26 pass    26 pass
+crash-test                               -         -          -          8 pass
+start-test                               -         -          -          15 pass
+trial-test                               one slot  -          -          20 pass
+ota-test                                 one slot  -          -          33 pass
+storage-test                             -         -          -          18 pass
+chip-test, with HOST=chip_test.py        -         -          -          43 pass
+bus-test                                 -         -          -          33 pass
+board-test                               -         -          -          10 pass
+callback-test, radio-start               -         -          -          ok
+
+"-" means that it was not run with this version. The skip: whether anything behind the profile was written.
+Only the emulator shows that.
+
+supervisor-test also passes the hang with all interrupts masked, which the emulator cannot show, because only
+the hardware watchdog ends it.
+
+async-test: timers at most 35 us late, a task at most 22 us after the handler that woke it, a less urgent
+thread worked for 100 of 100 ms while the task slept, and the stack of main used 10,204 of 16,384 bytes.
+
+bluetooth: the controller ran after 221 ms, the host reset it, and the program printed that a phone can now
+see "Auris". After 60 s it still ran, with 9,180 of 16,384 bytes of the stack of main used. No phone and no
+other receiver looked for it, so nobody has seen the advertising of this version or connected to it.
+
+bench named all seven devices as missing, because none is wired. Nobody pressed a button for buttons. onboard
+needs a person who presses BOOT and looks at the light.
+
+from a reset until the bootloader
+waits, with every slot damaged           0.6 s     -          -          4.2 s

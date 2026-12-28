@@ -1,0 +1,29 @@
+Crash records, supervisor, security epoch and recovery on the ESP32. 28 December 2026.
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash, limited to the size of each profile. Nothing wired to it
+settings commit: 1721981 for recovery_test.sh and a first run of ota-test. 3d74e58 for everything else, and ota-test again
+settings skips: none in any test
+
+                                       nano      lite 512K  lite 1M    micro
+recovery_test.sh board                 8 pass    8 pass     8 pass     8 pass
+supervisor-test                        7 pass    7 pass     7 pass     7 pass
+crash-test                             8 pass    8 pass     8 pass     8 pass
+start-test                             15 pass   15 pass    15 pass    15 pass
+storage-test                           15 pass   18 pass    18 pass    18 pass
+trial-test                             one slot  20 pass    20 pass    20 pass
+ota-test                               one slot  31 pass    31 pass    31 pass
+
+from a reset until the bootloader
+waits, with every slot damaged         0.6 s     1.2 s      2.7 s      4.2 s
+
+The time is that of the largest program in every slot. The watchdog restarts the board after about 9 s.
+
+What only the board could show:
+- The hardware watchdog of the supervisor resets the chip after a hang with all interrupts masked, and the
+  next start stores a record of it.
+- Recovery: with nothing but noise on the line, and without any request, the watchdog restarts the
+  bootloader, which checks the slots again and waits.
+- trial-test: a new version confirms itself only after its self-test, and the epoch is raised only after
+  that. An older epoch is refused, also after a restart.
+
+These two commits were two branches. benchmarks/phase-4-together-esp32.txt has the version that joins them.
+The resets were software, the watchdog and the reset line. Nobody has cut the power yet.

@@ -52,7 +52,7 @@ address on GitHub, because links to files always lead to `main`.
 The pages in a `reference` folder get their signatures and most of their text from the comments in the Rust
 code, each time the site is built. A line such as `::api crates/kernel/src/time.rs Duration` stands for a type
 with all its public methods. The lines below it, such as `- from_millis: So many milliseconds.`, explain what
-the code has no comment for. The top of [api.ts](scripts/api.ts) has the details.
+the code has no comment for. A decorator is named as in the code, such as `::api crates/auris/src/lib.rs main`. The top of [api.ts](scripts/api.ts) has the details.
 
 - The build stops if a public name has no explanation, if a page names something that the code no longer has, or
   if no page explains a name that programs can use.
@@ -114,6 +114,7 @@ page holds only that.
 | `kernel-ready-queue` | `crates/kernel/src/sched.rs` |
 | `priority-inheritance` | `crates/kernel/src/sched.rs`, with its rules in `src/inheritance.ts` |
 | `boot-slots` | `crates/boot/src/lib.rs` |
+| `hello-parts` | The program of `src/emulator.ts`, with the lines that use each name. `src/site.test.ts` checks them |
 | `cli-emulator` | `tools/cli/src`. `scripts/cli-data.ts` takes help and completions from the real command, and `src/emulator.test.ts` checks the rest |
 | `system-layers` | `docs/roadmap.md` for what works, and the code for the bridges |
 | `profiles` | `brand/tokens/auris.tokens.json` |

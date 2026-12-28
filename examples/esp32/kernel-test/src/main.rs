@@ -5,6 +5,7 @@
 
 mod mixed;
 mod registers;
+mod short;
 
 use core::{
     arch::asm,
@@ -14,7 +15,9 @@ use core::{
 };
 
 use auris_boot::Flash;
-use auris_chip_esp32::{cpu::cycles, flash::RomFlash, interrupt::Source, reset, watchdog};
+use auris_chip_esp32::{
+    TEST_SECTOR, cpu::cycles, flash::RomFlash, interrupt::Source, reset, watchdog,
+};
 use auris_kernel::*;
 use auris_kernel_esp32::{
     flash::WindowedFlash,
@@ -190,7 +193,9 @@ fn skip(name: &str, why: &str) -> bool {
 fn test(cx: ThreadCx) -> ! {
     println!("kernel started, {} us", cx.now().as_micros());
     let mut longest = Longest::default();
-    let parts: [(&str, fn(&ThreadCx)); 9] = [
+    let parts: [(&str, fn(&ThreadCx)); 11] = [
+        // Before anything else has a deadline.
+        ("far deadlines", short::far),
         ("sleeping", sleeping),
         ("primitives", primitives),
         ("inheritance", inheritance),
@@ -198,6 +203,7 @@ fn test(cx: ThreadCx) -> ! {
         ("benchmark", benchmark),
         ("registers", register_test),
         ("mixed switches", mixed::run),
+        ("short waits", short::run),
         ("flash windows", flash_windows),
         ("the clock wrap", clock_wrap),
     ];
@@ -374,9 +380,6 @@ fn show_inheritance() {
     report("priority inheritance in the trace", step == 3);
 }
 
-/// Unused flash between slot B and the crash records.
-const SPARE: u32 = 0x1E_0000;
-
 /// Writes flash while another thread and an interrupt keep working.
 fn flash_windows(cx: &ThreadCx) {
     static HEARD: AtomicU32 = AtomicU32::new(0);
@@ -398,11 +401,11 @@ fn flash_windows(cx: &ThreadCx) {
         *byte = (n * 7 + n / 256) as u8;
     }
     let started = cx.now();
-    let mut ok = flash.erase_sector(SPARE).is_ok();
+    let mut ok = flash.erase_sector(TEST_SECTOR.start).is_ok();
     let erased = cx.now();
-    ok &= flash.program(SPARE, &data).is_ok();
+    ok &= flash.program(TEST_SECTOR.start, &data).is_ok();
     let programmed = cx.now();
-    ok &= flash.read(SPARE, &mut back).is_ok() && back == data;
+    ok &= flash.read(TEST_SECTOR.start, &mut back).is_ok() && back == data;
     let longest = longest_flash_window(cx).as_micros();
     println!(
         "     erase {} us, program 1 KiB {} us, read {} us, longest window {longest} us",
@@ -487,7 +490,7 @@ fn interrupts_in_window(cx: &ThreadCx, flash: &mut WindowedFlash) {
     let mut ok = true;
     for _ in 0..20 {
         let before = WAKES.load(Relaxed);
-        ok &= flash.erase_sector(SPARE).is_ok();
+        ok &= flash.erase_sector(TEST_SECTOR.start).is_ok();
         ok &= WAKES.load(Relaxed) == before + 1;
     }
     cx.sleep(ms(300));
@@ -498,9 +501,6 @@ fn interrupts_in_window(cx: &ThreadCx, flash: &mut WindowedFlash) {
 /// minutes after a reset.
 fn clock_wrap(cx: &ThreadCx) {
     // The jump passes the deadlines of other threads.
-    if skip("clock wrap", "drops an alarm whose time has passed") {
-        return;
-    }
     const WRAP: u64 = 1 << 32;
     let mut ok = cx.now().as_micros() < WRAP - 20_000;
     // SAFETY: a test, and forwards as was just checked.

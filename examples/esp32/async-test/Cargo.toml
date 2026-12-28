@@ -11,15 +11,13 @@ test = false
 bench = false
 
 [dependencies]
-auris = { workspace = true, features = ["esp32"] }
-auris-async.workspace = true
+auris = { workspace = true, features = ["esp32", "async"] }
 auris-bluetooth.workspace = true
 auris-chip-esp32.workspace = true
 auris-runtime-esp32.workspace = true
 bt-hci.workspace = true
-embassy-executor.workspace = true
+# These two are for the test of the hosts, which is shared with crates/bluetooth.
 embassy-futures.workspace = true
-embassy-sync.workspace = true
 embassy-time.workspace = true
 static_cell.workspace = true
 trouble-host.workspace = true

@@ -54,7 +54,7 @@ export default function StackDepth() {
         title={
           <>
             {broken
-          ? `The last ${guard} bytes were changed. At the next switch, the system stops: thread hello has overrun its stack.`
+          ? `The last ${guard} bytes were changed. At the next switch, the system stops: thread main has overrun its stack.`
           : `${usedBy(depth)} of ${total} bytes in use. The most so far is ${usedBy(most)}, which info() reports as stack_used.`}
           </>
         }

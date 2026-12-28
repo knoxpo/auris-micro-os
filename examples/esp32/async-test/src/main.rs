@@ -15,25 +15,18 @@ use core::{
     sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed},
 };
 
-use auris::{MAX_THREADS, Priority, Stack, Thread, ThreadCx, info, println};
+use auris::{
+    MAX_THREADS, Spawner, ThreadCx,
+    embassy_futures::join::join,
+    embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
+    embassy_time::{Duration, Instant, Timer},
+    info, println,
+};
 use auris_chip_esp32::{interrupt::Source, second_timer};
 use auris_runtime_esp32::interrupt::{self, Level};
-use embassy_futures::join::join;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::{Duration, Instant, Timer};
 
-static STACK: Stack<16384> = Stack::new();
-static MAIN: Thread = Thread::new("main", Priority::new(10), &STACK, main);
-static LOW_STACK: Stack<2048> = Stack::new();
-static LOW: Thread = Thread::new("low", Priority::new(2), &LOW_STACK, low);
-auris::app!(MAIN, LOW);
-
-fn main(cx: ThreadCx) -> ! {
-    auris_async::run(&cx, |spawner| spawner.spawn(test().unwrap()))
-}
-
-#[embassy_executor::task]
-async fn test() {
+#[auris::main(priority = 10, stack = 16384, threads = [low])]
+async fn main(_spawner: Spawner) {
     timers().await;
     interrupts().await;
     sleeping().await;
@@ -99,6 +92,7 @@ async fn interrupts() {
 /// Counted by a less urgent thread, which only runs while the executor sleeps.
 static TURNS: AtomicU32 = AtomicU32::new(0);
 
+#[auris::thread(priority = 2, stack = 2048)]
 fn low(cx: ThreadCx) -> ! {
     loop {
         let end = cx.now() + auris::Duration::from_millis(1);

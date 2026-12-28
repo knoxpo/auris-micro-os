@@ -14,10 +14,13 @@ import { root } from './paths';
  * `Event as ButtonEvent` gives the name under which programs know it. `::api-inside` is for code that
  * programs do not use: other pages do not link to it. `::api-index kernel/reference` lists all names of
  * the pages below that address, and can take several. Anything public without an explanation is an error, and so is a name
- * that the code no longer has.
+ * that the code no longer has. What the `auris` package passes on from elsewhere is found there by its
+ * `pub use`, and a decorator is shown as `#[auris::main]`.
  */
 interface Item {
   name: string;
+  /** As a program writes it, such as `println!` or `#[auris::main]`. */
+  shown: string;
   code: string;
   docs: string;
   line: number;
@@ -98,15 +101,39 @@ function declaration(lines: string[], at: number, kind: string) {
 
 const publicItem = /^ *pub (?:(?:const|unsafe) )*(struct|enum|fn|const|type|trait) (\w+)/;
 
+/** Where our own code has what one package passes on for another, such as `auris_async::run`. */
+function origin(path: string, name: string) {
+  const file = path.replace(/^auris_(\w+)::(\w+)$/, (_, part: string) => `crates/${part.replaceAll('_', '-')}/src/lib.rs`);
+  if (file === path) return '';
+  const own = path.split('::')[1];
+  const lines = linesOf(file);
+  const at = lines.findIndex((line) => publicItem.exec(line)?.[2] === own);
+  if (at < 0) throw new Error(`${file} has no public ${own}, which auris passes on`);
+  return declaration(lines, at, publicItem.exec(lines[at])?.[1] ?? '').replace(new RegExp(`\\b${own}\\b`), name);
+}
+
+const isDecorator = (name: string) =>
+  linesOf('crates/macros/src/lib.rs').some((line, i, all) => line.startsWith(`pub fn ${name}(`) && all[i - 1] === '#[proc_macro_attribute]');
+
 function find(file: string, name: string): { item: Item; members: Item[] } {
   const lines = linesOf(file);
-  const macro = [`macro_rules! ${name} {`, `pub use auris_macros::${name};`];
-  const at = lines.findIndex((line) => publicItem.exec(line)?.[2] === name || macro.includes(line));
+  const passedOn = new RegExp(`^pub use (\\w+::(?:\\w+ as )?${name});$`);
+  const at = lines.findIndex(
+    (line) => publicItem.exec(line)?.[2] === name || line === `macro_rules! ${name} {` || passedOn.test(line),
+  );
   if (at < 0) throw new Error(`${file} has no public ${name}. Correct its reference page`);
   const kind = publicItem.exec(lines[at])?.[1];
   const docs = commentAbove(lines, at);
   if (docs === undefined) throw new Error(`${name} in ${file} is hidden`);
-  const item = { name, docs, line: at + 1, code: kind ? declaration(lines, at, kind) : '' };
+  const from = passedOn.exec(lines[at])?.[1].replace(/ as .*/, '');
+  const macro = from ? from.startsWith('auris_macros::') : !kind;
+  const item = {
+    name,
+    shown: !macro ? name : from && isDecorator(name) ? `#[auris::${name}]` : `${name}!`,
+    docs,
+    line: at + 1,
+    code: kind ? declaration(lines, at, kind) : from && !macro ? origin(from, name) : '',
+  };
   const members: Item[] = [];
   const start = new RegExp(`^ *impl(?:<[^{]*>)? ${name}(?:<[^{]*>)? \\{$`);
   // A type can get its methods in another file of the same folder.
@@ -121,7 +148,7 @@ function find(file: string, name: string): { item: Item; members: Item[] } {
         if (!member || indentOf(lines[j]).length !== indent.length + 4) continue;
         const about = commentAbove(lines, j);
         if (about === undefined) continue;
-        members.push({ name: member[2], docs: about, line: j + 1, code: declaration(lines, j, member[1]) });
+        members.push({ name: member[2], shown: member[2], docs: about, line: j + 1, code: declaration(lines, j, member[1]) });
       }
     }
   // What a program must not call without care comes last.
@@ -149,7 +176,7 @@ export function expandItems(body: string, path: string, known: Known[]) {
       Array.from(notes.matchAll(/^- (\w+)(?::|(=)) (.+)$/gm), (match) => [match[1], { text: match[3], alone: !!match[2] }] as const),
     );
     const { item, members } = find(file, name);
-    const shown = (alias ?? name) + (item.code ? '' : '!');
+    const shown = alias ?? item.shown;
     const explain = ({ name: part, docs }: Item) => {
       const more = own.get(part);
       const text = [more?.alone ? '' : docs, more?.text].filter(Boolean).join('\n\n');
@@ -197,10 +224,15 @@ export function checkCoverage(known: Known[], texts: string) {
       ...Array.from(code.matchAll(/^pub use [\w:]+::(\w+(?: as \w+)?);/gm), ([, name]) => name),
       ...Array.from(code.matchAll(/^pub (?:struct|enum|type|const) (\w+)/gm), ([, name]) => name),
       ...Array.from(code.matchAll(/^macro_rules! (\w+)/gm), ([, name]) => name),
-    ].map((name) => name.trim().replace(/.* as /, '')).filter(Boolean);
+    ].map((name) => name.trim().replace(/.* as /, '')).filter((name) => name && !name.startsWith('__'));
     for (const name of new Set(names))
-      if (!known.some((entry) => entry.name.replace('!', '') === name) && !texts.includes(`## \`${name}\``))
+      if (!known.some((entry) => entry.name.replace(/^#\[auris::|[!\]]$/g, '') === name) && !texts.includes(`## \`${name}\``))
         throw new Error(`No reference page explains ${name} of ${file}`);
+    // Whole packages and modules, such as `auris::embassy_time`.
+    if (file !== 'crates/auris/src/lib.rs') continue;
+    const wholes = Array.from(code.matchAll(/^pub (?:use|mod) (?:\{([^}]+)\}|(\w+));/gm), ([, list, one]) => (list ?? one).split(',')).flat();
+    for (const name of wholes.map((name) => name.trim()).filter(Boolean))
+      if (!texts.includes(`\`auris::${name}\``)) throw new Error(`No reference page explains auris::${name}`);
   }
 }
 
@@ -214,13 +246,15 @@ export function linkNames(html: string, addresses: ReadonlyMap<string, string>, 
     /<h[1-6][\s\S]*?<\/h[1-6]>|<a [\s\S]*?<\/a>|<pre[\s\S]*?<\/pre>|<code>([^<]+)<\/code>/g,
     (whole, inline: string | undefined) => {
       if (inline) {
-        const name = inline.replace(/\(.*\)$/, '').replace(/^cx\./, 'ThreadCx::');
+        const name = inline.replace(/^(#\[auris::\w+)\(.*\)\]$/, '$1]').replace(/\(.*\)$/, '').replace(/^cx\./, 'ThreadCx::');
         const short = name.replace(/^auris(?:_kernel)?::(?:wiring::)?/, '');
         // A plain word such as `start` has other meanings too, and so has a variant such as `Priority(n)`.
         return `<code>${name === short && (/^[a-z]+$/.test(name) || /^[A-Z]\w*\(/.test(inline)) ? inline : link(short, inline)}</code>`;
       }
+      if (!whole.includes('data-language="rust"')) return whole;
+      whole = whole.replace(/(?<=#\[)auris::\w+/g, (path) => link(`#[${path}]`, path));
       // The time of Embassy has the same names, and a build script prints for Cargo.
-      if (!whole.includes('data-language="rust"') || /embassy_|cargo:/.test(whole)) return whole;
+      if (/embassy_|cargo:/.test(whole)) return whole;
       return whole
         .replace(/\b(app|board|println)(?=!|<\/span><span[^>]*>!)/g, (name) => link(`${name}!`, name))
         .replace(/>([^<>"]+)<(?!\/a>)/g, (_, text: string) =>

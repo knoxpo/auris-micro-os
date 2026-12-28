@@ -1,6 +1,6 @@
 ---
 description: What a thread context is, why calls ask for it, and how to name and watch a thread.
-branch: main
+branch: phase/4-ota-core
 code: [crates/kernel/src/thread.rs, crates/kernel/src/sched.rs]
 ---
 
@@ -31,7 +31,7 @@ fn lamp(cx: ThreadCx) -> ! {
 
 ::api crates/kernel/src/thread.rs ThreadCx
 - ThreadCx= Proof of running in a thread. Every call that may block asks for one. An interrupt handler has none, so a blocking call in an interrupt does not compile. A `ThreadCx` cannot be sent to another thread.
-- new: Threads from `app!` get theirs as an argument and never call this.
+- new: The threads of a program get theirs as an argument and never call this.
 - now: The time since the start, as an `Instant`.
 - sleep_until: Lets other threads run until this time. If it has passed, the call returns at once.
 - sleep: Lets other threads run for this long, counted from now. For a steady pace, use `sleep_until`.

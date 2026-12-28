@@ -7,7 +7,7 @@
 //! Levels 1 to 3 may call the kernel, and critical sections mask them.
 #![no_std]
 #![cfg(target_arch = "xtensa")]
-#![feature(asm_experimental_arch)]
+#![feature(asm_experimental_arch, optimize_attribute)]
 
 pub mod adc;
 pub mod crash;
@@ -153,6 +153,8 @@ pub mod measure {
 
 #[unsafe(no_mangle)]
 fn auris_port_start() -> ! {
+    // For a program that never calls `collect`.
+    crash::forget_last();
     // SAFETY: nothing may interrupt until the first switch is asked for.
     unsafe { asm!("rsil {0}, 3", out(reg) _) };
     interrupt::connect(Source::TIMER, Level::One, alarm);
@@ -231,6 +233,8 @@ fn auris_port_cycles() -> u32 {
 pub unsafe fn set_clock(us: u64) {
     // SAFETY: promised by the caller.
     unsafe { timer::set(us) };
+    // The emulator loses an alarm that the clock jumps over. The kernel then sets the right one.
+    timer::set_alarm(us);
 }
 
 #[unsafe(no_mangle)]

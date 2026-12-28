@@ -1,16 +1,16 @@
 ---
 description: Every name that a program can use, in one list, with what it is.
-branch: main
+branch: phase/4-ota-core
 code: [crates/auris/src/lib.rs, crates/auris/src/wiring.rs]
 ---
 
 # All names
 
-A program starts with a line such as `use auris::{Duration, Priority, Stack, Thread, ThreadCx, println};`. This is what each of these names is, and all others. Choose one for its calls and an example.
+A program starts with a line such as `use auris::{Duration, ThreadCx, println};`. This is what each of these names is, and all others. Choose one for its calls and an example.
 
-New to them? [Hello, line by line](../hello.md) explains the first five with pictures.
+New to them? [Hello, line by line](../hello.md) explains these, and the decorator `#[auris::main]`, with pictures.
 
-## Macros and constants
+## Decorators, macros and constants
 
 ::api-index sdk/reference
 

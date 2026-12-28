@@ -16,20 +16,22 @@
 
 use core::cell::Cell;
 
-use auris::{MAX_THREADS, Priority, Stack, Thread, ThreadCx, info, println};
+use auris::{
+    MAX_THREADS, ThreadCx,
+    embassy_futures::{
+        join::join4,
+        select::{Either, select},
+    },
+    embassy_time::{Duration, Instant, Ticker},
+    info, println,
+};
 use auris_bluetooth::Hci;
 use auris_chip_esp32::flash::RomFlash;
 use auris_kernel_esp32::flash::WindowedFlash;
 use auris_radio_esp32::{Radio, callbacks, heap_use};
 use bt_hci::{cmd::info::ReadLocalVersionInformation, param::Status};
-use embassy_futures::{join::join4, select::select};
-use embassy_time::{Duration, Instant, Ticker};
 use static_cell::StaticCell;
 use trouble_host::prelude::*;
-
-static STACK: Stack<16384> = Stack::new();
-static MAIN: Thread = Thread::new("main", Priority::new(10), &STACK, main);
-auris::app!(MAIN);
 
 const NAME: &str = "Auris";
 /// How long one connection has to last.
@@ -52,6 +54,7 @@ struct TestService {
     seconds: u32,
 }
 
+#[auris::main(priority = 10, stack = 16384)]
 fn main(cx: ThreadCx) -> ! {
     static HCI: StaticCell<Hci<Radio>> = StaticCell::new();
     let before = cx.now();
@@ -64,7 +67,7 @@ fn main(cx: ThreadCx) -> ! {
     let took = (cx.now() - before).as_micros() / 1000;
     println!("the controller runs after {took} ms, calibration: {calibration:?}");
     let hci = &*HCI.init(Hci::new(radio));
-    auris_async::run(&cx, |spawner| spawner.spawn(bluetooth(hci).unwrap()))
+    auris::run_tasks(&cx, |spawner| spawner.spawn(bluetooth(hci).unwrap()))
 }
 
 /// What the test of an hour is about.
@@ -86,7 +89,7 @@ fn add_one(count: &Cell<u32>) {
     count.update(|count| count + 1);
 }
 
-#[embassy_executor::task]
+#[auris::task]
 async fn bluetooth(hci: &'static Hci<Radio>) {
     let mut resources: HostResources<_, DefaultPacketPool, 1, 2> = HostResources::new();
     // Uses the address from the factory, which phones accept like any other.
@@ -199,8 +202,8 @@ async fn use_connection(
         }
     };
     let reason = match select(events, send).await {
-        embassy_futures::select::Either::First(reason) => reason,
-        embassy_futures::select::Either::Second(never) => never,
+        Either::First(reason) => reason,
+        Either::Second(never) => never,
     };
 
     let lasted = start.elapsed();

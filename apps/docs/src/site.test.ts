@@ -116,9 +116,9 @@ test('the pictures of the reference follow the code', async () => {
   // The highlighted lines of hello are the ones that use the name.
   const lines = program.split('\n');
   const source = await Bun.file(`${import.meta.dir}/demos/hello-parts.tsx`).text();
-  const parts = [...source.matchAll(/name: '(\w+)',\n    lines: \[([\d, ]+)\]/g)];
+  const parts = [...source.matchAll(/name: '([\w:]+)',\n    lines: \[([\d, ]+)\]/g)];
   expect(parts.length).toBe(5);
-  const uses: Record<string, RegExp> = { Stack: /STACK/, Thread: /HELLO/, ThreadCx: /\bcx\b/ };
+  const uses: Record<string, RegExp> = { 'auris::main': /\bmain\b/, ThreadCx: /\bcx\b/ };
   for (const [, name, list] of parts) {
     const used = lines.flatMap((line, i) => (i && (uses[name] ?? new RegExp(`\\b${name}\\b`)).test(line) ? [i] : []));
     expect(list.split(',').map(Number)).toEqual(used);
@@ -129,6 +129,19 @@ test('the pictures of the reference follow the code', async () => {
   expect(rounds(30, false)[4]).toBe(520);
   expect(overrun(usedBy(3), 1024)).toBe(false);
   expect(overrun(usedBy(4), 1024)).toBe(true);
+});
+
+test('a program that a page shows from its first line has all of it', async () => {
+  let programs = 0;
+  for await (const file of new Glob('**/*.md').scan(`${import.meta.dir}/../.source/docs`)) {
+    const text = await Bun.file(`${import.meta.dir}/../.source/docs/${file}`).text();
+    for (const [block] of text.matchAll(/^```rust[\s\S]*?^```/gm)) {
+      if (!block.includes('#![no_std]') || !block.includes('#[auris::main')) continue;
+      programs++;
+      if (!block.includes('#![no_main]')) throw new Error(`A program in ${file} has #![no_std], but not #![no_main]`);
+    }
+  }
+  expect(programs).toBeGreaterThan(1);
 });
 
 test('names on the pages lead to headings that exist', async () => {

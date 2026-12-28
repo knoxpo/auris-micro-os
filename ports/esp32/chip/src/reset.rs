@@ -11,8 +11,10 @@ const SYSTEM_DATE: usize = 0x3FF6_607C;
 #[cfg(target_arch = "xtensa")]
 const RESET_STATE: usize = 0x3FF4_8034;
 
-/// Whether this is Espressif's emulator and not a chip. Only for tests, to skip what it cannot do.
+/// Whether this is Espressif's emulator and not a chip. For tests, to skip what it cannot do,
+/// and for the timers, whose alarms it can lose.
 #[cfg(target_arch = "xtensa")]
+#[inline(always)]
 pub fn emulated() -> bool {
     /// Holds this number in the emulator alone.
     const EMULATOR: usize = 0x3FF6_6078;

@@ -45,7 +45,7 @@ A program refuses to start on an older chip, and [`auris doctor --port`](../cli/
 
 ## The profile
 
-`micro` is the only [profile](profiles.md) that `auris new` accepts. `nano` and `lite` passed their tests on the ESP32, but are not in `main` yet. `micro-plus` and `edge` are planned.
+Three [profiles](profiles.md) work in the tools: `micro`, `lite` and `nano`. `lite` and `nano` passed their tests on our board with 4 MB of flash. `micro-plus` and `edge` are planned, and `auris new` refuses them.
 
 ## Boards
 

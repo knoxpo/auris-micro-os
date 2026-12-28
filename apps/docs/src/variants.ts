@@ -6,7 +6,7 @@ import { phase4, type Status } from './status';
  * benchmarks/bluetooth-fa7c9ffdc383.txt. Micro Plus and Edge are a direction, not a decision.
  */
 /** A new project, in KiB. */
-export const programSize = 80;
+export const programSize = 41;
 export const bluetoothSize = 390.9;
 export type Mark = Status | 'Example' | 'Open' | 'No';
 type Id = 'nano' | 'lite' | 'micro' | 'micro-plus' | 'edge';

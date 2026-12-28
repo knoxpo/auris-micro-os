@@ -5,15 +5,11 @@
 #![no_std]
 #![no_main]
 
-use auris::{Priority, Stack, Thread, ThreadCx, println, wiring::Button};
+use auris::{ThreadCx, println, wiring::Button};
 
 auris::board!();
 
-static STACK: Stack<4096> = Stack::new();
-static WATCH: Thread = Thread::new("watch", Priority::new(5), &STACK, watch);
-
-auris::app!(WATCH);
-
+#[auris::main(priority = 5, stack = 4096)]
 fn watch(cx: ThreadCx) -> ! {
     let board = board::Board::take().expect("only this thread takes the board");
     let mut buttons = [("start", board.start), ("stop", board.stop)];

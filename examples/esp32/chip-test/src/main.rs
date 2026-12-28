@@ -1,7 +1,7 @@
 //! Tests the chip basics: clock, flash, timer, interrupts, thread switch, pins, factory data,
-//! random numbers and serial input.
+//! random numbers, watchdog and serial input.
 //!
-//! `scripts/run.sh chip-test 30 "chip tests done"` runs what the board can do alone. That does not
+//! `scripts/run.sh chip-test 60 "chip tests done"` runs what the board can do alone. That does not
 //! show how fast the processor really is.
 //! `HOST=chip_test.py scripts/run.sh chip-test 120` also sends serial input, and compares the
 //! clock with this computer's for 120 seconds, three times.
@@ -15,11 +15,15 @@ use core::{
 };
 
 use auris_boot::Flash;
-use auris_chip_esp32::{LAYOUT, cpu, flash::RomFlash, interrupt::Source, reset, timer, watchdog};
+use auris_chip_esp32::{
+    LAYOUT, TEST_SECTOR, cpu, flash::RomFlash, interrupt::Source, reset, timer, watchdog,
+};
 use auris_runtime_esp32::{interrupt, interrupt::Level, println};
 
+mod alarms;
 mod asm;
 mod facts;
+mod hang;
 mod host;
 mod pins;
 mod switch;
@@ -53,12 +57,14 @@ fn main() -> ! {
     counter();
     interrupt::connect(Source::TIMER, Level::Two, tick::on_alarm);
     alarm();
+    alarms::run();
     levels();
     flash();
     switch::run();
     pins::run();
     facts::run();
-    // Until here, the bootloader's watchdog ends a test that hangs. The host takes longer.
+    hang::run();
+    // Until here, a watchdog ends a test that hangs. The host takes longer.
     watchdog::stop();
     host::run();
     match FAILED.load(Relaxed) {
@@ -180,8 +186,7 @@ fn cpu_wait() {
     while cpu::cycles().wrapping_sub(from) < 500 {}
 }
 
-/// Free: behind both slots.
-const SCRATCH: u32 = 0x3F_F000;
+const SCRATCH: u32 = TEST_SECTOR.start;
 
 fn sum(start: u32, bytes: impl Iterator<Item = u8>) -> u32 {
     bytes.fold(start, |sum, byte| {
@@ -211,7 +216,7 @@ fn flash() {
     let mut direct = 0;
     let held = interrupt::hold_flash_handlers();
     for block in (0..PAGE).step_by(buffer.len()) {
-        let _ = flash.read(LAYOUT.slots[0] + block as u32, &mut buffer);
+        let _ = flash.read(LAYOUT.slot_a + block as u32, &mut buffer);
         direct = sum(direct, buffer.iter().copied());
     }
     interrupt::release_flash_handlers(held);

@@ -12,7 +12,7 @@
 mod states;
 
 use auris::{
-    Deadline, Duration, Mutex, Priority, Queue, Stack, Thread, ThreadCx, println,
+    Deadline, Duration, Mutex, Queue, ThreadCx, println,
     wiring::{
         AnalogError, Button, ButtonEvent, Distance, DistanceError, DistanceSensor, NoDistance,
         Reading, Voltage, VoltageInput,
@@ -21,20 +21,6 @@ use auris::{
 use states::Bench;
 
 auris::board!();
-
-static PANEL_STACK: Stack<4096> = Stack::new();
-static PANEL: Thread = Thread::new("panel", Priority::new(7), &PANEL_STACK, panel);
-/// Less urgent, so that a sensor never delays a button. Each has its own thread, so that neither waits
-/// for the other.
-static LEVEL_STACK: Stack<4096> = Stack::new();
-static LEVEL: Thread = Thread::new("level", Priority::new(5), &LEVEL_STACK, level);
-static VOLTS_STACK: Stack<4096> = Stack::new();
-static VOLTS: Thread = Thread::new("volts", Priority::new(5), &VOLTS_STACK, volts);
-/// The only one that prints, because it has to wait for the serial port.
-static PRINT_STACK: Stack<4096> = Stack::new();
-static PRINT: Thread = Thread::new("print", Priority::new(3), &PRINT_STACK, print);
-
-auris::app!(PANEL, LEVEL, VOLTS, PRINT);
 
 static LIQUID_SENSOR: Queue<DistanceSensor, 1> = Queue::new();
 static BATTERY: Queue<VoltageInput, 1> = Queue::new();
@@ -62,6 +48,7 @@ fn shared<T>(cx: &ThreadCx, use_it: impl FnOnce(&mut Shared) -> T) -> T {
 }
 
 /// Has the board, and is the only one that switches a light.
+#[auris::main(priority = 7, stack = 4096, threads = [level, volts, print])]
 fn panel(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only this thread takes the board");
     let _ = LIQUID_SENSOR.send(&cx, board.liquid_sensor, Deadline::NOW);
@@ -92,6 +79,9 @@ fn panel(cx: ThreadCx) -> ! {
     }
 }
 
+/// Less urgent, so that a sensor never delays a button. Each has its own thread, so that neither waits
+/// for the other.
+#[auris::thread(priority = 5, stack = 4096)]
 fn level(cx: ThreadCx) -> ! {
     let Ok(mut sensor) = LIQUID_SENSOR.receive(&cx, Deadline::NEVER) else {
         cx.exit()
@@ -112,6 +102,7 @@ fn level(cx: ThreadCx) -> ! {
     }
 }
 
+#[auris::thread(priority = 5, stack = 4096)]
 fn volts(cx: ThreadCx) -> ! {
     let Ok(mut battery) = BATTERY.receive(&cx, Deadline::NEVER) else {
         cx.exit()
@@ -128,6 +119,8 @@ fn volts(cx: ThreadCx) -> ! {
 }
 
 /// Prints every new state, and all devices when one of them comes or goes, and now and then.
+/// The only one that prints, because it has to wait for the serial port.
+#[auris::thread(priority = 3, stack = 4096)]
 fn print(cx: ThreadCx) -> ! {
     // Until both sensors have been asked.
     while shared(&cx, |s| s.distance.is_none() || s.voltage.is_none()) {

@@ -1,6 +1,6 @@
 ---
 description: What only the package auris-kernel has, for ports, storage and async tasks.
-branch: main
+branch: phase/4-ota-core
 code: [crates/kernel/src/thread.rs, crates/kernel/src/window.rs, crates/kernel/src/lib.rs, crates/kernel/src/port.rs, crates/async/src/lib.rs]
 ---
 
@@ -9,7 +9,7 @@ code: [crates/kernel/src/thread.rs, crates/kernel/src/window.rs, crates/kernel/s
 The package `auris` starts the kernel and answers for the chip, so a program does not need this page. It is for those who write a port, a driver of the system or a test. All names are in the package `auris-kernel`, except `run`.
 
 ::api crates/kernel/src/thread.rs start
-- start: With the package `auris`, `app!` leads here.
+- start: With the package `auris`, `#[auris::main]` and `app!` lead here.
 
 ::api crates/kernel/src/thread.rs current_index
 
@@ -40,7 +40,7 @@ The package `auris` starts the kernel and answers for the chip, so a program doe
 
 ::api-inside crates/kernel/src/port.rs now
 
-**For async tasks.** This one is in the package `auris-async`. [Async tasks](../async-tasks.md) has an example.
+**For async tasks.** This one is in the package `auris-async`. Programs know it as `run_tasks`. [Async tasks](../async-tasks.md) has an example.
 
 ::api crates/async/src/lib.rs run
 - run: It never returns, so call it last in the entry function of a thread.
