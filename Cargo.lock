@@ -209,6 +209,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-schema"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-board",
+ "auris-protocol",
+]
+
+[[package]]
 name = "auris-start-esp32"
 version = "0.1.0-preview.1"
 dependencies = [
