@@ -1,0 +1,11 @@
+[package]
+name = "auris-power"
+description = "Decides from the voltage of a battery whether there is enough power"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false

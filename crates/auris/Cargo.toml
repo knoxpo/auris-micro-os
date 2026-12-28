@@ -25,6 +25,7 @@ auris-gpio-led.workspace = true
 auris-kernel.workspace = true
 auris-macros.workspace = true
 auris-mock-indicator.workspace = true
+auris-power.workspace = true
 auris-start-esp32 = { workspace = true, optional = true }
 auris-vl53l0x.workspace = true
 embedded-hal.workspace = true

@@ -32,6 +32,7 @@ dependencies = [
  "auris-kernel",
  "auris-macros",
  "auris-mock-indicator",
+ "auris-power",
  "auris-start-esp32",
  "auris-vl53l0x",
  "embedded-hal 1.0.0",
@@ -182,6 +183,10 @@ dependencies = [
  "auris-chip-esp32",
  "sha2",
 ]
+
+[[package]]
+name = "auris-power"
+version = "0.1.0-preview.1"
 
 [[package]]
 name = "auris-radio-esp32"
