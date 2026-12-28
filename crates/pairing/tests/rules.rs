@@ -175,15 +175,17 @@ fn the_first_phone_is_the_owner_and_the_fifth_finds_no_place() {
         assert_eq!(d.start(5, 5).unwrap_err(), Refusal::NotAllowed);
         assert_eq!(d.count(), Some(0));
 
-        // An app that was installed again takes the place that it had, with its role.
-        for (old, new, role) in [(1, 6, Role::Owner), (3, 7, Role::User)] {
-            d.pairing.button(d.now);
-            d.start_as(1, Some(id(old)), new).unwrap();
-            assert_eq!(d.finish(1, new), Ok(role));
-        }
+        // The app of a user that was installed again takes the place that it had, also in a full list. That of the
+        // owner does not, and hears why. It uses up no try.
+        d.pairing.button(d.now);
+        let refused = d.start_as(1, Some(id(1)), 6);
+        assert_eq!(refused, Err(Refusal::OwnersPlace));
+        assert_eq!(d.count(), Some(0));
+        d.start_as(1, Some(id(3)), 7).unwrap();
+        assert_eq!(d.finish(1, 7), Ok(Role::User));
         d.restart();
         let all = [
-            (6, Role::Owner),
+            (1, Role::Owner),
             (2, Role::User),
             (7, Role::User),
             (4, Role::User),
@@ -191,16 +193,16 @@ fn the_first_phone_is_the_owner_and_the_fifth_finds_no_place() {
         assert_eq!(d.phones(), all);
 
         // Only the owner may remove the others, and he stays.
-        for other in [2, 1] {
+        for other in [2, 7] {
             let refused = d.forget_others(&id(other));
             assert_eq!(refused, Err(Refusal::NotAllowed));
         }
         d.pairing.button(d.now);
         d.start_as(1, Some(id(4)), 8).unwrap();
-        assert_eq!(d.forget_others(&id(6)), Ok(()));
+        assert_eq!(d.forget_others(&id(1)), Ok(()));
         assert_eq!(d.finish(1, 8), Err(Refusal::NotProved));
         d.restart();
-        assert_eq!(d.phones(), [(6, Role::Owner)]);
+        assert_eq!(d.phones(), [(1, Role::Owner)]);
         // One that says it is known, but is not any more, is a new one.
         d.pairing.button(d.now);
         d.start_as(1, Some(id(4)), 9).unwrap();

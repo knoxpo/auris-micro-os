@@ -76,14 +76,17 @@ fn a_phone_comes_back_with_the_key_from_its_label_code() {
         assert!(matches!(d.check(), Err(Refusal::Blocked { .. })));
         assert_eq!(comes_back(&mut d, 1), Some(Role::Owner));
 
-        // The new app has the place, and the key of the old one is worth nothing.
-        assert_eq!(again(&mut d, 1, 4), Ok(Role::Owner));
-        assert_eq!(comes_back(&mut d, 1), None);
-        assert_eq!(comes_back(&mut d, 4), Some(Role::Owner));
-        d.forget_others(&PhoneId(kept(4).id)).unwrap();
+        // The new app of a user has the place, and the key of the old one is worth nothing.
+        assert_eq!(again(&mut d, 2, 4), Ok(Role::User));
         assert_eq!(comes_back(&mut d, 2), None);
-        d.reset().unwrap();
+        assert_eq!(comes_back(&mut d, 4), Some(Role::User));
+        // That of the owner gets nothing, and the old key stays good.
+        assert_eq!(again(&mut d, 1, 5), Err(Refusal::OwnersPlace));
+        assert_eq!(comes_back(&mut d, 1), Some(Role::Owner));
+        d.forget_others(&PhoneId(kept(1).id)).unwrap();
         assert_eq!(comes_back(&mut d, 4), None);
+        d.reset().unwrap();
+        assert_eq!(comes_back(&mut d, 1), None);
         assert_eq!(d.pair(2), Ok(Role::Owner));
         assert_eq!(comes_back(&mut d, 2), Some(Role::Owner));
     }
@@ -107,14 +110,21 @@ fn the_program_hears_which_phone_was_replaced() {
             let paired = pair_as(&mut d, None, n, &bond(n)).unwrap();
             assert_eq!((paired.role(), paired.replaced()), (role, None));
         }
-        for (old, new, role) in [(1, 3, Role::Owner), (2, 4, Role::User)] {
+        // The place of the owner is never taken, also not while he is connected.
+        let owner = prove(&mut d, &kept(1), 1).unwrap();
+        let refused = pair_as(&mut d, Some(1), 3, &bond(1)).unwrap_err();
+        assert_eq!(refused, Refusal::OwnersPlace);
+        let stored = owner.proved().unwrap();
+        let stored = stored.replace_bond(&mut d.storage, &mut d.flash, None, &bond(1));
+        assert_eq!(stored, Ok(()));
+        for (old, new) in [(2, 3), (3, 4)] {
             let mut proof = prove(&mut d, &kept(old), 1).unwrap();
-            let paired = pair_as(&mut d, Some(old), new, &bond(old)).unwrap();
-            assert_eq!(paired.role(), role);
+            let paired = pair_as(&mut d, Some(old), new, &bond(2)).unwrap();
+            assert_eq!(paired.role(), Role::User);
             assert_eq!(paired.replaced(), Some(PhoneId(kept(old).id)));
             // That is why. It can change nothing in flash, but the role is still there.
             let proved = proof.proved().unwrap();
-            assert_eq!(proved.role(), role);
+            assert_eq!(proved.role(), Role::User);
             let refused = proved.replace_bond(&mut d.storage, &mut d.flash, None, &NEW);
             assert_eq!(refused, Err(Refusal::NotProved));
             proof.end();
@@ -123,12 +133,12 @@ fn the_program_hears_which_phone_was_replaced() {
             let refused = proof.finish(&d.storage, &mut d.flash, &second, d.now);
             assert_eq!(refused.unwrap_err(), Refusal::NotProved);
             assert_eq!(comes_back(&mut d, old), None);
-            assert_eq!(comes_back(&mut d, new), Some(role));
+            assert_eq!(comes_back(&mut d, new), Some(Role::User));
         }
         // One that was removed during the proof is not replaced: the new phone gets a free place.
         d.now += LONGEST_WAIT_MS;
         d.pairing.button(d.now);
-        d.forget_others(&PhoneId(kept(3).id)).unwrap();
+        d.forget_others(&PhoneId(kept(1).id)).unwrap();
         let paired = pair_as(&mut d, Some(4), 2, &bond(2)).unwrap();
         assert_eq!((paired.role(), paired.replaced()), (Role::User, None));
     }
@@ -146,11 +156,17 @@ fn a_new_phone_cannot_have_the_address_of_another_one() {
             keys[1..8].copy_from_slice(&bond(n)[1..8]);
             keys
         };
+        assert_eq!(d.pair(4), Ok(Role::User));
         let before = all(&mut d);
-        // As a new phone, and as a known one with the address of the other.
-        for (known, address) in [(None, 1), (None, 2), (Some(1), 2), (Some(2), 1)] {
+        // As a new phone, and as a known one with the address of another. The app hears whether that is the owner.
+        for (known, address, why) in [
+            (None, 1, Refusal::OwnersPlace),
+            (None, 2, Refusal::NotAllowed),
+            (Some(4), 2, Refusal::NotAllowed),
+            (Some(2), 1, Refusal::OwnersPlace),
+        ] {
             let refused = pair_as(&mut d, known, 3, &with_address_of(address));
-            assert_eq!(refused.unwrap_err(), Refusal::NotAllowed);
+            assert_eq!(refused.unwrap_err(), why);
             assert_eq!(all(&mut d), before);
             // The proof was right, but the try stays counted, and the place for a proof is free.
             assert!(d.count().unwrap() > 0);
@@ -166,7 +182,7 @@ fn a_new_phone_cannot_have_the_address_of_another_one() {
         assert!(pair_as(&mut d, Some(2), 3, &with_address_of(2)).is_ok());
         let mut other = with_address_of(1);
         other[1] ^= 1;
-        assert!(pair_as(&mut d, None, 4, &other).is_ok());
+        assert!(pair_as(&mut d, None, 5, &other).is_ok());
         assert_eq!(d.count(), Some(0));
     }
 }

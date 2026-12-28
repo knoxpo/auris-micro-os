@@ -360,13 +360,18 @@ So commands should name a goal (“level 40”) and not a step (“10 more”).
 |---|---|---|
 | none | 0 | Every phone until its proof in this connection |
 | user | 1 | Proved the code while the device had an owner |
-| owner | 2 | The first that proved the code, while there was no owner |
+| owner | 2 | The first that proved the code, while there was no owner. It keeps the role [only with its phone key](connect-pairing.md#only-the-phone-key-keeps-the-owner) |
 
 The role in Welcome is what the device remembers, 0 for a phone that it does not know. It tells the
 app whether to ask for the label code or to use the key it already has. It gives no right yet: that
 starts with `Proved`.
 
-There is one owner. The first proof writes the owner to flash before the device answers `Proved`.
+There is one owner. The first proof writes the owner to flash before the device answers `Proved`. After that, the label code
+never makes another owner. If the app of the owner loses its phone key, only a factory reset helps. An app sees that case
+when Welcome says owner and it has no key for this device. It then says so, and does not ask for the label code. Without the
+stored Bluetooth keys, Welcome says none, and the refusal comes after the label code. That refusal, `OwnersPlace` in
+`crates/pairing`, still needs a reason of its own in the table above. Step 7 of the
+[proposal for pairing](connect-pairing.md#steps) adds it.
 
 ## State
 
@@ -601,6 +606,7 @@ The [proposal for pairing](connect-pairing.md) has the messages, records and ste
 | Restart in between | The count survives, or turning the device off and on would reset it. The whole wait starts again, because no clock goes on. The count is a setting and not a pairing key, because each change of those erases two sectors. It needs room of its own, so that full settings cannot stop it |
 | A proof that breaks off | Counts as a wrong try |
 | Bluetooth pairing without the proof | The device forgets the keys when the connection ends |
+| The app of the owner was installed again | Only its phone key keeps the role. Without it, a [factory reset](connect-pairing.md#only-the-phone-key-keeps-the-owner) |
 
 A phone that comes back proves itself with a key that it got at the first proof, without the label.
 That is part of the same choice.
@@ -667,8 +673,8 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 |---|---|---|
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
 | Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. Try codes after the button was pressed | Send a command or become the owner. [Keep the other phone waiting](#what-the-way-over-bluetooth-had-to-decide) by taking no packets |
-| Relays during pairing | Break it off. Read and change messages if they are **not** sealed. Get [his own Bluetooth key stored](connect-pairing.md#a-relay-in-the-60-seconds) in place of that of the phone, also if they are sealed, and then use the values marked `paired` without the button | Read or change sealed messages, or get a role without the label |
-| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, steer for as long as he is connected if nobody else wants to. Otherwise a little less than half of the time if both apps ask for the longest time, and [much more](#when-another-phone-asks) if the other app asks for a short one | Take over from an owner, without a factory reset. **Except** if he was a relay when the owner paired with the label: [that is open](connect-pairing.md#known-weaknesses) |
+| Relays during pairing | Break it off. Read and change messages if they are **not** sealed. Get [his own Bluetooth key stored](connect-pairing.md#a-relay-in-the-60-seconds) in place of that of the phone, also if they are sealed, and then use the values marked `paired` without the button | Read or change sealed messages, get a role without the label, or [take over from an owner](connect-pairing.md#what-a-relay-can-still-do), also if he has the label later |
+| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, steer for as long as he is connected if nobody else wants to. Otherwise a little less than half of the time if both apps ask for the longest time, and [much more](#when-another-phone-asks) if the other app asks for a short one. Take the place of a user if he was a relay when that phone paired, and stay a user | Take over from an owner, without a factory reset. That also holds if he was a relay when the owner paired |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
 | Has the unlocked phone of the owner | Everything that the owner can | |
 | Sends wrong bytes | Get errors, and be disconnected | Fill the memory, since every size is fixed |
@@ -676,9 +682,11 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 Not solved: a strong radio can always block Bluetooth. And if the device keeps the same address,
 others can recognise it again.
 
-**One exception to the table.** Somebody who relayed the first pairing of the owner, and later has the label code while
-pairing is open, can take over from the owner without a factory reset. Sealing does not prevent that. [How, and what has
-to be decided](connect-pairing.md#known-weaknesses).
+**There was one exception to the table until 28 December 2026.** Somebody who relayed the first pairing of the owner, and later
+had the label code while pairing was open, could take over from the owner. That is closed: no label code and no Bluetooth
+keys give the place of an owner that exists. [What it costs an owner](connect-pairing.md#only-the-phone-key-keeps-the-owner): if the
+app loses its phone key, only a factory reset helps. It was tested with a simulated device, not over Bluetooth, and no outside
+expert has reviewed it.
 
 ## What the tests have to show
 
@@ -953,3 +961,11 @@ Agreed on 28 December 2026, all eight as recommended.
 | 6 | Are two roles enough for v0.1? | Yes, owner and user |
 | 7 | How many phones at once? | 2, if the memory allows it. Otherwise 1, and leases stay for later links |
 | 8 | Who does the security review, and when? | Someone outside, after the method is chosen and before M6 ends |
+
+Later on 28 December 2026 the owner decided four more, about pairing and sealing. [The list with what is built](connect-pairing.md#what-the-owner-has-decided):
+
+- An app of the owner that lost its phone key does not become the owner again with the label code. That needs a factory reset.
+- A known phone may renew its Bluetooth keys without the label code. An owner who did that and later loses the data of the
+  app needs a factory reset too.
+- Messages are sealed with AES-CCM of our own, with AES-128.
+- What the label code is checked against comes from the code as RFC 9383 recommends.

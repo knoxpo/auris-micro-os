@@ -34,7 +34,7 @@ enum Step {
     Wrong,
     /// A right code.
     Right(u8),
-    /// The app of the first one was installed again, and is now the second.
+    /// The app of the first one, a user, was installed again, and is now the second.
     Again(u8, u8),
     Name(&'static str),
     ForgetOthers(u8),
@@ -245,9 +245,9 @@ const STEPS: [Step; 16] = [
     Step::Name("kitchen"),
     Step::Right(3),
     Step::Again(2, 5),
-    Step::Again(1, 6),
+    Step::Again(3, 6),
     Step::Right(4),
-    Step::ForgetOthers(6),
+    Step::ForgetOthers(1),
     Step::Name("hall"),
     Step::Right(7),
     Step::Wrong,

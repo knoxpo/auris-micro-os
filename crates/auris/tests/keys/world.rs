@@ -20,7 +20,7 @@ use auris::{
 use auris_bluetooth::Hci;
 use auris_chip_esp32::layout::LITE_512K;
 use auris_pairing::Pairing;
-use auris_storage::{Error, Layout, Storage};
+use auris_storage::{Error, Layout, Owner, Storage};
 use trouble_host::{
     connection::{ConnectConfig, Connection, ConnectionEvent, ScanConfig},
     prelude::*,
@@ -46,6 +46,7 @@ pub struct Disk {
     storage: Storage,
     pairing: Pairing,
     now: u64,
+    setting: u8,
 }
 
 impl Disk {
@@ -62,6 +63,7 @@ impl Disk {
             storage,
             pairing,
             now: 0,
+            setting: 0,
         })
     }
 
@@ -79,21 +81,21 @@ impl Disk {
         phones.map(|phone| phone.and_then(|phone| Key::from_bytes(&phone.bond)))
     }
 
-    /// The phone proves the label code. Says whether it is stored.
-    pub fn remember(&mut self, number: u8, key: &Key) -> bool {
-        self.pair(None, number, key)
-    }
-    /// The same for a phone that is there already.
-    pub fn renew(&mut self, number: u8, key: &Key) -> bool {
-        self.pair(Some(app::id(number)), number, key)
+    /// A program changes a setting of its own. The value from before stays in flash until an erase.
+    pub fn change_setting(&mut self) {
+        let key = auris_storage::Key::setting(Owner::new(2, 1), 0, 1);
+        self.setting = self.setting.wrapping_add(1);
+        let changed = self.storage.set(&mut self.flash, &key, &[self.setting]);
+        changed.unwrap();
     }
 
-    fn pair(&mut self, known: Option<auris_pairing::PhoneId>, number: u8, key: &Key) -> bool {
+    /// The phone proves the label code. Says whether it is stored.
+    pub fn remember(&mut self, number: u8, key: &Key) -> bool {
         self.now += 1_000_000;
         self.pairing.button(self.now);
         let (storage, flash) = (&mut self.storage, &mut self.flash);
         let now = self.now;
-        if app::start(&mut self.pairing, (storage, flash), 1, known, number, now).is_err() {
+        if app::start(&mut self.pairing, (storage, flash), 1, None, number, now).is_err() {
             return false;
         }
         let bond = key.to_bytes();

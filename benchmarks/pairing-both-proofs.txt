@@ -58,3 +58,16 @@ a wrong last message of the label code: 13,816 to 13,817 instructions. A wrong p
 If the program ends the connection with `drop(proof)` instead, 8 words of each later key are left in memory, and the test fails.
 So it does if `end` moves the keys before it clears them.
 The size of an image was not measured again.
+
+ON 29 DECEMBER 2026, when the label code stopped giving the place of the owner. In the emulator, NOT ON A BOARD:
+pairing-test: 79 passed, 0 failed. known-phone-test: ok, 6,972 bytes of stack.
+                                  instructions  stack in bytes
+start, with the count                  115,175           5,272
+finish, with the phone                 209,159           5,156
+known phone, first step                 76,378           6,196
+known phone, second step               135,387           5,920
+new Bluetooth keys                     101,208           5,536
+a wrong proof of a known phone: 73,987 to 73,988 instructions. A wrong last message of the label code: 13,832 to 13,833
+A new part of pairing-test refuses the owner's app without its key. With it, two checks failed at first: one word of a key
+of the connection was left on the stack, in two places. Both faults were there before. After the repair nothing was left.
+The size of an image was not measured again.

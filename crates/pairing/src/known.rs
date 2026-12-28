@@ -97,8 +97,8 @@ impl Proved {
     /// end the connections of the phones that are gone, in these cases:
     ///
     /// - after [`crate::Pairing::forget_others`] and a reset;
-    /// - when another phone took the place of this one with the label code: [`crate::Paired::replaced`]. Otherwise there
-    ///   are two owners until this connection ends;
+    /// - when another phone took the place of this one with the label code: [`crate::Paired::replaced`]. That happens
+    ///   only to a user;
     /// - when [`crate::Pairing::finish`] gave [`Refusal::Failed`] for a phone that wanted the place of this one.
     pub fn role(&self) -> Role {
         self.role
@@ -129,8 +129,8 @@ impl Proved {
     /// passes the proof on unchanged, gets his own keys stored here. The app cannot see the keys of Bluetooth, so the
     /// proof does not cover them, and sealed messages do not change that. He can then come back without the button
     /// and use the values with `paired`, until this phone gets new keys again, is removed, or the device is reset. He
-    /// gets no role, and not the phone key. So that he cannot become the owner with the label code later, the record
-    /// remembers that its keys were replaced, and [`crate::Pairing::check`] refuses them the place of the owner.
+    /// gets no role, and not the phone key. With the label code too, he does not become the owner either:
+    /// [`crate::Refusal::OwnersPlace`]. The price is that an owner who loses the phone key needs a factory reset.
     ///
     /// Give the list of [`crate::read_phones`] to Bluetooth again afterwards.
     pub fn replace_bond<F: Flash>(
@@ -156,7 +156,7 @@ impl Proved {
                 return Ok(());
             }
             phone.bond = *bond;
-            let stored = phone.store_replaced(storage, flash, place);
+            let stored = phone.store(storage, flash, place);
             stored.map_err(|_| Refusal::Failed)
         })
     }

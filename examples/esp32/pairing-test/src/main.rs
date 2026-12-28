@@ -511,6 +511,24 @@ fn known_phones() -> KnownPhones {
     KnownPhones::new(DeviceId::from_random(known("device")).unwrap())
 }
 
+/// The app of the owner lost the phone key. The label code is right, and the Bluetooth keys are the stored ones.
+#[inline(never)]
+fn keeps_the_owner(w: &mut World) {
+    let owner = Some(PhoneId(value("phone_id")));
+    let asked = w.start_with(&SHARE, owner, true);
+    let is_refused = asked == Err(Refusal::OwnersPlace);
+    check("the label code does not get the owner's place", is_refused);
+    is_clear("nothing is left after that answer");
+    // The same if the program takes it for a new phone. Now the whole proof is right.
+    w.start_with(&SHARE, None, true).unwrap();
+    w.answer();
+    let mut keys = None;
+    let refused = w.finish(&CONFIRM, &mut keys).unwrap_err();
+    let is_refused = refused == Refusal::OwnersPlace && keys.is_none();
+    check("nor does it after a right proof", is_refused);
+    is_clear("nothing is left after a right proof that was refused");
+}
+
 /// The phone that has just proved the label code comes back with the key from that, and gets new Bluetooth keys.
 #[inline(never)]
 fn comes_back(w: &mut World) {
@@ -542,17 +560,11 @@ fn comes_back(w: &mut World) {
         let count = search("after new Bluetooth keys", true);
         check("still only the two later keys are there", count == 2);
     }
-    // Those keys came without the label code, so they do not give the place of the owner.
-    w.now += LONGEST_WAIT_MS;
-    w.pairing.button(w.now);
-    let owner = Some(PhoneId(value("phone_id")));
-    let asked = w.pairing.check(&w.storage, &mut w.flash, owner, w.now);
-    let is_refused = asked == Err(Refusal::NotAllowed);
-    check("the replaced keys do not get the owner's place", is_refused);
     // Not with `drop`, as above.
     proof.end();
     black_box(&proof);
     is_clear("nothing is left after the end of the connection");
+    keeps_the_owner(w);
     // The other way: the next connection has the same place.
     let mut phones = known_phones();
     proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
