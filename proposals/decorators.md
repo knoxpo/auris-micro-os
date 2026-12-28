@@ -446,10 +446,12 @@ async fn main(spawner: Spawner) { ... }
 #[allow(non_camel_case_types, clippy::empty_enums)]
 enum main {}
 impl main {
+    fn run(cx: ::auris::ThreadCx) -> ! {
+        ::auris::run_tasks(&cx, |spawner| spawner.spawn(main(spawner).unwrap()))
+    }
     const STACK: usize = 16384;
     const PRIORITY: ::auris::Priority = ::auris::Priority::new(10);
-    const ENTRY: fn(::auris::ThreadCx) -> ! =
-        |cx| ::auris::run_tasks(&cx, |spawner| spawner.spawn(main(spawner).unwrap()));
+    const ENTRY: fn(::auris::ThreadCx) -> ! = main::run;
     pub const THREAD: &'static ::auris::Thread = {
         static STACK: ::auris::Stack<{ main::STACK }> = ::auris::Stack::new();
         static THREAD: ::auris::Thread =
@@ -625,7 +627,7 @@ These are not as good as they should be:
 - **A `static OLD: Thread` made by hand in the list** is "cannot find type `OLD` in this scope". It needs
   `app!`, which the description of `main` says.
 - **`#![forbid(warnings)]`** in a program gets a warning at each decorator, because the code there allows its type to
-  be written small. `deny` is fine.
+  be written small. The compiler says that this will be an error in a later Rust. `deny` is fine.
 - **`_` as the name of the spawner** is refused by Embassy with "pattern matching in task arguments is
   not yet supported". `_spawner` works.
 

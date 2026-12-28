@@ -138,19 +138,25 @@ fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> R
     // With these spans, a wrong number is underlined, and not the decorator.
     let priority = quote_spanned!(priority.span()=> ::auris::Priority::new(#priority));
     let new_stack = quote_spanned!(stack.span()=> ::auris::Stack::new());
-    let (task, entry) = if sig.asyncness.is_some() {
+    let (task, run, entry) = if sig.asyncness.is_some() {
         // Local names from here hide none of the program. This one also gets the place of the argument,
         // which is underlined if it has another type.
         let place = sig.inputs[0].span();
         let spawner = Ident::new("spawner", Span::mixed_site().located_at(place));
         let cx = Ident::new("cx", Span::mixed_site());
         // A thread that runs the async main as its first task.
-        let entry = quote! {
-            |#cx| ::auris::run_tasks(&#cx, |#spawner| #spawner.spawn(#name(#spawner).unwrap()))
+        let run = quote! {
+            fn run(#cx: ::auris::ThreadCx) -> ! {
+                ::auris::run_tasks(&#cx, |#spawner| #spawner.spawn(#name(#spawner).unwrap()))
+            }
         };
-        (task(TokenStream::new()), entry)
+        (task(TokenStream::new()), run, quote!(#name::run))
     } else {
-        (TokenStream::new(), name.to_token_stream())
+        (
+            TokenStream::new(),
+            TokenStream::new(),
+            name.to_token_stream(),
+        )
     };
     let app = (decorator == Decorator::Main).then(|| {
         let threads = &settings.threads;
@@ -180,6 +186,7 @@ fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> R
         #vis enum #name {}
         #(#cfgs)*
         impl #name {
+            #run
             const STACK: usize = #stack;
             const PRIORITY: ::auris::Priority = #priority;
             const ENTRY: fn(::auris::ThreadCx) -> ! = #entry;
