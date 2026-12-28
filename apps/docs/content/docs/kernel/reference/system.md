@@ -1,6 +1,6 @@
 ---
 description: What only the package auris-kernel has, for ports, storage and async tasks.
-branch: phase/4-ota-core
+branch: main
 code: [crates/kernel/src/thread.rs, crates/kernel/src/window.rs, crates/kernel/src/lib.rs, crates/kernel/src/port.rs, crates/async/src/lib.rs]
 ---
 

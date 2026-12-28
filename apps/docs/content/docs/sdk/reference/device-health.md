@@ -1,6 +1,6 @@
 ---
 description: The supervisor, its check-ins and the crash records, with every call.
-branch: phase/4-ota-core
+branch: main
 code: [crates/auris/src/lib.rs, crates/supervisor/src/lib.rs, crates/crash/src/lib.rs, ports/esp32/start/src/lib.rs]
 ---
 

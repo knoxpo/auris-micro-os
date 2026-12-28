@@ -1,6 +1,6 @@
 ---
 description: How to declare threads, how the kernel chooses the one that runs, and what a thread can ask for.
-branch: phase/4-ota-core
+branch: main
 code: [crates/kernel/src/thread.rs, crates/kernel/src/sched.rs]
 ---
 

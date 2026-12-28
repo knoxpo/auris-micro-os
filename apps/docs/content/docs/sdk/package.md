@@ -1,6 +1,6 @@
 ---
 description: The one package that a program needs, what is in it, and what it does for you.
-branch: phase/4-ota-core
+branch: main
 code: [crates/auris/src/lib.rs, ports/esp32/start/src/lib.rs]
 ---
 

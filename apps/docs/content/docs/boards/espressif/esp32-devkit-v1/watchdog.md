@@ -1,6 +1,6 @@
 ---
 description: The watchdog that resets a hanging chip, and when it runs.
-branch: phase/4-ota-core
+branch: main
 code:
   - ports/esp32/chip/src/watchdog.rs
   - ports/esp32/bootloader/src/main.rs

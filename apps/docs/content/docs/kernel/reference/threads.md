@@ -1,6 +1,6 @@
 ---
 description: What a thread, a stack and a priority are, with each call and its limits.
-branch: phase/4-ota-core
+branch: main
 code: [crates/kernel/src/thread.rs, crates/kernel/src/sched.rs]
 ---
 
