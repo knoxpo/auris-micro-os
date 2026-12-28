@@ -31,6 +31,14 @@ c_code = true                   # and the rest, as docs/packages.md says
 auris-c = { path = "../auris-micro-os/tools/c" }    # the same Auris as the project
 ```
 
+A project from a released `auris` has no such folder. There, take the same address and tag as in the
+`auris` line of the project. `auris-c` comes with the first version after `0.1.0-preview.1`, and nobody
+has tried this form yet:
+
+```toml
+auris-c = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v<version>" }
+```
+
 ```rust
 fn main() {
     auris_c::compile(&["src/sht3x.c"], &[]);
@@ -38,12 +46,15 @@ fn main() {
 ```
 
 The second list is for options such as `-DNAME=1` and `-Isrc/vendor`. The C files and headers have to be
-inside `src`: a change there compiles them again, and the build report finds them there.
+inside `src`: a change there compiles them again, and the build report finds them there. A header from
+anywhere else ends the build, except those of the compiler.
 
 ## The border
 
 - Only fixed-width numbers, opaque handles, sizes and status codes cross it. No Rust reference, no
   `bool`, no enum and no structure whose size the other side does not check.
+- Helpers are `static`, and every other name in C starts with the name of the package. C has one space for
+  all names. If two packages in a program have the same one, the linker says `multiple definition`.
 - The adapter gives the C code its bus and its delay, as functions with a handle. So the C code knows no
   chip and no pin, and a test can simulate the part. A driver that needs FreeRTOS has to be changed first,
   or it does not fit.
@@ -70,7 +81,16 @@ For tests on your computer, with its own `cc`. No other target works yet.
 | `-ffunction-sections`, `-Os` | The linker drops what nobody calls |
 
 A function such as `printf`, `malloc` or `rand` ends the build, when it includes the header or in the
-linker. Only `memcpy`, `memmove`, `memset` and `memcmp` exist, in the ROM of the chip.
+linker. Rely only on `memcpy`, `memmove`, `memset` and `memcmp`, which are in the ROM of the chip. A few
+more, such as `strlen`, can be there by chance.
+
+Some C that calls no function fails too, with a name such as `__popcountsi2` from the linker. There GCC
+wants a helper from its own library, which Auris does not link. `__builtin_popcount` is one. Counting
+zeros, swapping bytes, 64-bit division, and `float` and `double` work.
+
+Two things that existing code may use are refused by the linker, because Auris does not prepare them:
+variables with `_Thread_local`, and functions with `__attribute__((constructor))`, which would run before
+`main`.
 
 GCC uses registers of the chip that Rust does not, for loops for example. The kernel saves them when
 threads switch, and `c-driver-test` checks that.
