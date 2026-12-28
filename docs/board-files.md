@@ -9,7 +9,7 @@ Each fact has one place:
 |---|---|
 | `targets/<id>.toml` | What the module has: pins, buses, flash, and the faults of its chip |
 | The board file | The wiring, and the target that it is for |
-| `auris.toml` | The profile, which board file the project uses, and the [power service](power.md) |
+| `auris.toml` | The profile, its flash size if it has several, which board file the project uses, and the [power service](power.md) |
 
 ```toml
 schema = 1                      # version of this format
@@ -94,7 +94,7 @@ When a light is off:
 | After a panic | The first thing that the panic handler does. A program that brings its own panic handler has to do it there |
 | While the chip resets, until `Board::take` | **Only a resistor on the board**, because no software can drive the pin then. For a light that is on when the pin is high, 10 kOhm from the pin to ground |
 | If the thread that owns it ends | Nothing for a status light. A stand-in for a pump or a valve goes off when it is dropped, but `cx.exit()` drops nothing. Switch it off first |
-| If the program hangs | Nothing. The pin stays as it is. The watchdog runs only for the first 5 seconds of a program |
+| If the program hangs | Nothing. The pin stays as it is. The watchdog runs only for the first 5 seconds of a program, unless the program has a [supervisor](../apps/docs/content/docs/sdk/supervisor.md). Then it resets the chip |
 
 There is no brightness, because nothing needs it yet.
 
@@ -204,6 +204,11 @@ are first used.
 | `auris-i2c-device`, for any other, with a driver from the program | `bus` | `address`, required, `0x08` to `0x77` | `I2cDevice` |
 
 ## Checks
+
+`auris board check` runs these checks without a compiler and without a board, and
+`auris board check <file>` checks one board file, also outside a project. `auris explain HW-001` prints
+the long version of a code. `auris inspect pins` shows which pins are free, and `auris board init`
+starts another board file.
 
 A message looks like this:
 `boards/device.toml:10: HW-001: output of light has to drive GPIO34, which is only an input, so use

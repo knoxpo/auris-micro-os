@@ -4,7 +4,8 @@
 # Usage: run.sh <example> <seconds to listen> [stop text]
 # For example: run.sh kernel-test 30 "kernel tests done"
 # The first line it prints itself is the commit, for the log.
-# PORT chooses the board if there are several.
+# PORT chooses the board if there are several. AURIS_PROFILE=lite-1m, lite-512k or nano uses the
+# flash layout of Lite or Nano instead of Micro, with nothing beyond its 1 MiB, 512 KiB or 256 KiB.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -13,10 +14,11 @@ cd "$(dirname "$0")/.."
   exit 2
 }
 package=example-esp32-$1
+choose_layout
 find_port
 out=target/flash/run
 build=$(git describe --always --dirty --abbrev=12)
-build_esp32 -p auris-bootloader-esp32 -p "$package"
+build_esp32 -p auris-bootloader-esp32 -p "$package" $layout_args
 built=target/esp32/xtensa-esp32-none-elf/release
 scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/$package" 0.0.1 "$out"
 echo "$1, build $build"

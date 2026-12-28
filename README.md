@@ -12,7 +12,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, crash records, the rules of the power service |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records, the rules of the power service |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
@@ -23,14 +23,14 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, [packages](docs/packages.md), [power](docs/power.md), the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, how every computer makes the [same image](docs/same-image.md), and the memory of the ESP32 |
-| `proposals/` | Plans that are not built yet |
+| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, [packages](docs/packages.md), [power](docs/power.md), the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, how every computer makes the [same image](docs/same-image.md), the memory of the ESP32, and [how settings are stored](docs/storage.md) |
+| `proposals/` | Plans. The one for Nano and Lite also has its results |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
 ```bash
 scripts/setup.sh                                      # install the pinned toolchains (Apple silicon Mac)
 scripts/check.sh                                      # test here and build for every target
-scripts/run.sh hello 10                               # run an example; overwrites the first 1 MiB of the ESP32
+scripts/run.sh hello 10                               # run an example; overwrites flash up to the end of slot A, 1 MiB
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
@@ -39,6 +39,18 @@ scripts/run.sh power 20 "power ready"                 # battery or mains, and wh
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
+scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, and time erasing and writing
+scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
+scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
+scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
+scripts/update_test.sh board                          # sign updates and send them over the cable with `auris ota`
+scripts/update_test.sh board load                     # measure that, and do it beside much text and after a flood of requests
+scripts/update_test.sh board resets 5                 # reset the board at 5 random moments of updates
+scripts/update_test.sh board cuts                     # tell you when to pull the USB cable during 6 updates
+scripts/recovery_test.sh board                        # damage every slot, and bring a new program over the cable
+scripts/signed_start_board.sh                         # turn signed start on and off, and see what it refuses
+scripts/run.sh supervisor-test 60 "supervisor tests done"  # stop checking in and hang on purpose; restarts three times
+scripts/run.sh trial-test 180 "trial tests done"      # the self-test after an update, and the security epoch
 scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
 scripts/run.sh c-driver-test 20 "c driver tests done" # test a driver in C with a simulated sensor
 scripts/run.sh async-test 60 "async-test: ok"         # test async tasks, and the Bluetooth host without the radio
@@ -49,12 +61,30 @@ scripts/stress.sh minute                              # stress the kernel for a 
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
 scripts/same_image_test.sh                            # build twice in unlike folders, and compare the images
 scripts/setup.sh emulator                             # optional: get Espressif's emulator
+scripts/signed_start_test.sh                          # signed start and the chip's secure boot there, never on a board
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
+scripts/update_test.sh emulator                       # the updates over the cable, there
+scripts/recovery_test.sh emulator                     # the recovery over the cable, there, also after an end in the middle
 ```
 
-The test commands fail if the board reports a failure. Some tests also erase flash above the first
-1 MiB: `kernel-test` and `bus-test` 4 KiB at `0x1E0000`, `crash-test` the crash records from
-`0x1F0000`, and `chip-test` the last 4 KiB, at `0x3FF000`.
+The test commands fail if the board reports a failure, or if the program crashes or restarts without
+a plan. Some tests also erase flash above the first 1 MiB: `flash-test` and `ota-test` all of slot
+B, `trial-test` the same and all settings, `storage-test` the settings and pairing keys, 64 KiB from
+`0x1E0000`, and `crash-test` the crash records from `0x1F0000`. `supervisor-test` and `trial-test`
+add crash records. `kernel-test`, `bus-test`, `chip-test` and `ota-test` use 4 KiB at `0x019000`,
+which is reserved. `update_test.sh` erases both slots, the slot choice, the progress of updates and
+all settings, and leaves a security epoch in there. `recovery_test.sh board` erases everything from the start of flash to the end of
+the last slot, in Micro up to `0x1E0000`, and ends in slot A. `ota-test` ends in slot B, and
+`trial-test` too. The next `run.sh` or `auris flash` starts from slot A again.
+
+`AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before `scripts/run.sh` or `scripts/emulator.sh` runs
+an example in the flash layout of Lite or Nano. Then nothing beyond the first 1 MiB, 512 KiB or 256
+KiB is written. Lite and Nano have no reserved flash, so there the tests that need 4 KiB use the
+first ones of the settings. In Nano, each `run.sh` also empties the settings, crash records and
+factory data, because they are in front of the slot. Nano has no slot B: `flash-test` erases the
+settings and leaves out what needs more sectors than those two, `storage-test` has no pairing keys,
+and `ota-test` and `trial-test` do not build.
+[What ran on the ESP32 and what did not](proposals/nano-and-lite.md).
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did
 not reach the computer, it is inconclusive, and the run has to be repeated. In the emulator, a
@@ -116,6 +146,17 @@ Windows `flash`, `monitor` and the questions have not been tried at all.
 why it is there. A program over a limit fails with exit code 4. It finds the ESP32 compiler and linker by itself. Do the first build
 without `--locked`: it adds the project itself to `Cargo.lock` and drops the packages that it
 does not use. The versions stay the same, and later builds can use `--locked`.
+
+Most of these commands need no board, and those about board files no compiler either:
+
+| Command | Does |
+|---|---|
+| `auris board check` | Checks the settings and the board file, or one board file that you name |
+| `auris board init` | Starts another [board file](docs/board-files.md) in the project |
+| `auris inspect pins` | Shows which pins are used and which are free |
+| `auris inspect memory` | Builds, and shows what takes the memory |
+| `auris inspect crashes` | Reads the crash records from the board, which has to be connected, and restarts it |
+| `auris explain <what>` | Says what a code such as HW-001 means, or builds and says why a package, a driver or a device's code is in the program |
 
 After an update of this folder, build the `auris` command again.
 

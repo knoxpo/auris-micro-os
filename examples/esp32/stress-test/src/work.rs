@@ -712,7 +712,7 @@ fn read_flash(me: &mut Me) {
         let us = me.pick(1_000, 150_000);
         me.sleep(us);
         let mut bytes = [0; 256];
-        flash.read(LAYOUT.slots[0], &mut bytes).unwrap();
+        flash.read(LAYOUT.slot_a, &mut bytes).unwrap();
         let sum = bytes.iter().fold(1u32, |sum, &byte| {
             sum.wrapping_mul(31).wrapping_add(byte.into())
         });

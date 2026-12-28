@@ -50,6 +50,10 @@ build() (
     if [ $name = bench ]; then cp "$root/auris/boards/esp32-bench/board.toml" boards/device.toml; fi
     cp "$root/plain.toml" Cargo.toml
     add_packages "$root/auris" "$example/Cargo.toml"
+    if grep -q '^auris = .*"async"' "$example/Cargo.toml"; then
+      sed -i.bak '/^auris = /s/"esp32"/"esp32", "async"/' Cargo.toml
+      rm Cargo.toml.bak
+    fi
     if [ $name = bluetooth ]; then
       sed -i.bak 's/^\(.*\)-Tauris-kernel.x\(.*\)/&\n\1-Tauris-radio.x\2/' build.rs
     fi

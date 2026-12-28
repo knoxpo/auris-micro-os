@@ -2,7 +2,7 @@
 
 use std::{
     fs::{File, OpenOptions},
-    io::{self, Read},
+    io::{self, Read, Write},
     os::{
         fd::AsRawFd,
         unix::fs::{FileTypeExt, OpenOptionsExt},
@@ -41,9 +41,9 @@ pub fn has_no_lines(e: &io::Error) -> bool {
     e.raw_os_error() == Some(libc::ENOTTY)
 }
 
-pub struct Serial(File);
+pub struct Port(File);
 
-impl Serial {
+impl Port {
     pub fn open(port: &Path) -> Result<Self, Failure> {
         let file = OpenOptions::new()
             .read(true)
@@ -128,6 +128,18 @@ impl Serial {
     pub fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         match self.0.read(bytes) {
             Ok(0) => Err(io::ErrorKind::NotConnected.into()),
+            Err(e)
+                if [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted].contains(&e.kind()) =>
+            {
+                Ok(0)
+            }
+            result => result,
+        }
+    }
+
+    /// Returns 0 if there is no room yet.
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self.0.write(bytes) {
             Err(e)
                 if [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted].contains(&e.kind()) =>
             {

@@ -1,24 +1,37 @@
 //! The Auris bootloader for the ESP32. The ROM loads it from 0x1000 and jumps to `_start`.
 //!
-//! `auris-boot` decides which slot to start. This file loads that slot and jumps to it.
-//! It leaves the clocks as the ROM set them, so firmware sets up its own.
+//! `auris-boot` decides which slot to start, and this file loads it and jumps to it. If none can start,
+//! it waits for a program on the serial line. It leaves the clocks as the ROM set them.
 #![no_std]
 #![no_main]
 
 use core::{fmt::Write, panic::PanicInfo};
 
-use auris_boot::{Choice, Flash};
+use auris_boot::{
+    BOOTLOADER_MARK_LEN, Choice, Flash,
+    recovery::{MAX_REPLY, MAX_REQUEST, Next, Recovery, Reply, next},
+};
 use auris_chip_esp32::{
-    LAYOUT,
+    FLASH, LAYOUT,
     console::Console,
     flash::{self, FlashError, RomFlash},
     image::{self, HEADER_LEN, Header, Load, SEGMENT_HEADER_LEN},
-    watchdog,
+    serial, watchdog,
 };
+use auris_ota_link::{Receiver, Writer, encode, room};
 
-/// Long enough to check and load the largest image, and for firmware to take over.
+/// Goes up by one with each change of the bootloader that a program could need. The manifest of an
+/// update names the oldest one that will do.
+const NUMBER: u32 = 1;
+
+/// `boot.x` puts it where `image::bootloader_number` looks.
+#[used]
+#[unsafe(link_section = ".auris.number")]
+static MARK: [u32; BOOTLOADER_MARK_LEN / 4] = auris_boot::bootloader_mark(NUMBER);
+
+/// Long enough to check and load the largest image, and for firmware to take over. In recovery, the
+/// computer has to send a request within this time.
 const START_SECONDS: u32 = 9;
-const FLASH_SIZE: u32 = 4 * 1024 * 1024;
 
 macro_rules! say {
     ($($part:tt)*) => {{ let _ = writeln!(Console, $($part)*); }};
@@ -59,21 +72,28 @@ extern "C" fn _start() -> ! {
     }
     watchdog::stop_rom_timer();
     watchdog::start(START_SECONDS);
-    say!("\nAuris bootloader {}", env!("CARGO_PKG_VERSION"));
+    say!(
+        "\nAuris bootloader {}, number {NUMBER}",
+        env!("CARGO_PKG_VERSION")
+    );
 
-    // SAFETY: only this code is running: one core, interrupts not set up, nothing in flash
-    // in use.
+    #[cfg(feature = "signed-start")]
+    auris_chip_esp32::signed_start::show();
+    // SAFETY: only this code is running: one core, no interrupts, and nothing in flash is in use.
     let mut flash = unsafe {
         flash::unmap_all();
         RomFlash::new()
     };
-    if let Err(e) = flash.configure(FLASH_SIZE) {
+    if let Err(e) = flash.configure(FLASH.visible) {
         halt(format_args!("flash setup failed: {e:?}"));
     }
 
-    let choice = match auris_boot::choose(&mut flash, &LAYOUT) {
-        Ok(choice) => choice,
-        Err(e) => halt(format_args!("cannot start: {e:?}")),
+    let choice = loop {
+        match next(auris_boot::choose(&mut flash, &LAYOUT)) {
+            Next::Start(choice) => break choice,
+            Next::Recover => recover(&mut flash),
+            Next::Retry(e) => halt(format_args!("cannot start: {e:?}")),
+        }
     };
     let [major, minor, patch] = choice.image.version;
     say!(
@@ -133,8 +153,35 @@ fn load(flash: &mut RomFlash, choice: &Choice) -> Result<u32, LoadError> {
     Ok(header.entry)
 }
 
-/// Says what is wrong and lets the watchdog try again. Serial recovery always works,
-/// because it is in the ROM.
+/// Takes a program from the serial line, and returns when one is in a slot.
+///
+/// Only a request in an undamaged frame feeds the watchdog. Without one, the chip restarts and
+/// checks the slots again, in case they were only read wrongly.
+fn recover(flash: &mut RomFlash) {
+    say!("no program can start, waiting for `auris ota recover`");
+    watchdog::feed();
+    let mut line = Receiver::<{ room(MAX_REQUEST) }>::new();
+    let mut recovery = Recovery::new(&LAYOUT, NUMBER);
+    loop {
+        let Some(frame) = serial::poll().and_then(|byte| line.take(byte)) else {
+            continue;
+        };
+        let Some(reply) = recovery.answer(flash, frame.kind, frame.message) else {
+            continue;
+        };
+        watchdog::feed();
+        let mut buffer = [0; room(MAX_REPLY)];
+        let write = |to: &mut Writer| reply.write(&mut |bytes| to.put(bytes));
+        if let Ok(bytes) = encode(&mut buffer, reply.kind(), frame.number, write) {
+            while !Console::send_together(bytes) {}
+        }
+        if reply == Reply::Starts {
+            return;
+        }
+    }
+}
+
+/// Says what is wrong and lets the watchdog try again. The serial mode in the ROM always works.
 fn halt(why: core::fmt::Arguments) -> ! {
     say!("{why}");
     loop {

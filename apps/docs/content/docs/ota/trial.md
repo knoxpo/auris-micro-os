@@ -1,6 +1,6 @@
 ---
 description: A new version gets one start. If it does not confirm itself, the last good one comes back.
-branch: main
+branch: phase/4-ota-core
 code:
   - crates/boot/src/lib.rs
   - crates/boot/src/record.rs
@@ -11,7 +11,7 @@ code:
 
 A new version could crash, hang or never start. So the bootloader starts it **once**. If the program does not confirm in that time that it works, the next start goes back to the last good version.
 
-::demo boot-slots Write an update to the free slot, then let its trial succeed, let it hang, or damage it, and restart. The demo follows the rules of the real bootloader. So far, slot B is only written over serial, for tests.
+::demo boot-slots Write an update to the free slot, then let its trial succeed, let it hang, or damage it, and restart. The demo follows the rules of the real bootloader. On a device, an update over the cable writes the free slot.
 
 ```steps An update that works
 # The new version is written to the free slot | Its record comes last, so a half-written slot never passes
@@ -65,3 +65,5 @@ A test cuts the power at every write and erase, with four kinds of damage each t
 ## What counts as working
 
 With the `auris` package, a version confirms itself after it has run for five seconds. The trial notices a panic, and a hang that stops the whole system, for example with interrupts masked. It does not notice threads that loop or wait forever, even if all of them do.
+
+A program with a [supervisor](../sdk/supervisor.md) decides more strictly: its threads have to check in, and its own checks have to pass, within 60 seconds. Otherwise the device goes back. `trial-test` shows it on the ESP32 in Micro and both sizes of Lite.

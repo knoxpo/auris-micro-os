@@ -1,0 +1,17 @@
+Signed start on the ESP32, 28 December 2026, commit 2e38f926569e, profile micro.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB. Test: scripts/signed_start_board.sh. No fuse was changed.
+
+off                                      the program starts
+on, signed with the key                  starts, and the bootloader says that signed start is on
+on, unsigned                             refused
+on, signed with another key              refused
+on, one bit of the program changed       refused
+on, the signed program written again     starts
+flash without the option                 signed start stays on
+off again, with a damaged key file       the program starts
+
+From the reset to the first line of the program, the middle one of seven starts:
+off 700 ms, within 38 ms. On 696 ms, within 17 ms. So the check is too short to see this way.
+
+Not tested on the board: an update and a recovery with signed start on, a power cut, and the profiles
+lite and nano. Secure boot of the chip was not tried, and needs a second board.

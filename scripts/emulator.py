@@ -1,34 +1,20 @@
 """Runs a flash image in Espressif's emulator and prints its serial output.
-Arguments: emulator, image, seconds at most, stop text.
-With a stop text, it fails if that never came or if a test failed. Skipped tests are counted."""
-import os, re, select, subprocess, sys, tempfile, time
+Arguments: emulator, image, size of the profile, seconds at most, stop text.
+The 4 MiB of flash behind the profile hold a pattern, and it fails if any of that has changed.
+With a stop text, it fails if that never came, if a test failed, or if the program crashed or restarted
+without a plan. Skipped tests are counted."""
+import os, re, select, sys, tempfile, time
 
-qemu, image, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])
-stop = sys.argv[4].encode() if len(sys.argv) > 4 else None
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qemu, test_log
 
-# The emulated chip has empty eFuses and would be revision 0.0. This file makes it 3.1.
-# It has nothing to do with the eFuses of a real chip.
-fuses = bytearray(124)
-fuses[12:16] = (1 << 15).to_bytes(4, "little")
-fuses[20:24] = (1 << 20 | 1 << 24).to_bytes(4, "little")
+program, image, size, seconds = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4])
+stop = sys.argv[5].encode() if len(sys.argv) > 5 else None
 
 with tempfile.TemporaryDirectory() as folder:
-    flash_file, fuse_file = os.path.join(folder, "flash"), os.path.join(folder, "fuses")
     with open(image, "rb") as f:
-        flash = f.read()
-    with open(flash_file, "wb") as f:
-        f.write(flash.ljust(4 << 20, b"\xff"))
-    with open(fuse_file, "wb") as f:
-        f.write(fuses)
-    # Every instruction takes 4 ns, as if none ever waited. So a run does not depend on how busy
-    # this computer is, and is the same each time.
-    emulator = subprocess.Popen(
-        [qemu, "-machine", "esp32", "-display", "none", "-monitor", "none", "-serial", "stdio",
-         "-icount", "shift=2,sleep=off",
-         "-drive", f"file={flash_file},if=mtd,format=raw",
-         "-drive", f"file={fuse_file},if=none,format=raw,id=efuse",
-         "-global", "driver=nvram.esp32.efuse,property=drive,value=efuse"],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        flash_file = qemu.flash_file(folder, f.read(), size)
+    emulator = qemu.start(program, folder)
     out = emulator.stdout.fileno()
     seen, end = b"", time.monotonic() + seconds
     try:
@@ -48,12 +34,19 @@ with tempfile.TemporaryDirectory() as folder:
     finally:
         emulator.kill()
         emulator.wait()
+    outside_kept = qemu.kept_outside(flash_file, size)
 
 count = {name: len(re.findall(rb"^%s " % name, seen, re.MULTILINE))
          for name in (b"pass", b"FAIL", b"skip")}
 print(f"\nemulator, not hardware: {count[b'pass']} passed, {count[b'FAIL']} failed, "
       f"{count[b'skip']} skipped")
+if not outside_kept:
+    print(f"FAIL something behind the first {size // 1024} KiB of flash was written")
 if stop:
     if stop not in seen:
         print(f"FAIL the text \"{stop.decode()}\" never came")
-    sys.exit(1 if stop not in seen or count[b"FAIL"] or b"done, FAILED" in seen else 0)
+    crashes = test_log.crashes(seen, stop)
+    for crash in crashes:
+        print(f"FAIL {crash}")
+    sys.exit(1 if not outside_kept or stop not in seen or crashes or count[b"FAIL"] or b"done, FAILED" in seen else 0)
+sys.exit(0 if outside_kept else 1)

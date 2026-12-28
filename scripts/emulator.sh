@@ -3,6 +3,7 @@
 # Auris bootloader. Takes no lock and needs no board. Same usage as run.sh:
 #   emulator.sh <example> <seconds at most> [stop text]
 # For example: emulator.sh kernel-test 60 "kernel tests done"
+# AURIS_PROFILE chooses the profile, as in run.sh. It fails if anything beyond that is written.
 # A result from here never counts as a result of the hardware. `setup.sh emulator` gets the
 # emulator.
 set -euo pipefail
@@ -18,8 +19,10 @@ qemu=$QEMU_FOLDER/qemu/bin/qemu-system-xtensa
   exit 1
 }
 package=example-esp32-$1
-build_esp32 -p auris-bootloader-esp32 -p "$package"
+choose_layout
+build_esp32 -p auris-bootloader-esp32 -p "$package" $layout_args
 built=target/esp32/xtensa-esp32-none-elf/release
 out=target/flash/emulator-$1
 scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/$package" 0.0.1 "$out"
-exec /usr/bin/python3 -I scripts/emulator.py "$qemu" "$out/all.img" "${@:2}"
+size=$(of_layout size)
+exec /usr/bin/python3 -I scripts/emulator.py "$qemu" "$out/all.img" "$size" "${@:2}"

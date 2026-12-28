@@ -3,7 +3,7 @@ import { ChevronsUpDown, Tag } from 'lucide-react';
 import { createContext, useContext, useState } from 'react';
 import { Link } from 'react-router';
 import { shownVersion, type Version } from './model';
-import { repository } from './site';
+import { repository } from './products';
 
 /** Every version in the change log, newest first. */
 export const Versions = createContext<Version[]>([]);

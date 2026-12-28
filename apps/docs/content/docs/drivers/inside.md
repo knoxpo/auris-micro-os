@@ -1,0 +1,54 @@
+---
+description: The rules that every Auris driver keeps to, shown with the smallest one.
+branch: main
+code:
+  - drivers/gpio-led/src/lib.rs
+  - drivers/gpio-led/Cargo.toml
+  - drivers/gpio-button/src/lib.rs
+  - drivers/vl53l0x/src/lib.rs
+---
+
+# How a driver is made
+
+Each driver is a small package of its own in [`drivers/`](../../../../../drivers). The one for a light is the smallest, so it shows the shape best:
+
+```rust
+#![no_std]
+#![forbid(unsafe_code)]
+
+use embedded_hal::digital::OutputPin;
+
+pub struct Led<P> {
+    output: P,
+    active_low: bool,
+    on: bool,
+}
+
+impl<P: OutputPin> Led<P> {
+    pub fn set(&mut self, on: bool) -> Result<(), P::Error> {
+        self.output.set_state((on != self.active_low).into())?;
+        self.on = on;
+        Ok(())
+    }
+}
+```
+
+`P` is any pin that can be switched. The driver never learns which one.
+
+## The rules
+
+- **Only common traits.** Pins, buses and delays come in as traits of `embedded-hal` 1.0. A driver names no chip, no pin and no kernel.
+- **No heap.** What a driver needs is in its own type. The one for the distance sensor uses 12 bytes for an answer.
+- **No unsafe code.** The compiler refuses it.
+- **An error is an error.** If the part does not answer, the caller gets a reason, and never a number that stands for "nothing".
+- **It does not wait by itself.** The button driver is asked with the time, and the distance sensor is given a delay. In a program, that delay lets other threads run.
+
+## Tests without the part
+
+Because the pin is a trait, a test brings a pretend one. The test for the light keeps the level of the pin, and can make the pin fail on purpose. The one for the distance sensor pretends the whole sensor.
+
+```bash
+cargo test -p auris-gpio-led
+```
+
+Such a test shows that the driver does what its author expected of the part. Only the real part shows whether that was right.

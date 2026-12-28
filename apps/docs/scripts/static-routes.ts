@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { markdownPath, type SiteData } from '../src/model';
-import { comparePage, products } from '../src/products';
+import { comparePage, installPage, products } from '../src/products';
 import { docsDir } from './paths';
 import { worker } from './worker';
 
@@ -31,7 +31,7 @@ for (const page of pages) {
   const link = `<link rel="alternate" type="text/markdown" href="${base}${markdownPath(page.url)}" />`;
   await write(page.url, `${page.title} | Auris Micro OS`, page.description, link);
 }
-const own = [...products, comparePage];
+const own = [...products, comparePage, installPage];
 for (const { url, title, description } of own) await write(url, title, description);
 await copyFile(shell, join(dist, '404.html'));
 

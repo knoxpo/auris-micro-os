@@ -23,8 +23,21 @@ export const WIRE_PITCH = 0.158;
 export const FLASH = { x: 6.9, z: 0, width: 2.3, depth: 3 };
 export const CRYSTAL = { x: -1.4, z: -5.9, width: 1.9, depth: 1.1 };
 
-/** The first contacts of the front side. Their lanes leave the board, and go on down the page. */
-export const OUTLETS = 4;
+/** A contact whose lane leaves the board, and goes on over the page. */
+export interface Exit {
+  side: 'left' | 'bottom';
+  index: number;
+}
+const exits = (side: Exit['side'], ...indexes: number[]) => indexes.map((index): Exit => ({ side, index }));
+/**
+ * Which lanes leave the board. On the home page they go down. On the page of the Marketplace they go
+ * to both sides, and the paths near them are short, so that none crosses a lane or the text.
+ */
+export const layouts = {
+  down: { exits: exits('bottom', 0, 1, 2, 3), short: false },
+  sides: { exits: [...exits('left', 0, 5, 10), ...exits('bottom', 15, 12, 7)], short: true },
+};
+export type Layout = keyof typeof layouts;
 
 export const leadAt = (index: number) => (index - (LEADS - 1) / 2) * LEAD_PITCH;
 export const wireAt = (index: number) => (index - (WIRES - 1) / 2) * WIRE_PITCH;
@@ -122,7 +135,8 @@ function cut(points: Point[], size: number): Point[] {
 }
 
 /** The paths of the board: from the contacts of the package to the flash, the crystal and beyond. */
-export function boardPaths(size: number, anisotropy: number) {
+export function boardPaths(size: number, anisotropy: number, layout: Layout) {
+  const { exits, short } = layouts[layout];
   const sheet = new Sheet(size, BOARD, '#000');
   const random = randomness(7);
   const width = 0.07;
@@ -164,18 +178,21 @@ export function boardPaths(size: number, anisotropy: number) {
     // Beside the lanes that leave the board, the others go straight, so that none crosses them.
     const straight = side === 'bottom' && spread < 0;
     const to = straight ? from : from + Math.sign(spread) * (0.6 + Math.abs(spread) * 0.24);
-    const end = 8.2 + random() * 4.4;
-    const flat: Point[] = cut([[from, edge], [from, turn], [to, turn + Math.abs(to - from)], [to, end]], 0.16);
+    const stub = short && (side === 'left' || side === 'bottom');
+    const end = stub ? 4.1 + random() * 0.5 : 8.2 + random() * 4.4;
+    const flat: Point[] = stub
+      ? [[from, edge], [from, end]]
+      : cut([[from, edge], [from, turn], [to, turn + Math.abs(to - from)], [to, end]], 0.16);
     const place = ([along, out]: Point): Point =>
       side === 'top' ? [along, -out] : side === 'bottom' ? [along, out] : side === 'left' ? [-out, along] : [out, along];
     const points = flat.map(place);
     const inward = random() < 0.5;
     path(sheet, inward ? points.toReversed() : points, width, random() < 0.42 ? 0.6 + random() * 0.4 : 0.2);
-    via(sheet, place([to, end]), 0.11);
+    via(sheet, place([stub ? from : to, end]), 0.11);
   };
   for (let i = 0; i < LEADS; i++) {
-    leave('left', i);
-    if (i >= OUTLETS) leave('bottom', i);
+    for (const side of ['left', 'bottom'] as const)
+      if (!exits.some((exit) => exit.side === side && exit.index === i)) leave(side, i);
     if (![2, 3, 4, 5, 6, 7].includes(i)) leave('top', i);
     if (i < 3 || i > 12) leave('right', i);
   }
@@ -183,7 +200,7 @@ export function boardPaths(size: number, anisotropy: number) {
     const angle = random() * Math.PI * 2;
     const away = 5.2 + random() * 7;
     // Not under the lanes that leave the board.
-    if (angle > 1.7 && angle < 2.5) continue;
+    if (short ? Math.sin(angle) > -0.2 || Math.cos(angle) < -0.6 : angle > 1.7 && angle < 2.5) continue;
     via(sheet, [Math.cos(angle) * away, Math.sin(angle) * away], 0.06);
   }
   return sheet.texture(anisotropy, false);

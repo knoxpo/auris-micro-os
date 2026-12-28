@@ -3,7 +3,7 @@
 
 use std::{ffi::OsStr, path::Path, time::Instant};
 
-use auris_pack::{KEPT, Region, WRITTEN};
+use auris_pack::Region;
 
 use crate::{
     board,
@@ -11,7 +11,9 @@ use crate::{
     commands::Options,
     monitor,
     output::{self, Failure, array, object, string},
-    port, project, toolchain, ui,
+    port,
+    project::{self, Project},
+    start_key, toolchain, ui,
 };
 
 /// Returns what to print.
@@ -29,7 +31,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             "--dry-run writes nothing, so there is nothing to show with --monitor",
         ));
     }
-    project::find(&project::here()?)?;
+    let project = project::find(&project::here()?)?;
     let port = match options.value("--port") {
         None if !dry_run => port::ask(),
         port => port::choose(port),
@@ -39,19 +41,40 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         port::check_free(port.as_ref().map_err(Failure::clone)?)?;
     }
 
+    let signed_start = match (options.value("--signed-start"), &port) {
+        (Some("on"), _) => Some(true),
+        (Some("off"), _) => Some(false),
+        (Some(other), _) => {
+            return Err(Failure::usage(format!(
+                "--signed-start is on or off, not {other}"
+            )));
+        }
+        (None, Ok(port)) if !dry_run => Some(on_board(port, &project)?),
+        (None, _) => None,
+    };
     let locked = options.has("--locked");
     let image = if options.has("--no-build") {
-        build::existing(locked)?
+        let image = build::existing(locked)?;
+        check_built(&image, signed_start)?;
+        image
     } else {
-        let (image, text, _) = build::build(locked, false)?;
+        let (image, text, _) = build::build(locked, false, signed_start)?;
         if !json {
             output::print(&ui::result(&text));
         }
         image
     };
+    // Nobody has to hear about a switch that they never used.
+    let tell = options.has("--signed-start") || start_key::exists(&image.name);
     if let (Ok(port), false) = (&port, dry_run) {
-        write_all(&image, port)?;
+        let again = match signed_start {
+            Some(on) if tell => format!("auris flash --signed-start {}", on_off(on)),
+            _ => "auris flash".into(),
+        };
+        write_all(&image, port, &again)?;
     }
+    let written = auris_pack::written(image.layout);
+    let kept = auris_pack::kept(image.layout);
     let text = if json {
         let null = || "null".to_owned();
         let (port, problem) = match &port {
@@ -64,9 +87,13 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             ("version", string(&image.version)),
             ("port", port),
             ("port_problem", problem),
+            (
+                "signed_start",
+                signed_start.map_or("null".into(), |on| on.to_string()),
+            ),
             ("dry_run", dry_run.to_string()),
-            ("written", array(WRITTEN.map(region_json))),
-            ("kept", array(KEPT.map(region_json))),
+            ("written", array(written.iter().map(region_json))),
+            ("kept", array(kept.iter().map(region_json))),
         ])
     } else {
         let (name, version) = (&image.name, &image.version);
@@ -84,7 +111,19 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
                 problem.message()
             ),
         };
-        let text = format!("{first}\n{}\nKept\n{}", lines(&WRITTEN), lines(&KEPT));
+        let signed_start = match (signed_start, image.signed_start()) {
+            (Some(true), Some(id)) => format!(
+                "\nSigned start is on. The bootloader starts only programs signed with start key {}",
+                start_key::short(&id)
+            ),
+            (Some(false), _) if tell => "\nSigned start is off".into(),
+            _ => String::new(),
+        };
+        let text = format!(
+            "{first}\n{}\nKept\n{}{signed_start}",
+            lines(&written),
+            lines(&kept)
+        );
         ui::result(&text)
     };
     match port {
@@ -94,6 +133,64 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         }
         _ => Ok(text),
     }
+}
+
+/// Whether signed start is on in the bootloader of the board, so that no `auris flash` turns it off
+/// unasked. It has to be on for the key of this project then.
+fn on_board(port: &Path, project: &Project) -> Result<bool, Failure> {
+    let layout = build::layout_of(project);
+    let start = layout.bootloader.start;
+    let bytes = board::read(
+        port,
+        start..start + layout.boot.sector_size,
+        "Reading the board",
+    )?;
+    let name = project::name(&project.folder);
+    let Some(there) = auris_pack::bootloader_start_key(&bytes) else {
+        // A write that was stopped leaves nothing that says what it was before.
+        if start_key::exists(&name) && !auris_pack::is_bootloader(&bytes) {
+            return Err(Failure::failed(format!(
+                "there is no Auris bootloader with a number on the board on {}, as on a new board or after a write that was stopped. So nothing says whether signed start was on. Nothing was written. Use `auris flash --signed-start on` or `auris flash --signed-start off`",
+                port.display()
+            )));
+        }
+        return Ok(false);
+    };
+    if start_key::of(&name)?.is_some_and(|key| key.id() == there) {
+        return Ok(true);
+    }
+    Err(Failure::failed(format!(
+        "signed start is on on the board on {}, with start key {}, which is not the key of {name} on this computer. Nothing was written. `auris flash --signed-start off` turns it off, and then every program starts",
+        port.display(),
+        start_key::short(&there)
+    )))
+}
+
+/// The bootloader in an earlier build has signed start on or off. It has to be the right one.
+fn check_built(image: &Image, signed_start: Option<bool>) -> Result<(), Failure> {
+    let built = image.signed_start();
+    let good = match signed_start {
+        None => true,
+        Some(false) => built.is_none(),
+        Some(true) => {
+            let key = start_key::of(&image.name)?;
+            let key = key.ok_or_else(|| build::no_start_key(&image.name))?;
+            built == Some(key.id())
+        }
+    };
+    if good {
+        return Ok(());
+    }
+    Err(Failure::failed(format!(
+        "the last build has signed start {}, and not {} with the key of {}. Leave out --no-build to build it again",
+        on_off(built.is_some()),
+        on_off(signed_start == Some(true)),
+        image.name
+    )))
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
 }
 
 fn lines(regions: &[Region]) -> String {
@@ -107,7 +204,7 @@ fn lines(regions: &[Region]) -> String {
     lines.join("\n")
 }
 
-fn region_json(region: Region) -> String {
+fn region_json(region: &Region) -> String {
     object(&[
         ("name", string(region.name)),
         ("start", region.start.to_string()),
@@ -118,28 +215,37 @@ fn region_json(region: Region) -> String {
     ])
 }
 
-fn write_all(image: &Image, port: &Path) -> Result<(), Failure> {
+/// `again` is the command for another try.
+fn write_all(image: &Image, port: &Path, again: &str) -> Result<(), Failure> {
     toolchain::check_espflash()?;
     // Someone may have opened it during the build.
     port::check_free(port)?;
     let begin = Instant::now();
-    for (i, region) in WRITTEN.into_iter().enumerate() {
+    let written = auris_pack::written(image.layout);
+    for (i, region) in written.iter().enumerate() {
         let end = region.end.map_or(image.flash.len(), |end| end as usize);
         let file = image.folder.join(format!("write-{}.bin", i + 1));
         build::write(&file, &image.flash[region.start as usize..end])?;
         // Between the writes the board has the old bootloader and the new program, so it
         // must not start.
-        let last = i + 1 == WRITTEN.len();
+        let last = i + 1 == written.len();
         let after = if last { "hard-reset" } else { "no-reset" };
-        let doing = format!("Writing {} of {}: {}", i + 1, WRITTEN.len(), region.name);
+        let doing = format!("Writing {} of {}: {}", i + 1, written.len(), region.name);
         output::print_error(&doing);
-        write(port, region.start, &file, after, &doing)?;
+        write(port, region.start, &file, after, &doing, again)?;
     }
     ui::took("Written", begin.elapsed());
     Ok(())
 }
 
-fn write(port: &Path, start: u32, file: &Path, after: &str, doing: &str) -> Result<(), Failure> {
+fn write(
+    port: &Path,
+    start: u32,
+    file: &Path,
+    after: &str,
+    doing: &str,
+    again: &str,
+) -> Result<(), Failure> {
     let start = format!("{start:#x}");
     board::run(
         port,
@@ -152,7 +258,7 @@ fn write(port: &Path, start: u32, file: &Path, after: &str, doing: &str) -> Resu
         doing,
         |problem| {
             format!(
-                "cannot write to the board on {}: {problem}. The program on it may be incomplete. Check the cable, hold the board's BOOT button if it has one, and run `auris flash` again",
+                "cannot write to the board on {}: {problem}. The program on it may be incomplete. Check the cable, hold the board's BOOT button if it has one, and run `{again}` again",
                 port.display()
             )
         },

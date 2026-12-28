@@ -4,13 +4,24 @@
 With `--json` the report is in the field `report`. The same JSON is in `target/auris/report.json`.
 `auris flash` builds in the same way, but shows only the first lines.
 
+Two commands build too, and then show a part of the report. They also work if `auris build` refuses the
+program because of what is in the report, such as its size, and then say so. In JSON, the reason is in
+`build_refused`.
+
+- `auris inspect memory` shows the memory, the stacks, and what each package takes there. Its JSON has the
+  fields `memory`, `main_stack_bytes`, `stacks`, `largest_in_memory` and `packages`, as below.
+- `auris explain <name>` says whether a package, a driver, a device of the board file or optional code is
+  in the program, and why. The JSON has a list `found`, because a name can mean several things. The
+  `kind` of each is `package`, `driver`, `device`, `optional_code` or `check`. A package has the fields
+  below, and `path`, which is the shortest way to it from the project.
+
 ## Budgets
 
 If one of these is exceeded, the build ends with exit code 4 and leaves no `flash.bin`.
 
 | Budget | Limit |
 |---|---|
-| Program, as it is in flash | 704 KiB |
+| Program, as it is in flash | 704 KiB for `micro`, 444 KiB for `lite` with 1 MB, 188 KiB with 512 KB, 188 KiB for `nano` |
 | Bootloader | 48 KiB |
 | Main data RAM: data, thread stacks | 120 KiB. The region has 128 KiB, and the main stack needs at least 8 KiB |
 | Upper data RAM: large buffers | 98,768 bytes |
@@ -25,8 +36,8 @@ parts. If a region overflows, the linker makes no program, so there is nothing t
 message then names the region and, if the linker says it, the bytes. In JSON they are in
 `over_budget`, where `bytes_over` can be `null`.
 
-The parts of a program in flash start on pages of 64 KiB, so a small program has a lot of padding.
-New code fills that first, and then the size grows.
+The parts of a program follow each other in flash without gaps, so every new byte counts. Only headers,
+checksums and a few bytes for alignment are extra, about 100 bytes in `hello`.
 
 ## Optional code
 
@@ -35,6 +46,7 @@ it. Otherwise the build fails with exit code 1.
 
 - A package asks by being in the project's own `Cargo.toml`. If only another package brings it, that
   does not count.
+- The feature `update` of `auris` in the project's own `Cargo.toml` asks for updates.
 - An analog device in the board file asks for the ADC.
 - The [power service](power.md) in `auris.toml` asks for battery code if its source is a battery. On mains it
   needs none.
@@ -90,4 +102,5 @@ Rust's own library has an empty `version` and no `used_by`.
 - A heap is a variable whose name ends in `HEAP`. Auris has no heap yet, so this is only a rule for
   later.
 - The library and the program of the project count together.
-- Two versions of one package count together.
+- Two versions of one package count together, at the first. `auris explain` then says that it cannot
+  tell them apart.

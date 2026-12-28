@@ -12,7 +12,7 @@ code: [docs/build-report.md, tools/cli/src/report.rs, tools/cli/src/program.rs]
 
 | Budget | Limit |
 |---|---|
-| Program, as it is in flash | 704 KiB |
+| Program, as it is in flash | 704 KiB for `micro`. [Lite](../boards/profiles.md#lite) and [Nano](../boards/profiles.md#nano) have less |
 | Bootloader | 48 KiB |
 | Main data RAM: data and thread stacks | 120 KiB. The region has 128 KiB, and the main stack needs at least 8 KiB |
 | Upper data RAM: large buffers | 98,768 bytes |
@@ -21,7 +21,7 @@ code: [docs/build-report.md, tools/cli/src/report.rs, tools/cli/src/program.rs]
 
 If one is exceeded, the build ends with exit code 4 and leaves no `flash.bin`. For a program or bootloader that is too big, the report still comes and shows the largest parts. If a memory region overflows, there is only a message, because the linker makes no program that could be measured. In JSON, that message is in `over_budget`.
 
-The parts of a program in flash start on pages of 64 KiB, so a small program has a lot of padding. New code fills that first, and only then the size grows.
+The parts of a program follow each other in flash without gaps, so every new byte counts. Only headers, checksums and a few bytes for alignment are extra, about 100 bytes in `hello`.
 
 ## What it shows
 

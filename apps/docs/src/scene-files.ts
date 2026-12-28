@@ -1,6 +1,6 @@
 /*
  * The two files that the scene on the home page writes. This project was created with `auris new`
- * and built with `auris build`, both from commit e02babc.
+ * and built with `auris build`, both from commit 154a339. The times are from an earlier build, at e02babc.
  */
 
 /** What `auris new` writes for this board. */
@@ -26,15 +26,11 @@ bind = { output = 23 }`;
 export const lampProgram = `#![no_std]
 #![no_main]
 
-use auris::{Priority, Stack, Thread, ThreadCx, println, wiring::Button};
+use auris::{ThreadCx, println, wiring::Button};
 
 auris::board!();
 
-static STACK: Stack<4096> = Stack::new();
-static WATCH: Thread = Thread::new("watch", Priority::new(5), &STACK, watch);
-
-auris::app!(WATCH);
-
+#[auris::main(priority = 5, stack = 4096)]
 fn watch(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only one thread takes the board");
     println!("ready");
@@ -48,7 +44,7 @@ fn watch(cx: ThreadCx) -> ! {
 }`;
 
 /** What the build of these files reported. */
-export const lampBuild = { program: 80, seconds: ['13.79', '11.15'] };
+export const lampBuild = { program: 41, seconds: ['13.79', '11.15'] };
 export const lampDrivers = `Drivers in the board file
   auris-gpio-button: for start
   auris-gpio-led: for lamp`;

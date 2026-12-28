@@ -7,6 +7,9 @@ code:
   - scripts/run.sh
   - scripts/stress.sh
   - scripts/emulator.sh
+  - scripts/update_test.sh
+  - scripts/update_line.py
+  - scripts/power_cuts.py
 ---
 
 # Scripts and tests
@@ -19,10 +22,23 @@ code:
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, compiles the `auris` command for other systems, and tests the installers |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](../connect/radio-copy.md). Part of `check.sh` |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
+| `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
+| `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
+| `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
+| `scripts/update_test.sh emulator signed-start` | [Sends updates](#updates-over-the-cable) to a program behind a bootloader with signed start on, in the emulator. The last one is not signed for the start and is refused there |
 
 ## On the board
 
-These overwrite the first 1 MiB of the flash.
+`run.sh` writes the flash from its start to the end of slot A, and everything in there is lost:
+
+| Profile | Overwritten each time | What else is in there |
+|---|---|---|
+| `micro` | `0x000000` to `0x100000` | The slot choice, radio calibration, factory data, and the progress of updates |
+| `lite`, 1 MiB | `0x000000` to `0x080000` | The slot choice |
+| `lite`, 512 KiB | `0x000000` to `0x040000` | The slot choice |
+| `nano` | `0x000000` to `0x040000`, all that it has | **The settings, crash records and factory data** |
+
+[`auris flash`](../cli/flash.md) is different: it leaves settings, crash records and factory data alone.
 
 | Command | What it does |
 |---|---|
@@ -31,6 +47,15 @@ These overwrite the first 1 MiB of the flash.
 | `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
+| `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
+| `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
+| `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
+| `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
+| `scripts/update_test.sh board cuts` | [Cuts the real power](#real-power-cuts), with a person who pulls the cable |
+| `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
+| `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
+| `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
+| `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
@@ -41,15 +66,111 @@ These overwrite the first 1 MiB of the flash.
 | `scripts/benchmark.sh` | [Measures the kernel](../kernel/performance.md) and stores the result |
 | `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
 
-The test commands fail if the board reports a failure. Some tests also erase flash above the first 1 MiB:
+The test commands fail if the board reports a failure, or skips a test. They also fail if the program panics or restarts when it did not plan to, even if all tests pass after that. `crash-test` and `start-test` crash on purpose, and check each crash themselves.
+
+Some tests also erase flash behind slot A. In `micro`:
 
 | Test | Erases |
 |---|---|
-| `kernel-test`, `bus-test` | 4 KiB at `0x1E0000` |
+| `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
+| `kernel-test`, `bus-test`, `chip-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |
-| `chip-test` | The last 4 KiB, at `0x3FF000` |
+| `flash-test` | All of slot B |
+| `ota-test` | All of slot B. Below 1 MiB, it also writes slot A, the slot choice, the progress of updates and the reserved 4 KiB at `0x019000` |
+| `trial-test` | The same without the reserved 4 KiB, and all settings |
+| `supervisor-test` | Adds up to three crash records |
+
+`recovery_test.sh board` erases and writes from the start of flash to the end of the last slot: to `0x1E0000` in `micro`, `0x0F0000` and `0x070000` in the two sizes of `lite`, and `0x040000` in `nano`.
+
+`ota-test` leaves the board with slot B selected and confirmed. The next `run.sh` or `auris flash` starts from slot A again. After its end, it runs again only when it is written again.
+
+`AURIS_PROFILE=lite-1m`, `lite-512k` or `nano` before a command uses the flash layout of [Lite](../boards/profiles.md#lite) or [Nano](../boards/profiles.md#nano), and nothing behind it:
+
+```bash
+AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
+```
+
+| Test | Erases in Lite | In Nano |
+|---|---|---|
+| `kernel-test`, `bus-test`, `chip-test` | The first 4 KiB of the settings | The same, but `run.sh` has emptied all of them already |
+| `crash-test` | The crash records | The same |
+| `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
+| `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |
+| `ota-test` | Both slots, the slot choice, the progress of updates, and the first 4 KiB of the settings | Does not build, because there is one slot |
+| `trial-test` | Slot B, the slot choice, the progress of updates, and all settings | Does not build, because there is one slot |
+
+The [layouts](../boards/profiles.md#lite) say where each part is.
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did not reach the computer, the result is inconclusive, and the run has to be repeated.
+
+## Updates over the cable
+
+```bash
+scripts/update_test.sh emulator
+scripts/update_test.sh board
+```
+
+This makes two keys for the run, builds five versions of `update-test`, signs them, and sends them with the real `auris ota install`. It takes about 3 minutes in the emulator, and longer on the board.
+
+It ends with `update tests done, all passed` and exit code 0, or with `update tests done, FAILED` and 1. In between, it prints one line for each check:
+
+- A release with the wrong key is refused, and so is one for another product.
+- The program says that it is busy at the first offer after each start, and the release is refused.
+- Ctrl-C stops the transfer after 64 KiB. After a restart, it goes on there, and version 0.0.2 is installed.
+- The program says no during the transfer, which waits, and for ten seconds before the restart, which waits too.
+- Version 0.0.2 again and version 0.0.1 are refused.
+- Version 0.0.3 panics after two seconds, and the device goes back to 0.0.2.
+- Version 0.0.4 never passes its self-test. After 60 seconds, the device goes back to 0.0.2.
+- Version 0.0.5 has a lower security epoch and is refused. Then version 0.0.1 is written over the cable once more, and it refuses 0.0.5 too, because the settings keep the higher epoch.
+- Nothing behind the profile was written. Only the emulator can show that, so on the board the line says `skip`.
+
+On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. It also writes zeros over all settings, so the first start has to prepare them. Crash records stay, and the versions 0.0.3 and 0.0.4 add one each. The security epoch in the settings ends at 2. The board is left with 0.0.1 in slot A.
+
+Nano has one slot, so there the script stops. On a very busy computer, the emulator is slower than the time that `auris ota install` waits. Then a check fails although nothing is wrong, and the script has to run again.
+
+### Updates under load and with resets
+
+```bash
+scripts/update_test.sh board load
+scripts/update_test.sh board resets 5
+```
+
+Here `scripts/update_line.py` stands between `auris` and the device, and sees each message. Both also run with `emulator` in place of `board`. All text of the device goes to `line.log` in `target/update-test/<profile>`.
+
+`load` takes about 3 minutes. It measures the transfer, counts requests that were sent twice, and shows the stack of the update thread. Then it updates a program that prints without a pause. At last it sends offers with a wrong signature, and then hellos, for 15 seconds each and without waiting for replies. A less urgent thread has to keep more than 50% of its usual time during the offers and 30% during the hellos, and must print at least every 2 seconds. An update after that has to work.
+
+`resets` installs one version after another and resets the device once during each, 15 times without a number. The moments are random, in turn during the transfer, the finish, the selection of the slot, the wait for the restart, and the trial. After each reset, the version that fits the moment has to start: the old one until the new one is selected, then the new one on trial, and the old one again if that trial was cut short. The new one has to be installed in the end, with the same command once more at most. It takes about 25 seconds for each reset. `SEED` repeats the moments of an earlier run. The reset line stops the chip and not its power. In the emulator, a reset ends the emulator and starts it again with the same flash. The emulator prints nothing for a few seconds after a restart, so there the script cannot tell whether a trial was cut short. Only the board tests that.
+
+### Real power cuts
+
+```bash
+scripts/update_test.sh board cuts
+```
+
+**Nobody has run this with a real cable yet.** It needs a person beside the board, and about a minute for each of 6 cuts. Another number can follow. Nothing else may give the board power.
+
+1. Hold the USB cable at the board. Lines for you start with `>>>`.
+2. An update starts. The script counts 3, 2, 1, and says `PULL THE CABLE NOW`.
+3. It notices that the port is gone, and waits 5 seconds. Then it says `PLUG IT IN AGAIN`. Any USB socket will do.
+4. It finds the board again and says so. Leave the cable in until the next countdown.
+
+The cuts are planned for five stages, in turn, and the script says which stage each one really met:
+
+| Stage | How long it takes | Writes that a cut can meet |
+|---|---|---|
+| Transfer | 13 s | The free slot and the progress |
+| Check and selection | **0.2 s** | The record of the image, and the slot choice |
+| Wait for the restart | 1.5 s | None |
+| Trial | 5 s | The mark that the trial was used, at its start |
+| Confirmation | 2.5 s, from 5 s after the start | The confirmation, and then the security epoch in the settings |
+
+A person meets the check and selection only by chance. If no cut did, the script says so, and the run shows nothing about that stage. The script cannot aim at a single write either. So of the 11 points of a cut in the plan, it shows only that a whole update survives cuts at these moments. The tests on the computer cover each write.
+
+Each version has a higher security epoch than the one before, so each confirmation changes the settings. After each cut, the script asks which version runs, and whether it is on trial. That has to fit the moment of the cut. Then it reads this version from flash and compares it with its release byte by byte, brings the update to its end with the same command, and looks that the device did not find its settings empty or damaged. At the end, it writes the first version again, which has to refuse the epoch before the last one.
+
+A cut that comes later than 7.5 seconds after the start of the new version does not count and is repeated, three times at most. The last line says `all passed` with exit code 0, `FAILED` with 1, or `INCONCLUSIVE` with 3 if too few cuts came at the right moment, a stage other than the check was missed, or nobody was there for 5 minutes.
+
+`scripts/update_test.sh emulator cuts` runs the same with a stand-in for the person, who once pulls much too late. It ends the emulator and starts it again. `NO_PERSON=1 scripts/update_test.sh board cuts` needs no person either: the reset line holds the chip still for as long as the cable would be out. Both test the script and not the power.
 
 ## In the emulator
 
@@ -58,7 +179,7 @@ scripts/setup.sh emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"
 ```
 
-A test that cannot work there prints `skip` with the reason, and never counts as passed. A result from the emulator says nothing about the hardware.
+A test that cannot work there prints `skip` with the reason, and never counts as passed. The script also fails if a program writes behind the flash of its profile, or crashes as described above. A result from the emulator says nothing about the hardware.
 
 ## These pages
 

@@ -164,7 +164,7 @@ export default function Ota() {
     >
       <Section
         title="From your computer to a confirmed version"
-        text="The safe half of the way works today. The transfer to a device in the field is still to come."
+        text="The safe half of the way works today. Signed updates are tested by cable, and the way by radio is still to come."
       >
         <Path />
       </Section>
@@ -187,7 +187,7 @@ export default function Ota() {
       >
         <ul className="au-panels" data-count="3">
           {[
-            ['Works', 'By cable', 'auris flash writes slot A over serial. It is how you work at your desk, and how a device is rescued.'],
+            ['Works', 'By cable', 'auris flash writes slot A over serial. It is how you work at your desk. Tested, and next: auris ota install sends a signed update to a program that runs.'],
             ['Planned for version 0.1', 'From a phone', 'Over Bluetooth, and it goes on where it stopped when the connection breaks. The goal is under 4 minutes for a full 704 KiB.'],
             ['Planned after version 0.1', 'Over Wi-Fi', 'Without a phone near by, and in stages: a few devices first, then the rest.'],
           ].map(([state, name, text]) => (
@@ -259,9 +259,15 @@ export default function Ota() {
           'A damaged image is refused',
           'Images written over serial. auris flash always writes slot A',
         ]}
+        tested={[
+          'Signed updates by cable that go on after a break, in Micro and Lite',
+          'A new version that confirms itself only when its own checks are good',
+          'A bootloader that takes a program by cable when no slot has a whole one',
+        ]}
         planned={[
           'Updates from a phone, over Bluetooth, that go on after a break',
-          'Signed images',
+          'Cuts of the real power during an update. So far they are simulated, and the board was reset',
+          'A bootloader that starts only signed programs',
           'After version 0.1: updates over Wi-Fi, and in stages to many devices',
         ]}
       />

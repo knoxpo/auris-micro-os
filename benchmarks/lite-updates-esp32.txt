@@ -1,0 +1,31 @@
+Settings and signed updates in Lite and Nano on the ESP32, step L3 of proposals/nano-and-lite.md. 28 December 2026.
+settings board: ESP32 DevKit V1 with 4 MiB of flash, limited to the size of each profile. Nothing wired to it
+settings commit: 1bb40c6. The resets: with the changed start of ota-test after it
+settings skips: none in any test
+
+                                       nano      lite 512K  lite 1M    micro
+kernel-test                            26 pass   26 pass    26 pass    26 pass
+start-test                             15 pass   15 pass    15 pass    15 pass
+crash-test                             5 pass    5 pass     5 pass     5 pass
+board-test                             10 pass   10 pass    10 pass    10 pass
+flash-test                             5 pass    10 pass    10 pass    10 pass
+chip-test                              29 pass   29 pass    29 pass    29 pass
+bus-test                               33 pass   33 pass    33 pass    33 pass
+storage-test                           15 pass   18 pass    18 pass    18 pass
+signature-test                         pass      pass       pass       pass
+ota-test                               one slot  31 pass    31 pass    31 pass
+flash behind the profile unchanged     yes       yes        yes        -
+resets during ota-test                 -         12, 0 bad  12, 0 bad  -
+
+ota-test, an image of 114,096 bytes in parts of 1024 bytes, in Lite and Micro
+begin, with the signature check and the first erase   240 to 279 ms
+write the whole image                                 882 to 1,144 ms
+longest part of 1024 bytes                            31.6 ms
+finish: read back, check and select the slot          148 to 161 ms
+stack of the thread, with signing in it               8,716 bytes at most
+
+The resets came at random moments, 0.6 to 9 s after a start. Each one hit the running test. The board
+then started from the confirmed version, and the run after the last reset passed in full. A reset lets
+the test begin again, so they hit its first two starts and not the trial of a new version.
+The reset line stops the chip and not its power. Nobody has cut the power yet.
+A chip that really has 1 MiB, 512 KiB or 256 KiB was not tried.
