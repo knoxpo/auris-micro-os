@@ -137,29 +137,9 @@ impl Device for Chip<'_> {
     }
 
     #[cfg(feature = "sleep")]
-    fn sleep(&mut self) -> Option<auris_shell::Sleep> {
-        use auris_shell::Sleep;
-        #[cfg(feature = "light-sleep")]
-        if crate::sleep::settings().light {
-            let asleep = crate::light::asleep();
-            return Some(Sleep::Light {
-                times: asleep.times,
-                by_pins: asleep.by_pins,
-                slept: asleep.slept,
-                latest: asleep.latest,
-                margin: asleep.margin.micros() as u32,
-                broken: asleep.broken,
-            });
-        }
-        Some(Sleep::Deep {
-            every: crate::sleep::settings().wake_every,
-            woken: crate::sleep::woken(),
-        })
-    }
-
-    #[cfg(feature = "sleep")]
-    fn locks(&mut self, each: &mut dyn FnMut(&str, u32, u32)) {
-        crate::sleep::locks(each);
+    fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        let uptime = self.uptime();
+        auris_shell::power(out, how_it_sleeps(), uptime, crate::sleep::locks)
     }
 
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {
@@ -185,5 +165,26 @@ impl Device for Chip<'_> {
                 },
             );
         }
+    }
+}
+
+#[cfg(feature = "sleep")]
+fn how_it_sleeps() -> auris_shell::Sleep {
+    use auris_shell::Sleep;
+    #[cfg(feature = "light-sleep")]
+    if crate::sleep::settings().light {
+        let asleep = crate::light::asleep();
+        return Sleep::Light {
+            times: asleep.times,
+            by_pins: asleep.by_pins,
+            slept: asleep.slept,
+            latest: asleep.latest,
+            margin: asleep.margin.micros() as u32,
+            broken: asleep.broken,
+        };
+    }
+    Sleep::Deep {
+        every: crate::sleep::settings().wake_every,
+        woken: crate::sleep::woken(),
     }
 }

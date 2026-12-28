@@ -301,7 +301,7 @@ try:
     refused = ask(RUN, 1, SESSION + b"help")
     check("without a session nothing runs", refused == [(REFUSED, 1, b"\1")], refused)
     opened = ask(OPEN, 2, SESSION)
-    expected = SESSION + bytes([0, 0, 0, 0, 1, 0]) + b"\0\7shell-test"
+    expected = SESSION + bytes([0, 0, 0, 0, 1, 0, 0, len(NAMES)]) + b"shell-test"
     check("a session opens, and says name, version and state", opened == [(OPENED, 2, expected)], opened)
     names = []
     for number in range(len(NAMES)):

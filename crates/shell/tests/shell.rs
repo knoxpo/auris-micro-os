@@ -64,14 +64,15 @@ impl Device for Chip {
         self.done.push(Done::Stop);
     }
 
-    fn sleep(&mut self) -> Option<Sleep> {
-        self.sleep
-    }
-
-    fn locks(&mut self, each: &mut dyn FnMut(&str, u32, u32)) {
-        for (name, held, limit) in &self.locks {
-            each(name, *held, *limit);
-        }
+    fn power(&mut self, out: &mut dyn std::fmt::Write) -> std::fmt::Result {
+        let Some(sleep) = self.sleep else {
+            return NeverSleeps.power(out);
+        };
+        auris_shell::power(out, sleep, self.uptime, |each| {
+            for (name, held, limit) in &self.locks {
+                each(name, *held, *limit);
+            }
+        })
     }
 
     fn restart(&mut self) {
@@ -93,6 +94,33 @@ impl Device for Chip {
                 },
             );
         }
+    }
+}
+
+/// Says only what the trait itself says.
+struct NeverSleeps;
+
+impl Device for NeverSleeps {
+    fn version(&mut self) -> Option<([u16; 3], State)> {
+        unreachable!()
+    }
+    fn uptime(&mut self) -> u64 {
+        unreachable!()
+    }
+    fn threads(&mut self, _: &mut dyn FnMut(usize, Thread)) {
+        unreachable!()
+    }
+    fn crash(&mut self, _: u32) -> Option<Record> {
+        unreachable!()
+    }
+    fn set_priority(&mut self, _: u8, _: u8) -> Result<&'static str, NotChanged> {
+        unreachable!()
+    }
+    fn stop(&mut self) {
+        unreachable!()
+    }
+    fn restart(&mut self) {
+        unreachable!()
     }
 }
 

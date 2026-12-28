@@ -397,6 +397,9 @@ So the first goal, 8 KiB for the core with Look and Control, **is missed**, also
 the first row is the way to the cable and to flash, which updates bring too. The new goal: at most 14 KiB in
 `micro` and 16 KiB in `nano` for a program that has only the shell, and 11 KiB beside updates.
 
+The command `power` came later, with light sleep. With it, the shell of a program that never sleeps takes 13,616
+bytes in `micro`, 16,192 in `nano`, and 10,656 beside updates.
+
 | Still to come | Goal |
 |---|---|
 | Flash for signing in | About 44 KB, as measured for the check of updates in `hello`. Beside updates or pairing, much less, because they use the same code |

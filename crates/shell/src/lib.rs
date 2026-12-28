@@ -17,11 +17,13 @@ mod message;
 mod out;
 mod records;
 mod shell;
+mod sleep;
 
-pub use commands::{Activity, Device, NotChanged, Sleep, Thread};
+pub use commands::{Activity, Device, NotChanged, Thread};
 pub use mark::is_in_image;
 pub use message::{
     BUFFER, MAX_FRAME, MAX_LINE, MAX_NAME, MAX_OUTPUT, Refusal, Reply, Request, State,
 };
 pub use records::latest_before;
 pub use shell::Shell;
+pub use sleep::{Sleep, power};

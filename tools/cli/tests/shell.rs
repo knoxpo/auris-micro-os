@@ -106,15 +106,12 @@ impl Device for Hardware {
         self.outputs_on = true;
     }
 
-    fn sleep(&mut self) -> Option<Sleep> {
-        Some(Sleep::Deep {
+    fn power(&mut self, out: &mut dyn std::fmt::Write) -> std::fmt::Result {
+        let sleep = Sleep::Deep {
             every: 900_000_000,
             woken: Some((true, 0)),
-        })
-    }
-
-    fn locks(&mut self, each: &mut dyn FnMut(&str, u32, u32)) {
-        each("calibration", 14_000, 120_000);
+        };
+        auris_shell::power(out, sleep, 0, |each| each("calibration", 14_000, 120_000))
     }
 }
 
