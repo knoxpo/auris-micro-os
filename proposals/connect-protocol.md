@@ -477,15 +477,19 @@ it asks again when it was told to. An app that wants the whole time has to ask f
 not get more.
 
 **A phone can ask only to annoy the other one.** It cannot take the lease away. If it never uses its turn, the
-holder loses 2 seconds after each lease. If it uses each turn, both steer about half of the time. That needs a proof
-and a role, so it is someone who has the label code. What helps is that the owner removes that phone with
-`ForgetOthers`, which no program has yet. A phone that keeps asking is not slowed down.
+holder loses 2 seconds after each lease that runs to its end, and up to 12 seconds if it lets go early. If it uses
+each turn, and both ask for the longest time, each steers a little less than half of the time. An app that asks for a
+short time gets much less: with 1 second instead of 10, it can be 7 % of the time. All this needs a proof and a role,
+so it is someone who has the label code. What helps is that the owner removes that phone with `ForgetOthers`, which no
+program has yet. A phone that keeps asking is not slowed down.
 
 An app does this:
 
 - It asks again after `wait`, or a little earlier. `Take` can come as often as the app likes.
 - If the holder gets `LeaseTaken`, it says that another phone wants to steer, and shows the time that is left. It
-  can go on until `Ended`, or let go early with `Release`.
+  can go on until `Ended`, or let go early with `Release`. The other phone is not told of that. If it does not ask
+  again before the time that it was told, letting go early helps nobody, and the old holder does not get the
+  lease back any sooner.
 - If the person no longer wants to steer, the app sends `Release`, also while it waits.
 
 There is one place for the next phone, because there are two phones. With three, the third one is refused and not
@@ -662,7 +666,7 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
 | Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. By taking no packets, make the other phone wait, lose its messages and [get it disconnected](#what-the-way-over-bluetooth-had-to-decide), also without pairing. Try codes after the button was pressed | Send a command or become the owner |
 | Relays during pairing | Break it off. Read and change messages if they are **not** sealed | Read or change sealed messages |
-| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, steer for as long as he is connected if nobody else wants to, and otherwise about half of the time | Take over from an owner, without a factory reset |
+| Sees the label and can press the button | Become a user, or the owner if there is none. As a user, steer for as long as he is connected if nobody else wants to. Otherwise a little less than half of the time if both apps ask for the longest time, and [much more](#when-another-phone-asks) if the other app asks for a short one | Take over from an owner, without a factory reset |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
 | Has the unlocked phone of the owner | Everything that the owner can | |
 | Sends wrong bytes | Get errors, and be disconnected | Fill the memory, since every size is fixed |

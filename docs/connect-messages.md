@@ -175,8 +175,10 @@ In its loop, the program does this, in this order:
    `Synced`. Send what it gives, or end the connection. It must not be dropped.
 4. **`readings.next(&phone, &mut out)`**, for each phone that wants telemetry. The first call only begins.
 
-**A phone cannot renew its lease once another phone has asked for it.** `leases.take` sees to that. The program has
-nothing to do for it but the three steps above, and must call `end` for each phone that goes:
+**A phone cannot renew its lease once another phone has asked for it.** `leases.take` sees to that. The program
+does nothing more for it than for any lease: it answers `Take` and `Release` with `leases`, calls `next_end` before
+each message, calls `allow` before a command that waited in a queue, and calls `end` for each phone that goes. Then
+this happens:
 
 - The holder gets `LeaseTaken` when it wants to renew. It still holds the lease for the `wait` in that answer.
   Then the lease ends like any other, and the output goes off.
@@ -184,9 +186,10 @@ nothing to do for it but the three steps above, and must call `end` for each pho
   `limits::TURN_MS` has these 2 seconds.
 - It loses its turn if it disconnects, sends `Release`, or does not ask again in time.
 
-In the app, `LeaseTaken` means “another phone is steering” if this phone does not hold the lease, and “another phone
-wants to steer” if it does. In both cases, `waitMs` of `RequestRefused` is the time until the lease ends or is free.
-After that, ask again. Send `release` if the person no longer wants to wait.
+In the app, `LeaseTaken` means “another phone wants to steer” if this phone holds the lease. If it does not, it means
+“another phone is steering, or it is its turn”. During that turn, nobody may be steering. The app cannot tell the two
+apart. `waitMs` of `RequestRefused` is the time after which to ask again. The other phone may have the lease by then,
+and the answer is `LeaseTaken` once more. Send `release` if the person no longer wants to wait.
 [Every case, and why](../proposals/connect-protocol.md#when-another-phone-asks).
 
 `Take` is `NotAllowed` for a user if only an owner has commands that need the lease, and `Version` for an app with

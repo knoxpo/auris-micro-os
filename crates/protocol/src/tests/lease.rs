@@ -1,6 +1,7 @@
 //! Who may steer, and when that ends.
 
 use auris_protocol::auris::{Given, Hello, Reason, Release, Released, Role, Take};
+use auris_protocol::limits::LEASE_MS;
 use auris_protocol::{
     Answer, Connection, End, EndedBy, Leases, Message, Reader, Received, Requests, Rule, Ticket,
     Verified, Wrong,
@@ -659,8 +660,8 @@ fn a_third_phone_does_not_take_the_turn_of_the_second() {
     assert_eq!(answer, device.given(LEASE_MOTOR, 1_000));
 }
 
-/// Two phones that always want the lease, and one device. Returns how long each held it, and the longest
-/// time that each waited for it.
+/// Two phones that always want the lease, and one device. The longer of the two `times` is the limit.
+/// Returns how long each held it, and the longest time that each waited for it.
 fn two_phones(
     start: u32,
     every: [u32; 2],
@@ -668,6 +669,7 @@ fn two_phones(
     mut asks: impl FnMut(&mut Device, usize, Option<usize>) -> bool,
 ) -> ([u32; 2], [u32; 2]) {
     let mut device = device(start);
+    device.leases = Leases::new(LEASES, times[0].max(times[1]));
     let mut phones = [user(1), user(2)];
     let (mut held, mut longest) = ([0; 2], [0; 2]);
     let mut since = [None; 2];
@@ -762,6 +764,61 @@ fn a_phone_that_only_annoys_leaves_the_other_its_share() {
         let round = 2 * limit + 2_200;
         assert!(held[0] >= 200_000 / round * (limit - 100), "{held:?}");
         assert!(held[1] > limit, "it never used a turn: {held:?}");
+    }
+}
+
+/// The numbers of the proposal, with the real limit. The second phone uses each turn at its last moment.
+#[test]
+fn a_phone_that_asks_for_a_short_time_gets_much_less() {
+    // What the first phone asks for, and how many percent of the time each of the two then steers.
+    for (time, percent) in [
+        (LEASE_MS, [46, 45]),
+        (5_000, [30, 58]),
+        (1_000, [7, 76]),
+        (500, [4, 80]),
+    ] {
+        let mut free = 0;
+        let (held, _) = two_phones(0, [100, 1], [time, LEASE_MS], |_, at, holder| {
+            if at == 1 {
+                free = if holder.is_none() { free + 1 } else { 0 };
+            }
+            at == 0 || holder.is_some() || free > 1_990
+        });
+        for at in 0..2 {
+            let got = held[at] / 2_000;
+            assert!(got.abs_diff(percent[at]) <= 1, "{time}: {held:?}");
+        }
+    }
+}
+
+/// The other phone never comes. With the real limit, that costs 2 seconds after a whole lease, and 12 after
+/// one that was given back at once.
+#[test]
+fn a_turn_that_nobody_uses_costs_more_if_the_lease_ends_early() {
+    for early in [false, true] {
+        let mut device = device(0);
+        device.leases = Leases::new(LEASES, LEASE_MS);
+        let (mut first, mut second) = (user(1), user(2));
+        device.take(&mut first, LEASE_MOTOR, LEASE_MS);
+        device.take(&mut second, LEASE_MOTOR, LEASE_MS);
+        let (by, lost) = if early {
+            device.release(&mut first, LEASE_MOTOR);
+            (EndedBy::Release, 12_000)
+        } else {
+            device.now = LEASE_MS.into();
+            (EndedBy::Time, 2_000)
+        };
+        assert_eq!(device.end(), Some((LEASE_MOTOR, 1, by)));
+        // Nobody holds the lease now, and the answer is still `LeaseTaken`.
+        assert_eq!(device.leases.wait_ms(device.now), None);
+        let answer = device.take(&mut first, LEASE_MOTOR, LEASE_MS);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, lost));
+        device.now += lost - 1;
+        let answer = device.take(&mut first, LEASE_MOTOR, LEASE_MS);
+        assert_eq!(answer, device.refused(Reason::LeaseTaken, 1));
+        device.now += 1;
+        let answer = device.take(&mut first, LEASE_MOTOR, LEASE_MS);
+        assert_eq!(answer, device.given(LEASE_MOTOR, LEASE_MS));
     }
 }
 
