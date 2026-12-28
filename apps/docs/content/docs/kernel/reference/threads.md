@@ -61,6 +61,8 @@ A priority is not a share of the time. If a thread of priority 20 always has wor
 ::api crates/kernel/src/thread.rs spawn_raw
 - spawn_raw: Most programs do not need it, because `#[auris::main]` starts their threads. In `entry`, `ThreadCx::new` makes the context.
 
+::api crates/kernel/src/thread.rs find
+
 ::api crates/kernel/src/thread.rs NoRoom
 - NoRoom: `spawn_raw` returns it. A place becomes free when a thread ends.
 
