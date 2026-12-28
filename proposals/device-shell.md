@@ -4,10 +4,12 @@ Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-2
 **[Steps 1 and 2](#built-so-far) are built, and work in the emulator and [on the ESP32](../benchmarks/shell-esp32.txt).** So a
 program can have all commands of the groups Look and Control, with `auris shell` and at the plain prompt.
 **[Step 3](#step-3-as-built) is built too, and works in the emulator. It has not run on the ESP32 yet, so it is
-not done.** A program can have commands of its own, and several apps. Nothing else of this page exists yet:
-no release build, no signing in, no pins, no settings and no files.
+not done.** A program can have commands of its own, and several apps.
+**[Step 4](#step-4-as-built) is built, and works in the emulator. It has not run on the ESP32 yet, so it is not
+done.** No release has an open shell, and a signed one runs only what the owner of a key has signed. Nothing else of
+this page exists yet: no pins, no settings and no files.
 
-No outside expert has reviewed the shell, and nobody has built the part about [signing in](#signing-in) yet.
+**No outside expert has reviewed the shell, and that includes [signing in](#signing-in).**
 
 Today a running device only prints. To see how deep a stack went, or to try another value, a developer
 changes the program, builds it and writes it again. With a shell, they ask the device:
@@ -34,7 +36,8 @@ brightness is 40
 | The messages, the prompt, the seven commands | `crates/shell`. It knows no chip, so its tests run on a computer |
 | The thread, with `shell::over_cable`, and `update::with_shell` | `ports/esp32/start` |
 | `auris shell`, for a person and for scripts | `tools/cli/src/shell.rs`, `link.rs` and `line.rs` beside it. It uses the keys, colours and filter of `auris monitor --screen` |
-| `auris ota sign` refuses every program that has the shell | `tools/cli/src/ota.rs` |
+| Release builds, the question about `release`, and the check of the finished program | `tools/cli/src/release_shell.rs`, `build.rs`. `tools/board/src/shell.rs` reads `[services.shell]` |
+| The shell of a release: sessions, what is signed, and the check | `crates/shell/src/signed.rs` |
 | A program that shows it, and a script that sends it commands | `examples/esp32/shell-test`, `scripts/shell_test.sh` |
 | `#[auris::command]` | `crates/macros/src/command.rs`. `crates/auris/src/shell.rs` has `shell::commands!`, `shell::app!`, `shell::apps!` and `shell::println!` |
 | The commands of a program, by app, and how a line becomes arguments | `crates/shell/src/program.rs` |
@@ -43,18 +46,14 @@ brightness is 40
 Where this differs from the plan below:
 
 - **`crates/shell` is a package more** than the plan names. The plan did not say where messages and prompt go.
-- **`Access` has only the product** until step 4 brings the keys.
 - **The reader is stricter than the plan.** A zero byte starts a frame, and so does any control byte that no
   key of the prompt sends. The second byte of each frame is one, so a frame that lost its start is no text
   either. When the driver lost input, nothing counts as text until the next frame or a second of silence.
 - **The first Enter only opens the prompt.** What was typed before it does not run. A frame closes the prompt
   again, and drops half a line.
-- **The mark** is 12 fixed bytes in the program, and one that says that the shell is open. Only a program that
-  starts a shell has them. `auris ota sign` looks for them in the whole image, whatever the kind is.
-- **`auris build` and `auris flash` say** that a program has an open shell, and warn if it is also signed for
-  signed start. They do not refuse it. So **until step 4, a signed program can have an open shell:** whoever
-  makes a device with `auris flash` has to heed the warning. In Nano nothing else looks, because
-  `auris ota sign` never works there. The build report itself does not name the shell yet.
+- **The mark** is 12 fixed bytes in the program, and one that says the kind: open, signed, or signed without a
+  key. Only a program that starts a shell has them. `auris` looks for them in the whole image, and the most open
+  one counts. A kind that it does not know counts as open.
 - **A line at the plain prompt does not run if anything got lost since the prompt,** also if no character had
   come before that. In step 3 the name of an app comes first, and what is left without it could be a command.
 - **`priority` changes only threads that the program names.** All others count as threads of the system: `idle`,
@@ -76,8 +75,8 @@ Where this differs from the plan below:
 
 To run it on the ESP32: `scripts/shell_test.sh board`, and
 `scripts/update_test.sh board shell` for the shell beside updates. Both write the bootloader and slot A,
-and the second one also erases slot B and all settings. The first one also tests step 3, needs nobody at the
-board, and leaves the example `apps` on it.
+and the second one also erases slot B and all settings. The first one also tests the steps 3 and 4, needs nobody at
+the board, and leaves the example `apps` on it.
 
 ### Step 3 as built
 
@@ -100,9 +99,70 @@ Where it differs from the plan in [In a program](#in-a-program) and
 - **After a panic or a restart, `--app` shows the next 25 lines** whoever prints them. `auris` finds the start of such
   a report by its first words.
 - **While a command runs beside updates, no update goes on.** Both use one thread.
-- **The build report does not name the shell and its apps yet.** `auris build` only says that there is a shell.
+- **The build report names no apps.** It has the kind of the shell and the groups of built-in commands.
 
 What every mistake gets as its message is in `crates/auris/tests/mistakes_shell`, one file for each.
+
+### Step 4 as built
+
+| Question | Answer |
+|---|---|
+| What makes a release? | `auris build --release`, `auris flash --release`, `auris ota recover --release`, and always `auris ota sign`. With signed start on, `auris flash` always makes one, also if only the board has it on |
+| What does it change? | It passes a feature to the `auris` package: `shell-off`, or `shell-signed`, with `shell-control` for the group Control. Without the feature `shell`, nothing |
+| Who looks? | After each release build, `auris` looks for the mark in the finished program. `--no-build` and `--file` look too. An open shell and one without a key are refused, by every command and for every profile |
+| Signed start | A development build with an open shell is not signed with the start key, and a warning says so. So a bootloader with signed start on never starts one that `auris` made |
+
+Where it differs from the plan in [Signing in](#signing-in) and [Messages](#messages):
+
+- **A signed command and the answer with the random bytes have kinds of their own,** 20 and 151. The plan put them
+  into 18 and 144. So a development build holds none of that code, and no message means two things.
+- **More is signed than the plan says:** a fixed text, whether it is to sign in or to run a line, the ID of the key,
+  the address, the random bytes, the session, the number, the name of the program, and the line.
+- **One session goes on for all commands of a release,** because signing in costs a check. In a development build,
+  each command still has its own. The numbers in a session only rise. After 60,000 of them, `auris` starts a new one,
+  so none ever comes twice.
+- **A session belongs to one key.** Who has signed in cannot be replaced without a new session.
+- **The number of a command is used up once its signature was right,** also if the line is wrong. So a recorded line
+  costs the device one check at most.
+- **The key for updates is refused as a key for the shell** on the device too, if a program names it in both places
+  and uses `update::with_shell`.
+- **`commands` always has `look`,** because `auris shell` needs `help`.
+- **A changed `[services.shell]`** makes an older release build too old for `--no-build`.
+- **`"off"` leaves a little:** the thread that would have had the shell, which ends at once. That is 240 bytes in
+  `shell-test`, and 16 beside updates.
+- **`shell::STACK` depends on the build:** 4 KiB in development, 16 KiB in a signed release, and 2 KiB without a shell.
+
+**Random numbers and the ADC.** Without the radio, the random bytes come from the noise of the ADC. A thread that reads
+voltages through Auris shares the ADC with that: both wait for each other, and neither fails. `shell-test` has a
+thread that reads a voltage every millisecond, while the test opens 100 sessions. **Only the ESP32 can show this,**
+because the emulator has neither ADC nor noise. There, the program pretends to have noise after 10 seconds. Before that,
+the device refuses every session, and the test looks for that too.
+
+**On the ESP32,** these two commands test steps 3 and 4. They need nobody at the board, and the last line says if all
+passed:
+
+```bash
+scripts/shell_test.sh board
+scripts/update_test.sh board shell
+```
+
+Then the same by hand, with a project of your own that has the shell:
+
+```bash
+auris ota key lamp-shell --id 2     # and put the line that it prints into `keys`
+auris flash --release               # asks once what a release does with the shell
+auris shell                         # signs by itself
+```
+
+In a serial terminal, Enter must then show no prompt.
+
+What is left open:
+
+- **Someone between the computer and the device** can pass on to another device what is signed for it, while the owner
+  types. The address does not stop that, because whoever answers can name any. Answers are not signed. So a signed
+  shell needs a cable that nobody else holds.
+- **The numbers of a session are in the memory of the device only.** That is enough, because each session has new
+  random bytes. If those ever came twice, recorded commands would run again.
 
 ### How long a command may take
 
@@ -153,7 +213,7 @@ device said no, 2 for a command or an argument that does not exist, and 3 if no 
 | Decided by | The feature `shell` | The feature, and a line in `auris.toml` |
 | Plain prompt | Yes | No |
 
-Today `auris` makes only one kind of build, so `--release` is new. It is needed beside `auris ota sign`,
+Before step 4, `auris` made only one kind of build, so `--release` is new. It is needed beside `auris ota sign`,
 because the first program of a product is written with `auris flash`.
 
 ### The developer has to choose
@@ -169,8 +229,8 @@ commands = ["look"]     # built-in groups in a release. Those of the program are
 - There is no value for an open shell in a release.
 - `commands` starts with only Look. Control, pins, settings and files have to be named.
 - With `"off"`, the release has no code of the shell.
-- A build carries a mark that says which kind it is. `auris ota sign --no-build` and `--file` refuse a
-  development build that has the shell.
+- A program with the shell carries a mark that says which kind it is. `auris ota sign --no-build` and `--file`
+  refuse a development build that has the shell.
 
 ### Signing in
 
@@ -206,7 +266,7 @@ shell feels the same: `auris shell` finds the key and signs by itself.
   one costs the same 0.16 s, so each command answers a little later.
 - **A session ends** at a restart, or after five minutes without a command.
 - **Random bytes need a noise source** on this chip, the radio or the ADC. Without one, the device refuses the
-  session. Step 4 has to show that this gets along with a program that uses the ADC.
+  session. [Step 4](#step-4-as-built) shares the ADC with a program that uses it. That was not tried on the ESP32 yet.
 
 What this does **not** do:
 
@@ -382,20 +442,22 @@ answer and says that the program has no shell.
 |---|---|---|
 | 16 | Open | Starts a session, with a random number |
 | 17 | List | The number of a command. The reply describes it |
-| 18 | Run | The session, then the line as it was typed, up to 120 bytes. In a release, also the signature, 64 bytes |
-| 19 | Sign in | The ID of the key, then the signature. Only in a release |
+| 18 | Run | The session, then the line as it was typed, up to 120 bytes. A release refuses it |
+| 19 | Sign in | The session, the ID of the key, then the signature. Only in a release |
+| 20 | Signed run | The session, the signature, 64 bytes, then the line. Only in a release |
 
 | Kind | From the device | Holds |
 |---|---|---|
-| 144 | Opened | The session, the version, whether it is on trial, the number of commands, and the name. In a release, the address and the random bytes to sign in place of the number |
+| 144 | Opened | The session, the version, whether it is on trial, the number of commands, and the name |
 | 145 | Command | Its app if it has one, name, arguments and help |
 | 146 | Output | Its place in the output, 2 bytes, then up to 113 bytes of text |
 | 147 | Ended | Whether it worked, how much output there was, and the reason if it did not |
 | 148 | Refused | Why it did not run |
 | 149 | Signed in | How many commands there are |
 | 150 | Started | Nothing. The command runs from now on |
+| 151 | Locked | In a release in place of 144: the session, the version, whether it is on trial, the address, the 32 random bytes, and the name |
 
-The comments in `crates/shell/src/message.rs` give each byte of the kinds 16 to 18, 144 to 148 and 150.
+The comments in `crates/shell/src/message.rs` give each byte, and `crates/shell/src/signed.rs` what is signed.
 
 A frame from the device has at most 126 bytes, because `Console::send_together` puts that many into the send
 buffer at once. So no other thread prints into the middle of one.
@@ -422,7 +484,7 @@ Whoever needs more uses `auris shell`.
 - **In a release, there is no shell, or one that needs a key.** With secure boot, an open shell would be a way
   in that is otherwise closed.
 - **Off by default.** Without the feature, a program has to stay the same to the byte. With it, the build
-  report says that the program has a shell, whether it is open or signed, and which groups and apps it has.
+  report says that the program has a shell, whether it is open or signed, and which groups it has.
 - **Never reachable,** whatever else is allowed: pairing keys, the secret of the label code, fuses, the
   bootloader, the slot choice, and raw memory and flash. The PRD says that the device never sends the label
   code, and raw memory could show that and every other secret.
@@ -433,8 +495,7 @@ Whoever needs more uses `auris shell`.
 ## Size
 
 Measured in the build and in the emulator, in the profile `micro`. On the ESP32, only
-[step 2 was measured](../benchmarks/shell-esp32.txt), and its stack was as deep as in the emulator. The rows
-[further down](#still-to-come) are goals. Step 4 corrects them.
+[step 2 was measured](../benchmarks/shell-esp32.txt), and its stack was as deep as in the emulator.
 
 | | Step 1: `help`, `version`, `threads` | Step 2: all of Look and Control | Step 3, without a command of the program |
 |---|---|---|---|
@@ -449,20 +510,30 @@ the first row is the way to the cable and to flash, which updates bring too. The
 `micro` and 16 KiB in `nano` for a program that has only the shell, and 11 KiB beside updates. **Step 3 meets
 it.** Before step 3, the same build
 had 13,408 bytes in `micro` and 15,984 in `nano`, because a little was added after the step 2 of the table. In `nano`,
-320 bytes are left, so step 4 will need a new goal there.
+320 bytes were left.
 
 A command of a program comes on top: its own code, its name and its help. The four of `shell-test` take 1,792 bytes
 of flash together, with the text formatting that they bring.
 
-### Still to come
+### Step 4
 
-| Still to come | Goal |
-|---|---|
-| Flash for signing in | About 44 KB, as measured for the check of updates in `hello`. Beside updates or pairing, much less, because they use the same code |
-| Stack of the shell | 4 KiB in development. Up to 16 KiB in a signed release, as for updates, because the check needs it. None of its own beside updates |
-| Settings, files | Counted by themselves, without the store and the file system |
+| Without a command of the program | Development build | Signed, with Look | Signed, with Look and Control | `"off"` |
+|---|---|---|---|---|
+| Flash, in a program that has nothing else on the cable | 13,520 bytes. In `nano`, 16,096 | 67,184 bytes. In `nano`, 69,760 | 67,968 bytes. In `nano`, 70,544 | 240 bytes. In `nano`, 2,192 |
+| Flash, beside updates | 10,544 bytes | 14,928 bytes | Not measured | 16 bytes |
+| Stack, in a thread of its own, in the emulator | 3,056 of 4,096 bytes. **A quarter has to stay free, and that is 16 bytes away** | | 6,416 of 16,384 bytes, with commands of the program | |
+| Stack, beside updates, in the emulator | 10,400 of 16,384 bytes | 10,128 of 16,384 bytes | Not measured | |
 
-In the emulator, all three steps work in Micro, both sizes of Lite, and Nano. Nano has no updates over the cable, but
+- **The goals for the development build still hold:** 14 KiB in `micro`, 16 KiB in `nano` with 288 bytes left, and
+  11 KiB beside updates. The next step that adds anything to `nano` needs a new goal there.
+- **The goal for signing in, about 44 KB, is missed.** It takes 53,664 bytes more than the open shell: the check of
+  signatures, the hash, the random numbers and the ADC. Beside updates it takes 4,384 bytes more, because the check is
+  there already.
+- **The stack for signing in** is 16 KiB, as planned.
+
+Settings and files will be counted by themselves, without the store and the file system.
+
+In the emulator, all four steps work in Micro, both sizes of Lite, and Nano. Nano has no updates over the cable, but
 the shell does not need them.
 
 ## Steps
@@ -472,14 +543,10 @@ the shell does not need them.
 | 1, built | `crates/link`, the one reader, and `help`, `version` and `threads` | Size and stack are measured on the ESP32. `scripts/update_test.sh` still passes in the emulator and on the ESP32. Without the feature, `hello` is the same to the byte |
 | 2, built | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
 | 3, built, not run on the ESP32 | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
-| 4 | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
+| 4, built, not run on the ESP32 | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
 | 5 | Pins | A test tries every pin of a board file, and none can be changed |
 | 6 | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
 | 7 | Files | Each command works on a volume in RAM and one in flash |
-
-Until step 4 is done, `auris ota sign` refuses every program that has the shell. This works since step 1.
-`auris flash` still writes such a program, because that is what development needs. If it is signed for signed
-start, `auris build` and `auris flash` warn.
 
 Step 7 waits for step 5 of the storage proposal, which brings files into the `auris` package. Settings need
 the typed names from there too.

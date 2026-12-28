@@ -1,6 +1,6 @@
 ---
 description: Make a key, sign a release, and send it over the USB cable to a device that runs.
-branch: main
+branch: phase/5-packages-and-power
 code:
   - tools/cli/src/ota.rs
   - tools/cli/src/ota/key.rs
@@ -62,7 +62,7 @@ Builds the project and writes one file, `target/auris/<product>-<version>.ota`. 
 
 A program that names no epoch takes no updates over the cable. Devices would install it, and could not be updated that way again. So without `--epoch` it is not signed. Give a number if you mean it, or if your program uses `auris-ota` directly.
 
-A program with the [shell](../sdk/shell.md) is refused, because whoever has the cable can use it. No option changes that.
+It always makes [a release](build.md#a-release), so a [shell](../sdk/shell.md#in-a-release) in it is left out or wants a signature. `--no-build` and `--file` refuse a program with an open shell, or with one that has no key. No option changes that.
 
 A project for [Nano](../boards/profiles.md#nano) is refused, because its devices have one slot.
 
@@ -98,4 +98,4 @@ Close `auris monitor` first: only one program can have the port. While an update
 
 ## auris ota recover
 
-For a device on which no program can start. It sends a program to the bootloader, which checks a signature only with [signed start](../ota/signed-start.md). [Recovery over the cable](../ota/recovery.md) describes it.
+For a device on which no program can start. It sends a program to the bootloader, which checks a signature only with [signed start](../ota/signed-start.md). [Recovery over the cable](../ota/recovery.md) describes it. With `--release`, it sends [a release](build.md#a-release), whose shell is not open. A device with signed start on needs that if the program has a shell.

@@ -8,7 +8,7 @@ code: [crates/auris/src/shell.rs, crates/shell/src/program.rs, crates/shell/src/
 
 ## `shell`
 
-These are in the module `auris::shell`, with the feature `shell`. [The shell](../shell.md) shows how to use it. It is open to whoever has the cable, so it is only for development.
+These are in the module `auris::shell`, with the feature `shell`. [The shell](../shell.md) shows how to use it. In a development build, it is open to whoever has the cable. [In a release](../shell.md#in-a-release), it is left out or wants a signature. No outside expert has reviewed the code for signing in.
 
 A command is a function with [`#[auris::command]`](decorators.md#auriscommand).
 

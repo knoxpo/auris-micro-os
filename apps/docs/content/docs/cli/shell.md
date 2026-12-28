@@ -5,6 +5,7 @@ code:
   - tools/cli/src/shell.rs
   - tools/cli/src/shell/link.rs
   - tools/cli/src/shell/line.rs
+  - crates/shell/src/signed.rs
   - tools/cli/tests/shell.rs
 ---
 
@@ -16,9 +17,9 @@ auris shell
 
 Asks the program on the board while it runs: which threads there are, how deep their stacks went, what the last crashes left behind. It does not restart the board.
 
-The program needs [a thread for the shell](../sdk/shell.md), and can have [commands of its own](../sdk/shell.md#a-command-of-your-own). It is for development, because whoever has the cable can use it.
+The program needs [a thread for the shell](../sdk/shell.md), and can have [commands of its own](../sdk/shell.md#a-command-of-your-own). In a development build, whoever has the cable can use it. A [release](#a-release) wants a signature, or has none.
 
-It works in the emulator and [on the ESP32](../../../../../benchmarks/shell-esp32.txt). Commands of a program, `--app` and `--timeout` are newer, and ran only in the emulator and with a simulated board. It compiles for Windows and Linux, and has not run there.
+It works in the emulator and [on the ESP32](../../../../../benchmarks/shell-esp32.txt). Commands of a program, `--app`, `--timeout` and signing in are newer, and ran only in the emulator and with a simulated board. It compiles for Windows and Linux, and has not run there.
 
 ```
 lamp 0.3.0, confirmed. Tab shows the commands, Ctrl-D ends
@@ -53,12 +54,13 @@ Runs one command, and prints only its output. What the program prints meanwhile 
 | `--port <PORT>` | The [serial port](index.md#which-port) of the board |
 | `--app <NAME>` | [Only one app](#one-app) of the program |
 | `--timeout <N>` | Waits this many seconds for the end of the command, and not 60. It needs a command |
+| `--key <FILE>` | The key for [the shell of a release](#a-release). Without it, `~/.auris/keys/<program>-shell.key` |
 | `--json` | Prints the output in a JSON object. It needs a command |
 
 | Exit code | Meaning |
 |---|---|
 | 0 | It worked |
-| 1 | The device says no, such as `restart` while a version is on trial, or a command of the program that returns an error |
+| 1 | The device says no, such as `restart` while a version is on trial, or a command of the program that returns an error. Or nobody could [sign in](#a-release), so no command ran |
 | 2 | There is no such command or app, or not with these arguments |
 | 3 | No shell answers, the time is over, or nobody knows if the command ran |
 | 130 | Ctrl-C ended it before the command was sent. `auris shell` without a command also ends with this while it still looks for a shell |
@@ -88,6 +90,14 @@ the lights are at 40 %
 - **Only what this app prints is shown.** These are the lines that start with its name, such as `lights: it is dark`, from [`shell::println!`](../sdk/reference/shell.md). All other lines are hidden, also those of a plain `println!`.
 - **After a panic or a restart,** the next 25 lines are shown whoever prints them, so that you see what happened.
 - If the device has no such app, `auris` names those that it has.
+
+## A release
+
+The [shell of a release](../sdk/shell.md#in-a-release) runs only what the owner of a key has signed. `auris shell` does that by itself. It asks the device for the name of its program, and takes the key of that name from `~/.auris/keys`, such as `lamp-shell.key`. [`auris ota key`](ota.md#auris-ota-key) makes it, and `--key` names another file. Nothing else changes, only that each command takes about 0.2 seconds longer.
+
+If the device does not take the key, or has no random numbers, no command runs, and `auris` says why. A key for updates does not open a shell.
+
+No outside expert has reviewed the code for signing in. Nothing on the cable is hidden, and [the answers are not signed](../sdk/shell.md#what-it-does-not-do).
 
 ## A command runs once
 

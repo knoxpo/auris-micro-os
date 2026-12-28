@@ -17,7 +17,7 @@ use auris::{
     shell::{self, Access},
 };
 
-/// The shell is open to whoever has the cable, so this is only for development.
+/// In a development build, the shell is open to whoever has the cable.
 const ACCESS: Access = Access {
     product: env!("CARGO_PKG_NAME"),
     // The keys for the shell of a release.
