@@ -56,9 +56,11 @@ Builds the project and writes one file, `target/auris/<product>-<version>.ota`. 
 | `--file <FILE>` | Signs the program in this `flash.bin`, also outside a project |
 | `--product <NAME>` | The name in the program. Without it, the name of the project |
 | `--boards <LIST>` | The board revisions that it runs on, such as `1,2`. Without it, 1 |
-| `--epoch <N>` | The security epoch, for a program that does not name one itself. A program with `auris::update` does, and then another number here is an error. Without both, 0. Devices with a higher one refuse the release |
+| `--epoch <N>` | The security epoch, for a program that does not name one itself. A program with `auris::update` does, and then another number here is an error. Devices with a higher one refuse the release |
 | `--sequence <N>` | The number of the release. No device checks it yet |
 | `--out <FILE>` | Where the release goes |
+
+A program that names no epoch takes no updates over the cable. Devices would install it, and could not be updated that way again. So without `--epoch` it is not signed. Give a number if you mean it, or if your program uses `auris-ota` directly.
 
 A project for [Nano](../boards/profiles.md#nano) is refused, because its devices have one slot.
 

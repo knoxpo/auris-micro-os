@@ -22,6 +22,7 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `app!` | Names the threads of the program |
 | `Supervisor`, `CheckIn` | The [supervisor](supervisor.md) of the threads, and the self-test after an update |
 | `crash_record`, `CrashRecord` | Reads the [crash records](../kernel/crash-records.md) |
+| `update` | [Signed updates over the cable](../ota/cable.md#add-it-to-a-program), with the feature `update` |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](../kernel/time.md) |
@@ -52,6 +53,6 @@ The package brings a panic handler too. See [what happens when a program fails](
 
 ## What it does not have yet
 
-The package gives programs no interrupt handlers of their own, no other flash than its crash records, no async tasks and no radio. [Bluetooth](../connect/index.md) works only in an example so far.
+The package gives programs no interrupt handlers of their own, no access to flash besides its crash records and [updates](../ota/cable.md), no async tasks and no radio. [Bluetooth](../connect/index.md) works only in an example so far.
 
 The package gives programs devices, and [no pins by their number](board-module.md#no-pins-by-number).

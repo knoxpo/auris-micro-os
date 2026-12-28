@@ -67,8 +67,8 @@ a plan. Some tests also erase flash above the first 1 MiB: `flash-test` and `ota
 B, `trial-test` the same and all settings, `storage-test` the settings and pairing keys, 64 KiB from
 `0x1E0000`, and `crash-test` the crash records from `0x1F0000`. `supervisor-test` and `trial-test`
 add crash records. `kernel-test`, `bus-test`, `chip-test` and `ota-test` use 4 KiB at `0x019000`,
-which is reserved. `update_test.sh` erases both slots, the slot choice and the progress of updates,
-and raises the security epoch in the settings to 2. `recovery_test.sh board` erases everything from the start of flash to the end of
+which is reserved. `update_test.sh` erases both slots, the slot choice, the progress of updates and
+all settings, and leaves a security epoch in there. `recovery_test.sh board` erases everything from the start of flash to the end of
 the last slot, in Micro up to `0x1E0000`, and ends in slot A. `ota-test` ends in slot B, and
 `trial-test` too. The next `run.sh` or `auris flash` starts from slot A again.
 

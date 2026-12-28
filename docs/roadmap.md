@@ -207,7 +207,7 @@ the same work as an item from the PRD, the two are joined then.
   Proof: HW-001 to HW-009 and HW-101 to HW-103 in `tools/board/tests/checks`, run by `scripts/check.sh`.
 - [x] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code.
   Proof: `scripts/project_test.sh` builds the `buttons` example as a project. Its report finds none of the four, and every package and Auris file in it is on [a list](../scripts/buttons_only.py). With four stand-in packages for such code, the build and the list both refuse it. `auris build` makes [this check](build-report.md#optional-code) for every project.
-  The ADC code of Auris is found too, in a project that has a voltage in its board file. Not covered: there is no real code for updates and the battery yet. In a throwaway merge before M2 was done, the check also found the radio code, which is in `main` now. It goes by names, so new code needs a name that says what it is.
+  The ADC code of Auris is found too, in a project that has a voltage in its board file, and so is the update code. Not covered: there is no real code for the battery yet. In a throwaway merge before M2 was done, the check also found the radio code, which is in `main` now. It goes by names, so new code needs a name that says what it is.
 
 ### M4 Auris OTA core, over serial
 
@@ -251,7 +251,7 @@ the same work as an item from the PRD, the two are joined then.
   Each start reads a slot at most once. With the largest programs, this has to end before the watchdog restarts the device after 9 seconds. On the ESP32 it takes 4.2 seconds in Micro, 2.7 and 1.2 in Lite, and 0.6 in Nano.
   It always writes slot A. If a sector there is worn out, recovery does not help.
   It checks the SHA-256 but no signature, because without secure boot the ROM takes any program over the same cable.
-  `recovery_test.sh board` passes on the ESP32 in all four profiles, also the restart by the watchdog, which the emulator does not have, with [these results](../benchmarks/device-health-and-recovery-esp32.txt). The real power was not cut.
+  `recovery_test.sh board` passes on the ESP32 in all four profiles, also the restart by the watchdog, which the emulator does not have, with [these results](../benchmarks/device-health-and-recovery-esp32.txt). The real power was not cut. It is ticked all the same, because U-04 asks only for two damaged slots, and the bootloader checks every slot anew at each start. The update and the storage stay open until their real cuts, because they promise to survive one.
   `tools/cli/tests/layouts.rs` shows in each layout that recovery changes nothing outside slot A, and that all crash records stay readable. The bootloader has to stay below 32 KiB in all of them, and `scripts/check.sh` stops if it does not.
 - [ ] Secure boot, on the spare board only
 - [x] **U-04** Serial recovery works with both slots damaged

@@ -68,7 +68,7 @@ Lite passed its first tests on the ESP32 in both sizes. The store for settings a
 auris new device --profile nano --target esp32-wroom-32 --os-path <the repository>
 ```
 
-Nano takes 256 KiB. The smaller sizes of the budget are refused, because there is no layout for them. On the ESP32, 32 KiB is out of reach: the bootloader alone takes 22 KiB.
+Nano takes 256 KiB. The smaller sizes of the budget are refused, because there is no layout for them. On the ESP32, 32 KiB is out of reach: the bootloader alone takes 27 KiB.
 
 | | `256KB` |
 |---|---|

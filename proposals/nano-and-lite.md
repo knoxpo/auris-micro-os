@@ -116,7 +116,7 @@ Nano has one slot, and everything else is in the first 64 KiB:
 | Nano | From | To | Sectors | Why so many |
 |---|---|---|---|---|
 | Reserved by the chip | `0x00000` | `0x01000` | 1 | The ROM looks for the bootloader behind it |
-| Bootloader | `0x01000` | `0x0A000` | 9 | At most 32 KiB, and a sector for a signature. It takes 22.1 KiB now |
+| Bootloader | `0x01000` | `0x0A000` | 9 | At most 32 KiB, and a sector for a signature. It took 22.1 KiB when this was written, and 27.1 KiB with recovery and crash records, on 28 December 2026. So 4.9 KiB are left, before any secure boot |
 | Settings | `0x0A000` | `0x0C000` | 2 | The least that the storage takes. So there is no room for pairing keys, and each call for one is refused |
 | Crash records | `0x0C000` | `0x0E000` | 2 | The newest two. A power cut while one is stored cannot lose the one before |
 | Factory data | `0x0E000` | `0x10000` | 2 | Serial number, secret and calibration, with a spare copy |

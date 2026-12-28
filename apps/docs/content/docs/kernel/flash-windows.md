@@ -48,7 +48,7 @@ In the ESP32 port, `WindowedFlash` splits work into one window for each page of 
 
 It refuses an offset or length that is not a multiple of 4, an erase that does not start at a sector, and everything outside the flash chip. Nothing is done then.
 
-`RegionFlash` in `auris-boot` limits it to one part of flash, such as the slot that is not running. It also reads back what it writes. After each sector it calls a function of yours, where the thread can sleep so that less urgent ones run too:
+`RegionFlash` in `auris-boot` limits it to one part of flash, such as the slot that is not running. It also reads back what it writes. After each sector, and each time that a read gets past a multiple of 16 KiB, it calls a function of yours, where the thread can sleep so that less urgent ones run too:
 
 ```rust
 use auris_boot::{Flash, RegionFlash};

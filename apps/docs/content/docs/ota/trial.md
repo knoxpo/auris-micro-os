@@ -11,7 +11,7 @@ code:
 
 A new version could crash, hang or never start. So the bootloader starts it **once**. If the program does not confirm in that time that it works, the next start goes back to the last good version.
 
-::demo boot-slots Write an update to the free slot, then let its trial succeed, let it hang, or damage it, and restart. The demo follows the rules of the real bootloader. So far, slot B is only written over serial, for tests.
+::demo boot-slots Write an update to the free slot, then let its trial succeed, let it hang, or damage it, and restart. The demo follows the rules of the real bootloader. On a device, an update over the cable writes the free slot.
 
 ```steps An update that works
 # The new version is written to the free slot | Its record comes last, so a half-written slot never passes

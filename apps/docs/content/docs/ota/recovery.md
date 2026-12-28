@@ -65,7 +65,7 @@ The line runs at 115,200 baud. By calculation, a program of 704 KiB takes a litt
 
 ## No signature
 
-Recovery finds damage, but **it does not check who made the program**. Anybody with the cable can send one.
+Recovery finds damage, but **it does not check who made the program**. Anybody with the cable can send one. That can also be an older version, or one with a lower [security epoch](updates.md#the-security-epoch). The epoch in the settings stays, so if that program takes updates, it still refuses releases below it.
 
 The reason is that a check here would protect nothing yet. The ROM of the chip also takes any program over the same cable, and can replace the bootloader itself. Only secure boot in the hardware ends that, and Auris does not have it yet. With secure boot, recovery needs a signature too. An update for a device that runs is always [signed](updates.md).
 
@@ -79,7 +79,7 @@ Recovery cannot help if a sector of slot A is worn out. The bootloader reads bac
 
 Each bootloader has a number, now 1. It goes up when a program could need the change. A running program reads it from flash with `auris_chip_esp32::image::bootloader_number`. A bootloader from before that counts as 0.
 
-A signed update says which number it needs at least. A device with an older bootloader refuses it before it writes anything.
+A signed update can say which number it needs at least. A device with an older bootloader then refuses it before it writes anything. `auris ota sign` always writes 0, because no program needs a newer one so far.
 
 ## What is tested
 

@@ -75,11 +75,15 @@ A release that fixes a security problem gets a higher epoch in its manifest than
 [`auris::update`](cable.md) does all of this by itself with the epoch of its `Product`. A program that uses `auris-ota` directly does it like this:
 
 ```rust
-let epoch = auris_ota::epoch::raise(&mut storage, &mut flash, &LAYOUT, running, OWN_EPOCH)?;
-let device = Device { epoch, /* ... */ };
+let lowest = auris_ota::epoch::raise(&mut storage, &mut flash, &LAYOUT, running, "lamp", OWN_EPOCH)?;
+let device = Device { product: "lamp", epoch: lowest.epoch, /* ... */ };
 ```
 
-Call it at each start. It raises the number only if the running version is confirmed, so while a version is on trial, the one before it stays welcome. Tests on the computer cut the power at every write and erase, together with the confirmation. The number never goes down, and never goes up before the confirmation. If the power goes between the two, the next start makes up for it.
+Call it at each start. It raises the number only if the running version is confirmed, so while a version is on trial, the one before it stays welcome. Tests on the computer cut the power at every write and erase, together with the confirmation. In these tests, the number never goes down, and never goes up before the confirmation. If the power goes between the two, the next start makes up for it.
+
+The number belongs to the product. A program with another product name starts from its own, and replaces the number once it stores one above 0.
+
+Damage to the settings can lose the number. Then `lowest.lost` is true, and `auris::update` prints that the settings were empty or damaged. So it does at the first start of a new device. The number of the running program always counts, and a confirmed one is stored again.
 
 The store keeps 64 bytes for this number that no other value can take, so it has room also when the program has filled the store. An error means that flash does not work, or that another version of Auris wrote the settings. What then is up to the program. `auris::update` prints the error and goes on with its own epoch, so that a repaired version can still come over the cable.
 
@@ -107,7 +111,7 @@ let mut update = device.begin(&mut flash, manifest, &signature, |_| Ok(()))?;
 update.write(&mut flash, update.written(), part)?;
 ```
 
-The last argument of `limit` runs after each sector, as in [flash windows](../kernel/flash-windows.md#write-from-a-thread).
+The last argument of `limit` runs after each sector, and each time that a read gets past a multiple of 16 KiB, as in [flash windows](../kernel/flash-windows.md#write-from-a-thread).
 
 ## Stack
 

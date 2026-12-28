@@ -32,6 +32,8 @@ Call `check_in` once in the loop of the thread, and never from another thread. T
 
 If anything in the program writes to flash, also settings or an update, stay well above 0.4 seconds. One erase can take that long, and no thread runs in that time. So a shorter limit can reset a device that works.
 
+[Updates over the cable](../ota/cable.md) pause after each erase, also when they prepare the settings of a new device. A program that uses `auris-storage` itself has to take care of that: opening or cleaning up a store erases several sectors in a row, up to 16 on a new device. Give it a [`RegionFlash`](../kernel/flash-windows.md#write-from-a-thread) that sleeps after each one.
+
 No thread is started again alone. Threads share memory, and nobody knows what the broken one left there.
 
 ## What it notices
@@ -89,4 +91,4 @@ In [Nano](../boards/profiles.md#nano), a program without a supervisor has no wat
 
 Tests on the computer cover the rules, with a simulated clock. `supervisor-test` passes on the ESP32 in all four profiles, also the hang with masked interrupts, which the hardware watchdog ends. `trial-test` passes there in Micro and both sizes of Lite. [The results](../../../../../benchmarks/device-health-and-recovery-esp32.txt). The emulator has no such watchdog, so it skips that hang.
 
-An [update over the cable](../ota/cable.md) reads and writes flash for a second at a time, and pauses so often that less urgent threads can still check in. A test on the computer shows this for a thread with a limit of one second, and `update-test` in the emulator for one with two.
+An [update over the cable](../ota/cable.md) reads and writes flash for a second at a time, and pauses so often that less urgent threads can still check in. A test on the computer shows this for a thread with a limit of one second, with erases of 0.4 seconds and a device whose settings were never prepared. `update-test` shows it in the emulator and on the ESP32 for a thread with a limit of two seconds, with [these results](../../../../../benchmarks/phase-4-together-esp32.txt).

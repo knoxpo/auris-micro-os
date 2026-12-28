@@ -24,7 +24,7 @@ This is the map of the profile `micro`. [Lite](../../profiles.md#lite) and [Nano
 | `0x010000` | `0x012000` | Slot choice, two sectors |
 | `0x012000` | `0x013000` | Set aside for radio calibration |
 | `0x013000` | `0x017000` | Set aside for factory data |
-| `0x017000` | `0x019000` | The progress of an update. No program but `ota-test` uses it yet |
+| `0x017000` | `0x019000` | The progress of an update |
 | `0x019000` | `0x020000` | Reserved. Tests use the first 4 KiB |
 | `0x020000` | `0x100000` | Slot A |
 | `0x100000` | `0x1E0000` | Slot B |

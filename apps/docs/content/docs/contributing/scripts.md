@@ -120,7 +120,7 @@ It ends with `update tests done, all passed` and exit code 0, or with `update te
 - Version 0.0.5 has a lower security epoch and is refused. Then version 0.0.1 is written over the cable once more, and it refuses 0.0.5 too, because the settings keep the higher epoch.
 - Nothing behind the profile was written. Only the emulator can show that, so on the board the line says `skip`.
 
-On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. Settings and crash records stay, but the security epoch in the settings goes up to 2, and the versions 0.0.3 and 0.0.4 add a crash record each. The script can run again with that. The board is left with 0.0.1 in slot A.
+On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. It also writes zeros over all settings, so the first start has to prepare them. Crash records stay, and the versions 0.0.3 and 0.0.4 add one each. The security epoch in the settings ends at 2. The board is left with 0.0.1 in slot A.
 
 Nano has one slot, so there the script stops. On a very busy computer, the emulator is slower than the time that `auris ota install` waits. Then a check fails although nothing is wrong, and the script has to run again.
 
@@ -150,9 +150,21 @@ scripts/update_test.sh board cuts
 3. It notices that the port is gone, and waits 5 seconds. Then it says `PLUG IT IN AGAIN`. Any USB socket will do.
 4. It finds the board again and says so. Leave the cable in until the next countdown.
 
-The cuts come in turn during the transfer, at its end while the device checks the image, and right after the restart. After each, the script asks which version runs, and whether it is on trial. That has to fit the moment of the cut. Then it reads this version from flash and compares it with its release byte by byte, and brings the update to its end with the same command.
+The cuts are planned for five stages, in turn, and the script says which stage each one really met:
 
-A cut that comes too late, when the new version is confirmed already, does not count and is repeated, three times at most. The last line says `all passed` with exit code 0, `FAILED` with 1, or `INCONCLUSIVE` with 3 if too few cuts came at the right moment or nobody was there for 5 minutes.
+| Stage | How long it takes | Writes that a cut can meet |
+|---|---|---|
+| Transfer | 13 s | The free slot and the progress |
+| Check and selection | **0.2 s** | The record of the image, and the slot choice |
+| Wait for the restart | 1.5 s | None |
+| Trial | 5 s | The mark that the trial was used, at its start |
+| Confirmation | 2.5 s, from 5 s after the start | The confirmation, and then the security epoch in the settings |
+
+A person meets the check and selection only by chance. If no cut did, the script says so, and the run shows nothing about that stage. The script cannot aim at a single write either. So of the 11 points of a cut in the plan, it shows only that a whole update survives cuts at these moments. The tests on the computer cover each write.
+
+Each version has a higher security epoch than the one before, so each confirmation changes the settings. After each cut, the script asks which version runs, and whether it is on trial. That has to fit the moment of the cut. Then it reads this version from flash and compares it with its release byte by byte, brings the update to its end with the same command, and looks that the device did not find its settings empty or damaged. At the end, it writes the first version again, which has to refuse the epoch before the last one.
+
+A cut that comes later than 7.5 seconds after the start of the new version does not count and is repeated, three times at most. The last line says `all passed` with exit code 0, `FAILED` with 1, or `INCONCLUSIVE` with 3 if too few cuts came at the right moment, a stage other than the check was missed, or nobody was there for 5 minutes.
 
 `scripts/update_test.sh emulator cuts` runs the same with a stand-in for the person, who once pulls much too late. It ends the emulator and starts it again. `NO_PERSON=1 scripts/update_test.sh board cuts` needs no person either: the reset line holds the chip still for as long as the cable would be out. Both test the script and not the power.
 

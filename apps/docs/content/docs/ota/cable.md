@@ -42,9 +42,9 @@ fn updates(cx: ThreadCx) -> ! {
 
 Add `UPDATES` to `auris::app!`. Write this first version with `auris flash`. All later ones can come as updates.
 
-`epoch` is the [security epoch](updates.md#the-security-epoch). Raise it in a release that fixes a security problem. `auris ota sign` reads it from the program. Once this version is confirmed, the device keeps the number in its settings and refuses each release with a lower one, also if somebody writes an old program over the cable later. If the settings cannot be read or written, the device prints that and compares with the number of its program.
+`epoch` is the [security epoch](updates.md#the-security-epoch). Raise it in a release that fixes a security problem. `auris ota sign` reads it from the program. Once this version is confirmed, the device keeps the number in its settings and refuses each release of this product with a lower one, also if somebody writes an old program over the cable later. If the settings cannot be read or written, the device prints that and compares with the number of its program.
 
-- The program may read and write [settings](../../../../../docs/storage.md) of its own only before this thread starts, or from this thread. Two stores open at once would not know of each other.
+- `over_cable` never returns, and has the settings to itself. So a program that uses [`auris-storage`](../../../../../docs/storage.md) directly may do that only before this thread starts, or in it before the call, and must not use that store afterwards. Nothing checks this. A store that was opened before does not know what the update thread wrote, and its next changes can remove the epoch.
 
 The last argument decides whether the device may update now. Return `Err(NotReady::Busy)`, `Power` or `OutputActive`, and the device refuses. It is asked at the offer, before each part of 1 KiB is written, before the last check, and before the restart. So it has to answer at once.
 
@@ -56,6 +56,22 @@ A no in the middle keeps what has arrived. `auris ota install` asks again for 30
 - With `nano`, the build stops, because Nano has one slot.
 
 In a new project, all of this takes 76 KiB of flash and 17 KiB of memory, 16 KiB of it for the stack. The thread used up to 8,032 bytes of the stack on the ESP32. A program without the feature stays the same to the byte.
+
+### If the epoch is too high
+
+`auris flash` keeps the settings, and with them the number. If a device has confirmed one that was too high by mistake, give your next releases at least the same number. On a board beside you, you can erase it instead. **This erases all settings.** In `micro`, for example:
+
+```bash
+espflash erase-region 0x1E0000 0x10000
+```
+
+| Profile | Start | Length |
+|---|---|---|
+| `micro` | `0x1E0000` | `0x10000` |
+| `lite`, 1 MiB | `0x0F0000` | `0x8000` |
+| `lite`, 512 KiB | `0x070000` | `0x8000` |
+
+The number belongs to the name of the product, so that of another project on the same board does not matter.
 
 ## What the device does
 

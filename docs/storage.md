@@ -34,7 +34,7 @@ Each value takes 16 bytes more than its length, which is rounded up to a multipl
 
 - Owner numbers from `0xFF00` belong to the system. Their values have 64 bytes and two keys of their
   own, so a program that fills the store does not lock them out. `0xFF01` is the lowest security epoch that
-  updates may have. `clear` removes that too, and the next start of a program that uses it stores
+  updates may have, with the start of the SHA-256 of the product name. `clear` removes that too, and the next start of a program that uses it stores
   its own again.
 - `clear` empties one kind and does not touch the sectors of the other. `clear_owner` removes
   only one owner's values.
