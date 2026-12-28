@@ -1,0 +1,251 @@
+//! Light sleep in the idle time: deadlines, the clock, wake locks, interrupts, pins, the supervisor and the
+//! shell.
+//!
+//! `scripts/light_sleep_test.sh` runs it, asks its shell, and on a board compares its clock with that of the
+//! computer. In the emulator, waiting takes the place of sleep, and the clock stands still as in sleep.
+#![no_std]
+#![no_main]
+
+use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+use auris::{
+    CheckIn, Deadline, Duration, Semaphore, Supervisor, ThreadCx, println,
+    shell::{self, Access},
+    sleep::{self, StaysAwake},
+    wiring::ButtonEvent,
+};
+use auris_chip_esp32::{
+    interrupt::Source,
+    pin::{Pin, Pull},
+    second_timer, sleep as chip, timer,
+};
+use auris_kernel_esp32::in_interrupt;
+use auris_runtime_esp32::interrupt::{self, Level};
+use auris_start_esp32::{
+    light::{asleep, wait_for_level},
+    sleep::count,
+};
+
+auris::board!();
+
+const PRETENDED: bool = cfg!(feature = "pretended-sleep");
+/// The pin of the button in the board file.
+const BUTTON: Pin = Pin::new(18).unwrap();
+/// A deadline may be this late. In the emulator nothing takes time to wake, so there it shows mistakes in the
+/// rules. For a chip it is a guess until one has shown more.
+const LATE_US: u64 = if PRETENDED { 100 } else { 2_000 };
+
+static HEART: CheckIn = CheckIn::new("heart", Duration::from_millis(500));
+static SUPERVISOR: Supervisor = Supervisor::new(&[&HEART]);
+
+#[auris::thread(priority = 6, stack = 2048)]
+fn heart(cx: ThreadCx) -> ! {
+    loop {
+        HEART.check_in(&cx);
+        cx.sleep(Duration::from_millis(200));
+    }
+}
+
+#[auris::thread(priority = 2, stack = shell::STACK)]
+fn console(cx: ThreadCx) -> ! {
+    let access = Access {
+        product: "light-sleep-test",
+    };
+    shell::over_cable(cx, &access)
+}
+
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+fn check(passed: bool, name: &str) {
+    println!("{} {name}", if passed { "pass" } else { "FAIL" });
+    if !passed {
+        FAILED.store(true, Relaxed);
+    }
+}
+
+/// Microseconds that `ticks` of the slow clock take, by a count of its own.
+fn micros(ticks: u64) -> u64 {
+    count().expect("the slow clock runs").micros(ticks)
+}
+
+/// Many waits of different lengths. None may end early, none late, and the clock has to agree with the one
+/// that goes on in sleep.
+fn deadlines(cx: &ThreadCx) {
+    let before = asleep();
+    let (ticks, start) = (chip::ticks(), timer::now());
+    let (mut early, mut latest) = (0, 0);
+    let mut random = 0x2545_F491u32;
+    for _ in 0..60 {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        let length = u64::from(1_000 + random % 250_000);
+        let until = timer::now() + length;
+        cx.sleep(Duration::from_micros(length));
+        let now = timer::now();
+        early += u32::from(now < until);
+        latest = latest.max(now.saturating_sub(until));
+    }
+    let (ticks, took) = (chip::ticks() - ticks, timer::now() - start);
+    let now = asleep();
+    let slept = now.slept - before.slept;
+    println!(
+        "     {} sleeps, {} ms of {} ms, at most {latest} us late, {} us before a deadline",
+        now.times - before.times,
+        slept / 1000,
+        took / 1000,
+        now.margin.micros()
+    );
+    check(early == 0, "no wait ended early");
+    check(latest < LATE_US, "no wait ended too late");
+    check(slept * 10 > took * 7, "it slept most of the time");
+    let expected = micros(ticks);
+    let off = took.abs_diff(expected) * 1_000_000 / expected;
+    println!("     {took} us by the clock, {expected} us by the slow one, {off} in a million off");
+    check(
+        off < if PRETENDED { 500 } else { 3_000 },
+        "the clock agrees with the slow one",
+    );
+}
+
+fn locks(cx: &ThreadCx) {
+    sleep::wake_in(Duration::from_millis(1_000));
+    // The console and the heart may be awake in between, but nothing sleeps while a lock is held.
+    let first = sleep::stay_awake("first", Duration::from_millis(60_000));
+    let second = sleep::stay_awake("second", Duration::from_millis(100));
+    let before = asleep().times;
+    cx.sleep(Duration::from_millis(400));
+    drop(second);
+    cx.sleep(Duration::from_millis(400));
+    check(asleep().times == before, "no sleep while a lock is held");
+    let why = sleep::deep(cx).unwrap_err();
+    println!("     {why:?}");
+    check(
+        why == StaysAwake::Lock("first"),
+        "no deep sleep either, and it says the name",
+    );
+    drop(first);
+    cx.sleep(Duration::from_millis(400));
+    check(asleep().times > before, "it sleeps after the last lock");
+}
+
+static ARRIVED: Semaphore = Semaphore::new(0);
+
+fn on_alarm() {
+    second_timer::set_alarm(u64::MAX);
+    // SAFETY: this is the handler of an interrupt of level 1.
+    let _ = unsafe { in_interrupt(|cx| ARRIVED.release_from_isr(cx)) };
+}
+
+/// An interrupt that comes in the middle of a sleep. On a chip, this timer stands still in sleep, and only a
+/// pin can do it.
+fn interrupts(cx: &ThreadCx) {
+    if !PRETENDED {
+        println!("skip an interrupt of another timer: it stands still in light sleep");
+        return;
+    }
+    second_timer::start();
+    interrupt::connect(Source::SECOND_TIMER, Level::One, on_alarm);
+    let before = asleep().by_pins;
+    let mut most = 0;
+    for turn in 1..=20 {
+        let due = second_timer::now() + turn * 7_301;
+        second_timer::set_alarm(due);
+        let limit = Deadline::at(cx.now() + Duration::from_millis(1_000));
+        let came = ARRIVED.acquire(cx, limit).is_ok();
+        let late = second_timer::now().saturating_sub(due);
+        most = most.max(if came { late } else { u64::MAX });
+    }
+    println!("     at most {most} us until the thread went on");
+    check(most < LATE_US, "an interrupt ends a sleep at once");
+    check(asleep().by_pins > before, "and it was asleep then");
+}
+
+/// Changes the resistor of the pin, as somebody who presses the button.
+static PRESS: Semaphore = Semaphore::new(0);
+#[auris::thread(priority = 4, stack = 2048)]
+fn finger(cx: ThreadCx) -> ! {
+    loop {
+        let _ = PRESS.acquire(&cx, Deadline::NEVER);
+        cx.sleep(Duration::from_millis(150));
+        BUTTON.set_pull(Pull::Down);
+        cx.sleep(Duration::from_millis(150));
+        BUTTON.set_pull(Pull::Up);
+    }
+}
+
+fn pins(cx: &ThreadCx, board: &mut board::Board) {
+    let within = |ms| Deadline::at(cx.now() + Duration::from_millis(ms));
+    let level = BUTTON.read();
+    let start = timer::now();
+    let there = wait_for_level(cx, BUTTON, level, within(100)).is_ok();
+    let took = timer::now() - start;
+    let sleeps = asleep().times;
+    let other = wait_for_level(cx, BUTTON, !level, within(100)).is_err();
+    if PRETENDED && !there {
+        println!("skip a pin with a level: the emulator has no interrupts of pins");
+    } else {
+        check(
+            there && took < 2_000,
+            "a level that is there already ends the wait at once",
+        );
+    }
+    check(other, "a level that does not come ends with the deadline");
+    check(asleep().times > sleeps, "and the device sleeps meanwhile");
+    if PRETENDED {
+        println!("skip a button: the emulator has no resistors at pins");
+        return;
+    }
+    // Until it was free for long enough.
+    let _ = board.button.next(cx, within(200));
+    let sleeps = asleep().times;
+    PRESS.release(cx);
+    let pressed = board.button.next(cx, within(1_000));
+    let released = board.button.next(cx, within(1_000));
+    println!("     {pressed:?}, {released:?}");
+    check(
+        pressed == Ok(ButtonEvent::Pressed) && released == Ok(ButtonEvent::Released),
+        "a button is pressed and released",
+    );
+    check(asleep().times > sleeps, "and the device sleeps before");
+}
+
+#[auris::main(priority = 5, stack = 8192, threads = [heart, console, finger], supervisor = SUPERVISOR)]
+fn test(cx: ThreadCx) -> ! {
+    let mut board = board::Board::take().expect("only this thread takes the board");
+    board.stays.set(true);
+    println!("     light sleep test, {} us after the start", timer::now());
+    deadlines(&cx);
+    locks(&cx);
+    interrupts(&cx);
+    pins(&cx, &mut board);
+    check(board.stays.is_on(), "the light is on all the time");
+    println!(
+        "light sleep tests done, {}",
+        if FAILED.load(Relaxed) {
+            "FAILED"
+        } else {
+            "all passed"
+        }
+    );
+    let every = Duration::from_millis(if cfg!(feature = "night") {
+        60_000
+    } else {
+        5_000
+    });
+    let mut next = cx.now();
+    loop {
+        next += every;
+        cx.sleep_until(next);
+        let now = asleep();
+        println!(
+            "clock {} us, {} sleeps, {} by pins, {} ms, at most {} us late, slow clock {}",
+            timer::now(),
+            now.times,
+            now.by_pins,
+            now.slept / 1000,
+            now.latest,
+            chip::ticks()
+        );
+    }
+}

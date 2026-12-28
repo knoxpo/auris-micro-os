@@ -700,11 +700,22 @@ sed -i.bak 's/^static COUNT.*/&\n#[auris::kept]\nstatic TOO_MUCH: Kept<[u32; 505
 refuses 4 "data kept in sleep takes more than 4096 bytes"
 sleeps 'mode = "deep"'
 refuses 1 "auris.toml:7: nothing wakes this device: add wake_every, or wake = true to a button in boards/device.toml"
-sleeps 'mode = "light"'
-refuses 1 "auris.toml:8: the mode light is planned and does not work yet"
+sleeps 'mode = "light"
+wake_every = "15min"'
+refuses 1 "auris.toml:9: wake_every is only for the mode deep"
 sleeps 'mode = "deep"'
 sed -i.bak 's/^pull = "up"/&\nwake = true/; s/input = 33/input = 23/' boards/device.toml
 refuses 1 "stop cannot wake the chip from deep sleep on pin 23. Use one of 4, 13, 14, 25 to 27, 32 to 36 or 39"
+# Light sleep, with the program of its page. The button needs nothing in the board file, on any pin.
+cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
+sed -i.bak 's/input = 32/input = 23/' boards/device.toml
+cp src/main.rs "$work/deep.rs"
+printf '#![no_std]\n#![no_main]\n' >src/main.rs
+awk '/^```rust$/ { inside = !done; next } /^```$/ { done = done || inside; inside = 0 } inside' \
+  "$repo/apps/docs/content/docs/sdk/light-sleep.md" >>src/main.rs
+sleeps 'mode = "light"'
+auris build
+cp "$work/deep.rs" src/main.rs
 # Off, a program that sleeps does not compile, and the buttons have no trace of it.
 cp "$work/auris.toml" auris.toml
 cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml

@@ -1,0 +1,18 @@
+# A bare ESP32 DevKit V1. Nothing is connected: the resistors inside the chip play the button.
+schema = 1
+
+[board]
+name = "Light sleep test"
+target = "esp32-wroom-32"
+test_only = true
+usb_serial = "CP2102"
+
+# To ground, on a pin that could not wake the chip from deep sleep.
+[devices.button]
+driver = "auris-gpio-button"
+bind = { input = 18 }
+pull = "up"
+
+[devices.stays]
+driver = "auris-gpio-led"
+bind = { output = 26 }

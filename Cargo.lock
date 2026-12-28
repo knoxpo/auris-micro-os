@@ -179,6 +179,7 @@ dependencies = [
  "auris-crash",
  "auris-kernel",
  "auris-runtime-esp32",
+ "auris-sleep",
  "embedded-hal 1.0.0",
 ]
 
@@ -993,6 +994,17 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-light-sleep-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "auris-start-esp32",
 ]
 
 [[package]]
