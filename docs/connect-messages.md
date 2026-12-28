@@ -8,10 +8,12 @@ and in Dart, from one file.
 protocol](../proposals/connect-protocol.md), whose eight decisions are agreed. Bytes, names and the
 schema can still change until the security review.
 
-**A device refuses every request but Hello**, because the messages do not reach the check of the label code yet. That
-check is in `crates/pairing`, with the one for a phone that comes back, and no outside expert has reviewed either.
-So it also sends no state and no telemetry, and gives no lease. Messages are not sealed. Nothing here has
-run on the ESP32, and no phone has tried it. The way over Bluetooth was tested on a computer, without a radio.
+**A phone has to prove who it is first**, with the label code of the device, or with the key that it got from an earlier
+proof. Until then a device answers Hello and the proof, and refuses everything else. It also sends no state and no telemetry, and gives no
+lease. After the proof every message is [sealed](../proposals/connect-sealing.md), both ways.
+
+**No outside expert has reviewed the proofs or the sealing, so do not rely on them.** Nothing here has
+run on the ESP32, and no phone has tried it. It was tested on a computer and in the emulator, without a radio.
 
 ## The schema
 
@@ -42,18 +44,20 @@ the same bytes. Commit them, and never change them by hand.
 ## Over Bluetooth
 
 The feature `connect` of the `auris` package brings [Bluetooth](../apps/docs/content/docs/connect/device.md) and
-the service of Auris Connect. The generated messages also need `auris-protocol` in `Cargo.toml`. This is the
-part of a program that talks with one phone:
+the service of Auris Connect. The generated messages also need `auris-protocol` in `Cargo.toml`. A program has two parts
+in two threads, which meet in a `Desk`. The first talks with the phones, in the thread of Bluetooth:
 
 ```rust
-#[bluetooth::device(name = "Lamp", connections = 2)]
+static DESK: Desk = Desk::new();
+
+#[bluetooth::device(name = "Lamp", connections = 2, remember)]
 struct Lamp {
     connect: Connect,       // first, because the device advertises its first service
 }
 
 async fn serve(device: &Device<'_, Lamp>) {
     while let Ok(phone) = device.advertise().await {
-        let mut session = device.connect.session(phone, messages::VERSION);
+        let mut session = device.connect.session(phone, messages::VERSION, &DESK);
         loop {
             match session.next().await {
                 Next::Message => match session.receive::<messages::Command>(|_| None) {
@@ -69,11 +73,38 @@ async fn serve(device: &Device<'_, Lamp>) {
 }
 ```
 
-For two phones, run it twice: `join(serve(device), serve(device))`. The whole program is in
-[examples/esp32/connect](../examples/esp32/connect/src/main.rs). **It has never run on a board.**
+For two phones, run it twice, and let the desk work beside it:
 
-- **No phone can do anything but say Hello.** `receive` gives `None` each time today. The program cannot change
-  that.
+```rust
+Lamp::run(bluetooth, async |device| {
+    DESK.ready(device).await;       // waits until the door has read the stored phones
+    join(join(serve(device), serve(device)), DESK.keep(device)).await;
+})
+```
+
+The second part is the door. It has the label code, the stored phones and the long calculation. It runs in another thread that is less urgent, so
+that Bluetooth never waits for it:
+
+```rust
+let mut door = Door::open(&DESK, &mut storage, &mut flash, device_id, record, clear)?;
+loop {
+    select(door.wait(), pressed.wait()).await;      // call door.button() if it was the button
+    if let Some(news) = door.step(&mut storage, &mut flash, random) { /* what has happened */ }
+}
+```
+
+The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/main.rs). **It has never run on a board.**
+
+- **What a phone may do** is in the schema. `receive` gives the program only what the role of this phone allows. A user who tries a
+  command of the owner gets `NotAllowed`.
+- **The door answers** `Prove`, `SetName` and `ForgetOthers`. The program answers `GetDevice`, with `DESK.name()` as the name.
+- **`button`** opens pairing for 60 seconds. The first phone with the right code is the owner, and all others are users.
+- **`step`** does one piece of the work, and `wait` waits for the next. One piece takes about 0.1 seconds at most, by our estimate. A write
+  to flash can take longer.
+- **`reset`** is the factory reset. It ends the connections and removes all phones. `clear` removes the settings of the product. It
+  is called again at the next start if the power goes in the middle. Restart the device afterwards.
+- **If a phone loses its place**, its connection ends, with `Ended::Removed`.
+- **Leave a `Session` and the `Desk` in their place.** They hold keys, and Rust does not clear the old place when it moves a value.
 - **Call `next` again and again.** Everything is sent in there, and there the time is measured. A program that
   stops calling it keeps the phone and its place.
 - **`next` may be given up**, for example with `select`. The session goes on where it was, and nothing gets lost.
@@ -84,7 +115,7 @@ For two phones, run it twice: `join(serve(device), serve(device))`. The whole pr
   whether there was room. If not, try again after `Next::Sent`.
 - **If the program always has something to send,** it and the phone take turns.
 - **After the end** nothing is left of the connection. A phone that comes back starts from the beginning.
-- **When a phone may pair** is still up to the program, with `allow_pairing_until`.
+- **When a phone may pair** is decided by the door. A program with a door does not call `allow_pairing_until`, `know` or `take_new_keys`.
 
 ### Phones that stay silent
 
@@ -94,7 +125,7 @@ The device disconnects a phone that has not done this in time. `Next::Ended` say
 |---|---|
 | Encrypt the connection | 30 s |
 | Say Hello | 5 s |
-| Prove who it is. Not possible yet, so every phone ends here | 60 s |
+| Prove who it is | 60 s |
 | Take the next packet, while one is there for it | 4 s for each |
 
 The last one is [in every Bluetooth program](../proposals/bluetooth-api.md#when-a-phone-takes-nothing), and gives
@@ -205,12 +236,14 @@ there are only two.
 
 ### Where the proof comes in
 
-`phone.verify` gives a phone its role, and needs a `Verified`. **No program can make one.** Only a right proof
-of the label code, or of the key that a phone got from it, will give one. The code for both is in `crates/pairing`, but is
-not joined with this package, and no outside expert has reviewed it. Until then, only the
-tests inside `crates/protocol` have a way around it, which is not compiled into a program. The role in
-`Connection::new` is only what Welcome tells the app, and allows nothing. `Prove` is answered with `Unknown`,
-like any request that a device does not have.
+`receive` gives `Received::Prove` for each part of a proof. The program passes it to `crates/pairing`, and answers with
+`phone.go_on` for the next part, with `phone.refuse`, or with `phone.proved`. The last one gives the phone its role, and needs a
+`Verified`. **Only a right proof fills one**, with `by_code` or `by_key`.
+
+From then on everything is sealed. `phone.seal` or `phone.seal_in_place` comes right before sending, and `phone.open` for each message that has
+come. `Joiner::only_sealed` refuses every other frame. If one of them says `Broken`, disconnect. A `Session` does all this by itself.
+
+The role in `Connection::new` is only what Welcome tells the app, and allows nothing.
 
 ## In the app
 
@@ -282,4 +315,8 @@ code, which was not measured.
 
 Over Bluetooth, the `connect` example is 8,736 bytes larger than the same program that only sends frames back
 without reading them, and takes 2,880 bytes more RAM, half of it for each phone. That is
-[also from the build](../benchmarks/connect-over-bluetooth-b8613d3fbd10.txt).
+[also from the build](../benchmarks/connect-over-bluetooth-b8613d3fbd10.txt). That was before the proofs.
+
+With both proofs, stored phones and sealing, the example has 503,752 bytes of program. That is 81,644 more than right before, and 24,752 bytes more RAM. 16,384 of
+these are the stack of the thread for the door, and 4,096 that of the thread for the button. [All numbers](../benchmarks/connect-secured-esp32.txt)
+are from the build and the emulator.
