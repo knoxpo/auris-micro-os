@@ -6,6 +6,7 @@ mod connection;
 mod damaged;
 mod lease;
 mod proposal;
+mod simulation;
 mod state;
 mod telemetry;
 
