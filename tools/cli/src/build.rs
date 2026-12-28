@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     commands::Options,
-    output::{Failure, object, string},
+    output::{self, Failure, object, string},
     packages::{self, Espressif, Package, Packages, System},
     program::Program,
     project::{self, Project, problems_json},
@@ -51,7 +51,7 @@ impl Image {
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
-    let (_, text, report) = build(options.has("--locked"), json, false)?;
+    let (_, text, report) = build(options.has("--locked"), json, None)?;
     Ok(if json {
         text
     } else {
@@ -59,12 +59,13 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     })
 }
 
-/// Also returns what to print. In JSON, that has the report in it. With `signed_start`, the bootloader
-/// starts only programs that are signed with the start key of the project.
+/// Also returns what to print. In JSON, that has the report in it. If `signed_start` is true, the
+/// bootloader starts only programs that are signed with the start key of the project. If it is false, the
+/// board has it off, so a key that cannot be used does not stop the build.
 pub fn build(
     locked: bool,
     json: bool,
-    signed_start: bool,
+    signed_start: Option<bool>,
 ) -> Result<(Image, String, Report), Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
@@ -91,7 +92,7 @@ pub fn build(
 pub fn measure(locked: bool, json: bool) -> Result<(Project, Report, Option<Failure>), Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
-    let (report, checked) = compile(&here, &project, locked, json, false)?;
+    let (report, checked) = compile(&here, &project, locked, json, None)?;
     Ok((project, report, checked.err()))
 }
 
@@ -103,7 +104,7 @@ fn compile(
     project: &Project,
     locked: bool,
     json: bool,
-    signed_start: bool,
+    signed_start: Option<bool>,
 ) -> Result<(Report, Checked), Failure> {
     let layout = layout_of(project);
     let header = auris_pack::header_kib(layout, project.files.target.flash_kib) / 1024;
@@ -128,7 +129,17 @@ fn compile(
     let name = root["name"].as_str().unwrap_or_default();
     let version = root["version"].as_str().unwrap_or_default();
     let numbers = version_numbers(version)?;
-    let start_key = start_key::of(name)?;
+    let start_key = match start_key::of(name) {
+        Err(failure) if signed_start == Some(false) => {
+            output::print_error(&format!(
+                "warning: {}. This program is not signed",
+                failure.message()
+            ));
+            None
+        }
+        key => key?,
+    };
+    let signed_start = signed_start == Some(true);
     let start_id = start_key.as_ref().map(Key::id);
     let built_in = match (signed_start, start_id) {
         (true, None) => return Err(no_start_key(name)),

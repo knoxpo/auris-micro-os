@@ -56,17 +56,24 @@ fn file(name: &str) -> Result<PathBuf, Failure> {
     Ok(keys.join(format!("{name}.start.pem")))
 }
 
+/// Whether this computer has a key for the project with this name. It may be one that cannot be used.
+pub fn exists(name: &str) -> bool {
+    files::check_name(name).is_ok() && file(name).is_ok_and(|file| file.exists())
+}
+
 /// The key for the project with this name, if this computer has one.
 pub fn of(name: &str) -> Result<Option<Key>, Failure> {
-    if files::check_name(name).is_err() {
+    if !exists(name) {
         return Ok(None);
     }
     let file = file(name)?;
-    if !file.exists() {
-        return Ok(None);
-    }
     files::check_rights_of(&file)?;
-    let cannot = |e| Failure::failed(format!("cannot use the start key {}: {e}", file.display()));
+    let cannot = |e| {
+        Failure::failed(format!(
+            "cannot use the start key {}: {e}. Repair it, or move it away to build without a signature",
+            file.display()
+        ))
+    };
     Key::read(&file).map(Some).map_err(cannot)
 }
 

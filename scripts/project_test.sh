@@ -534,6 +534,13 @@ command cp -f "$work/kept" "$work/board"
 fake=$work/bin: auris flash --signed-start off --port "$work/port"
 { board_starts && grep -qF "slot A" "$work/start"; } || fail "the program does not start with signed start off"
 if LC_ALL=C grep -qaF startkey "$result/bootloader.bin"; then fail "signed start is not off"; fi
+# Off also works with a key file that is damaged, and the program is then as without a key.
+echo "no key" >"$AURIS_HOME/keys/device.start.pem"
+if auris build 2>"$work/other"; then fail "a build ignored a damaged key"; fi
+grep -qF "move it away to build without a signature" "$work/other" || { cat "$work/other"; fail "no way out"; }
+fake=$work/bin: auris flash --signed-start off --port "$work/port" 2>"$work/other"
+grep -qF "This program is not signed" "$work/other" || { cat "$work/other"; fail "no warning"; }
+cmp "$result/flash.bin" "$work/unsigned.bin" || fail "with a damaged key, the program is not as without one"
 rm "$AURIS_HOME/keys/device.start.pem"
 auris build >/dev/null
 cmp "$result/flash.bin" "$work/unsigned.bin" || fail "without the key, a build is not as before"

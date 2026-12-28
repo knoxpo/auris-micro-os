@@ -6,7 +6,7 @@ use std::{convert::Infallible, error::Error};
 use auris_boot::{Choice, Flash, ImageRecord, Selection, Signature, Slot, StartKey};
 use auris_chip_esp32::image::{self, HEADER_LEN, Header, Load, SEGMENT_HEADER_LEN};
 pub use auris_chip_esp32::{
-    image::start_key as bootloader_start_key,
+    image::{is_bootloader, start_key as bootloader_start_key},
     layout::{self, FlashLayout},
 };
 use sha2::{Digest, Sha256};

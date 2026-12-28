@@ -126,7 +126,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
             let image = if options.has("--no-build") {
                 build::existing(locked)?
             } else {
-                build::build(locked, false, false)?.0
+                build::build(locked, false, None)?.0
             };
             (image.flash, image.folder)
         }

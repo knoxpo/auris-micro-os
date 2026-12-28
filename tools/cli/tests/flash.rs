@@ -182,6 +182,9 @@ fn assert_fails(output: &Output, code: i32, message: &str) {
 fn signed_build(test: &mut Test, key: &Path, on: bool) -> Vec<u8> {
     let key = Key::read(key).unwrap();
     let mut bootloader = vec![0; 100];
+    bootloader[0] = 0xE9;
+    let mark = auris_boot::bootloader_mark(1).map(u32::to_ne_bytes);
+    bootloader[32..44].copy_from_slice(&mark.concat());
     if on {
         bootloader[44..52].copy_from_slice(b"startkey");
         bootloader[52..84].copy_from_slice(&key.id());
@@ -197,6 +200,25 @@ fn signed_build(test: &mut Test, key: &Path, on: bool) -> Vec<u8> {
     fs::write(test.folder.join("target/auris/flash.bin"), &flash).unwrap();
     test.flash = flash;
     bootloader
+}
+
+/// Lets `auris start-key` run in this project.
+fn prepare_keys(test: &Test) {
+    for program in ["openssl", "git"] {
+        let find = ["-c", &format!("command -v {program}")];
+        let found = Command::new("sh").args(find).output().unwrap();
+        let found = String::from_utf8(found.stdout).unwrap();
+        symlink(found.trim(), test.folder.join("bin").join(program)).unwrap();
+    }
+    test.write("Cargo.toml", "[package]\nname = \"device\"\n");
+}
+
+fn start_key(test: &Test, name: &str) -> Output {
+    let mut command = common::auris(&test.folder);
+    command.env("PATH", test.folder.join("bin"));
+    command.env("AURIS_HOME", test.folder.join("home"));
+    command.args(["start-key", name, "--json"]);
+    command.output().unwrap()
 }
 
 const PROGRAM: &str = "0x20000 no-reset";
@@ -364,20 +386,7 @@ fn a_port_in_use_is_refused() {
 #[test]
 fn signed_start_goes_on_and_off_and_never_changes_unasked() {
     let mut test = Test::new("signed-start");
-    for program in ["openssl", "git"] {
-        let find = ["-c", &format!("command -v {program}")];
-        let found = Command::new("sh").args(find).output().unwrap();
-        let found = String::from_utf8(found.stdout).unwrap();
-        symlink(found.trim(), test.folder.join("bin").join(program)).unwrap();
-    }
-    let start_key = |test: &Test, name: &str| {
-        let mut command = common::auris(&test.folder);
-        command.env("PATH", test.folder.join("bin"));
-        command.env("AURIS_HOME", test.folder.join("home"));
-        command.args(["start-key", name, "--json"]);
-        command.output().unwrap()
-    };
-    test.write("Cargo.toml", "[package]\nname = \"device\"\n");
+    prepare_keys(&test);
     let on = ["--no-build", "--signed-start", "on"];
     let off = ["--no-build", "--signed-start", "off"];
     assert_fails(
@@ -451,6 +460,88 @@ fn signed_start_goes_on_and_off_and_never_changes_unasked() {
     fs::rename(test.folder.join("away.pem"), &file).unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
     assert_fails(&test.run(&on), 1, "device.start.pem");
+}
+
+/// A write that was stopped must not turn signed start off, or leave it off, without a word.
+#[test]
+fn after_a_stopped_write_somebody_has_to_say_on_or_off() {
+    let mut test = Test::new("stopped-write");
+    prepare_keys(&test);
+    let on = ["--no-build", "--signed-start", "on"];
+    let run = |test: &Test, args: &[&str], outcomes: &str| {
+        let _ = fs::remove_file(test.folder.join("log"));
+        test.command(args)
+            .env("OUTCOMES", outcomes)
+            .output()
+            .unwrap()
+    };
+    // Without a key there is no switch to lose, also on a new board.
+    let new_board = vec![0xFF; 4096];
+    fs::write(test.folder.join("on-board"), &new_board).unwrap();
+    let output = run(&test, &["--no-build"], "ok ok");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("igned start"), "{text}");
+    let output = run(&test, &["--no-build"], "lost lost lost");
+    assert_fails(&output, 3, "and run `auris flash` again");
+
+    assert_eq!(start_key(&test, "device").status.code(), Some(0));
+    let file = test.folder.join("home/keys/device.start.pem");
+    let off_bootloader = signed_build(&mut test, &file, false);
+    let on_bootloader = signed_build(&mut test, &file, true);
+
+    // The first or the second write breaks. The message has the whole command.
+    fs::write(test.folder.join("on-board"), &off_bootloader).unwrap();
+    let again = "and run `auris flash --signed-start on` again";
+    assert_fails(&run(&test, &on, "lost lost lost"), 3, again);
+    assert_fails(&run(&test, &on, "ok lost lost lost"), 3, again);
+    // Also if it was on before, and nobody gave the option.
+    fs::write(test.folder.join("on-board"), &on_bootloader).unwrap();
+    let output = run(&test, &["--no-build"], "ok lost lost lost");
+    assert_fails(&output, 3, again);
+
+    // An erased first sector, a part of one, one of another system, and nothing at all.
+    signed_build(&mut test, &file, false);
+    let half = [&on_bootloader[..40], &[0xFF; 100]].concat();
+    let foreign = [&[0xE9], &[0; 99][..]].concat();
+    for there in [new_board, half, foreign, Vec::new()] {
+        fs::write(test.folder.join("on-board"), there).unwrap();
+        let output = run(&test, &["--no-build"], "ok ok");
+        assert_fails(&output, 1, "nothing says whether signed start was on");
+        assert!(test.writes().is_empty());
+    }
+    let output = run(&test, &["--no-build", "--signed-start", "off"], "ok ok");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+
+    // A whole bootloader without a key is an answer, and people see it.
+    fs::write(test.folder.join("on-board"), &off_bootloader).unwrap();
+    let output = run(&test, &["--no-build"], "ok ok");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Signed start is off"), "{text}");
+}
+
+/// The build itself ends at the compiler, which is a stand-in. scripts/project_test.sh has a whole one.
+#[test]
+fn a_damaged_start_key_does_not_stop_turning_it_off() {
+    let test = Test::new("damaged-key");
+    prepare_keys(&test);
+    fs::create_dir_all(test.folder.join("home/keys")).unwrap();
+    let file = test.folder.join("home/keys/device.start.pem");
+    fs::write(&file, "no key").unwrap();
+    for mode in [0o600, 0o644] {
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        let output = test.run(&["--signed-start", "off"]);
+        assert_fails(&output, 1, "This program is not signed");
+        assert_fails(&output, 1, "device does not compile");
+        let output = test.run(&["--signed-start", "on"]);
+        assert_fails(&output, 1, "device.start.pem");
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(!text.contains("does not compile"), "{text}");
+    }
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    let output = test.run(&["--dry-run"]);
+    assert_fails(&output, 1, "move it away to build without a signature");
 }
 
 #[test]

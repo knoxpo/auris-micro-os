@@ -51,7 +51,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let image = if options.has("--no-build") {
         build::existing(locked)?
     } else {
-        let (image, text, _) = build::build(locked, false, false)?;
+        let (image, text, _) = build::build(locked, false, None)?;
         if !json {
             output::print(&ui::result(&text));
         }
