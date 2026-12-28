@@ -261,12 +261,11 @@ export default function Compare() {
           works={[
             'Kernel, bootloader, crash records and the auris command, on one ESP32 board',
             'Signed updates by cable, which go back if the new version fails',
-            'Settings that last, and a restart if a part of the program hangs',
+            'A restart if a part of the program hangs',
+            'The smaller variants Nano and Lite',
             'Bluetooth in an example, with an iPhone connected for an hour',
           ]}
-          tested={[
-            'The smaller variants Nano and Lite',
-          ]}
+          tested={['Settings that last']}
           planned={[
             'A normal release, and use in any product',
             'A second chip. The kernel builds for RISC-V, but has not run on such a chip',

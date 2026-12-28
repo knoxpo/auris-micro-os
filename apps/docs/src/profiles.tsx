@@ -10,7 +10,7 @@ import microPlusLight from '../../../brand/logos/auris-micro-plus-light.svg';
 import nanoDark from '../../../brand/logos/auris-nano-dark.svg';
 import nanoLight from '../../../brand/logos/auris-nano-light.svg';
 import tokens from '../../../brand/tokens/auris.tokens.json';
-import { phase4, type Status, statusText } from './status';
+import { type Status, statusText } from './status';
 
 const pictures = {
   nano: { light: nanoLight, dark: nanoDark },
@@ -29,8 +29,8 @@ const purposes = {
 };
 
 const states: Record<keyof typeof pictures, Status> = {
-  nano: phase4,
-  lite: phase4,
+  nano: 'Works',
+  lite: 'Works',
   micro: 'Works',
   'micro-plus': 'Planned',
   edge: 'Planned',
