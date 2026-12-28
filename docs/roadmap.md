@@ -238,13 +238,13 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Permissions
 - [ ] Reconnect
 - [ ] Protocol document. *Written, not agreed.*
-  The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes. A test compares them with the code.
+  The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes. A test compares them with the code, except those for advertising and the part of an update, which have no code yet.
   Missing: the decisions at its end, above all how the label code is proved, a comparison with the Auris Connect plan, which could not be read, and the security review.
 - [ ] Second core, steps 1 and 2
 - [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases
   C3, built for a first try: `crates/protocol` has the frames, encoding, messages, versions, roles, limits and errors, and `tools/schema` makes the Rust and the Dart code and test messages for both from one file. [How to use them](connect-messages.md).
   **Not agreed:** all of it follows the recommendations of the proposal, and the owner has not decided about any of the eight questions at its end. So the bytes and the schema can still change.
-  Tested on this computer only: every example of the proposal byte for byte, each message there and back, cut at every length and with values that are not allowed, 200,000 damaged messages, and 20,000 connections with damaged frames.
+  Tested on this computer only: 15 of the 17 examples of the proposal byte for byte, each message there and back, cut at every length and with values that are not allowed, 200,000 damaged messages, and 20,000 connections with damaged frames. Of the other two examples only the bytes were checked: the one for advertising against the UUID in the proposal, and the part of an update against its fields written in the test. The device answers that one with `Unknown`.
   Missing in C3: the proof of the label code and sealed messages, so a device refuses every request but Hello. The Dart code was never compiled, because Dart is not installed. Nothing has run on the ESP32 or over Bluetooth. The commands `auris protocol generate` and `auris connect validate`, and the messages of updates.
 - [ ] **C-01** 200 disconnects and reconnects with state restored, and unpaired requests refused
 
