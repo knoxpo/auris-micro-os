@@ -2,7 +2,7 @@
 
 Auris OTA is the part of Auris for updates. Its base is a bootloader with two slots, that goes back when a new version fails.
 
-On the branch of phase 4, a device also takes signed updates:
+A device also takes signed updates:
 
 - [Take an update](/docs/ota/updates.md) describes the part that checks and writes one. Its test passed on the ESP32 with the profiles `micro` and `lite`.
 - [Updates over the cable](/docs/ota/cable.md) describes how one gets there with [`auris ota`](/docs/cli/ota.md). It passed on the ESP32 with `micro` and both sizes of `lite`.
@@ -26,7 +26,7 @@ These were shown on the ESP32, with test images written to both slots over seria
 - [Take an update](/docs/ota/updates.md): how a signed update gets into the other slot
 - [Updates over the cable](/docs/ota/cable.md): how a program takes one, and the messages on the line
 - [Recovery over the cable](/docs/ota/recovery.md): what to do when no program can start
-- [Signed start](/docs/ota/signed-start.md): a switch that lets the bootloader start only your own programs. Not tried on the ESP32 yet
+- [Signed start](/docs/ota/signed-start.md): a switch that lets the bootloader start only your own programs. It works on the ESP32 in `micro`
 
 ## One part for every chip
 

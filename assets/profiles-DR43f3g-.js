@@ -1,1 +1,0 @@
-export{t as default}from"./profiles-DNLhh83U.js";

@@ -1,7 +1,5 @@
 # The auris package
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 `auris` is the only package that a program names. The chip is a feature of it:
 
 ```toml

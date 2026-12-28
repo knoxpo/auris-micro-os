@@ -1,7 +1,5 @@
 # Async tasks
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 Async tasks run inside a kernel thread, on the executor of the [Embassy](https://embassy.dev) project. The [Bluetooth host](/docs/connect/host.md) runs this way.
 
 They need the feature `async` of the `auris` package, and no other package:

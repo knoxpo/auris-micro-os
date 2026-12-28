@@ -1,7 +1,5 @@
 # Decorators and async tasks
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A **decorator** is a line above a function that says what the function is for. It writes the code around it when the program is built, and adds nothing at run time.
 
 | Above | Write | The function becomes |

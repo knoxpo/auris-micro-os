@@ -1,7 +1,5 @@
 # Trial, confirm and roll back
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A new version could crash, hang or never start. So the bootloader starts it **once**. If the program does not confirm in that time that it works, the next start goes back to the last good version.
 
 Interactive on the website: Write an update to the free slot, then let its trial succeed, let it hang, or damage it, and restart. The demo follows the rules of the real bootloader. On a device, an update over the cable writes the free slot.

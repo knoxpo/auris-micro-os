@@ -1,7 +1,5 @@
 # Threads and the ready queue
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A thread has a name, a priority, a stack and an entry function that never returns. New to these? [Thread, Stack and Priority](/docs/kernel/reference/threads.md) explains each one with a picture. A decorator above the function makes all of it:
 
 ```rust

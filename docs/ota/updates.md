@@ -1,7 +1,5 @@
 # Take an update
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 The package `auris-ota` takes an update in parts and writes it to the slot that does not run. It does not care how the parts arrive. [Updates over the cable](/docs/ota/cable.md) are the one way that exists, and a program that uses them needs nothing from this page.
 
 A test, `ota-test`, updates itself with a copy of its own image. It passes on the ESP32 with the profile `micro`.

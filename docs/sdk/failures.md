@@ -1,7 +1,5 @@
 # When a program fails
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A program that fails does not stay broken: the device resets, keeps a record, and starts again.
 
 | What happens | How it is noticed | What follows |

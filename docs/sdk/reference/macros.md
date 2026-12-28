@@ -1,7 +1,5 @@
 # app!, println! and board!
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 These are the parts of the package `auris` that are not from the kernel. A name with `!` is a macro: it writes code for you when the program is built. So do the [decorators](/docs/sdk/reference/decorators.md), such as `#[auris::main]`.
 
 ```rust

@@ -1,7 +1,5 @@
 # Crash records
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 When a program crashes, the device resets and starts again. A crash record tells you afterwards what happened.
 
 | Field | Holds |

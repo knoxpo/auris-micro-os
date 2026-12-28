@@ -1,7 +1,5 @@
 # The supervisor
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A thread can stop doing its work while the rest goes on. The supervisor notices that. Each thread that matters checks in, and if one is late, the device leaves a [record](/docs/kernel/crash-records.md) with its name and resets.
 
 ```rust

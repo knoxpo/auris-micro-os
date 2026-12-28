@@ -1,7 +1,5 @@
 # Recovery over the cable
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 If no slot holds a program that can start, the bootloader waits for a new one on the serial line. Send it from the folder of the project:
 
 ```bash

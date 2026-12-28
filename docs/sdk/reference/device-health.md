@@ -1,7 +1,5 @@
 # Supervisor and crash records
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 [The supervisor](/docs/sdk/supervisor.md) shows how to use these together.
 
 ## `Supervisor`

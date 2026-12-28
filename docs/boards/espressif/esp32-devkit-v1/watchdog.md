@@ -1,7 +1,5 @@
 # Watchdog
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A watchdog resets the chip unless the program shows in time that it still works. Auris uses the RTC watchdog, which resets the whole chip. This is what brings back the old version when a new one hangs.
 
 Which watchdog runs when:

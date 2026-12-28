@@ -1,7 +1,5 @@
 # auris inspect crashes
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 ```bash
 auris inspect crashes
 ```

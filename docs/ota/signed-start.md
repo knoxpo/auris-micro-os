@@ -1,7 +1,5 @@
 # Signed start
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 Signed start is a switch in the Auris bootloader. While it is on, the bootloader starts only programs that are signed with your key. It is off by default, and you can turn it off again. It changes no fuse of the chip.
 
 **It is not secure boot.** Whoever has the cable can replace the bootloader itself, and with it the switch. It works on the ESP32 in the profile `micro`, with [these results](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/signed-start-esp32.txt). Updates and recovery with signed start on have only run in Espressif's emulator.

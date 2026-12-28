@@ -1,7 +1,5 @@
 # Thread, Stack and Priority
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A **thread** is a job that runs beside other jobs, as if it had the processor to itself. Each one needs two things of its own: a **stack**, which is the memory it works in, and a **priority**, which says how urgent it is.
 
 What one thread is made of, from top to bottom:

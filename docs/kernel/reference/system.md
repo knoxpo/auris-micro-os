@@ -1,7 +1,5 @@
 # Start and flash windows
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 The package `auris` starts the kernel and answers for the chip, so a program does not need this page. It is for those who write a port, a driver of the system or a test. All names are in the package `auris-kernel`, except `run`.
 
 ## `start`

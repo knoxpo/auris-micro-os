@@ -1,7 +1,5 @@
 # All names
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A program starts with a line such as `use auris::{Duration, ThreadCx, println};`. This is what each of these names is, and all others. Choose one for its calls and an example.
 
 New to them? [Hello, line by line](/docs/sdk/hello.md) explains these, and the decorator `#[auris::main]`, with pictures.

@@ -1,7 +1,5 @@
 # Quick start
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 This page assumes that the [tools are installed](/docs/installation.md), and that your shell finds `cargo`.
 
 ## 1. Build the command

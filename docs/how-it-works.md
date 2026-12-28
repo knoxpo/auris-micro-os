@@ -1,7 +1,5 @@
 # How it works
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 ## From power-on to your program
 
 The start of a program on the ESP32:

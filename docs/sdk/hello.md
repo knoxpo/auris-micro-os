@@ -1,7 +1,5 @@
 # Hello, line by line
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 This is the program that `auris new` puts into a project. It prints a line every second.
 
 ```rust

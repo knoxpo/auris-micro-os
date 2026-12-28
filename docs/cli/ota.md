@@ -1,7 +1,5 @@
 # auris ota
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 Three commands bring a new version to a device while its program goes on running. The program has to [take updates](/docs/ota/cable.md#add-it-to-a-program).
 
 ```bash

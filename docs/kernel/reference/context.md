@@ -1,7 +1,5 @@
 # ThreadCx, IsrCx and ThreadId
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A **context** is a pass. The kernel gives a `ThreadCx` to each thread and an `IsrCx` to each interrupt handler. It holds no data. It only proves where the code runs.
 
 The reason: a thread may wait, because others run meanwhile. An interrupt handler must not wait, because it holds up everything. So each call that may wait asks for a `&ThreadCx`. A handler has none, and the mistake does not compile.

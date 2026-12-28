@@ -1,7 +1,5 @@
 # Updates over the cable
 
-> The code on this page is finished on the branch phase/4-ota-core, and is not in main yet.
-
 A program can take a signed update over the serial line, while it runs and prints. [`auris ota install`](/docs/cli/ota.md#auris-ota-install) sends it.
 
 It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#what-is-tested) says what ran where. In `micro`, it also survived [6 real power cuts](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-cuts-and-clock-esp32.txt).
