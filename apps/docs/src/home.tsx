@@ -172,7 +172,12 @@ export function Home() {
 
           <Section
             title="One system and its parts"
-            text="Everything between your code and the chip, made to work together."
+            text={
+              <>
+                Everything between your code and the chip, made to work together.{' '}
+                <Link to="/compare">How it compares with other systems</Link>
+              </>
+            }
           >
             <div className="au-modules">
               <Module

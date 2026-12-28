@@ -56,6 +56,11 @@ long as no version is released, the header names the one that is prepared, in a 
 `Next:` where there is room. The site never asks GitHub, so publish it again after a release.
 [Releasing](../../docs/releasing.md) has the steps.
 
+## The comparison
+
+`src/compare.ts` holds what `/compare` says about other systems, with the sources of each. Read those again
+before you change a fact, then change the date in `checked`.
+
 ## Figures and demos
 
 A fence named `layers` or `steps` makes a figure. `# * Name` highlights a group:
