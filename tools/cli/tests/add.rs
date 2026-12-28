@@ -8,64 +8,16 @@ use std::{fs, os::unix::fs::PermissionsExt, process::Output};
 
 use common::{
     CTRL_C, DOWN, ENTER, ESC, Terminal, UP,
-    registry::{ADDRESS, METADATA, World, manifest, plain_manifest, run, write},
+    registry::{
+        ADDRESS, METADATA, PRIVATE, World, from_crates_io, manifest, plain_manifest, private, run,
+        write,
+    },
 };
 use serde_json::{Value, json};
 
 const DRIVER: &str = "\n[package.metadata.auris]\nschema = 1\nkind = \"driver\"\nadi = 1\nchips = [\"esp32\"]\nstack_bytes = 200\nheap = false\n[package.metadata.auris.bind.bus]\ntype = \"i2c\"\n[package.metadata.auris.bind.ready]\ntype = \"gpio-input\"\noptional = true\n";
-/// Ends the registry in a Cargo.toml.
-const PRIVATE: &str = "registry = \"auris-private\"";
-
-/// The two files of the project that may change.
-type Files = [String; 2];
 
 impl World {
-    /// With a project in `device`. It uses `tiny`, and this computer can build it.
-    fn with_project(test: &str) -> Self {
-        let world = Self::new(test);
-        let at = |name: &str| world.0.join("device").join(name);
-        write(
-            at("Cargo.toml"),
-            "# Mine\n[package]\nname = \"device\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n\n[dependencies]\ntiny = \"1\" # small\n",
-        );
-        write(at("src/main.rs"), "fn main() {}\n");
-        write(
-            at("auris.toml"),
-            "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n",
-        );
-        write(
-            at("boards/device.toml"),
-            "schema = 1\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
-        );
-        run(world.cargo("device").arg("generate-lockfile"));
-        world
-    }
-
-    /// Publishes a package whose build script writes the file `ran`. Then it is as if it was never
-    /// built here.
-    fn publish_with_script(&self, name: &str, rest: &str) {
-        write(self.0.join(name).join("build.rs"), &self.script());
-        self.package(name, &manifest(name, rest));
-        self.publishes(name);
-        fs::remove_file(self.0.join("ran")).unwrap();
-    }
-
-    fn script(&self) -> String {
-        format!(
-            "fn main() {{ std::fs::write({:?}, \"\").unwrap() }}\n",
-            self.0.join("ran")
-        )
-    }
-
-    fn ran(&self) -> bool {
-        self.0.join("ran").exists()
-    }
-
-    fn files(&self) -> Files {
-        ["Cargo.toml", "Cargo.lock"]
-            .map(|name| fs::read_to_string(self.0.join("device").join(name)).unwrap())
-    }
-
     fn add(&self, args: &[&str]) -> Output {
         let output = self
             .auris("device", &[&["add"], args].concat())
@@ -105,17 +57,6 @@ impl World {
     fn build(&self) {
         run(self.cargo("device").args(["build", "-q", "--locked"]));
     }
-}
-
-fn from_crates_io(name: &str) -> Value {
-    json!([{
-        "name": name, "req": "^1", "features": [], "optional": false, "default_features": true,
-        "target": null, "kind": "normal", "registry": null, "package": null,
-    }])
-}
-
-fn private(name: &str) -> String {
-    format!("{name} = {{ version = \"1\", {PRIVATE} }}\n")
 }
 
 #[test]
@@ -509,6 +450,53 @@ fn a_workspace_needs_its_own_cargo_toml() {
     let end = text.find("[dependencies]").unwrap();
     fs::write(&file, format!("{}{}", &text[..start], &text[end..])).unwrap();
     world.add_fails(&["acme-x"], 1, &["belongs to the Cargo workspace of"]);
+}
+
+#[test]
+fn a_project_that_refuses_build_scripts_gets_none() {
+    let world = World::with_project("add-refuse");
+    world.publish_with_script("acme-x", METADATA);
+    world.package("y", &manifest("acme-y", METADATA));
+    world.publishes("y");
+    world.refuse_build_scripts();
+    let message = "auris.toml: build_scripts is \"refuse\", but acme-x 1.0.0 from auris-private has a build script";
+    world.add_fails(&["acme-x"], 1, &[message]);
+    // The option allows it for one time, and the setting refuses it for the project.
+    world.add_fails(&["acme-x", "--allow-build-scripts"], 1, &[message]);
+    assert!(!world.ran());
+    world.adds(&["acme-y"]);
+}
+
+#[test]
+fn a_checkout_in_the_variable_has_to_be_there() {
+    let world = World::with_project("add-variable");
+    world.package("y", &manifest("acme-y", METADATA));
+    world.publishes("y");
+    let add = |folder: &str| {
+        let mut command = world.auris("device", &["add", "tiny", "--registry", "crates-io"]);
+        command
+            .env("AURIS_CHECKOUT", world.0.join(folder))
+            .output()
+            .unwrap()
+    };
+    let output = add("no-such");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("there is no checkout of auris-private in"),
+        "{said}"
+    );
+    fs::rename(
+        world.0.join("home/auris-packages"),
+        world.0.join("elsewhere"),
+    )
+    .unwrap();
+    let output = add("elsewhere");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && !said.contains("no checkout"),
+        "{said}"
+    );
 }
 
 #[test]

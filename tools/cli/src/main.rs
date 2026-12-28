@@ -29,6 +29,7 @@ mod report;
 mod serial;
 mod setup;
 mod shell;
+mod sources;
 mod start_key;
 mod toolchain;
 mod ui;

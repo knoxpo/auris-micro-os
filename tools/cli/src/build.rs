@@ -21,7 +21,7 @@ use crate::{
     program::Program,
     project::{self, Project, problems_json},
     report::{Budget, Report},
-    start_key,
+    sources, start_key,
     toolchain::Toolchain,
     ui,
 };
@@ -145,7 +145,8 @@ fn compile(
     let toolchain = Toolchain::find()?;
 
     ui::step(1, 3, "the program");
-    let metadata = toolchain.metadata(&project.folder, locked, &feature("auris", layout))?;
+    let mut arguments = feature("auris", layout);
+    let metadata = toolchain.metadata(&project.folder, locked, &arguments)?;
     let packages = Packages::new(&metadata);
     let out = packages.target_folder().join("auris");
     let flash_file = out.join(FLASH_FILE);
@@ -155,6 +156,8 @@ fn compile(
     remove(&report_file)?;
     fs::create_dir_all(&out)
         .map_err(|e| Failure::failed(format!("cannot create {}: {e}", out.display())))?;
+    arguments.extend(locked.then(|| "--locked".into()));
+    sources::check(here, project, &metadata, &arguments, json)?;
     let system = packages.system()?;
     let root = packages.root()?;
     let name = root["name"].as_str().unwrap_or_default();
@@ -458,7 +461,7 @@ fn check_c_code(manifests: &[&str]) -> Result<(), Failure> {
     refuse(problems)
 }
 
-fn refuse(problems: Vec<auris_board::Problem>) -> Result<(), Failure> {
+pub fn refuse(problems: Vec<auris_board::Problem>) -> Result<(), Failure> {
     if problems.is_empty() {
         return Ok(());
     }

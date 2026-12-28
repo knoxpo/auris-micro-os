@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::Value;
 
-use crate::{new::BUILT_FROM, output::Failure, toolchain::Built};
+use crate::{add::CRATES_IO, new::BUILT_FROM, output::Failure, toolchain::Built};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version before the first release.
@@ -103,9 +103,7 @@ impl<'a> Packages<'a> {
                 "the project has to use the auris package, and only one version of it. Compare [dependencies] in Cargo.toml with a new project from `auris new`",
             ));
         };
-        // <system>/crates/auris/Cargo.toml
-        let folder = Path::new(text(auris, "manifest_path")).ancestors().nth(3);
-        let folder = folder.unwrap_or(Path::new("")).to_owned();
+        let folder = system_folder(auris).to_owned();
         let local = auris["source"].is_null();
         if local {
             same_folder(&folder, BUILT_FROM.map(Path::new))?;
@@ -121,6 +119,34 @@ impl<'a> Packages<'a> {
             local,
             source,
         })
+    }
+
+    /// The IDs of the packages of Auris, and of all that they need, also for their build scripts. A
+    /// [patch] can put any package in the place of one of those, so only what is from crates.io or the
+    /// repository of Auris counts.
+    pub fn brought_by_auris(&self) -> HashSet<&'a str> {
+        let Some(auris) = self.by_name("auris") else {
+            return HashSet::new();
+        };
+        let folder = system_folder(auris);
+        let is_part = |p: &&Value| is_auris(p, folder);
+        let mut found: HashSet<_> = self.all().filter(is_part).map(|p| text(p, "id")).collect();
+        let mut open: Vec<_> = found.iter().copied().collect();
+        while let Some(id) = open.pop() {
+            let node = list(&self.metadata["resolve"], "nodes").find(|n| text(n, "id") == id);
+            for id in node.into_iter().flat_map(|n| list(n, "deps")) {
+                let id = text(id, "pkg");
+                // The macros also use a package in `tools`.
+                let is_known = |p: &Value| {
+                    text(p, "source") == CRATES_IO
+                        || Path::new(text(p, "manifest_path")).starts_with(folder)
+                };
+                if self.by_id(id).is_some_and(is_known) && found.insert(id) {
+                    open.push(id);
+                }
+            }
+        }
+        found
     }
 
     /// The Cargo.toml of every package in the program that says what it needs from Auris, and of the
@@ -285,6 +311,12 @@ impl<'a> Packages<'a> {
         found.dedup();
         found
     }
+}
+
+/// The repository of Auris, from <repository>/crates/auris/Cargo.toml.
+fn system_folder(auris: &Value) -> &Path {
+    let manifest = Path::new(text(auris, "manifest_path"));
+    manifest.ancestors().nth(3).unwrap_or(Path::new(""))
 }
 
 /// Whether its metadata has the mark for C code.
