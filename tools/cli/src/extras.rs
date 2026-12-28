@@ -29,7 +29,7 @@ pub const EXTRAS: [Extra; 4] = [
             "bluedroid",
         ],
         known: &["trouble-host", "esp-phy"],
-        features: &["bluetooth", "connect"],
+        features: &["bluetooth", "bluetooth-signal", "connect"],
     },
     Extra {
         name: "ADC",

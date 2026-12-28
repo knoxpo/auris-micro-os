@@ -254,7 +254,7 @@ impl<'a> Raw<'a> {
     }
 
     /// Both sides have not heard from each other for too long.
-    fn breaks_off(&self) {
+    pub fn breaks_off(&self) {
         let side = self.side();
         assert!(side.connected.replace(false));
         side.held.take();

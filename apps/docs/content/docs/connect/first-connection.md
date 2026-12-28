@@ -3,6 +3,7 @@ description: Run the bluetooth example on the ESP32, then connect and pair with 
 branch: phase/6-connect
 code:
   - examples/esp32/bluetooth/src/main.rs
+  - examples/esp32/bluetooth/src/record.rs
   - examples/esp32/bluetooth/build.rs
   - scripts/run.sh
 ---
@@ -51,6 +52,10 @@ bluetooth: ok, one connection has lasted 3600 s
 ```
 
 [What was measured](measured.md) has the result of our run.
+
+## If the connection is lost
+
+Two connections with an iPhone were lost, after 95 seconds and after 51 minutes. We do not know why yet. So the board also prints the strength of the signal each minute, and at the end of each connection the last 60 values, when the phone was last heard, and how long the radio paused. [Lost connections](../../../../../docs/lost-connections.md) says what these lines mean, and has a short plan for tests with an iPhone.
 
 ## If pairing fails
 

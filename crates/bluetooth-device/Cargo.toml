@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# `Phone::signal`. Every device with it is about 400 bytes larger, also one that never asks.
+signal = []
+
 [lib]
 # The tests need the decorators, so they are with the auris package.
 test = false

@@ -27,6 +27,8 @@ async = [
 ]
 # The module `bluetooth`, for a Bluetooth device with services. It runs in async tasks.
 bluetooth = ["async", "auris-start-esp32?/bluetooth", "dep:auris-bluetooth-device"]
+# How strong the signal of a phone is, with `Phone::signal`.
+bluetooth-signal = ["bluetooth", "auris-bluetooth-device/signal"]
 # The module `connect`, for the messages between a device and an app. They go over Bluetooth.
 connect = ["bluetooth", "dep:auris-connect"]
 # The flash layout, if it is not that of Micro. `auris build` chooses it from `auris.toml`, so a
@@ -57,6 +59,10 @@ required-features = ["bluetooth"]
 [[test]]
 name = "phone_shares"
 required-features = ["bluetooth"]
+
+[[test]]
+name = "lost_phones"
+required-features = ["bluetooth-signal"]
 
 [[test]]
 name = "stuck_phones"

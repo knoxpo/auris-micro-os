@@ -3,7 +3,7 @@
 use auris_chip_esp32::flash::RomFlash;
 use auris_kernel::ThreadCx;
 use auris_kernel_esp32::flash::WindowedFlash;
-pub use auris_radio_esp32::{HeapUse, Radio, StartError, heap_use};
+pub use auris_radio_esp32::{HeapUse, Radio, StartError, heap_use, longest_pause};
 
 /// See `auris::bluetooth::start`.
 pub fn start(cx: &ThreadCx) -> Result<Radio, StartError> {

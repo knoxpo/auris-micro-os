@@ -12,4 +12,4 @@ test = false
 bench = false
 
 [dependencies]
-auris = { workspace = true, features = ["esp32", "bluetooth"] }
+auris = { workspace = true, features = ["esp32", "bluetooth-signal"] }

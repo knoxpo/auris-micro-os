@@ -112,6 +112,8 @@ struct Here {
     packets: Packets,
     /// It ends because of its packets.
     is_stuck: bool,
+    /// When the phone last sent data or took a packet, as far as the host has read that.
+    heard: Instant,
 }
 
 /// A connection that has to end.
@@ -120,6 +122,14 @@ pub struct End {
     pub connection: ConnHandle,
     /// The phone took no packets, or asked too much without taking the answers.
     pub is_stuck: bool,
+}
+
+/// When a phone was last heard. See [`Hci::heard`](crate::Hci::heard).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heard {
+    pub at: Instant,
+    /// The connection has ended, so this does not change any more.
+    pub is_over: bool,
 }
 
 /// What becomes of a packet for a phone.
@@ -149,6 +159,8 @@ pub(crate) struct Pairing {
     claim: Cell<Option<Claim>>,
     asks: Cell<bool>,
     pause: Cell<bool>,
+    /// The connection that ended last, and when its phone was last heard.
+    ended: Cell<Option<(Handle, Instant)>>,
 }
 
 /// What happens to a packet.
@@ -177,6 +189,7 @@ impl Pairing {
             claim: Cell::new(None),
             asks: Cell::new(false),
             pause: Cell::new(false),
+            ended: Cell::new(None),
         }
     }
 
@@ -187,6 +200,7 @@ impl Pairing {
         self.later.set([None; 2]);
         self.claim.set(None);
         self.pause.set(false);
+        self.ended.set(None);
     }
 
     fn here(&self, connection: Handle) -> Option<Here> {
@@ -224,14 +238,28 @@ impl Pairing {
                 gone: false,
                 packets: Packets::NONE,
                 is_stuck: false,
+                heard: Instant::now(),
             }));
         }
     }
 
     fn disconnected(&self, connection: Handle) {
         for place in &self.connections {
-            take_if(place, |here| here.connection == connection);
+            if let Some(here) = take_if(place, |here| here.connection == connection) {
+                self.ended.set(Some((connection, here.heard)));
+            }
         }
+    }
+
+    pub fn heard(&self, connection: Handle) -> Option<Heard> {
+        let here = self.here(connection).map(|here| Heard {
+            at: here.heard,
+            is_over: false,
+        });
+        here.or_else(|| {
+            let ended = self.ended.get().filter(|ended| ended.0 == connection);
+            ended.map(|(_, at)| Heard { at, is_over: true })
+        })
     }
 
     /// The program has to do something first.
@@ -438,7 +466,12 @@ impl Pairing {
         let (entries, _) = packet.get(4..).unwrap_or_default().as_chunks();
         for &[low, high, a, b] in entries {
             let count = u16::from_le_bytes([a, b]);
-            self.change(handle(low, high), |here| here.packets.taken(count, now));
+            self.change(handle(low, high), |here| {
+                here.packets.taken(count, now);
+                if count > 0 {
+                    here.heard = now;
+                }
+            });
         }
     }
 
@@ -544,6 +577,7 @@ impl Pairing {
     /// Data from a phone.
     pub fn data(&self, packet: &mut [u8], now: Instant, is_open: bool) -> Go {
         let connection = handle(packet[1], packet[2]);
+        self.change(connection, |here| here.heard = now);
         let Some(here) = self.stays(connection) else {
             return Go::Not;
         };

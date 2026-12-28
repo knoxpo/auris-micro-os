@@ -25,6 +25,7 @@
 
 mod calibration;
 mod heap;
+mod pauses;
 mod queue;
 mod report;
 
@@ -50,7 +51,7 @@ pub use {
     controller::{MAX_PACKET, Radio, SendError, StartError, replaced_functions},
     packet::{Packet, dropped_reports},
     phy::Calibration,
-    services::heap_use,
+    services::{heap_use, longest_pause},
 };
 
 /// For a test that takes the place of the closed library. It cannot also start the radio.

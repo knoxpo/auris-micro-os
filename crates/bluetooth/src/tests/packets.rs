@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     packets::MOST_WAITING,
-    pairing::{End, Go},
+    pairing::{End, Go, Heard},
 };
 
 /// A message about values that asks for one, and one that writes a value and wants no answer.
@@ -521,4 +521,35 @@ fn a_program_that_is_no_device_sees_the_places_of_the_controller() {
     for _ in 0..100 {
         assert_eq!(send(&hci, 1), Some(Ok(())));
     }
+}
+
+#[test]
+fn when_a_phone_was_last_heard() {
+    let pairing = Pairing::new();
+    let at = |ms| Instant::from_millis(100_000_u64 + ms);
+    let heard = |at, is_over| Some(Heard { at, is_over });
+    let packet = |from| [2, from, 0x20, 7, 0, 3, 0, 4, 0, 0x0A, 3, 0];
+    assert_eq!(pairing.heard([1, 0]), None);
+    pairing.connected(1, 0);
+    pairing.connected(2, 0);
+    assert_eq!(pairing.heard([1, 0]), heard(Instant::now(), false));
+    pairing.data(&mut packet(1), at(10), false);
+    pairing.data(&mut packet(2), at(20), false);
+    assert_eq!(pairing.heard([1, 0]), heard(at(10), false));
+
+    // It takes packets. A report about none says nothing about the phone.
+    pairing.taken(&[4, 0x13, 5, 1, 1, 0, 1, 0], at(30));
+    assert_eq!(pairing.heard([1, 0]), heard(at(30), false));
+    pairing.taken(&[4, 0x13, 5, 1, 1, 0, 0, 0], at(40));
+    assert_eq!(pairing.heard([1, 0]), heard(at(30), false));
+
+    // It ends, and then another phone gets the number.
+    pairing.event(&[4, 0x05, 4, 0, 1, 0, 8]);
+    assert!(pairing.take_pause(), "the program has a turn before that");
+    assert_eq!(pairing.heard([1, 0]), heard(at(30), true));
+    assert_eq!(pairing.heard([2, 0]), heard(at(20), false));
+    pairing.connected(1, 0);
+    assert_eq!(pairing.heard([1, 0]), heard(Instant::now(), false));
+    pairing.reset();
+    assert_eq!(pairing.heard([1, 0]), None);
 }
