@@ -16,7 +16,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | none | Not started |
-| M5 Packages and power | 1 of 7 | `auris build` checks what a package says about itself |
+| M5 Packages and power | 2 of 7 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. The power service is partly done |
 | M6 to M10 | none | Not started |
 
 **Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
@@ -231,26 +231,28 @@ the same work as an item from the PRD, the two are joined then.
   The settings are those of the example in section 9.2 of the PRD. `profiles`, `uses`, `buffer_bytes`, `target` of a board, and the types `analog-input` and `i2c` were added to them.
   Not covered: what a driver says about its stack, buffers and heap is not compared with anything, and neither are `interrupt` and `exclusive`. Auris has no device interface yet, so that check was seen only with made-up packages. The checks for a missing bus or analog input were seen only with made-up targets. A board file cannot name the driver of another package yet.
 - [ ] Private registry
-- [ ] C driver. *Partly done.*
+- [x] C driver
   Done when: a package with C source of its own, a build script and a Rust adapter builds with `auris build` in a project outside this repository, and passes its tests on the computer and on the ESP32. Between C and Rust there are only fixed-width types, opaque handles, explicit sizes and status codes. The adapter gives the C code its bus and its delay. The metadata, the build report and the page of the package say that it contains C, which shares the memory of the firmware and can corrupt it.
   Works on the computer: `auris-sht3x`, a driver in C for a temperature and humidity sensor, with a simulated sensor. Every answer that a sensor can send, every damaged bit, each failed transfer, and each wrong pointer, length and size at the border has a test.
   In programs: `scripts/project_test.sh` builds a project with such a package outside this repository. The report names it and its C file, and no path of the computer is in the program. The C library, C code without the mark in the metadata, a missing C compiler, a header outside `src`, two packages with a C function of the same name, `_Thread_local` and constructors are each refused.
   In the emulator: `c-driver-test` passes, with two threads in the C code at once and one that comes in between about 600 times. A kernel that did not restore the chip's register for loops was noticed.
-  Missing: `c-driver-test` on the ESP32, and a real sensor. A [page](c-drivers.md) describes such packages. C++ is not built, and stays behind a wrapper in C.
+  On the ESP32: `c-driver-test` passes, with [these results](../benchmarks/phase-5-esp32.txt).
+  Not covered: a real sensor. A [page](c-drivers.md) describes such packages. C++ is not built, and stays behind a wrapper in C.
 - [ ] Power service. *Partly done.*
   Done when: `[services.power]` in `auris.toml` chooses battery or mains, and a wrong setting is refused with its line and reason. A program on a battery gets the voltage, never a percentage, and an answer whether there is enough power, by rules that are tested on the computer with made-up times and voltages. The same program builds for mains without ADC code. Drivers and services can hold wake locks with a name, and `auris inspect power` lists them. The [proposal](../proposals/power-service.md) has the details.
   Works on the computer: `crates/power` has the rules, and its tests make up the time and the voltage. `tools/board/tests/power.rs` has each setting that is accepted and each that is refused. The [page](power.md) describes the service.
   Works in the emulator: the `power` example prints `mains` and yes when it is built for mains. Built for a battery it says no, because the emulator has no ADC and so there is no voltage.
   Missing: wake locks and `auris inspect power`. They keep a chip awake, and Auris has no sleep yet. A fuel gauge has no driver either, so no program can show a percentage.
 - [ ] **D-01** One native driver and one C driver installed as packages and tested
-  Open: both on the ESP32. The C driver is ready for that run.
+  The C driver passes on the ESP32 with a simulated sensor. Open: a native driver and the C driver, both installed as packages in one project outside this repository, on the ESP32.
 - [ ] **P-01** Battery and mains builds work, and turning power off removes its code. *Partly done.*
   Done when: `scripts/project_test.sh` builds one program for a battery and for mains, and finds no power code in a program without the service. On the ESP32, the `power` example shows the voltage of a real battery next to that of a multimeter, changes its answer at both limits, and says mains when it is built for that. The record says whether the factory has stored a measurement of that chip's ADC, whether the board file had a calibration, and how far off the voltage was.
   Works: `scripts/project_test.sh` builds the `power` example both ways. The one for a battery holds the code of the service and the ADC, and the one for mains holds neither. The `buttons` example with the service added and taken out again gives the same image as before, to the last byte, and everything in it is on [the list](../scripts/buttons_only.py).
-  Missing: everything on the ESP32.
+  On the ESP32: the `power` example starts for a battery and for mains, and says mains when it is built for that, with [these results](../benchmarks/phase-5-esp32.txt).
+  Missing: a real battery next to a multimeter, and the answer at both limits.
 - [ ] **R-01** The same source gives the same unsigned image on two computers
 
-  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench`, `bluetooth` and `c-driver-test`, which has C code, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and a start of the changed images on the ESP32.
+  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench`, `bluetooth` and `c-driver-test`, which has C code, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and on the ESP32 a start of the changed `bluetooth`. The changed `hello`, `bench` and `c-driver-test` start there.
 
 ### M6 Auris Connect, over Bluetooth
 

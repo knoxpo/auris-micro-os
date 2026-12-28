@@ -1,0 +1,14 @@
+Phase 5 on the ESP32, 28 December 2026, commit 74a8f67c2097, profile micro.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it.
+
+c-driver-test        all 8 checks passed, with a simulated sensor. Another thread came in between 1008 times.
+                     Two threads in the C code at once: 100 of 100 rounds right. Stack used: 960 of 4096 bytes
+power, for a battery starts. It reads the open pin as 805 to 1104 mV, says "not calibrated" and "Low",
+                     and "no" to an update. These voltages mean nothing, because no battery is connected
+power, for mains     says "mains", and "yes" to an update
+kernel-test          0 failed, 0 skipped
+hello                printed every second, up to 9 s
+bench                starts, and names all 7 devices as missing
+
+power for mains was built in a copy in which only the source in auris.toml was changed.
+Not tested: a real battery beside a multimeter, the answer at both limits, and a real SHT3x sensor.
