@@ -92,7 +92,7 @@ result from there says nothing about the hardware.
 [an hour](benchmarks/bluetooth-hour-iphone-227fd1c.txt).
 [This page](apps/docs/content/docs/connect/first-connection.md) shows how to try it. With the
 feature `bluetooth` of the `auris` package, [your program](apps/docs/content/docs/connect/device.md) can have
-it too, but no phone has tried that interface yet. Images with the radio hold Espressif's closed libraries, and
+it too, but there is no successful test of that with a phone yet. Images with the radio hold Espressif's closed libraries, and
 [a list](ports/esp32/radio/ORIGIN.md) says which, and what is still open about their licences.
 
 To start a project of your own, in a folder outside this one:

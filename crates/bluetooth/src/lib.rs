@@ -10,8 +10,9 @@
 //!   [`Link::fill_random`] instead, which fails rather than give a number that could be guessed.
 //! - A time for pairing. The host answers whoever asks to pair. Here nobody can start to pair, except
 //!   for as long as [`Hci::allow_pairing_until`] says.
-//! - A check of messages about values. TrouBLE 0.7.0 panics on one that is too short, and accepts a limit
-//!   for the length of messages that is below the least one of Bluetooth, even 0.
+//! - A check of messages about values. TrouBLE 0.7.0 panics on one that is too short and on one question
+//!   with a long UUID, and accepts a limit for the length of messages that is below the least one of
+//!   Bluetooth, even 0.
 #![no_std]
 
 use core::{
@@ -109,6 +110,7 @@ pub struct Hci<L> {
     /// How many random numbers the host has asked for and not received.
     random_asked: Cell<u8>,
     pairing_until: Cell<Instant>,
+    takes_answers: bool,
     /// The task that reads. It also gives the host its random numbers.
     reader: RefCell<Option<Waker>>,
 }
@@ -123,7 +125,18 @@ impl<L: Link> Hci<L> {
             credits_refused: Cell::new(0),
             random_asked: Cell::new(0),
             pairing_until: Cell::new(Instant::MIN),
+            takes_answers: true,
             reader: RefCell::new(None),
+        }
+    }
+
+    /// For a device that never asks for the values of others. It drops answers and notifications. The host
+    /// would keep up to 8 of them for each connection, even after its end, and nobody would read them.
+    /// With two connections, no memory for packets would be left.
+    pub fn without_answers(self) -> Self {
+        Self {
+            takes_answers: false,
+            ..self
         }
     }
 
@@ -199,7 +212,7 @@ impl<L: Link> Hci<L> {
                     if starts_pairing(to) && Instant::now() >= self.pairing_until.get() {
                         refuse_pairing(to);
                     }
-                    check_values(to);
+                    check_values(to, self.takes_answers);
                     return Poll::Ready(Ok(packet.len()));
                 }
                 _ => return Poll::Ready(Ok(packet.len())),
@@ -277,13 +290,16 @@ const VALUES: [u8; 2] = [4, 0];
 /// The least limit for the length of a message about values.
 const LEAST_LIMIT: u16 = 23;
 
-/// Drops a message about values that is too short for its kind, and raises a limit that is too low.
-fn check_values(packet: &mut [u8]) {
+/// Drops a message about values that the host cannot read without a panic, and raises a limit that is too low.
+/// Drops answers too, if nobody takes them.
+fn check_values(packet: &mut [u8], takes_answers: bool) {
     if continues(packet) || packet.get(7..BEFORE_MESSAGE) != Some(&VALUES) {
         return;
     }
     let length = u16::from_le_bytes([packet[5], packet[6]]);
     let good = match &mut packet[BEFORE_MESSAGE..] {
+        // Everything that the side with the values sends has an odd number.
+        [kind, ..] if !takes_answers && *kind % 2 == 1 => false,
         // A request for a limit, or the answer to one. No controller cuts it in two without need.
         [2 | 3, rest @ ..] => match rest {
             [low, high, ..] if length >= 3 => {
@@ -293,6 +309,8 @@ fn check_values(packet: &mut [u8]) {
             }
             _ => false,
         },
+        // Find groups, such as services, with a long UUID. The host reads one byte behind the end.
+        [0x10, ..] if length == 21 => false,
         [kind, ..] => length >= least_length(*kind),
         [] => false,
     };
@@ -306,10 +324,10 @@ fn least_length(kind: u8) -> u16 {
     match kind {
         // Find values of a type.
         0x06 => 7,
-        // Find or read in a range, read from a place on, and prepare a write.
-        0x04 | 0x08 | 0x0C | 0x10 | 0x16 => 5,
-        // Read, and write with and without an answer.
-        0x0A | 0x12 | 0x52 => 3,
+        // An error, and find or read in a range, read from a place on, and prepare a write.
+        0x01 | 0x04 | 0x08 | 0x0C | 0x10 | 0x16 => 5,
+        // Read one value or several, and write with and without an answer.
+        0x0A | 0x12 | 0x20 | 0x52 => 3,
         // End a long write.
         0x18 => 2,
         _ => 1,

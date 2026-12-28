@@ -25,6 +25,8 @@ pub struct Side {
     data: RefCell<VecDeque<Vec<u8>>>,
     /// The packets of data from the other side, if a test wants to see them.
     pub heard: RefCell<Option<Vec<Vec<u8>>>>,
+    /// Its own host gets none of them. It would keep answers that it has not asked for.
+    pub deaf: Cell<bool>,
     waker: RefCell<Option<Waker>>,
     advertises: Cell<bool>,
     /// What everyone sees, and what the device tells to those who ask.
@@ -237,8 +239,10 @@ impl Link for Controller<'_> {
                     if let Some(heard) = &mut *peer.heard.borrow_mut() {
                         heard.push(packet.clone());
                     }
-                    peer.data.borrow_mut().push_back(packet);
-                    peer.wake();
+                    if !peer.deaf.get() {
+                        peer.data.borrow_mut().push_back(packet);
+                        peer.wake();
+                    }
                 }
                 self.me().event(&[4, 0x13, 5, 1, *connection, 0, 1, 0]);
             }

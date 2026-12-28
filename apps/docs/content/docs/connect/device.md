@@ -8,7 +8,7 @@ code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates
 
 With the feature `bluetooth`, a program can show itself to phones under a name, offer values to read and write, and send new ones.
 
-**No phone has tried this interface yet.** It was tested on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
+**There is no successful test with a phone yet.** An iPhone that knew an older version of the example [said that the handle is invalid](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid). It was tested on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. In the emulator, it passes only [with a change for the test](host.md#what-was-tested). The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
 
 ## A lamp
 
@@ -113,12 +113,25 @@ Two limits matter for a product:
 
 In the `bluetooth` example, a second connection takes 896 bytes more of the main data RAM. The controller allows 3, and more do not compile. What it needs itself for a second phone was not measured.
 
+## When you change the values
+
+A phone remembers the services and values of a device, and the number of each one, its **handle**. If a new version of your program adds, removes or moves a value, those numbers can change.
+
+Each device tells phones about that, and your program does nothing for it:
+
+- **Service Changed** says that the layout can change. So a phone that has not bonded should look again on each connection. The device never sends it, because the layout stays the same while the program runs.
+- **A hash of the layout** is different for another layout. A phone can compare it with the one it remembers. It says nothing about the values. It also stays the same if you only change `paired`, or the type of a value.
+
+This was tested with simulated phones, not with a real one. It does not help a phone that remembers a version from before this was added. [What you can do then](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid)
+
+Add a new value at the end of the last service. Then the older ones keep their numbers. Anything after a new value moves.
+
 ## What it needs
 
 | | |
 |---|---|
-| Flash | 391 KiB for the whole `bluetooth` example |
-| Main data RAM | 50,044 bytes in that example, with all stacks |
+| Flash | 394 KiB for the whole `bluetooth` example |
+| Main data RAM | 50,684 bytes in that example, with all stacks |
 | Upper data RAM | 49,152 bytes, for the radio |
 | Stack of the thread | 16 KiB. The older version of the example used 12,352 bytes |
 
@@ -129,6 +142,6 @@ A program without the feature holds none of it. The first three are [from the bu
 - Stored keys, and addresses that change. So the device can be recognised by its address
 - A code to type in when pairing
 - Values over 248 bytes in one write or notification
-- More than 10 values with `notify` in one device. They do not compile
+- More than 9 values with `notify` in one device. They do not compile
 - A name that changes while the program runs
 - The side of the phone: a device cannot connect to another one

@@ -1,0 +1,33 @@
+Every Bluetooth device now has Service Changed, a hash of its layout and Central Address Resolution.
+Built on 28 December 2026.
+settings builds: before at 0d988d710f96, after at 6fe5c7dd6c69, example `bluetooth`, profile micro
+settings compiler and image: as in bluetooth-api-125b27cdd7a7.txt
+NOT RUN ON A BOARD, and no phone has tried it. These are sizes from the build
+
+SIZES in bytes
+                               before    after
+image                          400496   403680
+code in flash                  297016   300160
+constants in flash              40392    40424
+main data RAM, zeroed at start  42180    42820
+largest frame of the task        3776     3824  of the 16384 bytes of stack
+`hello`, without Bluetooth      41856    41856
+
+BUILDING THE TABLE IN A FUNCTION OF ITS OWN, tried and not kept
+                                kept    tried
+image                          403680   403040
+main data RAM, zeroed at start  42820    42052
+frames that add up               3824     5872  3696 of the task and 2176 of the function
+With 40 more values in the example, these frames are 8272 and 21552 bytes. So a large device would need
+far more stack.
+
+IN THE EMULATOR, not hardware
+`async-test` DOES NOT END as it is committed. The emulator loses an alarm whose time has already passed:
+the timer is on, its time is over, and no interrupt came. The version before does the same after a
+change that only moves its timing. The roadmap already names this fault, for `flash-test`.
+With a change for this test only, which never sets an alarm in the past, both versions pass:
+                                    before    after
+time of the two phones in ms          1121     1121
+heap                                 43472    44096
+stack of main                        30476    33836
+The stack of main was 32768 bytes, which is too little now. It is 36864 since the commit after this one.

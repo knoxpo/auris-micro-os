@@ -4,7 +4,7 @@ use auris::bluetooth;
 
 #[bluetooth::device(name = "Lamp")]
 pub struct Lamp {
-    //~ error at `Lamp`: evaluation panicked: a Bluetooth device has at most 10 values with `notify`
+    //~ error at `Lamp`: evaluation panicked: a Bluetooth device has at most 9 values with `notify`
     light: Light,
     other: Other,
 }
@@ -35,6 +35,4 @@ pub struct Other {
     c: u8,
     #[value(uuid = 4, notify)]
     d: u8,
-    #[value(uuid = 5, notify)]
-    e: u8,
 }

@@ -34,14 +34,19 @@ struct Battery {
 
 type FaultsDevice<'d, 'a> = Device<'d, Faults, Controller<'a>>;
 
-/// Sends a message about values as phone 1, below its host, and gives what the device answers.
-async fn say(air: &Air, message: &[u8]) -> Vec<u8> {
-    air.0[1].heard.replace(Some(Vec::new()));
+/// Sends a message about values as phone 1, below its host.
+async fn send(air: &Air, message: &[u8]) {
     let length = message.len() as u8;
     let packet = [&[2, 0x40, 0, length + 4, 0, length, 0, 4, 0], message].concat();
     let phone = Controller { air, me: 1 };
     let sent = poll_fn(|cx| phone.poll_send(cx, &packet)).await;
     assert_eq!(sent, Ok(()));
+}
+
+/// The same, and gives what the device answers.
+pub async fn say(air: &Air, message: &[u8]) -> Vec<u8> {
+    air.0[1].heard.replace(Some(Vec::new()));
+    send(air, message).await;
     Timer::after_millis(5).await;
     let heard = air.0[1].heard.take().unwrap();
     // Without the notifications.
@@ -128,6 +133,11 @@ async fn device_steps(device: &FaultsDevice<'_, '_>, air: &Air) {
     // And everything still works.
     let phone = device.advertise().await.unwrap();
     while disconnected(phone.next().await).is_none() {}
+    drop(phone);
+
+    // 5. Every kind of message.
+    let phone = device.advertise().await.unwrap();
+    while disconnected(phone.next().await).is_none() {}
 }
 
 async fn phone_steps(air: &Air, stack: &PhoneStack<'_, '_>) {
@@ -166,9 +176,10 @@ async fn phone_steps(air: &Air, stack: &PhoneStack<'_, '_>) {
 
     // 3. Finds where to subscribe, and does it.
     let subscribe = async || {
+        // The first place is that of Service Changed.
         let found = say(air, &[8, 1, 0, 0xFF, 0xFF, 0x02, 0x29]).await;
-        assert_eq!(found[..2], [9, 4]);
-        assert_eq!(say(air, &[0x12, found[2], 0, 1, 0]).await, [0x13]);
+        assert_eq!((&found[..2], found.len()), (&[9, 4][..], 2 + 2 * 4));
+        assert_eq!(say(air, &[0x12, found[6], 0, 1, 0]).await, [0x13]);
         Timer::after_millis(10).await;
     };
     let phone = connect(stack).await;
@@ -200,6 +211,29 @@ async fn phone_steps(air: &Air, stack: &PhoneStack<'_, '_>) {
     end(&phone).await;
     drop(phone);
     let phone = connect(stack).await;
+    phone.disconnect();
+    end(&phone).await;
+    drop(phone);
+
+    // 5. Each kind that there can be, in each length up to the usual limit and in some above it. A new version
+    // of the host may read other kinds, or read them in another way.
+    let phone = connect(stack).await;
+    air.0[1].deaf.set(true);
+    let every_handle = [1, 0, 0xFF, 0xFF, 0, 0x28];
+    let fills: [&[u8]; 4] = [&[0], &[1, 0], &[0xFF], &every_handle];
+    for kind in 0..=0xFF {
+        for fill in fills {
+            for length in (0..=23).chain([64, 246]) {
+                let rest = fill.iter().copied().cycle().take(length);
+                let message: Vec<u8> = [kind].into_iter().chain(rest).collect();
+                send(air, &message).await;
+                Timer::after_micros(20).await;
+            }
+        }
+        // The device still answers.
+        let answer = say(air, &[0x0A, 0xFF, 0xFF]).await;
+        assert_eq!(answer, [1, 0x0A, 0xFF, 0xFF, 1], "{kind:#04x}");
+    }
     phone.disconnect();
     end(&phone).await;
 }
