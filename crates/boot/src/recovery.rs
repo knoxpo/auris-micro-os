@@ -103,6 +103,8 @@ pub enum Reason {
     Flash = 6,
     /// The slot does not hold the image of the record, or not a program that can be loaded.
     WrongImage = 7,
+    /// Signed start is on, and the program is not signed with the key of the bootloader.
+    NotSigned = 8,
 }
 
 impl<'a> Request<'a> {
@@ -217,6 +219,7 @@ impl Reply {
                 5 => Reason::Part,
                 6 => Reason::Flash,
                 7 => Reason::WrongImage,
+                8 => Reason::NotSigned,
                 _ => return None,
             }),
             _ => return None,
@@ -305,6 +308,10 @@ impl Recovery {
             }
             Request::Finish => {
                 let image = image?;
+                #[cfg(feature = "signed-start")]
+                if !crate::signed::is_signed(flash, start, &image).map_err(|_| Reason::Flash)? {
+                    return Err(Reason::NotSigned);
+                }
                 if !holds(flash, layout, Slot::A, &image).map_err(|_| Reason::Flash)? {
                     return Err(Reason::WrongImage);
                 }

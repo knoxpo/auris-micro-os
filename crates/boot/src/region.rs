@@ -201,4 +201,9 @@ impl<F: Flash, P: FnMut(), const N: usize> Flash for RegionFlash<'_, F, P, N> {
         self.check(false, offset, length as usize, 4)?;
         Ok(self.flash.loadable(offset, length)?)
     }
+
+    #[cfg(feature = "signed-start")]
+    fn start_key(&mut self) -> Option<&mut dyn crate::StartKey> {
+        self.flash.start_key()
+    }
 }

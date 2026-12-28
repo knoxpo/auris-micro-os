@@ -36,6 +36,8 @@ pub mod radio;
 pub mod second_timer;
 #[cfg(target_arch = "xtensa")]
 pub mod serial;
+#[cfg(all(target_arch = "xtensa", feature = "signed-start"))]
+pub mod signed_start;
 #[cfg(target_arch = "xtensa")]
 pub mod timer;
 #[cfg(target_arch = "xtensa")]

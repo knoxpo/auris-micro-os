@@ -1,8 +1,7 @@
 //! The Auris bootloader for the ESP32. The ROM loads it from 0x1000 and jumps to `_start`.
 //!
-//! `auris-boot` decides which slot to start. This file loads that slot and jumps to it. If no slot
-//! can start, it waits for a program on the serial line, and `auris-boot` decides what to write.
-//! It leaves the clocks as the ROM set them, so firmware sets up its own.
+//! `auris-boot` decides which slot to start, and this file loads it and jumps to it. If none can start,
+//! it waits for a program on the serial line. It leaves the clocks as the ROM set them.
 #![no_std]
 #![no_main]
 
@@ -78,8 +77,9 @@ extern "C" fn _start() -> ! {
         env!("CARGO_PKG_VERSION")
     );
 
-    // SAFETY: only this code is running: one core, interrupts not set up, nothing in flash
-    // in use.
+    #[cfg(feature = "signed-start")]
+    auris_chip_esp32::signed_start::show();
+    // SAFETY: only this code is running: one core, no interrupts, and nothing in flash is in use.
     let mut flash = unsafe {
         flash::unmap_all();
         RomFlash::new()

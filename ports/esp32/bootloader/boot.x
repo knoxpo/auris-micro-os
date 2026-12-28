@@ -21,6 +21,8 @@ SECTIONS
   {
     /* The number of the bootloader comes first, where `image::bootloader_number` looks for it. */
     KEEP(*(.auris.number))
+    /* Nothing, or the key of signed start, where `image::start_key` looks for it. */
+    KEEP(*(.auris.start_key))
     *(.rodata .rodata.* .srodata .srodata.*)
     *(.data .data.* .sdata .sdata.*)
     . = ALIGN(4);

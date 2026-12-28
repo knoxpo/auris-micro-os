@@ -153,6 +153,17 @@ pub fn bootloader_number<F: Flash>(flash: &mut F) -> Result<u32, F::Error> {
     Ok(auris_boot::bootloader_number(&mark))
 }
 
+/// Comes before the key of signed start.
+pub const START_KEY_MAGIC: &[u8; 8] = b"startkey";
+
+/// The SHA-256 of the key that programs have to be signed with, from the first bytes of a bootloader.
+/// None if signed start is off. It is behind the bootloader's number.
+pub fn start_key(bootloader: &[u8]) -> Option<[u8; 32]> {
+    let at = HEADER_LEN as usize + SEGMENT_HEADER_LEN as usize + BOOTLOADER_MARK_LEN;
+    let mark = bootloader.get(at..)?.strip_prefix(START_KEY_MAGIC)?;
+    mark.first_chunk().copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +175,17 @@ mod tests {
         b[..4].copy_from_slice(&address.to_le_bytes());
         b[4..].copy_from_slice(&length.to_le_bytes());
         b
+    }
+
+    #[test]
+    fn the_start_key_is_behind_the_number() {
+        let at = 24 + 8 + 12;
+        let mut bootloader = [0x5A; 84];
+        assert_eq!(start_key(&bootloader), None);
+        bootloader[at..at + 8].copy_from_slice(START_KEY_MAGIC);
+        assert_eq!(start_key(&bootloader), Some([0x5A; 32]));
+        assert_eq!(start_key(&bootloader[..83]), None);
+        assert_eq!(start_key(&bootloader[..30]), None);
     }
 
     /// The segments that the bare start program had on the real board.

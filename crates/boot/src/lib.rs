@@ -1,8 +1,7 @@
 //! The part of the Auris bootloader that is the same on every processor.
 //!
-//! It decides which slot to start and goes back to the last good one when an update
-//! fails. It knows nothing about the chip or the format of the program in a slot: a
-//! port supplies [`Flash`] and starts whatever [`choose`] returns.
+//! It decides which slot to start and goes back to the last good one when an update fails. A port
+//! supplies [`Flash`] and starts what [`choose`] returns. Nothing here knows the chip or its programs.
 //!
 //! Two kinds of record live in flash:
 //! - An image record in the last sector of each slot says how long the program is and
@@ -12,7 +11,6 @@
 //!
 //! A device without room for slot B has only the first kind. It starts slot A if that is whole, and
 //! otherwise nothing. There is no trial and no way back.
-//!
 //! When nothing can start, [`recovery`] takes a new program over a cable.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -28,19 +26,21 @@ pub use record::{
 pub use region::{READ_BEFORE_PAUSE, RangeError, Region, RegionError, RegionFlash};
 use sha2::{Digest, Sha256};
 
-/// Flash as the bootloader needs it. Offsets are from the start of flash.
-///
-/// `program` can only turn 1 bits into 0. Offsets and lengths passed here are always
-/// multiples of 4.
+/// Flash as the bootloader needs it. Offsets are from the start of flash. They and lengths are
+/// multiples of 4. `program` can only turn 1 bits into 0.
 pub trait Flash {
     type Error;
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), Self::Error>;
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error>;
     fn erase_sector(&mut self, offset: u32) -> Result<(), Self::Error>;
-    /// Whether the port could load the program of this length at `offset`. The hash has
-    /// already matched, so this catches a program that was made wrong, not damage.
+    /// Whether the port could load this program. Its hash has matched, so it was made wrong if not.
     fn loadable(&mut self, _offset: u32, _length: u32) -> Result<bool, Self::Error> {
         Ok(true)
+    }
+    /// The key that programs have to be signed with. Without one, every whole program may start.
+    #[cfg(feature = "signed-start")]
+    fn start_key(&mut self) -> Option<&mut dyn StartKey> {
+        None
     }
 }
 
@@ -418,7 +418,12 @@ fn holds<F: Flash>(
     }
 
     let mut hash = Sha256::new();
+    #[cfg(not(feature = "signed-start"))]
     hash_flash(flash, layout.slot(slot), image.length, &mut hash)?;
+    #[cfg(feature = "signed-start")]
+    if !signed::hash_image(flash, layout.slot(slot), image, &mut hash)? {
+        return Ok(false);
+    }
     let digest: [u8; 32] = hash.finalize().into();
     Ok(digest == image.sha256 && flash.loadable(layout.slot(slot), image.length)?)
 }
@@ -489,3 +494,8 @@ fn set_flag<F: Flash>(flash: &mut F, offset: u32) -> Result<bool, F::Error> {
     flash.read(offset, &mut back)?;
     Ok(back == record::SET)
 }
+
+#[cfg(feature = "signed-start")]
+mod signed;
+#[cfg(feature = "signed-start")]
+pub use signed::{SIGNATURE_LEN, SIGNED_BY, STATEMENT_LEN, Signature, StartKey, statement};
