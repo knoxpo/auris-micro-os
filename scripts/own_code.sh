@@ -10,8 +10,8 @@ nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtens
 # Everything else is refused, so a new package has to be added here on purpose.
 packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|embedded-hal(-async)?|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
-# What only a program that checks signatures may hold: the cryptography of RustCrypto.
-signature=auris-signature
+# What only a program that checks signatures or the label code may hold: the cryptography of RustCrypto.
+signature='auris-(signature|pairing)'
 signature_packages='base16ct|const-oid|crypto-bigint|der|ecdsa|elliptic-curve|ff|generic-array|group|hmac'
 signature_packages+='|p256|primeorder|rand[_-]core|rfc6979|sec1|signature|subtle|version_check|zeroize'
 # What only a program with the radio driver may hold: the package with the closed libraries, those
@@ -57,7 +57,7 @@ cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $prog
 for package in $programs; do
   packages=$(tree -p "$package")
   allowed=$packages_ok files_ok='' names_ok='' result="none from Espressif"
-  if grep -qx "$signature" <<<"$packages"; then allowed+="|$signature_packages"; fi
+  if grep -qxE "$signature" <<<"$packages"; then allowed+="|$signature_packages"; fi
   if grep -qxF "$async" <<<"$packages"; then allowed+="|$async_packages"; fi
   if grep -qxF "$bluetooth" <<<"$packages"; then
     allowed+="|$async_packages|$bluetooth_packages"
