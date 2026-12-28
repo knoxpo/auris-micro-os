@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 auris-boot.workspace = true
 auris-storage.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 # Where the settings are in each profile of the ESP32.

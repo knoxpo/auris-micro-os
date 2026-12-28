@@ -262,6 +262,8 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-storage",
+ "sha2 0.11.3",
+ "zeroize",
 ]
 
 [[package]]

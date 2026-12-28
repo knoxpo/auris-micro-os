@@ -13,17 +13,24 @@
 //!    answer to it already shows whether the code was right, so the try is in flash before.
 //! 4. [`Pairing::finish`] with the result. A phone gets its role only from there.
 //!
+//! A phone that comes back needs none of that. It shows its stored key, with [`KnownProof`].
+//!
 //! All times are in milliseconds since the start of the device. Use one [`Pairing`] beside the one
 //! [`Storage`], in the same thread.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod known;
 mod label;
 mod records;
 
 use auris_boot::Flash;
 use auris_storage::{Error, Kind, Storage};
 
+pub use known::{
+    CONTINUE, ConnectionKeys, FIRST, FIRST_PROVE, KnownPhones, KnownProof, Proved, SECOND,
+    SECOND_PROVE,
+};
 pub use label::{DeviceId, LabelCode};
 pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, phones, set_name};
 use records::{Place, count, erase_mark, is_resetting, mark_reset, places, set_count};
