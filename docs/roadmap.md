@@ -316,7 +316,7 @@ the same work as an item from the PRD, the two are joined then.
   Missing: a real battery next to a multimeter, and the answer at both limits.
 - [ ] **R-01** The same source gives the same unsigned image on two computers
 
-  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench`, `bluetooth` and `c-driver-test`, which has C code, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and on the ESP32 a start of the changed `bluetooth`. The changed `hello`, `bench` and `c-driver-test` start there.
+  Partly done: two unlike folders on one Mac give the same images of `hello`, `bench`, `bluetooth` and `c-driver-test`, which has C code, and the same bootloader. [What made them differ](same-image.md) is fixed. On the same Mac, a copy of the toolchain in another home folder gave the same hashes too, and `hello` and `kernel-test` start in the emulator. Open: `scripts/same_image_test.sh check` on a second computer, and on the ESP32 a start of the changed `bluetooth`. The changed `hello`, `bench` and `c-driver-test` start there. The hashes were stored again after `phase/4-ota-core` was merged. Nothing built from the merged source has run on the ESP32 yet.
 - [ ] **SH-01** The shell works on the board. No release has an open shell, and recorded, changed, repeated or foreign signatures run no command
 
 ### M6 Auris Connect, over Bluetooth
