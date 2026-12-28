@@ -299,6 +299,7 @@ the same work as an item from the PRD, the two are joined then.
   Also the device ID, the code on the label and the text of its QR code, from random numbers that the caller brings. No command makes them yet.
   **It checks no code, so it lets no phone in.** The longest wait of 5 minutes is not decided.
   Also step 3, stored Bluetooth keys, in `auris::bluetooth`. On the computer, with the real host as the device and as simulated phones, a known phone comes back after a restart without the button, and a new one does not get in. The power was cut at every write and erase while a phone is stored or removed. A stored key says only that it is the same phone as before. [What it does and what is missing](../proposals/connect-pairing.md#stored-bluetooth-keys).
+  Also step 5, the proof of a phone that comes back, and new Bluetooth keys for it. Tested on the computer and in the emulator, against a second version in Python. No expert has reviewed it, and it is not joined with the protocol or with Bluetooth, which still holds back the new keys. [What it does and what it does not give](../proposals/connect-pairing.md#the-proof-of-a-known-phone).
   Missing: the owner's decisions, the check of the label code, sealing, everything on the ESP32 and with a real phone, and the security review.
 - [ ] Permissions
 - [ ] Reconnect

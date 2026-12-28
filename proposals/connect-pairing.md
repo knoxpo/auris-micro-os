@@ -363,6 +363,144 @@ They were found by reading the code again, not with a real phone. Each of those 
 - **A new key for a known phone.** That is allowed only after a proof, step 5.
 - An example and a storage for programs in the `auris` package. Only the test joins the two parts.
 
+## The proof of a known phone
+
+This is step 5, in `crates/pairing/src/known.rs`. **No outside expert has reviewed it.** It ran on a computer and in
+the emulator, not on an ESP32. Nothing uses it yet: it is not joined with the protocol or with Bluetooth, and
+messages are not sealed. The phone key comes from the first proof with the label code, step 4.
+
+### The exact bytes
+
+The messages are those in the table [above](#the-messages). All parts in these values have a fixed length, only Hello
+and Welcome have theirs in front. `‖` puts them one after the other. Each name is ASCII and ends with one zero byte.
+
+```
+start   = SHA-256("auris known phone 1: start" 00
+                  ‖ length of Hello (4, little-endian) ‖ Hello
+                  ‖ length of Welcome (4, little-endian) ‖ Welcome)
+said    = start (32) ‖ device ID (16) ‖ phone ID (16) ‖ role (1)
+          ‖ number of the app (32) ‖ number of the device (32)
+
+proof of the device = HMAC(phone key, "auris known phone 1: proof of auris device" 00 ‖ said)
+proof of the app    = HMAC(phone key, "auris known phone 1: proof of auris app" 00 ‖ said)
+key to the app      = HMAC(phone key, "auris known phone 1: key from auris device" 00 ‖ said ‖ 01)
+key to the device   = HMAC(phone key, "auris known phone 1: key from auris app" 00 ‖ said ‖ 01)
+```
+
+- HMAC is HMAC-SHA-256. Nothing is cut short.
+- Hello and Welcome are the whole messages with their header, without frames. It is the Hello that counts, and the
+  Welcome to it. They hold the versions of the protocol and of the messages.
+- The role is that in flash: 1 for a user, 2 for the owner. **It is never sent.** The app tries both, so it knows its
+  role from the proof of the device. `Proved` has to say the same one.
+- The app checks the proof of the device before it sends its own.
+
+`crates/pairing/tests/known_phone.py` is a second version, and `known_phone.txt` has three fixed cases.
+
+### Where each choice comes from
+
+| Choice | From |
+|---|---|
+| Three messages, two random numbers, each side shows a MAC over them | AKEP2 in Bellare and Rogaway, *Entity Authentication and Key Distribution* (1993). The paper states that it is sound, with a proof for the same messages without a key, and leaves out the proof for AKEP2 |
+| HMAC-SHA-256 as the function | RFC 2104 |
+| Another name for each value, with a version | Basin, Cremers and Meier, *Provably Repairing the ISO/IEC 9798 Standard for Entity Authentication* (2013): attacks came from values that fit in more than one place |
+| Both IDs in both proofs and in the keys | Cremers and Horvat, *Improving the ISO/IEC 11770 Standard for Key Management Techniques*. Else two sides can share a key and disagree on who the other one is |
+| Hello and Welcome in all values | Our own choice, as in the proof of the label code. A changed version is noticed |
+| The role in all values | Our own choice. Both sides agree on it, or the proof fails |
+| The keys: the form of HKDF-Expand | RFC 5869, 2.3. The first step of HKDF is left out, which 3.3 allows for a key that is already random |
+
+**It differs from the paper in three points**, and a reviewer should look at them first:
+
+1. The paper has two keys for each pair, one for the proofs and one for the session key. We have one phone key, and the
+   names keep the values apart.
+2. In the paper, the last message covers only the ID of the first side and the number of the second. Here both cover
+   everything.
+3. In the paper, the session key comes from the number of the second side only. Here both numbers and all the rest
+   go in.
+
+### Known weaknesses, and what is done
+
+- **Sending a proof back to its sender.** The names differ for the two directions, so it never fits. The device also
+  never starts a proof.
+- **Two proofs woven into each other.** Both random numbers are in each value, and each connection has its own state.
+- **The same key for more than two sides** (RFC 9257, 4.1). Each pairing makes a key of its own. That a phone key is
+  used for nothing else is a rule for steps 6 and 8.
+- **A weak key.** The proof can be tried offline, so it is only for the 256-bit phone key, never for a code of a person.
+
+### What it does not give
+
+- **Old messages are not safe if the key is stolen later.** Who gets the phone key can calculate the keys of every
+  recorded connection. He also had to get past the encryption of Bluetooth.
+- **Who has the key can be either side.** That is so for a copy of the flash and for a copy of the app data.
+- **The phone can be recognised.** It sends the same phone ID each time, before the device has shown anything. Whoever
+  can read inside the link sees it, and so does a false device.
+- **It is not tied to the Bluetooth link.** Someone who relays everything passes the proof on. He does not get
+  the two keys. But until messages are sealed, he can change what comes after the proof.
+- **It needs a good generator.** The device refuses one that fails, gives only zeros, or gives the same number twice in
+  a row. It does not notice one that repeats after a restart. Then a recording gets the role again, though not the
+  keys. A test shows that. With sealing, the same keys could come back too if the app repeats as well, and AES-CCM
+  must never use a key and counter twice.
+- **Not every difference in time is gone.** An unknown phone costs the same reads and the same HMACs. The time was not
+  measured on a chip.
+
+### Limits
+
+- A connection has one proof and 10 seconds for it. It costs the device at most four HMACs and no write to flash.
+  After an error, only a new connection helps.
+- A wrong key is not counted, and there is no lock for the whole device. Otherwise a stranger could block the owner.
+  Bluetooth limits how fast somebody can connect again.
+- An unknown phone ID gets the same answers as a wrong key: a `Continue`, and then `NotProved`. For that, the device
+  uses a fresh random key that nobody has.
+- `Failed` says that flash or random numbers do not work, or that a factory reset is not finished. It is the same for
+  every phone.
+- The list of phones is read again at the second step. A phone that was removed in between is refused, also if its
+  place has a new one.
+- Only `KnownProof::finish` makes a `Proved`, and only that has the role and the keys. It cannot be copied. It is
+  cleared when the connection drops it.
+
+### New Bluetooth keys for a known phone
+
+A person can remove the device in the Bluetooth settings of the phone. The app still has its phone key. After the
+button, a new Bluetooth pairing and this proof, `Proved::replace_bond` stores the new Bluetooth keys. ID, phone key and
+role stay.
+
+- It needs a `Proved`, so nobody else gets there. The keys have to come from the same connection. The rule cannot
+  check that, so the program must.
+- It refuses if the address belongs to another known phone, or if the phone was removed since its proof.
+- It is one record, so after a power cut there are the old keys or the new ones. With the old ones, the person pairs
+  again with the button, but without the label.
+
+**What is missing in Bluetooth:** when a known address pairs again, `Phone::key` gives only `NoKey::Taken` with the
+place. The new key is held back, so the program cannot pass it on. It has to give out the key together with the place.
+After `replace_bond`, the program gives the new list to `Device::know`. Both have to be tested with two hosts, and
+with a real phone.
+
+### Tests
+
+`crates/pairing/tests/known.rs` and `new_bond.rs`:
+
+- Three fixed cases and 200 random ones agree between the device side, the app side of the tests and the version in
+  Python.
+- Each of 1,472 changed bits in Hello, Welcome, device ID and the three proofs is refused. So are messages that are cut
+  or longer.
+- Replays, a proof that goes back to its sender, swapped messages and keys, a removed phone, a factory reset, a reset
+  that was not finished, two phones at once, flash that fails at each read, and generators that fail or repeat.
+- Power cuts at every write while the Bluetooth keys change, in the settings of Micro and both sizes of Lite, with
+  free and with full flash. There were always the old or the new keys, and no other phone changed.
+- 47 rules were broken on purpose, and each time a test failed. At first five were not noticed, and the tests were
+  improved.
+
+`examples/esp32/known-phone-test` looks for secrets on the stack, in the emulator. It found some at first, so the
+device now clears more of the stack after each step. The proof adds 15,696 bytes to a program. 12,975 of them are
+SHA-256, which the check of the label code needs too.
+[The numbers](../benchmarks/known-phone-esp32.txt) are from the build and the emulator, not from a board.
+
+### Still open
+
+**The app gets the device ID only after `Proved`.** If the connection breaks between the last message of the label proof
+and `Proved`, the phone is stored on the device. But the app has no device ID, so it cannot do this proof, and needs the
+label again. The device could send its ID one message earlier, with its own proof of the label code. That
+changes step 4, and the owner has to decide it.
+
 ## Tests
 
 Beside those in the steps, for C-03 and C-04:
