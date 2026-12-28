@@ -59,6 +59,7 @@ macro_rules! numbers {
                 Value::$kind(*self as $to)
             }
         }
+        impl Whole for $from {}
     )*};
 }
 numbers!(Unsigned u64: u8 u16 u32 u64 usize);
@@ -84,6 +85,35 @@ impl Loggable for &'static str {
         Value::Text(self)
     }
 }
+
+/// What `{:x}` and `{:#x}` can show.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be shown with `{{:x}}`",
+    label = "no whole number",
+    note = "in a log message, `{{:x}}` and `{{:#x}}` are for whole numbers up to 64 bits"
+)]
+pub trait Whole: Loggable {
+    #[doc(hidden)]
+    #[inline(always)]
+    fn whole(&self) -> Value {
+        self.value()
+    }
+}
+
+/// What `{:.2}` can show.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be shown with a number of digits",
+    label = "no `f32`",
+    note = "in a log message, `{{:.2}}` is for an `f32`"
+)]
+pub trait Decimal: Loggable {
+    #[doc(hidden)]
+    #[inline(always)]
+    fn decimal(&self) -> Value {
+        self.value()
+    }
+}
+impl Decimal for f32 {}
 
 /// The values of one message as bytes.
 pub struct Values {

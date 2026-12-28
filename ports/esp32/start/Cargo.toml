@@ -12,7 +12,7 @@ panic-handler = []
 # Answers commands over the serial line.
 shell = ["dep:auris-link", "dep:auris-shell"]
 # Sends log messages over the serial line.
-log = ["dep:auris-link", "dep:auris-log"]
+log = ["dep:auris-link", "dep:auris-log", "auris-kernel-esp32/log"]
 # Takes signed updates over the serial line.
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]
 nano = ["auris-chip-esp32/nano"]

@@ -183,6 +183,7 @@ pub mod log;
 #[inline(always)]
 fn on_panic(info: &core::panic::PanicInfo) -> ! {
     #[cfg(feature = "log")]
-    log::send_the_rest();
+    crash::on_panic_after(info, log::send_the_rest);
+    #[cfg(not(feature = "log"))]
     crash::on_panic(info)
 }

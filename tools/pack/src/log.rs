@@ -1,5 +1,6 @@
 //! The texts of log messages. They are in a part of the program file that no device gets, and the build ID
-//! says to which program they belong.
+//! says to which program they belong. The image holds only a hash of them, which [`seal`] puts there. Without
+//! it, another text of the same length would leave the image and its build ID as they were.
 //!
 //! In that part, each text is a line: level, file, line and text, with tabs between them. The number of a
 //! message is where its line starts. The file for `auris monitor` has the same, with the number in front:
@@ -11,6 +12,7 @@
 
 use std::{collections::BTreeMap, error::Error};
 
+use auris_log::{MARK, TEXTS_ID};
 use sha2::{Digest, Sha256};
 
 /// The name of that part, as in `auris-sections.x`.
@@ -35,11 +37,15 @@ pub struct Texts {
 }
 
 impl Texts {
-    /// Takes them from the compiled program, whose image is `image`. `None` if it logs nothing.
+    /// Takes them from the compiled program, whose image is `image`. `None` if it logs nothing. An error if the
+    /// image was made without [`seal`], or from another program.
     pub fn of_program(program: &[u8], image: &[u8]) -> Result<Option<Self>, Box<dyn Error>> {
         let Some(section) = section(program).ok_or("the program file is damaged")? else {
             return Ok(None);
         };
+        if marks(image).any(|at| image.get(at..at + TEXTS_ID) != Some(&texts_id(section))) {
+            return Err("the image does not have the hash of these log texts".into());
+        }
         let mut texts = BTreeMap::new();
         let mut start = 0;
         for line in str::from_utf8(section)?.split_inclusive('\n') {
@@ -99,8 +105,40 @@ pub fn file_name(build: &[u8; 8]) -> String {
 
 /// Whether the program in this image has a thread that sends its messages.
 pub fn is_sent(image: &[u8]) -> bool {
-    let mark = &auris_log::MARK;
-    image.windows(mark.len()).any(|bytes| bytes == mark)
+    marks(image).next().is_some()
+}
+
+/// Puts the hash of the texts into the compiled program, before an image is made of it. `None` if it needs
+/// none, because it logs nothing or never sends it.
+pub fn seal(program: &[u8]) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+    // Most programs have no log, and need no further look.
+    if !is_sent(program) {
+        return Ok(None);
+    }
+    let Some(texts) = section(program).ok_or("the program file is damaged")? else {
+        return Ok(None);
+    };
+    let mut sealed = program.to_vec();
+    for at in marks(program) {
+        let place = sealed.get_mut(at..at + TEXTS_ID);
+        place
+            .ok_or("the program file is damaged")?
+            .copy_from_slice(&texts_id(texts));
+    }
+    Ok(Some(sealed))
+}
+
+/// The places behind each mark.
+fn marks(bytes: &[u8]) -> impl Iterator<Item = usize> {
+    let found = bytes.windows(MARK.len()).enumerate();
+    found
+        .filter(|(_, bytes)| *bytes == MARK)
+        .map(|(at, _)| at + MARK.len())
+}
+
+fn texts_id(texts: &[u8]) -> [u8; TEXTS_ID] {
+    let hash: [u8; 32] = Sha256::digest(texts).into();
+    *hash.first_chunk().expect("it is longer")
 }
 
 /// As crash records and `auris build` show it.
@@ -253,9 +291,56 @@ mod tests {
         assert_eq!(Texts::from_file(""), None);
     }
 
+    /// Every way to change a text without its length, and two texts that change places.
+    #[test]
+    fn a_text_of_the_same_length_makes_another_image() {
+        // The mark is in both. Here, the image is simply the program without its texts.
+        let build = |lines: &[u8]| {
+            let mut program = program(SECTION, lines);
+            program.extend(MARK);
+            program.extend([0; TEXTS_ID]);
+            let sealed = seal(&program).unwrap().expect("it has a log");
+            let image = sealed[sealed.len() - 40..].to_vec();
+            // One that nobody has sealed is refused, and so is that of other texts.
+            assert!(Texts::of_program(&program, &program).is_err());
+            assert!(
+                Texts::of_program(&self::program(SECTION, b"info\ta\t1\tb\n"), &image).is_err()
+            );
+            // Twice changes nothing.
+            assert_eq!(seal(&sealed).unwrap(), Some(sealed));
+            Texts::of_program(&program, &image).unwrap().unwrap()
+        };
+        let first = build(LINES);
+        assert_eq!(first, build(LINES));
+        for other in [
+            &b"info\tsrc/main.rs\t7\tstarT\nwarn\tsrc/a.rs\t31\ttank {} is at {:#x} C\n"[..],
+            b"info\tsrc/main.rs\t7\tstart\nwarn\tsrc/a.rs\t31\ttank {} is at {:#x} F\n",
+            b"warn\tsrc/main.rs\t7\tstart\nwarn\tsrc/a.rs\t31\ttank {} is at {:#x} C\n",
+            b"info\tsrc/main.rs\t8\tstart\nwarn\tsrc/a.rs\t31\ttank {} is at {:#x} C\n",
+            b"warn\tsrc/a.rs\t31\ttank {} is at {:#x} C\ninfo\tsrc/main.rs\t7\tstart\n",
+        ] {
+            assert_eq!(other.len(), LINES.len());
+            assert_ne!(first.file_name(), build(other).file_name());
+        }
+    }
+
+    #[test]
+    fn a_program_that_sends_no_log_stays_as_it_is() {
+        assert_eq!(seal(&program(SECTION, LINES)).unwrap(), None);
+        let mut without_texts = program(".rodata", LINES);
+        without_texts.extend(MARK);
+        without_texts.extend([0; TEXTS_ID]);
+        assert_eq!(seal(&without_texts).unwrap(), None);
+        // The end is missing.
+        let mut program = program(SECTION, LINES);
+        program.extend(MARK);
+        assert!(seal(&program).is_err());
+        assert!(Texts::of_program(&program, &program).is_err());
+    }
+
     #[test]
     fn the_mark_is_found() {
-        assert!(is_sent(&[&[7; 5][..], &auris_log::MARK, b"x"].concat()));
+        assert!(is_sent(&[&[7; 5][..], &MARK, b"x"].concat()));
         assert!(!is_sent(b"AurisLogs"));
     }
 }

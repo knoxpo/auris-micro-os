@@ -34,13 +34,13 @@ class Pipe:
         os.close(self.outside)
 
 
-def monitor(port, *args):
-    """`auris monitor`, once it listens."""
+def monitor(port, *args, held=False):
+    """`auris monitor`, once it listens. `held` says that this script has the port open itself."""
     # Not a pipe, which would be full before anybody reads it.
     output = tempfile.TemporaryFile("w+")
     process = subprocess.Popen([auris, "monitor", "--port", port, "--json", "--seconds", "60", "--until", DONE, *args],
-                               # Without `lsof`, which would find this script at the end of the pseudo terminal.
-                               env={**os.environ, "PATH": "" if emulator else os.environ["PATH"]},
+                               # Without `lsof`, which would find this script there.
+                               env={**os.environ, "PATH": "" if held else os.environ["PATH"]},
                                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
     process.shown = output
     children.append(process)
@@ -59,7 +59,7 @@ def end(process):
 def replay(raw, *args):
     """What `auris monitor` shows for these bytes."""
     pipe = Pipe()
-    process = monitor(pipe.port, "--no-reset", *args)
+    process = monitor(pipe.port, "--no-reset", *args, held=True)
     time.sleep(1.5)
     while raw:
         raw = raw[os.write(pipe.inside, raw[:500]):]
@@ -113,11 +113,22 @@ def lost(lines):
 def check_all(lines):
     shown = [line["line"] for line in lines]
     crash = [i for i, line in enumerate(shown) if line.startswith("panic in thread")]
-    check("the program ended once, with the panic that it makes", len(crash) == 1, shown[:40])
-    if len(crash) != 1:
+    reasons = ["made before anything ran", "made for this test", "made with a damaged log"]
+    check("three panics, and each is reported with its own reason", len(crash) == 3
+          and all(shown[i].endswith(why) for i, why in zip(crash, reasons)), [shown[i] for i in crash])
+    if len(crash) != 3:
         return
-    first, second = lines[:crash[0]], lines[crash[0]:]
-    check("every message came with its text", not any("?" == line["line"][14:15] for line in lines if "log" in line), shown)
+    early, first, damaged, second = lines[:crash[0]], lines[crash[0]:crash[1]], lines[crash[1]:crash[2]], lines[crash[2]:]
+    check("a panic before the thread of the log has run: its message arrives before the report",
+          texts_of(early) == ["too early for the thread"] and lost(early) == 0, early)
+    for part, why in [(first, reasons[0]), (damaged, reasons[1]), (second, reasons[2])]:
+        records = [line["line"] for line in part if line["line"].startswith("last crash: ")]
+        check(f"the record says: {why}", len(records) == 1 and records[0].startswith("last crash: Panic") and records[0].endswith(why), records)
+    size = sum(len(line["line"]) for line in damaged)
+    check("a damaged log ends soon", size < 20_000, size)
+    # Before that, what the damaged log has sent can still show up, as numbers.
+    second = second[next((i for i, line in enumerate(second) if line.get("log", {}).get("text") == "first of many messages"), 0):]
+    check("every message came with its text", not any("?" == line["line"][14:15] for line in early + first + second if "log" in line), shown)
 
     begin = ["first of many messages", "an error with -7 and {}", "a warning, 3.14 V, 0xbeef, ff",
              "18446744073709551615 -9223372036854775808 true 0 1.5 end"]
@@ -200,7 +211,7 @@ with tempfile.TemporaryDirectory() as empty:
     lines = replay(raw, "--log-texts", empty)
     notes = [line["line"] for line in lines if "problem" in line.get("log", {})]
     check("without the texts, it says so for each start, with the build ID",
-          len(notes) == 2 and re.match(r"--- no texts for the log of build [0-9a-f]{16}: there is no ", notes[0]), notes)
+          len(notes) == 4 and re.match(r"--- no texts for the log of build [0-9a-f]{16}: there is no ", notes[0]), notes)
     check("and shows numbers and values, and no text", not texts_of(lines)
           and re.search(r" \?      text 0x[0-9a-f]{4}: 2\.?", "\n".join(line["line"] for line in lines)), lines[:40])
     # The same texts, but from another build.
@@ -211,7 +222,7 @@ with tempfile.TemporaryDirectory() as empty:
         f.write(head[:-16] + "0011223344556677\n" + rest)
     lines = replay(raw, "--log-texts", other)
     check("the texts of another build are not used", not texts_of(lines)
-          and sum("belongs to another build" in line["line"] for line in lines) == 2, lines[:40])
+          and sum("belongs to another build" in line["line"] for line in lines) == 4, lines[:40])
 
 print(f"{name}: {'all passed' if not failed else f'FAILED, {failed} checks'}", flush=True)
 sys.exit(failed != 0)

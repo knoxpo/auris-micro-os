@@ -38,6 +38,7 @@ fn message(level: &str, input: TokenStream) -> Result<TokenStream> {
     }
     let mut given = given.into_iter();
     let (mut text, mut values) = (String::new(), Vec::new());
+    let mut formats = Vec::new();
     let mut missing = 0;
     let mut rest = whole.chars().peekable();
     while let Some(c) = rest.next() {
@@ -63,6 +64,11 @@ fn message(level: &str, input: TokenStream) -> Result<TokenStream> {
                         "the log does not know `{{:{format}}}`. It knows `{{}}`, `{{:x}}`, `{{:#x}}`, and a number of digits such as `{{:.2}}`"
                     ));
                 }
+                formats.push(match format.as_bytes() {
+                    [] => Format::Plain,
+                    [b'.', ..] => Format::Decimal,
+                    _ => Format::Whole,
+                });
                 if !format.is_empty() {
                     text += &format!(":{format}");
                 }
@@ -98,14 +104,26 @@ fn message(level: &str, input: TokenStream) -> Result<TokenStream> {
     if values.len() > MAX_VALUES {
         return refuse(format!("a log message has at most {MAX_VALUES} values"));
     }
-    // The error for a type that does not belong in a log shows the value.
-    let values = values.into_iter().map(|value| {
+    // The error for a type that does not belong in a log, or does not fit its pattern, shows the value.
+    let values = values.into_iter().zip(formats).map(|(value, format)| {
         let at = value.span();
-        quote_spanned!(at=> ::auris::log::Loggable::value(&(#value)))
+        let read = match format {
+            Format::Plain => quote_spanned!(at=> Loggable::value),
+            Format::Whole => quote_spanned!(at=> __Whole::whole),
+            Format::Decimal => quote_spanned!(at=> __Decimal::decimal),
+        };
+        quote_spanned!(at=> ::auris::log::#read(&(#value)))
     });
     let name = level.to_lowercase();
     let level = Ident::new(level, Span::call_site());
     Ok(quote!(::auris::__log!(#level #name #text #(, #values)*)))
+}
+
+/// How a value is shown. Each takes other types.
+enum Format {
+    Plain,
+    Whole,
+    Decimal,
 }
 
 /// Whether `auris monitor` can show a value in this way.

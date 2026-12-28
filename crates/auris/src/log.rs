@@ -31,7 +31,7 @@ pub use auris_log::Level;
 /// What can be a value of a message.
 pub use auris_log::Loggable;
 #[doc(hidden)]
-pub use auris_log::Value as __Value;
+pub use auris_log::{Decimal as __Decimal, Value as __Value, Whole as __Whole};
 /// Logs details for whoever looks for a mistake. They are sent only after `set_level(Level::Debug)`.
 pub use auris_macros::log_debug as debug;
 /// Logs that something does not work.

@@ -17,5 +17,6 @@ save() {
     --ignore-app-descriptor "$1" "$out/$2" >/dev/null
 }
 save "$1" boot.bin
-save "$2" app.bin
+program=$(pack seal "$2" "$out/app.elf")
+save "$program" app.bin
 pack flash "$layout" "$out/boot.bin" "$out/app.bin" "$3" "$out/all.img"

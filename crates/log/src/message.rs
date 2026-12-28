@@ -15,7 +15,7 @@
 //! | Bytes | Hold |
 //! |---|---|
 //! | 8 | The build ID, or zeros if the device cannot read it |
-//! | 4 | The running number of the next message that goes out |
+//! | 4 | The running number of the next message that goes out. All before it were sent or dropped |
 //! | 1 | 1 for the first one after the start, otherwise 0 |
 //!
 //! Numbers have the lowest byte first.

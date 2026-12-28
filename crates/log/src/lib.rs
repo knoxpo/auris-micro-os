@@ -7,11 +7,13 @@
 #![forbid(unsafe_code)]
 
 mod buffer;
+mod frame;
 pub mod message;
 mod value;
 
-pub use buffer::Buffer;
-pub use value::{Loggable, MAX_VALUES, ROOM, Read, Value, Values, read_values};
+pub use buffer::{Buffer, Found};
+pub use frame::{Frame, next_frame};
+pub use value::{Decimal, Loggable, MAX_VALUES, ROOM, Read, Value, Values, Whole, read_values};
 
 /// How important a message is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,4 +30,10 @@ pub enum Level {
 
 /// In the image of a program with a thread that sends its messages. `auris build` looks for it, and warns if
 /// there are messages and no such thread.
-pub static MARK: [u8; 12] = *b"\x01AurisLogs\x01\0";
+///
+/// Behind it are [`TEXTS_ID`] bytes, which are zeros in the compiled program. Whoever makes the image puts the
+/// start of the hash of all texts there. So the image, and with it the build ID, is another one if only a
+/// text has changed.
+pub const MARK: [u8; 12] = *b"\x01AurisLogs\x01\0";
+/// See [`MARK`].
+pub const TEXTS_ID: usize = 8;

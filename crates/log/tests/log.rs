@@ -1,11 +1,9 @@
 //! Messages that go in and come out again.
 
-use std::collections::VecDeque;
-
 use auris_log::{
-    Buffer, Loggable, MAX_VALUES, ROOM, Read, Values,
-    message::{self, HEAD, Message, PAYLOAD, State},
-    read_values,
+    Buffer, Frame, Loggable, MAX_VALUES, ROOM, Read, Values,
+    message::{self, HEAD, MESSAGES, PAYLOAD, STATE, State},
+    next_frame, read_values,
 };
 
 fn back(values: &[u8]) -> Vec<Read<'_>> {
@@ -126,60 +124,159 @@ fn a_state_comes_back() {
     assert_eq!(State::read(&bytes[..12]), None);
 }
 
-/// Compares a small buffer with a simple list, with messages of all lengths, across its end.
+/// The sender, and what arrives on the other side.
+struct Line<const N: usize> {
+    buffer: Buffer<N>,
+    /// The next number, as the other side knows it.
+    expected: u32,
+    lost: u32,
+    /// All that has arrived: the number, the time and the values.
+    arrived: Vec<(u32, u64, Vec<u8>)>,
+}
+
+impl<const N: usize> Line<N> {
+    fn new() -> Self {
+        Self {
+            buffer: Buffer::new(),
+            expected: 0,
+            lost: 0,
+            arrived: Vec::new(),
+        }
+    }
+
+    /// Makes the next frame. If `goes_out` is false, the send buffer was full, and then a panic came.
+    fn frame(&mut self, old: bool, goes_out: bool) -> Option<Frame> {
+        let mut out = [0; PAYLOAD];
+        let read = |skip, to: &mut [u8]| self.buffer.read(skip, to);
+        let frame = next_frame(&mut out, [7; 8], old, read)?;
+        if !goes_out {
+            return Some(frame);
+        }
+        self.buffer.sent(&frame);
+        let bytes = &out[..frame.length];
+        if frame.kind == STATE {
+            let state = State::read(bytes).expect("whole");
+            assert_eq!(state.build, [7; 8]);
+            let is_first = self.expected == 0 && self.lost == 0 && self.arrived.is_empty();
+            assert!(!state.first || is_first);
+            assert!(state.next >= self.expected);
+            self.lost += state.next - self.expected;
+            self.expected = state.next;
+        } else {
+            for m in message::read(bytes).expect("whole") {
+                // Never a gap without a state before it.
+                assert_eq!(m.number, self.expected as u16);
+                self.arrived
+                    .push((self.expected, m.time, m.values.to_vec()));
+                self.expected += 1;
+            }
+        }
+        Some(frame)
+    }
+
+    fn all(&mut self) {
+        while self.frame(false, true).is_some() {}
+    }
+}
+
+/// Compares a small buffer with a simple list, with messages of all lengths, across its end, and with frames
+/// that do not go out.
 #[test]
-fn the_buffer_is_like_a_list() {
+fn every_message_arrives_once_or_is_counted() {
     const SIZE: usize = 256;
-    let mut buffer = Buffer::<SIZE>::new();
-    let mut list: VecDeque<(u32, Vec<u8>)> = VecDeque::new();
-    let (mut seed, mut next, mut dropped) = (7u32, 0u32, 0);
+    let mut line = Line::<SIZE>::new();
+    let mut kept = Vec::new();
+    let (mut seed, mut next) = (7u32, 0u32);
     for step in 0..200_000u64 {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let roll = seed >> 16;
-        if roll % 5 < 3 {
+        if roll % 8 < 7 {
             let values = vec![step as u8; roll as usize % (ROOM + 1)];
-            let used: usize = list.iter().map(|(_, v)| HEAD + v.len()).sum();
-            buffer.put(next as u16 ^ 0x5555, step, &values);
-            if used + HEAD + values.len() <= SIZE {
-                list.push_back((next, values));
-            } else {
-                dropped += 1;
-            }
+            line.buffer.put(next as u16, step, &values);
+            kept.push((next, step, values));
             next += 1;
         } else {
-            let mut out = [0; PAYLOAD];
-            let length = buffer.take(&mut out);
-            let Some((number, values)) = list.pop_front() else {
-                assert_eq!(length, 0);
-                continue;
-            };
-            let messages: Vec<_> = message::read(&out[..length]).expect("whole").collect();
-            let [
-                Message {
-                    number: n,
-                    text,
-                    values: v,
-                    ..
-                },
-            ] = messages[..]
-            else {
-                panic!("{messages:?}");
-            };
-            assert_eq!((n, text), (number as u16, number as u16 ^ 0x5555));
-            assert_eq!(v, values);
+            line.frame(roll % 5 == 0, roll % 3 > 0);
         }
-        assert_eq!(buffer.oldest(), list.front().map_or(next, |(n, _)| *n));
     }
+    line.all();
+    assert_eq!(line.expected, next);
+    assert_eq!(line.arrived.len() as u32 + line.lost, next);
     // It went over the end of the short number, and was full often.
-    assert!(next > 65_536 && dropped > 1000, "{next} {dropped}");
+    assert!(
+        next > 131_072 && line.lost > 1000 && line.arrived.len() > 1000,
+        "{next} {} {}",
+        line.lost,
+        line.arrived.len()
+    );
+    for (number, time, values) in &line.arrived {
+        let (n, t, v) = &kept[*number as usize];
+        assert_eq!((number, time, values), (n, t, v));
+    }
+}
+
+/// The number in a message has 16 bits. A gap can be longer than that.
+#[test]
+fn a_long_gap_is_counted_where_it_is() {
+    for gap in [1, 32_767, 32_768, 40_000, 65_535, 65_536, 70_000, 200_000] {
+        let mut line = Line::<256>::new();
+        line.buffer.put(0, 0, &[]);
+        line.all();
+        // It fits exactly, so all behind it are dropped.
+        for _ in 0..4 {
+            line.buffer.put(0, 0, &[1; 53]);
+        }
+        for _ in 0..gap {
+            line.buffer.put(0, 0, &[]);
+        }
+        for _ in 0..4 {
+            assert_eq!(line.frame(false, true).expect("it waits").kind, MESSAGES);
+        }
+        // Behind the gap, before it was sent.
+        line.buffer.put(0, 9, &[]);
+        line.buffer.put(0, 9, &[]);
+        assert_eq!(line.frame(false, true).expect("the gap").kind, STATE);
+        assert_eq!(line.lost, gap);
+        line.all();
+        let numbers: Vec<_> = line.arrived.iter().map(|(n, ..)| *n).collect();
+        assert_eq!(numbers, [0, 1, 2, 3, 4, gap + 5, gap + 6]);
+        assert_eq!((line.lost, line.expected), (gap, gap + 7));
+    }
+}
+
+/// The send buffer was full, so the frame was only made. Whoever sends the rest finds everything.
+#[test]
+fn a_frame_that_did_not_go_out_loses_nothing() {
+    let mut line = Line::<1024>::new();
+    for n in 0..12 {
+        line.buffer.put(n, 0, &[0]);
+    }
+    // Also the first state of all, which says that this is a new start.
+    let first = line.frame(true, false).expect("a state");
+    assert_eq!((first.kind, first.removes()), (STATE, 0));
+    line.frame(true, true);
+    assert_eq!(line.frame(false, false).expect("messages").kind, MESSAGES);
+    line.all();
+    assert_eq!((line.arrived.len(), line.lost), (12, 0));
+    assert!(line.frame(false, true).is_none());
+}
+
+#[test]
+fn it_says_something_only_if_there_is_something() {
+    let mut line = Line::<256>::new();
+    assert_eq!(line.frame(false, true).expect("the start").kind, STATE);
+    assert!(line.frame(true, true).is_none());
+    line.buffer.put(0, 0, &[]);
+    assert_eq!(line.frame(true, true).expect("an old state").kind, STATE);
+    assert_eq!(line.frame(false, true).expect("it waits").kind, MESSAGES);
+    assert!(line.frame(true, true).is_none());
 }
 
 #[test]
 fn a_message_that_does_not_fit_the_frame_stays() {
     let mut buffer = Buffer::<256>::new();
     buffer.put(1, 5, &[0; 20]);
-    assert_eq!(buffer.take(&mut [0; 30]), 0);
-    assert_eq!(buffer.oldest(), 0);
-    assert_eq!(buffer.take(&mut [0; 31]), 31);
-    assert_eq!(buffer.oldest(), 1);
+    assert_eq!(buffer.read(0, &mut [0; 30]).length, 0);
+    assert_eq!(buffer.read(0, &mut [0; 31]).length, 31);
+    assert_eq!(buffer.read(31, &mut [0; 31]).length, 0);
 }

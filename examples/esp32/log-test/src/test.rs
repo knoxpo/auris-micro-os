@@ -104,6 +104,16 @@ fn handler() {
 
 #[auris::main(priority = 5, stack = 4096, threads = [logs, second, other, logger, printer, silent])]
 fn main(cx: ThreadCx) -> ! {
+    let last = last_panic(&cx);
+    if last.is_none() {
+        // No other thread has run yet, so nobody has sent anything.
+        log::error!("too early for {}", "the thread");
+        panic!("{EARLY}");
+    }
+    if last == Some(LATER) {
+        cx.sleep(Duration::from_millis(500));
+        damage();
+    }
     // Before the thread of the log has run at all.
     note!(info, "first of {} messages", "many");
     note!(error, "an error with {} and {{}}", -7i8);
@@ -135,12 +145,15 @@ fn main(cx: ThreadCx) -> ! {
     log::set_level(Level::Info);
     cx.sleep(Duration::from_millis(500));
 
-    // Only one start ends in a panic. The next start does not come from the power or the reset button.
-    if reset::reason() == Reset::PowerOn {
+    if last == Some(EARLY) {
+        // On a board, the cable needs 10 ms for this. So the thread of the log holds a frame that has no room
+        // yet when the panic comes. The emulator sends at once.
+        println!("{:-<120}", "");
         for n in 0..5u8 {
             note!(warn, "last words {n}");
         }
-        panic!("made for this test");
+        cx.sleep(Duration::from_millis(1));
+        panic!("{LATER}");
     }
 
     // More than the buffer holds. The last ones are dropped, and after them nothing is written for a while.
@@ -175,6 +188,37 @@ fn main(cx: ThreadCx) -> ! {
         cx.sleep(Duration::from_millis(1000));
         note!(info, "still here");
     }
+}
+
+const EARLY: &str = "made before anything ran";
+const LATER: &str = "made for this test";
+const DAMAGED: &str = "made with a damaged log";
+
+/// Which panic of this test led to this start. The first start comes from the power or the reset button.
+/// Then there are three panics, and after them the rest of the test.
+fn last_panic(cx: &ThreadCx) -> Option<&'static str> {
+    if reset::reason() == Reset::PowerOn {
+        return None;
+    }
+    let record = auris::crash_record(cx, 0)?;
+    let message = record.message.as_str();
+    [EARLY, LATER, DAMAGED]
+        .into_iter()
+        .find(|text| message.ends_with(text))
+}
+
+/// Overwrites the whole buffer of the log, as a mistake somewhere else could, and panics. The right reason
+/// has to arrive all the same. A length that never ends would hold it back until the watchdog resets.
+fn damage() -> ! {
+    unsafe extern "C" {
+        /// In the log of auris-start-esp32. It has at least 1,024 bytes for messages, and some numbers.
+        static mut auris_log_buffer: [u8; 1024 + 12];
+    }
+    cpu::masked(|| {
+        // SAFETY: nothing else runs any more. Any bytes are valid there.
+        unsafe { (&raw mut auris_log_buffer).write_bytes(0x20, 1) };
+        panic!("{DAMAGED}")
+    })
 }
 
 /// How many messages [`alarm`] still has to write.

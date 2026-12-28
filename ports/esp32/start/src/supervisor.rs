@@ -64,6 +64,7 @@ pub fn run(cx: ThreadCx, supervisor: &'static Supervisor) -> ! {
 #[inline(always)]
 fn give_up(kind: Kind, thread: &str, message: core::fmt::Arguments) -> ! {
     #[cfg(feature = "log")]
-    crate::log::send_the_rest();
+    crash::give_up_after(kind, thread, message, crate::log::send_the_rest);
+    #[cfg(not(feature = "log"))]
     crash::give_up(kind, thread, message)
 }

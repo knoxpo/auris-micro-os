@@ -47,6 +47,10 @@ SECTIONS
      Otherwise all constants would move away from the headers, and the filler would be back. */
   .rodata (ORIGIN(constants)) :
   {
+    /* There only if a thread sends the log. Then a panic sends the rest of it. */
+    _log_mark_start = .;
+    *(.rodata.auris_log_mark)
+    _log_mark_end = .;
     *(.rodata .rodata.* .srodata .srodata.*)
     . = ALIGN(4);
     /* espflash makes a part in flash longer if it would end this close behind the start of a

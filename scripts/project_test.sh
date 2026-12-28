@@ -873,11 +873,21 @@ grep -qxF "  log texts   $result/log/$id.txt" "$work/text" || { cat "$work/text"
 printf 'auris log texts 1 %s\n0x0000\twarn\tsrc/main.rs\t11\ttank {} is at {} C\n' "$id" | cmp - "$result/log/$id.txt" ||
   fail "wrong log texts"
 if LC_ALL=C grep -qaF "is at {} C" "$result/flash.bin"; then fail "a log text is in the image"; fi
+# Another text of the same length is another build. The older one keeps its texts.
+command cp -f "$result/log/$id.txt" "$work/texts"
+cp src/main.rs "$work/first.rs"
+sed 's/is at {} C/is at {} F/' "$work/first.rs" >src/main.rs
+CARGO_NET_OFFLINE=true auris build >"$work/text"
+other=$(sed -n 's/^  build ID    //p' "$work/text")
+[ "$other" != "$id" ] || fail "another log text left the build ID as it was"
+grep -qF "is at {} F" "$result/log/$other.txt" || fail "the new log text is missing"
+cmp "$result/log/$id.txt" "$work/texts" || fail "the log texts of the older build have changed"
+cp "$work/first.rs" src/main.rs
 sed 's/, threads = \[logs\]//; /^#\[auris::thread/,/^}/d' src/main.rs >"$work/other.rs"
 cp "$work/other.rs" src/main.rs
 CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
 grep -qF "no thread that sends" "$work/other" || { cat "$work/other"; fail "no warning of a log that nobody sends"; }
-[ "$(ls "$result/log" | wc -l)" -eq 2 ] || fail "the log texts of the older build are gone"
+[ "$(ls "$result/log" | wc -l)" -eq 3 ] || fail "the log texts of the older build are gone"
 cp "$work/Cargo.lock" Cargo.lock
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs

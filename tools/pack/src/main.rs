@@ -9,6 +9,7 @@
 //!     auris-pack sign <layout> <key.pem> <program.bin> <major.minor.patch> <out.bin>
 //!     auris-pack sign-bootloader <layout> <key.pem> <bootloader.bin> <out.bin>
 //!     auris-pack start-key <key.pem>
+//!     auris-pack seal <program> <out>
 //!     auris-pack log <program> <program.bin> <folder>
 //!     auris-pack show <layout>
 //!     auris-pack check <layout> <flash.bin>
@@ -16,14 +17,19 @@
 //! `flash` makes flash from its start to the end of slot A, and `slot` the whole of one slot.
 //! `sign` makes a program for signed start, which then goes into `flash` and `slot`. `start-key`
 //! prints what a bootloader is built with. `sign-bootloader` is for the emulator.
-//! `log` takes the texts of log messages from the compiled program, into a file for `auris monitor`.
+//! `seal` prints which file an image has to be made of. For a program with a log, that is `<out>`, a copy with
+//! the hash of the texts in it. `log` takes the texts of log messages from the compiled program, into a file for `auris monitor`.
 //! `show` prints what scripts need, one name and number per line.
 
 use std::{env, error::Error, fs, path::Path, process::ExitCode};
 
 use auris_boot::Slot;
 use auris_chip_esp32::image;
-use auris_pack::{FlashFile, FlashLayout, layout, log::Texts, signing::Key};
+use auris_pack::{
+    FlashFile, FlashLayout, layout,
+    log::{self, Texts},
+    signing::Key,
+};
 
 const USAGE: &str = "\
 usage: auris-pack record <layout> <image.bin> <major.minor.patch> <out.bin>
@@ -33,6 +39,7 @@ usage: auris-pack record <layout> <image.bin> <major.minor.patch> <out.bin>
        auris-pack sign <layout> <key.pem> <program.bin> <major.minor.patch> <out.bin>
        auris-pack sign-bootloader <layout> <key.pem> <bootloader.bin> <out.bin>
        auris-pack start-key <key.pem>
+       auris-pack seal <program> <out>
        auris-pack log <program> <program.bin> <folder>
        auris-pack show <layout>
        auris-pack check <layout> <flash.bin>";
@@ -52,7 +59,8 @@ fn main() -> ExitCode {
         ["sign", layout, key, program, version, out] => sign(layout, key, program, version, out),
         ["sign-bootloader", layout, key, boot, out] => sign_bootloader(layout, key, boot, out),
         ["start-key", key] => start_key(key),
-        ["log", program, image, folder] => log(program, image, folder),
+        ["seal", program, out] => seal(program, out),
+        ["log", program, image, folder] => texts(program, image, folder),
         ["show", layout] => show(layout),
         ["check", layout, flash] => check(layout, flash),
         _ => {
@@ -147,8 +155,19 @@ fn start_key(key: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn seal(program: &str, out: &str) -> Result<(), Box<dyn Error>> {
+    match log::seal(&fs::read(program)?)? {
+        Some(sealed) => {
+            fs::write(out, sealed)?;
+            println!("{out}");
+        }
+        None => println!("{program}"),
+    }
+    Ok(())
+}
+
 /// Prints the name of the file.
-fn log(program: &str, image: &str, folder: &str) -> Result<(), Box<dyn Error>> {
+fn texts(program: &str, image: &str, folder: &str) -> Result<(), Box<dyn Error>> {
     let texts = Texts::of_program(&fs::read(program)?, &fs::read(image)?)?;
     let texts = texts.ok_or_else(|| format!("{program} has no log messages"))?;
     let file = Path::new(folder).join(texts.file_name());

@@ -1,5 +1,5 @@
 use auris_link::encode;
-use auris_log::{Buffer, Value, Values};
+use auris_log::{Buffer, Value, Values, next_frame};
 
 use super::*;
 
@@ -43,17 +43,11 @@ fn state(build: [u8; 8], next: u32, first: bool) -> Vec<u8> {
 /// The message with this running number, a millisecond after the one before it.
 fn message(number: u32, text: u16, values: &[Value]) -> Vec<u8> {
     let mut buffer = Buffer::<256>::new();
-    for _ in 0..number {
-        buffer.put(0, 0, &[]);
-        buffer.take(&mut [0; 115]);
-    }
-    buffer.put(
-        text,
-        u64::from(number) * 1000,
-        Values::new(values).as_bytes(),
-    );
+    let values = Values::new(values);
+    buffer.put(text, u64::from(number) * 1000, values.as_bytes());
     let mut bytes = [0; 115];
-    let length = buffer.take(&mut bytes);
+    let length = buffer.read(0, &mut bytes).length;
+    bytes[1..3].copy_from_slice(&(number as u16).to_le_bytes());
     frame(MESSAGES, &bytes[..length])
 }
 
@@ -231,6 +225,47 @@ fn whatever_is_lost_is_counted() {
         ],
     );
     assert_eq!(out, line(0) + &lost(70_000));
+}
+
+/// With the frames as a device makes them, and a gap of any length in the middle.
+#[test]
+fn a_long_loss_is_counted_once_and_in_its_place() {
+    let folder = folder("long");
+    for gap in [1, 32_768, 40_000, 65_536, 70_000] {
+        let mut buffer = Buffer::<256>::new();
+        let mut bytes = Vec::new();
+        let mut send = |buffer: &mut Buffer<256>| {
+            let mut out = [0; 115];
+            while let Some(next) = next_frame(&mut out, BUILD, false, |s, o| buffer.read(s, o)) {
+                bytes.extend(frame(next.kind, &out[..next.length]));
+                buffer.sent(&next);
+            }
+        };
+        let mut time = 0;
+        let mut put = |buffer: &mut Buffer<256>, values: &[u8]| {
+            time += 1;
+            buffer.put(0, time, values);
+        };
+        // 23 fit, and no more.
+        for _ in 0..23 + gap {
+            put(&mut buffer, &[]);
+        }
+        send(&mut buffer);
+        for _ in 0..2 {
+            put(&mut buffer, &[]);
+        }
+        send(&mut buffer);
+        let out = shown(&folder, &[&bytes]);
+        let lines: Vec<_> = out.lines().collect();
+        let lost: Vec<_> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.contains("lost"))
+            .collect();
+        assert_eq!((lines.len(), lost.len()), (26, 1), "{out}");
+        assert_eq!(lost[0].0, 23);
+        assert!(lost[0].1.starts_with(&format!("--- {gap} log message")));
+    }
 }
 
 #[test]

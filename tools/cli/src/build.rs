@@ -199,7 +199,20 @@ fn compile(
     ui::step(3, 3, "checks and flash.bin");
     let boot = toolchain.save_image(&bootloader, flash_size, &out.join("bootloader.bin"))?;
     let app_file = out.join("app.bin");
-    let mut app = toolchain.save_image(&built.program, flash_size, &app_file)?;
+    let compiled_program = fs::read(&built.program)
+        .map_err(|e| Failure::failed(format!("cannot read {}: {e}", built.program.display())))?;
+    let log_failure = |e| Failure::failed(format!("cannot read the log texts: {e}"));
+    // With a log, the image is made of a copy that has the hash of the texts.
+    let sealed = auris_pack::log::seal(&compiled_program).map_err(log_failure)?;
+    let sealed_file = out.join("app.elf");
+    if let Some(sealed) = &sealed {
+        write(&sealed_file, sealed)?;
+    }
+    let program_file = match sealed {
+        Some(_) => &sealed_file,
+        None => &built.program,
+    };
+    let mut app = toolchain.save_image(program_file, flash_size, &app_file)?;
     // One that is over the limit is refused below, which says by how much.
     if let Some(key) = start_key.filter(|_| app.len() <= program_limit) {
         let signed = key.sign_program(layout, &app_file.display().to_string(), &app, version);
@@ -245,10 +258,7 @@ fn compile(
     };
 
     // Each build has its own file, so that a board with an older one can still be read.
-    let texts = fs::read(&built.program)
-        .map_err(|e| e.into())
-        .and_then(|program| Texts::of_program(&program, &app))
-        .map_err(|e| Failure::failed(format!("cannot read the log texts: {e}")))?;
+    let texts = Texts::of_program(&compiled_program, &app).map_err(log_failure)?;
     let log_file = texts.map(|texts| {
         let folder = image.folder.join(log::FOLDER);
         let file = folder.join(texts.file_name());

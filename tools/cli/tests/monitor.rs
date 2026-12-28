@@ -107,7 +107,7 @@ fn log_message() -> Vec<u8> {
     let values = Values::new(&[Value::Unsigned(2), Value::Signed(-61)]);
     buffer.put(0, 1_204_117, values.as_bytes());
     let mut message = [0; 100];
-    let length = buffer.take(&mut message);
+    let length = buffer.read(0, &mut message).length;
     let mut all = Vec::new();
     for (kind, bytes) in [
         (STATE, &state.to_bytes()[..]),
