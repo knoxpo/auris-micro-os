@@ -6,6 +6,10 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+### Connect
+
+- A first try of the messages between a device and an app, in `crates/protocol`, and a tool that makes them in Rust and Dart from one schema. The format is not agreed, a device refuses every request until the proof of the label code exists, and the `auris` package does not have it yet. [How it works](docs/connect-messages.md)
+
 ## 0.1.0-preview.1
 
 Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
