@@ -14,8 +14,10 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
-| M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 to M10 | none | Not started |
+| M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M4 Auris OTA core | 4 of 12 | The flash driver, the supervisor, and recovery with U-04 are done. The signature check, the update, the settings store, the crash records, the tests of power cuts, and O0 to O2 with O5 are partly done, on `phase/4-ota-core`. Signed updates over the cable work on the ESP32, also after resets at random moments. A real power cut was not tried |
+| M5 to M10 | none | Not started |
+| Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
 **Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
 
@@ -166,6 +168,12 @@ the same work as an item from the PRD, the two are joined then.
   Done when: a project outside this repository runs threads and prints with this one package, without naming `esp-hal`, and a panic leaves a crash record.
   Proof on the ESP32: such a project printed every second, confirmed its trial, and went back to the last version after a panic and after a hang with all interrupts masked. Both left a record.
   Not covered: if only one thread hangs, the others go on, and the new version still confirms itself.
+- [ ] Decorators for main, threads and tasks. *Partly done.* The [proposal](../proposals/decorators.md) is agreed, with the steps D1 to D4.
+  Done when: the "done when" of all four steps is met, and the programs that use the decorators pass on the ESP32.
+  Built: all four steps, `#[auris::main]` on a plain and on an async function, `#[auris::thread]`, and with the feature `async` of the `auris` package `#[auris::task]` and `run_tasks`. `hello`, `bench`, `buttons`, `onboard`, `supervisor-test`, `update-test`, `async-test` and `bluetooth` are written with them, and so is the project of `auris new`. `scripts/check.sh` shows that such a program is the same to the byte as one with that code written by hand, and compares the text and the place of the message for 38 mistakes. Without the feature `async`, `hello` is the same to the byte as before it. The documentation shows the decorators.
+  In the emulator, `supervisor-test` passes except the hang that needs the hardware watchdog, `scripts/update_test.sh` passes in Micro, `async-test` passes, and `hello`, `bench`, `buttons` and `onboard` start and print.
+  On the ESP32, at commit f720cfb: `supervisor-test` passes in all four profiles, `scripts/update_test.sh board` in Micro and both sizes of Lite, and `async-test` and `hello` in Micro. `scripts/recovery_test.sh board` passes in Micro and Nano with the project of `auris new`. `bench` and `buttons` start and print, with nothing connected. `bluetooth` starts to advertise and runs for a minute, but no phone looked for it. The other board tests pass in the same version, with [these results](../benchmarks/decorators-esp32.txt).
+  Missing: a try of completion in an editor, `onboard` on the ESP32, which needs a person, and a phone that connects to `bluetooth` as it is written now.
 - [ ] I2C and ADC drivers. *Partly done.*
   Works on the host: whole I2C transfers on a simulated bus, with chunks, clock stretching, refused bytes, stuck lines and dropped transfers, and the ADC's calibration.
   In programs: the board module hands out buses and voltages, and devices in several threads can share a bus. The ADC driver and the noise source of the random numbers cannot use the ADC at the same time. `bus-test`, `board-test` and `chip-test` pass on the ESP32 with that, on 27 December 2026 at commit `df4adf9`. `chip-test` first found a mistake there: a refused second user of the ADC took it away from the first.
@@ -192,9 +200,10 @@ the same work as an item from the PRD, the two are joined then.
   Works too: `auris monitor --screen`, a full screen that scrolls, searches, pauses, saves, and connects again by itself. Tests in pseudo terminals with a stand-in for the board cover it. On the ESP32, `flash --monitor --screen` wrote a program, showed it, restarted the board with a key, searched, paused, and saved with `--save`. Not tried there: the key that saves, and pulling out a real adapter.
   Works too, on this Mac only: `scripts/install.sh` and the npm launcher, with files that `scripts/release.py` built and a server on the same computer. See [installing](install.md).
   Works on Linux x64 and arm64 and on Windows x64, on [GitHub's computers](https://github.com/knoxpo/auris-micro-os/actions/runs/52092342563): `auris setup` with the real compiler, `new`, `build`, `doctor`, and the install scripts. On Linux, all tests of the command pass too.
+  Works too, on this Mac only: `auris board check` and `board init`, `inspect pins` and `inspect memory`, and `explain`, for the codes of the checks and for why something is in a program. They need no board. `scripts/project_test.sh` compares them with the report of a real build.
   The [release workflow](https://github.com/knoxpo/auris-micro-os/actions/runs/52103146967) ran on `main` on 27 December 2026 without publishing, and all its jobs passed.
   Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and publishing.
-  Missing: a normal release. The first preview, 0.1.0-preview.1, is prepared, and the [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows whether it is out. The other commands in PRD section 11 are missing too.
+  Missing: a normal release. The first preview, 0.1.0-preview.1, is prepared, and the [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows whether it is out. Of the commands that PRD section 11 lists for M1, `test`, `bench` and `inspect tasks` are missing too, and the plan says [why they wait](../proposals/cli-and-workspace.md#commands-that-wait).
 - [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
   Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
   Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
@@ -204,22 +213,64 @@ the same work as an item from the PRD, the two are joined then.
   Proof: HW-001 to HW-009 and HW-101 to HW-103 in `tools/board/tests/checks`, run by `scripts/check.sh`.
 - [x] **B-02** A buttons-only firmware contains no radio, ADC, update or battery code.
   Proof: `scripts/project_test.sh` builds the `buttons` example as a project. Its report finds none of the four, and every package and Auris file in it is on [a list](../scripts/buttons_only.py). With four stand-in packages for such code, the build and the list both refuse it. `auris build` makes [this check](build-report.md#optional-code) for every project.
-  The ADC code of Auris is found too, in a project that has a voltage in its board file. Not covered: there is no real code for updates and the battery yet. In a throwaway merge before M2 was done, the check also found the radio code, which is in `main` now. It goes by names, so new code needs a name that says what it is.
+  The ADC code of Auris is found too, in a project that has a voltage in its board file, and so is the update code. Not covered: there is no real code for the battery yet. In a throwaway merge before M2 was done, the check also found the radio code, which is in `main` now. It goes by names, so new code needs a name that says what it is.
 
 ### M4 Auris OTA core, over serial
 
-- [ ] Own flash driver
-- [ ] Signing
-- [ ] Update sequence
-- [ ] Storage
-- [ ] Diagnostics
-- [ ] Supervisor
-- [ ] Serial recovery in the bootloader
+- [x] Own flash driver
+  Works: the driver refuses unaligned offsets and lengths, and everything outside the chip, before it calls the ROM. `RegionFlash` limits it to one part of flash, such as the slot that is not running, reads back what it writes, and pauses after each sector so that less urgent threads run. The parts of flash in PRD 5.1 have names, and each profile has its own layout of them. A test shows that in none of the four layouts two parts overlap or one lies outside. Tests on the computer cover the limits, the reading back and the pauses, and `flash-test` passes in the emulator.
+  `flash-test` passed on the ESP32 on 27 December 2026. Of 224 erases of 4 KiB, the longest took 23.8 ms and the typical one 20.1 ms. Writing 256 bytes took at most 0.6 ms.
+  Still open: the same measurement on worn or warm flash, where an erase takes longer. The emulator loses an alarm whose time has already passed, so some builds of `flash-test` stand still there in the middle.
+- [ ] Signing. *Partly done.*
+  Written: `auris-signature` checks an ECDSA P-256 signature, with the `p256` and `ecdsa` packages of RustCrypto. Its tests use the published examples of RFC 6979. It adds about 44 KB to `hello`, less in a program that also pairs over Bluetooth, because both use `p256`.
+  `signature-test` passed on the ESP32 on 27 December 2026. One check takes 159 ms.
+  In the update: `auris_ota::Keys` is a fixed list of key IDs and public keys. An unknown ID, a malformed key and a wrong signature are all refused. Only a program with `auris-ota` or `auris-signature` links this check. Pairing over Bluetooth also links `p256`.
+  On the computer: `auris ota key` makes a pair of keys, and `auris ota sign` makes a release of a build. The same build and key give the same signature, as in RFC 6979. The private key is not encrypted, and only its owner can read it. On Windows, `ota key` stops with an error, because it cannot make such a file there yet.
+  On the ESP32: a program takes releases that this command signed, and refuses one that was signed with another key.
+  Missing: a key that is kept in hardware.
+- [ ] Update sequence. *Partly done.*
+  Works on the host, in `crates/ota`: a manifest with exactly one encoding, all checks before the first erase, writing by parts of at most one sector, progress saved every 64 KiB, going on after a break, reading back, and selecting the slot. The running slot is first made the confirmed choice, so a new image never starts before it is selected, and then only on trial.
+  The flash is limited: `Device::limit` can write only the other slot, the slot choice and the progress, and can only read the running slot. All tests of whole updates and power cuts use it. `crates/ota/tests/signed.rs` runs whole updates with the real signature check and cuts the power at every write and erase. The other tests use a stand-in for that check, because it is faster.
+  On the ESP32: `ota-test`, which updates itself with a copy of its own image, signed with a test key, and restarts five times. One update stops in the middle and goes on, one confirms itself, and one does not and is rolled back. A panic on the way makes the test fail, which was tried in the emulator at three places. It passes on the ESP32, also after 14 hard resets at random moments, with [these times](../benchmarks/ota-test-esp32.txt).
+  In Lite: the same tests run on the computer with both of its layouts, and `ota-test` passes on the ESP32 in both sizes, also after 12 resets in the middle of the test in each, with [these results](../benchmarks/lite-updates-esp32.txt). Nano has one slot, so there every update is refused before flash is read or written, and `ota-test` does not build.
+  Over the cable: `auris ota install` sends a release to a program that runs, and `auris::update` takes it, beside the text that the program prints. [The messages and frames](../apps/docs/content/docs/ota/cable.md). Tests on the computer run the real command against the real service with simulated flash, with lost, damaged, doubled and cut frames, a break at every part, restarts, and a cable that goes away. `scripts/update_test.sh` runs the whole way with a real program, and passes in the emulator and on the ESP32, in Micro and in both sizes of Lite. On the ESP32, a KiB takes 111 ms, and updates also came through beside a program that prints without a pause and after floods of requests, with [these results](../benchmarks/phase-4-together-esp32.txt). A program that does not use it stays the same to the byte.
+  The bootloader has a number, which a running program reads from flash. A manifest that needs a higher one is refused. `ota-test` checks this in the emulator and on the ESP32.
+  The self-test within 60 seconds and the stored security epoch belong to it: `auris::update` raises the epoch only after the confirmation, `auris ota sign` reads it from the program, and a release below the stored one is refused, also by an old program that somebody writes over the cable. `trial-test` passes on the ESP32 with [these results](../benchmarks/device-health-and-recovery-esp32.txt). `crates/ota/tests/epoch.rs` cuts the power at every write and erase of both together. It stops accidents, and nobody who has the board in hand.
+  With a supervisor, an update pauses often enough that no thread is late. `crates/ota-link/tests/supervised.rs` runs both together with simulated time.
+  Everything together, an update over the cable to a program with a supervisor, passes on the ESP32 in Micro and both sizes of Lite, with [these results](../benchmarks/phase-4-together-esp32.txt).
+  Missing: a real power cut. `scripts/update_test.sh board cuts` tells a person when to pull the cable. Nobody has run it with a cable yet.
+- [ ] Storage. *Partly done.*
+  Works on the host: `crates/storage`, a store for settings and pairing keys, in Micro in the 64 KiB from `0x1E0000`. [How it works](storage.md). Tests with a simulated flash cut the power at every write and erase of 200 random changes, also while the next start repairs what is left, and compare all values with a simple list. A run of 2,500 changes had 336,109 cuts and found no mix. It also covers the migration of settings after an update, point 10 of the power cuts. 27 breakages on purpose were each noticed, three of them only after better tests.
+  `storage-test` passed on the ESP32 on 27 December 2026, with four starts. A change takes 0.6 ms on average over 2,000, and at most 132 ms when the store cleans up.
+  In Lite and Nano: the cuts run on the computer in the place and size of each layout, and `storage-test` passes on the ESP32 in all of them. Nano has settings but no place for pairing keys.
+  Only the security epoch uses the store.
+  Missing: cuts of the real power.
+- [ ] Diagnostics. *Partly done.*
+  Written: crash records with reason, thread, address, build ID, uptime and the most that stacks used. Micro keeps 16, Lite 4, Nano 2. `auris::crash_record` reads them in a program, and `auris inspect crashes` from the computer, with tests that use a stand-in for the board. The larger `crash-test` passes in the emulator in all four profiles, also with a panic right at the start and with damaged data of the kernel.
+  `crash-test` and `supervisor-test` pass on the ESP32 in all four profiles, with [these results](../benchmarks/device-health-and-recovery-esp32.txt).
+  Missing: the compact log. The log is only proposed: the texts would stay in the build on the computer, and the device would send a number and the values in the same frames as an update over the cable. So it should come after that transfer.
+- [x] Supervisor
+  Works: threads check in, a late one resets the device and leaves a record with its name, and the hardware watchdog resets if the supervisor itself no longer runs. A new version confirms itself only when its threads and its own checks are good, within 60 seconds. `crates/supervisor` has tests with a simulated clock. In the emulator, `supervisor-test` passes in all four profiles except the hang that needs the hardware watchdog, and `trial-test` in Micro and both sizes of Lite. In Nano, which has no trial, a program with a supervisor now has a watchdog after the start too.
+  On the ESP32: both pass, `supervisor-test` in all four profiles and `trial-test` in the three with a trial, with [these results](../benchmarks/device-health-and-recovery-esp32.txt). The hardware watchdog ends a hang with all interrupts masked, and the next start stores a record of it.
+- [x] Serial recovery in the bootloader
+  Works: if no slot holds a whole program, and only then, the bootloader waits for `auris ota recover`, writes slot A, checks it and starts it. This is in all profiles, also in Nano with its one slot. The rules are in `crates/boot/src/recovery.rs`. Tests on the computer cut the power at every write and erase, take the cable away after every request, and damage requests and replies.
+  Each start reads a slot at most once. With the largest programs, this has to end before the watchdog restarts the device after 9 seconds. On the ESP32 it takes 4.2 seconds in Micro, 2.7 and 1.2 in Lite, and 0.6 in Nano.
+  It always writes slot A. If a sector there is worn out, recovery does not help.
+  It checks the SHA-256 but no signature, because without secure boot the ROM takes any program over the same cable.
+  `recovery_test.sh board` passes on the ESP32 in all four profiles, also the restart by the watchdog, which the emulator does not have, with [these results](../benchmarks/device-health-and-recovery-esp32.txt). The real power was not cut. It is ticked all the same, because U-04 asks only for two damaged slots, and the bootloader checks every slot anew at each start. The update and the storage stay open until their real cuts, because they promise to survive one.
+  `tools/cli/tests/layouts.rs` shows in each layout that recovery changes nothing outside slot A, and that all crash records stay readable. The bootloader has to stay below 32 KiB in all of them, and `scripts/check.sh` stops if it does not.
 - [ ] Secure boot, on the spare board only
-- [ ] **U-04** Serial recovery works with both slots damaged
+- [x] **U-04** Serial recovery works with both slots damaged
+  `scripts/recovery_test.sh emulator` passes in Micro, both sizes of Lite and Nano: every slot holds a damaged program of the largest size, the serial line closes, the emulator is ended in the middle and started again, and then the new program runs. Nothing outside slot A has changed.
+  `scripts/recovery_test.sh board` passes on the ESP32 in all four profiles, without the cut of the power.
 - [ ] **U-05**, signed part: a signed start and a refused start are both shown on the spare board
-- [ ] Power cuts at points 1 to 11 of the update, over serial
-- [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks
+- [ ] Power cuts at points 1 to 11 of the update, over serial. *Partly done.*
+  Works on the host: `crates/ota/tests/power_cut.rs` cuts the power at every write and erase, with four kinds of damage, and has a test for each of points 1 to 9 and 11. `crates/storage/tests/update.rs` has point 10, the settings. Both run in the layouts of Micro and of both sizes of Lite.
+  On the ESP32 over serial, in Micro: `scripts/update_test.sh board resets` reset the board 35 times at random moments of the transfer, the finish, the selection, the wait for the restart and the trial. Each time a whole version started, and the update could go on or start again. The reset line stops the chip and not its power.
+  Missing: cuts of the real power, and each of the 11 points by itself on the ESP32.
+- [ ] **O0 to O2, O5** Signed release format, receive, resume, trial, confirm, roll back, and health and power checks. *Partly done.*
+  Works on the computer, in the emulator and on the ESP32: the release file, receive, resume, trial, confirm and roll back, over the cable. A program can refuse an update while it is busy, has too little power or has an output on. It is asked before each part and before the restart, and both wait for it.
+  Missing: a service that knows the power.
 
 ### M5 Packages and power
 
@@ -293,7 +344,27 @@ After v0.1. It needs Wi-Fi from M9.
 
 These are O6 to O10.
 
+## Nano and Lite, beside Micro
+
+Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
+[proposal](../proposals/nano-and-lite.md#steps). The results are in
+[one file](../benchmarks/lite-and-nano-esp32.txt).
+
+- [x] **L1** One layout for each profile.
+  Proof: `ports/esp32/chip/src/layout.rs` is the only place with addresses, and its tests hold the places of all four layouts.
+- [x] **L2** Lite runs, in 1 MiB and in 512 KiB.
+  Proof on the ESP32: `kernel-test`, `start-test`, `crash-test` and `board-test` pass in both sizes, an update that hangs goes back, and the flash behind the profile is unchanged.
+- [x] **L3** Lite keeps settings and takes signed updates by cable.
+  Proof on the ESP32: the settings, and the part on the device that checks and writes a signed update, pass in both sizes, with [these results](../benchmarks/lite-updates-esp32.txt).
+  Over the cable, `scripts/update_test.sh board` passes in both sizes, with [these results](../benchmarks/updates-over-cable-esp32.txt).
+- [x] **N1** Smaller programs, without filler.
+  Proof on the ESP32: `hello` takes about 40 KiB instead of 81, and in Micro it started 100 times in a row.
+- [x] **N2** Nano runs, with one slot.
+  Proof on the ESP32: the four tests of L2 pass. A write that was cut never starts, and the next `auris flash` repairs the board. The cut was a killed `auris flash`. Nobody has pulled the cable yet.
+  The settings of Nano came later, and `storage-test` passes there too.
+- [ ] **N3** Preview: the install page and the site say that Nano and Lite work, and what they lack. Not decided yet.
+
 ## After v0.1
 
 M9 and M10 above. Each of these gets a PRD of its own: a RISC-V board, a public registry, free thread movement,
-a mobile SDK, and the other profiles.
+a mobile SDK, and the profiles Micro Plus and Edge.

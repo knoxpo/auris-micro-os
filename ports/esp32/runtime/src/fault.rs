@@ -1,7 +1,11 @@
 //! Reports an exception: prints the cause, addresses and registers, then panics with the same
 //! message, so that a panic handler can store it.
 
-use core::{arch::asm, fmt};
+use core::{
+    arch::asm,
+    fmt,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
 
 use auris_chip_esp32::{console::Console, interrupt::LINES, pin, watchdog};
 
@@ -123,6 +127,16 @@ impl fmt::Display for Fault {
     }
 }
 
+static ADDRESS: AtomicU32 = AtomicU32::new(0);
+
+/// For a panic handler: the instruction that an exception came from. None in any other panic.
+pub fn fault_address() -> Option<u32> {
+    match ADDRESS.load(Relaxed) {
+        0 => None,
+        at => Some(at),
+    }
+}
+
 /// `auris_fault` calls this on a stack of its own, with all interrupts masked.
 #[unsafe(no_mangle)]
 extern "C" fn auris_fault_report(fault: &Fault) -> ! {
@@ -146,6 +160,7 @@ extern "C" fn auris_fault_report(fault: &Fault) -> ! {
     // Before the report, because printing takes a while.
     pin::outputs_off();
     watchdog::start(2);
+    ADDRESS.store(fault.at, Relaxed);
     println!("\nexception: {fault}\nregisters:");
     for (row, values) in fault.registers.chunks(4).enumerate() {
         let [a, b, c, d] = values else { continue };

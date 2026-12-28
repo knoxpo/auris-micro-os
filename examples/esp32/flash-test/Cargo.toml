@@ -1,0 +1,19 @@
+[package]
+name = "example-esp32-flash-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-flash-test"
+test = false
+bench = false
+
+[dependencies]
+auris-boot.workspace = true
+auris-kernel.workspace = true
+auris-kernel-esp32.workspace = true
+auris-chip-esp32.workspace = true
+auris-runtime-esp32.workspace = true

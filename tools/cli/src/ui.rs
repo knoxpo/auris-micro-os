@@ -90,6 +90,34 @@ impl Drop for Busy {
     }
 }
 
+/// Shows how much of a number of bytes is done. A terminal gets a bar, which is gone when this is
+/// dropped.
+pub struct Progress(Option<ProgressBar>);
+
+impl Progress {
+    pub fn new(all: u64) -> Self {
+        Self(live().then(|| {
+            let bar = cliclack::progress_bar(all).with_download_template();
+            bar.start("Sending");
+            bar
+        }))
+    }
+
+    pub fn show(&self, done: u64) {
+        if let Some(bar) = &self.0 {
+            bar.set_position(done);
+        }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        if let Some(bar) = &self.0 {
+            bar.clear();
+        }
+    }
+}
+
 /// The result of a command, for the normal output: in a box if there is room for one.
 pub fn result(text: &str) -> String {
     let columns = usize::from(Term::stdout().size().1);

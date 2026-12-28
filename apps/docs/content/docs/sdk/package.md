@@ -1,6 +1,6 @@
 ---
 description: The one package that a program needs, what is in it, and what it does for you.
-branch: main
+branch: phase/4-ota-core
 code: [crates/auris/src/lib.rs, ports/esp32/start/src/lib.rs]
 ---
 
@@ -17,9 +17,17 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 
 ## What is in it
 
+[All names](reference/index.md) explains each of them, with its calls and examples.
+
 | From `auris` | What it is |
 |---|---|
-| `app!` | Names the threads of the program |
+| `#[auris::main]`, `#[auris::thread]` | [Make a function a thread](#threads) |
+| `#[auris::task]`, `Spawner`, `run_tasks` | [Async tasks](../kernel/async-tasks.md), with the feature `async` |
+| `embassy_time`, `embassy_sync`, `embassy_futures` | Timers, channels and joins for async tasks, with the same feature |
+| `app!` | [Names the threads](#app) of a program without `#[auris::main]` |
+| `Supervisor`, `CheckIn` | The [supervisor](supervisor.md) of the threads, and the self-test after an update |
+| `crash_record`, `CrashRecord` | Reads the [crash records](../kernel/crash-records.md) |
+| `update` | [Signed updates over the cable](../ota/cable.md#add-it-to-a-program), with the feature `update` |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](../kernel/time.md) |
@@ -30,13 +38,51 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `spawn_raw`, `IsrCx`, `MAX_THREADS`, `MAX_APP_THREADS`, `SLICE` | For special cases |
 | `Full`, `NoRoom`, `MutexGuard` | What some calls return |
 
-## app!
+## Threads
 
 ```rust
-auris::app!(PUMP, SENSOR, SCREEN);
+use auris::{Duration, ThreadCx};
+
+#[auris::main(priority = 7, stack = 4096, threads = [sensor])]
+fn panel(cx: ThreadCx) -> ! {
+    loop {
+        cx.sleep(Duration::from_millis(5));
+    }
+}
+
+#[auris::thread(priority = 5, stack = 2048)]
+fn sensor(cx: ThreadCx) -> ! {
+    loop {
+        cx.sleep(Duration::from_millis(100));
+    }
+}
 ```
 
-Use it once, outside any function. It takes up to 30 threads, and the system starts all of them once the chip is ready.
+- **`#[auris::main]` is there once.** Its function is the first thread, and `threads` lists the others by the names of their functions. A function `screen` in the module `display` is `display::screen`. The system starts all of them once the chip is ready.
+- **A thread that is not in the list does not run.** The compiler warns that its function is never used, unless the function is `pub` in a package of its own.
+- **`priority` and `stack` always have to be there.** Each takes a number or a constant, and [a wrong one](../kernel/threads.md) does not compile.
+- **The name of the thread is the name of the function**, so also in crash records and in the build report.
+- **There is room for 30 threads**, main included.
+- `supervisor = ...` on main names the [supervisor](supervisor.md).
+
+[Decorators and async tasks](reference/decorators.md) has each decorator with its details. They add nothing at run time. The program is the same to the byte as with the same statics written by hand.
+
+If the program has no `#[auris::main]`, or two of them, only the linker notices, so `auris build` fails and `cargo check` does not. For two, it says that the symbol `AURIS_APP_SUPERVISOR` is already defined.
+
+With the feature `async`, main can be [an `async fn`](../kernel/async-tasks.md).
+
+## app!
+
+The decorators use `app!`, and a program can use it itself, in place of `#[auris::main]`. This is for threads that are made in some other way, such as one with a name that is not that of its function:
+
+```rust
+static STACK: Stack<4096> = Stack::new();
+static PUMP: Thread = Thread::new("pump 1", Priority::new(20), &STACK, pump);
+
+auris::app!(PUMP, sensor::THREAD);
+```
+
+Use it once, outside any function. `sensor::THREAD` is the thread that `#[auris::thread]` makes of a function `sensor`.
 
 ## println!
 
@@ -44,12 +90,12 @@ It prints one line at 115200 baud, and returns when all of it is in the send buf
 
 ## What it does by itself
 
-Before your threads start, the system sets up the chip, stores the [record of the last crash](../kernel/crash-records.md) and prints it. It also starts a thread of its own, `auris trial`. After five seconds, this thread [confirms a new version](../ota/trial.md), stops the start-up watchdog and ends.
+Before your threads start, the system sets up the chip, stores the [record of the last crash](../kernel/crash-records.md) and prints it. It also starts a thread of its own, `auris trial`. After five seconds, this thread [confirms a new version](../ota/trial.md), stops the start-up watchdog and ends. With a [supervisor](supervisor.md), that takes its place and stays.
 
 The package brings a panic handler too. See [what happens when a program fails](failures.md).
 
 ## What it does not have yet
 
-The package gives programs no interrupt handlers of their own, no flash, no async tasks and no radio. [Bluetooth](../connect/index.md) works only in an example so far.
+The package gives programs no interrupt handlers of their own, no access to flash besides its crash records and [updates](../ota/cable.md), and no radio. [Bluetooth](../connect/index.md) works only in an example so far.
 
 The package gives programs devices, and [no pins by their number](board-module.md#no-pins-by-number).

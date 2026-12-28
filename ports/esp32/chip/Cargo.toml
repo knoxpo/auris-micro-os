@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The flash layout of a bootloader or program, from src/layout.rs. Without one, it is that of Micro.
+nano = []
+lite-512k = []
+lite-1m = []
+
 [dependencies]
 auris-boot.workspace = true
 embedded-hal.workspace = true

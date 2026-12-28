@@ -6,6 +6,22 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+### Writing programs
+
+- Decorators: `#[auris::main]` and `#[auris::thread]` above a function make it a thread, with its priority and its stack in the same line. `auris new` writes programs this way. `app!` stays, so programs that use it need no change. Programs with them [passed on the ESP32](benchmarks/decorators-esp32.txt). Completion in an editor was not tried yet. See [the auris package](apps/docs/content/docs/sdk/package.md#threads).
+- Async tasks with the feature `async` of the `auris` package: `#[auris::task]`, an async `#[auris::main]`, `run_tasks`, and the packages of Embassy in tested versions. `async-test`, which uses the decorators, passed on the ESP32 too. See [async tasks](apps/docs/content/docs/kernel/async-tasks.md).
+
+### System
+
+- A supervisor watches the threads of a program, and restarts the device if one hangs. `auris inspect crashes` shows what the last crashes left behind.
+- The profiles `lite` and `nano`, for less flash. Nano has one slot, so it takes no updates by itself.
+- Fixed: the hardware watchdog sometimes did not restart a hanging device, if it was started again while it ran.
+
+### Updates
+
+- Signed updates over the USB cable: `auris ota key`, `auris ota sign` and `auris ota install`, with the feature `update` in the program. A new version runs on trial, and the device goes back if it does not work. See [updates over the cable](apps/docs/content/docs/ota/cable.md).
+- `auris ota recover` writes a program to a device on which no slot holds a whole one.
+
 ## 0.1.0-preview.1
 
 Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.

@@ -1,22 +1,31 @@
 //! Keeps crash records in RTC memory, which survives a reset but not a power cut.
+//!
+//! What only runs once is small and in flash, unlike the rest of this package.
 
-use core::{fmt::Write, panic::PanicInfo, ptr};
+use core::{
+    fmt::{self, Write},
+    panic::PanicInfo,
+    ptr,
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+};
 
+use auris_boot::{Flash, ImageRecord};
 use auris_chip_esp32::{
+    CRASH_AND_LOGS, LAYOUT,
     console::Console,
-    flash::{FlashError, RomFlash},
+    flash::{FlashError, RomFlash, running_slot},
     pin,
     reset::{self, Reset},
     watchdog,
 };
-use auris_crash::{Area, Kind, RECORD_LEN, Record, StoreError, Text};
+use auris_crash::{Area, Kind, RECORD_LEN, Record, StackUse, StoreError, Text};
 use auris_kernel::{MAX_THREADS, port};
+use auris_runtime_esp32::fault_address;
 
-/// The 64 KiB after slot B.
 pub const AREA: Area = Area {
-    start: 0x1F_0000,
-    sectors: 16,
-    sector_size: 0x1000,
+    start: CRASH_AND_LOGS.start,
+    sectors: CRASH_AND_LOGS.size() / LAYOUT.sector_size,
+    sector_size: LAYOUT.sector_size,
 };
 
 type Name = [u8; port::NAME_LEN];
@@ -31,6 +40,10 @@ struct Kept {
     running: u32,
     /// The names of all threads. A switch has no time to read them from flash.
     names: [Name; MAX_THREADS],
+    /// The start of the hash of the program that runs. After a crash, another one may start.
+    build: [u8; 8],
+    /// The last time that a supervisor was alive, in microseconds, or 0. In two halves.
+    alive: [u32; 2],
 }
 const NONE: u32 = u32::MAX;
 #[unsafe(link_section = ".rtc_slow.auris")]
@@ -38,6 +51,8 @@ static mut KEPT: Kept = Kept {
     pending: [0; RECORD_LEN / 4],
     running: NONE,
     names: [[0; port::NAME_LEN]; MAX_THREADS],
+    build: [0; 8],
+    alive: [0; 2],
 };
 
 #[unsafe(no_mangle)]
@@ -46,57 +61,153 @@ fn auris_port_name(thread: usize, name: Name) {
     unsafe { (&raw mut KEPT.names[thread]).write_volatile(name) };
 }
 
+/// Removes what the last program noted, so that a record of this one never has it. Not for a critical
+/// section: loading this from flash takes longer than one may.
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.forget_last")]
+pub(crate) fn forget_last() {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.load(Relaxed) {
+        return;
+    }
+    DONE.store(true, Relaxed);
+    // SAFETY: no thread runs yet, or never again.
+    unsafe {
+        (&raw mut KEPT.running).write_volatile(NONE);
+        (&raw mut KEPT.build).write_volatile([0; 8]);
+        (&raw mut KEPT.alive).write_volatile([0; 2]);
+    }
+}
+
 pub(crate) fn note_thread() {
     let running = auris_kernel::current_index().map_or(NONE, |index| index as u32);
     // SAFETY: only the switch writes this, and it cannot interrupt itself.
     unsafe { (&raw mut KEPT.running).write_volatile(running) };
 }
 
-fn running() -> Name {
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.running")]
+fn running() -> Text<{ port::NAME_LEN }> {
     // SAFETY: any content is valid, also the noise after power came on.
-    unsafe {
-        let running = (&raw const KEPT.running).read_volatile() as usize;
-        if running < MAX_THREADS {
-            (&raw const KEPT.names[running]).read_volatile()
-        } else {
-            [0; port::NAME_LEN]
-        }
+    let running = unsafe { (&raw const KEPT.running).read_volatile() } as usize;
+    if running >= MAX_THREADS {
+        return Text::EMPTY;
     }
+    // SAFETY: as above.
+    Text::from_bytes(&unsafe { (&raw const KEPT.names[running]).read_volatile() })
+}
+
+/// Notes that the system is alive now, for the record of a hang. Only for one thread.
+pub fn note_alive() {
+    let now = crate::auris_port_now();
+    // SAFETY: only one thread writes this, and nothing reads it before the next start.
+    unsafe { (&raw mut KEPT.alive).write_volatile([now as u32, (now >> 32) as u32]) };
+}
+
+/// Not a bool, because the crash may have come from overwritten memory.
+const YES: u32 = 0x1EF7_0C0D;
+/// Whether the record of this crash is kept.
+static LEFT: AtomicU32 = AtomicU32::new(0);
+
+/// Masks all interrupts for good and switches the outputs off. If something in here fails too, the
+/// watchdog resets.
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.stop_all")]
+fn stop_all() {
+    // SAFETY: masks everything, for good.
+    unsafe { core::arch::asm!("rsil {0}, 5", out(reg) _) };
+    if LEFT.load(Relaxed) == YES {
+        // Only the first crash says what went wrong. This one came while its record was completed.
+        let _ = Console.write_str("\nanother crash, and the first record stays\n");
+        Console::flush();
+        watchdog::reset();
+    }
+    pin::outputs_off();
+    watchdog::start(2);
+    forget_last();
 }
 
 /// What a panic handler must do: switches the outputs off, prints the reason, leaves a record and resets.
+#[optimize(size)]
+#[unsafe(link_section = ".text.crash.on_panic")]
 pub fn on_panic(info: &PanicInfo) -> ! {
-    // SAFETY: masks everything, for good. A second panic in here ends in the watchdog.
-    unsafe { core::arch::asm!("rsil {0}, 5", out(reg) _) };
-    pin::outputs_off();
-    watchdog::start(2);
-    let mut message = Text::EMPTY;
+    stop_all();
+    let mut record = record(Kind::Panic, running());
+    record.address = fault_address();
     if let Some(at) = info.location() {
         let file = at.file().rsplit('/').next().unwrap_or("");
-        let _ = write!(message, "{file}:{} ", at.line());
+        record.add(format_args!("{file}:{} ", at.line()));
     }
-    let _ = write!(message, "{}", info.message());
-    let record = Record {
-        kind: Kind::Panic,
-        sequence: 0,
-        uptime_us: crate::auris_port_now(),
-        thread: Text::from_bytes(&running()),
-        message,
-    };
-    // SAFETY: nothing else runs any more.
+    record.add(format_args!("{}", info.message()));
+    leave(&mut record, "panic in thread")
+}
+
+/// Ends the program because of this thread: switches the outputs off, prints the reason, leaves a
+/// record and resets.
+#[optimize(size)]
+#[unsafe(link_section = ".text.crash.give_up")]
+pub fn give_up(kind: Kind, thread: &str, message: fmt::Arguments) -> ! {
+    stop_all();
+    let mut record = record(kind, Text::new(thread));
+    record.add(message);
+    leave(&mut record, "stopped because of")
+}
+
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.record")]
+fn record(kind: Kind, thread: Text<{ port::NAME_LEN }>) -> Record {
+    Record {
+        // SAFETY: any content is valid, and only `collect` writes it, before the threads start.
+        build: unsafe { (&raw const KEPT.build).read_volatile() },
+        ..Record::new(kind, crate::auris_port_now(), thread, "")
+    }
+}
+
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.keep")]
+fn keep(record: &Record) {
+    // SAFETY: only one thing runs, at the start or after a crash.
     unsafe {
         ptr::copy_nonoverlapping(
             record.to_bytes().as_ptr(),
             (&raw mut KEPT.pending).cast(),
             RECORD_LEN,
         )
-    };
+    }
+}
+
+#[optimize(size)]
+#[inline(never)]
+#[unsafe(link_section = ".text.crash.leave")]
+fn leave(record: &mut Record, what: &str) -> ! {
+    keep(record);
+    LEFT.store(YES, Relaxed);
     let _ = writeln!(
         Console,
-        "\npanic in thread {:?}: {}",
+        "\n{what} {:?}: {}",
         record.thread,
         record.message.as_str()
     );
+    // Last, because the kernel's own data may be what is damaged. Then this ends in `stop_all`.
+    let mut least_room = usize::MAX;
+    for thread in (0..MAX_THREADS).filter_map(auris_kernel::info) {
+        let name = Text::new(thread.name);
+        let stack = StackUse::new(thread.stack_used, thread.stack_size);
+        if name == record.thread {
+            record.stack = stack;
+        }
+        let room = thread.stack_size - thread.stack_used;
+        if room < least_room {
+            least_room = room;
+            record.fullest = (name, stack);
+        }
+    }
+    keep(record);
     Console::flush();
     watchdog::reset()
 }
@@ -107,6 +218,8 @@ pub fn on_panic(info: &PanicInfo) -> ! {
 ///
 /// # Safety
 /// The kernel has not started and no other code uses the flash or interrupts.
+#[optimize(size)]
+#[unsafe(link_section = ".text.crash.collect")]
 pub unsafe fn collect(flash: &mut RomFlash) -> Result<Option<Record>, StoreError<FlashError>> {
     let mut bytes = [0; RECORD_LEN];
     // SAFETY: promised by the caller. The array is exactly this long.
@@ -118,18 +231,38 @@ pub unsafe fn collect(flash: &mut RomFlash) -> Result<Option<Record>, StoreError
         );
     }
     let hung = reset::reason() == Reset::RtcWatchdog;
-    let record = Record::from_bytes(&bytes).or(hung.then(|| Record {
-        kind: Kind::Watchdog,
-        sequence: 0,
-        uptime_us: 0,
-        thread: Text::from_bytes(&running()),
-        message: Text::new("no sign of life"),
+    let record = Record::from_bytes(&bytes).or(hung.then(|| {
+        // SAFETY: any content is valid.
+        let [low, high] = unsafe { (&raw const KEPT.alive).read_volatile() };
+        Record {
+            uptime_us: u64::from(low) | u64::from(high) << 32,
+            message: Text::new("no sign of life"),
+            ..record(Kind::Watchdog, running())
+        }
     }));
-    let stored = record.map(|r| AREA.store(flash, r)).transpose()?;
-    // SAFETY: as above. Only now, so that a power cut before does not lose the record.
-    unsafe {
-        (&raw mut KEPT.pending).write_volatile([0; RECORD_LEN / 4]);
-        (&raw mut KEPT.running).write_volatile(NONE);
+    // A hang is only a record from here on, and the notes about the last program can go.
+    if let Some(record) = &record {
+        keep(record);
     }
-    Ok(stored)
+    forget_last();
+    let build = own_build(flash);
+    // SAFETY: as above.
+    unsafe { (&raw mut KEPT.build).write_volatile(build) };
+    let stored = record.map(|r| AREA.store(flash, r)).transpose();
+    if stored.is_ok() {
+        // SAFETY: as above. Only now, so that a reset before does not lose the record.
+        unsafe { (&raw mut KEPT.pending).write_volatile([0; RECORD_LEN / 4]) };
+    }
+    stored
+}
+
+/// The first 8 bytes of the hash in the image record, which the bootloader has checked. Zeros if
+/// flash cannot be read.
+pub fn own_build(flash: &mut impl Flash) -> [u8; 8] {
+    let mut build = [0; 8];
+    if let Some(slot) = running_slot() {
+        let at = LAYOUT.image_record(slot) + ImageRecord::SHA256_AT;
+        let _ = flash.read(at, &mut build);
+    }
+    build
 }

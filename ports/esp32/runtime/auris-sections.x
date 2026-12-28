@@ -43,14 +43,25 @@ SECTIONS
   /* Never cleared: what a program leaves for the next start. */
   .rtc_slow (NOLOAD) : ALIGN(4) { *(.rtc_slow.auris) *(.rtc_slow .rtc_slow.*) } > rtc_slow
 
-  .rodata : ALIGN(4)
+  /* At a fixed address, also if a constant wants a larger alignment. That one then gets it inside.
+     Otherwise all constants would move away from the headers, and the filler would be back. */
+  .rodata (ORIGIN(constants)) :
   {
     *(.rodata .rodata.* .srodata .srodata.*)
     . = ALIGN(4);
+    /* espflash makes a part in flash longer if it would end this close behind the start of a
+       page. Then the code would no longer follow directly. Here, `.` counts from the start of the
+       constants, which is 0x20 into a page. */
+    . += ((. + 0x20) % 64K < 0x24) ? 0x24 - (. + 0x20) % 64K : 0;
+    _constants_end = .;
   } > constants
 
-  /* Each function keeps its literals close by, because an instruction reaches only 256 KiB. */
-  .text : ALIGN(4)
+  /* The code follows the constants in the program file, 8 bytes later, because each part has a
+     header there. Flash is mapped in pages of 64 KiB, so an address and its place in flash have
+     to agree in the last 16 bits. The page where the constants end is then mapped twice: for the
+     constants and for the code. Without that, there would be up to 64 KiB of filler in between.
+     Each function keeps its literals close by, because an instruction reaches only 256 KiB. */
+  .text (ORIGIN(code) + (_constants_end + 8) % 64K) :
   {
     *(.literal .text .literal.* .text.*)
     . = ALIGN(4);

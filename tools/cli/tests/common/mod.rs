@@ -107,6 +107,12 @@ impl Board {
         assert_eq!(result, 0);
     }
 
+    /// The end of the chip, for a test that plays it.
+    pub fn chip(&self) -> File {
+        let _making = MAKING.lock();
+        self.chip.try_clone().unwrap()
+    }
+
     pub fn print(&mut self, text: &[u8]) {
         self.chip.write_all(text).unwrap();
         thread::sleep(Duration::from_millis(50));

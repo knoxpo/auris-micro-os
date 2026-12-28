@@ -39,12 +39,20 @@ Kept
 
 The program goes to slot A, and the slot choice is empty afterwards. So the bootloader starts slot A. An update in slot B stays in flash but no longer starts.
 
+Nothing beyond the flash of the [profile](../boards/profiles.md) is written. A project with the profile `lite` or `nano` has other addresses. [Nano](../boards/profiles.md#nano) has one slot and no slot choice.
+
 The bootloader comes last, when a complete program is in place. The board restarts only after both.
+
+## Another profile
+
+Every profile, and each size of `lite`, has its own places in flash. If the board had another one before, `auris flash` replaces the bootloader and the program as usual, and the new program starts. But settings, calibration, factory data and crash records of the old one are not where the new one looks, and some of them are overwritten.
+
+If the cable comes off after the first of the two writes, the old bootloader may find nothing to start. Run the command again. Tests on the computer cover every change between `micro`, both sizes of `lite` and `nano`. It has not been tried on the ESP32.
 
 ## If writing fails
 
-`auris flash` tries three times, because the USB link sometimes breaks. If it still fails, the program on the board may be incomplete. Check the cable, hold the BOOT button of the board if it has one, and run the command again. The next complete write repairs everything.
+`auris flash` tries three times, because the USB link sometimes breaks. If it still fails, the program on the board may be incomplete. Check the cable, hold the BOOT button of the board if it has one, and run the command again. The next complete write repairs everything. Until then, the bootloader does not start an incomplete program. With `nano` it then starts nothing, because there is no second slot.
 
 ## Without a new build
 
-`--no-build` writes the last build only if it still fits the project: the same name, version, profile, target and copy of Auris, and no change to `flash.bin`. It does not notice that you have changed the program since.
+`--no-build` writes the last build only if it still fits the project: the same name, version, profile and size, target and copy of Auris, and no change to `flash.bin`. It does not notice that you have changed the program since.

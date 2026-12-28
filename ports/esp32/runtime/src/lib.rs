@@ -38,6 +38,7 @@ use auris_chip_esp32::{
     console::Console,
     pin, reset, timer, watchdog,
 };
+pub use fault::fault_address;
 use fault::{GUARD, Guarded};
 
 unsafe extern "C" {

@@ -1,4 +1,6 @@
-//! See `auris::board!`.
+//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]` and `#[auris::task]`.
+
+mod entry;
 
 use std::{env, path::Path};
 
@@ -14,6 +16,26 @@ pub fn board(input: TokenStream) -> TokenStream {
     };
     let code = code.unwrap_or_else(|error| format!("::core::compile_error!({error:?});"));
     code.parse().expect("the board module is valid Rust")
+}
+
+/// Described in the `auris` package, which passes it on.
+#[proc_macro_attribute]
+pub fn main(settings: TokenStream, item: TokenStream) -> TokenStream {
+    entry::expand(entry::Decorator::Main, settings.into(), item.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on.
+#[proc_macro_attribute]
+pub fn thread(settings: TokenStream, item: TokenStream) -> TokenStream {
+    entry::expand(entry::Decorator::Thread, settings.into(), item.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `async`.
+#[proc_macro_attribute]
+pub fn task(settings: TokenStream, item: TokenStream) -> TokenStream {
+    let mut task = TokenStream::from(entry::task(settings.into()));
+    task.extend(item);
+    task
 }
 
 fn module() -> Result<String, String> {

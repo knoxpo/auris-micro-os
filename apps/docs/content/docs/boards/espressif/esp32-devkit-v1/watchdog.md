@@ -1,10 +1,11 @@
 ---
 description: The watchdog that resets a hanging chip, and when it runs.
-branch: main
+branch: phase/4-ota-core
 code:
   - ports/esp32/chip/src/watchdog.rs
   - ports/esp32/bootloader/src/main.rs
   - ports/esp32/start/src/lib.rs
+  - ports/esp32/start/src/supervisor.rs
 ---
 
 # Watchdog
@@ -21,7 +22,7 @@ A watchdog resets the chip unless the program shows in time that it still works.
 ```states The watchdog during the life of a program
 # * Bootloader @ 0,0 | 9 seconds
 - Trial: The start package takes over
-- Reset: The image cannot start, or the bootloader hangs
+- Reset: The bootloader hangs, or no program can start and no computer [sends one](../../../ota/recovery.md)
 # Trial @ 1,0 | 10 seconds
 - Off: The program has run for 5 seconds
 - After a panic: The program panics
@@ -34,7 +35,9 @@ A watchdog resets the chip unless the program shows in time that it still works.
 - Bootloader: The ROM loads it
 ```
 
-After the trial, no watchdog runs in a program that uses the `auris` package.
+After the trial, no watchdog runs in a program that uses the `auris` package. The profile `nano` has no trial, so there it stops as soon as the program starts.
+
+With a [supervisor](../../../sdk/supervisor.md), it is different in every profile: the watchdog runs for good, with 3 seconds, and the supervisor feeds it at least once a second. `supervisor-test` shows it on the ESP32 in all four profiles.
 
 ## Functions
 

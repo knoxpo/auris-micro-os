@@ -12,12 +12,23 @@ host() {
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
     cargo test --locked --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
+    # The update core once more in both layouts of Lite. The first run has that of Micro.
+    cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
+    cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
+    # The `auris` package once more with async tasks, which are off in the runs above.
+    cargo clippy --locked -p auris --all-targets --features async --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features async --target-dir target/host &&
+    # Alone, because another package can switch on features of syn that this one forgot to ask for.
+    cargo build --locked -p auris-macros --target-dir target/host &&
+    /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
     # The part of the bench without a chip. Its program does not build here.
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
     release_mode &&
     /usr/bin/python3 -I scripts/board_test.py &&
-    /usr/bin/python3 -I scripts/stress_test.py
+    /usr/bin/python3 -I scripts/test_log_test.py &&
+    /usr/bin/python3 -I scripts/stress_test.py &&
+    /usr/bin/python3 -I scripts/power_cuts_test.py
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
@@ -39,6 +50,7 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
+    -p auris-ota -p auris-ota-link -p auris-signature -p auris-storage -p auris-supervisor \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
@@ -46,8 +58,50 @@ esp32() {
   # Every crate in the workspace, except the tools for this computer.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+    scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
+      target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
+    short target/flash/micro-start-test/boot.bin &&
+    small &&
     refuses_unoptimised &&
     scripts/own_code.sh
+}
+# The bootloader and the tests that run on the board, in both layouts of Lite and in
+# Nano. Each has to fit. `ota-test`, `update-test` and `trial-test` need a second slot, so for Nano
+# the builds of these have to stop.
+small() {
+  local AURIS_PROFILE test tests out built=target/esp32/xtensa-esp32-none-elf/release
+  for AURIS_PROFILE in lite-1m lite-512k nano; do
+    export AURIS_PROFILE
+    choose_layout || return
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test"
+    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
+    for test in $tests; do
+      cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
+        --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
+        scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-$test" 0.0.1 \
+          "target/flash/$AURIS_PROFILE-$test" &&
+        short "target/flash/$AURIS_PROFILE-$test/boot.bin" || return
+    done
+  done
+  stops_for_nano ota-test "a program there cannot update itself" &&
+    stops_for_nano update-test "a program there cannot update itself" &&
+    stops_for_nano trial-test "this layout has one slot, so there is no trial"
+}
+# Nano has only 32 KiB for the bootloader. The other layouts have more room, but stay below that too.
+short() {
+  local size
+  size=$(wc -c <"$1") && [ "$size" -le 32768 ] || { echo "$1 has $size bytes, more than 32 KiB"; return 1; }
+}
+# Usage: stops_for_nano <example> <message>
+stops_for_nano() {
+  local out
+  out=$(cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
+    --target-dir target/esp32 -p auris-bootloader-esp32 -p "example-esp32-$1" $layout_args 2>&1)
+  if [ $? -eq 0 ] || ! grep -qF "$2" <<<"$out"; then
+    echo "$out"
+    echo "a build of $1 for Nano did not stop with its message"
+    return 1
+  fi
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {

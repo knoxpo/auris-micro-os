@@ -3,8 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { GAP, offsets, progress, stretch } from '../chip';
 import { bundle } from '../lanes';
+import { phase4 } from '../status';
 
-type State = 'works' | 'simulated' | 'started' | 'planned';
+type State = 'works' | 'tested' | 'simulated' | 'started' | 'planned';
+/** What phase 4 brings. */
+const next: State = phase4 === 'Works' ? 'works' : 'tested';
 interface Layer {
   id: string;
   name: string;
@@ -27,7 +30,7 @@ const layers: Layer[] = [
     name: 'Your program',
     text: 'The logic of your product: threads, and what they do.',
     url: '/docs/sdk/hello',
-    parts: [['Threads', 'works'], ['app!', 'works'], ['Board file', 'works']],
+    parts: [['Threads', 'works'], ['auris::main', 'started'], ['Board file', 'works']],
     bridge: 'One dependency. A program names auris, and nothing below it.',
   },
   {
@@ -35,15 +38,15 @@ const layers: Layer[] = [
     name: 'Services',
     text: 'Optional parts that a program will be able to ask for. What it does not ask for stays out of the image.',
     url: '/docs/status',
-    parts: [['Connect', 'started'], ['OTA transfer', 'planned'], ['Storage', 'planned'], ['Diagnostics', 'planned'], ['Power', 'planned']],
-    bridge: 'Not built yet. Today, programs go straight to the auris package.',
+    parts: [['Updates by cable', next], ['Settings', next], ['Supervisor', next], ['Connect', 'started'], ['Power', 'planned']],
+    bridge: 'Comes next. Today, programs go straight to the auris package.',
   },
   {
     id: 'auris',
     name: 'The auris package',
     text: 'Everything that a program may use, in one place. A new chip changes nothing here.',
     url: '/docs/sdk/package',
-    parts: [['app!', 'works'], ['println!', 'works'], ['Board module', 'works']],
+    parts: [['Decorators', 'started'], ['println!', 'works'], ['Board module', 'works']],
     bridge: 'The same types. auris passes on the threads and primitives of the kernel.',
     to: 'kernel',
   },
@@ -92,7 +95,7 @@ const layers: Layer[] = [
     name: 'Bootloader',
     text: 'Runs first, checks every byte of the program, and goes back if a new version fails.',
     url: '/docs/ota/slots',
-    parts: [['Two slots', 'works'], ['Trial', 'works'], ['Signatures', 'planned']],
+    parts: [['Two slots', 'works'], ['Trial', 'works'], ['Rescue by cable', next], ['Signed start', 'planned']],
     bridge: 'The ROM loads it from a fixed place in flash.',
   },
   {
@@ -105,6 +108,7 @@ const layers: Layer[] = [
 ];
 const stateNames: Record<State, string> = {
   works: 'Works',
+  tested: 'Tested, comes next',
   simulated: 'Tested without real parts',
   started: 'In development',
   planned: 'Planned',
@@ -181,7 +185,7 @@ const shape = (points: Array<[number, number]>) => points.map((point) => point.j
 const down = ([x, y]: [number, number]): [number, number] => [x, y + THICK];
 
 const isPlanned = (layer: Layer) =>
-  layer.parts.every(([, state]) => state === 'planned' || state === 'started');
+  layer.parts.every(([, state]) => state !== 'works' && state !== 'simulated');
 
 /** The posts of a bridge: where each one stands, and its two ends. */
 function posts(layer: Layer, level: number): Array<[x: number, from: number, to: number]> {
