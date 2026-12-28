@@ -939,6 +939,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-connect"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-protocol",
+]
+
+[[package]]
 name = "example-esp32-crash-test"
 version = "0.1.0-preview.1"
 dependencies = [

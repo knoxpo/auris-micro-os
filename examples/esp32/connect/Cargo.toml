@@ -1,0 +1,16 @@
+[package]
+name = "example-esp32-connect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-connect"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "connect"] }
+# The file that auris-schema makes from the messages of a product names this package.
+auris-protocol.workspace = true
