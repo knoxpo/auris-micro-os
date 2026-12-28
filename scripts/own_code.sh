@@ -56,8 +56,10 @@ map=$PWD/target/logs/link-$$.map
 trap 'rm -f "$map"' EXIT
 build=(--locked --release --target $target -Zbuild-std=core,alloc)
 # Sealing turns on a feature of `aes`. In one build with the programs with Bluetooth, they would get it too.
-cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' ${programs/example-esp32-seal-test/})
-cargo +esp build "${build[@]}" --target-dir target/esp32 -p example-esp32-seal-test
+seals="example-esp32-connect example-esp32-connect-test example-esp32-seal-test"
+cargo +esp build "${build[@]}" --target-dir target/esp32 \
+  $(printf '%s\n' $programs | grep -vxF "$(printf '%s\n' $seals)" | sed 's/^/-p /')
+cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $seals)
 
 for package in $programs; do
   packages=$(tree -p "$package")

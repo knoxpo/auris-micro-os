@@ -21,7 +21,7 @@ host() {
     cargo test --locked -p auris --features async --target-dir target/host &&
     cargo clippy --locked -p auris --all-targets --features connect --target-dir target/host -- -D warnings &&
     cargo clippy --locked -p auris --all-targets --features bluetooth --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features connect --test bluetooth --test connect --target-dir target/host &&
+    cargo test --locked -p auris --features connect --test bluetooth --test connect --test secured --test secured_breaks --target-dir target/host &&
     cargo test --locked -p auris --features bluetooth --test bluetooth --test stored_keys --test stuck_phones --test phone_shares --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
@@ -62,12 +62,13 @@ riscv() {
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
-  # Every crate in the workspace, except the tools for this computer. Sealing is built alone, because it turns on
-  # a feature of `aes`, and Cargo would give that to the programs with Bluetooth in the same build too.
+  local seals="auris-seal auris-protocol auris-connect example-esp32-connect example-esp32-connect-test example-esp32-seal-test"
+  # Every crate in the workspace, except the tools for this computer. What seals messages is built alone, because it
+  # turns on a feature of `aes`, and Cargo would give that to the other programs with Bluetooth in the same build too.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-schema \
-    --exclude auris-seal --exclude example-esp32-seal-test \
+    $(printf ' --exclude %s' $seals) \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
-    cargo +esp build --locked --release -p auris-seal -p example-esp32-seal-test \
+    cargo +esp build --locked --release $(printf ' -p %s' $seals) \
       --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&

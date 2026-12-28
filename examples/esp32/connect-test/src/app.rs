@@ -1,0 +1,332 @@
+//! The phone, with a real Bluetooth host. All its proofs are fixed messages, so it calculates nothing but the sealing.
+
+use core::sync::atomic::Ordering::Relaxed;
+
+use auris::{
+    connect::protocol::{Frames, Joiner, MAX_FRAME, auris::Reason},
+    embassy_futures::select::{Either, select},
+    embassy_time::{Duration, Instant, Timer},
+    println,
+};
+use auris_bluetooth::Hci;
+use auris_seal::{Characteristic as On, SEALED_MAX, Sealing, Side};
+use heapless::Vec;
+use trouble_host::prelude::*;
+
+use super::{
+    BUTTON, LONGEST_WAIT, WATCHES,
+    air::{Air, Controller, address},
+    check, left, messages, secrets,
+    values::*,
+};
+
+type PhoneController = ExternalController<&'static Hci<Controller<'static>>, 1>;
+type Client<'s> = GattClient<'s, PhoneController, DefaultPacketPool, 10>;
+type Heard<'s> = NotificationListener<'s, 512>;
+
+pub struct Phone {
+    air: &'static Air,
+    key: Option<BondInformation>,
+}
+
+/// One connection.
+struct App<'a, 's> {
+    client: &'a Client<'s>,
+    link: &'a Connection<'s, DefaultPacketPool>,
+    request: Characteristic<[u8]>,
+    heard: Heard<'a>,
+    replies: Joiner<512>,
+    sealing: Sealing,
+    number: u16,
+}
+
+const DEVICE_INFORMATION: [u8; 2] = [1, 2];
+const PROVE: [u8; 2] = [1, 1];
+const PROVED: [u8; 2] = [1, 0x82];
+
+fn uuid(slot: u128) -> Uuid {
+    let uuid = 0x69f30000_29fd_4372_ad4f_3aba0053171f_u128 + (slot << 96);
+    Uuid::new_long(uuid.to_le_bytes())
+}
+
+impl Phone {
+    pub fn new(air: &'static Air) -> Self {
+        Self { air, key: None }
+    }
+
+    /// Connects, encrypts, does `work`, and disconnects. Without a key, the person has removed the device in the Bluetooth
+    /// settings.
+    async fn meet(&mut self, work: impl AsyncFnOnce(&mut App<'_, '_>)) {
+        let hci = Hci::new(Controller {
+            air: self.air,
+            me: 1,
+        });
+        // SAFETY: nothing keeps it for longer than this function, where it does not move.
+        let hci: &'static Hci<_> = unsafe { &*(&raw const hci) };
+        hci.allow_pairing_until(Instant::MAX);
+        let mut resources: HostResources<_, DefaultPacketPool, 1, 0, 1, 2> = HostResources::new();
+        let stack = trouble_host::new(PhoneController::new(hci), &mut resources).build();
+        if let Some(key) = &self.key {
+            stack.add_bond_information(key.clone()).unwrap();
+        }
+        let config = ConnectConfig {
+            connect_params: Default::default(),
+            scan_config: ScanConfig {
+                filter_accept_list: &[Address::new(AddrKind::PUBLIC, BdAddr::new(address(0)))],
+                ..Default::default()
+            },
+        };
+        let mut runner = stack.runner();
+        let all = async {
+            BUTTON.signal(());
+            Timer::after_millis(20).await;
+            let link = stack.central().connect(&config).await.unwrap();
+            link.set_bondable(true).unwrap();
+            // As over the radio, where the first answer takes at least this long.
+            Timer::after_millis(20).await;
+            link.request_security().unwrap();
+            loop {
+                match link.next().await {
+                    ConnectionEvent::PairingComplete { bond, .. } => {
+                        self.key = bond.filter(|bond| bond.is_bonded).or(self.key.take());
+                        break;
+                    }
+                    ConnectionEvent::Encrypted { bond: Some(_), .. } => break,
+                    ConnectionEvent::PairingFailed(why) => panic!("no pairing: {why:?}"),
+                    ConnectionEvent::Disconnected { reason } => panic!("disconnected: {reason:?}"),
+                    _ => {}
+                }
+            }
+            check("Bluetooth keeps the keys", self.key.is_some());
+            let client = Client::new(&stack, &link).await.unwrap();
+            let talk = async {
+                let services = client.services_by_uuid(&uuid(1)).await.unwrap();
+                let find = async |slot| -> Characteristic<[u8]> {
+                    let found = client
+                        .characteristic_by_uuid(&services[0], &uuid(slot))
+                        .await;
+                    found.unwrap()
+                };
+                let request = find(2).await;
+                let heard = client.subscribe(&find(3).await, false).await.unwrap();
+                let mut app = App {
+                    client: &client,
+                    link: &link,
+                    request,
+                    heard,
+                    replies: Joiner::new(),
+                    sealing: Sealing::new(),
+                    number: 1,
+                };
+                work(&mut app).await;
+                app.sealing.end();
+            };
+            let Either::Second(()) = select(client.task(), talk).await else {
+                panic!("the client has stopped");
+            };
+            link.disconnect();
+            while !matches!(link.next().await, ConnectionEvent::Disconnected { .. }) {}
+        };
+        let Either::Second(()) = select(runner.run(), all).await else {
+            panic!("the host of the phone has stopped");
+        };
+        // The door hears of it too.
+        Timer::after_millis(500).await;
+    }
+
+    pub async fn goes_in_the_middle_of_the_calculation(&mut self) {
+        self.key = None;
+        self.meet(async |app| {
+            app.begin(&WELCOME).await;
+            app.sends_share().await;
+            // One of three pieces is done, or the device is in the middle of it.
+            Timer::after_millis(10).await;
+            let found = left("in the calculation");
+            check(
+                "the search finds secrets during the calculation",
+                found.others > 0,
+            );
+        })
+        .await;
+    }
+
+    pub async fn goes_before_proved(&mut self) {
+        self.key = None;
+        self.meet(async |app| {
+            app.begin(&WELCOME).await;
+            app.sends_share().await;
+            app.takes_share().await;
+            app.ask(PROVE, &with_length(&CONFIRM)).await;
+        })
+        .await;
+    }
+
+    /// With the label code. Meanwhile, others go on.
+    pub async fn pairs(&mut self) {
+        self.key = None;
+        self.meet(async |app| {
+            app.begin(&WELCOME).await;
+            WATCHES.store(true, Relaxed);
+            let start = Instant::now();
+            app.sends_share().await;
+            let answers = app.waits_and_asks().await;
+            WATCHES.store(false, Relaxed);
+            let calculated = start.elapsed().as_millis();
+            let waited = LONGEST_WAIT.load(Relaxed);
+            println!("the share of the device came after {calculated} ms");
+            println!("meanwhile, a question took {answers} us at most, and a thread between waited {waited} us");
+            check("the same phone gets its answers meanwhile", answers < 50_000);
+            check("other threads go on meanwhile", waited < 20_000);
+
+            app.last_part(&CONFIRM, 0).await;
+            let found = left("while the phone is connected");
+            let is_right = found.others == 0 && found.in_aes == [true, false];
+            check("only the keys in AES are there", is_right);
+            app.knows_the_device().await;
+        })
+        .await;
+    }
+
+    pub async fn comes_back(&mut self) {
+        self.meet(async |app| {
+            app.begin(&KNOWN_WELCOME).await;
+            let start = Instant::now();
+            app.ask(PROVE, &with_length(&FIRST)).await;
+            let answer = app.message().await;
+            check(
+                "the device shows the key of the phone",
+                is_part(&answer, &CONTINUE),
+            );
+            app.last_part(&SECOND, 1).await;
+            println!(
+                "a known phone is in after {} ms",
+                start.elapsed().as_millis()
+            );
+            let found = left("while the known phone is connected");
+            let is_right = found.others == 0 && found.in_aes == [false, true];
+            check("only the later keys in AES are there", is_right);
+            app.knows_the_device().await;
+        })
+        .await;
+    }
+}
+
+fn with_length(proof: &[u8]) -> Vec<u8, 100> {
+    let length = (proof.len() as u16).to_le_bytes();
+    length.iter().chain(proof).copied().collect()
+}
+
+/// Whether the message is `Continue` with this part of a proof.
+fn is_part(message: &[u8], proof: &[u8]) -> bool {
+    message[..2] == [1, 0x81] && message[4..] == with_length(proof)[..]
+}
+
+impl App<'_, '_> {
+    async fn begin(&mut self, welcome: &[u8]) {
+        assert_eq!(HELLO[6..8], messages::VERSION);
+        self.send(&HELLO).await;
+        let message = self.message().await;
+        check("the device says Welcome", message[..] == *welcome);
+    }
+
+    async fn sends_share(&mut self) {
+        self.ask(PROVE, &with_length(&[0])).await;
+        assert!(self.message().await.starts_with(&[1, 0x81]));
+        self.ask(PROVE, &with_length(&SHARE)).await;
+    }
+
+    async fn takes_share(&mut self) {
+        let answer = self.message().await;
+        check("the device knows the label code", is_part(&answer, &ANSWER));
+    }
+
+    /// Asks other things until the share of the device comes. Gives the longest time of a question in microseconds.
+    async fn waits_and_asks(&mut self) -> u32 {
+        let (mut longest, mut questions) = (0, 0);
+        loop {
+            let start = Instant::now();
+            self.ask(DEVICE_INFORMATION, &[]).await;
+            let mut message = self.message().await;
+            let is_share = is_part(&message, &ANSWER);
+            if is_share {
+                message = self.message().await;
+            }
+            assert_eq!(message[4], Reason::NotProved as u8);
+            if is_share {
+                println!("{} questions in the calculation", questions);
+                return longest;
+            }
+            longest = longest.max(start.elapsed().as_micros() as u32);
+            questions += 1;
+            Timer::after_millis(5).await;
+        }
+    }
+
+    async fn last_part(&mut self, proof: &[u8], pair: usize) {
+        self.ask(PROVE, &with_length(proof)).await;
+        secrets::start(&mut self.sealing, Side::App, pair);
+        self.replies.only_sealed();
+        let message = self.message().await;
+        let [low, high] = self.number.to_le_bytes();
+        let proved = [PROVED[0], PROVED[1], low, high, 2];
+        check(
+            "the phone is the owner, in a sealed message",
+            message[..] == proved,
+        );
+    }
+
+    async fn knows_the_device(&mut self) {
+        self.ask(DEVICE_INFORMATION, &[]).await;
+        let message = self.message().await;
+        let is_right = message[..2] == [1, 0x83] && message[4..20] == DEVICE;
+        check("the phone gets the ID of the device, sealed", is_right);
+    }
+
+    async fn ask(&mut self, what: [u8; 2], fields: &[u8]) {
+        self.number += 1;
+        let mut message: Vec<u8, 104> = Vec::from_slice(&what).unwrap();
+        message
+            .extend_from_slice(&self.number.to_le_bytes())
+            .unwrap();
+        message.extend_from_slice(fields).unwrap();
+        self.send(&message).await;
+    }
+
+    async fn send(&mut self, message: &[u8]) {
+        let mut out = [0; SEALED_MAX];
+        let mut frames = match self.sealing.is_ended() {
+            true => Frames::new(message, 244),
+            false => {
+                let sealed = self.sealing.seal(On::Request, message, &mut out).unwrap();
+                Frames::sealed(sealed, 244)
+            }
+        }
+        .unwrap();
+        while let Some(frame) = frames.next(&mut [0; MAX_FRAME]) {
+            let written = self.client.write_characteristic(&self.request, frame).await;
+            written.unwrap();
+        }
+    }
+
+    async fn message(&mut self) -> Vec<u8, 160> {
+        loop {
+            let gone = async {
+                while self.link.is_connected() {
+                    Timer::after(Duration::from_millis(100)).await;
+                }
+            };
+            let Either::First(frame) = select(self.heard.next(), gone).await else {
+                panic!("the device has ended the connection");
+            };
+            if self.replies.put(frame.as_ref(), 0).unwrap().is_none() {
+                continue;
+            }
+            let message = self.replies.message_mut().unwrap();
+            let message = match self.sealing.is_ended() {
+                true => message,
+                false => self.sealing.open(On::Reply, message).unwrap(),
+            };
+            return Vec::from_slice(message).unwrap();
+        }
+    }
+}
