@@ -7,7 +7,9 @@
 //! Source: ESP32 Technical Reference Manual 5.9, registers 12.19 and 12.20 for the bits, and the
 //! table of peripheral interrupts in chapter 9 for the sources.
 
-use crate::interrupt::Source;
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+use crate::{block::Block, interrupt::Source};
 
 /// A peripheral that a driver can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,39 +93,62 @@ impl Peripheral {
             Self::Ledc => None,
         }
     }
+
+    /// Turns its clock on or off and leaves its registers as after power-on. Changes only its own bits,
+    /// and leaves the memory of the UARTs on.
+    fn restart(self, system: &mut impl Block, on: bool) {
+        let gate = 1 << self.bit();
+        let with = match self {
+            Self::Uart1 | Self::Uart2 => UART_MEMORY,
+            _ => 0,
+        };
+        let (clear, set) = if on { (0, gate | with) } else { (gate, with) };
+        system.change(CLOCKS, clear, set);
+        system.change(RESETS, 0, gate);
+        system.change(RESETS, gate, 0);
+        // Both writes have arrived once this returns.
+        system.read(RESETS);
+    }
+}
+
+/// The peripheral with these two registers.
+#[cfg(target_arch = "xtensa")]
+const SYSTEM: usize = 0x3FF0_0000;
+const CLOCKS: usize = 0xC0;
+const RESETS: usize = 0xC4;
+const UART_MEMORY: u32 = 1 << 24;
+
+/// Which of up to 32 parts of something have a user.
+pub(crate) struct Taken(AtomicU32);
+
+impl Taken {
+    pub const fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    /// Whether nobody had this part. Now somebody has it.
+    pub fn take(&self, part: u32) -> bool {
+        self.0.fetch_or(1 << part, Relaxed) & 1 << part == 0
+    }
+
+    /// Nobody has this part any more.
+    pub fn free(&self, part: u32) {
+        self.0.fetch_and(!(1 << part), Relaxed);
+    }
 }
 
 #[cfg(target_arch = "xtensa")]
 mod registers {
-    use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    use super::{Peripheral, SYSTEM, Taken};
+    use crate::{block::Real, cpu};
 
-    use super::Peripheral;
-    use crate::{cpu, reg};
+    /// By their bits.
+    static TAKEN: Taken = Taken::new();
 
-    const CLOCKS: usize = 0x3FF0_00C0;
-    const RESETS: usize = 0x3FF0_00C4;
-    const UART_MEMORY: u32 = 1 << 24;
-
-    /// The bits of the peripherals that somebody has.
-    static TAKEN: AtomicU32 = AtomicU32::new(0);
-
-    /// Turns the clock on or off and leaves the registers as after power-on.
     fn restart(peripheral: Peripheral, on: bool) {
-        let gate = 1 << peripheral.bit();
-        let with = match peripheral {
-            Peripheral::Uart1 | Peripheral::Uart2 => UART_MEMORY,
-            _ => 0,
-        };
-        // SAFETY: only changes the bit of a peripheral that the caller has, and leaves the memory of
-        // the UARTs on. Others share the registers, so nothing may come in between.
-        cpu::masked(|| unsafe {
-            let clocks = reg::read(CLOCKS) & !gate | with;
-            reg::write(CLOCKS, clocks | if on { gate } else { 0 });
-            let resets = reg::read(RESETS);
-            reg::write(RESETS, resets | gate);
-            reg::write(RESETS, resets & !gate);
-            reg::read(RESETS);
-        });
+        // SAFETY: this block is always on. Its registers are shared, and `Peripheral::restart` only
+        // uses `change` for them.
+        peripheral.restart(&mut unsafe { Real::new(SYSTEM) }, on);
     }
 
     /// A peripheral that belongs to one driver while this exists. Dropping it stops its clock.
@@ -133,12 +158,10 @@ mod registers {
     impl Claim {
         /// Starts its clock and resets it. `None` if somebody has it already.
         pub fn take(peripheral: Peripheral) -> Option<Self> {
-            let gate = 1 << peripheral.bit();
-            if TAKEN.fetch_or(gate, Relaxed) & gate != 0 {
-                return None;
-            }
-            restart(peripheral, true);
-            Some(Self(peripheral))
+            TAKEN.take(peripheral.bit()).then(|| {
+                restart(peripheral, true);
+                Self(peripheral)
+            })
         }
 
         pub const fn peripheral(&self) -> Peripheral {
@@ -155,7 +178,7 @@ mod registers {
     impl Drop for Claim {
         fn drop(&mut self) {
             restart(self.0, false);
-            TAKEN.fetch_and(!(1 << self.0.bit()), Relaxed);
+            TAKEN.free(self.0.bit());
         }
     }
 
@@ -163,9 +186,8 @@ mod registers {
     /// stopped again, because others may use another part of it. After this, [`Claim::take`]
     /// refuses it. `set_up` runs once, after the reset, with interrupts masked.
     pub fn share(peripheral: Peripheral, set_up: impl FnOnce()) {
-        let gate = 1 << peripheral.bit();
         cpu::masked(|| {
-            if TAKEN.fetch_or(gate, Relaxed) & gate == 0 {
+            if TAKEN.take(peripheral.bit()) {
                 restart(peripheral, true);
                 set_up();
             }
@@ -217,5 +239,57 @@ mod tests {
             assert!(!sources[..n].contains(source));
             assert!(!Source::I2C.contains(source) && *source != Source::SERIAL);
         }
+    }
+
+    /// The two registers, clocks first.
+    struct System([u32; 2]);
+
+    impl Block for System {
+        fn read(&self, offset: usize) -> u32 {
+            self.0[(offset - CLOCKS) / 4]
+        }
+        fn write(&mut self, _: usize, _: u32) {
+            unreachable!("others share these registers")
+        }
+        fn change(&mut self, offset: usize, clear: u32, set: u32) {
+            let register = &mut self.0[(offset - CLOCKS) / 4];
+            *register = *register & !clear | set;
+        }
+    }
+
+    /// Whatever the others have, a start, a reset and an end change nothing of theirs.
+    #[test]
+    fn a_reset_disturbs_nobody_else() {
+        for peripheral in ALL {
+            let own = 1 << peripheral.bit();
+            for others in [0, 0xAAAA_AAAA, 0x5555_5555, u32::MAX].map(|bits| bits & !own) {
+                // Another one can be held in reset too, and stays there.
+                let mut system = System([others | UART_MEMORY, others]);
+                for (on, clock) in [(true, own), (true, own), (false, 0)] {
+                    peripheral.restart(&mut system, on);
+                    let expected = [others | UART_MEMORY | clock, others];
+                    assert_eq!(system.0, expected, "{peripheral:?}");
+                }
+            }
+        }
+        // Only the UARTs need their memory.
+        for peripheral in ALL {
+            let mut system = System([0, 0]);
+            peripheral.restart(&mut system, false);
+            let is_uart = matches!(peripheral, Peripheral::Uart1 | Peripheral::Uart2);
+            assert_eq!(system.0, [if is_uart { UART_MEMORY } else { 0 }, 0]);
+        }
+    }
+
+    #[test]
+    fn a_second_user_is_refused_until_the_first_ends() {
+        let taken = Taken::new();
+        for part in [0, 5, 31] {
+            assert!(taken.take(part));
+            assert!(!taken.take(part));
+        }
+        taken.free(5);
+        assert!(!taken.take(0) && !taken.take(31));
+        assert!(taken.take(5) && !taken.take(5));
     }
 }

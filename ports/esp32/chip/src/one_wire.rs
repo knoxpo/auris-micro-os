@@ -106,6 +106,8 @@ impl<B: Block> Master<B> {
     }
 
     /// Ends the step. `line` is the level of the pin now. Returns the bits, or 0 after a reset.
+    // The kernel's script puts code with its waits in RAM otherwise, which this does not need.
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".text.one_wire"))]
     fn finish(&mut self, line: bool) -> Result<u8, Error> {
         let state = self.rmt.state(self.receiver);
         self.rmt.stop_receiving(self.receiver);
@@ -161,19 +163,17 @@ impl<B: Block> Master<B> {
 
 #[cfg(target_arch = "xtensa")]
 mod registers {
-    use core::{
-        fmt,
-        sync::atomic::{AtomicU32, Ordering::Relaxed},
-    };
+    use core::fmt;
 
     use super::{BUSES, Error, LIMIT_US, Master};
     use crate::{
         block::Real,
+        peripheral::Taken,
         pin::{Pin, Pull, feed_level},
         rmt, timer,
     };
 
-    static TAKEN: AtomicU32 = AtomicU32::new(0);
+    static TAKEN: Taken = Taken::new();
 
     /// A bus and its pin. Dropping it lets go of the line.
     pub struct OneWire {
@@ -190,8 +190,7 @@ mod registers {
         pub fn new(bus: u8, pin: Pin) -> Self {
             assert!(bus < BUSES, "the chip has no such 1-Wire bus");
             assert!(!pin.is_input_only(), "a bus on a pin that is only an input");
-            let before = TAKEN.fetch_or(1 << bus, Relaxed);
-            assert!(before & 1 << bus == 0, "the 1-Wire bus is taken");
+            assert!(TAKEN.take(bus.into()), "the 1-Wire bus is taken");
             let master = Master::new(rmt::get(), bus);
             pin.open_drain(true, Pull::Up);
             pin.feed(master.receiver.signal_in());
@@ -240,7 +239,7 @@ mod registers {
             self.pin.leave_peripheral();
             self.master.rmt.stop_receiving(self.master.receiver);
             feed_level(self.master.receiver.signal_in(), true);
-            TAKEN.fetch_and(!(1 << self.bus), Relaxed);
+            TAKEN.free(self.bus.into());
         }
     }
 

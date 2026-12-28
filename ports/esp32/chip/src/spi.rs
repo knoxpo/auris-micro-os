@@ -30,7 +30,7 @@ mod tests;
 #[cfg(target_arch = "xtensa")]
 mod registers;
 #[cfg(target_arch = "xtensa")]
-pub use registers::{Spi, on_interrupt};
+pub use registers::{Spi, hear, on_interrupt};
 
 /// Section 20.4.2: with the lines on any pin, the settings of table 20.4-1 hold up to an eighth of
 /// 80 MHz.

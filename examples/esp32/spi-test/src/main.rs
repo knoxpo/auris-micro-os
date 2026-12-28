@@ -24,7 +24,7 @@ use auris_chip_esp32::{
     cpu,
     pin::{self, Pin},
     reg,
-    spi::Bus,
+    spi::{Bus, hear},
 };
 
 auris::board!();
@@ -176,15 +176,6 @@ fn seen_from_outside(cx: &ThreadCx, device: &mut SpiDevice, select: u8, mode: u8
     false
 }
 
-/// From now on, a bus hears itself. It has set up its pins at its first transfer.
-fn join(bus: Bus, mosi: u8) {
-    const SOURCES: usize = 0x3FF4_4130;
-    const FROM_PIN: u32 = 1 << 7;
-    let source = SOURCES + 4 * bus.signals().miso as usize;
-    // SAFETY: only changes where this input comes from.
-    unsafe { reg::write(source, FROM_PIN | u32::from(mosi)) };
-}
-
 const LONGEST: usize = 1000;
 
 fn fill(bytes: &mut [u8], seed: u8) {
@@ -271,8 +262,10 @@ fn test(cx: ThreadCx) -> ! {
         result == Ok(()) && got == [0xFF; 70],
         "the same on the other bus",
     );
-    join(Bus::Two, MOSI);
-    join(Bus::Three, 27);
+    // From now on, each bus hears itself. It has set up its pins at its first transfer.
+    for (bus, mosi) in [(Bus::Two, MOSI), (Bus::Three, 27)] {
+        hear(bus, Pin::new(mosi).expect("is in the board file"));
+    }
 
     for (device, select, mode) in [
         (&mut board.slow0, SELECTS[0], 0),

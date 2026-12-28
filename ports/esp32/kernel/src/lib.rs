@@ -269,3 +269,8 @@ pub mod pulse;
 pub mod rmt;
 pub mod spi;
 pub mod uart;
+
+/// Whether the time is over. For a wait that looks at the hardware once more before it gives up.
+fn is_over(cx: &auris_kernel::ThreadCx, deadline: auris_kernel::Deadline) -> bool {
+    deadline <= auris_kernel::Deadline::at(cx.now())
+}

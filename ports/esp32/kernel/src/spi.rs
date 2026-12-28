@@ -129,6 +129,8 @@ impl SpiDevice {
     /// # Panics
     /// If there is no such mode, or the bus cannot have this frequency.
     #[doc(hidden)]
+    // In flash, unlike the rest of this package: no thread runs while flash is written.
+    #[unsafe(link_section = ".text.spi")]
     pub fn new(bus: SpiBus, select: Output, frequency_hz: u32, mode: u8) -> Self {
         Self {
             bus,
@@ -159,6 +161,7 @@ impl ErrorType for ThreadSpi<'_> {
 }
 
 impl embedded_hal::spi::SpiDevice for ThreadSpi<'_> {
+    #[unsafe(link_section = ".text.spi")]
     fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), Error> {
         let SpiDevice {
             bus: wanted,

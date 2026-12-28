@@ -203,19 +203,26 @@ impl<B: Block> Recorder<B> {
 
 #[cfg(target_arch = "xtensa")]
 mod registers {
-    use core::{
-        fmt,
-        sync::atomic::{AtomicU32, Ordering::Relaxed},
-    };
+    use core::fmt;
 
     use super::{Error, INPUTS, Pulse, Recorder, Scale, Wave};
     use crate::{
         block::Real,
+        peripheral::Taken,
         pin::{Pin, Pull, feed_level},
         rmt,
     };
 
-    static TAKEN: AtomicU32 = AtomicU32::new(0);
+    static TAKEN: Taken = Taken::new();
+
+    /// This input measures what is on this pin from now on, until it is set up again. The pin itself
+    /// stays as it is. For tests without wires: it can be an output.
+    ///
+    /// # Panics
+    /// If there is no such input.
+    pub fn hear(input: u8, pin: Pin) {
+        pin.feed(rmt::PULSES[usize::from(input)].signal_in());
+    }
 
     /// A pin whose levels are measured. This has the parts, and `auris-kernel-esp32` the waiting:
     /// start, wait until it no longer runs, and take.
@@ -234,8 +241,7 @@ mod registers {
         pub fn new(pin: Pin, pull: Pull, input: u8, longest_us: u32) -> Self {
             assert!(input < INPUTS, "the chip has no such pulse input");
             let scale = Scale::new(longest_us).expect("the RMT cannot measure this length");
-            let before = TAKEN.fetch_or(1 << input, Relaxed);
-            assert!(before & 1 << input == 0, "the pulse input is taken");
+            assert!(TAKEN.take(input.into()), "the pulse input is taken");
             let recorder = Recorder::new(rmt::get(), input, scale);
             pin.input(pull);
             pin.feed(recorder.channel.signal_in());
@@ -281,7 +287,7 @@ mod registers {
         fn drop(&mut self) {
             self.recorder.stop();
             feed_level(self.recorder.channel.signal_in(), true);
-            TAKEN.fetch_and(!(1 << self.input), Relaxed);
+            TAKEN.free(self.input.into());
         }
     }
 
@@ -292,4 +298,4 @@ mod registers {
     }
 }
 #[cfg(target_arch = "xtensa")]
-pub use registers::Receiver;
+pub use registers::{Receiver, hear};

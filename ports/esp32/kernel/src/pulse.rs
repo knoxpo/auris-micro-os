@@ -6,7 +6,7 @@ use auris_chip_esp32::{
 };
 use auris_kernel::{Deadline, Duration, ThreadCx};
 
-use crate::rmt;
+use crate::{is_over, rmt};
 
 /// A pin whose levels are measured. Between two calls, it measures nothing.
 #[derive(Debug)]
@@ -19,6 +19,8 @@ pub struct PulseInput {
 impl PulseInput {
     /// # Panics
     /// As [`Receiver::new`] does.
+    // In flash, unlike the rest of this package: no thread runs while flash is written.
+    #[unsafe(link_section = ".text.pulse")]
     pub fn new(pin: Pin, pull: Pull, input: u8, longest_us: u32) -> Self {
         Self {
             receiver: Receiver::new(pin, pull, input, longest_us),
@@ -31,6 +33,7 @@ impl PulseInput {
     /// among them. If the level changed once and stayed, there are none.
     ///
     /// The deadline is for the whole signal and its end. The thread sleeps meanwhile.
+    #[unsafe(link_section = ".text.pulse")]
     pub fn capture<'b>(
         &mut self,
         cx: &ThreadCx,
@@ -51,6 +54,7 @@ impl PulseInput {
     /// was set up. A level that never changes is [`Error::TimedOut`].
     ///
     /// The thread looks after 1 ms, and then less and less often, and sleeps in between.
+    #[unsafe(link_section = ".text.pulse")]
     pub fn measure(&mut self, cx: &ThreadCx, deadline: Deadline) -> Result<Wave, Error> {
         const FIRST: Duration = Duration::from_millis(1);
         const LONGEST: Duration = Duration::from_millis(16);
@@ -81,10 +85,6 @@ impl PulseInput {
     fn sleep(&self, cx: &ThreadCx, time: Duration, deadline: Deadline) {
         rmt::wait(cx, self.number, deadline.min(Deadline::at(cx.now() + time)));
     }
-}
-
-fn is_over(cx: &ThreadCx, deadline: Deadline) -> bool {
-    deadline <= Deadline::at(cx.now())
 }
 
 const fn twice(time: Duration) -> Duration {

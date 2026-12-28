@@ -431,6 +431,17 @@ mod registers {
             self.follow(signal);
         }
 
+        /// Makes it an input that a peripheral listens to, as this signal. It has a pull-up, so that a
+        /// line without a device is high, but pins 34 to 39 have none.
+        pub(crate) fn input_to(self, signal: u32) {
+            self.input(if self.is_input_only() {
+                Pull::None
+            } else {
+                Pull::Up
+            });
+            self.feed(signal);
+        }
+
         /// Takes the pin back from the peripheral and leaves it at the level for off.
         pub(crate) fn end_output(self, off: bool) {
             self.set(off);

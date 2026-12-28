@@ -78,6 +78,8 @@ impl<H: Hardware> Master<H> {
     }
 
     /// `select` is low from the first operation to the end of the last one, also if one fails.
+    // The kernel's script puts code with its waits in RAM otherwise, which this does not need.
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".text.spi"))]
     pub fn transaction(
         &mut self,
         settings: Settings,
@@ -158,6 +160,7 @@ impl<H: Hardware> Master<H> {
     }
 
     /// The longer one decides how much goes over the bus.
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".text.spi"))]
     fn transfer(
         &mut self,
         settings: Settings,
@@ -201,6 +204,7 @@ impl<H: Hardware> Master<H> {
 
     /// Sends this many bytes from the buffer, puts those that come in at their place, and waits for
     /// the end.
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".text.spi"))]
     fn go(&mut self, settings: Settings, count: usize, wait: &mut impl Wait) -> Result<(), Error> {
         let bits = 8 * count as u32;
         let us = settings.time_us(bits);

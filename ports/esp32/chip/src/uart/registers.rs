@@ -8,7 +8,7 @@ use super::{
 use crate::{
     cpu,
     peripheral::Claim,
-    pin::{Pin, Pull, feed_level},
+    pin::{Pin, feed_level},
     reg,
 };
 
@@ -102,15 +102,7 @@ impl Uart {
         assert!(tx.is_none() || tx != rx, "two lines on one pin");
         let claim = Claim::take(port.peripheral())?;
         match rx {
-            Some(pin) => {
-                let pull = if pin.is_input_only() {
-                    Pull::None
-                } else {
-                    Pull::Up
-                };
-                pin.input(pull);
-                pin.feed(port.signal());
-            }
+            Some(pin) => pin.input_to(port.signal()),
             None => feed_level(port.signal(), true),
         }
         // Until now, the input was another pin, so the receiver may be in the middle of something.

@@ -8,11 +8,7 @@ use super::{
     Bus, Error, Settings, Wait,
     transfer::{Hardware, Master, at, silent},
 };
-use crate::{
-    peripheral::Claim,
-    pin::{Pin, Pull},
-    reg, timer,
-};
+use crate::{peripheral::Claim, pin::Pin, reg, timer};
 
 /// Goes with the number of a signal: the pin decides itself whether it drives its line, and not the
 /// controller, which may let go of the data between two transfers (section 6.9, `OEN_SEL`).
@@ -23,6 +19,12 @@ pub fn on_interrupt(bus: Bus) {
     let slave = bus.base() + at::SLAVE;
     // SAFETY: only keeps this controller from interrupting. The next transfer allows it again.
     unsafe { reg::write(slave, silent(reg::read(slave))) };
+}
+
+/// This bus gets its input from this pin from now on, until it is set up again. The pin itself stays as
+/// it is. For tests without wires: it can be the output of the same bus.
+pub fn hear(bus: Bus, pin: Pin) {
+    pin.feed(bus.signals().miso);
 }
 
 struct Registers {
@@ -73,15 +75,7 @@ impl Spi {
         let claim = Claim::take(bus.peripheral())?;
         let signals = bus.signals();
         match miso {
-            Some(pin) => {
-                let pull = if pin.is_input_only() {
-                    Pull::None
-                } else {
-                    Pull::Up
-                };
-                pin.input(pull);
-                pin.feed(signals.miso);
-            }
+            Some(pin) => pin.input_to(signals.miso),
             None => crate::pin::feed_level(signals.miso, true),
         }
         for (pin, signal) in [(Some(clock), signals.clock), (mosi, signals.mosi)] {

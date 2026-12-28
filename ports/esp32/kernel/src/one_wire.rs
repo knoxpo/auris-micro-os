@@ -77,11 +77,14 @@ impl ThreadOneWire<'_> {
 }
 
 impl Bus for ThreadOneWire<'_> {
+    // In flash, unlike the rest of this package: no thread runs while flash is written.
+    #[unsafe(link_section = ".text.one_wire")]
     fn reset(&mut self) -> Result<(), Error> {
         let (bus, wait) = self.parts();
         bus.reset(wait)
     }
 
+    #[unsafe(link_section = ".text.one_wire")]
     fn exchange(&mut self, bits: u8, count: u8) -> Result<u8, Error> {
         let (bus, wait) = self.parts();
         bus.exchange(bits, count, wait)

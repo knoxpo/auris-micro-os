@@ -13,7 +13,7 @@ use auris_chip_esp32::{
 use auris_kernel::{Deadline, Duration, Semaphore, ThreadCx};
 use auris_runtime_esp32::interrupt::{self, Level};
 
-use crate::in_interrupt;
+use crate::{in_interrupt, is_over};
 
 /// Why nothing, or not everything, was read or sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +109,8 @@ impl Uart {
     ///
     /// # Panics
     /// If both lines are on one pin, or `tx` is only an input, or no interrupt of level 2 is left.
+    // In flash, unlike the rest of this package: no thread runs while flash is written.
+    #[unsafe(link_section = ".text.uart")]
     pub fn new(port: Port, tx: Option<Pin>, rx: Option<Pin>, config: Config) -> Option<Self> {
         let (signals, handler): (_, fn()) = match port {
             Port::One => (&ONE, port_one),
@@ -130,6 +132,7 @@ impl Uart {
 
     /// Waits for input and returns how many bytes there are now: at least one, and no more than fit
     /// into `buffer`. For an empty `buffer`, that is 0 at once.
+    #[unsafe(link_section = ".text.uart")]
     pub fn read(
         &mut self,
         cx: &ThreadCx,
@@ -146,7 +149,7 @@ impl Uart {
             match self.chip.take(buffer) {
                 Taken::Bytes(count) => return Ok(count),
                 Taken::Gap(lost) => return Err(UartError::Lost(lost)),
-                Taken::Nothing if passed(cx, deadline) => return Err(UartError::TimedOut),
+                Taken::Nothing if is_over(cx, deadline) => return Err(UartError::TimedOut),
                 // A signal that is left from before only makes it look once more.
                 Taken::Nothing => drop(self.signals().received.acquire(cx, deadline)),
             }
@@ -155,6 +158,7 @@ impl Uart {
 
     /// Returns when the hardware has all bytes. The last ones, up to 126, may still be on their
     /// way: see [`flush`](Self::flush).
+    #[unsafe(link_section = ".text.uart")]
     pub fn write(
         &mut self,
         cx: &ThreadCx,
@@ -171,6 +175,7 @@ impl Uart {
     }
 
     /// Returns when the hardware has some of the bytes, and how many.
+    #[unsafe(link_section = ".text.uart")]
     fn write_some(
         &mut self,
         cx: &ThreadCx,
@@ -190,6 +195,7 @@ impl Uart {
     }
 
     /// Waits until the last bit has left.
+    #[unsafe(link_section = ".text.uart")]
     pub fn flush(&mut self, cx: &ThreadCx, deadline: Deadline) -> Result<(), UartError> {
         if !self.chip.sends() {
             return Err(UartError::NoPin);
@@ -206,7 +212,7 @@ impl Uart {
         deadline: Deadline,
         listen: fn(&mut uart::Uart),
     ) -> Result<(), UartError> {
-        if passed(cx, deadline) {
+        if is_over(cx, deadline) {
             return Err(UartError::TimedOut);
         }
         // Everything has left by then, with or without an interrupt. The byte that is being sent is
@@ -233,10 +239,6 @@ fn uart_source(port: Port) -> auris_chip_esp32::interrupt::Source {
     port.peripheral()
         .source()
         .expect("both ports have an interrupt")
-}
-
-fn passed(cx: &ThreadCx, deadline: Deadline) -> bool {
-    deadline <= Deadline::at(cx.now())
 }
 
 /// A [`Uart`] in one thread, with the traits `Read` and `Write` of `embedded-io`.
