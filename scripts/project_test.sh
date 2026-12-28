@@ -372,6 +372,75 @@ cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
 auris build
 no_paths_in_report
 /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+
+# The power service, with one program on a battery and on mains. Prints what each report holds.
+command cp -f "$result/flash.bin" "$work/buttons.bin"
+cp auris.toml "$work/auris.toml"
+service() { cat "$work/auris.toml" <(printf '\n[services.power]\n%s\n' "$1") >auris.toml; }
+on_battery='source = "battery"
+monitor = "battery"
+low_mv = 3500
+enough_mv = 3700'
+power_report() {
+  /usr/bin/python3 -I - "$result/report.json" "$@" <<'END'
+import json, sys
+report, battery = json.load(open(sys.argv[1])), sys.argv[2] == "battery"
+code = {c["name"]: c for c in report["optional_code"]}
+in_image = {p["name"] for p in report["packages"] if p["in_image"]}
+files = [f"{p['name']}/{f}" for p in report["packages"] for f in p["files"]]
+print(sys.argv[2], "holds", code["battery"]["found"] + code["ADC"]["found"], "in", report["budgets"][0]["bytes"], "bytes")
+assert code["battery"]["asked_by"] == ["the service power"], code
+assert code["ADC"]["compiled"] == battery, code
+for name in ("auris-power", "auris-adc-voltage"):
+    assert (name in in_image) == battery, (name, in_image)
+assert not code["radio"]["compiled"] and not code["update"]["compiled"], code
+END
+}
+cp "$repo/examples/esp32/power/src/main.rs" src/main.rs
+sed "s/^board = .*/board = \"boards\/device.toml\"/" "$repo/examples/esp32/power/auris.toml" >auris.toml
+cp "$repo/examples/esp32/power/boards/power.toml" boards/device.toml
+auris build
+power_report battery
+service 'source = "mains"'
+auris build
+# The board still has the device that measures, and nothing uses it.
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+assert [d["devices"] for d in report["drivers"]] == [["battery"]], report["drivers"]
+END
+power_report mains
+# Without that device, nothing asks for the ADC, so the build itself would refuse its code.
+sed -i.bak '/^\[devices.battery\]/,$d' boards/device.toml
+auris build >/dev/null
+power_report mains
+# Off, the program that needs the service does not compile.
+cp "$work/auris.toml" auris.toml
+refuses 1 "no field \`power\` on type"
+service "$on_battery"
+refuses 1 "auris.toml:9: monitor has to be the name of a device in the board file"
+service 'source = "usb"'
+refuses 1 "auris.toml:8: the source usb is planned and does not work yet"
+# The buttons again, with the service and then without it. That leaves no trace.
+cat "$repo/examples/esp32/buttons/boards/buttons.toml" \
+  <(sed -n '/^\[devices.battery\]/,$p' "$repo/examples/esp32/power/boards/power.toml") >boards/device.toml
+sed 's/^    let mut buttons = .*/    let mut power = board.power;\n&/
+  s/^        cx.sleep.*/        println!("{:?}", power.measure(\&cx));\n&/' \
+  "$repo/examples/esp32/buttons/src/main.rs" >src/main.rs
+service "$on_battery"
+auris build >/dev/null
+power_report battery
+if /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"; then
+  fail "the list of known code let the power service in"
+fi
+cp "$work/auris.toml" auris.toml
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
+auris build >/dev/null
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+cmp "$result/flash.bin" "$work/buttons.bin" || fail "the power service left something behind"
+rm boards/device.toml.bak
+
 # Then such code gets in through another package.
 mkdir -p "$work/helper/src"
 printf '[package]\nname = "helper"\nversion = "1.0.0"\nedition = "2024"\n[dependencies]\n' >"$work/helper/Cargo.toml"
