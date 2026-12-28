@@ -413,8 +413,9 @@ try:
     after = listen(60, lambda data: data.count(b"shell test: running for") > 5)
     check("the program still prints", after.count(b"shell test: running for") > 5, after)
     # The first start can end with the crash that was made. The board can have been in the middle of something
-    # before that.
-    panics = re.findall(rb"\npanic in thread[^\n]*|exception: [^\n]*", everything)
+    # before that. Only at the start of a line is it a crash of now: `crashes` also shows older ones, further
+    # inside a line.
+    panics = re.findall(rb"\n((?:panic in thread|exception: )[^\n]*)", everything)
     good = starts <= 2 and all(b"made for this test" in panic for panic in panics)
     check("nothing else crashed or restarted", good, (starts, panics))
 finally:
