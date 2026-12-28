@@ -86,7 +86,7 @@ address = 0x29
 - An I2C bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
 - The other settings are `false` if they are not there.
 
-Each driver is a package in [`drivers/`](../../../../../drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0 and of `auris-one-wire`. `auris-pwm`, `auris-pulse-input` and `auris-i2c-device` are part of the system. Every program compiles all of them, and the linker keeps those that the board file names.
+Each driver is a package in [`drivers/`](../../../../../drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0 and of `auris-one-wire`. `auris-pwm`, `auris-pulse-input`, `auris-i2c-device` and `auris-spi-device` are part of the system. Every program compiles all of them, and the linker keeps those that the board file names.
 
 **No driver has been tried with a real part yet.** [Devices](../sdk/devices.md) says what was tested.
 
@@ -96,6 +96,8 @@ Each driver is a package in [`drivers/`](../../../../../drivers) that knows no c
 |---|---|---|---|
 | `"i2c"` | `i2c0`, `i2c1` | `sda` and `scl` | `frequency_hz`, required, and `pull_up_ohms` |
 | `"uart"` | `uart1`, `uart2` | `tx`, `rx` or both | `baud`, required, `parity` and `stop_bits`. See [serial lines](../drivers/serial-lines.md) |
+| `"spi"` | `spi2`, `spi3` | `sck`, with `mosi`, `miso` or both | None. Each device has its own speed and mode |
+| `"one-wire"` | `onewire0`, `onewire1` | `data` | `pull_up_ohms`, 1000 to 5100. Without it, the build warns |
 
 ## A voltage
 

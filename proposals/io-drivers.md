@@ -137,7 +137,13 @@ stop_bits = 1                   # 1 or 2
   out as good. There is one open question for the ESP32: if the error is reported a moment before its byte gets
   into the FIFO, that byte would come through. `uart-test` looks for that with the wrong parity.
 - **Traits.** `board.uart1.in_thread(&cx, limit)` has `Read` and `Write` of `embedded-io`. That trait knows
-  no deadline, so the limit for each call is given here, and a call that ends by it is an error.
+  no deadline, so the limit is given here, for each single `read`, `write` and `flush`. `read_exact` and
+  `write_all` make several of them. If `read_exact` fails, the bytes that it had already are gone.
+- **A slow line.** The driver waits for room for 94 bytes, so that a long text needs few turns. That takes
+  0.3 s at 2400 baud. So at the deadline it takes whatever fits, and says `TimedOut` only if nothing does.
+- **The end of the last byte.** The manual does not say if the hardware reports it before or after the second stop
+  bit. So `flush` looks again after the time of one bit if the sender is not idle yet. `uart-test` prints
+  what the ESP32 does.
 - **Safe level.** The line to the device is high from `Board::take` on, because low looks like a byte. After
   a panic, the hardware finishes the bytes that it has, up to 126, and then the line stays high. So this driver
   does not use `Pin::output_from`: taking the pin back in the middle would make a wrong byte. An input gets
@@ -229,8 +235,12 @@ active_low = false
 - **Accuracy.** The frequency is at most 0.2 % beside the one in the board file, for every frequency in the
   range. `frequency_millihertz` says what it really is, as far as the crystal is right.
 - **When a duty counts.** From the next period on, except for 0: that is off at once, so it can cut a pulse
-  short. The driver does not wait for the change. The manual does not say what happens to a second change in
-  the same period, so the test has to look.
+  short. The driver does not wait for the change.
+- **Beyond the manual.** A new duty is a fade of one step for the hardware, and the manual does not support a second
+  one before the first has ended (TRM 28.2.3, Notes). That happens at the first duty of an output, and with two
+  changes in one period, which is up to 100 ms. `SetDutyCycle` has no way to wait. So the driver counts on the last
+  duty, and `pulse-test` watches every period at 10 Hz and 1 kHz while the duty changes. If that fails on the
+  ESP32, the driver has to keep the duty until `DUTY_START` reads 0.
 - **Off and full.** 0 and the maximum are a steady level without a short pulse in each period. For 0, the driver
   turns the output off, because the manual does not say what two equal ends of a pulse do. For the maximum,
   the end of the pulse is never reached (TRM 28.2.3). The test has to show that both work.
@@ -338,7 +348,7 @@ may be connected to the pins of the test**.
 |---|---|---|
 | UART | RX listens to the pin of TX, and UART2 to UART1 | Every byte value at 300, 9600, 115,200 and 921,600 baud, each parity and both stop bits. Wrong speed and wrong parity are noticed. No byte is lost at 115,200 baud while flash is written, and at 921,600 baud a loss is reported |
 | SPI | MISO listens to the pin of MOSI | Lengths 0, 1, 63, 64, 65 and 1000, in each mode, at 100 kHz and 10 MHz. Two threads with two devices, and only one chip select is ever low. Another thread reads the pins, and decodes the slow transfers as a device in that mode would. A controller that is held in reset is an error in time, and the next transfer works. `spi-test` does this, and was not run yet |
-| PWM | A pulse input listens to the pin | Period and high time at 50 Hz, 1 kHz, 25 kHz and 40 kHz. Duty 0 and full have no edge. A second output with the same frequency does not change. The pin is off after a drop and in a panic |
+| PWM | A pulse input listens to the pin | Period and high time at 50 Hz, 1 kHz, 25 kHz and 40 kHz. Duty 0 and full have no edge. Many duties within a few periods, at 10 Hz and 1 kHz: no pulse is wrong, and the last one counts. A second output with the same frequency does not change. The pin is off after a drop and in a panic |
 | Pulse capture | It listens to a pin that a timer sets, and to a PWM output | Known lengths from 10 us to 98 ms, 255 levels, one too many, no signal, and a signal that does not end |
 | 1-Wire | A pretended device on the same pin, as in `bus-test`: the pulls of the pin stand for the line and for the device | Reset with and without a device, a shorted line, every byte value, and the search with several addresses |
 
@@ -353,7 +363,7 @@ Most checks of `uart-test` fail there. A test there is worth little for timing, 
 roadmap. SPI2 and SPI3 move no bytes there: 2 checks of `spi-test` pass and 22 fail.
 
 `examples/esp32/pulse-test` has the last three rows, and ends with one line. In the emulator it runs to that line,
-but the emulator has neither this LEDC nor this RMT: 24 of its 32 checks fail there, and the 8 that pass mostly
+but the emulator has neither this LEDC nor this RMT: 26 of its 34 checks fail there, and the 8 that pass mostly
 expect that nothing happens. So it only shows that the program ends and that each wait has an end.
 
 ### All at once
@@ -381,12 +391,12 @@ and sleeps, and calls each function of the driver once. It was built and not run
 
 | Driver | Flash | Of that, copied to RAM as code | RAM for data | Stack of the thread |
 |---|---|---|---|---|
-| UART, one port | 5468 | 1644 | 724 | 304 |
+| UART, one port | 6072 | 1644 | 724 | 304 |
 | SPI, one bus and one device | 8448 | 3620 | 104 | 368 |
 | PWM, one output | 1996 | 0 | 0 | 160 |
 | Pulse capture, one input | 3800 | 1128 | 32 | 304 |
 | 1-Wire, one bus | 9436 | 3620 | 96 | 320 |
-| All five | 21,236 | 4604 | 924 | 480 |
+| All five | 21,760 | 4604 | 924 | 480 |
 
 - Most of the code in RAM belongs to the kernel: semaphores, and for SPI and 1-Wire also the mutex that lets
   threads share a bus. The empty program does not need them, but most programs have them already. So all
@@ -396,6 +406,8 @@ and sleeps, and calls each function of the driver once. It was built and not run
   and take up to 192 bytes there. `io-test` prints what is really used on the ESP32.
 - The threads of `io-test` also hold their own buffers, 200 to 600 bytes. In the emulator, the most that one used
   was 1488 bytes with SPI and 944 with any other. Many steps fail early there, so on the ESP32 it can be more.
+- A program with one serial line has the buffer of that port only. That was measured too with
+  `page-examples`, which uses the port in several functions.
 - `hello`, `buttons` and the bootloader are the same to the byte as before the drivers.
 
 Measuring this found 3.6 KB of code of SPI and 1-Wire in RAM for no reason: the kernel's linker script puts

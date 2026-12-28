@@ -241,7 +241,8 @@ The thread sleeps meanwhile.
 If input was lost or damaged, `read` first returns the bytes before that place, then
 `UartError::Lost` once, and then the bytes behind it. The error says how much is missing: `buffer_full`,
 `fifo_full` and `damaged`, as in [the page about serial lines](../apps/docs/content/docs/drivers/serial-lines.md).
-For code that takes the traits of `embedded-io`, there is `board.uart1.in_thread(&cx, limit)`.
+For code that takes the traits of `embedded-io`, there is `board.uart1.in_thread(&cx, limit)`. The limit is
+for each single `read`, `write` and `flush`, and `read_exact` and `write_all` make several of them.
 
 **This is built and tested on the computer, and it has not run on the ESP32.**
 

@@ -25,6 +25,7 @@ host() {
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
     release_mode &&
+    /usr/bin/python3 -I scripts/page_examples_test.py &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&

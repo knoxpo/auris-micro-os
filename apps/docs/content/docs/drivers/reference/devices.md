@@ -121,7 +121,7 @@ fn check(cx: &ThreadCx, battery: &mut VoltageInput) {
 - in_thread: For code that takes the traits `Read` and `Write` of `embedded-io`.
 
 ::api ports/esp32/kernel/src/uart.rs ThreadUart
-- ThreadUart: It has the calls of `embedded-io`, such as `read_exact` and `write_all`. Each `read`, `write` and `flush` ends after the limit that `in_thread` got.
+- ThreadUart: It has the calls of `embedded-io`, such as `read_exact` and `write_all`. Each single `read`, `write` and `flush` ends after the limit that `in_thread` got. `read_exact` and `write_all` make several of them, and can take that long for each. If `read_exact` fails, the bytes that it had already are gone.
 
 ::api ports/esp32/kernel/src/uart.rs UartError
 

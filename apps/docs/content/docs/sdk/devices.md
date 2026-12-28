@@ -111,6 +111,7 @@ frequency_hz = 25000
 
 - 10 Hz to 40 kHz. The real frequency is at most 0.2 % beside it, and `frequency_millihertz()` says what it is.
 - A new duty counts from the next period on. Only 0 is off at once, so it can cut a pulse short.
+- If the duty changes several times within a period, the last one counts. The manual of the chip does not promise that, and the test on the ESP32 has not run yet.
 - 0 and the maximum are a steady level.
 - There are 8 outputs, with 4 different frequencies. The build refuses more.
 
@@ -122,7 +123,7 @@ It is off from `Board::take` on, once the program drops it, and after a panic. *
 use auris::wiring::Pulse;
 
 let mut buffer = [Pulse::default(); 100];
-let deadline = Deadline::at(cx.now() + Duration::from_secs(5));
+let deadline = Deadline::at(cx.now() + Duration::from_millis(5000));
 for pulse in board.remote.capture(&cx, &mut buffer, deadline)? {
     println!("{} for {} us", if pulse.high { "high" } else { "low" }, pulse.us());
 }

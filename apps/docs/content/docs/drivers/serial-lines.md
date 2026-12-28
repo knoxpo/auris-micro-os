@@ -82,21 +82,33 @@ If the device is already sending when the port starts, the first byte can be wro
 
 ## With other packages
 
-Many drivers and parsers take the traits `Read` and `Write` of `embedded-io`. `in_thread` gives a port with these traits. They know no deadline, so each call gets the same limit, and a call that takes longer is an error:
+Many drivers and parsers take the traits `Read` and `Write` of `embedded-io`. `in_thread` gives a port with these traits. They know no deadline, so `in_thread` takes a limit:
 
 ```rust
-use auris::embedded_io::{Read, Write};
+use auris::embedded_io::{Read, ReadExactError, Write};
 
-let mut line = board.uart1.in_thread(&cx, Duration::from_millis(200));
-line.write_all(b"VERSION\r\n")?;
-let mut first = [0; 4];
-line.read_exact(&mut first)?;
+fn first_four(cx: &ThreadCx, line: &mut Uart) -> Result<[u8; 4], ReadExactError<UartError>> {
+    let mut line = line.in_thread(cx, Duration::from_millis(200));
+    line.write_all(b"VERSION\r\n")?;
+    let mut first = [0; 4];
+    line.read_exact(&mut first)?;
+    Ok(first)
+}
 ```
+
+**The limit is for each single `read`, `write` and `flush`, and not for the whole.** `read_exact` and `write_all` make as many of these calls as they need:
+
+- `read_exact` can take the limit for each part of the answer. A device that sends one byte every 150 ms needs 600 ms for the four bytes here, without an error.
+- If `read_exact` fails, **the bytes that it had already are gone**, and the error does not say how many. The next read starts in the middle of the answer.
+- `write_all` fails only if the hardware has no room for even one byte at the end of the limit. The error does not say how much was sent.
+- `flush` has to wait for up to 127 bytes. That is 133 ms at 9600 baud, and 4.3 seconds at 300 baud. So it needs a limit that fits the speed.
+
+For an answer that has to come in time, use `Uart::read` with one deadline, as [above](#in-a-program). Your buffer then holds what has come so far.
 
 The traits are those of `embedded-io` 0.7.
 
 ## What it costs
 
-A program whose board file names no serial line holds none of this code. With one or both, the buffers take 1.3 KiB of RAM, and the code that has to be in RAM takes a few KiB more. Each port takes one of the three interrupt lines of level 2.
+A program whose board file names no serial line holds none of this code. The buffer takes 0.7 KiB of RAM for each port that the board file names, and the code that has to be in RAM takes a few KiB more. Each port takes one of the three interrupt lines of level 2.
 
 [Devices in detail](reference/devices.md) has every call.
