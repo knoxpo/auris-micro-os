@@ -31,6 +31,8 @@ use core::{
     task::{Context, Poll, Waker, ready},
 };
 
+/// The command that asks how strong the signal of a phone is.
+pub use bt_hci::cmd::status::ReadRssi;
 pub use bt_hci::param::ConnHandle;
 use bt_hci::{
     ControllerToHostPacket, FromHciBytes, FromHciBytesError, HostToControllerPacket, WriteHci,
@@ -38,7 +40,7 @@ use bt_hci::{
 };
 use embassy_time::Instant;
 pub use packets::LONGEST_HOLD;
-pub use pairing::{Claim, End, MOST_CONNECTIONS};
+pub use pairing::{Claim, End, Heard, MOST_CONNECTIONS};
 use pairing::{Go, Pairing, Place, handle};
 
 /// The radio driver of a chip, for a host in one async task or several of one thread. Packets start
@@ -253,6 +255,15 @@ impl<L: Link> Hci<L> {
     /// When [`Hci::look`] has to be called again, even if nothing happens.
     pub fn look_at(&self) -> Option<Instant> {
         self.pairing.until()
+    }
+
+    /// When this phone last sent data or took a packet, as far as the host has read that. It says nothing about
+    /// the empty packets with which both sides keep a connection, because the controller does not tell of them.
+    ///
+    /// The number of a connection can come again. So ask in each turn of the program, and no more once it is over:
+    /// between the end of a connection and the next one, the program always has a turn.
+    pub fn heard(&self, connection: ConnHandle) -> Option<Heard> {
+        self.pairing.heard(connection.raw().to_le_bytes())
     }
 
     /// The program is about to drop this connection. If this is true, the host has to keep it until

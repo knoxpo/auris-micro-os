@@ -22,13 +22,16 @@ host() {
     cargo clippy --locked -p auris --all-targets --features connect --target-dir target/host -- -D warnings &&
     cargo clippy --locked -p auris --all-targets --features bluetooth --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features connect --test bluetooth --test connect --target-dir target/host &&
-    cargo test --locked -p auris --features bluetooth --test bluetooth --test stored_keys --test stuck_phones --test phone_shares --target-dir target/host &&
+    cargo test --locked -p auris --features bluetooth --test bluetooth --test stored_keys --test stuck_phones --test phone_shares --test lost_phones --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
     # The part of the bench without a chip. Its program does not build here.
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
+    # And the part of the Bluetooth example without a radio.
+    rustc --edition 2024 --test -D warnings examples/esp32/bluetooth/src/record.rs -o target/host/bluetooth-record &&
+    target/host/bluetooth-record &&
     release_mode &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/bluetooth_stack_test.py &&

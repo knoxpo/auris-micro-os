@@ -59,6 +59,10 @@ name = "phone_shares"
 required-features = ["bluetooth"]
 
 [[test]]
+name = "lost_phones"
+required-features = ["bluetooth"]
+
+[[test]]
 name = "stuck_phones"
 required-features = ["bluetooth"]
 

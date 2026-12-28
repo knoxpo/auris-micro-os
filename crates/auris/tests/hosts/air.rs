@@ -55,6 +55,12 @@ pub struct Side {
     ready_at: Cell<u64>,
     /// How many packets of data the controller has room for. 0 for the usual number.
     pub places: Cell<u8>,
+    /// How strong its packets arrive at the other side.
+    pub signal: Cell<i8>,
+    /// How often its host has asked for that.
+    pub signals_asked: Cell<u32>,
+    /// Its controller does not answer that yet. The number of the connection waits here.
+    pub signal_waits: RefCell<Option<Vec<u8>>>,
     key: Cell<Option<[u8; 16]>>,
     random: Cell<u8>,
 }
@@ -135,6 +141,17 @@ impl Controller<'_> {
         }
     }
 
+    /// Answers the question how strong the signal is.
+    pub fn tell_signal(&self, connection: u8) {
+        let phone = self.peer(connection);
+        let is_there = [self.me(), phone].iter().any(|side| side.connected.get());
+        // Or there is no such connection.
+        let status = if is_there { 0 } else { 2 };
+        let signal = phone.signal.get() as u8;
+        let result = [status, connection, 0, signal];
+        self.me().complete([0x05, 0x14], &result);
+    }
+
     fn command(&self, command: [u8; 2], settings: &[u8]) {
         let me = self.me();
         let done = |result: &[u8]| me.complete(command, result);
@@ -185,6 +202,13 @@ impl Controller<'_> {
                 me.connects.set(true);
                 status();
                 self.connect();
+            }
+            0x1405 => {
+                me.signals_asked.update(|n| n + 1);
+                match &mut *me.signal_waits.borrow_mut() {
+                    Some(waits) => waits.push(settings[0]),
+                    None => self.tell_signal(settings[0]),
+                }
             }
             // Encrypt: the other side is asked for the same key.
             0x2019 => {

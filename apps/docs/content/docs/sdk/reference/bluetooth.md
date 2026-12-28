@@ -33,13 +33,15 @@ The device gets a function `run`. `Lamp::run(bluetooth, serve).await` runs the a
 
 ## Starting the radio
 
-`bluetooth::start(&cx)` starts it once and returns a `Bluetooth`, or a `StartError`. It blocks, so it belongs in a plain main, before the tasks run. `bluetooth::heap_use()` says how full the memory of the radio is.
+`bluetooth::start(&cx)` starts it once and returns a `Bluetooth`, or a `StartError`. It blocks, so it belongs in a plain main, before the tasks run. `bluetooth::heap_use()` says how full the memory of the radio is. `bluetooth::longest_pause()` gives the longest time without an interrupt of the radio since the last call. It helps to find out [why a connection was lost](../../../../../../docs/lost-connections.md).
 
 ::api-inside crates/bluetooth-device/src/lib.rs Device
 
 ::api-inside crates/bluetooth-device/src/lib.rs Phone
 
 ::api-inside crates/bluetooth-device/src/lib.rs Event
+
+::api-inside crates/bluetooth-device/src/lib.rs Timing
 
 ::api-inside crates/bluetooth-device/src/key.rs Key
 

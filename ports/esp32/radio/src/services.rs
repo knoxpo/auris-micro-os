@@ -16,12 +16,15 @@ use auris_chip_esp32::{
     cpu,
     interrupt::{RADIO_LINES, RADIO_SOFTWARE_LINE},
 };
-use auris_kernel::{Deadline, Duration, IsrCx, Priority, Semaphore, Stack, ThreadCx, spawn_raw};
+use auris_kernel::{
+    Deadline, Duration, IsrCx, Priority, Semaphore, Stack, ThreadCx, port, spawn_raw,
+};
 use auris_kernel_esp32::in_interrupt;
 use auris_runtime_esp32::interrupt;
 
 use crate::{
     heap::{Heap, HeapUse},
+    pauses::Pauses,
     queue::Ring,
 };
 
@@ -94,6 +97,10 @@ static IN_HANDLER: AtomicBool = AtomicBool::new(false);
 fn serve(index: usize) {
     let Handler { function, argument } = &HANDLERS[index];
     IN_HANDLER.store(true, Relaxed);
+    // The library raises the other one itself, so it says nothing about the radio.
+    if index != 1 {
+        PAUSES.interrupt(port::now() as u32);
+    }
     // SAFETY: `set_handler` stored a handler before it gave this function to a line, and the
     // runtime calls it only for that. The line has level 1.
     unsafe {
@@ -101,6 +108,17 @@ fn serve(index: usize) {
         in_interrupt(|_| function(argument.load(Relaxed)));
     }
     IN_HANDLER.store(false, Relaxed);
+}
+
+static PAUSES: Pauses = Pauses::new();
+
+/// The longest time in which the radio had no interrupt served, since the last call of this, or since the start. If
+/// one lasts now, it counts as far as it is.
+///
+/// The radio works with the phone only if its interrupts are served in time. So a pause of many meetings with the
+/// phone says that something in the device held them up, or that the radio had no reason for one.
+pub fn longest_pause() -> Duration {
+    Duration::from_micros(PAUSES.take(|| port::now() as u32).into())
 }
 
 /// The library connects the lines to its parts of the chip itself, with a function in the ROM.

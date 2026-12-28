@@ -85,8 +85,8 @@
 #[doc(hidden)]
 pub use auris_bluetooth_device as __private;
 pub use auris_bluetooth_device::{
-    AsGatt, Error, Event, FromGatt, FromGattError, Key, Link, NoKey, PHONES, Phone, Reason, Value,
-    Write,
+    AsGatt, Error, Event, FromGatt, FromGattError, Key, Link, NoKey, PHONES, Phone, Reason, Timing,
+    Value, Write,
 };
 /// Makes a struct of services a device, and gives it the function `run`. Its settings:
 ///
@@ -123,7 +123,7 @@ pub use auris_macros::bluetooth_service as service;
 mod chip {
     use auris_kernel::ThreadCx;
     use auris_start_esp32::bluetooth::Radio;
-    pub use auris_start_esp32::bluetooth::{HeapUse, StartError, heap_use};
+    pub use auris_start_esp32::bluetooth::{HeapUse, StartError, heap_use, longest_pause};
 
     /// The radio, ready for a device. `run`, which the decorator adds to the device, takes it.
     pub type Bluetooth<L = Radio> = auris_bluetooth_device::Bluetooth<L>;

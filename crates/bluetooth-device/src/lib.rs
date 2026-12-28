@@ -5,6 +5,7 @@
 #![no_std]
 
 mod key;
+mod signal;
 
 use core::{
     cell::{Cell, RefCell},
@@ -18,11 +19,12 @@ use core::{
 
 use auris_bluetooth::Hci;
 pub use auris_bluetooth::Link;
-use auris_bluetooth::{Claim, ConnHandle, MOST_CONNECTIONS};
-use embassy_futures::select::{Either, select};
+use auris_bluetooth::{Claim, ConnHandle, Heard, MOST_CONNECTIONS};
+use embassy_futures::select::{Either3, select3};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant, Timer};
 pub use key::{Key, NoKey};
+use signal::Signals;
 use trouble_host::{
     Error as HostError,
     att::{AttClient, AttReq},
@@ -238,6 +240,8 @@ trait Offer {
     fn note(&self, phone: &Connection<'_, Pool>, note: Note);
     /// Whether the device has ended this connection because the phone kept others waiting.
     fn is_stuck(&self, seat: usize) -> bool;
+    fn heard(&self, seat: usize) -> Option<Instant>;
+    fn signals(&self) -> &Signals;
 }
 
 /// What the program sends.
@@ -265,6 +269,7 @@ struct Seat {
     who: Identity,
     connection: ConnHandle,
     is_stuck: bool,
+    heard: Heard,
 }
 
 /// How many messages of one phone wait for the program at most. All wait in the same memory. So there have to be
@@ -297,6 +302,7 @@ struct Offered<'h, 's, 'r, 'd, S, L: Link, const N: usize, const C: usize, const
     known: RefCell<[Option<Key>; K]>,
     /// How many phones that are here have paired, and could be stored but are not.
     waiting: Cell<usize>,
+    signals: Signals,
 }
 
 impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
@@ -335,6 +341,10 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
             who,
             connection: gatt.raw().handle(),
             is_stuck: false,
+            heard: self.hci.heard(gatt.raw().handle()).unwrap_or(Heard {
+                at: Instant::now(),
+                is_over: true,
+            }),
         }));
         Ok((gatt, seat))
     }
@@ -411,6 +421,12 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
     fn is_stuck(&self, seat: usize) -> bool {
         self.seats[seat].get().is_some_and(|seat| seat.is_stuck)
     }
+    fn heard(&self, seat: usize) -> Option<Instant> {
+        self.seats[seat].get().map(|seat| seat.heard.at)
+    }
+    fn signals(&self) -> &Signals {
+        &self.signals
+    }
 }
 
 /// The place of the phone that has the same address or could have it.
@@ -425,6 +441,19 @@ fn place_of(known: &[Option<Key>], who: &Identity) -> Option<usize> {
 impl<S, L: Link, const N: usize, const C: usize, const K: usize>
     Offered<'_, '_, '_, '_, S, L, N, C, K>
 {
+    /// Writes down when each phone was last heard. At the beginning of each turn, because another connection can have
+    /// the same number later.
+    fn listen(&self) {
+        for place in &self.seats {
+            let Some(seat) = place.get().filter(|seat| !seat.heard.is_over) else {
+                continue;
+            };
+            if let Some(heard) = self.hci.heard(seat.connection) {
+                place.set(Some(Seat { heard, ..seat }));
+            }
+        }
+    }
+
     /// The key that this connection really uses.
     fn used(&self, phone: &Connection<'_, Pool>) -> Option<[u8; 16]> {
         let is_encrypted = phone.security_level().is_ok_and(|level| level.encrypted());
@@ -673,9 +702,23 @@ pub enum Event<'a> {
     Known(usize),
     /// It tried to pair during the time for it, and that did not work, or it took too long. The connection may go on.
     PairingFailed,
+    /// The phone has changed when it meets the device, or has said the same again. After a long pause between two
+    /// calls of [`Phone::next`], this can be missing. [`Phone::timing`] is always right.
+    Timing(Timing),
     /// The connection has ended. Nothing comes after this. Drop the [`Phone`] now: the same phone cannot
     /// come back before that.
     Disconnected(Reason),
+}
+
+/// When a phone and the device meet. The phone decides this, and can change it at any time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timing {
+    /// From one meeting to the next.
+    pub interval: Duration,
+    /// How many meetings in a row the device may leave out.
+    pub latency: u16,
+    /// If one side hears nothing from the other for so long, the connection is lost, with reason 8.
+    pub timeout: Duration,
 }
 
 impl<'a> Phone<'a> {
@@ -708,6 +751,7 @@ impl<'a> Phone<'a> {
                     return Poll::Ready(self.known().map_or(Event::Paired, Event::Known));
                 }
                 Poll::Ready(News::PairingFailed) => return Poll::Ready(Event::PairingFailed),
+                Poll::Ready(News::Timing(timing)) => return Poll::Ready(Event::Timing(timing)),
                 Poll::Ready(News::Other) => continue,
                 Poll::Ready(News::Question(event)) => event,
                 // The host keeps only two events, and forgets the end if there is no room for it. So this looks
@@ -759,6 +803,41 @@ impl<'a> Phone<'a> {
             true => Reason::STUCK,
             false => reason,
         })
+    }
+
+    /// When the phone and the device meet. After the end of the connection, it is what counted last.
+    pub fn timing(&self) -> Timing {
+        let now = self.gatt.raw().params();
+        Timing {
+            interval: now.conn_interval,
+            latency: now.peripheral_latency,
+            timeout: now.supervision_timeout,
+        }
+    }
+
+    /// When the phone last sent data or took a packet, or when it connected if that was later. After the end of the
+    /// connection, this stays.
+    ///
+    /// It is the time at which the host has read that, so it can be a little late. A phone that has nothing to say
+    /// and gets nothing still meets the device, but nobody hears of that here. So the answer is only as exact as
+    /// the device sends often.
+    pub fn heard(&self) -> Instant {
+        self.offer.heard(self.seat).unwrap_or(Instant::MIN)
+    }
+
+    /// How strong the last packet from the phone has arrived, in dBm. All values are negative: -50 is strong, and
+    /// below -90 is weak. `None` if the controller does not know, or if the phone has gone.
+    ///
+    /// Asks the controller with one short command each time, and never by itself. Once in a second is enough: the
+    /// value does not fall while nothing arrives, so also look at [`Phone::heard`]. It can be given up at any time.
+    pub async fn signal(&self) -> Option<i8> {
+        let phone = self.gatt.raw();
+        if !phone.is_connected() {
+            return None;
+        }
+        let signal = self.offer.signals().ask(phone.handle()).await;
+        // Otherwise it can be of another phone that has got the number of this one.
+        signal.filter(|_| phone.is_connected())
     }
 
     /// Waits until the connection has ended, and leaves everything else to [`Phone::next`]. That has to follow
@@ -836,6 +915,7 @@ enum News<'a> {
     Ended(Reason),
     Paired,
     PairingFailed,
+    Timing(Timing),
     Other,
     Question(GattEvent<'a, 'a, Pool>),
 }
@@ -849,6 +929,15 @@ impl<'a> From<GattConnectionEvent<'a, 'a, Pool>> for News<'a> {
             GattConnectionEvent::PairingComplete { .. } => Self::Paired,
             GattConnectionEvent::PairingFailed(_) => Self::PairingFailed,
             GattConnectionEvent::Gatt { event } => Self::Question(event),
+            GattConnectionEvent::ConnectionParamsUpdated {
+                conn_interval: interval,
+                peripheral_latency: latency,
+                supervision_timeout: timeout,
+            } => Self::Timing(Timing {
+                interval,
+                latency,
+                timeout,
+            }),
             _ => Self::Other,
         }
     }
@@ -860,6 +949,15 @@ impl From<ConnectionEvent> for News<'_> {
             ConnectionEvent::Disconnected { reason } => Self::Ended(Reason(reason.into_inner())),
             ConnectionEvent::PairingComplete { .. } => Self::Paired,
             ConnectionEvent::PairingFailed(_) => Self::PairingFailed,
+            ConnectionEvent::ConnectionParamsUpdated {
+                conn_interval: interval,
+                peripheral_latency: latency,
+                supervision_timeout: timeout,
+            } => Self::Timing(Timing {
+                interval,
+                latency,
+                timeout,
+            }),
             _ => Self::Other,
         }
     }
@@ -1012,6 +1110,7 @@ where
         dropped: RefCell::new(None),
         known: RefCell::new([const { None }; K]),
         waiting: Cell::new(0),
+        signals: Signals::new(),
     };
     let device = Device {
         services: &offered.services,
@@ -1025,6 +1124,7 @@ where
     // The host is polled right before this, so nobody that it lets in stays unserved.
     let work = poll_fn(|cx| {
         hci.has_turn();
+        offered.listen();
         let result = work.as_mut().poll(cx);
         device.turn_away();
         offered.tidy();
@@ -1034,10 +1134,14 @@ where
         }
         result
     });
-    match select(host, work).await {
-        Either::First(ended) => Err(ended
+    // Here, and not in the future that asks: the program can give that up, and then the host would never get back its
+    // right to send a command.
+    let signals = offered.signals.answer(&stack);
+    match select3(host, work, signals).await {
+        Either3::First(ended) => Err(ended
             .err()
             .map_or(Error::Host(HostError::Other), Error::from)),
-        Either::Second(result) => Ok(result),
+        Either3::Second(result) => Ok(result),
+        Either3::Third(never) => never,
     }
 }
