@@ -325,7 +325,7 @@ impl Block for Chip {
         }
         let before = core::mem::replace(&mut self.registers[offset / 4], value);
         // A shorter idle time also ends the level that has begun.
-        if (0x20..0x60).contains(&offset) && offset % 8 == 0 {
+        if (0x20..0x60).contains(&offset) && offset.is_multiple_of(8) {
             let channel = ((offset - 0x20) / 8) as u8;
             if let Some((high, ns)) = self.receivers[usize::from(channel)].open {
                 let idle = u64::from(value >> 8 & 0xFFFF);
