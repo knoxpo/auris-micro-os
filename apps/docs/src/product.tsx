@@ -3,8 +3,8 @@ import { ArrowRight, Check, Circle, Copy } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ModuleMark } from './marks';
-import { type ProductName, products, repository } from './products';
-import { actions, changelog, Footer, HeaderLogo, menu, ThemeButton } from './site';
+import { domains, type ProductName, parts, products, repository } from './products';
+import { actions, bar, changelog, Footer, HeaderLogo, list, ThemeButton } from './site';
 import { phase4 } from './status';
 
 /** The frame of the home page and of the product pages. */
@@ -15,7 +15,7 @@ export function SiteLayout({ title, children }: { title: string; children: React
   return (
     <HomeLayout
       nav={{ title: <HeaderLogo />, url: '/', transparentMode: 'top' }}
-      links={[...menu, changelog, ...actions]}
+      links={[...bar, ...list, changelog, ...actions]}
       slots={{ themeSwitch: ThemeButton }}
     >
       {children}
@@ -141,6 +141,8 @@ export function ProductPage({
   children: ReactNode;
 }) {
   const product = products.find((entry) => entry.name === name) ?? products[0];
+  // Micro OS and its parts lead to each other, and so do the products beside it.
+  const family = 'part' in product || product === products[0] ? [products[0], ...parts] : domains;
   return (
     <SiteLayout title={product.title}>
       <section className="au-product" data-wide={wide || undefined}>
@@ -151,7 +153,10 @@ export function ProductPage({
               <span className="size-11 flex-none">
                 <ModuleMark name={name} />
               </span>
-              {name}
+              <span>
+                {'part' in product && <Link to={products[0].url}>Micro OS</Link>}
+                {'part' in product ? name.replace(/^Auris /, '') : name}
+              </span>
               {chip && <span className="au-chip">{chip}</span>}
             </p>
             <h1>{headline}</h1>
@@ -185,7 +190,7 @@ export function ProductPage({
           </div>
         </section>
         <nav className="au-others" aria-label="The other parts of Auris">
-          {products
+          {family
             .filter((entry) => entry !== product)
             .map((entry) => (
               <Link key={entry.url} to={entry.url}>

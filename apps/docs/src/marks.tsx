@@ -31,6 +31,14 @@ const drawings: Record<string, ReactNode> = {
       <rect className="core" x="20" y="20" width="8" height="8" rx="2.5" />
     </>
   ),
+  // A window, and what runs in it.
+  'Auris OS': (
+    <>
+      <rect x="7" y="9" width="34" height="30" rx="6" />
+      <path d="M7 18h34" />
+      <rect className="core" x="14" y="24" width="12" height="9" rx="2.5" />
+    </>
+  ),
   // The base, and the thread that runs on it.
   'Auris Kernel': (
     <>
