@@ -10,7 +10,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - A first try of the messages between a device and an app, in `crates/protocol`, and a tool that makes them in Rust and Dart from one schema. The format can still change, a device refuses every request until the proof of the label code exists. [How it works](docs/connect-messages.md)
 - In the same package: state that two phones can follow over breaks, telemetry that drops the oldest reading, and leases that say which phone may steer. Tested on a computer, with a simulation of 200 disconnects. No program can use them before the proof of the label code exists.
-- These messages over Bluetooth, with the feature `connect` of the `auris` package, for two phones at once. A phone that stays silent is disconnected: after 30 seconds without encryption, 5 without Hello and 60 without a proof. A phone can only say Hello, and is disconnected after at most 95 seconds, because the proof does not exist. It was tested on a computer without a radio, and has not run on the ESP32. See [the messages over Bluetooth](docs/connect-messages.md#over-bluetooth).
+- These messages over Bluetooth, with the feature `connect` of the `auris` package, for two phones at once. A phone that stays silent is disconnected: after 30 seconds without encryption, 5 without Hello and 60 without a proof. A phone can only say Hello, and the device ends the connection after at most 95 seconds, because the proof does not exist. It was tested on a computer without a radio, and has not run on the ESP32. See [the messages over Bluetooth](docs/connect-messages.md#over-bluetooth).
 
 ### Writing programs
 

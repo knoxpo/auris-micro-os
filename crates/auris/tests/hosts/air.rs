@@ -43,6 +43,8 @@ pub struct Side {
     pub by_hand: Cell<bool>,
     /// The phone takes no packets, but stays connected. They wait here, in the controller of the sender.
     pub held: RefCell<Option<Vec<Vec<u8>>>>,
+    /// The phone does not confirm that the device ends the connection, so it goes on.
+    pub ignores_end: Cell<bool>,
     key: Cell<Option<[u8; 16]>>,
     random: Cell<u8>,
 }
@@ -192,6 +194,9 @@ impl Controller<'_> {
                 status();
                 let connection = settings[0];
                 let peer = self.peer(connection);
+                if peer.ignores_end.get() {
+                    return;
+                }
                 if [me, peer].iter().any(|side| side.connected.replace(false)) {
                     let gone = |reason| [4, 0x05, 4, 0, connection, 0, reason];
                     me.event(&gone(0x16));

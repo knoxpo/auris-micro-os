@@ -10,8 +10,9 @@
 //!   [`Link::fill_random`] instead, which fails rather than give a number that could be guessed.
 //! - A time for pairing. The host answers whoever asks to pair. Here nobody can start to pair, except
 //!   for as long as [`Hci::allow_pairing_until`] says.
-//! - A check of messages about values. TrouBLE 0.7.0 panics on one that is too short, and accepts a limit
-//!   for the length of messages that is below the least one of Bluetooth, even 0.
+//! - A check of messages about values. TrouBLE 0.7.0 panics on one that is too short and on one question
+//!   with a long UUID, and accepts a limit for the length of messages that is below the least one of
+//!   Bluetooth, even 0.
 #![no_std]
 
 use core::{
@@ -277,7 +278,7 @@ const VALUES: [u8; 2] = [4, 0];
 /// The least limit for the length of a message about values.
 const LEAST_LIMIT: u16 = 23;
 
-/// Drops a message about values that is too short for its kind, and raises a limit that is too low.
+/// Drops a message about values that the host cannot read without a panic, and raises a limit that is too low.
 fn check_values(packet: &mut [u8]) {
     if continues(packet) || packet.get(7..BEFORE_MESSAGE) != Some(&VALUES) {
         return;
@@ -293,6 +294,8 @@ fn check_values(packet: &mut [u8]) {
             }
             _ => false,
         },
+        // Find groups, such as services, with a long UUID. The host reads one byte behind the end.
+        [0x10, ..] if length == 21 => false,
         [kind, ..] => length >= least_length(*kind),
         [] => false,
     };
@@ -306,10 +309,10 @@ fn least_length(kind: u8) -> u16 {
     match kind {
         // Find values of a type.
         0x06 => 7,
-        // Find or read in a range, read from a place on, and prepare a write.
-        0x04 | 0x08 | 0x0C | 0x10 | 0x16 => 5,
-        // Read, and write with and without an answer.
-        0x0A | 0x12 | 0x52 => 3,
+        // An error, and find or read in a range, read from a place on, and prepare a write.
+        0x01 | 0x04 | 0x08 | 0x0C | 0x10 | 0x16 => 5,
+        // Read one value or several, and write with and without an answer.
+        0x0A | 0x12 | 0x20 | 0x52 => 3,
         // End a long write.
         0x18 => 2,
         _ => 1,

@@ -498,12 +498,14 @@ channel is needed for that.
 | Lease | At most 10 s | The lease ends |
 
 **The limits for encryption, Hello and the proof are built** in `crates/connect`, which disconnects the phone.
-No phone can end the last stage yet, so each one is disconnected after at most 95 seconds. The 10 seconds within
-the proof wait for the proof. One limit was added:
+No phone can end the last stage yet, so the device ends each connection after at most 95 seconds. The place is free
+when the controller confirms that. A phone that does not answer can delay it by its supervision timeout, which it
+chooses and which Bluetooth limits to 32 seconds. The 10 seconds within the proof wait for the proof. One limit was
+added:
 
 | Time | Default | Then |
 |---|---|---|
-| A frame waits for the Bluetooth host to take it | 5 s | The device disconnects |
+| A frame or the confirmation of a write waits for the Bluetooth host to take it | 5 s | The device disconnects this phone, also if [another one](#what-the-way-over-bluetooth-had-to-decide) is the cause |
 
 The supervision timeout of Bluetooth has to be at least four times the longest flash erase (PRD). 4
 seconds are proposed. The phone has the last word on it.
@@ -614,7 +616,7 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 | Someone who | Can | Cannot |
 |---|---|---|
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
-| Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds](#limits) each time, and come back at once. Make the other phone [wait](#what-the-way-over-bluetooth-had-to-decide) by taking no packets. Try codes after the button was pressed | Send a command or become the owner |
+| Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. By taking no packets, make the other phone wait, lose its messages and [get it disconnected](#what-the-way-over-bluetooth-had-to-decide), also without pairing. Try codes after the button was pressed | Send a command or become the owner |
 | Relays during pairing | Break it off. Read and change messages if they are **not** sealed | Read or change sealed messages |
 | Sees the label and can press the button | Become a user, or the owner if there is none. As a user, keep a lease for as long as he is connected | Take over from an owner, without a factory reset |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
@@ -846,17 +848,33 @@ The owner has not agreed to these answers yet:
 | | Question | Built |
 |---|---|---|
 | 1 | When does the time of a stage start? | Encryption with the connection. Hello when the connection is encrypted. The proof with Welcome. Only the first time counts, so pairing again or a second Hello gives no more time |
-| 2 | What if a phone takes no packets? | The device disconnects it after 5 seconds in which not one frame went out |
+| 2 | What if a phone takes no packets? | The device disconnects it after 5 seconds in which something of Connect waited for it and not one frame went out. Without such an answer, only the limits of the stages count |
 | 3 | What if the phone has not subscribed to the replies? | The answer is lost, also Welcome. The app has to subscribe before Hello |
 | 4 | When does the device take the next write? | When the answer before it is with the Bluetooth host |
 | 5 | What may a program send to a phone without a proof? | Nothing. Its code for writing a message is not even called |
 
 **A phone that takes no packets holds up the other one.** The Bluetooth host has one queue of 8 packets for all
 phones. If one phone takes none, the others wait until it is disconnected. If it also goes on writing, the
-memory for packets is full, and what the other phone writes meanwhile is lost, without an answer. In the tests,
-the right phone was disconnected each time, and the other one worked again afterwards. But the layer cannot see
-whose packets are stuck. If both phones wait for an answer, it may disconnect the wrong one too. To solve it, the
-package below has to measure how long the controller holds the packets of each phone.
+memory for packets is full, and what the other phone writes meanwhile is lost, without an answer.
+
+**The good phone can be the one that is disconnected.** The layer cannot see whose packets are stuck. The 5 seconds
+count for a phone that waits for something of Connect, whoever is the cause. A phone that has not even paired can
+read the name of the device about 20 times and take no answer. In a test, the good phone sent a request then, and
+was disconnected after 5 seconds. The other one stayed until its 30 seconds for encryption were over, and can come
+back at once. To solve it, the package below has to measure how long the controller holds the packets of each phone.
+A limit for the answers that the package below sends by itself would only shorten the 30 seconds.
+
+**The end of a phone can be noticed late.** While one write of a phone waits, the layer does not hear that the phone
+has gone. That is so if the memory for packets is full, in the middle of a long message, or if the other phone fills
+the queue. Then its place stays taken for up to 5 seconds more, it cannot come back before, and the end can have the
+wrong reason, `Stuck`. The package below has to say whether a phone is still connected.
+
+**A confirmation can get lost.** That happens if the program gives up `next` while the queue is full. If the program
+always sends and gives up more often than a packet goes out, it happens each time. A phone that misses a confirmation
+can write nothing more on that connection. The package below has to keep the confirmation until there is a place.
+
+**The program and the phone take turns.** If the program always has something to send, one write of the phone is
+taken after each time. If there was no room for something, the program is told when there is.
 
 ## Left out on purpose
 

@@ -5,8 +5,8 @@
 //! disconnects a phone that takes too long.
 //!
 //! **No phone can do anything but say Hello yet.** Everything else needs a proof of the label code, and
-//! that does not exist. So a phone gets Welcome and refusals, and after at most 95 seconds it is
-//! disconnected.
+//! that does not exist. So a phone gets Welcome and refusals, and after at most 95 seconds the device ends
+//! the connection. If the phone does not confirm that, it keeps its place for up to 32 seconds more.
 //!
 //! This package is apart from `auris-protocol` because it needs Bluetooth and a clock, and that one needs
 //! neither.
@@ -86,6 +86,8 @@ impl Connect {
             event: None,
             sending: Sending::new(),
             tell_when_sent: false,
+            event_was_last: false,
+            event_is_next: false,
             progress: Progress {
                 stage: Stage::Encryption,
                 since: Instant::now(),
@@ -140,7 +142,8 @@ pub enum Ended {
     Disconnected(Reason),
     /// The phone took too long in this stage, so the device has disconnected it.
     TooSlow(Stage),
-    /// Nothing could be sent to the phone for 5 seconds, so the device has disconnected it.
+    /// Something waited for 5 seconds and could not be sent to the phone, so the device has disconnected it.
+    /// The fault can be that of another phone, see [`Session`].
     Stuck,
 }
 
@@ -148,7 +151,8 @@ pub enum Ended {
 pub enum Next<'p> {
     /// A whole message has come. Call [`Session::receive`], which answers most of them by itself.
     Message,
-    /// What the program gave to the session is with the Bluetooth host, and there is room for more.
+    /// There is room for more: what the program gave to the session is with the Bluetooth host. This also comes
+    /// if there was no room the last time.
     Sent,
     /// The phone writes a value of another service of this device.
     Write(Write<'p>),
@@ -169,6 +173,11 @@ pub enum Asked<'a, C> {
 ///
 /// The program calls [`next`](Self::next) again and again. Everything is sent in there, and there the time
 /// limits are measured.
+///
+/// If the program always has something to send, that and what the phone writes take turns.
+///
+/// All phones share one queue in the Bluetooth host. A phone that takes no packets fills it, and then the
+/// others wait too. A phone that has not paired can do that, and a good one can be disconnected for it.
 pub struct Session<'c, 'p> {
     service: &'c Connect,
     /// `None` after the end.
@@ -180,7 +189,12 @@ pub struct Session<'c, 'p> {
     /// It came while something was still being sent.
     event: Option<Event<'p>>,
     sending: Sending,
+    /// The program has sent something, or there was no room for it.
     tell_when_sent: bool,
+    /// Since the last [`Next::Sent`], the phone had its turn.
+    event_was_last: bool,
+    /// An event waits until everything is sent, so the program may not add more.
+    event_is_next: bool,
     progress: Progress,
     /// Only counts without a phone.
     ended: Ended,
@@ -188,8 +202,10 @@ pub struct Session<'c, 'p> {
 
 impl<'p> Session<'_, 'p> {
     /// Waits until something happens. It can be given up while it waits, for example with `select`, and
-    /// then the next call goes on. Only with many packets still on their way, the confirmation of a write
-    /// can get lost.
+    /// then the next call goes on. Only the confirmation of a write gets lost if it is given up while many
+    /// packets are still on their way. A program that always sends and often gives up would lose most of
+    /// them, and a phone that misses one can write nothing more. So it should send on [`Next::Sent`], and
+    /// seldom give up.
     pub async fn next(&mut self) -> Next<'p> {
         loop {
             // Also for a phone that never stops writing.
@@ -204,10 +220,17 @@ impl<'p> Session<'_, 'p> {
             }
             // While something is being sent, there is no room for the answer to a new message.
             let sent = self.sending.is_empty();
-            if sent && mem::take(&mut self.tell_when_sent) {
+            // One turn for the program, and one for the phone. Otherwise one of them could keep the other
+            // waiting for ever.
+            let turn = self.event.is_none() || self.event_was_last;
+            if sent && turn && mem::take(&mut self.tell_when_sent) {
+                self.event_was_last = false;
+                self.event_is_next = false;
                 return Next::Sent;
             }
             if sent || matches!(self.event, Some(Event::Disconnected(_))) {
+                self.event_was_last = self.event.is_some();
+                self.event_is_next = false;
                 match self.event.take() {
                     Some(Event::Disconnected(reason)) => self.end(Ended::Disconnected(reason)),
                     Some(Event::Paired) => self.progress.reached(Stage::Hello),
@@ -220,6 +243,7 @@ impl<'p> Session<'_, 'p> {
                     None => self.wait_for_event().await,
                 }
             } else {
+                self.event_is_next = self.event.is_some();
                 self.wait_for_event().await;
             }
         }
@@ -258,32 +282,45 @@ impl<'p> Session<'_, 'p> {
     }
 
     /// Whether [`answer`](Self::answer) and [`write`](Self::write) take something now. That is so right after
-    /// [`receive`](Self::receive) has given a request, and after [`Next::Sent`].
+    /// [`receive`](Self::receive) has given a request, and after [`Next::Sent`]. At other times there may be none,
+    /// for example because an answer of the session itself still waits.
     pub fn has_room(&self) -> bool {
-        self.phone.is_some() && !self.message_waits && self.sending.reply.is_empty()
+        self.takes_more() && !self.message_waits && self.sending.reply.is_empty()
     }
 
-    /// Sends a short answer, with the next call of [`next`](Self::next). Says whether there was room.
+    fn takes_more(&self) -> bool {
+        self.phone.is_some() && !self.event_is_next
+    }
+
+    /// Without a proof, there will never be room, so nothing tells the program when there is.
+    fn will_have_room(&self) -> bool {
+        self.phone.is_some() && self.connection.is_proved()
+    }
+
+    /// Sends a short answer, with the next call of [`next`](Self::next). Says whether there was room. If not,
+    /// try again after [`Next::Sent`].
     pub fn answer(&mut self, answer: &Answer) -> bool {
         let room = self.has_room();
         if room {
             self.sending.reply.put(answer);
-            self.tell_when_sent = true;
         }
+        self.tell_when_sent = true;
         room
     }
 
     /// Sends a reply, a record of the state or the end of a lease, with the next call of
     /// [`next`](Self::next). `write` gets the connection and room for the message, and gives the message.
     /// It is not called if there is no room, or if the phone has proved nothing. Says whether there is a
-    /// message.
+    /// message. If there was no room, try again after [`Next::Sent`]. For a phone without a proof, that does
+    /// not come.
     pub fn write<E>(
         &mut self,
         write: impl for<'b> FnOnce(&mut Connection, &'b mut [u8]) -> Result<Option<&'b [u8]>, E>,
     ) -> Result<bool, E> {
-        let to = self.has_room().then_some(&mut self.sending.reply);
+        let room = self.has_room();
+        let to = room.then_some(&mut self.sending.reply);
         let written = write_to(to, &mut self.connection, write)?;
-        self.tell_when_sent |= written;
+        self.tell_when_sent |= written || !room && self.will_have_room();
         Ok(written)
     }
 
@@ -292,10 +329,10 @@ impl<'p> Session<'_, 'p> {
         &mut self,
         write: impl for<'b> FnOnce(&mut Connection, &'b mut [u8]) -> Result<Option<&'b [u8]>, E>,
     ) -> Result<bool, E> {
-        let room = self.phone.is_some() && self.sending.telemetry.is_empty();
+        let room = self.takes_more() && self.sending.telemetry.is_empty();
         let to = room.then_some(&mut self.sending.telemetry);
         let written = write_to(to, &mut self.connection, write)?;
-        self.tell_when_sent |= written;
+        self.tell_when_sent |= written || !room && self.will_have_room();
         Ok(written)
     }
 

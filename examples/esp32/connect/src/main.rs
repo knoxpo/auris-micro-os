@@ -1,7 +1,7 @@
 //! A lamp that talks with two phones in the messages of Auris Connect.
 //!
 //! **No phone can do anything but say Hello yet.** The proof of the label code does not exist, so every
-//! request is refused, and every phone is disconnected after at most 95 seconds. No phone and no board
+//! request is refused, and the device ends every connection after at most 95 seconds. No phone and no board
 //! has tried this example.
 //!
 //! Only an example, not how a product should pair: anyone near can pair at any time.

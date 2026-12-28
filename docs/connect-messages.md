@@ -76,10 +76,12 @@ For two phones, run it twice: `join(serve(device), serve(device))`. The whole pr
 - **Call `next` again and again.** Everything is sent in there, and there the time is measured. A program that
   stops calling it keeps the phone and its place.
 - **`next` may be given up**, for example with `select`. The session goes on where it was. But if many packets are
-  still on their way, the confirmation of a write can get lost.
+  still on their way, the confirmation of a write gets lost, and that phone can write nothing more. So send the next
+  thing on `Next::Sent`, and give up seldom.
 - **Answers:** `session.answer` for a short one, `session.write` for what `reply`, `State::next` or `tell` write,
   and `session.telemetry` for `Readings::next`. The last two do nothing for a phone without a proof. All three say
-  whether there was room.
+  whether there was room. If not, try again after `Next::Sent`.
+- **If the program always has something to send,** it and the phone take turns.
 - **After the end** nothing is left of the connection. A phone that comes back starts from the beginning.
 - **When a phone may pair** is still up to the program, with `allow_pairing_until`.
 
@@ -92,7 +94,7 @@ The device disconnects a phone that has not done this in time. `Next::Ended` say
 | Encrypt the connection | 30 s |
 | Say Hello | 5 s |
 | Prove who it is. Not possible yet, so every phone ends here | 60 s |
-| Take the next frame | 5 s for each |
+| Take the next frame, while one waits for it. [Another phone](../proposals/connect-protocol.md#what-the-way-over-bluetooth-had-to-decide) can be the cause | 5 s for each |
 
 A program that uses `crates/protocol` without this has to measure the times itself. They are in `limits`.
 

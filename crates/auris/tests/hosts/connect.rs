@@ -13,7 +13,7 @@ use auris::{
     bluetooth::{self, Bluetooth, Device, Link, Reason as Why},
     connect::{
         Connect, Ended, Next, Stage,
-        protocol::{self, Frames, Joiner, MAX_FRAME},
+        protocol::{self, Answer, Frames, Joiner, MAX_FRAME},
     },
     embassy_futures::{
         join::join,
@@ -55,6 +55,20 @@ struct Own {
 type TestDevice<'d, 'a> = Device<'d, Test, Controller<'a>>;
 type Packet = <DefaultPacketPool as PacketPool>::Packet;
 
+/// What the program has to say by itself.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Says {
+    #[default]
+    Nothing,
+    /// The next thing is always ready.
+    Always,
+    /// One thing for each message of the phone, at the same moment.
+    AfterEach,
+}
+
+/// A program can send a refusal to a phone without a proof, and nothing else. So this stands for all.
+const SAID: u16 = 0x7777;
+
 /// What the device has seen, and what the test makes it do.
 #[derive(Default)]
 struct Shared {
@@ -63,6 +77,7 @@ struct Shared {
     own: RefCell<Vec<u8>>,
     /// The program waits for as long as it takes, and does not give up now and then.
     patient: Cell<bool>,
+    says: Cell<Says>,
     /// The number of the last connection.
     last: Cell<u32>,
     /// Take all memory for packets when the next message is there.
@@ -110,7 +125,13 @@ async fn serve(device: &TestDevice<'_, '_>, shared: &Shared) {
         let mut session = device.connect.session(phone, messages::VERSION);
         let number = session.connection().id();
         assert!(number > shared.last.replace(number), "used before");
+        let said = Answer::refused(9, SAID, NOT_NOW, 0);
+        // It had no room for this.
+        let mut left = false;
         let ended = loop {
+            if shared.says.get() == Says::Always {
+                session.answer(&said);
+            }
             assert_eq!(session.write(secret), Ok(false));
             assert_eq!(session.telemetry(secret), Ok(false));
             // Gives up now and then, as a program with other work would.
@@ -127,12 +148,22 @@ async fn serve(device: &TestDevice<'_, '_>, shared: &Shared) {
                     }
                     let asked = session.receive::<messages::Command>(|_| None);
                     assert_eq!(asked, None, "a request of a phone without a proof");
+                    if shared.says.get() == Says::AfterEach {
+                        assert!(!session.answer(&said), "the refusal still waits");
+                        left = true;
+                    }
                 }
                 Either::First(Next::Write(write)) => {
                     let number = write.get(&device.own.number).unwrap();
                     shared.own.borrow_mut().push(number);
                 }
-                Either::First(Next::Sent) => panic!("the program has sent nothing"),
+                Either::First(Next::Sent) => {
+                    assert!(session.has_room());
+                    assert!(shared.says.get() != Says::Nothing, "it has sent nothing");
+                    if std::mem::take(&mut left) {
+                        assert!(session.answer(&said));
+                    }
+                }
                 Either::First(Next::Ended(ended)) => break ended,
             }
         };
@@ -274,6 +305,25 @@ impl<'s> Hand<'s> {
     /// Nothing more comes.
     async fn is_quiet(&self) -> bool {
         self.hear_within(Duration::from_millis(5)).await.is_none()
+    }
+
+    /// From now on, the phone takes one packet in each millisecond.
+    async fn slow_link(&self) -> ! {
+        let [device, phones @ ..] = &self.air.0;
+        let phone = &phones[self.me - 1];
+        phone.held.replace(Some(Vec::new()));
+        loop {
+            Timer::after_millis(1).await;
+            let held = phone
+                .held
+                .borrow_mut()
+                .as_mut()
+                .and_then(|held| (!held.is_empty()).then(|| held.remove(0)));
+            if let Some(packet) = held {
+                device.event(&[4, 0x13, 5, 1, packet[1], 0, 1, 0]);
+                phone.take(packet);
+            }
+        }
     }
 
     async fn close(self, shared: &Shared) {
@@ -707,6 +757,132 @@ impl World<'_, '_, '_, '_, '_> {
         self.shared.patient.set(false);
     }
 
+    /// Phone 1 has not paired, only reads the name of the device, and takes no answer. The device sends those
+    /// without a limit in time, so the good phone 2 is the one that it disconnects. That is not how it should
+    /// be, and the proposal says so. This shows that it ends, and that everything works afterwards.
+    async fn reads_without_pairing(&self) {
+        self.shared.patient.set(true);
+        let two = Hand::welcomed(self.air, 2, self.two).await;
+        let one = Hand::connect(self.air, 1, self.one).await;
+        let start = Instant::now();
+        self.air.0[1].held.replace(Some(Vec::new()));
+        for _ in 0..20 {
+            one.say(&[0x0A, 3, 0]).await;
+            Timer::after_millis(1).await;
+        }
+        two.write_without_waiting(&[0x80, 4, 0, 5, 1, 9, 0]).await;
+        let (ended, _) = two.closed(self.shared).await;
+        assert_eq!(ended, Ended::Stuck);
+        assert_in(start.elapsed(), 5_000);
+        assert!(one.is_connected());
+        let (ended, after) = one.closed(self.shared).await;
+        assert_eq!(ended, Ended::TooSlow(Stage::Encryption));
+        assert_in(after, 30_000);
+        let one = Hand::welcomed(self.air, 1, self.one).await;
+        let two = Hand::welcomed(self.air, 2, self.two).await;
+        one.close(self.shared).await;
+        two.close(self.shared).await;
+        self.shared.patient.set(false);
+    }
+
+    /// The device ends the connection, and the phone does not confirm it. Its place stays taken, but
+    /// everything else goes on.
+    async fn ignores_the_end(&self) {
+        self.shared.patient.set(true);
+        let one = Hand::connect(self.air, 1, self.one).await;
+        self.air.0[1].ignores_end.set(true);
+        Timer::after_secs(29).await;
+        let (ended, after) = self.shared.next_end().await;
+        assert_eq!(ended, Ended::TooSlow(Stage::Encryption));
+        assert_in(after, 30_000);
+        for _ in 0..3 {
+            assert!(one.is_connected());
+            let two = Hand::welcomed(self.air, 2, self.two).await;
+            Timer::after_secs(10).await;
+            assert_eq!(two.ask(&[5, 1, 9, 0], 9).await, refused(5, 9, UNKNOWN));
+            two.close(self.shared).await;
+        }
+        self.air.0[1].ignores_end.set(false);
+        // Now both sides have not heard from each other for too long.
+        let [device, phone, _] = &self.air.0;
+        phone.connected.set(false);
+        for side in [device, phone] {
+            side.event(&[4, 0x05, 4, 0, 0x40, 0, 0x08]);
+        }
+        end(&one.link).await;
+        self.air.0[1].by_hand.set(false);
+        drop(one);
+        // Both places are free.
+        let one = Hand::welcomed(self.air, 1, self.one).await;
+        let two = Hand::welcomed(self.air, 2, self.two).await;
+        one.close(self.shared).await;
+        two.close(self.shared).await;
+        self.shared.patient.set(false);
+    }
+
+    /// The program always has the next thing to send, and the phone the next request. Both get their turn.
+    async fn take_turns(&self) {
+        for patient in [false, true] {
+            for most_open in [1, 4] {
+                let phone = Hand::welcomed(self.air, 1, self.one).await;
+                self.shared.says.set(Says::Always);
+                let (mut said, mut answered, mut confirmed) = (0_u32, 0, 0);
+                let work = async {
+                    // The program begins.
+                    Timer::after_millis(20).await;
+                    self.shared.patient.set(patient);
+                    Timer::after_millis(20).await;
+                    let (end, mut open) = (Instant::now() + Duration::from_millis(400), 0);
+                    while Instant::now() < end {
+                        while open < most_open {
+                            phone.write_without_waiting(&[0x80, 4, 0, 5, 1, 9, 0]).await;
+                            open += 1;
+                        }
+                        let heard = phone.hear().await;
+                        let answer = refused(5, 9, UNKNOWN);
+                        if heard == [0x13] {
+                            confirmed += 1;
+                        } else if heard[6..] == answer {
+                            answered += 1;
+                            open -= 1;
+                        } else {
+                            assert_eq!(heard[6..], refused(9, SAID, NOT_NOW));
+                            said += 1;
+                        }
+                    }
+                };
+                let Either::First(()) = select(work, phone.slow_link()).await;
+                println!("  said {said}, answered {answered}, confirmed {confirmed}");
+                // About 20 packets are always on their way, so each request takes 20 ms.
+                assert!(said > 100 && answered > 15 * most_open);
+                // If the program gives up while the queue is full, the confirmation is lost.
+                assert!(!patient || confirmed >= answered);
+                self.shared.says.set(Says::Nothing);
+                self.shared.patient.set(false);
+                // What still waits is of no interest.
+                phone.link.disconnect();
+                let (ended, _) = phone.closed(self.shared).await;
+                assert_eq!(ended, Ended::Disconnected(Why(0x13)));
+            }
+        }
+    }
+
+    /// The program is told when there is room, also if it was the session itself that took the place.
+    async fn room_after_an_answer(&self) {
+        let phone = Hand::welcomed(self.air, 1, self.one).await;
+        self.shared.patient.set(true);
+        self.shared.says.set(Says::AfterEach);
+        for number in 1..=3 {
+            let answer = phone.ask(&[5, 1, number, 0], 9).await;
+            assert_eq!(answer, refused(5, number.into(), UNKNOWN));
+            assert_eq!(phone.reply().await, refused(9, SAID, NOT_NOW));
+            assert!(phone.is_quiet().await);
+        }
+        phone.close(self.shared).await;
+        self.shared.says.set(Says::Nothing);
+        self.shared.patient.set(false);
+    }
+
     /// Without a subscription, nobody hears an answer. It does not wait for one either.
     async fn not_subscribed(&self) {
         let phone = Hand::connect(self.air, 1, self.one).await;
@@ -732,7 +908,10 @@ impl World<'_, '_, '_, '_, '_> {
                     assert_eq!(phone.reply().await, WELCOME);
                 }
                 if by_device {
+                    // Without this, the test gives up 7,000 times in the time that only passes here.
+                    self.shared.patient.set(true);
                     let (ended, _) = phone.closed(self.shared).await;
+                    self.shared.patient.set(false);
                     assert!(matches!(ended, Ended::TooSlow(_)));
                 } else {
                     phone.close(self.shared).await;
@@ -851,6 +1030,18 @@ pub async fn run() {
                 step("never_silent", boxed(|| world.never_silent())).await;
                 step("reads_late", boxed(|| world.reads_late())).await;
                 step("never_reads", boxed(|| world.never_reads())).await;
+                step(
+                    "reads_without_pairing",
+                    boxed(|| world.reads_without_pairing()),
+                )
+                .await;
+                step("ignores_the_end", boxed(|| world.ignores_the_end())).await;
+                step("take_turns", boxed(|| world.take_turns())).await;
+                step(
+                    "room_after_an_answer",
+                    boxed(|| world.room_after_an_answer()),
+                )
+                .await;
                 step("not_subscribed", boxed(|| world.not_subscribed())).await;
                 step("breaks", boxed(|| world.breaks())).await;
                 step("another_service", boxed(|| world.another_service())).await;
