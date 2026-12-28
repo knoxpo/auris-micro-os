@@ -1,0 +1,24 @@
+An iPhone with the `bluetooth` example of phase 6 on the ESP32 for 65 minutes, 28 December 2026.
+settings program: commit 7a1b42752ba5, unchanged, profile micro, stack of main 24576 bytes
+settings board: ESP32 DevKit V1, chip revision 3.1, 4 MB. App on the phone: nRF Connect
+One run with one iPhone and one board. The first with the rules for phones that take no data.
+
+THE GOAL OF ONE HOUR WAS MISSED. The first connection was lost after 3048 s, which is 50 min 48 s.
+                                 first   second   connection
+pairing                             ok       ok   0 failed. The second time because this example stores no keys
+lasted                          3048 s    734 s   and more, until the test ended
+ended by                          lost   nobody   reason 8: nothing more came from the phone, and the time ran out
+numbers sent                      3040      715   one each second once subscribed
+
+MEMORY, bytes, the same in every report from 60 s to 3840 s
+stack of main                    11936 of 24576   scripts/bluetooth_stack.py calculates 12016
+stack of btController             1632 of 5120
+heap of the radio                11216 of 49152   in use. The most was 11336
+The controller runs after 223 ms.
+
+Why the connection was lost is not known. The same happened in bluetooth-iphone-7647d94.txt after 95 s. The
+version of phase 2 held one connection with an iPhone for an hour, in bluetooth-hour-iphone-227fd1c.txt. The
+strength of the signal was not measured in any of these three runs.
+No connection ended with reason 0x22, by which the device gives up a phone that takes no data.
+
+Not tested: two phones at once, stored keys, another phone, a change of the layout.
