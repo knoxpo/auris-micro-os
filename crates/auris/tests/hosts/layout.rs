@@ -263,6 +263,14 @@ async fn service_changed_is_quiet() {
                 assert_eq!(value[..length], [now, 0]);
                 client.write_handle(place, &[how, 0]).await.unwrap();
             }
+            // That is always two bytes. A phone that remembers a value at this handle may write others.
+            for bytes in [&[][..], &[0], &[0, 0, 0]] {
+                let write = client.write_handle(place, bytes).await;
+                let wrong_length = AttErrorCode::INVALID_ATTRIBUTE_VALUE_LENGTH;
+                assert!(refused(write, wrong_length), "{bytes:?}");
+            }
+            let length = client.read_handle(place, &mut value).await.unwrap();
+            assert_eq!(value[..length], [how, 0]);
         }
         let behind = client.read_handle(LAST + 1, &mut value).await;
         assert!(refused(behind, AttErrorCode::INVALID_HANDLE));

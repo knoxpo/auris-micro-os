@@ -378,11 +378,13 @@ impl<'a> Phone<'a> {
             let reply = match event {
                 GattEvent::Write(write) => {
                     let handle = write.handle();
-                    match write.with_data(|_, bytes| self.offer.check(handle, bytes)) {
-                        Some(true) => return Event::Write(Write(write)),
-                        Some(false) => write.reject(AttErrorCode::INVALID_ATTRIBUTE_VALUE_LENGTH),
-                        // A subscription.
-                        None => write.accept(),
+                    let check = |_, bytes: &[u8]| (self.offer.check(handle, bytes), bytes.len());
+                    match write.with_data(check) {
+                        (Some(true), _) => return Event::Write(Write(write)),
+                        // A subscription, which always has two bytes. The host would take fewer. They can come
+                        // from a phone that remembers a value at this handle.
+                        (None, 2) => write.accept(),
+                        _ => write.reject(AttErrorCode::INVALID_ATTRIBUTE_VALUE_LENGTH),
                     }
                 }
                 // The host would compare the value without asking whether the phone may read it, so that the
