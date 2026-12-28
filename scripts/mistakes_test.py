@@ -1,12 +1,12 @@
-"""Compiles each file in crates/auris/tests/mistakes, and in mistakes_async with the feature `async`, and compares what the compiler says about it with
-the comments in the file:
+"""Compiles each file in crates/auris/tests/mistakes, and in mistakes_async with the feature `async`, and
+compares what the compiler says about it with the comments in the file:
 
     //~ error at `prio`: there is no setting `prio`. There are `priority` and `stack`
     //~ also: a text that has to be somewhere in the same message
 
 The place is what the compiler underlines in the line of code above the comment, or the first line of
-it. The first line of the message has to be equal, and there may be no other message. It goes as far as
-`cargo check`. Argument: the folder for builds."""
+it. The first line of the message has to be equal, and there may be no other message. A file without
+the comment `error` has to compile. It goes as far as `cargo check`. Argument: the folder for builds."""
 import json, os, re, subprocess, sys
 
 FOLDERS = {"crates/auris/tests/mistakes": [], "crates/auris/tests/mistakes_async": ["--features=async"]}
@@ -47,14 +47,19 @@ def place(message, path):
     return span["line_start"], first["text"][first["highlight_start"] - 1:first["highlight_end"] - 1]
 
 
-def said(path, auris, folders):
+def said(path, auris, folders, result):
     """The errors and warnings of the compiler, as (level, line, place, message) and the whole text."""
-    command = ["rustc", "--edition=2024", "--emit=metadata", "--error-format=json", "-o", os.devnull,
+    command = ["rustc", "--edition=2024", "--emit=metadata", "--error-format=json", "-o", result,
                f"--extern=auris={auris}", *(f"-Ldependency={folder}" for folder in folders), path]
-    out = subprocess.run(command, stderr=subprocess.PIPE, text=True).stderr
-    # A few without a place only count the others.
-    messages = [m for m in map(json.loads, out.splitlines()) if m.get("level") in ("error", "warning") and m["spans"]]
-    return [((m["level"], *place(m, path), m["message"]), m["rendered"]) for m in messages]
+    run = subprocess.run(command, stderr=subprocess.PIPE, text=True)
+    messages = [m for m in map(json.loads, run.stderr.splitlines()) if m.get("level") in ("error", "warning")]
+    # These have no place, and only count the others.
+    counts = re.compile(r"aborting due to .+|\d+ warnings? emitted")
+    found = [((m["level"], *(place(m, path) if m["spans"] else (0, "")), m["message"]), m["rendered"])
+             for m in messages if m["spans"] or not counts.fullmatch(m["message"])]
+    if (run.returncode != 0) != any(level == "error" for (level, *_), _ in found):
+        found.append((("error", 0, "", f"the compiler ended with status {run.returncode}"), run.stderr))
+    return found
 
 
 count = failed = 0
@@ -65,7 +70,7 @@ for folder, features in FOLDERS.items():
     count += len(names)
     for name in names:
         path = f"{folder}/{name}"
-        want, got = expected(path), said(path, auris, folders)
+        want, got = expected(path), said(path, auris, folders, f"{sys.argv[1]}/mistake.rmeta")
         same = [w for w, _ in want] == [g for g, _ in got]
         if not same or any(text not in all_of_it for (_, also), (_, all_of_it) in zip(want, got) for text in also):
             failed += 1
