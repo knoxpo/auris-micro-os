@@ -1,6 +1,6 @@
 ---
 description: Run the bluetooth example on the ESP32, then connect and pair with an iPhone.
-branch: main
+branch: feature/connect-bluetooth
 code:
   - examples/esp32/bluetooth/src/main.rs
   - examples/esp32/bluetooth/build.rs
@@ -36,7 +36,7 @@ a phone can now see "Auris"
 # * Read the only characteristic | It is only given out encrypted, so the iPhone starts to pair
 - Service: 6b2f0000-7f0a-4c39-9d3c-1f6a3d1c5e20
 - Characteristic: 6b2f0001-7f0a-4c39-9d3c-1f6a3d1c5e20
-# Allow the pairing | The board prints "paired: Encrypted"
+# Allow the pairing | The board prints "paired"
 # Subscribe to the characteristic | A new number comes every second
 ```
 
@@ -62,13 +62,13 @@ The board forgets its keys. If the iPhone still has old ones, remove Auris in it
 
 - **Anyone near can pair, at any time.** The connection is encrypted, but nothing proves who is at the other end.
 - **Keys are not stored.** The phone has to pair again on each connection.
-- **One phone at a time.**
-- It was tried with one iPhone and one Mac. There is no result with an Android phone.
+- **One phone at a time.** [Your program](device.md#more-than-one-phone) can have more.
+- It was tried with one iPhone and one Mac. There is no result with an Android phone. The example was written anew since then, on [`auris::bluetooth`](device.md), and no phone has tried that version.
 
 ## How it is put together
 
 ```map Which package uses which. Choose one to see why
-# * The example @ 0,0 | Your program would be here
+# * The auris package @ 0,0 | All that the example names
 - TrouBLE: Services, advertising, pairing
 - auris-async: Runs the tasks of the host in a thread
 - auris-bluetooth: Gives the host a way to the radio driver

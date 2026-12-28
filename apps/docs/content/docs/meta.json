@@ -57,6 +57,7 @@
           "pages": [
             "sdk/reference/index",
             "sdk/reference/decorators",
+            "sdk/reference/bluetooth",
             "sdk/reference/macros",
             "sdk/reference/device-health"
           ]
@@ -191,7 +192,8 @@
           "title": "Getting started",
           "pages": [
             "connect/index",
-            "connect/first-connection"
+            "connect/first-connection",
+            "connect/device"
           ]
         },
         {

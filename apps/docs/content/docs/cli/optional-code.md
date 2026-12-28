@@ -16,6 +16,7 @@ A program holds code for four things only if the project asks for it: the **radi
 
 - **With a package** in its own `Cargo.toml`. If only another package brings it, that does not count.
 - **With the feature `update`** of `auris` in its own `Cargo.toml`, for [updates over the cable](../ota/cable.md).
+- **With the feature `bluetooth`** of `auris` in its own `Cargo.toml`, for the [radio](../connect/device.md).
 - **With an analog device** in the board file, for the ADC.
 
 ## How the build finds such code

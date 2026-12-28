@@ -88,8 +88,9 @@ result from there says nothing about the hardware.
 
 **Bluetooth** works in the `bluetooth` example: an iPhone has paired with it and stayed connected for
 [an hour](benchmarks/bluetooth-hour-iphone-227fd1c.txt).
-[This page](apps/docs/content/docs/connect/first-connection.md) shows how to try it. The `auris` package
-has no Bluetooth for your program yet. Images with the radio hold Espressif's closed libraries, and
+[This page](apps/docs/content/docs/connect/first-connection.md) shows how to try it. With the
+feature `bluetooth` of the `auris` package, [your program](apps/docs/content/docs/connect/device.md) can have
+it too, but no phone has tried that interface yet. Images with the radio hold Espressif's closed libraries, and
 [a list](ports/esp32/radio/ORIGIN.md) says which, and what is still open about their licences.
 
 To start a project of your own, in a folder outside this one:
