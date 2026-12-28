@@ -442,7 +442,8 @@ for the phone that holds that lease.
   the phone holds a new one. A renewed lease is the same one.
 - `Ended` goes to the phone that held the lease, if the time was up. After `Release`, the reply is enough.
 - `Release` from a phone that does not hold the lease gets `Released` too. So a phone can send it again after a
-  lost reply. If it was waiting for the lease, it does not wait any more. Otherwise nothing changes. A scope that does not exist, or a time of 0, is `OutOfRange`.
+  lost reply. If it was waiting for the lease, it does not wait any more. Otherwise nothing changes. A scope
+  that does not exist, or a time of 0, is `OutOfRange`.
 
 A lease prevents confusion. It is not a safety function: that belongs in the device, and works
 without any phone.
@@ -459,7 +460,7 @@ without any phone.
 | At the end | The output goes off first, and the program hears of the end. Until then, everybody gets `Busy` | As at each other end |
 | The holder is faster than the phone that waits | It gets `LeaseTaken`, until the other one came or its turn is over | Both were told the same time. Otherwise the faster one would win each time, and the other one would never steer |
 | How long a request counts | For the `wait` that the phone was told, and 2 seconds more. At least 2 seconds after the program has heard of the end | The phone may come at that time, and the way over the radio takes some time. A slow program must not cost it its turn |
-| The holder lets go early, or its connection ends | The turn still lasts as long as that. The phone that waits can take the lease at once, but nobody tells it | It is told to come later. If its turn ended before, a holder that lets go and comes back at once would always win |
+| The holder lets go early, or its connection ends | The turn still lasts as long as that. The phone that waits can take the lease at once, but nobody tells it. If it does not come, the old holder waits for up to 12 seconds | The phone was told to come later. If its turn ended before that, a holder that lets go and comes back at once would always win |
 | The phone that waits disconnects, or sends `Release` | It does not count any more, and the holder can renew | |
 | It never asks again | The lease ends once. After its turn, everybody can get it, and the old request does not count for the new lease | |
 | It asks twice | The same as once. The first request counts, and its turn does not get longer | Otherwise asking again and again would keep the lease from everyone while nobody steers |
@@ -470,8 +471,8 @@ without any phone.
 that need that lease. Before, a user could take such a lease and keep the owner from it. For the same reason,
 `Take` is `Version` for an app with another major version of the product's messages.
 
-**Two phones that both want to steer take turns.** The output goes off at each change, and somebody has to act on
-the device again. A phone waits at most for one lease of the other one, and before that for the rest of its turn, if
+**Two phones that both want to steer take turns.** The output goes off at each change, and the new lease does not
+turn it on again. A phone waits at most for one lease of the other one, and before that for the rest of its turn, if
 it asks again when it was told to. An app that wants the whole time has to ask for all of it at once, because it may
 not get more.
 
