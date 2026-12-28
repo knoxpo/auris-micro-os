@@ -74,6 +74,43 @@ pub const fn sixteenths(baud: u32) -> u32 {
     ((PERIPHERAL_HZ as u64 * 16 + baud as u64 / 2) / baud as u64) as u32
 }
 
+/// Makes the sender's two addresses the same again, for a UART that was just reset. `restart` resets
+/// it once more. Its output must not lead to a pin yet.
+///
+/// A reset forgets how many bytes are left, but keeps both addresses. So after a port was dropped while
+/// it was sending, the next bytes would go to one place and the sender would read from another: it
+/// would send old bytes. Resetting the FIFO is no way out, because for UART1 that also moves an address
+/// of UART2 (section 19.3.3). So this puts in as many bytes as are missing, and `restart` forgets
+/// them. All of this was measured on the ESP32.
+pub fn align_sender(registers: &impl Registers, restart: impl Fn()) {
+    let apart = || {
+        let (write, read) = send_addresses(registers);
+        write.wrapping_sub(read) % FIFO != 0
+    };
+    // Once is enough, unless the thread stands still for more than 100 ms right before the reset.
+    for _ in 0..4 {
+        if !apart() {
+            return;
+        }
+        // The slowest speed, so that only the first of these bytes leaves the FIFO.
+        registers.write(CLOCK_DIVIDER, 0xF_FFFF);
+        registers.put_byte(0);
+        // It leaves within a microsecond, and that moves the other address.
+        for _ in 0..1_000 {
+            if registers.read(STATUS) >> 16 & 0xFF == 0 {
+                break;
+            }
+        }
+        for _ in 0..FIFO {
+            if !apart() {
+                break;
+            }
+            registers.put_byte(0);
+        }
+        restart();
+    }
+}
+
 /// Sets up a UART that was just reset, and starts to receive if `receives`. The input must already
 /// lead to its pin.
 pub fn set_up(registers: &impl Registers, config: &Config, receives: bool) {
@@ -179,9 +216,16 @@ pub fn received(registers: &impl Registers) -> u32 {
 
 /// Bytes that the sender has not begun to send.
 pub fn unsent(registers: &impl Registers) -> u32 {
-    let addresses = registers.read(SEND_ADDRESSES);
-    let (read, write) = (addresses >> 2, addresses >> 13);
+    let (write, read) = send_addresses(registers);
     waiting(registers, write, read, 16)
+}
+
+/// Where the next byte goes, and where the sender reads next, with other bits above them. That is the
+/// other way round than for the receiver: the low one is always the processor's. The manual does not
+/// give the order, so it was measured on the ESP32.
+fn send_addresses(registers: &impl Registers) -> (u32, u32) {
+    let addresses = registers.read(SEND_ADDRESSES);
+    (addresses >> 2, addresses >> 13)
 }
 
 /// The hardware's own number can be too small by one (chip fault 3.17). So this uses the addresses,

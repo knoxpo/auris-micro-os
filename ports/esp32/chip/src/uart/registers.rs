@@ -111,6 +111,7 @@ impl Uart {
         }
         // Until now, the input was another pin, so the receiver may be in the middle of something.
         claim.restart();
+        line::align_sender(&Real(port), || claim.restart());
         let buffer = port.buffer();
         buffer.clear();
         line::set_up(&Real(port), &config, rx.is_some());

@@ -60,7 +60,27 @@ pub fn run(cx: &ThreadCx) {
         }
     }
     show_the_end();
+    nothing_old(cx);
     disagree(cx);
+}
+
+/// A port that ends while it still has bytes to send. The next user must not send any of them, although
+/// a reset does not empty the hardware completely.
+fn nothing_old(cx: &ThreadCx) {
+    let config = Config::new(9_600, Parity::None, 1);
+    let mut right = true;
+    for left in [1, 2, 3, 20, 64, 126] {
+        let (mut one, mut two) = pair(config, config);
+        for uart in [&mut one, &mut two] {
+            right &= uart.write(cx, &[0xEE; 126][..left], Deadline::NOW).is_ok();
+        }
+        drop((one, two));
+        let (mut one, mut two) = pair(config, config);
+        let text = b"only new bytes";
+        right &= arrives(cx, &mut one, &mut two, &config, text).0;
+        right &= arrives(cx, &mut two, &mut one, &config, text).0;
+    }
+    check(right, "what an earlier user did not send never comes out");
 }
 
 /// Prints what the sender does when it reports the end of a byte, because the manual does not give the

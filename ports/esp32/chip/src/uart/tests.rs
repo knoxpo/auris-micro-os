@@ -16,8 +16,12 @@ struct Simulated {
     received: RefCell<VecDeque<u8>>,
     /// Where the FIFOs start in the memory that all UARTs share.
     receive_at: Cell<u32>,
-    unsent: RefCell<VecDeque<u8>>,
-    send_at: Cell<u32>,
+    /// The sender's FIFO. It keeps old bytes, and a reset changes neither them nor the two addresses.
+    memory: RefCell<[u8; FIFO as usize]>,
+    unsent: Cell<u32>,
+    /// Where the sender reads next, and where the next byte goes.
+    send_from: Cell<u32>,
+    send_to: Cell<u32>,
     /// The sender still has a byte in its shift register.
     sending: Cell<bool>,
     /// It has reported the end, but it still makes the second stop bit.
@@ -40,8 +44,10 @@ impl Simulated {
             raw: Cell::new(FRAME | FULL),
             received: RefCell::new(VecDeque::from(vec![0xEE; 3])),
             receive_at: Cell::new(100),
-            unsent: RefCell::new(VecDeque::new()),
-            send_at: Cell::new(77),
+            memory: RefCell::new([0xDD; FIFO as usize]),
+            unsent: Cell::new(0),
+            send_from: Cell::new(77),
+            send_to: Cell::new(77),
             sending: Cell::new(false),
             ending: Cell::new(false),
             sent: RefCell::new(vec![]),
@@ -54,6 +60,18 @@ impl Simulated {
         let uart = Self::new();
         line::set_up(&uart, &config, true);
         uart
+    }
+
+    /// A reset of the whole UART, as the ESP32 does it: the counts are 0, and the addresses stay.
+    fn restart(&self) {
+        self.registers.replace([0; 32]);
+        self.registers.borrow_mut()[IDLE / 4] = 0x100 << 10 | 0x100;
+        self.raw.set(0);
+        self.receive_at
+            .set(self.receive_at.get() + self.received.take().len() as u32);
+        self.unsent.set(0);
+        self.sending.set(false);
+        self.ending.set(false);
     }
 
     fn raise(&self, events: u32) {
@@ -90,22 +108,23 @@ impl Simulated {
         if self.received.borrow().len() as u32 >= config & 0x7F {
             self.raise(FULL);
         }
-        if (self.unsent.borrow().len() as u32) < config >> 8 & 0x7F {
+        if self.unsent.get() < config >> 8 & 0x7F {
             self.raise(SEND_LOW);
         }
     }
 
     /// The sender takes the next byte. The event at the end comes when there is none.
     fn send_one(&self) {
-        let next = self.unsent.borrow_mut().pop_front();
-        match next {
-            Some(byte) => {
-                self.sent.borrow_mut().push(byte);
-                self.send_at.set(self.send_at.get() + 1);
-                self.sending.set(true);
-            }
-            None if self.sending.replace(false) => self.raise(SENT),
-            None => {}
+        if let Some(left) = self.unsent.get().checked_sub(1) {
+            let from = self.send_from.get();
+            self.sent
+                .borrow_mut()
+                .push(self.memory.borrow()[(from % FIFO) as usize]);
+            self.send_from.set(from + 1);
+            self.unsent.set(left);
+            self.sending.set(true);
+        } else if self.sending.replace(false) {
+            self.raise(SENT);
         }
         self.keep_levels();
     }
@@ -120,30 +139,32 @@ impl Simulated {
     }
 }
 
-fn addresses(start: u32, count: usize) -> u32 {
+/// Two addresses in one register. The processor's own is always the low one: the receiver's FIFO is
+/// read there, and the sender's is written. Measured on the ESP32.
+fn addresses(processor: u32, line: u32) -> u32 {
     // The memory has 1024 bytes, and each FIFO goes round in its own 128.
     let place = |n: u32| 3 * FIFO + n % FIFO;
-    place(start) << 2 | place(start + count as u32) << 13
+    place(processor) << 2 | place(line) << 13
 }
 
 impl Registers for Simulated {
     fn read(&self, offset: usize) -> u32 {
-        let (received, unsent) = (self.received.borrow().len(), self.unsent.borrow().len());
+        let (received, unsent) = (self.received.borrow().len() as u32, self.unsent.get());
         match offset {
             INT_RAW => self.raw.get(),
             INT_STATUS => self.raw.get() & self.register(INT_ENABLE),
             STATUS => {
-                let count = |n: usize| {
-                    let wrong = self.wrong_count.get() && n > 1;
-                    (n - usize::from(wrong)) as u32
-                };
+                let count = |n: u32| n - u32::from(self.wrong_count.get() && n > 1);
                 count(received)
                     | count(unsent) << 16
                     | u32::from(self.sending.get() || unsent != 0) << 24
                     | if self.ending.get() { 14 << 24 } else { 0 }
             }
-            RECEIVE_ADDRESSES => addresses(self.receive_at.get(), received),
-            SEND_ADDRESSES => addresses(self.send_at.get(), unsent),
+            RECEIVE_ADDRESSES => {
+                let at = self.receive_at.get();
+                addresses(at, at + received)
+            }
+            SEND_ADDRESSES => addresses(self.send_to.get(), self.send_from.get()),
             INT_CLEAR => panic!("can only be written"),
             _ => self.register(offset),
         }
@@ -182,9 +203,14 @@ impl Registers for Simulated {
     }
 
     fn put_byte(&self, byte: u8) {
-        let mut unsent = self.unsent.borrow_mut();
-        assert!(unsent.len() < SEND_AT_MOST as usize, "the sender is full");
-        unsent.push_back(byte);
+        // The chip drops a byte for which it has no room.
+        if self.unsent.get() == FIFO {
+            return;
+        }
+        let to = self.send_to.get();
+        self.memory.borrow_mut()[(to % FIFO) as usize] = byte;
+        self.send_to.set(to + 1);
+        self.unsent.set(self.unsent.get() + 1);
     }
 }
 
@@ -297,6 +323,7 @@ fn broken_hardware_does_not_hang_the_start() {
         }
         fn put_byte(&self, _: u8) {}
     }
+    line::align_sender(&Stuck, || {});
     line::set_up(&Stuck, &config(), true);
 }
 
@@ -570,6 +597,7 @@ fn sends_long_texts_in_few_parts() {
             continue;
         }
         waits += 1;
+        assert!(waits <= text.len(), "it never gets through");
         line::listen(&uart, SEND_LOW);
         let woken = loop {
             if let Some(woken) = uart.interrupt(&buffer) {
@@ -581,10 +609,104 @@ fn sends_long_texts_in_few_parts() {
         assert_eq!(uart.interrupt(&buffer), None, "comes once");
     }
     assert!(waits <= text.len().div_ceil(ENOUGH), "{waits} waits");
-    while !uart.unsent.borrow().is_empty() {
+    while uart.unsent.get() != 0 {
         uart.send_one();
     }
     assert_eq!(*uart.sent.borrow(), text);
+}
+
+/// With the numbers that the ESP32 showed when 126 bytes were written and three of them had left.
+#[test]
+fn knows_which_address_is_which() {
+    struct Measured;
+    impl Registers for Measured {
+        fn read(&self, offset: usize) -> u32 {
+            match offset {
+                SEND_ADDRESSES => 254 << 2 | 131 << 13,
+                RECEIVE_ADDRESSES => 640 << 2 | 703 << 13,
+                STATUS => 123 << 16 | 63,
+                _ => panic!("not needed"),
+            }
+        }
+        fn write(&self, _: usize, _: u32) {}
+        fn take_byte(&self) -> u8 {
+            0
+        }
+        fn put_byte(&self, _: u8) {}
+    }
+    assert_eq!(line::unsent(&Measured), 123);
+    assert_eq!(line::room(&Measured), 3);
+    assert_eq!(line::received(&Measured), 63);
+}
+
+/// Whatever a port still had to send when it was dropped, the next user sends only its own bytes.
+#[test]
+fn a_new_start_sends_nothing_old() {
+    // How soon the sender takes the first byte, in looks at the state.
+    for soon in 0..3 {
+        for left in 0..FIFO {
+            let uart = Simulated::ready(config());
+            (0..left).for_each(|_| uart.put_byte(0xEE));
+            uart.restart();
+            let eager = Eager::new(&uart, soon);
+            line::align_sender(&eager, || {
+                // The sender takes a byte that still waits for it, right before the reset.
+                for _ in 0..=soon {
+                    eager.read(STATUS);
+                }
+                uart.restart();
+            });
+            line::set_up(&uart, &config(), true);
+            assert_eq!(line::unsent(&uart), 0, "{left} were left");
+            uart.sent.borrow_mut().clear();
+            let text: Vec<u8> = (1..=100).collect();
+            assert_eq!(line::send(&uart, &text), 100);
+            (0..101).for_each(|_| uart.send_one());
+            assert_eq!(*uart.sent.borrow(), text, "{left} were left");
+        }
+    }
+}
+
+/// A sender that takes the first byte after so many looks at its state, as the ESP32 does within a
+/// microsecond. The next one would take more than 100 ms.
+struct Eager<'a> {
+    uart: &'a Simulated,
+    soon: u32,
+    looks: Cell<u32>,
+}
+
+impl<'a> Eager<'a> {
+    fn new(uart: &'a Simulated, soon: u32) -> Self {
+        Self {
+            uart,
+            soon,
+            looks: Cell::new(soon),
+        }
+    }
+}
+
+impl Registers for Eager<'_> {
+    fn read(&self, offset: usize) -> u32 {
+        if self.uart.unsent.get() != 0 && !self.uart.sending.get() {
+            match self.looks.get() {
+                0 => {
+                    self.uart.send_one();
+                    self.looks.set(self.soon);
+                }
+                looks => self.looks.set(looks - 1),
+            }
+        }
+        self.uart.read(offset)
+    }
+    fn write(&self, offset: usize, value: u32) {
+        self.uart.write(offset, value);
+    }
+    fn take_byte(&self) -> u8 {
+        self.uart.take_byte()
+    }
+    fn put_byte(&self, byte: u8) {
+        self.uart.put_byte(byte);
+    }
 }
 
 #[test]

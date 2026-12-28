@@ -8,10 +8,12 @@ name = "Unwired board with every peripheral"
 target = "esp32-wroom-32"
 test_only = true
 
+# Each hears the other in the test, so both need the same settings.
 [buses.uart1]
 type = "uart"
 bind = { tx = 17, rx = 16 }
 baud = 115200
+parity = "even"
 
 [buses.uart2]
 type = "uart"
