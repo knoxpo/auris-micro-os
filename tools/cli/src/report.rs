@@ -15,6 +15,8 @@ use crate::{
 
 /// Changes when a field goes away or gets another meaning. New fields do not change it.
 const SCHEMA: u32 = 1;
+/// The page of a package with C code has the same sentence.
+const C_WARNING: &str = "C code shares the memory of the firmware and can corrupt it";
 /// How many of the largest parts are listed.
 const LARGEST: usize = 10;
 
@@ -224,6 +226,7 @@ impl Report {
                 ("data_ram_bytes", p.data.to_string()),
                 ("instruction_ram_bytes", p.instruction.to_string()),
                 ("in_image", p.in_image().to_string()),
+                ("c_code", p.package.c_code.to_string()),
                 ("files", strings(&p.files)),
                 ("features", strings(&p.package.features)),
                 ("used_by", array(used_by)),
@@ -335,6 +338,14 @@ impl Report {
             "  {:<19}{:>7}  text, numbers beside code, assembly, closed libraries",
             "without a package", self.unnamed
         );
+
+        let with_c = self.packages.iter().filter(|p| p.package.c_code);
+        let with_c: Vec<_> = with_c.map(|p| p.package.name.as_str()).collect();
+        out += "\nC code and finished libraries\n";
+        out += &match with_c[..] {
+            [] => "  none\n".into(),
+            _ => format!("  {}\n  {C_WARNING}\n", with_c.join(", ")),
+        };
 
         out += "\nDrivers in the board file\n";
         for (name, devices) in &self.drivers {
@@ -550,11 +561,9 @@ mod tests {
         };
         let mut device = package("device", &[]);
         device.crate_names.insert(0, "logic".into());
-        let packages = vec![
-            device,
-            package("auris-kernel", &["device"]),
-            package("idle", &["device"]),
-        ];
+        let mut idle = package("idle", &["device"]);
+        idle.c_code = true;
+        let packages = vec![device, package("auris-kernel", &["device"]), idle];
         let board = Board {
             buses: Vec::new(),
             devices: Vec::new(),
@@ -646,7 +655,7 @@ mod tests {
             (&json["stacks"][0], "bytes name place"),
             (
                 &json["packages"][0],
-                "data_ram_bytes features files flash_bytes in_image instruction_ram_bytes name used_by version",
+                "c_code data_ram_bytes features files flash_bytes in_image instruction_ram_bytes name used_by version",
             ),
             (&json["packages"][0]["used_by"][0], "features name"),
             (&json["optional_code"][0], "asked_by compiled found name"),
@@ -669,5 +678,9 @@ mod tests {
         );
         assert!(text.contains("kept nothing of them: idle"), "{text}");
         assert!(text.contains("for device"), "{text}");
+        assert!(
+            text.contains("C code and finished libraries\n  idle\n  C code shares the memory"),
+            "{text}"
+        );
     }
 }

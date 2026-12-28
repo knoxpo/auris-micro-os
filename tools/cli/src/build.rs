@@ -91,7 +91,9 @@ fn compile(
     let name = root["name"].as_str().unwrap_or_default();
     let version = root["version"].as_str().unwrap_or_default();
     let numbers = version_numbers(version)?;
-    check_packages(&packages.with_metadata(root), project)?;
+    let manifests = packages.with_metadata(root);
+    check_packages(&manifests, project)?;
+    toolchain.check_c_compiler(&packages.marked_c(&manifests))?;
 
     let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
         cargo.args(locked.then_some("--locked"));
@@ -102,6 +104,7 @@ fn compile(
     })?;
     let driver = |p: &Value| packages::is_radio_driver(p, &system.folder);
     check_espressif(&packages.espressif(root, &built.for_chip, driver))?;
+    check_c_code(&packages.manifests(&built.with_c))?;
 
     ui::step(2, 3, "the bootloader");
     let bootloader = build_bootloader(&toolchain, &system, &out)?;
@@ -117,7 +120,7 @@ fn compile(
     };
     let report = Report::new(
         &Program::read(&toolchain, &built.program)?,
-        packages.compiled(&built.for_chip, &system.folder),
+        packages.compiled(&built, &system.folder),
         name,
         &project.files.board,
         vec![
@@ -282,7 +285,26 @@ fn program_of(package: &Value) -> Result<&str, Failure> {
 fn check_packages(manifests: &[&str], project: &Project) -> Result<(), Failure> {
     let open = |file: &str| fs::read_to_string(file).map_err(|e| e.to_string());
     let files = &project.files;
-    let problems = auris_board::check_packages(manifests, open, &files.target, files.profile);
+    refuse(auris_board::check_packages(
+        manifests,
+        open,
+        &files.target,
+        files.profile,
+    ))
+}
+
+/// Only the finished build shows which packages contain C. These do, and have to say so.
+fn check_c_code(manifests: &[&str]) -> Result<(), Failure> {
+    let mut problems = Vec::new();
+    for file in manifests {
+        let text = fs::read_to_string(file)
+            .map_err(|e| Failure::failed(format!("cannot read {file}: {e}")))?;
+        problems.extend(auris_board::check_c_code(file, text));
+    }
+    refuse(problems)
+}
+
+fn refuse(problems: Vec<auris_board::Problem>) -> Result<(), Failure> {
     if problems.is_empty() {
         return Ok(());
     }

@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::Value;
 
-use crate::{new::BUILT_FROM, output::Failure};
+use crate::{new::BUILT_FROM, output::Failure, toolchain::Built};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version before the first release.
@@ -47,6 +47,8 @@ pub struct Package {
     pub crate_names: Vec<String>,
     /// Part of Auris.
     pub auris: bool,
+    /// It contains C code or a finished library.
+    pub c_code: bool,
     pub features: Vec<String>,
     /// Who depends on it, and which features each of them asks for.
     pub used_by: Vec<(String, Vec<String>)>,
@@ -141,6 +143,24 @@ impl<'a> Packages<'a> {
         found
     }
 
+    /// The name of each package with one of these Cargo.toml that says itself that it contains C.
+    pub fn marked_c(&self, manifests: &[&str]) -> Vec<&'a str> {
+        let marked = self
+            .all()
+            .filter(|p| manifests.contains(&text(p, "manifest_path")) && says_c(p));
+        marked.map(|p| text(p, "name")).collect()
+    }
+
+    /// The Cargo.toml of each of these packages, given by ID, that has metadata for Auris.
+    pub fn manifests(&self, ids: &HashSet<String>) -> Vec<&'a str> {
+        let found = self
+            .all()
+            .filter(|p| ids.contains(text(p, "id")) && !p["metadata"]["auris"].is_null());
+        let mut found: Vec<_> = found.map(|p| text(p, "manifest_path")).collect();
+        found.sort_unstable();
+        found
+    }
+
     /// The IDs of what a package uses in the program itself.
     fn dependencies(&self, id: &str) -> impl Iterator<Item = &'a str> {
         let mut nodes = list(&self.metadata["resolve"], "nodes");
@@ -152,7 +172,8 @@ impl<'a> Packages<'a> {
     }
 
     /// What Cargo compiled for the chip, without Rust's own library.
-    pub fn compiled(&self, for_chip: &HashSet<String>, system: &Path) -> Vec<Package> {
+    pub fn compiled(&self, built: &Built, system: &Path) -> Vec<Package> {
+        let for_chip = &built.for_chip;
         let nodes = || {
             let nodes = list(&self.metadata["resolve"], "nodes");
             nodes.filter(|n| for_chip.contains(text(n, "id")))
@@ -216,6 +237,7 @@ impl<'a> Packages<'a> {
                 version: text(package, "version").into(),
                 crate_names: crate_names.collect(),
                 auris: is_auris(package, system),
+                c_code: built.with_c.contains(id) || says_c(package),
                 features: strings(&mut list(node, "features")),
                 used_by,
             });
@@ -263,6 +285,11 @@ impl<'a> Packages<'a> {
         found.dedup();
         found
     }
+}
+
+/// Whether its metadata has the mark for C code.
+fn says_c(package: &Value) -> bool {
+    package["metadata"]["auris"]["c_code"] == true
 }
 
 /// Whether a package is part of the Auris in this folder.
@@ -480,8 +507,12 @@ mod tests {
         let library = json!({"kind": ["lib"], "name": "logic"});
         metadata["packages"][0]["targets"] = json!([library, program("my-device")]);
         metadata["resolve"]["nodes"][1]["features"] = json!(["default", "esp32"]);
-        let for_chip = ["device", "auris"].map(str::to_owned).into();
-        let found = Packages::new(&metadata).compiled(&for_chip, Path::new("/os"));
+        let built = Built {
+            for_chip: ["device", "auris"].map(str::to_owned).into(),
+            with_c: ["auris".to_owned()].into(),
+            program: PathBuf::new(),
+        };
+        let found = Packages::new(&metadata).compiled(&built, Path::new("/os"));
         let text = |list: &[&str]| list.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
         assert_eq!(found.len(), 2);
         assert_eq!(
@@ -491,11 +522,25 @@ mod tests {
                 version: "1.0.0".into(),
                 crate_names: text(&["auris_x"]),
                 auris: true,
+                c_code: true,
                 features: text(&["default", "esp32"]),
                 used_by: vec![("device".into(), text(&["default", "esp32", "print"]))],
             }
         );
-        assert!(!found[1].auris && found[1].used_by.is_empty());
+        assert!(!found[1].auris && !found[1].c_code && found[1].used_by.is_empty());
+        // The mark counts too, for code that this build left out.
+        metadata["packages"][0]["metadata"] = json!({"auris": {"c_code": true}});
+        let packages = Packages::new(&metadata);
+        assert!(packages.compiled(&built, Path::new("/os"))[1].c_code);
+        let device = "/os/crates-not/device/Cargo.toml";
+        assert_eq!(packages.marked_c(&[device]), ["device"]);
+        assert!(
+            packages
+                .marked_c(&["/os/crates/auris/Cargo.toml"])
+                .is_empty()
+        );
+        // Only a package with metadata has a place for the mark.
+        assert_eq!(packages.manifests(&built.for_chip), [device]);
         assert_eq!(found[1].crate_names, ["logic", "my_device"]);
     }
 
