@@ -21,6 +21,7 @@
             "sdk/hello",
             "sdk/failures",
             "sdk/supervisor",
+            "sdk/shell",
             "sdk/board-module"
           ]
         },

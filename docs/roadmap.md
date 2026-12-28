@@ -303,9 +303,11 @@ the same work as an item from the PRD, the two are joined then.
   Works on the computer: `crates/power` has the rules, and its tests make up the time and the voltage. `tools/board/tests/power.rs` has each setting that is accepted and each that is refused. The [page](power.md) describes the service.
   Works in the emulator: the `power` example prints `mains` and yes when it is built for mains. Built for a battery it says no, because the emulator has no ADC and so there is no voltage.
   Missing: wake locks and `auris inspect power`. They keep a chip awake, and Auris has no sleep yet. A fuel gauge has no driver either, so no program can show a percentage.
-- [ ] Device shell. *Agreed, not started.*
+- [ ] Device shell. *Partly done.*
   The [proposal](../proposals/device-shell.md) describes commands on a running device, over the cable, with `auris shell` or any serial terminal. A release has it only by choice, and then with signed commands.
-  Missing: all of the building. It starts beside phase 4, on a branch that has merged `phase/4-ota-core`.
+  Works in the emulator, step 1 of 7: one reader takes the cable and tells frames from text, and a program can have `help`, `version` and `threads`, over frames and in any serial terminal, alone or beside updates. `scripts/shell_test.sh emulator` passes in all four profiles, and `scripts/update_test.sh emulator shell` in Micro. Without the feature `shell`, `hello` is the same to the byte as before.
+  Tests on the computer lose, damage, double and cut frames at every place, with text between them. `auris ota sign` refuses every program with a shell, until signing in exists.
+  Missing: step 1 on the ESP32, where its size and stack were not measured either. `auris shell` and the other built-in commands, commands of a program, release builds with signing in, pins, settings, and files. The build report does not name the shell yet.
 - [x] **D-01** One native driver and one C driver installed as packages and tested
   Proof: `scripts/package_test.sh board` makes a project outside this repository with a driver in Rust and one in C as packages, and passes on the ESP32, with [these results](../benchmarks/phase-5-esp32.txt). Each driver measures with a simulated sensor, and says on the real bus that nobody answers.
   Not covered: a real sensor of either kind. H-01 has the real parts.

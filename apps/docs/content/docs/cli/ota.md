@@ -62,6 +62,8 @@ Builds the project and writes one file, `target/auris/<product>-<version>.ota`. 
 
 A program that names no epoch takes no updates over the cable. Devices would install it, and could not be updated that way again. So without `--epoch` it is not signed. Give a number if you mean it, or if your program uses `auris-ota` directly.
 
+A program with the [shell](../sdk/shell.md) is refused, because whoever has the cable can use it. No option changes that.
+
 A project for [Nano](../boards/profiles.md#nano) is refused, because its devices have one slot.
 
 The file holds these bytes. Numbers have the lowest byte first:

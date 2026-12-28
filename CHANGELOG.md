@@ -22,6 +22,8 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - Decorators: `#[auris::main]` and `#[auris::thread]` above a function make it a thread, with its priority and its stack in the same line. `auris new` writes programs this way. `app!` stays, so programs that use it need no change. Programs with them [passed on the ESP32](benchmarks/decorators-esp32.txt). Completion in an editor was not tried yet. See [the auris package](apps/docs/content/docs/sdk/package.md#threads).
 - Async tasks with the feature `async` of the `auris` package: `#[auris::task]`, an async `#[auris::main]`, `run_tasks`, and the packages of Embassy in tested versions. `async-test`, which uses the decorators, passed on the ESP32 too. See [async tasks](apps/docs/content/docs/kernel/async-tasks.md).
 
+- The first part of a shell on the device, with the feature `shell`: press Enter in a serial terminal, and `help`, `version` and `threads` answer. It is open to whoever has the cable, so `auris ota sign` refuses a program that has it. It works in the emulator and was not tried on the ESP32. There is no `auris shell` yet. See [the proposal](proposals/device-shell.md).
+
 ### System
 
 - A supervisor watches the threads of a program, and restarts the device if one hangs. `auris inspect crashes` shows what the last crashes left behind.
