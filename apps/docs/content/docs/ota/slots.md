@@ -51,6 +51,6 @@ The [number](recovery.md#the-number-of-the-bootloader) tells an update how old t
 
 ## If no slot can start
 
-The bootloader waits for a new program on the serial line. [`auris ota recover`](recovery.md) sends one. It is on the branch of phase 4 and has not run on the ESP32 yet.
+The bootloader waits for a new program on the serial line. [`auris ota recover`](recovery.md) sends one. It is on the branch of phase 4, and works on the ESP32 in all four profiles.
 
 [`auris flash`](../cli/flash.md) always works too, because that part is in the ROM of the chip.

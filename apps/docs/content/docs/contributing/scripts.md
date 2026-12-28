@@ -9,6 +9,7 @@ code:
   - scripts/emulator.sh
   - scripts/update_test.sh
   - scripts/update_line.py
+  - scripts/power_cuts.py
 ---
 
 # Scripts and tests
@@ -21,7 +22,7 @@ code:
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, compiles the `auris` command for other systems, and tests the installers |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](../connect/radio-copy.md). Part of `check.sh` |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
-| `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after a broken cable and a power cut. After the cut, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
+| `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 
 ## On the board
 
@@ -47,7 +48,8 @@ code:
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
 | `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
-| `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits. Has not run on the ESP32 yet |
+| `scripts/update_test.sh board cuts` | [Cuts the real power](#real-power-cuts), with a person who pulls the cable |
+| `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
 | `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
@@ -104,7 +106,7 @@ scripts/update_test.sh emulator
 scripts/update_test.sh board
 ```
 
-This makes two keys for the run, builds three versions of `update-test`, signs them, and sends them with the real `auris ota install`. It takes about 2 minutes, in the emulator or on the board.
+This makes two keys for the run, builds five versions of `update-test`, signs them, and sends them with the real `auris ota install`. It takes about 3 minutes in the emulator, and longer on the board.
 
 It ends with `update tests done, all passed` and exit code 0, or with `update tests done, FAILED` and 1. In between, it prints one line for each check:
 
@@ -114,9 +116,11 @@ It ends with `update tests done, all passed` and exit code 0, or with `update te
 - The program says no during the transfer, which waits, and for ten seconds before the restart, which waits too.
 - Version 0.0.2 again and version 0.0.1 are refused.
 - Version 0.0.3 panics after two seconds, and the device goes back to 0.0.2.
+- Version 0.0.4 never passes its self-test. After 60 seconds, the device goes back to 0.0.2.
+- Version 0.0.5 has a lower security epoch and is refused. Then version 0.0.1 is written over the cable once more, and it refuses 0.0.5 too, because the settings keep the higher epoch.
 - Nothing behind the profile was written. Only the emulator can show that, so on the board the line says `skip`.
 
-On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. Settings and crash records stay, but the panic of version 0.0.3 adds a crash record. The board is left with 0.0.2 in slot B, confirmed.
+On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. Settings and crash records stay, but the security epoch in the settings goes up to 2, and the versions 0.0.3 and 0.0.4 add a crash record each. The script can run again with that. The board is left with 0.0.1 in slot A.
 
 Nano has one slot, so there the script stops. On a very busy computer, the emulator is slower than the time that `auris ota install` waits. Then a check fails although nothing is wrong, and the script has to run again.
 
@@ -132,6 +136,25 @@ Here `scripts/update_line.py` stands between `auris` and the device, and sees ea
 `load` takes about 3 minutes. It measures the transfer, counts requests that were sent twice, and shows the stack of the update thread. Then it updates a program that prints without a pause. At last it sends offers with a wrong signature, and then hellos, for 15 seconds each and without waiting for replies. A less urgent thread has to keep more than 50% of its usual time during the offers and 30% during the hellos, and must print at least every 2 seconds. An update after that has to work.
 
 `resets` installs one version after another and resets the device once during each, 15 times without a number. The moments are random, in turn during the transfer, the finish, the selection of the slot, the wait for the restart, and the trial. After each reset, a version that fits the moment has to start, and the new one has to be installed in the end, with the same command once more at most. It takes about 25 seconds for each reset. `SEED` repeats the moments of an earlier run. The reset line stops the chip and not its power. In the emulator, a reset ends the emulator and starts it again with the same flash.
+
+### Real power cuts
+
+```bash
+scripts/update_test.sh board cuts
+```
+
+**Nobody has run this with a real cable yet.** It needs a person beside the board, and about a minute for each of 6 cuts. Another number can follow. Nothing else may give the board power.
+
+1. Hold the USB cable at the board. Lines for you start with `>>>`.
+2. An update starts. The script counts 3, 2, 1, and says `PULL THE CABLE NOW`.
+3. It notices that the port is gone, and waits 5 seconds. Then it says `PLUG IT IN AGAIN`. Any USB socket will do.
+4. It finds the board again and says so. Leave the cable in until the next countdown.
+
+The cuts come in turn during the transfer, at its end while the device checks the image, and right after the restart. After each, the script asks which version runs, and whether it is on trial. That has to fit the moment of the cut. Then it reads this version from flash and compares it with its release byte by byte, and brings the update to its end with the same command.
+
+A cut that comes too late, when the new version is confirmed already, does not count and is repeated, three times at most. The last line says `all passed` with exit code 0, `FAILED` with 1, or `INCONCLUSIVE` with 3 if too few cuts came at the right moment or nobody was there for 5 minutes.
+
+`scripts/update_test.sh emulator cuts` runs the same with a stand-in for the person, who once pulls much too late. It ends the emulator and starts it again. This tests the script and not the power.
 
 ## In the emulator
 

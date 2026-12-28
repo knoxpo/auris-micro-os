@@ -87,4 +87,6 @@ In [Nano](../boards/profiles.md#nano), a program without a supervisor has no wat
 
 ## What is tested
 
-Tests on the computer cover the rules, with a simulated clock. `supervisor-test` and `trial-test` pass in the emulator. Its hardware watchdog does not work, so the hang with masked interrupts is skipped there. **None of this has run on the ESP32 yet.**
+Tests on the computer cover the rules, with a simulated clock. `supervisor-test` passes on the ESP32 in all four profiles, also the hang with masked interrupts, which the hardware watchdog ends. `trial-test` passes there in Micro and both sizes of Lite. [The results](../../../../../benchmarks/device-health-and-recovery-esp32.txt). The emulator has no such watchdog, so it skips that hang.
+
+An [update over the cable](../ota/cable.md) reads and writes flash for a second at a time, and pauses so often that less urgent threads can still check in. A test on the computer shows this for a thread with a limit of one second, and `update-test` in the emulator for one with two.

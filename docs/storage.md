@@ -1,7 +1,7 @@
 # Settings and pairing keys
 
 `crates/storage` keeps small values in flash, through restarts and power cuts. It knows no chip.
-Only the security epoch of `crates/ota` uses it so far. Its place on the ESP32 depends on the profile:
+Only the security epoch of `crates/ota` uses it so far, in each program with `auris::update`. Its place on the ESP32 depends on the profile:
 
 | | Micro | Lite, 1 MiB | Lite, 512 KiB | Nano |
 |---|---|---|---|---|
@@ -13,8 +13,7 @@ Only the security epoch of `crates/ota` uses it so far. Its place on the ESP32 d
 
 `Layout::new(SETTINGS, SECTOR)` makes this split, and stops the build for a region of another size.
 In Nano, each call for a pairing key returns `NoPairing` and does not touch flash. It has no radio
-either. `storage-test` passed on the ESP32 in Micro. In Lite and Nano it has run only in the
-emulator.
+either. `storage-test` passes on the ESP32 in all four profiles.
 
 ## Keys
 

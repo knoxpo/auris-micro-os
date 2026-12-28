@@ -23,12 +23,12 @@ It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#
 Make a key with [`auris ota key`](../cli/ota.md#auris-ota-key), and turn on the feature `update` of `auris` in `Cargo.toml`. Then give updates a thread:
 
 ```rust
-use auris::update::{self, Product};
+use auris::update::{self, Epoch, Product};
 
 const PRODUCT: Product = Product {
     name: env!("CARGO_PKG_NAME"),
     board_revision: 1,
-    epoch: 0,
+    epoch: Epoch::new(0),
     keys: &[(1, *include_bytes!("../lamp.pub"))],
 };
 static UPDATE_STACK: Stack<{ update::STACK }> = Stack::new();
@@ -40,6 +40,10 @@ fn updates(cx: ThreadCx) -> ! {
 ```
 
 Add `UPDATES` to `auris::app!`. Write this first version with `auris flash`. All later ones can come as updates.
+
+`epoch` is the [security epoch](updates.md#the-security-epoch). Raise it in a release that fixes a security problem. `auris ota sign` reads it from the program. Once this version is confirmed, the device keeps the number in its settings and refuses each release with a lower one, also if somebody writes an old program over the cable later. If the settings cannot be read or written, the device prints that and compares with the number of its program.
+
+- The program may read and write [settings](../../../../../docs/storage.md) of its own only before this thread starts, or from this thread. Two stores open at once would not know of each other.
 
 The last argument decides whether the device may update now. Return `Err(NotReady::Busy)`, `Power` or `OutputActive`, and the device refuses. It is asked at the offer, before each part of 1 KiB is written, before the last check, and before the restart. So it has to answer at once.
 
@@ -61,7 +65,7 @@ In the test program, all of this takes about 66 KB of flash and 17.5 KB of memor
 - Progress: Saved every 64 KiB
 # Finish | The device reads the whole image back and compares its SHA-256
 # Restart | 1.5 seconds later, if the program agrees
-- [Trial](trial.md): The new version has to run for five seconds, or the old one comes back
+- [Trial](trial.md): The new version has to run for five seconds, or pass its self-test within 60 seconds if it has a supervisor. Otherwise the old one comes back
 ```
 
 The transfer needs no trust in the cable. Whatever arrives, only an image that a known key has signed is ever selected.
@@ -161,7 +165,7 @@ On the computer, the real `auris` command sends releases over a pseudo terminal 
 
 - Frames are lost, damaged, doubled and cut, with text between them.
 - The transfer breaks at every part and goes on.
-- The device restarts in the middle, and the cable goes away.
+- The device restarts in the middle, and the serial line closes.
 - The reply to the finish is lost, and an old reply comes late.
 - The program says no in the middle, or never agrees to the restart.
 - These are refused: a wrong key, another product, an older version, a damaged file, and an image that is too large.
@@ -174,4 +178,4 @@ In `micro`, the board was reset 20 times at random moments of updates: during th
 
 In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The test program says no at the first offer, during the transfer, and for ten seconds before the restart. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
 
-Not tested yet: a cable that is pulled and a real power cut on the ESP32, more than one board, and Windows or Linux as the computer.
+Not tested yet: a cable that is pulled and a real power cut on the ESP32, for which [a script](../contributing/scripts.md#real-power-cuts) is ready, more than one board, and Windows or Linux as the computer.

@@ -45,6 +45,7 @@ scripts/run.sh ota-test 90 "ota tests done"           # update itself with a sig
 scripts/update_test.sh board                          # sign updates and send them over the cable with `auris ota`
 scripts/update_test.sh board load                     # measure that, and do it beside much text and after a flood of requests
 scripts/update_test.sh board resets 5                 # reset the board at 5 random moments of updates
+scripts/update_test.sh board cuts                     # tell you when to pull the USB cable during 6 updates
 scripts/recovery_test.sh board                        # damage every slot, and bring a new program over the cable
 scripts/run.sh supervisor-test 60 "supervisor tests done"  # stop checking in and hang on purpose; restarts three times
 scripts/run.sh trial-test 180 "trial tests done"      # the self-test after an update, and the security epoch
@@ -58,7 +59,7 @@ scripts/stress.sh 86400                               # the same for 24 hours; t
 scripts/setup.sh emulator                             # optional: get Espressif's emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 scripts/update_test.sh emulator                       # the updates over the cable, there
-scripts/recovery_test.sh emulator                     # the recovery over the cable, there, with a power cut
+scripts/recovery_test.sh emulator                     # the recovery over the cable, there, also after an end in the middle
 ```
 
 The test commands fail if the board reports a failure, or if the program crashes or restarts without
@@ -67,7 +68,7 @@ B, `trial-test` the same and all settings, `storage-test` the settings and pairi
 `0x1E0000`, and `crash-test` the crash records from `0x1F0000`. `supervisor-test` and `trial-test`
 add crash records. `kernel-test`, `bus-test`, `chip-test` and `ota-test` use 4 KiB at `0x019000`,
 which is reserved. `update_test.sh` erases both slots, the slot choice and the progress of updates,
-and ends in slot B. `recovery_test.sh board` erases everything from the start of flash to the end of
+and raises the security epoch in the settings to 2. `recovery_test.sh board` erases everything from the start of flash to the end of
 the last slot, in Micro up to `0x1E0000`, and ends in slot A. `ota-test` ends in slot B, and
 `trial-test` too. The next `run.sh` or `auris flash` starts from slot A again.
 

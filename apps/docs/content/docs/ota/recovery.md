@@ -28,7 +28,7 @@ This builds the project and sends the program. The bootloader writes it to slot 
 
 With `--json`, the result has `name`, `version`, `port`, `bootloader`, `image_bytes` and `sent_bytes`. `bootloader` is [its number](#the-number-of-the-bootloader). `sent_bytes` is less than `image_bytes` if a part was there already. It can be more if the device restarted on the way, because some bytes are then sent twice.
 
-**This has run in the emulator only, not yet on the ESP32.**
+It works in the emulator and on the ESP32, in all four profiles, with [these results](../../../../../benchmarks/device-health-and-recovery-esp32.txt). A real power cut has not been tried.
 
 ## When it begins
 
@@ -41,11 +41,11 @@ Only if the bootloader has read every slot, and none holds a whole program for t
 It prints this, and restarts after 9 seconds without a request:
 
 ```text
-Auris bootloader 0.0.0, number 1
+Auris bootloader 0.1.0-preview.1, number 1
 no program can start, waiting for `auris ota recover`
 ```
 
-Each restart checks the slots again. With two large programs that takes some seconds, in which it does not listen. It reads each slot only once, because the same 9 seconds hold for the check. By calculation it needs about half of them. This has not been measured on the ESP32. Only an undamaged request from the computer keeps the bootloader waiting longer. Noise does not.
+Each restart checks the slots again. With two large programs that takes some seconds, in which it does not listen. It reads each slot only once, because the same 9 seconds hold for the check. On the ESP32, with the largest programs, the bootloader waits 4.2 seconds after the reset in Micro, 2.7 and 1.2 in the two sizes of Lite, and 0.6 in Nano. Only an undamaged request from the computer keeps the bootloader waiting longer. Noise does not.
 
 ## What it writes
 
@@ -83,4 +83,4 @@ A signed update says which number it needs at least. A device with an older boot
 
 ## What is tested
 
-Tests on the computer cut the power at every write and erase, take the cable away after every request, and damage requests and replies. The test for a whole device is `scripts/recovery_test.sh emulator`: it damages every slot, runs the real command, and checks that nothing outside slot A has changed. The damaged programs are as large as a program may be, and both slots were selected before, so the bootloader has the most to read. The emulator has no watchdog of this kind, so the restart after 9 seconds has not been seen anywhere yet.
+Tests on the computer cut the power at every write and erase, take the cable away after every request, and damage requests and replies. The test for a whole device is `scripts/recovery_test.sh emulator`: it damages every slot, runs the real command, and checks that nothing outside slot A has changed. The damaged programs are as large as a program may be, and both slots were selected before, so the bootloader has the most to read. The emulator has no watchdog of this kind. The restart after 9 seconds was seen on the ESP32, with `scripts/recovery_test.sh board`.

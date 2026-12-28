@@ -77,4 +77,4 @@ Each record has a checksum. A power cut while one is stored can lose that record
 
 The records are in every program with the `auris` package. The address, the build ID, the marks of the stacks and the function that reads records made `hello` larger by 664 bytes of flash in `micro`, 588 in `lite` and 828 in `nano`, and by 64 bytes of data RAM.
 
-The new fields and the records of the supervisor have run only in the emulator, not on the ESP32 yet.
+`crash-test` and `supervisor-test` pass on the ESP32 in all four profiles, with [these results](../../../../../benchmarks/device-health-and-recovery-esp32.txt).

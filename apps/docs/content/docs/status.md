@@ -14,7 +14,7 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
 | M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 10 items done, the other 4 partly | `main` |
-| M4 Auris OTA core | 1 of 12 items done, 7 partly | `phase/4-ota-core` |
+| M4 Auris OTA core | 4 of 12 items done, 6 partly | `phase/4-ota-core` |
 | M5 to M10 | Not started | |
 
 A page about something that is finished on a phase branch, but not in `main` yet, says so at its top.
@@ -33,6 +33,23 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 - [The Bluetooth host](connect/host.md), and the package that connects it to a radio
 - [The radio driver](connect/radio-copy.md) of the ESP32, with closed libraries from Espressif inside
 - [Measured](connect/measured.md) size, memory and start time
+
+## On the branch of phase 4
+
+| Item | State |
+|---|---|
+| [Flash driver](boards/espressif/esp32-devkit-v1/index.md) | Done |
+| [Supervisor](sdk/supervisor.md) | Done |
+| [Recovery](ota/recovery.md) in the bootloader | Done |
+| Recovery with every slot damaged, U-04 | Done, in all four profiles |
+| [Signing](cli/ota.md) | Works. Missing: a key that is kept in hardware |
+| [Update](ota/updates.md), also [over the cable](ota/cable.md) | Works on the ESP32. Missing: a real power cut |
+| [Settings](../../../../docs/storage.md) | Work on the ESP32. Only the security epoch uses them. Missing: a real power cut |
+| Diagnostics | [Crash records](kernel/crash-records.md) work on the ESP32. Missing: the compact log |
+| Power cuts at 11 points | Simulated on the computer, and resets on the ESP32. Missing: real ones. [The script](contributing/scripts.md#real-power-cuts) for them is ready |
+| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. Missing: a service that knows the power |
+| Secure boot | Not started |
+| A signed start and a refused start, U-05 | Not started |
 
 ## Still open in the boards phase
 

@@ -72,6 +72,8 @@ The reasons are `Busy`, `Power` and `OutputActive`.
 
 A release that fixes a security problem gets a higher epoch in its manifest than all before it. The device keeps the lowest epoch that it accepts in its [settings](../../../../../docs/storage.md), and refuses an update with a lower one.
 
+[`auris::update`](cable.md) does all of this by itself with the epoch of its `Product`. A program that uses `auris-ota` directly does it like this:
+
 ```rust
 let epoch = auris_ota::epoch::raise(&mut storage, &mut flash, &LAYOUT, running, OWN_EPOCH)?;
 let device = Device { epoch, /* ... */ };
@@ -79,11 +81,11 @@ let device = Device { epoch, /* ... */ };
 
 Call it at each start. It raises the number only if the running version is confirmed, so while a version is on trial, the one before it stays welcome. Tests on the computer cut the power at every write and erase, together with the confirmation. The number never goes down, and never goes up before the confirmation. If the power goes between the two, the next start makes up for it.
 
-The store keeps 64 bytes for this number that no other value can take, so it has room also when the program has filled the store. An error means that flash does not work, or that another version of Auris wrote the settings. Then the device takes no update until the settings are repaired, for example over the cable.
+The store keeps 64 bytes for this number that no other value can take, so it has room also when the program has filled the store. An error means that flash does not work, or that another version of Auris wrote the settings. What then is up to the program. `auris::update` prints the error and goes on with its own epoch, so that a repaired version can still come over the cable.
 
 **This stops accidents, and nobody who has the board in hand.** The number lies in ordinary flash, and with a cable everybody can erase it or write any old program. Clearing all settings removes it too, until the next start.
 
-It has run in the emulator, not on the ESP32 yet.
+`trial-test` passed on the ESP32 on 28 December 2026, in Micro and both sizes of Lite, with [these results](../../../../../benchmarks/device-health-and-recovery-esp32.txt). Clearing the settings by hand and a real power cut have not been tried there.
 
 ## Limited flash
 
