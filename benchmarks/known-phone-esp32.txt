@@ -1,0 +1,34 @@
+The proof of a known phone, step 5 of proposals/connect-pairing.md. Built on 28 December 2026.
+settings builds: profile micro, compiler and image as in bluetooth-api-125b27cdd7a7.txt
+NOT RUN ON A BOARD. These are sizes from the build, and counts from the emulator
+
+SIZES in bytes
+                          connect   and the rules of pairing   and the proof   the proof alone
+image                      419280                     433056          448752             15696
+RAM without stacks                                                                          0
+`connect` is the example. The other two also call `crates/pairing` and `crates/storage` once, and are not in the
+repository. The rules are those of step 1. The proof is all of `KnownProof` with `Proved::replace_bond`.
+12975 of the 15696 bytes are SHA-256 (`sha2::sha256::compress256`). The check of the label code needs it too, so
+with both it should be there once. That was not built.
+Each connection also needs room for a `KnownProof`, and the device for one `KnownPhones`. The program chooses where.
+
+image of `hello`           before 41696, after 41696
+image of the bootloader    before 30816, after 30816
+
+IN THE EMULATOR, not hardware: scripts/emulator.sh known-phone-test 30 "known-phone: "
+                       cycles
+first step              88477
+second step            145690
+new Bluetooth keys     109181
+With flash that is simulated in memory. Cycles of the emulator are not those of the chip, so this is NOT a time.
+stack: 5632 bytes at most, of which up to 4608 are only cleared
+no secret was left on the stack after each step, and no key of the connection after it ended
+Broken on purpose: without clearing the stack, and without clearing the keys of the connection, it fails
+
+LATER ON THE SAME DAY, with the address of other phones compared and a mark for replaced Bluetooth keys. In the emulator:
+                       cycles
+first step              88475
+second step            145689
+new Bluetooth keys     109193
+stack: 5632 bytes at most, and no secret was left. The image of known-phone-test grew from 92800 to 92832 bytes.
+The sizes at the top were not measured again.

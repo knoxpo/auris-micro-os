@@ -159,7 +159,9 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
   protocol](connect-protocol.md#what-c1-has-to-find-out-first) say how the refusal works.
 - **Pairing proves nothing about who the phone is.** The device has no screen and no keys, so Bluetooth
   only gives an encrypted link. The window makes it harder for others, but a phone nearby can use it too.
-  The label code of the protocol is what will prove the owner. It is not decided, so it is not here.
+  The label code of the protocol is what will prove the owner. Its check [is
+  built](connect-pairing.md#step-4-the-check-of-the-label-code) in `crates/pairing`, but no outside expert has reviewed it. No program can use it
+  yet, because the messages do not reach it.
 - **The program can store keys**, with the setting `remember`. Then a known phone comes back without pairing, and
   a new one still needs the open time. It shows only that this is the same phone. [How it
   works](connect-pairing.md#stored-bluetooth-keys)

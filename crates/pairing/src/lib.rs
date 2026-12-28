@@ -1,44 +1,81 @@
 //! The rules of pairing: when a new phone may try the label code, how often, and which phones the
 //! device knows. It knows neither Bluetooth nor a chip. proposals/connect-pairing.md has the reasons.
 //!
-//! **It does not check the code itself.** That part is not built, because the owner of Auris has not
-//! agreed how it works. It gets a [`Try`] and gives back a [`Proof`] or nothing, and without a proof
-//! [`Pairing::finish`] refuses every phone.
+//! It also checks the code, with SPAKE2+ of RFC 9383. **No outside expert has reviewed that check**, so do not
+//! rely on it before somebody has. It never has the code itself, only a [`CodeRecord`].
 //!
 //! For a new phone, in this order:
 //!
 //! 1. [`Pairing::button`] when somebody presses the button.
-//! 2. [`Pairing::check`] when a phone wants to start, so that it hears a no before the person types.
-//! 3. [`Pairing::start`] when the share of the phone has come, and **before anything looks at it**. The
-//!    answer to it already shows whether the code was right, so the try is in flash before.
-//! 4. [`Pairing::finish`] with the result. A phone gets its role only from there.
+//! 2. [`Pairing::check`] when a phone wants to start, so that it hears a no before the person types. The answer
+//!    is [`CodeRecord::first_answer`].
+//! 3. [`Pairing::start`] when the share of the phone has come. It counts the try in flash before anything looks
+//!    at the share, because the answer to it already shows whether the code was right.
+//! 4. [`Pairing::answer`] again and again, with time for Bluetooth in between, until it gives the answer.
+//! 5. [`Pairing::finish`] when the last message of the phone has come. **Only from there** a phone gets its role
+//!    and its keys.
+//! 6. [`Pairing::gone`] when a connection ends, at any time. That clears the secrets of its proof.
+//! 7. [`Pairing::tick`] when the time is over that it gave last. Nothing here runs by itself: if a phone falls
+//!    silent and the program calls nothing, the secrets stay in memory after the 10 seconds.
+//!
+//! What a failure says:
+//!
+//! - Once step 3 has returned `Ok`, the try is counted, whatever comes next. If it refuses, nothing has looked at
+//!   the share.
+//! - A wrong code and a bad share show only at step 5, as [`Refusal::NotProved`]. Step 4 looks the same as for a
+//!   right code.
+//! - A proof that takes too long gives [`Refusal::NotProved`] at step 4 or 5, whichever comes first.
+//! - [`Refusal::NotAllowed`] at step 5 means that the proof was right, but that the device does not store this phone.
+//!   Either its Bluetooth address belongs to another known phone, or it wants the place of the owner, whose
+//!   Bluetooth keys were replaced with [`Proved::replace_bond`] during the proof, or the last free place is gone.
+//! - [`Refusal::Failed`] at step 5 means that the proof was right, but that flash reported an error while the phone
+//!   was stored. It has no role in this connection. As after a power cut, it may still be in flash.
+//!
+//! A phone that comes back needs none of that. It shows its stored key, with [`KnownProof`].
 //!
 //! All times are in milliseconds since the start of the device. Use one [`Pairing`] beside the one
 //! [`Storage`], in the same thread.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod code;
+mod known;
 mod label;
 mod records;
+mod secret;
+mod spake;
 
 use auris_boot::Flash;
 use auris_storage::{Error, Kind, Storage};
 
+pub use code::{
+    Answer, CODE_ANSWER, CODE_BEGIN, CODE_CONFIRM, CODE_FIRST_ANSWER, CODE_RECORD, CODE_SHARE,
+    Candidate, CodeRecord, ConnectionKeys,
+};
+pub use known::{
+    CONTINUE, FIRST, FIRST_PROVE, KnownPhones, KnownProof, Proved, SECOND, SECOND_PROVE,
+};
 pub use label::{DeviceId, LabelCode};
-pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, phones, set_name};
+pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, read_phones, set_name};
 use records::{Place, count, erase_mark, is_resetting, mark_reset, places, set_count};
+use secret::apart;
+use spake::Verifier;
 
 /// How long pairing is open after the button.
 pub const OPEN_MS: u64 = 60_000;
 /// How long a proof may take, from the share of the phone to its last message.
 pub const PROOF_MS: u64 = 10_000;
+/// The answer to the share of the phone leaves after this time, or a multiple of it if the calculation takes
+/// longer. So it hides most of how long that took.
+pub const ANSWER_MS: u64 = 500;
 /// Tries for each press of the button.
 pub const TRIES: u8 = 3;
 /// After so many wrong codes in a row, the device waits.
 pub const WRONG_IN_A_ROW: u8 = 10;
 /// The first wait. Each further wrong code doubles it.
 pub const FIRST_WAIT_MS: u64 = 60_000;
-/// The longest wait. **Not decided yet:** it is question 7 of proposals/connect-pairing.md.
+/// The longest wait. With it, a year has room for about 105,000 tries, and only if somebody presses the button
+/// all year.
 pub const LONGEST_WAIT_MS: u64 = 5 * 60_000;
 
 /// The wait after this many wrong codes in a row.
@@ -58,7 +95,9 @@ pub enum Refusal {
     Blocked { wait_ms: u32 },
     /// Another phone is at its proof. After this time, its place is free at the latest.
     Busy { wait_ms: u32 },
-    /// The device knows [`PHONES`] phones already, or this phone is not the owner.
+    /// The device knows [`PHONES`] phones already, or this phone is not the owner. Or it wants the place of the
+    /// owner with Bluetooth keys that came from [`Proved::replace_bond`]. Or its Bluetooth address belongs to another
+    /// known phone.
     NotAllowed,
     /// The proof failed, for whatever reason, or it came too late.
     NotProved,
@@ -67,31 +106,46 @@ pub enum Refusal {
     Failed,
 }
 
-/// Shows that a phone knows the label code, with what the device keeps of it. **Only the code that
-/// checks the label code may make one**, and only from the messages of the [`Try`] that it is for.
-/// That code does not exist yet.
-pub struct Proof {
-    /// Both sides calculate it and the key from the shared key of the proof.
-    pub id: PhoneId,
-    pub key: [u8; 32],
-    /// The Bluetooth keys and address of the phone: `to_bytes` of the key that `auris::bluetooth` gives.
-    /// They are in the same record as the rest, so no phone is ever known to one part and not to the other.
-    pub bond: [u8; 40],
+/// A phone that has proved the label code, and that is in flash now. Only [`Pairing::finish`] makes one.
+///
+/// ```compile_fail,E0451
+/// use auris_pairing::{PhoneId, Paired, Role};
+/// let (id, role) = (PhoneId([1; 16]), Role::Owner);
+/// let paired = Paired { id, role, replaced: None };
+/// ```
+#[derive(Debug)]
+#[must_use]
+pub struct Paired {
+    id: PhoneId,
+    role: Role,
+    replaced: Option<PhoneId>,
 }
 
-/// One try that is counted in flash. Only with it may anything look at the share of the phone.
-#[derive(Debug)]
-#[must_use = "the try is counted, and other phones wait for its end"]
-pub struct Try {
-    number: u32,
-    known: Option<PhoneId>,
+impl Paired {
+    /// The app calculates the same one, and names it when it comes back.
+    pub fn id(&self) -> PhoneId {
+        self.id
+    }
+
+    pub fn role(&self) -> Role {
+        self.role
+    }
+
+    /// The phone whose place this one took. The device does not know it any more. **If it is still connected, end that
+    /// connection now**: its [`Proved`] stays as it was, also with the role of the owner.
+    pub fn replaced(&self) -> Option<PhoneId> {
+        self.replaced
+    }
 }
 
 /// The one proof that runs.
 struct Running {
-    number: u32,
     connection: u32,
+    known: Option<PhoneId>,
+    since: u64,
     until: u64,
+    /// When the answer leaves. Known once it is calculated.
+    answer_at: Option<u64>,
 }
 
 pub struct Pairing {
@@ -100,8 +154,8 @@ pub struct Pairing {
     tries: u8,
     blocked_until: u64,
     running: Option<Running>,
-    /// Of the last try.
-    number: u32,
+    /// Its secrets. There are none while no proof runs.
+    verifier: Verifier,
 }
 
 impl Pairing {
@@ -117,14 +171,15 @@ impl Pairing {
         now_ms: u64,
         clear: impl FnOnce(&mut Storage, &mut F) -> Result<(), Error<F::Error>>,
     ) -> Result<Self, Error<F::Error>> {
-        places(storage, flash)?;
+        // It reads the keys of the phones that are there.
+        apart(|| places(storage, flash).map(|_| ()))?;
         let mut pairing = Self {
             open_until: 0,
             tries: 0,
             // A read that fails now may work later, and must not save anyone the wait.
             blocked_until: now_ms + count(storage, flash).map_or(LONGEST_WAIT_MS, wait),
             running: None,
-            number: 0,
+            verifier: Verifier::new(),
         };
         if is_resetting(storage, flash)? {
             pairing.reset(storage, flash, clear)?;
@@ -147,9 +202,16 @@ impl Pairing {
     /// Whether a phone may try the code now. Changes nothing, and counts nothing.
     ///
     /// `known` is the phone whose stored Bluetooth keys this connection uses, if there is one. That is the
-    /// one in [`phones`] at the place that `known` of `auris::bluetooth` names. If
+    /// one in [`read_phones`] at the place that `known` of `auris::bluetooth` names. If
     /// its app was installed again, it keeps its place and its role. An address alone is not enough
     /// for that, because anyone can claim one.
+    ///
+    /// **Those Bluetooth keys are not always those of the person's own phone.** Somebody who relayed everything at its
+    /// first pairing has given the device his own. If he later knows the label code too, and pairing is open, he takes
+    /// the place and the role of that phone, also that of the owner. "Known weaknesses" in
+    /// proposals/connect-pairing.md has more. If the keys came from [`Proved::replace_bond`], they give nobody the place of the
+    /// owner. This, [`Pairing::start`] and [`Pairing::finish`] refuse that with [`Refusal::NotAllowed`].
+    /// [`Pairing::answer`] does not look at it, and gives no role.
     pub fn check<F: Flash>(
         &self,
         storage: &Storage,
@@ -174,76 +236,184 @@ impl Pairing {
         {
             return Err(Refusal::Busy { wait_ms });
         }
-        place_for(storage, flash, known).map(|_| ())
+        // It reads the keys of the phones that are there.
+        apart(|| place_for(storage, flash, known, None).map(|_| ()))
     }
 
-    /// Counts one try, and returns once it is in flash. Refuses as [`Pairing::check`] does, and also
-    /// if the count could not be written. **Look at the share of the phone only after this.**
+    /// The share of a phone has come. Counts one try, and returns once it is in flash. Refuses as
+    /// [`Pairing::check`] does, and also if there are no random numbers or the count could not be written. A refusal
+    /// says nothing about the share, because nothing has looked at it.
     ///
-    /// `connection` is a number that no other connection since the start had.
+    /// `fill` fills all bytes with random numbers that nobody can guess, and says whether that worked.
+    ///
+    /// Then call [`Pairing::answer`].
     pub fn start<F: Flash>(
         &mut self,
         storage: &mut Storage,
         flash: &mut F,
-        connection: u32,
-        known: Option<PhoneId>,
+        record: &CodeRecord,
+        phone: &Candidate,
+        fill: impl FnMut(&mut [u8]) -> bool,
         now_ms: u64,
-    ) -> Result<Try, Refusal> {
-        self.check(storage, flash, known, now_ms)?;
-        let failed = |_| Refusal::Failed;
-        let count = count(storage, flash).map_err(failed)?.saturating_add(1);
-        set_count(storage, flash, count).map_err(failed)?;
+    ) -> Result<(), Refusal> {
+        self.check(storage, flash, phone.known, now_ms)?;
+        // One that took too long may still be there.
+        self.end();
+        if !self.verifier.random(fill) {
+            return Err(Refusal::Failed);
+        }
+        let counted = count(storage, flash).and_then(|count| {
+            let count = count.saturating_add(1);
+            set_count(storage, flash, count).map(|()| count)
+        });
+        let Ok(count) = counted else {
+            self.end();
+            return Err(Refusal::Failed);
+        };
         self.tries -= 1;
         self.blocked_until = now_ms + wait(count);
-        self.number = self.number.wrapping_add(1);
         self.running = Some(Running {
-            number: self.number,
-            connection,
+            connection: phone.connection,
+            known: phone.known,
+            since: now_ms,
             until: now_ms + PROOF_MS,
+            answer_at: None,
         });
-        let number = self.number;
-        Ok(Try { number, known })
+        // Only now, when the try is in flash.
+        let transcript = record.transcript(phone.hello, phone.welcome);
+        let share = code::after(CODE_SHARE, phone.proof);
+        self.verifier.begin(record.secrets(), transcript, share);
+        Ok(())
     }
 
-    /// Ends a try. Without a proof, or if it comes too late, the phone gets
-    /// [`Refusal::NotProved`], and the try stays counted.
+    /// Calculates one of three pieces of the answer to the share, or gives it when its time has come. It looks
+    /// the same for a right code, a wrong one and a share that is none.
     ///
-    /// With one, the phone is in flash with its role when this returns, and the count is 0. Pairing
-    /// is closed again. The first phone becomes the owner.
+    /// [`Refusal::NotProved`] if no proof of this connection waits for an answer, or if it took too long. Then end
+    /// the connection.
+    pub fn answer(&mut self, connection: u32, now_ms: u64) -> Result<Answer, Refusal> {
+        self.end_if_late(now_ms);
+        let running = self.running.as_mut();
+        let Some(running) = running.filter(|r| r.connection == connection) else {
+            return Err(Refusal::NotProved);
+        };
+        if self.verifier.calculate() {
+            return Ok(Answer::Again);
+        }
+        let at = *running.answer_at.get_or_insert_with(|| {
+            let steps = (now_ms - running.since).div_ceil(ANSWER_MS).max(1);
+            running.since + steps * ANSWER_MS
+        });
+        if now_ms < at {
+            let ms = (at - now_ms) as u32;
+            return Ok(Answer::Wait { ms });
+        }
+        let (share, confirm) = self.verifier.answer().ok_or(Refusal::NotProved)?;
+        let mut answer = [CODE_SHARE; CODE_ANSWER];
+        let (first, last) = answer[1..].split_at_mut(share.len());
+        first.copy_from_slice(share);
+        last.copy_from_slice(confirm);
+        Ok(Answer::Send(answer))
+    }
+
+    /// The last message of the phone has come, and ends its proof. `proof` is the one in its `Prove` that begins
+    /// with [`CODE_CONFIRM`]. If it is wrong, or too early, or too late, the phone gets [`Refusal::NotProved`], and
+    /// the try stays counted.
+    ///
+    /// If it is right, the phone is in flash with its role when this returns, and the count is 0. Pairing is closed
+    /// again. The first phone becomes the owner. [`Refusal::Failed`] means that the proof was right, but that flash
+    /// reported an error while the phone was stored. [`Refusal::NotAllowed`] means that the proof was right, but that the
+    /// device does not store this phone, for one of the reasons at the top of this package.
+    ///
+    /// **If this phone took the place of a known one, end the connection of that one**, if it has one:
+    /// [`Paired::replaced`]. After [`Refusal::Failed`], end it too. The new phone may be in flash in its place then.
+    ///
+    /// `bond` has the Bluetooth keys and address of the phone: `to_bytes` of the key that `auris::bluetooth`
+    /// gives. **It has to come from this connection.** They are in the same record as the rest, so no phone is ever
+    /// known to one part and not to the other. If another known phone has this address, this one is refused, as in
+    /// [`Proved::replace_bond`]. Otherwise that phone could never get new Bluetooth keys again.
+    ///
+    /// `keys` gets the keys of this connection, and nothing after an error. They are written there directly, because
+    /// each move of them would leave a copy in memory. So leave them there, and write `None` there when the
+    /// connection ends. `drop` would move them.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each comes from another part of the program"
+    )]
     pub fn finish<F: Flash>(
         &mut self,
         storage: &mut Storage,
         flash: &mut F,
-        of: Try,
-        proof: Option<Proof>,
+        connection: u32,
+        proof: &[u8],
+        bond: &[u8; 40],
+        keys: &mut Option<ConnectionKeys>,
         now_ms: u64,
-    ) -> Result<Role, Refusal> {
-        let running = self.running.take_if(|r| r.number == of.number);
-        let in_time = running.is_some_and(|r| now_ms < r.until);
-        let Some(Proof { id, key, bond }) = proof.filter(|_| in_time) else {
-            return Err(Refusal::NotProved);
-        };
-        let (place, role) = place_for(storage, flash, of.known)?;
-        let phone = Phone {
-            role,
-            id,
-            key,
-            bond,
-        };
-        phone
-            .store(storage, flash, place)
-            .map_err(|_| Refusal::Failed)?;
+    ) -> Result<Paired, Refusal> {
+        *keys = None;
+        self.end_if_late(now_ms);
+        let running = self.running.take_if(|r| r.connection == connection);
+        let known = running.ok_or(Refusal::NotProved)?.known;
+        let confirm = code::after(CODE_CONFIRM, proof);
+        let paired = apart(|| {
+            let paired = self.verifier.confirm(confirm, |shared| {
+                let (id, key, new_keys) = code::keys(shared);
+                let (place, role, replaced) = place_for(storage, flash, known, Some(bond))?;
+                let bond = *bond;
+                let phone = Phone {
+                    role,
+                    id,
+                    key,
+                    bond,
+                };
+                phone
+                    .store(storage, flash, place)
+                    .map_err(|_| Refusal::Failed)?;
+                *keys = Some(new_keys);
+                Ok(Paired { id, role, replaced })
+            });
+            paired.unwrap_or(Err(Refusal::NotProved))
+        })?;
         self.open_until = 0;
         self.blocked_until = 0;
         // The phone is paired, also if this fails. Then only the next wait comes sooner.
         let _ = set_count(storage, flash, 0);
-        Ok(role)
+        Ok(paired)
     }
 
-    /// A connection has ended. If its proof was not finished, the try stays counted, and the next
-    /// phone may start.
+    /// A connection has ended. If its proof was not finished, its secrets are cleared, the try stays counted, and
+    /// the next phone may start.
     pub fn gone(&mut self, connection: u32) {
-        self.running.take_if(|r| r.connection == connection);
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|r| r.connection == connection)
+        {
+            self.end();
+        }
+    }
+
+    /// Ends a proof whose 10 seconds are over, and clears its secrets. Returns after how many milliseconds the program
+    /// has to call this again, or `None` if no proof runs. Then ask again after the next [`Pairing::start`].
+    ///
+    /// All other calls that change a proof look at the time too. This one is for a phone that falls silent and stays
+    /// connected.
+    pub fn tick(&mut self, now_ms: u64) -> Option<u32> {
+        self.end_if_late(now_ms);
+        let running = self.running.as_ref()?;
+        Some((running.until - now_ms) as u32)
+    }
+
+    fn end_if_late(&mut self, now_ms: u64) {
+        if self.running.as_ref().is_some_and(|r| now_ms >= r.until) {
+            self.end();
+        }
+    }
+
+    /// Whatever ran is over, and its secrets are cleared.
+    fn end(&mut self) {
+        self.running = None;
+        self.verifier.wipe();
     }
 
     /// Erases all phones but the owner, who asks for it. End their connections afterwards, and
@@ -255,19 +425,22 @@ impl Pairing {
         flash: &mut F,
         owner: &PhoneId,
     ) -> Result<(), Refusal> {
-        let failed = |_| Refusal::Failed;
-        let places = places(storage, flash).map_err(failed)?;
-        let is_owner = |place: &Place| matches!(place, Place::Taken(phone) if phone.role == Role::Owner && phone.id == *owner);
-        if !places.iter().any(is_owner) {
-            return Err(Refusal::NotAllowed);
-        }
-        self.close();
-        for (number, place) in places.iter().enumerate() {
-            if !is_owner(place) {
-                records::forget(storage, flash, number).map_err(failed)?;
+        // It reads the keys of all phones.
+        apart(|| {
+            let failed = |_| Refusal::Failed;
+            let places = places(storage, flash).map_err(failed)?;
+            let is_owner = |place: &Place| matches!(place, Place::Taken(phone) if phone.role == Role::Owner && phone.id == *owner);
+            if !places.iter().any(is_owner) {
+                return Err(Refusal::NotAllowed);
             }
-        }
-        Ok(())
+            self.close();
+            for (number, place) in places.iter().enumerate() {
+                if !is_owner(place) {
+                    records::forget(storage, flash, number).map_err(failed)?;
+                }
+            }
+            Ok(())
+        })
     }
 
     /// The factory reset. End all connections first, call this only when somebody at the device
@@ -294,16 +467,18 @@ impl Pairing {
 
     fn close(&mut self) {
         self.open_until = 0;
-        self.running = None;
+        self.end();
     }
 }
 
-/// Where a phone would be stored, and the role that it would get.
+/// Where a phone would be stored, the role that it would get, and the phone that is there now. With `bond`, also
+/// whether its address is free.
 fn place_for<F: Flash>(
     storage: &Storage,
     flash: &mut F,
     known: Option<PhoneId>,
-) -> Result<(usize, Role), Refusal> {
+    bond: Option<&[u8; 40]>,
+) -> Result<(usize, Role, Option<PhoneId>), Refusal> {
     let places = places(storage, flash).map_err(|_| Refusal::Failed)?;
     let taken = || {
         places
@@ -311,8 +486,18 @@ fn place_for<F: Flash>(
             .enumerate()
             .filter_map(|(n, p)| Some((n, p.phone()?)))
     };
+    let mut others = taken().filter(|(_, phone)| Some(phone.id) != known);
+    if bond.is_some_and(|bond| others.any(|(_, phone)| phone.has_address(bond))) {
+        return Err(Refusal::NotAllowed);
+    }
     if let Some((n, phone)) = taken().find(|(_, phone)| Some(phone.id) == known) {
-        return Ok((n, phone.role));
+        // These Bluetooth keys may be those of a relay, so they do not give anyone the place of the owner.
+        if phone.role == Role::Owner
+            && records::is_replaced(storage, flash, n).map_err(|_| Refusal::Failed)?
+        {
+            return Err(Refusal::NotAllowed);
+        }
+        return Ok((n, phone.role, known));
     }
     let role = if taken().any(|(_, phone)| phone.role == Role::Owner) {
         Role::User
@@ -324,7 +509,7 @@ fn place_for<F: Flash>(
         Role::Owner
     };
     let free = places.iter().position(|p| matches!(p, Place::Free));
-    Ok((free.ok_or(Refusal::NotAllowed)?, role))
+    Ok((free.ok_or(Refusal::NotAllowed)?, role, None))
 }
 
 #[cfg(test)]

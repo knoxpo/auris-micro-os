@@ -112,7 +112,7 @@ lamp.allow_pairing_until(Instant::now() + Duration::from_secs(60));
 
 Two limits matter for a product:
 
-- **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. A way to prove the owner is [planned](../../../../../proposals/connect-protocol.md), and not decided.
+- **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. The check of the code on the label, which will prove the owner, [is built](../../../../../proposals/connect-pairing.md#step-4-the-check-of-the-label-code). But no program can use it yet, because the messages do not reach it, and no outside expert has reviewed it.
 - **Without more, no keys are kept.** A phone pairs again on each connection, so it needs such a time each time.
 
 One phone can pair at a time, for at most 31 seconds. Another one that asks meanwhile is refused.

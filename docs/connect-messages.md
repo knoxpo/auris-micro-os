@@ -8,7 +8,8 @@ and in Dart, from one file.
 protocol](../proposals/connect-protocol.md), whose eight decisions are agreed. Bytes, names and the
 schema can still change until the security review.
 
-**A device refuses every request but Hello**, because the proof of the label code does not exist.
+**A device refuses every request but Hello**, because the messages do not reach the check of the label code yet. That
+check is in `crates/pairing`, with the one for a phone that comes back, and no outside expert has reviewed either.
 So it also sends no state and no telemetry, and gives no lease. Messages are not sealed. Nothing here has
 run on the ESP32, and no phone has tried it. The way over Bluetooth was tested on a computer, without a radio.
 
@@ -204,8 +205,9 @@ there are only two.
 
 ### Where the proof comes in
 
-`phone.verify` gives a phone its role, and needs a `Verified`. **No program can make one.** The code that
-checks the label code will be the only one that can, after it has stored the owner. Until it exists, only the
+`phone.verify` gives a phone its role, and needs a `Verified`. **No program can make one.** Only a right proof
+of the label code, or of the key that a phone got from it, will give one. The code for both is in `crates/pairing`, but is
+not joined with this package, and no outside expert has reviewed it. Until then, only the
 tests inside `crates/protocol` have a way around it, which is not compiled into a program. The role in
 `Connection::new` is only what Welcome tells the app, and allows nothing. `Prove` is answered with `Unknown`,
 like any request that a device does not have.

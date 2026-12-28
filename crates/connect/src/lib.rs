@@ -4,8 +4,8 @@
 //! connected phone. It joins and cuts frames, answers what needs no program, sends in the right order, and
 //! disconnects a phone that takes too long.
 //!
-//! **No phone can do anything but say Hello yet.** Everything else needs a proof of the label code, and
-//! that does not exist. So a phone gets Welcome and refusals, and after at most 95 seconds the device ends
+//! **No phone can do anything but say Hello yet.** Everything else needs a proof of the label code or of
+//! the key from it. `auris-pairing` can check both, but the messages do not reach it yet. So a phone gets Welcome and refusals, and after at most 95 seconds the device ends
 //! the connection. If the phone does not confirm that, it keeps its place for up to 32 seconds more.
 //!
 //! This package is apart from `auris-protocol` because it needs Bluetooth and a clock, and that one needs

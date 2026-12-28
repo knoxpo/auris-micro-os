@@ -1,0 +1,60 @@
+The label code (step 4) and the known phone (step 5) of proposals/connect-pairing.md in one program. Built on 28 December 2026.
+settings profile micro, optimised for size as all programs
+NOT RUN ON A BOARD. Sizes are from the build, stack and instructions from the emulator. The flash was simulated in RAM.
+No outside expert has reviewed this code
+
+SIZE of the image in bytes, in the example `connect`
+                                    image    more than the rules
+the example alone                 427,168
+with the rules and the records    440,288
+with the label code               468,784                 28,496
+with the known phone              461,360                 21,072
+with both                         475,248                 34,960
+Apart they would cost 49,568 together, so 14,608 are shared. SHA-256 (`sha2::sha256::compress256`, 12,975 bytes) is in the
+last image once, and `spake2plus` is in none. The memory without stacks did not change. The calls were added only to measure
+and are not in the repository.
+
+IN THE EMULATOR: scripts/emulator.sh pairing-test 300 "pairing-test: "    73 passed, 0 failed
+                                  instructions  stack in bytes
+start, with the count                  114,934           5,272
+piece 1                             13,734,467           5,240
+piece 2                             11,898,305           5,240
+piece 3                             13,252,728           5,240
+finish, with the phone                 208,930           5,108
+known phone, first step                 76,247           6,084
+known phone, second step               135,221           5,808
+new Bluetooth keys             100,667 101,060           5,424
+Of each stack, 5,120 bytes are only cleared. No secret was left after any step: 19 secrets, each 4 bytes of them, in both
+orders, in the whole data RAM. Five of them are new: the phone key as HMAC takes it, twice, both keys of the later connection, and
+the new Bluetooth keys, in two parts. The registers of the processor were not looked at.
+
+scripts/emulator.sh known-phone-test 30 "known-phone: "    ok, no secret left on the stack or after the connection
+                       cycles
+first step              75,379
+second step            131,717
+new Bluetooth keys      95,491
+stack: 6,860 bytes at most. Before the two were joined it was 5,632. Now 5,120 bytes are cleared after each step instead of
+4,608, and also once more after the list of phones was read, which is deeper in the stack
+
+COMPARING SECRETS, instructions of the last step with a wrong proof. 64 values each: one wrong bit in each of the 32 bytes, and
+from 1 to 32 wrong bytes. The clock of the emulator counts 0.96 for each instruction, so 1 is rounding
+                         our own comparison       the package subtle in its place
+known phone              73,838 to 73,839         74,407 to 74,438
+label code               13,802 to 13,803         14,172 to 14,204
+In the machine code for the ESP32, our own has 4 branches: one for different lengths, one for an empty part, and two for the
+ends of the loops. None depends on the bytes. That with `subtle` has one more in the loop, which skips an instruction if the byte is
+right. Before this, the label code used `subtle`, and the known phone already had a comparison of its own. The time on a chip
+was not measured
+
+The sizes at the top are higher than those of each proof alone: 23,616 bytes in pairing-label-code-b289ccc8b317.txt and 15,696 in
+known-phone-esp32.txt. The first was measured in the example `bluetooth`, and the code was changed when the two were joined.
+How much each of that counts was not measured, so the reason is not known.
+
+LATER ON THE SAME DAY, with three changes: a new phone with the address of another known one is refused, `Paired` names the phone that
+it replaced, and `KnownProof::end` clears the keys of a connection. In the emulator, NOT ON A BOARD:
+pairing-test: 76 passed, 0 failed. known-phone-test: ok, with the same cycles and the same stack as above.
+finish, with the phone: 209,227 instructions, 5,124 bytes of stack. The other rows differ by less than 0.1%, and their stack is the same
+a wrong last message of the label code: 13,816 to 13,817 instructions. A wrong proof of a known phone: as above
+If the program ends the connection with `drop(proof)` instead, 8 words of each later key are left in memory, and the test fails.
+So it does if `end` moves the keys before it clears them.
+The size of an image was not measured again.

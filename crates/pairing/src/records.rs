@@ -1,12 +1,13 @@
 //! What is in flash. The settings hold the count of tries and the name, and the pairing keys one
 //! record for each phone.
 
-use core::fmt;
+use core::{fmt, ops::Range};
 
 use auris_boot::Flash;
 use auris_storage::{Error, Key, Kind, Owner, SYSTEM_OWNERS, Storage};
+use zeroize::Zeroize;
 
-use crate::Refusal;
+use crate::{Refusal, secret::apart};
 
 /// The most phones that a device knows.
 pub const PHONES: usize = 4;
@@ -21,6 +22,13 @@ const RESETTING: [u8; 1] = [0xFF];
 
 /// Role, ID, key, and the Bluetooth keys and address.
 const RECORD: usize = 1 + 16 + 32 + 40;
+
+/// Where the address of the phone is in its Bluetooth keys, with its kind in front: see `Key` of `auris::bluetooth`.
+const ADDRESS: Range<usize> = 1..8;
+
+/// Stands in the byte of the role once `Proved::replace_bond` has changed the Bluetooth keys. A new proof of the
+/// label code writes a record without it.
+const REPLACED: u8 = 0x80;
 
 const fn place(number: usize) -> Key {
     Key::pairing(CONNECT, number as u16 + 1, RECORD)
@@ -55,7 +63,7 @@ impl fmt::Debug for Phone {
 impl Phone {
     fn read(record: &[u8]) -> Option<Self> {
         let record: &[u8; RECORD] = record.try_into().ok()?;
-        let role = match record[0] {
+        let role = match record[0] & !REPLACED {
             1 => Role::User,
             2 => Role::Owner,
             _ => return None,
@@ -70,6 +78,11 @@ impl Phone {
         })
     }
 
+    /// Whether these Bluetooth keys are for the same address. It is no secret.
+    pub(crate) fn has_address(&self, bond: &[u8; 40]) -> bool {
+        self.bond[ADDRESS] == bond[ADDRESS]
+    }
+
     /// One record, so a power cut leaves the whole phone or none.
     pub(crate) fn store<F: Flash>(
         &self,
@@ -77,8 +90,28 @@ impl Phone {
         flash: &mut F,
         number: usize,
     ) -> Result<(), Error<F::Error>> {
+        self.write(storage, flash, number, 0)
+    }
+
+    /// The same, and remembers that its Bluetooth keys came without the label code.
+    pub(crate) fn store_replaced<F: Flash>(
+        &self,
+        storage: &mut Storage,
+        flash: &mut F,
+        number: usize,
+    ) -> Result<(), Error<F::Error>> {
+        self.write(storage, flash, number, REPLACED)
+    }
+
+    fn write<F: Flash>(
+        &self,
+        storage: &mut Storage,
+        flash: &mut F,
+        number: usize,
+        mark: u8,
+    ) -> Result<(), Error<F::Error>> {
         let mut record = [0; RECORD];
-        record[0] = self.role as u8;
+        record[0] = self.role as u8 | mark;
         record[1..17].copy_from_slice(&self.id.0);
         record[17..49].copy_from_slice(&self.key);
         record[49..].copy_from_slice(&self.bond);
@@ -117,17 +150,42 @@ pub(crate) fn places<F: Flash>(
     Ok(places)
 }
 
+/// Whether the Bluetooth keys of this phone came without the label code. They may be those of a relay.
+pub(crate) fn is_replaced<F: Flash>(
+    storage: &Storage,
+    flash: &mut F,
+    number: usize,
+) -> Result<bool, Error<F::Error>> {
+    let mut record = [0; RECORD];
+    let found = storage.get(flash, &place(number), &mut record);
+    let is_replaced = found.map(|record| record.is_some_and(|record| record[0] & REPLACED != 0));
+    record.zeroize();
+    is_replaced
+}
+
 /// The phones that the device knows, for the proof with their key and for Bluetooth. One whose
 /// record is damaged is left out. A wrong key counts as no try: nobody can guess one, and
 /// strangers could lock out a new phone like that.
-pub fn phones<F: Flash>(
+///
+/// **They have the secret keys of all phones.** They are written to memory of the caller, so that this function leaves
+/// no other copy. Each place is overwritten, and has `None` if no phone is there, or after an error.
+///
+/// When you are done, write `None` to each place, in the place where it is. That clears the keys. `drop` would move
+/// them, and each move leaves a copy behind.
+pub fn read_phones<F: Flash>(
     storage: &Storage,
     flash: &mut F,
-) -> Result<[Option<Phone>; PHONES], Error<F::Error>> {
-    Ok(places(storage, flash)?.map(|place| match place {
-        Place::Taken(phone) => Some(phone),
-        _ => None,
-    }))
+    to: &mut [Option<Phone>; PHONES],
+) -> Result<(), Error<F::Error>> {
+    apart(|| {
+        to.fill(None);
+        for (to, place) in to.iter_mut().zip(places(storage, flash)?) {
+            if let Place::Taken(phone) = place {
+                *to = Some(phone);
+            }
+        }
+        Ok(())
+    })
 }
 
 pub(crate) fn forget<F: Flash>(
