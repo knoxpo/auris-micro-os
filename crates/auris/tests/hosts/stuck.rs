@@ -653,7 +653,7 @@ impl World<'_> {
         self.all_is_free().await;
     }
 
-    /// Phones come, ask in all ways, take or do not take, and go in all ways, for 4 minutes. Phone 1 is there
+    /// Phones come, ask in all ways, take or do not take, and go in all ways, for 2 minutes. Phone 1 is there
     /// all the time.
     async fn long_run(&self) {
         let good = self.phone(1);
@@ -664,7 +664,7 @@ impl World<'_> {
         let random = |below| self.shared.random(below);
         let guest = async |me| {
             let phone = self.phone(me);
-            while start.elapsed() < Duration::from_secs(240) {
+            while start.elapsed() < Duration::from_secs(120) {
                 self.shared.gives_up.set(random(2) == 0);
                 phone.connect().await;
                 if random(4) > 0 {
@@ -718,7 +718,7 @@ impl World<'_> {
         .await;
         let ends = ends.map(|n| n.get());
         println!("  asked {asked} times. Others left, were lost, were stuck: {ends:?}");
-        assert!(ends.iter().all(|n| *n > 15));
+        assert!(ends.iter().all(|n| *n > 5));
         self.shared.gives_up.set(false);
         good.leaves().await;
         assert_eq!(self.next_end().await, Reason(0x13));

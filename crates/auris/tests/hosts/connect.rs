@@ -662,7 +662,7 @@ impl World<'_, '_, '_, '_, '_> {
             phone.write_without_waiting(&[0x80, 9, 0, 5]).await;
             phone.write_without_waiting(&[1, 5]).await;
             phone.write_without_waiting(&[0x80, 4, 0, 5, 1, 1, 0]).await;
-            Timer::after_micros(500).await;
+            Timer::after_millis(20).await;
         }
         let (ended, _) = phone.closed(self.shared).await;
         assert_eq!(ended, Ended::TooSlow(Stage::Hello));
@@ -674,7 +674,7 @@ impl World<'_, '_, '_, '_, '_> {
             phone
                 .write_without_waiting(&[&[0x80, 10, 0], &HELLO[..]].concat())
                 .await;
-            Timer::after_millis(20).await;
+            Timer::after_millis(250).await;
         }
         let (ended, _) = phone.closed(self.shared).await;
         assert_eq!(ended, Ended::TooSlow(Stage::Proof));
@@ -696,8 +696,8 @@ impl World<'_, '_, '_, '_, '_> {
                 phone.write_without_waiting(frame).await;
                 Timer::after_millis(1).await;
             }
-            let quiet = phone.hear_within(Duration::from_millis(3_900)).await;
-            assert!(quiet.is_none());
+            Timer::after_millis(3_900).await;
+            assert!(phone.is_quiet().await);
             self.takes_again(1);
             for number in 1..=6_u8 {
                 assert_eq!(phone.hear().await, [0x13]);

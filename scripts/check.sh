@@ -22,7 +22,7 @@ host() {
     cargo clippy --locked -p auris --all-targets --features connect --target-dir target/host -- -D warnings &&
     cargo clippy --locked -p auris --all-targets --features bluetooth --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features connect --test bluetooth --test connect --target-dir target/host &&
-    cargo test --locked -p auris --features bluetooth --test bluetooth --test stored_keys --target-dir target/host &&
+    cargo test --locked -p auris --features bluetooth --test bluetooth --test stored_keys --test stuck_phones --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&

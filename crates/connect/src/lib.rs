@@ -143,8 +143,8 @@ pub enum Ended {
     /// The phone took too long in this stage, so the device has disconnected it.
     TooSlow(Stage),
     /// The phone took nothing for 4 seconds, or asked more and more without waiting for the answers. So the
-    /// device has disconnected it. This also comes if the device itself has had no memory to send anything for
-    /// 5 seconds.
+    /// device has disconnected it. This also comes if a frame could not be sent for 5 seconds, for example because
+    /// the device has no memory for packets.
     Stuck,
 }
 
