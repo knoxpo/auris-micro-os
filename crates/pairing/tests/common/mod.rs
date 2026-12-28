@@ -29,6 +29,15 @@ pub const EPOCH: Key = Key::setting(Owner::new(SYSTEM_OWNERS + 1, 1), 1, 8);
 
 pub type Outcome = Result<(), Error<PowerCut>>;
 
+/// All phones in this flash. Only for tests: it leaves copies of their keys on the stack.
+pub fn phones(
+    storage: &Storage,
+    flash: &mut Sim,
+) -> Result<[Option<Phone>; PHONES], Error<PowerCut>> {
+    let mut phones = [const { None }; PHONES];
+    read_phones(storage, flash, &mut phones).map(|()| phones)
+}
+
 pub fn id(n: u8) -> PhoneId {
     app::id(n)
 }

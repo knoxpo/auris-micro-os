@@ -2,11 +2,11 @@
 //! shares no code with the device side. Also puts phones into the flash of a device, without the label code.
 #![allow(dead_code, reason = "each test file uses a part")]
 
-use auris_pairing::{PHONES, Phone, PhoneId, Role, phones};
+use auris_pairing::*;
 use auris_storage::{Key, Owner, SYSTEM_OWNERS};
 use sha2::{Digest, Sha256};
 
-use crate::common::Device;
+use crate::common::{Device, phones, sim::Rng};
 
 /// What this phone is in flash.
 pub fn phone(n: u8, role: Role) -> Phone {
@@ -60,6 +60,54 @@ pub struct Kept {
     pub device: [u8; 16],
     pub id: [u8; 16],
     pub key: [u8; 32],
+}
+
+impl Kept {
+    /// What the app calculates from the shared key of the proof of the label code.
+    pub fn from_label(shared: &[u8; 32], device: [u8; 16]) -> Self {
+        let first = hmac(&[0; 32], shared);
+        let value = |name: &str| {
+            hmac(
+                &first,
+                format!("auris label code 1: {name}\0\x01").as_bytes(),
+            )
+        };
+        Self {
+            device,
+            id: *value("phone id").first_chunk().unwrap(),
+            key: value("phone key"),
+        }
+    }
+}
+
+/// A whole proof of this phone, in a connection of its own. `None` if the app or the device refuses.
+pub fn prove(d: &mut Device, kept: &Kept, seed: u64) -> Option<KnownProof> {
+    let mut known = KnownPhones::new(DeviceId::from_random(kept.device).unwrap());
+    let (hello, welcome) = (b"hello", b"welcome");
+    let mut rng = Rng(seed);
+    let app = App::new(kept, hello, welcome, rng.bytes(32).try_into().unwrap());
+    let mut proof = KnownProof::new(hello, welcome);
+    let fill = |to: &mut [u8]| {
+        to.copy_from_slice(&rng.bytes(64));
+        true
+    };
+    let first = app.first_prove();
+    let answer = proof.begin(&mut known, &d.storage, &mut d.flash, &first, fill, d.now);
+    let Some(sure) = app.second_prove(&answer.unwrap()) else {
+        // The app stops here. An attacker goes on.
+        let wrong = [SECOND; SECOND_PROVE];
+        let refused = proof.finish(&d.storage, &mut d.flash, &wrong, d.now);
+        assert_eq!(refused.unwrap_err(), Refusal::NotProved);
+        return None;
+    };
+    let proved = proof.finish(&d.storage, &mut d.flash, &sure.second_prove, d.now);
+    let proved = proved.unwrap();
+    assert_eq!((proved.id().0, proved.role() as u8), (kept.id, sure.role));
+    assert_eq!(
+        (proved.to_app(), proved.to_device()),
+        (&sure.to_app, &sure.to_device)
+    );
+    Some(proof)
 }
 
 /// One proof in one connection.

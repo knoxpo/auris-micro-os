@@ -12,8 +12,9 @@
 //! - [`Leases`] says which phone may steer.
 //!
 //! **A device refuses everything but Hello, and sends no state and no telemetry.** All of that needs a
-//! phone that has proved the label code, and the code that checks this does not exist yet. So no program
-//! can make a [`Verified`]. Only the tests of this package can, and they are not part of a program. The
+//! phone that has proved the label code, or the key from that. `auris-pairing` can check both, but the
+//! messages do not pass a proof on to it yet, and no outside expert has reviewed it. So no program can
+//! make a [`Verified`]. Only the tests of this package can, and they are not part of a program. The
 //! same is true for sealed messages, which are refused.
 //!
 //! Nothing here allocates, waits, or knows Bluetooth. docs/connect-messages.md describes the use, and

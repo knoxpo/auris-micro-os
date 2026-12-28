@@ -200,7 +200,7 @@ const FIXED: &str = include_str!("known_phone.txt");
 #[test]
 fn the_fixed_values_are_right() {
     let cases = Case::all(FIXED);
-    assert_eq!(cases.len(), 3);
+    assert_eq!(cases.len(), 4);
     cases.iter().for_each(Case::check);
 }
 

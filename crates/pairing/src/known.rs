@@ -8,7 +8,7 @@
 //! change what comes after the proof. Sealing does not stop him from getting his own Bluetooth keys stored:
 //! [`Proved::replace_bond`].
 
-use core::{fmt, hint::black_box, ops::Range};
+use core::{fmt, ops::Range};
 
 use auris_boot::Flash;
 use auris_storage::Storage;
@@ -16,8 +16,9 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
 use crate::{
-    DeviceId, PROOF_MS, Phone, PhoneId, Refusal, Role, phones,
-    records::{PHONES, is_resetting},
+    DeviceId, PROOF_MS, Phone, PhoneId, Refusal, Role,
+    records::{PHONES, is_resetting, read_phones},
+    secret::{apart, are_same, hmac},
 };
 
 /// The first byte of the first message of the app, and of the answer to it.
@@ -41,9 +42,6 @@ const TO_DEVICE: &[u8] = b"auris known phone 1: key from auris app\0";
 
 /// Where the address of the phone is in its Bluetooth keys, with its kind in front: see `Key` of `auris::bluetooth`.
 const ADDRESS: Range<usize> = 1..8;
-
-/// The stack below a call that may still hold secrets, for the largest one here.
-const USED_STACK: usize = 4608;
 
 /// One for the whole device, for all connections.
 pub struct KnownPhones {
@@ -69,7 +67,8 @@ impl KnownPhones {
         }
         let halves = [0, 32].map(|from| core::array::from_fn(|n| random[from + n]));
         let [number, other] = halves;
-        if number == [0; 32] || other == [0; 32] || number == other || number == self.last {
+        let is_bad = are_same(&[(&other, &[0; 32])]) || are_same(&[(&other, &number)]);
+        if is_bad || number == [0; 32] || number == self.last {
             return None;
         }
         self.last = number;
@@ -131,7 +130,7 @@ impl Proved {
     /// gets no role, and not the phone key. So that he cannot become the owner with the label code later, the record
     /// remembers that its keys were replaced, and [`crate::Pairing::check`] refuses them the place of the owner.
     ///
-    /// Give the list of [`phones`] to Bluetooth again afterwards.
+    /// Give the list of [`crate::read_phones`] to Bluetooth again afterwards.
     pub fn replace_bond<F: Flash>(
         &self,
         storage: &mut Storage,
@@ -140,7 +139,8 @@ impl Proved {
         bond: &[u8; 40],
     ) -> Result<(), Refusal> {
         apart(|| {
-            let mut phones = ready(storage, flash)?;
+            let mut phones = NOBODY;
+            ready(storage, flash, &mut phones)?;
             let is_mine = |phone: &Option<Phone>| phone.as_ref().is_some_and(|p| p.id == self.id);
             // It may have been removed since its proof.
             let place = phones.iter().position(is_mine).ok_or(Refusal::NotProved)?;
@@ -150,7 +150,7 @@ impl Proved {
                 return Err(Refusal::NotAllowed);
             }
             let phone = phones[place].as_mut().ok_or(Refusal::NotProved)?;
-            if is_same(&phone.bond, bond) {
+            if are_same(&[(&phone.bond, bond)]) {
                 return Ok(());
             }
             phone.bond = *bond;
@@ -260,7 +260,8 @@ impl KnownProof {
             return Err(Refusal::NotProved);
         }
         apart(|| {
-            let phones = ready(storage, flash)?;
+            let mut phones = NOBODY;
+            ready(storage, flash, &mut phones)?;
             let [device_number, nobodys] = known.random(fill).ok_or(Refusal::Failed)?;
             let id = PhoneId(core::array::from_fn(|n| prove[1 + n]));
             let phone = find(&phones, &id);
@@ -310,13 +311,17 @@ impl KnownProof {
             return Err(Refusal::NotProved);
         }
         apart(|| {
-            let phones = ready(storage, flash)?;
+            let mut phones = NOBODY;
+            ready(storage, flash, &mut phones)?;
             let phone = find(&phones, &said.phone);
             // The work is the same for a phone that is not known.
             let key = phone.map_or(&[0; 32], |phone| &phone.key);
-            let is_right = is_same(&said.hmac(key, APP_PROOF, &[]), &prove[1..]);
-            let same_role = phone.is_some_and(|phone| phone.role == said.role);
-            if !(is_right && is_known && same_role) {
+            let role = phone.map_or(0, |phone| phone.role as u8);
+            // All together, so that the time does not say which of them was wrong.
+            if !are_same(&[
+                (&said.hmac(key, APP_PROOF, &[]), &prove[1..]),
+                (&[is_known as u8, role], &[1, said.role as u8]),
+            ]) {
                 return Err(Refusal::NotProved);
             }
             self.0 = State::Proved(Proved {
@@ -347,20 +352,27 @@ impl KnownProof {
     }
 }
 
-/// All phones, or a no that does not depend on which phone asks.
-fn ready<F: Flash>(storage: &Storage, flash: &mut F) -> Result<[Option<Phone>; PHONES], Refusal> {
+const NOBODY: [Option<Phone>; PHONES] = [const { None }; PHONES];
+
+/// All phones, or a no that does not depend on which phone asks. They are written to memory of the caller, so that
+/// no other copy of their keys stays.
+fn ready<F: Flash>(
+    storage: &Storage,
+    flash: &mut F,
+    phones: &mut [Option<Phone>; PHONES],
+) -> Result<(), Refusal> {
     // After a reset that failed in the middle, some phones can still be there.
     if is_resetting(storage, flash).unwrap_or(true) {
         return Err(Refusal::Failed);
     }
-    phones(storage, flash).map_err(|_| Refusal::Failed)
+    read_phones(storage, flash, phones).map_err(|_| Refusal::Failed)
 }
 
 /// Looks at all places, whether it has found one or not.
 fn find<'a>(phones: &'a [Option<Phone>; PHONES], id: &PhoneId) -> Option<&'a Phone> {
     let all = phones.iter().flatten();
     all.fold(None, |found, phone| {
-        if is_same(&phone.id.0, &id.0) {
+        if are_same(&[(&phone.id.0, &id.0)]) {
             Some(phone)
         } else {
             found
@@ -368,86 +380,10 @@ fn find<'a>(phones: &'a [Option<Phone>; PHONES], id: &PhoneId) -> Option<&'a Pho
     })
 }
 
-/// Compares all bytes, so the time does not say how many were right.
-fn is_same(a: &[u8], b: &[u8]) -> bool {
-    let differ = a
-        .iter()
-        .zip(b)
-        .fold(0, |all, (a, b)| black_box(all | a ^ b));
-    a.len() == b.len() && differ == 0
-}
-
-/// HMAC-SHA-256 of RFC 2104, with a key of 32 bytes. The parts follow each other without anything between them.
-fn hmac(key: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {
-    let begin = |pad: u8| {
-        let block: [u8; 64] = core::array::from_fn(|n| key.get(n).unwrap_or(&0) ^ pad);
-        Sha256::new_with_prefix(block)
-    };
-    let mut inner = begin(0x36);
-    for part in parts {
-        inner.update(part);
-    }
-    begin(0x5C).chain_update(inner.finalize()).finalize().into()
-}
-
-/// Runs `work` in a frame of its own, and then clears the stack that it used. So nothing that `work` leaves there
-/// stays, also if it fails. What it returns must not be secret.
-fn apart<R>(work: impl FnOnce() -> R) -> R {
-    #[inline(never)]
-    fn call<R>(work: impl FnOnce() -> R) -> R {
-        work()
-    }
-    #[inline(never)]
-    fn clear() {
-        let mut stack = [0u8; USED_STACK];
-        stack.zeroize();
-        black_box(&stack);
-    }
-    let result = call(work);
-    clear();
-    result
-}
-
 /// Clears each copy that this package reads from flash.
 impl Drop for Phone {
     fn drop(&mut self) {
         self.key.zeroize();
         self.bond.zeroize();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Test cases 1, 2 and 7 of RFC 4231 have keys of other lengths. A shorter key is the same as one with zeros
-    /// behind it, so 1 and 2 fit.
-    #[test]
-    fn hmac_gives_the_values_of_rfc_4231() {
-        let hex = |bytes: [u8; 32]| bytes.map(|b| format!("{b:02x}")).concat();
-        let mut key = [0; 32];
-        key[..20].fill(0x0B);
-        assert_eq!(
-            hex(hmac(&key, &[b"Hi ", b"There"])),
-            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
-        );
-        let mut key = [0; 32];
-        key[..4].copy_from_slice(b"Jefe");
-        assert_eq!(
-            hex(hmac(&key, &[b"what do ya want for nothing?"])),
-            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
-        );
-    }
-
-    #[test]
-    fn only_equal_bytes_are_the_same() {
-        let a = [0x5A; 32];
-        assert!(is_same(&a, &a));
-        for bit in 0..256 {
-            let mut b = a;
-            b[bit / 8] ^= 1 << (bit % 8);
-            assert!(!is_same(&a, &b));
-        }
-        assert!(!is_same(&a, &a[1..]));
     }
 }

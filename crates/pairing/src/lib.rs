@@ -25,6 +25,8 @@
 //! - A wrong code and a bad share show only at step 5, as [`Refusal::NotProved`]. Step 4 looks the same as for a
 //!   right code.
 //! - A proof that takes too long gives [`Refusal::NotProved`] at step 4 or 5, whichever comes first.
+//! - [`Refusal::NotAllowed`] at step 5 means that the proof was right, but that the place of this phone is not free for
+//!   it any more: during the proof, the Bluetooth keys of the owner were replaced with [`Proved::replace_bond`].
 //! - [`Refusal::Failed`] at step 5 means that the proof was right, but that flash reported an error while the phone
 //!   was stored. It has no role in this connection. As after a power cut, it may still be in flash.
 //!
@@ -39,6 +41,7 @@ mod code;
 mod known;
 mod label;
 mod records;
+mod secret;
 mod spake;
 
 use auris_boot::Flash;
@@ -52,10 +55,10 @@ pub use known::{
     CONTINUE, FIRST, FIRST_PROVE, KnownPhones, KnownProof, Proved, SECOND, SECOND_PROVE,
 };
 pub use label::{DeviceId, LabelCode};
-pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, phones, read_phones, set_name};
-use spake::{Verifier, apart};
-
+pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, read_phones, set_name};
 use records::{Place, count, erase_mark, is_resetting, mark_reset, places, set_count};
+use secret::apart;
+use spake::Verifier;
 
 /// How long pairing is open after the button.
 pub const OPEN_MS: u64 = 60_000;
@@ -189,14 +192,15 @@ impl Pairing {
     /// Whether a phone may try the code now. Changes nothing, and counts nothing.
     ///
     /// `known` is the phone whose stored Bluetooth keys this connection uses, if there is one. That is the
-    /// one in [`phones`] at the place that `known` of `auris::bluetooth` names. If
+    /// one in [`read_phones`] at the place that `known` of `auris::bluetooth` names. If
     /// its app was installed again, it keeps its place and its role. An address alone is not enough
     /// for that, because anyone can claim one.
     ///
     /// **Those Bluetooth keys are not always those of the person's own phone.** Somebody who relayed everything at its
     /// first pairing has given the device his own. If he later knows the label code too, and pairing is open, he takes
     /// the place and the role of that phone, also that of the owner. "Known weaknesses" in
-    /// proposals/connect-pairing.md has more.
+    /// proposals/connect-pairing.md has more. If the keys came from [`Proved::replace_bond`], they give nobody the place of the
+    /// owner, and this and all later steps refuse that with [`Refusal::NotAllowed`].
     pub fn check<F: Flash>(
         &self,
         storage: &Storage,
@@ -307,7 +311,8 @@ impl Pairing {
     ///
     /// If it is right, the phone is in flash with its role when this returns, and the count is 0. Pairing is closed
     /// again. The first phone becomes the owner. [`Refusal::Failed`] means that the proof was right, but that flash
-    /// reported an error while the phone was stored.
+    /// reported an error while the phone was stored. [`Refusal::NotAllowed`] means the same for the place of the owner
+    /// if its Bluetooth keys were replaced during the proof.
     ///
     /// `bond` has the Bluetooth keys and address of the phone: `to_bytes` of the key that `auris::bluetooth`
     /// gives. **It has to come from this connection.** They are in the same record as the rest, so no phone is ever

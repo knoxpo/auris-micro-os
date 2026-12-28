@@ -2,7 +2,8 @@
 
 Status: **agreed on 28 December 2026**, all eight recommendations at the [end](#what-the-owner-has-decided). Built are step
 1, the start of step 2, step 3 in `auris::bluetooth`, [step 4](#step-4-the-check-of-the-label-code), the check of the
-label code, and [step 5](#the-proof-of-a-known-phone), the proof of a known phone. No program uses them together yet. **No
+label code, and [step 5](#the-proof-of-a-known-phone), the proof of a known phone. Steps 4 and 5 are [tested together](#both-proofs-together), but no product can use them yet,
+because the messages do not reach them. **No
 outside expert has reviewed any of this, so do not rely on it.** It follows the [protocol of Auris Connect](connect-protocol.md).
 
 ## The test of the library
@@ -109,6 +110,11 @@ encryption of Bluetooth.
 **Sealing.** Each connection gets two new keys, one for each direction. A sealed message holds a counter (4) and a
 tag (16), so 20 of the 24 bytes that the protocol keeps free. The counter only goes up, separately for each
 characteristic. After `Proved`, each side refuses what is not sealed.
+
+**The nonce has to hold the characteristic as well as the counter.** Reply and Telemetry go in the same direction, so
+they use the same key, and each counts from 1. With the counter alone, the first message of both would have the same key
+and the same nonce. AES-CCM must never use that pair twice: whoever sees both messages learns how their contents
+differ. So this is required. How the characteristic is written into the nonce is not decided, and belongs to step 6.
 
 ## Rules for the device
 
@@ -255,11 +261,29 @@ names the source of each instruction.
 | Subtraction | **Yes, for one purpose.** It compares a number with a fixed limit: `y`, `w0`, and the coordinates of stored points when they are read. In the program these are two branches for each word |
 | Counting zeros, division, Montgomery multiplication, comparing numbers of variable length, `BoxedMontyForm::invert` | No. None of them is in the program |
 
-**The comparisons of the package `subtle` become branches too.** `finish` compares the 32 bytes of the confirmation with
-it. In the program for the ESP32 there is one branch for each byte, which depends on whether that byte was right. The
-first piece of the calculation has such a comparison too. For the confirmation, this matters less: each run takes one
-confirmation, and the right one is different in every run. The time was not measured, and the reviewer should look at it
-with the rest.
+**The comparisons of the package `subtle` become branches too.** On the ESP32, the compiler makes one branch for each byte
+out of them, which depends on whether that byte was right. In the emulator, a wrong confirmation took one instruction more
+for each further byte that was wrong. So the time said how many bytes were right. The check of the label code had this. The known phone did not, it already
+had a comparison of its own. An attacker could do little with it, because each run takes one confirmation, and the right one
+is different in every run.
+
+**Both proofs now use one comparison of our own**, `are_same` in `crates/pairing/src/secret.rs`, for both proofs. In
+the program for the ESP32 its only branches are for the lengths and the ends of the two loops. `pairing-test` counts the
+instructions for 64 wrong values of each proof: one wrong bit in each of the 32 bytes, and from 1 to 32 wrong bytes. All
+took the same, up to the one instruction by which the clock of the emulator rounds. With `subtle` in its place, that test
+fails. [The numbers](../benchmarks/pairing-both-proofs.txt). Another compiler can change this, so the test has to run
+again then. **Nobody has measured the time on a chip.**
+
+These comparisons are in packages, and we cannot change them there:
+
+| Where | What it compares |
+|---|---|
+| `p256` 0.13.2 and `crypto-bigint` 0.5.5 | Whether `y`, `w0` and the coordinates of points are below their limit, and whether a number is zero |
+| `primeorder` 0.13.6 | Whether a point is on the curve, and whether a result is the identity. In the program, one branch of `subtle` is left there, and three where our code asks whether a number or point was valid |
+| TrouBLE 0.7.0, pairing over Bluetooth | The confirm values and the last check of LE Secure Connections, with a plain `!=`. Each belongs to one pairing. They are part of the Bluetooth that Auris has today |
+
+In our own code, `auris-bluetooth-device` also compares stored Bluetooth keys with each other with a plain `==`. Nobody
+outside picks one side of that. It was not changed.
 
 **But the same problem is in `p256` itself**, which the notice does not name. It has its own additions, subtractions and
 multiplications in `arithmetic/util.rs`. The compiler for the ESP32 makes branches out of their carries, a few hundred of them in
@@ -332,8 +356,7 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
   `answer` or `finish`, or when another proof starts. `tick` is for a phone that falls silent and stays connected, and
   says when to call it again. `check` changes nothing, so it does not clear them.
 - The keys of the stored phones are cleared from the stack too, after each call that reads them, also at the start. A
-  program reads them with `read_phones`, and has to overwrite them itself. `phones` leaves a copy on the stack, and is
-  for tests.
+  program reads them with `read_phones`, and has to overwrite them itself, by writing `None` into each place.
 
 ### Tests
 
@@ -341,8 +364,9 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
   50 runs with `spake2plus` as the phone, which is also the phone in all tests of the rules; more than 1,000 bad points; the
   identity; `w0*M` as a share for a right and a wrong guess; replays; swapped and changed messages; a random generator that
   fails; two phones at once; and a power cut at every write, with six kinds of damage.
-- **In the emulator:** `pairing-test` looks for 14 secrets in the whole data RAM after each way to end. [The
-  results](../benchmarks/pairing-label-code-b289ccc8b317.txt).
+- **In the emulator:** `pairing-test` looks for its secrets in the whole data RAM after each way to end. [The
+  results](../benchmarks/pairing-label-code-b289ccc8b317.txt) of step 4 alone, with 14 secrets, and [those with both
+  proofs](../benchmarks/pairing-both-proofs.txt), with 19.
 - **59 rules were broken on purpose**, one at a time. 51 made a test on the computer fail, and eight the one in the
   emulator. At first four of them were not noticed at all, so tests were added. A later review found more that no test
   had noticed: keys of a stored phone on the stack after a start, and secrets that stay after the 10 seconds.
@@ -384,7 +408,8 @@ not need a factory reset for that:
    gets the role of the owner, and the real owner is erased.
 
 The proof cannot cover the Bluetooth keys, because no app can see them. Sealing does not help here, because the role
-comes from the stored keys. [A test](../crates/pairing/tests/relay.rs) shows it with a simulated device. Nobody has tried
+comes from the stored keys. [A test](../crates/pairing/tests/relay.rs) shows it with a simulated device. The same test shows
+that a relay who comes later, [when a known phone gets new Bluetooth keys](#a-relay-in-the-60-seconds), cannot do this. Nobody has tried
 it over Bluetooth. Somebody with the code who was not a relay before becomes a user, and never the owner.
 
 The cause is the rule that an app which was installed again keeps its role. [The owner has to
@@ -522,7 +547,8 @@ key to the device   = HMAC(phone key, "auris known phone 1: key from auris app" 
   the device recognised the phone by its Bluetooth key, and that value alone allows nothing.
 - The app checks the proof of the device before it sends its own.
 
-`crates/pairing/tests/known_phone.py` is a second version, and `known_phone.txt` has three fixed cases.
+`crates/pairing/tests/known_phone.py` is a second version, and `known_phone.txt` has four fixed cases. The last one is the
+phone of the first case for the label code.
 
 ### Where each choice comes from
 
@@ -615,12 +641,13 @@ see the keys of Bluetooth, so neither the proof nor sealed messages can cover th
 | The real phone | Its Bluetooth keys do not fit the device, so it cannot come back. After the button and a new pairing without him it can, and then his keys are gone. Removing the phone or a factory reset clears them too |
 
 Whoever also knows the label could use such a key to take the place of the owner, as an app that was installed again. So
-the device refuses the place of the owner to Bluetooth keys that were replaced, with `NotAllowed`. A user's place can
+the device refuses the place of the owner to Bluetooth keys that were replaced, with `NotAllowed`. It looks at the start of
+the label proof, and again at its end, because the keys can be replaced in between. A user's place can
 still be taken like this, by someone who could become a user anyway. That user then needs the label again.
 
 **Its price:** if an owner has paired anew like this and later loses the data of his app, only a factory reset helps.
 
-**The first pairing has the same gap, and it is still open.** `Pairing::finish` stores the Bluetooth keys of a relay in the
+**The first pairing has the same gap, and [it is still open](#known-weaknesses).** `Pairing::finish` stores the Bluetooth keys of a relay in the
 same way. They have no mark, so with the label he can take over from the owner later. To close it, no stored Bluetooth
 key may keep the place of the owner. Then each owner who installs the app again needs a factory reset. The owner of Auris has
 to decide that, and also whether `replace_bond` stays at all. Without it, a phone that has forgotten the device needs the
@@ -635,7 +662,7 @@ with a real phone.
 
 `crates/pairing/tests/known.rs` and `new_bond.rs`:
 
-- Three fixed cases and 200 random ones agree between the device side, the app side of the tests and the version in
+- Four fixed cases and 200 random ones agree between the device side, the app side of the tests and the version in
   Python.
 - Each of 1,472 changed bits in Hello, Welcome, device ID and the three proofs is refused. So are messages that are cut
   or longer.
@@ -645,7 +672,7 @@ with a real phone.
   free and with full flash. There were always the old or the new keys, the new ones always with their mark, and no other
   phone changed.
 - A relay that passes everything on: his keys are stored, and they do not give him the place of the owner, also after a
-  restart. The proof of the label code was not part of this test.
+  restart. `relay.rs` shows the same with whole proofs of the label code.
 - 53 rules were broken on purpose, and each time a test failed. At first five were not noticed, and the tests were
   improved.
 
@@ -653,6 +680,32 @@ with a real phone.
 device now clears more of the stack after each step. The proof adds 15,696 bytes to a program. 12,975 of them are
 SHA-256, which the check of the label code needs too.
 [The numbers](../benchmarks/known-phone-esp32.txt) are from the build and the emulator, not from a board.
+
+### Both proofs together
+
+Steps 4 and 5 were built apart and then joined. **No outside expert has reviewed them, also not together.** What was tested:
+
+- **On a computer**, `crates/pairing/tests/both.rs`. The package `spake2plus` is the phone for the label code, and the app
+  side of the tests calculates the phone ID and key itself. That phone then comes back with its key:
+  - after a restart, without the button and without a write to flash, also while new phones have to wait after wrong codes;
+  - after a power cut at every write and erase of four steps, with six kinds of damage, in the settings of Micro and both
+    sizes of Lite, with free and with full flash. The steps are the first phone, the second, new Bluetooth keys, and an app
+    that was installed again. Exactly the phones from before or from after came back, and always those from after if the
+    phone had heard that it is done;
+  - while another phone is at any point of its label code. Both proofs ended right.
+- After an app was installed again, the old key is refused.
+- **In the emulator**, `pairing-test` is one program with both proofs. The phone proves the label code, comes back, and
+  gets new Bluetooth keys. No secret was left after any step.
+- 15 breaks on purpose of the comparison, of the mark for replaced keys and of the keys were each
+  noticed by a test.
+
+| Measured in the build or in the emulator, not on a board | |
+|---|---|
+| Both proofs, in the example `connect` | 34,960 bytes. Apart they cost 28,496 and 21,072 |
+| SHA-256 | There once |
+| Deepest stack | 6,084 bytes, for the first step of a known phone. The label code needs 5,272 |
+
+[All numbers](../benchmarks/pairing-both-proofs.txt).
 
 ### Still open
 
@@ -681,7 +734,7 @@ Beside those in the steps, for C-03 and C-04:
 
 - The time of the check on the real ESP32, also with the radio running, and on RISC-V chips.
 - Whether there is a good implementation for the app. Dart is not installed here, and we have not looked.
-- The size of steps 5 and 6.
+- The size of step 6.
 - What iPhone and Android do if only one side still has its Bluetooth keys. The device's side of it [was tested](#what-the-host-can-do) with
   simulated phones.
 - Whether the time differences are enough for an attack over Bluetooth. That is a question for the review.
@@ -707,3 +760,7 @@ On 28 December 2026 the owner agreed to all eight recommendations.
 |---|---|---|
 | 1 | May an app that was installed again keep the role of the **owner**, only because the connection uses the stored Bluetooth keys and the label code is right? | Yes, as agreed. It has [a weakness](#known-weaknesses). The other way: it becomes a user, and only the phone key or a factory reset makes an owner. Then an owner who installs the app again needs a factory reset |
 | 2 | How do [`w0` and `w1`](#missing) come from the code? | Not defined. The recommendation of RFC 9383 is one way |
+| 3 | Does [`replace_bond`](#new-bluetooth-keys-for-a-known-phone) stay? | It is built, with the stricter rule that such keys never give the place of the owner. Without it, a phone that has forgotten the device needs the label again |
+| 4 | AES-CCM of our own, or the package `ccm`? And a key of 16 or 32 bytes? | Nothing is in the repository. The package was to be tried outside of it first |
+| 5 | Is it right that a phone which takes no packet is disconnected after 4 seconds? | It is built like that in `auris::bluetooth` |
+| 6 | Does the device send its ID [one message earlier](#still-open)? | No. It comes with `Proved` |

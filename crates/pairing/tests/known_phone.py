@@ -1,7 +1,7 @@
 """The proof of a known phone, written a second time from proposals/connect-pairing.md, with only the
 library of Python. Prints the cases of known_phone.txt, or as many random ones as the argument says.
 Usage: python3 -I known_phone.py [number of random cases]"""
-import hashlib, hmac, secrets, struct, sys
+import hashlib, hmac, os, secrets, struct, sys
 
 NAME = b"auris known phone 1: "
 
@@ -45,6 +45,19 @@ def counted(number):
     return take
 
 
+def from_label():
+    """The ID and key that the first case of label_code.txt gives a phone, and numbers that count up."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "label_code.txt")) as file:
+        lines = dict(reversed([line.split() for line in file]))
+    others, order = counted(40), iter([None, "phone_id", "phone_key", None, None])
+
+    def take(length):
+        name = next(order)
+        return bytes.fromhex(lines[name]) if name else others(length)
+
+    return take
+
+
 def cases():
     if len(sys.argv) > 1:
         for _ in range(int(sys.argv[1])):
@@ -58,6 +71,8 @@ def cases():
     yield case(counted(100), hello, welcome + b"\x01", 1)
     # The device did not recognise the phone, as after a new Bluetooth pairing.
     yield case(counted(200), hello, welcome + b"\x00", 2)
+    # The same phone as in the first case of label_code.txt.
+    yield case(from_label(), hello, welcome + b"\x02", 2)
 
 
 for number, values in enumerate(cases()):

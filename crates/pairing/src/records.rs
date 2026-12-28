@@ -7,7 +7,7 @@ use auris_boot::Flash;
 use auris_storage::{Error, Key, Kind, Owner, SYSTEM_OWNERS, Storage};
 use zeroize::Zeroize;
 
-use crate::{Refusal, spake::apart};
+use crate::{Refusal, secret::apart};
 
 /// The most phones that a device knows.
 pub const PHONES: usize = 4;
@@ -159,22 +159,11 @@ pub(crate) fn is_replaced<F: Flash>(
 /// record is damaged is left out. A wrong key counts as no try: nobody can guess one, and
 /// strangers could lock out a new phone like that.
 ///
-/// **This returns the secret keys of all phones, and leaves a copy of them on the stack.** A program for a device
-/// takes [`read_phones`].
-pub fn phones<F: Flash>(
-    storage: &Storage,
-    flash: &mut F,
-) -> Result<[Option<Phone>; PHONES], Error<F::Error>> {
-    let mut phones = [const { None }; PHONES];
-    read_phones(storage, flash, &mut phones)?;
-    Ok(phones)
-}
-
-/// The same as [`phones`], but written to memory of the caller. So this function leaves no other copy of the keys.
-/// Each place is overwritten, and has `None` if no phone is there, or after an error.
+/// **They have the secret keys of all phones.** They are written to memory of the caller, so that this function leaves
+/// no other copy. Each place is overwritten, and has `None` if no phone is there, or after an error.
 ///
-/// When you are done, overwrite `key` and `bond` of each phone there. Do not move them, because that leaves a copy
-/// behind.
+/// When you are done, write `None` to each place, in the place where it is. That clears the keys. `drop` would move
+/// them, and each move leaves a copy behind.
 pub fn read_phones<F: Flash>(
     storage: &Storage,
     flash: &mut F,

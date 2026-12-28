@@ -8,19 +8,19 @@
 //! the run is lost from then on, but goes on to its end with other numbers, so that nobody can see from outside
 //! which of the failures it was.
 
-use core::hint::black_box;
-
 use p256::{
     AffinePoint, EncodedPoint, ProjectivePoint, Scalar,
     elliptic_curve::{
         PrimeField,
         group::Group,
         sec1::{FromEncodedPoint, ToEncodedPoint},
-        subtle::{Choice, ConditionallySelectable, ConstantTimeEq},
+        subtle::{Choice, ConditionallySelectable},
     },
 };
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
+
+use crate::secret::{apart, are_same, hmac};
 
 /// A point with both coordinates, as the RFC wants it: `04`, x, y.
 pub(crate) const POINT: usize = 65;
@@ -43,27 +43,6 @@ const N: [u8; POINT] = [
     0xe7,
 ];
 
-/// More stack than anything needs that runs in [`apart`], with the registers of an interrupted thread. On the ESP32
-/// that is 4,120 bytes at most. `pairing-test` in the emulator checks that nothing is left.
-const USED_STACK: usize = 5 * 1024;
-
-/// Runs `work` in a frame of its own, and then clears the stack that it used, so that no secret stays there.
-pub(crate) fn apart<R>(work: impl FnOnce() -> R) -> R {
-    #[inline(never)]
-    fn call<R>(work: impl FnOnce() -> R) -> R {
-        work()
-    }
-    #[inline(never)]
-    fn clear() {
-        let mut stack = [0u32; USED_STACK / 4];
-        stack.zeroize();
-        black_box(&stack);
-    }
-    let result = call(work);
-    clear();
-    result
-}
-
 /// The start of the transcript, up to `M` and `N`. Nothing in it is secret. `context` comes in parts, so that
 /// it needs no memory of its own.
 pub(crate) fn transcript(context: &[&[u8]], prover: &[u8], verifier: &[u8]) -> Sha256 {
@@ -81,17 +60,6 @@ pub(crate) fn transcript(context: &[&[u8]], prover: &[u8], verifier: &[u8]) -> S
 fn add(hash: &mut Sha256, part: &[u8]) {
     hash.update((part.len() as u64).to_le_bytes());
     hash.update(part);
-}
-
-/// HMAC-SHA-256 of RFC 2104, for keys up to 64 bytes.
-fn hmac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
-    let begin = |pad: u8| {
-        let block: [u8; 64] = core::array::from_fn(|n| key.get(n).unwrap_or(&0) ^ pad);
-        Sha256::new_with_prefix(block)
-    };
-    let mut inner = begin(0x36);
-    parts.iter().for_each(|part| inner.update(part));
-    begin(0x5C).chain_update(inner.finalize()).finalize().into()
 }
 
 /// HKDF-SHA-256 of RFC 5869 without a salt, as the RFC of SPAKE2+ uses it. Gives the block with this number,
@@ -128,8 +96,9 @@ fn encode(point: &ProjectivePoint) -> [u8; POINT] {
 
 /// A number from 1 to the order of the curve minus 1.
 fn scalar(bytes: &[u8; 32]) -> Option<Scalar> {
+    let is_zero = are_same(&[(bytes, &[0; 32])]);
     let scalar: Option<Scalar> = Scalar::from_repr((*bytes).into()).into();
-    scalar.filter(|scalar| !bool::from(scalar.ct_eq(&Scalar::ZERO)))
+    scalar.filter(|_| !is_zero)
 }
 
 fn parts(record: &[u8; RECORD]) -> (&[u8; 32], [&[u8]; 3]) {
@@ -340,8 +309,9 @@ impl Verifier {
 
     /// Whether `confirmP` is right. Only then `with` gets the shared key. The run is over in each case.
     pub fn confirm<R>(&mut self, confirm_p: &[u8], with: impl FnOnce(&[u8; 32]) -> R) -> Option<R> {
-        let same = self.confirm_p[..].ct_eq(confirm_p) & Choice::from(self.good);
-        let right = self.step == Step::Confirm && bool::from(same);
+        // Both together, so that the time does not say which of them was wrong.
+        let same = are_same(&[(&self.confirm_p, confirm_p), (&[self.good], &[1])]);
+        let right = self.step == Step::Confirm && same;
         let result = right.then(|| with(&self.shared));
         self.wipe();
         result

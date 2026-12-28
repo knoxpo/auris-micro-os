@@ -74,7 +74,8 @@ impl Disk {
 
     /// Everything that the Bluetooth part gets at the start.
     pub fn keys(&mut self) -> [Option<Key>; PHONES] {
-        let phones = auris_pairing::phones(&self.storage, &mut self.flash).unwrap();
+        let mut phones = [const { None }; auris_pairing::PHONES];
+        auris_pairing::read_phones(&self.storage, &mut self.flash, &mut phones).unwrap();
         phones.map(|phone| phone.and_then(|phone| Key::from_bytes(&phone.bond)))
     }
 

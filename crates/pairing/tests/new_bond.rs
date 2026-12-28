@@ -11,33 +11,19 @@ use common::{
     sim::{Damage, Rng},
     *,
 };
-use known_app::{App, Kept, all, pair, phone};
+use known_app::{Kept, all, pair, phone};
 
 const NEW: [u8; 40] = [0x11; 40];
 
 /// The proof of this phone, up to the end.
 fn prove(d: &mut Device, n: u8) -> KnownProof {
     let phone = phone(n, Role::User);
-    let device = [0xD1; 16];
     let kept = Kept {
-        device,
+        device: [0xD1; 16],
         id: phone.id.0,
         key: phone.key,
     };
-    let app = App::new(&kept, b"hello", b"welcome", [n; 32]);
-    let mut known = KnownPhones::new(DeviceId::from_random(device).unwrap());
-    let mut proof = KnownProof::new(b"hello", b"welcome");
-    let fill = |to: &mut [u8]| {
-        to.copy_from_slice(&Rng(n.into()).bytes(64));
-        true
-    };
-    let first = app.first_prove();
-    let answer = proof.begin(&mut known, &d.storage, &mut d.flash, &first, fill, d.now);
-    let sure = app.second_prove(&answer.unwrap()).unwrap();
-    let second = sure.second_prove;
-    let proved = proof.finish(&d.storage, &mut d.flash, &second, d.now);
-    proved.unwrap();
-    proof
+    known_app::prove(d, &kept, n.into()).unwrap()
 }
 
 fn replace(
@@ -115,7 +101,8 @@ fn may_take(d: &mut Device, bond: Option<&[u8; 40]>) -> Result<(), Refusal> {
 
 /// Somebody has paired with the phone and with the device, and passes the proof on unchanged. **His Bluetooth keys
 /// are stored then, which nothing here can notice.** But they must not make him the owner, also if he knows the
-/// label code later.
+/// label code later. Here the phones are written to flash, and only `Pairing::check` is asked. `relay.rs` has the same
+/// with whole proofs of the label code, and what is different for a relay at the first pairing.
 #[test]
 fn a_relay_gets_his_bluetooth_keys_stored_and_does_not_become_the_owner() {
     const RELAY: [u8; 40] = [0xEE; 40];

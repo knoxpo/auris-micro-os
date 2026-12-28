@@ -1,7 +1,9 @@
 //! Pairs with the label code on the chip, ends the proof in every other way too, and then looks for its secrets in the
-//! whole data RAM. It also measures stack and instructions. The messages of the phone and all random numbers are
-//! fixed, from `crates/pairing/tests/label_code.txt`, and the flash is simulated in RAM. So it needs no phone, and
-//! changes nothing on a board.
+//! whole data RAM. The same phone then comes back with the key from its label code, and gets new Bluetooth keys. So
+//! this program has both proofs. It also measures stack and instructions, and that a wrong proof takes the same number of
+//! instructions whichever byte is wrong. The messages of the phone and all random numbers are fixed, from
+//! `label_code.txt` and `known_phone.txt` in `crates/pairing/tests`, and the flash is simulated in RAM. So it needs
+//! no phone, and changes nothing on a board.
 //!
 //! `scripts/emulator.sh pairing-test 300 "pairing-test: ok"`
 #![no_std]
@@ -20,11 +22,25 @@ use auris_pairing::*;
 use auris_storage::{Error, Layout, Storage};
 
 const CASES: &str = include_str!("../../../../crates/pairing/tests/label_code.txt");
+const KNOWN: &str = include_str!("../../../../crates/pairing/tests/known_phone.txt");
 
 /// A value of the first case. Used in constants only, so that no secret is in RAM.
 const fn value<const N: usize>(name: &str) -> [u8; N] {
-    let (text, name) = (CASES.as_bytes(), name.as_bytes());
-    let mut at = 0;
+    value_from(CASES.as_bytes(), 0, name)
+}
+
+/// The same from the last case for a known phone, which is about the phone of the first case above.
+const fn known<const N: usize>(name: &str) -> [u8; N] {
+    let text = KNOWN.as_bytes();
+    let mut at = text.len() - 1;
+    while !(text[at - 1] == b'\n' && text[at - 2] == b'\n') {
+        at -= 1;
+    }
+    value_from(text, at, name)
+}
+
+const fn value_from<const N: usize>(text: &[u8], mut at: usize, name: &str) -> [u8; N] {
+    let name = name.as_bytes();
     loop {
         let mut n = 0;
         while n < name.len() && text[at + n] == name[n] {
@@ -65,16 +81,35 @@ static ANSWER: [u8; CODE_ANSWER] = value("continue_2");
 static CONFIRM: [u8; 33] = value("prove_3");
 static Y: [u8; 32] = value("y");
 static TO_APP: [u8; 32] = value("to_app");
+static KNOWN_WELCOME: [u8; 11] = known("welcome");
+static FIRST_MESSAGE: [u8; FIRST_PROVE] = known("first_prove");
+static CONTINUE_MESSAGE: [u8; CONTINUE] = known("continue");
+static SECOND_MESSAGE: [u8; SECOND_PROVE] = known("second_prove");
+static NUMBER: [u8; 32] = known("device_number");
+static KNOWN_TO_APP: [u8; 32] = known("to_app");
 /// No two words are the same, so that the search knows them.
-const BOND: [u8; 40] = {
+const fn numbers(mix: u8) -> [u8; 40] {
     let mut bond = [0; 40];
     let mut n = 0;
     while n < 40 {
-        bond[n] = (n as u8).wrapping_mul(73) ^ 0xB6;
+        bond[n] = (n as u8).wrapping_mul(73) ^ mix;
         n += 1;
     }
     bond
-};
+}
+const BOND: [u8; 40] = numbers(0xB6);
+const NEW_BOND: [u8; 40] = numbers(0x3D);
+
+/// The phone key as HMAC takes it.
+const fn padded(pad: u8) -> [u8; 32] {
+    let mut key: [u8; 32] = value("phone_key");
+    let mut n = 0;
+    while n < 32 {
+        key[n] ^= pad;
+        n += 1;
+    }
+    key
+}
 
 /// `w0*M`, which a phone sends that only guesses.
 static GUESS: [u8; 66] = {
@@ -112,7 +147,7 @@ const fn masked_words<const N: usize>(name: &'static str, bytes: [u8; N], skip: 
     Secret { name, words }
 }
 
-static SECRETS: [Secret; 15] = [
+static SECRETS: [Secret; 21] = [
     secret::<32>("w0", "w0", 0),
     secret::<32>("y", "y", 0),
     secret::<64>("Z, x", "z", 0),
@@ -128,6 +163,12 @@ static SECRETS: [Secret; 15] = [
     secret::<32>("key to the device", "to_device", 0),
     masked_words("the Bluetooth keys, start", BOND, 0),
     masked_words("the Bluetooth keys, end", BOND, 8),
+    masked_words("the new Bluetooth keys, start", NEW_BOND, 0),
+    masked_words("the new Bluetooth keys, end", NEW_BOND, 8),
+    masked_words("phone key with the inner pad", padded(0x36), 0),
+    masked_words("phone key with the outer pad", padded(0x5C), 0),
+    masked_words("later key to the app", known::<32>("to_app"), 0),
+    masked_words("later key to the device", known::<32>("to_device"), 0),
 ];
 
 /// All data RAM of the ESP32, with the memory of all threads, of interrupts and of the ROM.
@@ -378,6 +419,10 @@ fn main(cx: ThreadCx) -> ! {
     is_clear("nothing is there at the start");
     costs(&mut w);
     is_clear("nothing is left after a right proof");
+    comes_back(&mut w);
+    is_clear("nothing is left after the phone came back");
+    wrong_bytes(&mut w);
+    is_clear("nothing is left after many wrong proofs");
     ways_to_end(&mut w);
     println!("a pairing holds {} bytes", size_of::<Pairing>());
     println!(
@@ -446,6 +491,120 @@ fn costs(w: &mut World) {
     black_box(&keys);
 }
 
+impl World {
+    fn known_begin(
+        &mut self,
+        known: &mut KnownPhones,
+        proof: &mut KnownProof,
+    ) -> Result<[u8; CONTINUE], Refusal> {
+        let fill = |to: &mut [u8]| {
+            to[..32].copy_from_slice(&NUMBER);
+            to[32..].fill(1);
+            true
+        };
+        let (storage, flash) = (&self.storage, &mut self.flash);
+        proof.begin(known, storage, flash, &FIRST_MESSAGE, fill, self.now)
+    }
+}
+
+fn known_phones() -> KnownPhones {
+    KnownPhones::new(DeviceId::from_random(known("device")).unwrap())
+}
+
+/// The phone that has just proved the label code comes back with the key from that, and gets new Bluetooth keys.
+#[inline(never)]
+fn comes_back(w: &mut World) {
+    let mut phones = known_phones();
+    let mut proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
+    let (answer, cost) = measure(|| w.known_begin(&mut phones, &mut proof));
+    show("the first step of a known phone", &cost);
+    let is_right = answer.is_ok_and(|answer| answer == CONTINUE_MESSAGE);
+    check("the device shows the key", is_right);
+    is_clear("nothing is left after the first step");
+    let (storage, flash) = (&w.storage, &mut w.flash);
+    let (role, cost) = measure(|| {
+        let proved = proof.finish(storage, flash, &SECOND_MESSAGE, w.now);
+        proved.map(Proved::role)
+    });
+    show("the second step of a known phone", &cost);
+    check("it is the owner again", role == Ok(Role::Owner));
+    let count = search("while the phone is connected", false);
+    check("only the two later keys are there", count == 2);
+    let is_right = proof.proved().is_some_and(|p| p.to_app() == &KNOWN_TO_APP);
+    check("the later key is right", is_right);
+
+    for bond in [&NEW_BOND, &BOND] {
+        let (storage, flash) = (&mut w.storage, &mut w.flash);
+        let proved = proof.proved().unwrap();
+        let (stored, cost) = measure(|| proved.replace_bond(storage, flash, Some(0), bond));
+        show("new Bluetooth keys", &cost);
+        check("they are stored", stored.is_ok());
+        let count = search("after new Bluetooth keys", true);
+        check("still only the two later keys are there", count == 2);
+    }
+    // Those keys came without the label code, so they do not give the place of the owner.
+    w.now += LONGEST_WAIT_MS;
+    w.pairing.button(w.now);
+    let owner = Some(PhoneId(value("phone_id")));
+    let asked = w.pairing.check(&w.storage, &mut w.flash, owner, w.now);
+    let is_refused = asked == Err(Refusal::NotAllowed);
+    check("the replaced keys do not get the owner's place", is_refused);
+    proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
+    black_box(&proof);
+}
+
+/// The least and the most instructions that something took.
+struct Range(u32, u32);
+impl Range {
+    fn add(&mut self, cost: &Cost) {
+        self.0 = self.0.min(cost.instructions);
+        self.1 = self.1.max(cost.instructions);
+    }
+    fn check(&self, name: &str) {
+        println!("{name}: {} to {} instructions", self.0, self.1);
+        // The clock counts 0.96 for each instruction, so one more or less is only rounding. If each byte that is
+        // right or wrong made a difference, all of them together would be far more.
+        check("each wrong proof takes the same", self.1 - self.0 <= 1);
+    }
+}
+
+/// Whether the instructions say which bytes of a proof were wrong, or how many.
+#[inline(never)]
+fn wrong_bytes(w: &mut World) {
+    // First one wrong bit in each place, and then from 1 to 32 wrong bytes at the start.
+    let wrong = |right: &[u8; 33], n: usize| {
+        let mut wrong = *right;
+        match n {
+            0..32 => wrong[1 + n] ^= 1 << (n % 8),
+            _ => wrong[1..][..n - 31].iter_mut().for_each(|b| *b ^= 0xFF),
+        }
+        wrong
+    };
+    let mut range = Range(u32::MAX, 0);
+    for n in 0..64 {
+        // New each time, because the device refuses the same random number twice in a row.
+        let mut phones = known_phones();
+        let mut proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
+        w.known_begin(&mut phones, &mut proof).unwrap();
+        let message = wrong(&SECOND_MESSAGE, n);
+        let (storage, flash) = (&w.storage, &mut w.flash);
+        let (refused, cost) = measure(|| proof.finish(storage, flash, &message, w.now).is_err());
+        assert!(refused);
+        range.add(&cost);
+    }
+    range.check("a wrong proof of a known phone");
+    let mut range = Range(u32::MAX, 0);
+    for n in 0..64 {
+        w.start_with(&SHARE, None, true).unwrap();
+        w.answer();
+        let message = wrong(&CONFIRM, n);
+        let (refused, cost) = measure(|| w.finish(&message, &mut None).is_err());
+        assert!(refused);
+        range.add(&cost);
+    }
+    range.check("a wrong last message of the label code");
+}
+
 /// As a program does it for Bluetooth. It clears what it got, in the place where it is.
 #[inline(never)]
 fn reads_the_phones(w: &mut World) {
@@ -454,11 +613,9 @@ fn reads_the_phones(w: &mut World) {
     check("the program reads its phones", is_read);
     let count = search("", true);
     check("the keys of the phone are there", count == 3);
-    let mut number = 0;
-    for phone in found.iter_mut().flatten() {
-        phone.key.fill(0);
-        phone.bond.fill(0);
-        number += 1;
+    let number = found.iter().flatten().count();
+    for phone in &mut found {
+        *phone = None;
     }
     black_box(&mut found);
     check("one phone is stored", number == 1);
@@ -472,6 +629,8 @@ fn ways_to_end(w: &mut World) {
     is_clear("nothing is left of the stored phone after a start");
     reads_the_phones(w);
     is_clear("nothing is left of the stored phone after the program has read it");
+    // The start began a wait, because of the wrong proofs before it.
+    w.now += LONGEST_WAIT_MS;
     w.pairing.button(w.now);
     let asked = w.pairing.check(&w.storage, &mut w.flash, None, w.now);
     check("a second phone may start", asked.is_ok());

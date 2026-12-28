@@ -8,9 +8,10 @@ use crate::limits::{BUSY_MS, MESSAGE, OPEN};
 use crate::message::{HEADER, Header, Message, Requests};
 use crate::wire::{Encode, Failed, Reader, Wrong};
 
-/// Shows that the phone at the other end has proved who it is. **No program can make one**, because the
-/// code that checks the label code, or the key from an earlier proof, does not exist yet. It will be the
-/// only one that can, after it has stored the owner. Until then, a device refuses every request but Hello.
+/// Shows that the phone at the other end has proved who it is. **No program can make one.** The code that
+/// checks the label code, or the key from an earlier proof, is in `auris-pairing`, and no outside expert
+/// has reviewed it. The messages do not pass a proof on to it yet. Once they do, only a proof that it
+/// found right will give one of these. Until then, a device refuses every request but Hello.
 #[derive(Debug)]
 pub struct Verified(Role);
 
