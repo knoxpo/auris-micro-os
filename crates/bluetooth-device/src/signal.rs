@@ -1,5 +1,7 @@
 //! Asks the controller how strong the signal of a phone is.
 
+use core::convert::Infallible;
+
 use auris_bluetooth::{ConnHandle, ReadRssi};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex, signal::Signal};
 use trouble_host::{Controller, PacketPool, Stack};
@@ -34,7 +36,10 @@ impl Signals {
     }
 
     /// Passes the questions on, and never ends.
-    pub async fn answer<C: Controller, P: PacketPool>(&self, stack: &Stack<'_, C, P>) -> ! {
+    pub async fn answer<C: Controller, P: PacketPool>(
+        &self,
+        stack: &Stack<'_, C, P>,
+    ) -> Infallible {
         loop {
             let (number, phone) = self.question.wait().await;
             // It fails if the phone has gone.

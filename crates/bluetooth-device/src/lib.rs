@@ -5,6 +5,7 @@
 #![no_std]
 
 mod key;
+#[cfg(feature = "signal")]
 mod signal;
 
 use core::{
@@ -24,6 +25,7 @@ use embassy_futures::select::{Either3, select3};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant, Timer};
 pub use key::{Key, NoKey};
+#[cfg(feature = "signal")]
 use signal::Signals;
 use trouble_host::{
     Error as HostError,
@@ -241,6 +243,7 @@ trait Offer {
     /// Whether the device has ended this connection because the phone kept others waiting.
     fn is_stuck(&self, seat: usize) -> bool;
     fn heard(&self, seat: usize) -> Option<Instant>;
+    #[cfg(feature = "signal")]
     fn signals(&self) -> &Signals;
 }
 
@@ -302,6 +305,7 @@ struct Offered<'h, 's, 'r, 'd, S, L: Link, const N: usize, const C: usize, const
     known: RefCell<[Option<Key>; K]>,
     /// How many phones that are here have paired, and could be stored but are not.
     waiting: Cell<usize>,
+    #[cfg(feature = "signal")]
     signals: Signals,
 }
 
@@ -424,6 +428,7 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
     fn heard(&self, seat: usize) -> Option<Instant> {
         self.seats[seat].get().map(|seat| seat.heard.at)
     }
+    #[cfg(feature = "signal")]
     fn signals(&self) -> &Signals {
         &self.signals
     }
@@ -830,6 +835,9 @@ impl<'a> Phone<'a> {
     ///
     /// Asks the controller with one short command each time, and never by itself. Once in a second is enough: the
     /// value does not fall while nothing arrives, so also look at [`Phone::heard`]. It can be given up at any time.
+    ///
+    /// Only with the feature `bluetooth-signal` of the package `auris`.
+    #[cfg(feature = "signal")]
     pub async fn signal(&self) -> Option<i8> {
         let phone = self.gatt.raw();
         if !phone.is_connected() {
@@ -1110,6 +1118,7 @@ where
         dropped: RefCell::new(None),
         known: RefCell::new([const { None }; K]),
         waiting: Cell::new(0),
+        #[cfg(feature = "signal")]
         signals: Signals::new(),
     };
     let device = Device {
@@ -1136,12 +1145,15 @@ where
     });
     // Here, and not in the future that asks: the program can give that up, and then the host would never get back its
     // right to send a command.
+    #[cfg(feature = "signal")]
     let signals = offered.signals.answer(&stack);
+    #[cfg(not(feature = "signal"))]
+    let signals = core::future::pending::<core::convert::Infallible>();
     match select3(host, work, signals).await {
         Either3::First(ended) => Err(ended
             .err()
             .map_or(Error::Host(HostError::Other), Error::from)),
         Either3::Second(result) => Ok(result),
-        Either3::Third(never) => never,
+        Either3::Third(never) => match never {},
     }
 }

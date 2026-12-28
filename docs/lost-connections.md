@@ -129,7 +129,8 @@ Record a loss with a Bluetooth sniffer near both. Only that can show whether the
 
 - The controller gets one short question each second, "Read RSSI". It does not go over the air. The test program of phase 0.5 asked the same question of the same controller.
 - The pauses cost one look at the clock in each interrupt of the radio.
-- The program for the board is about 7.6 KiB larger, and 832 bytes more of the memory are in use. `main` needs about 12,320 of its 24,576 bytes of stack, 336 more than before. That is calculated, not measured.
-- A program that asks for none of this sends no question. The `connect` example still got about 2.5 KiB larger.
+- The program for the board is about 7.6 KiB larger, and 832 bytes more of the memory are in use. `main` needs about 12,330 of its 24,576 bytes of stack, 350 more than before. That is calculated, not measured.
+- The question about the signal is only in programs with the feature `bluetooth-signal`, because it makes the Bluetooth part 432 bytes larger in memory. The `bluetooth` example has it.
+- Without it, a program sends no question. The `connect` example got 496 bytes larger, and 128 bytes more of its memory are in use.
 
 **Tested** on a computer with simulated phones: signals of two phones, questions that are given up, changes of the timing, losses, and an hour with one question each second. The callbacks of the radio were tested in the emulator, which has no radio. **Not tested:** all of this on the ESP32 with a phone. How long the controller needs for the question is not known either.
