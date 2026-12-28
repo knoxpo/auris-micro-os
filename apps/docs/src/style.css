@@ -5354,6 +5354,10 @@ a:has(> .au-install-link):hover {
 .prose code > .au-api {
   font-weight: inherit;
 }
+/* Otherwise a line can end after the # of a decorator. */
+.prose code > .au-api[href*='/decorators#auris'] {
+  white-space: nowrap;
+}
 .au-hello {
   display: grid;
   gap: 0.75rem;

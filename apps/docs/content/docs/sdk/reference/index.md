@@ -8,7 +8,7 @@ code: [crates/auris/src/lib.rs, crates/auris/src/wiring.rs]
 
 A program starts with a line such as `use auris::{Duration, ThreadCx, println};`. This is what each of these names is, and all others. Choose one for its calls and an example.
 
-New to them? [Hello, line by line](../hello.md) explains these with pictures, and so the decorator `#[auris::main]`.
+New to them? [Hello, line by line](../hello.md) explains these, and the decorator `#[auris::main]`, with pictures.
 
 ## Decorators, macros and constants
 
