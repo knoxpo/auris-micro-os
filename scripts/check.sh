@@ -15,6 +15,9 @@ host() {
     # The update core once more in both layouts of Lite. The first run has that of Micro.
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
+    # Alone, because another package can switch on features of syn that this one forgot to ask for.
+    cargo build --locked -p auris-macros --target-dir target/host &&
+    /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
     # The part of the bench without a chip. Its program does not build here.
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
