@@ -15,10 +15,10 @@ signature=auris-signature
 signature_packages='base16ct|const-oid|crypto-bigint|der|ecdsa|elliptic-curve|ff|generic-array|group|hmac'
 signature_packages+='|p256|primeorder|rand[_-]core|rfc6979|sec1|signature|subtle|version_check|zeroize'
 # What only a program with the radio driver may hold: the package with the closed libraries, those
-# libraries, and the names of theirs that look like a package.
+# libraries, our linker script for them, and the names of theirs that look like a package.
 driver=auris-radio-esp32
 radio_package=esp-wifi-sys-esp32
-radio_files='lib(btdm-app|phy|rtc|coexist|printf)\.a'
+radio_files='lib(btdm-app|phy|rtc|coexist|printf)\.a|auris-radio\.x'
 radio_names=' __esp_radio_printf$'
 # What only a program with async tasks may hold, so with the feature `async` of the `auris` package:
 # Embassy, and small parts.
