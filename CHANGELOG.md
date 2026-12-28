@@ -26,6 +26,8 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - A supervisor watches the threads of a program, and restarts the device if one hangs. `auris inspect crashes` shows what the last crashes left behind.
 - The profiles `lite` and `nano`, for less flash. Nano has one slot, so it takes no updates by itself.
+- Fixed: in Espressif's emulator, a program could wait for ever if the time of a deadline passed just before the kernel set its alarm. The ESP32 itself raises such an alarm at once, so nothing changes there. [The numbers](benchmarks/clock-alarm-emulator.txt)
+- Fixed: some deadlines more than about 292 years ahead stopped a program in Espressif's emulator. Everything from 142 years after the start on now means never, also on the ESP32.
 - Fixed: the hardware watchdog sometimes did not restart a hanging device, if it was started again while it ran.
 
 ### Updates

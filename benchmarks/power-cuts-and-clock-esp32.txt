@@ -1,0 +1,35 @@
+Real power cuts during an update, the button, and the repaired clock, on the ESP32. 28 December 2026.
+settings commit: 120da26981ac, profile micro
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it
+
+REAL POWER CUTS, scripts/update_test.sh board cuts
+A person pulled the USB cable, which is the only power of the board. All passed.
+cut   the power went in                          then runs
+1     the transfer                               the version before. The update went on from 64 KiB
+2     the confirmation, after 7.0 s of trial     the new version
+3     the trial, at its start                    the new version, on trial
+4     the trial, after 1.2 s                     the version before. The same update then went through
+5     the wait for the restart                   the new version, on trial
+6     the confirmation, after 6.2 s of trial     the new version
+One more came 85.6 s after the start of the new version. It did not count, and was repeated.
+After each cut the version that ran was whole in its slot, byte by byte, and the settings were good. At the end
+the first version refused a release with an older epoch, so the settings still held the last one.
+Update without a cut: 21.7 s, of which 13.28 s for 123,104 bytes. 123 requests, none repeated.
+
+Not shown: a cut during the check and selection, which takes 0.2 s. Whether a cut met a write to flash. The
+script cannot see that. The tests on the computer cut at every write.
+
+THE BUTTON, scripts/run.sh onboard 120 "onboard: button ok"
+A person pressed BOOT briefly, and then for longer. The program saw a short and a long press: button ok.
+
+THE CLOCK, chip-test and kernel-test
+kernel-test                      28 pass, 0 failed, 0 skipped
+chip-test                        all passed, without the test of serial input, which needs a host
+alarms in the past, now or soon  of 20,000 on each timer none was lost, came twice or came early
+the latest came after            26 us, and 22 us on the second timer
+waits of a few microseconds      of 20,000 each ended by itself, and none early
+setting an alarm takes           53 cycles
+What the timer itself does with an alarm that is ages away, in microseconds:
+2^52, 2^55, 2^62, 2^63 - 1       does not come at once
+2^63 + 2^40, 2^64 - 2, 2^64 - 1  comes at once
+So the chip takes an alarm more than 2^63 ahead as one in the past. The clock never sets one from 2^52 on.

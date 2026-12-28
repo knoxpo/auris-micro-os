@@ -717,7 +717,7 @@ On the ESP32, with [these results](../benchmarks/decorators-esp32.txt):
 - `async-test` and `hello` pass in Micro. `buttons` and `bench` start and print, with nothing connected.
 - `bluetooth` starts to advertise. No phone looked for it.
 
-**Not run on the ESP32 yet:** `onboard`, which needs a person at the button.
+`onboard` ran on the ESP32 later, with [a person at the button](../benchmarks/power-cuts-and-clock-esp32.txt).
 
 ## How it stays free
 

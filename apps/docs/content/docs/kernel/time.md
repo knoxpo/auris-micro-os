@@ -46,7 +46,7 @@ match READY.acquire(&cx, until) {
 ```
 
 - `Deadline::NOW` does not wait at all.
-- `Deadline::NEVER` waits for as long as it takes.
+- `Deadline::NEVER` waits for as long as it takes. On the ESP32, so does every deadline from 142 years after the start on.
 - `TimedOut` is an ordinary result, not a fault.
 
 A deadline is a point in time and not a length. So a function can pass the same deadline to several calls, and all of them together end in time.
