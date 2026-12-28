@@ -473,6 +473,16 @@ cp "$work/Cargo.toml" Cargo.toml
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 
+# The decorators add nothing: a program with them is the same to the byte as one with their code written
+# by hand.
+for way in by_hand decorators; do
+  cp "$repo/crates/auris/tests/same_bytes/$way.rs" src/main.rs
+  auris build >/dev/null
+  cp "$CARGO_TARGET_DIR/$built/device" "$work/$way.elf"
+done
+/usr/bin/python3 -I "$repo/scripts/same_bytes.py" "$work/by_hand.elf" "$work/decorators.elf"
+cp "$work/main.rs" src/main.rs
+
 # An espflash that makes random data. As much as a bootloader may have, and more than the program.
 mkdir "$work/bin"
 printf '#!/bin/bash\n[ "$1" != --version ] || { echo "espflash 4.7.0"; exit; }\nhead -c 49152 /dev/urandom >"${@: -1}"\n' >"$work/bin/espflash"
