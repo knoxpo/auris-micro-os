@@ -1,0 +1,11 @@
+[package]
+name = "auris-protocol"
+description = "The Auris Device Protocol: frames, messages, replies and errors between a device and an app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false

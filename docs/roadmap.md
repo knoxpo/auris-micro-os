@@ -15,7 +15,8 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 6 of 10 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
-| M4 to M10 | none | Not started |
+| M6 Connect | none | Started. The messages of the device protocol are built for a first try, without pairing |
+| M4, M5, M7 to M10 | none | Not started in this branch |
 
 **Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
 
@@ -237,11 +238,15 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Permissions
 - [ ] Reconnect
 - [ ] Protocol document. *Partly done.* The eight decisions at its end were agreed on 28 December 2026.
-  The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes that a script on the computer checked. Nothing of it is built.
+  The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes. A test compares them with the code, except those for advertising and the part of an update, which have no code yet.
   The library for the label code was tested on a computer and in the emulator. The [proposal for pairing](../proposals/connect-pairing.md) has the result and the plan, and is not agreed.
   Missing: the owner's decisions about pairing, a comparison with the Auris Connect plan, which could not be read, and the security review.
 - [ ] Second core, steps 1 and 2
 - [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases
+  C3, built for a first try: `crates/protocol` has the frames, encoding, messages, versions, roles, limits and errors, and `tools/schema` makes the Rust and the Dart code and test messages for both from one file. [How to use them](connect-messages.md).
+  It follows the proposal, whose eight decisions are agreed. The bytes and the schema can still change until the comparison with the Auris Connect plan and the security review.
+  Tested on this computer only: 15 of the 17 examples of the proposal byte for byte, each message there and back, cut at every length and with values that are not allowed, 200,000 damaged messages, and 20,000 connections with damaged frames. Of the other two examples only the bytes were checked: the one for advertising against the UUID in the proposal, and the part of an update against its fields written in the test. The device answers that one with `Unknown`.
+  Missing in C3: the proof of the label code and sealed messages, so a device refuses every request but Hello. The Dart code was never compiled, because Dart is not installed. Nothing has run on the ESP32 or over Bluetooth. The commands `auris protocol generate` and `auris connect validate`, and the messages of updates.
 - [ ] **C-01** 200 disconnects and reconnects with state restored, and unpaired requests refused
 
 ### M7 Auris OTA, over Bluetooth

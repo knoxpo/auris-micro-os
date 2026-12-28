@@ -173,6 +173,28 @@ impl<'a> Section<'a> {
         }
     }
 
+    /// Every table of a list, written as [[key]] or as a list of { ... }. Empty if it is not there.
+    pub fn tables(&self, key: &str) -> Result<Vec<Section<'a>>, Problem> {
+        let Some((_, item)) = self.get(key) else {
+            return Ok(Vec::new());
+        };
+        let section = |table: &'a dyn TableLike, span: Option<Range<usize>>| Section {
+            file: self.file,
+            name: key.to_owned(),
+            table,
+            line: span.map(|s| line(self.file.document.raw(), &s)),
+        };
+        let tables = match item {
+            Item::ArrayOfTables(list) => Some(list.iter().map(|t| section(t, t.span())).collect()),
+            Item::Value(Value::Array(list)) => list
+                .iter()
+                .map(|value| Some(section(value.as_inline_table()?, value.span())))
+                .collect(),
+            _ => None,
+        };
+        tables.ok_or_else(|| self.wrong(key, "a list of tables"))
+    }
+
     pub fn text(&self, key: &str) -> Result<&'a str, Problem> {
         let found = self.get(key).and_then(|(_, item)| item.as_str());
         found.ok_or_else(|| self.wrong(key, "text in quotes"))

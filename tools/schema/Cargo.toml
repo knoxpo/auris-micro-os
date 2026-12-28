@@ -1,0 +1,15 @@
+[package]
+name = "auris-schema"
+description = "Reads a schema of messages, and makes the Rust and the Dart code from it. Runs on the host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+auris-board.workspace = true
+auris-protocol.workspace = true
