@@ -58,6 +58,11 @@ const SAVE: Flag = flag(
     "<FILE>",
     "write the output to a new file too, without colours and control codes",
 );
+const LOG_TEXTS: Flag = flag(
+    "--log-texts",
+    "<PATH>",
+    "file or folder with the texts of log messages, if not in this project",
+);
 
 /// The first word of the commands that have two, and what they are about.
 pub const GROUPS: [(&str, &str); 3] = [
@@ -148,10 +153,11 @@ project. Without --signed-start, it stays on or off as it is on the board.",
             flag(
                 "--monitor",
                 "",
-                "then show the output. Also takes --seconds, --until, --screen, --save",
+                "then show the output. Also takes --seconds, --until, --screen, --save\nand --log-texts",
             ),
             SCREEN,
             SAVE,
+            LOG_TEXTS,
             SECONDS,
             UNTIL,
             LOCKED,
@@ -165,11 +171,14 @@ project. Without --signed-start, it stays on or off as it is on the board.",
         word: "",
         details: "\
 Restarts the board and shows its output until you press Ctrl-C. With --screen, it fills the
-window, waits for a board that is unplugged, and connects again.",
+window, waits for a board that is unplugged, and connects again.
+
+Log messages of `auris::log` get their texts from the last builds of the project in this folder.",
         options: &[
             PORT,
             SCREEN,
             SAVE,
+            LOG_TEXTS,
             flag("--no-reset", "", "do not restart the board"),
             SECONDS,
             UNTIL,

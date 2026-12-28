@@ -9,19 +9,21 @@
 //!     auris-pack sign <layout> <key.pem> <program.bin> <major.minor.patch> <out.bin>
 //!     auris-pack sign-bootloader <layout> <key.pem> <bootloader.bin> <out.bin>
 //!     auris-pack start-key <key.pem>
+//!     auris-pack log <program> <program.bin> <folder>
 //!     auris-pack show <layout>
 //!     auris-pack check <layout> <flash.bin>
 //!
 //! `flash` makes flash from its start to the end of slot A, and `slot` the whole of one slot.
 //! `sign` makes a program for signed start, which then goes into `flash` and `slot`. `start-key`
 //! prints what a bootloader is built with. `sign-bootloader` is for the emulator.
+//! `log` takes the texts of log messages from the compiled program, into a file for `auris monitor`.
 //! `show` prints what scripts need, one name and number per line.
 
 use std::{env, error::Error, fs, path::Path, process::ExitCode};
 
 use auris_boot::Slot;
 use auris_chip_esp32::image;
-use auris_pack::{FlashFile, FlashLayout, layout, signing::Key};
+use auris_pack::{FlashFile, FlashLayout, layout, log::Texts, signing::Key};
 
 const USAGE: &str = "\
 usage: auris-pack record <layout> <image.bin> <major.minor.patch> <out.bin>
@@ -31,6 +33,7 @@ usage: auris-pack record <layout> <image.bin> <major.minor.patch> <out.bin>
        auris-pack sign <layout> <key.pem> <program.bin> <major.minor.patch> <out.bin>
        auris-pack sign-bootloader <layout> <key.pem> <bootloader.bin> <out.bin>
        auris-pack start-key <key.pem>
+       auris-pack log <program> <program.bin> <folder>
        auris-pack show <layout>
        auris-pack check <layout> <flash.bin>";
 
@@ -49,6 +52,7 @@ fn main() -> ExitCode {
         ["sign", layout, key, program, version, out] => sign(layout, key, program, version, out),
         ["sign-bootloader", layout, key, boot, out] => sign_bootloader(layout, key, boot, out),
         ["start-key", key] => start_key(key),
+        ["log", program, image, folder] => log(program, image, folder),
         ["show", layout] => show(layout),
         ["check", layout, flash] => check(layout, flash),
         _ => {
@@ -140,6 +144,16 @@ fn start_key(key: &str) -> Result<(), Box<dyn Error>> {
     let id = Key::read(Path::new(key))?.id();
     let id: String = id.iter().map(|b| format!("{b:02x}")).collect();
     println!("{id}");
+    Ok(())
+}
+
+/// Prints the name of the file.
+fn log(program: &str, image: &str, folder: &str) -> Result<(), Box<dyn Error>> {
+    let texts = Texts::of_program(&fs::read(program)?, &fs::read(image)?)?;
+    let texts = texts.ok_or_else(|| format!("{program} has no log messages"))?;
+    let file = Path::new(folder).join(texts.file_name());
+    fs::write(&file, texts.to_file())?;
+    println!("{}", file.display());
     Ok(())
 }
 

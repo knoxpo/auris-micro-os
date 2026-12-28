@@ -846,6 +846,37 @@ grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "no warning of the 
 fake=$work/bin: auris flash --no-build --signed-start off --port "$work/port" >"$work/text" 2>"$work/other"
 grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "auris flash does not warn of the shell"; }
 command cp -f "$work/kept" "$work/board"
+# The texts of log messages go into a file with the build ID, and never into the image.
+if grep -qF "log texts" "$work/text" || [ -e "$result/log" ]; then fail "it names log texts that are not there"; fi
+sed 's/"esp32"/"esp32", "log"/' "$work/Cargo.toml" >Cargo.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+use auris::{Duration, ThreadCx, log};
+#[auris::thread(priority = 2, stack = log::STACK)]
+fn logs(cx: ThreadCx) -> ! {
+    log::over_cable(cx)
+}
+#[auris::main(priority = 5, stack = 4096, threads = [logs])]
+fn main(cx: ThreadCx) -> ! {
+    loop {
+        log::warn!("tank {} is at {} C", cx.now().as_micros() as u32, -61);
+        cx.sleep(Duration::from_millis(500));
+    }
+}
+END
+CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
+if grep -qF "no thread that sends" "$work/other"; then fail "it does not see the thread of the log"; fi
+id=$(sed -n 's/^  build ID    //p' "$work/text")
+grep -qxF "  log texts   target/auris/log/$id.txt" "$work/text" || { cat "$work/text"; fail "auris build does not name the log texts"; }
+printf 'auris log texts 1 %s\n0x0000\twarn\tsrc/main.rs\t11\ttank {} is at {} C\n' "$id" | cmp - "$result/log/$id.txt" ||
+  fail "wrong log texts"
+if LC_ALL=C grep -qaF "is at {} C" "$result/flash.bin"; then fail "a log text is in the image"; fi
+sed 's/, threads = \[logs\]//; /^#\[auris::thread/,/^}/d' src/main.rs >"$work/other.rs"
+cp "$work/other.rs" src/main.rs
+CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
+grep -qF "no thread that sends" "$work/other" || { cat "$work/other"; fail "no warning of a log that nobody sends"; }
+[ "$(ls "$result/log" | wc -l)" -eq 2 ] || fail "the log texts of the older build are gone"
 cp "$work/Cargo.lock" Cargo.lock
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs

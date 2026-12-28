@@ -15,9 +15,9 @@ host() {
     # The update core once more in both layouts of Lite. The first run has that of Micro.
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
-    # The `auris` package once more with async tasks, which are off in the runs above.
-    cargo clippy --locked -p auris --all-targets --features async --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features async --target-dir target/host &&
+    # The `auris` package once more with async tasks and the log, which are off in the runs above.
+    cargo clippy --locked -p auris --all-targets --features async,log --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features async,log --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
@@ -50,7 +50,7 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
-    -p auris-link -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-storage -p auris-supervisor -p auris-power \
+    -p auris-link -p auris-log -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-storage -p auris-supervisor -p auris-power \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
@@ -59,6 +59,7 @@ esp32() {
   build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
     no_paths_in_examples &&
     shell_leaves_its_mark &&
+    log_leaves_no_texts &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
@@ -90,7 +91,7 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test log-test"
     [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
@@ -134,6 +135,16 @@ shell_leaves_its_mark() {
   LC_ALL=C grep -qF "$mark" "$built/example-esp32-shell-test" || { echo "shell-test has no mark"; return 1; }
   if LC_ALL=C grep -lF "$mark" "$built/example-esp32-hello" "$built/example-esp32-update-test"; then
     echo "it has the mark of a shell, and no shell"
+    return 1
+  fi
+}
+# The texts of log messages are in the program file, and never in the image for the device.
+log_leaves_no_texts() {
+  local built=target/esp32/xtensa-esp32-none-elf/release image=target/flash/micro-log-test
+  scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-log-test" 0.0.1 "$image" || return
+  LC_ALL=C grep -qF "main {}" "$built/example-esp32-log-test" || { echo "log-test has no texts"; return 1; }
+  if LC_ALL=C grep -qF -e "burst {" -e "src/test.rs"$'\t' "$image/app.bin"; then
+    echo "the image of log-test has a text of the log"
     return 1
   fi
 }

@@ -9,7 +9,7 @@ use crate::{
     board,
     build::{self, Image},
     commands::Options,
-    monitor,
+    log, monitor,
     output::{self, Failure, array, object, string},
     port,
     project::{self, Project},
@@ -20,10 +20,10 @@ use crate::{
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let settings = monitor::settings(options)?;
     let dry_run = options.has("--dry-run");
-    let only_with = ["--seconds", "--until", "--screen", "--save"];
+    let only_with = ["--seconds", "--until", "--screen", "--save", "--log-texts"];
     if !options.has("--monitor") && only_with.iter().any(|name| options.has(name)) {
         return Err(Failure::usage(
-            "--seconds, --until, --screen and --save need --monitor",
+            "--seconds, --until, --screen, --save and --log-texts need --monitor",
         ));
     }
     if options.has("--monitor") && dry_run {
@@ -65,6 +65,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         image
     };
     image.warn_of_shell();
+    let settings = settings.with_log_texts(image.folder.join(log::FOLDER));
     // Nobody has to hear about a switch that they never used.
     let tell = options.has("--signed-start") || start_key::exists(&image.name);
     if let (Ok(port), false) = (&port, dry_run) {

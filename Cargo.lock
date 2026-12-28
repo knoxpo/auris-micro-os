@@ -32,6 +32,7 @@ dependencies = [
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
+ "auris-log",
  "auris-macros",
  "auris-mock-indicator",
  "auris-power",
@@ -126,6 +127,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-link",
+ "auris-log",
  "auris-ota",
  "auris-ota-link",
  "auris-pack",
@@ -189,6 +191,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-log"
+version = "0.1.0-preview.1"
+
+[[package]]
 name = "auris-macros"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -240,6 +246,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-log",
  "sha2 0.11.3",
 ]
 
@@ -303,6 +310,7 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-link",
+ "auris-log",
  "auris-ota",
  "auris-ota-link",
  "auris-runtime-esp32",
@@ -986,6 +994,15 @@ dependencies = [
  "auris-chip-esp32",
  "auris-kernel",
  "auris-kernel-esp32",
+ "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-log-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
  "auris-runtime-esp32",
 ]
 

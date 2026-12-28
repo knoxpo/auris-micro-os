@@ -1,0 +1,8 @@
+[package]
+name = "auris-log"
+description = "Log messages as a number and values, the buffer that they wait in, and how to read them again"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true

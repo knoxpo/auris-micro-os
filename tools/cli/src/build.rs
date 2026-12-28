@@ -9,6 +9,7 @@ use std::{
 use auris_boot::{ImageRecord, Slot, crc32};
 use auris_pack::{
     FlashFile, FlashLayout,
+    log::Texts,
     signing::{self, Key},
 };
 use serde_json::Value;
@@ -16,6 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     commands::Options,
+    log,
     output::{self, Failure, object, string},
     packages::{self, Espressif, Package, Packages, System},
     program::Program,
@@ -242,6 +244,25 @@ fn compile(
         layout,
     };
 
+    // Each build has its own file, so that a board with an older one can still be read.
+    let texts = fs::read(&built.program)
+        .map_err(|e| e.into())
+        .and_then(|program| Texts::of_program(&program, &app))
+        .map_err(|e| Failure::failed(format!("cannot read the log texts: {e}")))?;
+    let log_file = texts.map(|texts| {
+        let folder = image.folder.join(log::FOLDER);
+        let file = folder.join(texts.file_name());
+        fs::create_dir_all(&folder)
+            .map_err(|e| Failure::failed(format!("cannot create {}: {e}", folder.display())))?;
+        write(&file, texts.to_file().as_bytes())?;
+        Ok(file)
+    });
+    let log_file: Option<PathBuf> = log_file.transpose()?;
+    if log_file.is_some() && !auris_pack::log::is_sent(&app) {
+        output::print_error(
+            "warning: this program has log messages, and no thread that sends them. Add a thread that calls `auris::log::over_cable`",
+        );
+    }
     let id = id_text(Sha256::digest(&app).first_chunk().expect("it is longer"));
     if json {
         let text = object(&[
@@ -261,6 +282,10 @@ fn compile(
             ),
             ("signed_start", signed_start.to_string()),
             ("open_shell", image.has_shell().to_string()),
+            (
+                "log_texts",
+                log_file.map_or("null".into(), |file| string(&file.display().to_string())),
+            ),
             ("flash_file", string(&flash_file.display().to_string())),
             ("warnings", problems_json(&project.files.warnings)),
             ("report", report.json()),
@@ -269,7 +294,7 @@ fn compile(
     }
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
-        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}{}  for flash   {}",
+        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}{}{}  for flash   {}",
         project.files.profile_name(),
         project.target(),
         app.len().div_ceil(1024),
@@ -284,6 +309,10 @@ fn compile(
             true => "  shell       open to whoever has the cable\n",
             false => "",
         },
+        log_file.map_or(String::new(), |file| format!(
+            "  log texts   {}\n",
+            file.strip_prefix(here).unwrap_or(&file).display()
+        )),
         shown.display()
     );
     Ok((report, Ok((image, text))))

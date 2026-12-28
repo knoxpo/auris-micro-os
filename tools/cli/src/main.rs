@@ -12,6 +12,7 @@ mod extras;
 mod flash;
 mod full_screen;
 mod inspect;
+mod log;
 mod menu;
 mod monitor;
 mod new;

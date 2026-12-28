@@ -1,6 +1,7 @@
-//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]` and `#[auris::task]`.
+//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]` and `auris::log`.
 
 mod entry;
+mod log;
 
 use std::{env, path::Path};
 
@@ -36,6 +37,30 @@ pub fn task(settings: TokenStream, item: TokenStream) -> TokenStream {
     let mut task = TokenStream::from(entry::task(settings.into()));
     task.extend(item);
     task
+}
+
+/// Described in the module `log` of the `auris` package.
+#[proc_macro]
+pub fn log_error(input: TokenStream) -> TokenStream {
+    log::expand("Error", input.into()).into()
+}
+
+/// Described in the module `log` of the `auris` package.
+#[proc_macro]
+pub fn log_warn(input: TokenStream) -> TokenStream {
+    log::expand("Warn", input.into()).into()
+}
+
+/// Described in the module `log` of the `auris` package.
+#[proc_macro]
+pub fn log_info(input: TokenStream) -> TokenStream {
+    log::expand("Info", input.into()).into()
+}
+
+/// Described in the module `log` of the `auris` package.
+#[proc_macro]
+pub fn log_debug(input: TokenStream) -> TokenStream {
+    log::expand("Debug", input.into()).into()
 }
 
 fn module() -> Result<String, String> {

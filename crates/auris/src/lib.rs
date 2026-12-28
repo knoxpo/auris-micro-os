@@ -324,3 +324,8 @@ macro_rules! println {
 #[cfg(feature = "esp32")]
 #[doc(hidden)]
 pub use auris_start_esp32::print as __print;
+
+// Down here, because the messages of a panic hold line numbers. So a program without this feature stays the
+// same to the byte.
+#[cfg(feature = "log")]
+pub mod log;

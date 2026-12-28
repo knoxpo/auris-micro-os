@@ -67,6 +67,10 @@ SECTIONS
     . = ALIGN(4);
   } > code
 
+  /* The texts of log messages. They stay in this file and go to no device. The place of a text in here is
+     its number, and a program without messages has no such part. */
+  .auris_log 0 (INFO) : { *(.auris_log) }
+
   /* Refused below. */
   .tdata : { *(.tdata .tdata.*) } > constants
   .tbss (NOLOAD) : { *(.tbss .tbss.*) } > constants
@@ -77,6 +81,7 @@ SECTIONS
 
 ASSERT(SIZEOF(.tdata) + SIZEOF(.tbss) == 0, "a variable for each thread, such as _Thread_local in C, does not work in Auris");
 ASSERT(SIZEOF(.init_array) == 0, "a function that runs before main, such as a constructor in C, does not work in Auris");
+ASSERT(SIZEOF(.auris_log) <= 64K, "the texts of all log messages together are longer than 64 KiB, with the names of their files");
 
 /* The stack takes what is left of the main data RAM and grows down from its end. */
 _stack_top = ORIGIN(main_data) + LENGTH(main_data);
