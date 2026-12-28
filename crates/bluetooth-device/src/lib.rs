@@ -9,19 +9,19 @@ mod key;
 use core::{
     cell::{Cell, RefCell},
     fmt,
-    future::poll_fn,
+    future::{Future, poll_fn},
     marker::PhantomData,
     ops::Deref,
     pin::pin,
-    task::Poll,
+    task::{Context, Poll, ready},
 };
 
 use auris_bluetooth::Hci;
 pub use auris_bluetooth::Link;
-use auris_bluetooth::{Claim, MOST_CONNECTIONS};
+use auris_bluetooth::{Claim, ConnHandle, MOST_CONNECTIONS};
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 pub use key::{Key, NoKey};
 use trouble_host::{
     Error as HostError,
@@ -233,16 +233,64 @@ trait Offer {
     fn know(&self, keys: [Option<Key>; PHONES]);
     fn known(&self, phone: &Connection<'_, Pool>) -> Option<usize>;
     fn key(&self, phone: &Connection<'_, Pool>) -> Result<Key, NoKey>;
+    /// Waits until one more message can be made and sent to this phone. Also ready if the phone has gone.
+    fn poll_room(&self, phone: &Connection<'_, Pool>, kind: Kind, cx: &mut Context) -> Poll<()>;
+    fn note(&self, phone: &Connection<'_, Pool>, note: Note);
+    /// Whether the device has ended this connection because the phone kept others waiting.
+    fn is_stuck(&self, seat: usize) -> bool;
+}
+
+/// What the program sends.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Answer,
+    News,
+}
+
+/// What the flow of messages has to know.
+enum Note {
+    /// The host has got a message for the phone.
+    Sent,
+    /// The host had no room for an answer.
+    Lost,
+    Read,
+    NothingToRead,
 }
 type Gatt<'a> = GattConnection<'a, 'a, Pool>;
+
+/// A phone that has a [`Phone`] now.
+#[derive(Clone, Copy)]
+struct Seat {
+    /// As it was when it connected.
+    who: Identity,
+    connection: ConnHandle,
+    is_stuck: bool,
+}
+
+/// How many messages of one phone wait for the program at most. All wait in the same memory. So there have to be
+/// some places left for other phones, and for the message that the program has and its answer.
+const fn unread(phones: usize) -> u8 {
+    /// What the host has room for.
+    const MOST: usize = 8;
+    let share = DEFAULT_PACKETS / phones - 1;
+    if share < MOST {
+        share as u8
+    } else {
+        MOST as u8
+    }
+}
+/// How many places the memory for packets has. The host has a setting for it, and `run` checks that this is it.
+const DEFAULT_PACKETS: usize = 16;
+
+/// Until the next look, if there is no memory for a packet. Nobody says when there is.
+const AGAIN: Duration = Duration::from_millis(10);
 
 struct Offered<'h, 's, 'r, 'd, S, L: Link, const N: usize, const C: usize, const K: usize> {
     services: S,
     server: Server<'d, N, C>,
     hci: &'h Hci<L>,
     stack: &'s Stack<'r, Controller<'h, L>, Pool>,
-    /// The phones that have a [`Phone`] now, as they were when they connected.
-    seats: [Cell<Option<Identity>>; C],
+    seats: [Cell<Option<Seat>>; C],
     /// The program has dropped this phone in the middle of its pairing. The host has to forget that first.
     dropped: RefCell<Option<Connection<'s, Pool>>>,
     /// What the program has said that it knows. The keys in the host follow this.
@@ -266,7 +314,7 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
         // that `Phone`, both would share one list of subscriptions, and lose it with the older one.
         let who = to.peer_identity();
         let mut seats = self.seats.iter().map(Cell::get);
-        if seats.any(|other| other.is_some_and(|other| other.match_identity(&who))) {
+        if seats.any(|other| other.is_some_and(|other| other.who.match_identity(&who))) {
             return Err(HostError::Busy);
         }
         let free = self.seats.iter().position(|seat| seat.get().is_none());
@@ -283,7 +331,11 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
             table.clear();
             self.server.set_client_att_table(gatt.raw(), &table.view());
         }
-        self.seats[seat].set(Some(who));
+        self.seats[seat].set(Some(Seat {
+            who,
+            connection: gatt.raw().handle(),
+            is_stuck: false,
+        }));
         Ok((gatt, seat))
     }
     fn leave(&self, seat: usize, phone: &Connection<'_, Pool>) {
@@ -330,6 +382,35 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
         let key = Key::new(&identity, used).filter(|_| is_kept);
         key.ok_or(NoKey::NotKept)
     }
+
+    fn poll_room(&self, phone: &Connection<'_, Pool>, kind: Kind, cx: &mut Context) -> Poll<()> {
+        if !phone.is_connected() {
+            return Poll::Ready(());
+        }
+        ready!(self.hci.poll_room(cx, phone.handle(), kind == Kind::Answer));
+        // Nothing else runs until it is used.
+        if Pool::allocate().is_none() {
+            let _ = pin!(Timer::after(AGAIN)).poll(cx);
+            return Poll::Pending;
+        }
+        Poll::Ready(())
+    }
+    fn note(&self, phone: &Connection<'_, Pool>, note: Note) {
+        // The number of the connection may already belong to another phone.
+        if !phone.is_connected() {
+            return;
+        }
+        let phone = phone.handle();
+        match note {
+            Note::Sent => self.hci.is_queued(phone),
+            Note::Lost => self.hci.has_lost(phone),
+            Note::Read => self.hci.has_read(phone, false),
+            Note::NothingToRead => self.hci.has_read(phone, true),
+        }
+    }
+    fn is_stuck(&self, seat: usize) -> bool {
+        self.seats[seat].get().is_some_and(|seat| seat.is_stuck)
+    }
 }
 
 /// The place of the phone that has the same address or could have it.
@@ -371,10 +452,17 @@ impl<S, L: Link, const N: usize, const C: usize, const K: usize>
     fn tidy(&self) {
         let connected = |handle| self.stack.get_connected_handle(handle);
         self.hci.look(|handle| connected(handle).is_some());
-        while let Some(handle) = self.hci.to_end() {
-            if let Some(connection) = connected(handle) {
-                connection.disconnect();
+        while let Some(end) = self.hci.to_end() {
+            let Some(connection) = connected(end.connection) else {
+                continue;
+            };
+            for place in &self.seats {
+                if let Some(seat) = place.get().filter(|s| s.connection == end.connection) {
+                    let is_stuck = end.is_stuck;
+                    place.set(Some(Seat { is_stuck, ..seat }));
+                }
             }
+            connection.disconnect();
         }
         let has_ended = |phone: &mut Connection<'_, Pool>| !phone.is_connected();
         drop(self.dropped.borrow_mut().take_if(has_ended));
@@ -437,7 +525,7 @@ impl<S, L: Link, const N: usize, const C: usize, const K: usize>
         let claimed = key::identity(claim.is_random, claim.address, claim.resolving_key);
         let known = self.known.borrow();
         let known = known.iter().flatten().map(Key::identity);
-        let here = self.seats.iter().filter_map(Cell::get);
+        let here = self.seats.iter().filter_map(Cell::get).map(|seat| seat.who);
         let mut others = known.chain(here).filter(|who| !who.match_identity(&own));
         claimed.match_identity(&own) && !others.any(|who| who.match_identity(&claimed))
     }
@@ -594,41 +682,61 @@ impl<'a> Phone<'a> {
     /// Waits for the next event. Reads and subscriptions are answered in here, so a program has to call
     /// this again and again, even if it does not care about events.
     ///
-    /// It can be given up while it waits, for example with `select`, and loses nothing. Only with many
-    /// notifications still on their way, an answer to the phone can get lost.
+    /// It can be given up while it waits, for example with `select`, and loses nothing. It takes a question of
+    /// the phone only when there is room for the answer.
     ///
     /// After a long pause between two calls, all events about pairing and [`Event::Known`] can be missing,
     /// and the end can have the reason [`Reason::UNKNOWN`]. The end itself is never missing.
     pub async fn next(&self) -> Event<'a> {
+        poll_fn(|cx| self.poll_next(cx)).await
+    }
+
+    /// Nothing can be given up in the middle of this, so there is always somebody who has the message.
+    fn poll_next(&self, cx: &mut Context) -> Poll<Event<'a>> {
+        let phone = self.gatt.raw();
         loop {
-            // The host keeps only two events, and forgets the end if there is no room for it. So this looks at
-            // the connection too, but only when no event is left. While one can still get lost, there are
-            // others, and they wake this task.
-            let ended = poll_fn(|_| match self.gatt.raw().is_connected() {
-                true => Poll::Pending,
-                false => Poll::Ready(()),
-            });
-            let event = match select(self.gatt.next(), ended).await {
-                Either::First(event) => event,
-                Either::Second(()) => return Event::Disconnected(Reason::UNKNOWN),
+            // The program hears of the end even if there is no room, and of everything about pairing.
+            let is_connected = phone.is_connected();
+            let has_room = is_connected && self.offer.poll_room(phone, Kind::Answer, cx).is_ready();
+            let news = match has_room {
+                true => pin!(self.gatt.next()).poll(cx).map(News::from),
+                false => pin!(phone.next()).poll(cx).map(News::from),
             };
-            let event = match event {
-                GattConnectionEvent::Disconnected { reason } => {
-                    return Event::Disconnected(Reason(reason.into_inner()));
+            let event = match news {
+                Poll::Ready(News::Ended(reason)) => return Poll::Ready(self.ended(reason)),
+                Poll::Ready(News::Paired) => {
+                    return Poll::Ready(self.known().map_or(Event::Paired, Event::Known));
                 }
-                GattConnectionEvent::PairingComplete { .. } => {
-                    return self.known().map_or(Event::Paired, Event::Known);
+                Poll::Ready(News::PairingFailed) => return Poll::Ready(Event::PairingFailed),
+                Poll::Ready(News::Other) => continue,
+                Poll::Ready(News::Question(event)) => event,
+                // The host keeps only two events, and forgets the end if there is no room for it. So this looks
+                // at the connection too, but only when no event is left. While one can still get lost, there
+                // are others, and they wake this task.
+                Poll::Pending if !is_connected => {
+                    return Poll::Ready(self.ended(Reason::UNKNOWN));
                 }
-                GattConnectionEvent::PairingFailed(_) => return Event::PairingFailed,
-                GattConnectionEvent::Gatt { event } => event,
-                _ => continue,
+                Poll::Pending => {
+                    if has_room {
+                        self.offer.note(phone, Note::NothingToRead);
+                    }
+                    return Poll::Pending;
+                }
             };
+            self.offer.note(phone, Note::Read);
             let reply = match event {
                 GattEvent::Write(write) => {
                     let handle = write.handle();
                     let check = |_, bytes: &[u8]| (self.offer.check(handle, bytes), bytes.len());
                     match write.with_data(check) {
-                        (Some(true), _) => return Event::Write(Write(write)),
+                        (Some(true), _) => {
+                            return Poll::Ready(Event::Write(Write {
+                                event: Some(write),
+                                phone: phone.clone(),
+                                offer: self.offer,
+                                refusal: None,
+                            }));
+                        }
                         // A subscription, which always has two bytes. The host would take fewer. They can come
                         // from a phone that remembers a value at this handle.
                         (None, 2) => write.accept(),
@@ -642,8 +750,25 @@ impl<'a> Phone<'a> {
                 }
                 event => event.accept(),
             };
-            send(reply).await;
+            answer(self.offer, phone, reply);
         }
+    }
+
+    fn ended(&self, reason: Reason) -> Event<'a> {
+        Event::Disconnected(match self.offer.is_stuck(self.seat) {
+            true => Reason::STUCK,
+            false => reason,
+        })
+    }
+
+    /// Waits until the connection has ended, and leaves everything else to [`Phone::next`]. That has to follow
+    /// and gives the reason.
+    pub async fn has_ended(&self) {
+        poll_fn(|_| match self.gatt.raw().is_connected() {
+            true => Poll::Pending,
+            false => Poll::Ready(()),
+        })
+        .await;
     }
 
     /// The place of this phone in what [`Device::know`] was last given, if the connection is encrypted with
@@ -664,17 +789,36 @@ impl<'a> Phone<'a> {
 
     /// Changes what phones read, and sends it to this one if it has subscribed. Says whether it was sent.
     /// That does not mean that it has arrived.
+    ///
+    /// It waits while too much for this phone is still on its way, and longer while the phone pairs. If it is
+    /// given up meanwhile, nothing is sent, but the value has changed. A phone that takes nothing for 4 seconds is
+    /// disconnected.
     pub async fn notify<T: AsGatt>(&self, value: &Value<T>, new: &T) -> Result<bool, Error> {
         let bytes = new.as_gatt();
         if bytes.len() > self.longest() {
             return Err(Error::TooLong);
         }
-        value.at.notify_raw(&self.gatt, bytes, true).await?;
-        Ok(value.at.should_notify(&self.gatt))
+        self.offer.set(&value.at, bytes)?;
+        if !self.has_subscribed(value) {
+            return Ok(false);
+        }
+        let phone = self.gatt.raw();
+        poll_fn(|cx| self.offer.poll_room(phone, Kind::News, cx)).await;
+        if !phone.is_connected() {
+            return Err(Error::Host(HostError::Disconnected));
+        }
+        value.at.notify_raw(&self.gatt, bytes, false).await?;
+        self.offer.note(phone, Note::Sent);
+        Ok(self.has_subscribed(value))
+    }
+
+    /// Whether [`Phone::notify`] would send this value to the phone.
+    pub fn has_subscribed<T>(&self, value: &Value<T>) -> bool {
+        value.at.should_notify(&self.gatt)
     }
 
     /// The most bytes that a notification to this phone can hold. It is 20 until the phone has asked for
-    /// more, which most do right after they connect, and 248 at most.
+    /// more, which most do right after they connect, and 244 at most.
     pub fn longest(&self) -> usize {
         // The host puts a byte for the kind and two for the value in front of it.
         usize::from(self.gatt.raw().att_mtu()) - 3
@@ -687,33 +831,104 @@ fn guesses(request: AttClient) -> bool {
     matches!(request, AttClient::Request(AttReq::FindByTypeValue { att_type, .. }) if att_type != SERVICE)
 }
 
-async fn send(reply: Result<Reply<'_, Pool>, HostError>) {
-    // It fails if the memory for packets is full. The phone gets no answer then, and gives up.
-    if let Ok(reply) = reply {
-        reply.send().await;
+/// What comes from the host for one phone.
+enum News<'a> {
+    Ended(Reason),
+    Paired,
+    PairingFailed,
+    Other,
+    Question(GattEvent<'a, 'a, Pool>),
+}
+
+impl<'a> From<GattConnectionEvent<'a, 'a, Pool>> for News<'a> {
+    fn from(event: GattConnectionEvent<'a, 'a, Pool>) -> Self {
+        match event {
+            GattConnectionEvent::Disconnected { reason } => {
+                Self::Ended(Reason(reason.into_inner()))
+            }
+            GattConnectionEvent::PairingComplete { .. } => Self::Paired,
+            GattConnectionEvent::PairingFailed(_) => Self::PairingFailed,
+            GattConnectionEvent::Gatt { event } => Self::Question(event),
+            _ => Self::Other,
+        }
     }
 }
 
+impl From<ConnectionEvent> for News<'_> {
+    fn from(event: ConnectionEvent) -> Self {
+        match event {
+            ConnectionEvent::Disconnected { reason } => Self::Ended(Reason(reason.into_inner())),
+            ConnectionEvent::PairingComplete { .. } => Self::Paired,
+            ConnectionEvent::PairingFailed(_) => Self::PairingFailed,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Sends an answer. There is room for it, except perhaps for one that nobody has waited for.
+fn answer(offer: &dyn Offer, to: &Connection<'_, Pool>, reply: Result<Reply<'_, Pool>, HostError>) {
+    let sent = reply.and_then(Reply::try_send);
+    let is_lost = matches!(sent, Err(HostError::OutOfMemory));
+    offer.note(to, if is_lost { Note::Lost } else { Note::Sent });
+}
+
 /// A phone writes a value.
-pub struct Write<'a>(WriteEvent<'a, 'a, Pool>);
+///
+/// The phone hears of it when this is dropped, in whatever way. A phone that misses that could not write
+/// anything more, so nothing here can lose it.
+pub struct Write<'a> {
+    /// `None` only at the very end.
+    event: Option<WriteEvent<'a, 'a, Pool>>,
+    phone: Connection<'a, Pool>,
+    offer: &'a dyn Offer,
+    refusal: Option<AttErrorCode>,
+}
 
 impl Write<'_> {
     /// What it writes, if it is to this value.
     pub fn get<T: FromGatt>(&self, value: &Value<T>) -> Option<T> {
-        let same = self.0.handle() == value.at.handle;
-        let read = || self.0.with_data(|_, bytes| T::from_gatt(bytes).ok());
+        let event = self.event.as_ref()?;
+        let same = event.handle() == value.at.handle;
+        let read = || event.with_data(|_, bytes| T::from_gatt(bytes).ok());
         same.then(read).flatten()
     }
 
-    /// From now on, phones read what this one has written. Tells the phone, if it wants an answer. Dropping
-    /// the event does the same, but cannot wait for a place among the packets on their way.
+    /// From now on, phones read what this one has written. Tells the phone, if it wants an answer.
+    ///
+    /// It waits while too much for this phone is still on its way. If it is given up, or if the event is just
+    /// dropped, the same happens without waiting.
     pub async fn accept(self) {
-        send(self.0.accept()).await;
+        poll_fn(|cx| self.offer.poll_room(&self.phone, Kind::Answer, cx)).await;
     }
 
-    /// The value stays as it was. Tells the phone that it is not allowed, if it wants an answer.
-    pub async fn refuse(self) {
-        send(self.0.reject(AttErrorCode::VALUE_NOT_ALLOWED)).await;
+    /// The value stays as it was. Tells the phone that it is not allowed, if it wants an answer. Giving this up
+    /// changes nothing about that.
+    pub fn refuse(self) -> impl Future<Output = ()> {
+        self.refuse_with(AttErrorCode::VALUE_NOT_ALLOWED)
+    }
+
+    /// The same, but tells the phone that it first has to subscribe to the value with the answers. Bluetooth has
+    /// an error for that. See [`Phone::has_subscribed`].
+    pub fn refuse_without_subscription(self) -> impl Future<Output = ()> {
+        self.refuse_with(AttErrorCode::CCCD_IMPROPERLY_CONFIGURED)
+    }
+
+    fn refuse_with(mut self, why: AttErrorCode) -> impl Future<Output = ()> {
+        // Now, and not when somebody waits for it.
+        self.refusal = Some(why);
+        self.accept()
+    }
+}
+
+impl Drop for Write<'_> {
+    fn drop(&mut self) {
+        if let Some(event) = self.event.take() {
+            let reply = match self.refusal {
+                None => event.accept(),
+                Some(why) => event.reject(why),
+            };
+            answer(self.offer, &self.phone, reply);
+        }
     }
 }
 
@@ -724,6 +939,13 @@ pub struct Reason(pub u8);
 impl Reason {
     /// The program was too slow to find out.
     pub const UNKNOWN: Self = Self(0x1F);
+    /// The device has ended it, because the phone took no packets for 4 seconds, or asked more and more
+    /// without waiting for the answers. In Bluetooth, this is "no answer in time".
+    ///
+    /// A phone that meets the device only every 2 seconds has no reserve in these 4 seconds. One packet that is lost
+    /// on the air ends its connection too. So does a [`Write`] that the program drops without [`Write::accept`]
+    /// or [`Write::refuse`], if there is no memory for the answer at that moment.
+    pub const STUCK: Self = Self(0x22);
 
     /// Neither side wanted it, for example because the phone is too far away. An unknown reason does not
     /// count.
@@ -764,8 +986,9 @@ where
         assert!(L::CONNECTIONS <= MOST_CONNECTIONS);
         assert!(K == 0 || K == PHONES);
         assert!(K == S::REMEMBER && T == C + K);
+        assert!(trouble_host::config::DEFAULT_PACKET_POOL_SIZE == DEFAULT_PACKETS);
     }
-    let hci = &Hci::new(bluetooth.0).for_device();
+    let hci = &Hci::new(bluetooth.0).for_device(C as u8, unread(C));
     if K > 0 {
         hci.ask_about_claims();
     }
@@ -801,10 +1024,11 @@ where
     let mut work = pin!(work(&device));
     // The host is polled right before this, so nobody that it lets in stays unserved.
     let work = poll_fn(|cx| {
+        hci.has_turn();
         let result = work.as_mut().poll(cx);
         device.turn_away();
         offered.tidy();
-        // The next turn comes when a pairing has taken too long.
+        // The next turn comes when a pairing has taken too long, or a phone takes nothing.
         if let Some(end) = hci.look_at() {
             let _ = pin!(Timer::at(end)).poll(cx);
         }

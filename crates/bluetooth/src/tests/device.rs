@@ -24,7 +24,7 @@ fn message(connection: u8, message: &[u8]) -> Vec<u8> {
 
 /// A device with one phone.
 pub(super) fn device(wires: &Wires) -> Hci<&Wires> {
-    let hci = Hci::new(wires).for_device();
+    let hci = Hci::new(wires).for_device(1, 8);
     hci.allow_pairing_until(Instant::MAX);
     let mut connected = [0; 34];
     connected[..6].copy_from_slice(&[4, 0x3E, 31, 10, 0, 1]);
@@ -263,7 +263,11 @@ fn a_phone_that_is_dropped_while_it_pairs_leaves_nothing() {
         assert_eq!(all(&hci), [failed]);
         assert_eq!(hci.to_end(), None, "the program has not taken it yet");
         hci.served(phone());
-        assert_eq!(hci.to_end(), Some(phone()));
+        let end = End {
+            connection: phone(),
+            is_stuck: false,
+        };
+        assert_eq!(hci.to_end(), Some(end));
         assert_eq!(hci.to_end(), None);
         assert!(all(&hci).is_empty());
     }

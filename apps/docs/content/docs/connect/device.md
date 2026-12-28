@@ -96,7 +96,9 @@ A value with `notify` can go to the phone without being asked for. It is only se
 let sent = phone.notify(&lamp.light.on, &true).await?;
 ```
 
-To do something else while waiting for the phone, use `select` from [`auris::embassy_futures`](../sdk/reference/decorators.md#the-packages-of-embassy).
+`notify` waits while too much for this phone is still on its way. `phone.has_subscribed(&lamp.light.on)` says before whether it would be sent.
+
+To do something else while waiting for the phone, use `select` from [`auris::embassy_futures`](../sdk/reference/decorators.md#the-packages-of-embassy). It can give up `next`, `accept` and `refuse` at any time. The phone still gets its answer.
 
 ## Who may pair
 
@@ -150,6 +152,16 @@ The `auris` package has no storage for programs yet, so this is only for those w
 
 In the `bluetooth` example, a second connection takes 896 bytes more of the main data RAM. The controller allows 3, and more do not compile. What it needs itself for a second phone was not measured.
 
+A phone that is slow or means harm does not keep the others waiting:
+
+- Each phone has its own share of the packets on their way. With more `connections`, the share is smaller, so one phone may get fewer notifications in a second.
+- A phone that takes nothing for 4 seconds, while something is there for it, is disconnected. So is one that asks more and more without waiting for the answers. The program hears `Event::Disconnected(Reason::STUCK)`.
+- This can also happen to a good phone. One that meets the device only every 2 seconds has no reserve: it goes if one packet is lost on the air. And always call `accept` or `refuse` for a write. If you only drop it, and there is no memory for the answer, the connection ends too.
+- While a phone pairs, `notify` may wait until the pairing is over.
+- If a phone writes faster than the program reads, writes without an answer get lost. Use `write` for what must arrive.
+
+This was tested on a computer with simulated phones, not on an ESP32. It needs at least 3 places for each phone in the controller, and nobody has checked yet how many the ESP32 has. With fewer, a phone that takes nothing can keep the others waiting for up to 4 seconds. [How it works](../../../../../proposals/bluetooth-api.md#when-a-phone-takes-nothing)
+
 ## When you change the values
 
 A phone remembers the services and values of a device, and the number of each one, its **handle**. If a new version of your program adds, removes or moves a value, those numbers can change.
@@ -167,8 +179,8 @@ Add a new value at the end of the last service. Then the older ones keep their n
 
 | | |
 |---|---|
-| Flash | 404 KiB for the whole `bluetooth` example. `remember` adds about 7 KiB, without the part that stores |
-| Main data RAM | 59,580 bytes in that example, with all stacks. `remember` adds 384 |
+| Flash | 409 KiB for the whole `bluetooth` example. `remember` adds about 7 KiB, without the part that stores |
+| Main data RAM | 59,196 bytes in that example, with all stacks. `remember` adds 384 |
 | Upper data RAM | 49,152 bytes, for the radio |
 | Stack of the thread | 24 KiB. Pairing needs the most: 11,872 bytes in the example, [on the ESP32 with an iPhone](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-7647d94.txt). In a small device with one connection, the rest has room for a copy of the Bluetooth host that the compiler can put there. [Some need more](#when-24-kib-is-not-enough) |
 
@@ -190,7 +202,7 @@ No program checks this for you. `scripts/check.sh` calculates it only for two sm
 - Subscriptions that stay. A known phone has to subscribe again on each connection
 - A message to known phones that the layout has changed
 - A code to type in when pairing
-- Values over 248 bytes in one write or notification
+- Values over 244 bytes in one write or notification
 - More than 9 values with `notify` in one device. They do not compile
 - A name that changes while the program runs
 - The side of the phone: a device cannot connect to another one

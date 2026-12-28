@@ -75,9 +75,9 @@ For two phones, run it twice: `join(serve(device), serve(device))`. The whole pr
   that.
 - **Call `next` again and again.** Everything is sent in there, and there the time is measured. A program that
   stops calling it keeps the phone and its place.
-- **`next` may be given up**, for example with `select`. The session goes on where it was. But if many packets are
-  still on their way, the confirmation of a write gets lost, and that phone can write nothing more. So send the next
-  thing on `Next::Sent`, and give up seldom.
+- **`next` may be given up**, for example with `select`. The session goes on where it was, and nothing gets lost.
+- **The app has to subscribe to the replies before it says Hello.** If it does not, the device refuses the write with
+  the Bluetooth error 0xFD and takes nothing. The app can subscribe and then say Hello again.
 - **Answers:** `session.answer` for a short one, `session.write` for what `reply`, `State::next` or `tell` write,
   and `session.telemetry` for `Readings::next`. The last two do nothing for a phone without a proof. All three say
   whether there was room. If not, try again after `Next::Sent`.
@@ -94,7 +94,11 @@ The device disconnects a phone that has not done this in time. `Next::Ended` say
 | Encrypt the connection | 30 s |
 | Say Hello | 5 s |
 | Prove who it is. Not possible yet, so every phone ends here | 60 s |
-| Take the next frame, while one waits for it. [Another phone](../proposals/connect-protocol.md#what-the-way-over-bluetooth-had-to-decide) can be the cause | 5 s for each |
+| Take the next packet, while one is there for it | 4 s for each |
+
+The last one is [in every Bluetooth program](../proposals/bluetooth-api.md#when-a-phone-takes-nothing), and gives
+`Ended::Stuck`. So does a phone that asks more and more without waiting for the answers. Other phones
+notice nothing, if the controller has at least 3 places for each phone.
 
 A program that uses `crates/protocol` without this has to measure the times itself. They are in `limits`.
 

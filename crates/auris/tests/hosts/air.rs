@@ -4,13 +4,16 @@
 use super::alloc::{collections::VecDeque, vec::Vec};
 use core::{
     cell::{Cell, RefCell},
+    future::Future,
+    pin::pin,
     task::{Context, Poll, Waker},
 };
 
+use auris::embassy_time::{Duration, Instant, Timer};
 use auris_bluetooth::{Link, Refused};
 
-/// How many phones there are.
-const PHONES: usize = 2;
+/// How many phones there are at most.
+const PHONES: usize = 3;
 /// The number of the connection with the first phone. The others follow. Both ends use the same.
 const CONNECTION: u8 = 0x40;
 /// The device has the address 0, and the phones 1, 2 and so on.
@@ -47,6 +50,11 @@ pub struct Side {
     pub held: RefCell<Option<Vec<Vec<u8>>>>,
     /// The phone does not confirm that the device ends the connection, so it goes on.
     pub ignores_end: Cell<bool>,
+    /// The driver takes one packet at a time, and needs so many microseconds for each. 0 for no limit.
+    pub takes_time: Cell<u32>,
+    ready_at: Cell<u64>,
+    /// How many packets of data the controller has room for. 0 for the usual number.
+    pub places: Cell<u8>,
     key: Cell<Option<[u8; 16]>>,
     random: Cell<u8>,
 }
@@ -143,7 +151,10 @@ impl Controller<'_> {
             // Bluetooth 4.2, by nobody.
             0x1001 => done(&[0, 8, 14, 0, 8, 0xFF, 0xFF, 1, 0]),
             0x1009 => done(&[&[0], &address(self.me)[..]].concat()),
-            0x2002 => done(&[0, 251, 0, 10]),
+            0x2002 => {
+                let places = me.places.get();
+                done(&[0, 251, 0, if places > 0 { places } else { 10 }]);
+            }
             0x200F => done(&[0, 12]),
             0x0C33 => {
                 let [251, 0, 0, packets, 0, 0, 0] = *settings else {
@@ -239,7 +250,17 @@ impl Link for Controller<'_> {
         Poll::Ready(data)
     }
 
-    fn poll_send(&self, _: &mut Context, packet: &[u8]) -> Poll<Result<(), Refused>> {
+    fn poll_send(&self, cx: &mut Context, packet: &[u8]) -> Poll<Result<(), Refused>> {
+        let time = self.me().takes_time.get();
+        if time > 0 {
+            let ready_at = Instant::from_ticks(self.me().ready_at.get());
+            if Instant::now() < ready_at {
+                let _ = pin!(Timer::at(ready_at)).poll(cx);
+                return Poll::Pending;
+            }
+            let next = Instant::now() + Duration::from_micros(time.into());
+            self.me().ready_at.set(next.as_ticks());
+        }
         match packet {
             [1, low, high, length, settings @ ..] => {
                 assert_eq!(settings.len(), usize::from(*length));

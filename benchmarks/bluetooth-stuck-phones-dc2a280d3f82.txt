@@ -1,0 +1,19 @@
+What it costs that no phone can keep the others waiting. Built on 28 December 2026.
+settings builds: before at e5386b236f3a, after at dc2a280d3f82, examples `bluetooth` and `connect`, profile micro
+settings compiler and image: as in bluetooth-api-125b27cdd7a7.txt
+NOT RUN ON A BOARD, and no phone has tried it. These are sizes from the build
+
+SIZES in bytes
+                                  bluetooth                  connect
+                               before    after  more     before    after  more
+image                          413776   418976  5200     419280   424304  5024
+code in flash                  310020   315180  5160     315464   320372  4908
+constants in flash              40664    40712    48      40888    41000   112
+main data RAM, zeroed at start  51204    51332   128      61060    60676  -384
+stack that pairing needs        11952    12016    64      12720    12800    80  calculated
+stack of the thread             24576    24576     0      28672    28672     0
+
+The stack is what scripts/bluetooth_stack.py calculates. `bluetooth` allows one phone, `connect` two.
+
+NOT KNOWN: how many packets the controller of the ESP32 has room for. The share of each phone depends on it. The tests
+on the computer used 10 for all phones together.

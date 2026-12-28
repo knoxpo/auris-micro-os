@@ -93,8 +93,8 @@ least one byte of the message. All other values of the first byte are refused.
 | 247 and more | 244 | 241 | 243 | 15,550 |
 
 - **MTU.** The phone asks for a larger MTU, and each side uses what was agreed. Everything has to
-  work with 23 as well. TrouBLE 0.7.0, as Auris builds it with packets of 255 bytes, agrees to at
-  most 251. A frame still has at most 244 bytes, because a longer one needs two packets on the air.
+  work with 23 as well. The device agrees to at most 247. So a frame has at most 244 bytes, because a
+  longer one needs two packets on the air.
 - **Never longer than one frame.** TrouBLE cuts a notification that is too long, without an error,
   so the sender has to stay within the MTU. The long writes of Bluetooth (prepare and execute) are
   off. The app must not let its library split a write.
@@ -548,12 +548,13 @@ channel is needed for that.
 **The limits for encryption, Hello and the proof are built** in `crates/connect`, which disconnects the phone.
 No phone can end the last stage yet, so the device ends each connection after at most 95 seconds. The place is free
 when the controller confirms that. A phone that does not answer can delay it by its supervision timeout, which it
-chooses and which Bluetooth limits to 32 seconds. The 10 seconds within the proof wait for the proof. One limit was
+chooses and which Bluetooth limits to 32 seconds. The 10 seconds within the proof wait for the proof. Two limits were
 added:
 
 | Time | Default | Then |
 |---|---|---|
-| A frame or the confirmation of a write waits for the Bluetooth host to take it | 5 s | The device disconnects this phone, also if [another one](#what-the-way-over-bluetooth-had-to-decide) is the cause |
+| The phone takes no packet, while one is there for it | 4 s | The device [disconnects this phone](#what-the-way-over-bluetooth-had-to-decide). This is so in every Bluetooth program |
+| A frame or the confirmation of a write waits for the Bluetooth host to take it | 5 s | The same. It can happen if the device has no memory for packets, or if the phone takes only one packet every few seconds while several wait |
 
 The supervision timeout of Bluetooth has to be at least four times the longest flash erase (PRD). 4
 seconds are proposed. The phone has the last word on it.
@@ -664,7 +665,7 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 | Someone who | Can | Cannot |
 |---|---|---|
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
-| Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. By taking no packets, make the other phone wait, lose its messages and [get it disconnected](#what-the-way-over-bluetooth-had-to-decide), also without pairing. Try codes after the button was pressed | Send a command or become the owner |
+| Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. Try codes after the button was pressed | Send a command or become the owner. [Keep the other phone waiting](#what-the-way-over-bluetooth-had-to-decide) by taking no packets |
 | Relays during pairing | Break it off. Read and change messages if they are **not** sealed | Read or change sealed messages |
 | Sees the label and can press the button | Become a user, or the owner if there is none. As a user, steer for as long as he is connected if nobody else wants to. Otherwise a little less than half of the time if both apps ask for the longest time, and [much more](#when-another-phone-asks) if the other app asks for a short one | Take over from an owner, without a factory reset |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
@@ -857,7 +858,7 @@ What is still open:
 - That iPhone and Android ask to pair at the first use, and what they do after a factory reset, when
   only the phone has the old keys.
 - The MTU that each phone really asks for, and the supervision timeout that it accepts. The device can take
-  248 bytes in one notification, and the host cuts off what is longer without a word. So our interface
+  244 bytes in one notification, and the host cuts off what is longer without a word. So our interface
   refuses it.
 - The heap of the radio with two phones, and private addresses on the real controller, as said above.
 
@@ -896,30 +897,33 @@ The owner has not agreed to these answers yet:
 | | Question | Built |
 |---|---|---|
 | 1 | When does the time of a stage start? | Encryption with the connection. Hello when the connection is encrypted. The proof with Welcome. Only the first time counts, so pairing again or a second Hello gives no more time |
-| 2 | What if a phone takes no packets? | The device disconnects it after 5 seconds in which something of Connect waited for it and not one frame went out. Without such an answer, only the limits of the stages count |
-| 3 | What if the phone has not subscribed to the replies? | The answer is lost, also Welcome. The app has to subscribe before Hello |
+| 2 | What if a phone takes no packets? | The device disconnects it after 4 seconds in which something was there for it. If it asks more and more, at once. The other phone notices nothing, if the controller has at least 3 places for each phone |
+| 3 | What if the phone has not subscribed to the replies? | The device refuses the write, with the Bluetooth error 0xFD, and takes nothing. The app subscribes and can then say Hello |
 | 4 | When does the device take the next write? | When the answer before it is with the Bluetooth host |
 | 5 | What may a program send to a phone without a proof? | Nothing. Its code for writing a message is not even called |
 
-**A phone that takes no packets holds up the other one.** The Bluetooth host has one queue of 8 packets for all
-phones. If one phone takes none, the others wait until it is disconnected. If it also goes on writing, the
-memory for packets is full, and what the other phone writes meanwhile is lost, without an answer.
+**A phone that takes no packets harms only itself.** Before, it stopped the one queue of the Bluetooth host for all
+phones, and the good phone could be the one that was disconnected. The package for Bluetooth now counts the packets of
+each phone, gives each a share, and [ends the one that takes nothing](bluetooth-api.md#when-a-phone-takes-nothing).
+That also holds for a phone that has not paired.
 
-**The good phone can be the one that is disconnected.** The layer cannot see whose packets are stuck. The 5 seconds
-count for a phone that waits for something of Connect, whoever is the cause. A phone that has not even paired can
-read the name of the device about 20 times and take no answer. In a test, the good phone sent a request then, and
-was disconnected after 5 seconds. The other one stayed until its 30 seconds for encryption were over, and can come
-back at once. To solve it, the package below has to measure how long the controller holds the packets of each phone.
-A limit for the answers that the package below sends by itself would only shorten the 30 seconds.
+**The end of a phone is noticed at once**, with its real reason, also while a frame or a write waits. So its place is
+free, and it can come back.
 
-**The end of a phone can be noticed late.** While one write of a phone waits, the layer does not hear that the phone
-has gone. That is so if the memory for packets is full, in the middle of a long message, or if the other phone fills
-the queue. Then its place stays taken for up to 5 seconds more, it cannot come back before, and the end can have the
-wrong reason, `Stuck`. The package below has to say whether a phone is still connected.
+**Nothing gets lost if the program gives up `next`.** Each write of the phone is confirmed or refused.
 
-**A confirmation can get lost.** That happens if the program gives up `next` while the queue is full. If the program
-always sends and gives up more often than a packet goes out, it happens each time. A phone that misses a confirmation
-can write nothing more on that connection. The package below has to keep the confirmation until there is a place.
+**Why the device looks whether the phone has subscribed.** Hello counts only once on a connection. Without a
+subscription, Welcome went nowhere, the phone could not ask again, and heard nothing until it was disconnected after a
+minute. The app has to subscribe first, but an app can get the order wrong, and a phone can lose its subscription.
+So this was decided:
+
+- The device checks it for each request frame, before anything else reads the frame. So a refused Hello is not used up.
+- It refuses the write with an error that Bluetooth has for this: 0xFD, "Client Characteristic Configuration
+  Descriptor improperly configured". The format of the messages does not change, and the app hears it at once.
+- The value for requests is only for writes with an answer, so an app that follows this always hears the error.
+- To keep Welcome until the phone subscribes was the other way. It needs memory and one more state for a mistake that
+  the app can simply correct.
+- Telemetry and state need no check. They are not sent to a phone that has not subscribed.
 
 **The program and the phone take turns.** If the program always has something to send, one write of the phone is
 taken after each time. If there was no room for something, the program is told when there is.
