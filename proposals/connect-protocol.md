@@ -310,8 +310,9 @@ compares them.
 ## Requests and replies
 
 1. The phone sends a request with a new number.
-2. The device checks, in this order: length and number, major versions, group and kind, Hello and proof,
-   role, fields, lease, room in the queue. The first check that fails decides the answer.
+2. The device checks, in this order: length of the message and its number, major versions, group and
+   kind, Hello and proof, role, fields, lease, room in the queue. The first check that fails decides the
+   answer. So a number that still waits is `Malformed`, whatever else is wrong with the message.
 3. A command goes into the queue. The program takes it, decides, and answers. **It gets a typed
    value and never a pin** (PRD).
 4. The device sends exactly one reply or `Refused`. Replies may come in another order, and the
@@ -329,7 +330,7 @@ So commands should name a goal (“level 40”) and not a step (“10 more”).
 | Reason | Name | Meaning | Send again? |
 |---|---|---|---|
 | 1 | Unknown | No such group or kind here | No |
-| 2 | Malformed | Wrong length, index or value of a type | No |
+| 2 | Malformed | Wrong length, index, number or value of a type | No |
 | 3 | TooLarge | Longer than Welcome allows | No |
 | 4 | Version | The major versions differ | No |
 | 5 | NotProved | The phone has not proved the label code, or no Hello came | After the proof |

@@ -261,7 +261,7 @@ fn headers_that_are_wrong() {
     assert_eq!(ask(&mut phone, &long), no(0x40, 7, Reason::TooLarge));
 }
 
-/// Role, then fields, then lease, then room. Each message fails in all that follows, too.
+/// The number, then role, then fields, then lease, then room. Each message fails in all that follows, too.
 #[test]
 fn the_order_of_the_checks() {
     let mut user = proved(Role::User);
@@ -277,6 +277,8 @@ fn the_order_of_the_checks() {
         let taken = ask(&mut owner, &message);
         assert!(matches!(taken, Received::Product(..)));
     }
+    let waits = [0x40, 2, 4, 0, 41];
+    assert_eq!(nothing(&mut owner, &waits), Reason::Malformed as u8);
     let short = [0x40, 2, 9, 0, 41];
     assert_eq!(nothing(&mut user, &short), Reason::NotAllowed as u8);
     assert_eq!(nothing(&mut owner, &short), Reason::Malformed as u8);
@@ -289,6 +291,43 @@ fn the_order_of_the_checks() {
     let good = bytes(9, &title);
     assert_eq!(nothing(&mut owner, &good), Reason::NeedsLease as u8);
     assert_eq!(ask(&mut owner, &good), no(0x40, 9, Reason::Busy));
+}
+
+/// The number is checked first, so whatever else is wrong with the message, the answer is the same.
+#[test]
+fn a_number_that_still_waits_is_malformed() {
+    let mut phone = proved(Role::User);
+    let _ticket = match ask(&mut phone, &bytes(7, &GetDevice)) {
+        Received::Auris(ticket, _) => ticket,
+        other => panic!("{other:?}"),
+    };
+    let title = Texts {
+        title: "",
+        data: &[],
+    };
+    let messages = [
+        (bytes(7, &GetDevice), "nothing else"),
+        (bytes(7, &hello([1, 0], MINE)), "a second Hello"),
+        (vec![0x40, 99, 7, 0], "the kind"),
+        (bytes(7, &title), "the role"),
+        (vec![0x40, 1, 7, 0], "the length of the fields"),
+        (vec![1, 2, 7, 0], "the length of the fields"),
+        (vec![0x40, 126, 7, 0, 2], "the fields"),
+    ];
+    for (message, wrong) in messages {
+        let got: Received<Command> = phone.receive(&message, |_| panic!("asked for a lease"));
+        assert_eq!(got, no(message[0], 7, Reason::Malformed), "{wrong}");
+    }
+    // The same with a missing lease.
+    let mut owner = proved(Role::Owner);
+    let _ticket = ask(&mut owner, &bytes(7, &GetDevice));
+    let message = bytes(7, &title);
+    let got: Received<Command> = owner.receive(&message, |_| false);
+    assert_eq!(got, no(0x40, 7, Reason::Malformed));
+    // Another number shows that the lease would have been missing.
+    let message = bytes(8, &title);
+    let got: Received<Command> = owner.receive(&message, |_| false);
+    assert_eq!(got, no(0x40, 8, Reason::NeedsLease));
 }
 
 #[test]

@@ -144,8 +144,9 @@ impl Connection {
         self.role = proof.0;
     }
 
-    /// Checks one message of the phone, in this order: header, version, group and kind, Hello and
-    /// proof, role, fields, lease, requests that wait. The first that fails decides the answer.
+    /// Checks one message of the phone, in this order: length, header and number, version, group
+    /// and kind, Hello and proof, role, fields, lease, room for a request that waits. The first that
+    /// fails decides the answer.
     ///
     /// `holds` says whether this phone holds the lease of a scope. Without leases, it is `|_| false`.
     pub fn receive<'a, C: Requests<'a>>(
@@ -179,7 +180,8 @@ impl Connection {
             kind,
             number,
         } = header;
-        if number == 0 {
+        // 0 stands for a free place, so it is not looked for there.
+        if number == 0 || self.open.contains(&number) {
             return Err(Reason::Malformed);
         }
         if (group, kind) == (Hello::GROUP, Hello::KIND) {
@@ -224,9 +226,6 @@ impl Connection {
         }?;
         if rule.lease.is_some_and(|scope| !holds(scope)) {
             return Err(Reason::NeedsLease);
-        }
-        if self.open.contains(&number) {
-            return Err(Reason::Malformed);
         }
         let free = self.open.iter_mut().find(|open| **open == 0);
         *free.ok_or(Reason::Busy)? = number;
