@@ -830,11 +830,15 @@ impl<'a> Phone<'a> {
         self.offer.heard(self.seat).unwrap_or(Instant::MIN)
     }
 
-    /// How strong the last packet from the phone has arrived, in dBm. All values are negative: -50 is strong, and
-    /// below -90 is weak. `None` if the controller does not know, or if the phone has gone.
+    /// How strong the packets of the phone arrive, in dBm: -50 is strong, and below -90 is weak. `None` if the
+    /// controller does not know, or if the phone has gone.
     ///
-    /// Asks the controller with one short command each time, and never by itself. Once in a second is enough: the
-    /// value does not fall while nothing arrives, so also look at [`Phone::heard`]. It can be given up at any time.
+    /// It is probably the value of the last packet that arrived. That was not checked on the ESP32. Then it does not
+    /// fall while nothing arrives, so also look at [`Phone::heard`]. Lost packets have no value, so a weak connection
+    /// can look better than it is.
+    ///
+    /// Asks the controller with one short command each time, and never by itself. Once in a second is enough. It can
+    /// be given up at any time.
     ///
     /// Only with the feature `bluetooth-signal` of the package `auris`.
     #[cfg(feature = "signal")]

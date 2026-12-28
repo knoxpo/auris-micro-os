@@ -1,6 +1,6 @@
 # Lost connections
 
-Two connections between the `bluetooth` example and an iPhone were lost. **The cause is not known.** This page says what is left as a cause, and how a person with an iPhone can find out more in two or three runs.
+Two connections between the `bluetooth` example and an iPhone were lost. **The cause is not known.** This page says what is left as a cause, and how a person with an iPhone can find out more in a few runs.
 
 ## What is known
 
@@ -14,7 +14,8 @@ Two connections between the `bluetooth` example and an iPhone were lost. **The c
 - Reason 8 means: the radio of the board heard nothing from the phone for too long. It does not say who is to blame.
 - In phase 2, that time was 720 ms, with a meeting every 30 ms. For the two losses it was not printed.
 - The strength of the signal was not measured in these runs. In [another run](../benchmarks/bluetooth-reference-iphone.txt) on the day of phase 2 it was -82 to -99 dBm, which is very weak.
-- Nobody wrote down what the iPhone was doing at the two losses.
+- **Reported, not proven:** at about 23:30 on 28 December, nRF Connect was in the background and a video was playing on the iPhone. If the time is right, it is about the loss of 7a1b427: by the times of the commits, that one fell between 23:18 and 23:40, and the one of 7647d94 before 21:38. It still has to be confirmed with the person who had the phone.
+- Not known: how far away the iPhone was then, whether the video came over Wi-Fi or mobile data, and whether headphones were used. For the loss of 7647d94, nothing about the iPhone is known. The same goes for the good hour of phase 2.
 - These are too few runs to say that the newer versions are worse. If all versions were equal, both losses would still fall into the newer runs in about 28 of 100 cases. That is a rough sum.
 
 ## What is left as a cause
@@ -22,8 +23,8 @@ Two connections between the `bluetooth` example and an iPhone were lost. **The c
 | Cause | How likely | Why |
 |---|---|---|
 | The signal was too weak or disturbed | High | It was very weak on another day, and a gap of 720 ms may be enough |
-| The iPhone went silent: carried away, Bluetooth or flight mode switched, busy with something else | Medium | It looks the same to the board. Nothing in our code can rule it out |
-| The board held up its own radio for hundreds of milliseconds | Low | Nobody had measured it. No code was found that does this |
+| The iPhone went silent: carried away, Bluetooth or flight mode switched, busy with something else, such as Wi-Fi or sound for a video | Medium | It looks the same to the board. Nothing in our code can rule it out. A video was reported for one loss, but nobody has shown that it matters |
+| The board held up its own radio, or the thread of its controller, for hundreds of milliseconds | Low | Nobody had measured it. No code was found that does this |
 | The radio of the board drifted away from the right frequency | Low | We calibrate only at the start. Phase 2 did the same and held for an hour |
 | The phone changed the timing, and the board missed that | Low | The example did not show changes. The good hour had none |
 
@@ -67,32 +68,37 @@ the connection was LOST after 95 s: Reason(8)
 
 | Line | What it means |
 |---|---|
-| `signal` | -50 is strong, below -90 is weak. `?` means that the controller did not know. It belongs to the last packet that arrived, so it does not fall during the silence itself |
+| `signal` | -50 is strong, below -90 is weak. `?` means that the controller did not know. It is probably the value of the last packet that arrived, so it would not fall during the silence itself. That was not checked on the ESP32. A lost packet has no value, so a weak connection can look better than it is |
 | `last heard` | When the phone last took a number or sent something. The board sends one number each second to a phone that has subscribed. So up to one second more than the time in `timing` is normal at a loss. Without a subscription, it says little |
-| `timing` | How often the two meet, and after how much silence the connection is lost |
+| `timing` | How often the two meet, and after how much silence the connection is lost. Only changes that the board has heard and made are printed. Changes of the radio channels are never printed |
 | `longest pause of the radio` | The longest time without an interrupt of the radio. **Compare it with run 1.** We do not know yet what is normal while nothing arrives |
+
+The pause only covers interrupts. It does not show a controller thread that is held up while the interrupts go on. It also does not show a radio that is served in time, but listens at the wrong moment, on the wrong channel or on a wrong frequency.
 
 | What you see right before the loss | What it points to |
 |---|---|
 | The signal is weak or falls | The distance, or something between the two |
-| The signal is strong, and the pauses are as in run 1 | The phone went silent, or a sudden disturbance. These lines cannot separate the two |
-| A pause of hundreds of milliseconds that run 1 does not show | The board held up its own radio |
+| The signal is strong, and the pauses are as in run 1 | The phone went silent, there was a sudden disturbance, or the board listened at the wrong time, on the wrong channel or frequency, or with a controller thread that was held up. These lines cannot separate them. Go to run 5 |
+| A pause of hundreds of milliseconds that run 1 does not show | The board probably held up its own radio |
 | A new `timing` one or two seconds before, with a strong signal | The change of the timing |
-| The signal gets weaker for many minutes, though nothing moves | The frequency of the board, perhaps because it gets warm |
+| No new `timing` | Nothing. If the board missed a change, it prints nothing. Only a sniffer can show that |
+| The signal gets weaker for many minutes, though nothing moves | Perhaps the frequency of the board, because it gets warm |
 
 ## The plan
 
 You need the board, an iPhone with nRF Connect, a clock and a note. Write down the time of everything that you do with the phone.
 
-Start each run like this. Without a last word in the command, it does not stop after an hour:
+Start each run like this, with a new file for each run: `run-1.log`, `run-2.log` and so on. The same name again would delete the run before, and run 1 is needed to compare. Without a last word in the command, it does not stop after an hour:
 
 ```bash
-scripts/run.sh bluetooth 11000 | tee run.log
+scripts/run.sh bluetooth 11000 | tee run-1.log
 ```
+
+The log has no clock times, only seconds since the start of the board. So write down the clock time at which the first line `after 60 s` appears. Then your notes can be matched with the log.
 
 Then connect, read the value, allow the pairing and subscribe, as in [Connect an iPhone](../apps/docs/content/docs/connect/first-connection.md). Check that `numbers sent` grows.
 
-In runs 2 and 3, plug the iPhone in, and set Auto-Lock to Never. Leave nRF Connect open in front. Do not touch, move or cover the phone or the board. No calls, no headphones, no other Bluetooth. If the connection is lost, write down the time, connect and subscribe again, and go on.
+In runs 2 to 4, plug the iPhone in, and set Auto-Lock to Never. Do not touch, move or cover the phone or the board. No calls, no headphones, no other Bluetooth. Write down whether Wi-Fi is on, and leave it like that in all runs. If the connection is lost, write down the time, connect and subscribe again, and go on.
 
 ### Run 1: losses on purpose, 20 minutes
 
@@ -100,28 +106,43 @@ Put the phone 0.5 to 1 m from the board, with nothing in between. Do one thing a
 
 1. Leave the phone alone for 3 minutes.
 2. Lock the screen for 3 minutes.
-3. Open another app for 3 minutes.
+3. Open another app for 3 minutes. Then play a video in it for 3 minutes.
 4. Walk away with the phone until the board prints an end. Then come back.
 5. Switch Bluetooth off in the Settings app, not in the Control Center.
 6. Switch flight mode on. Check that this also switches Bluetooth off.
+7. Force the iPhone to restart, next to the board: press volume up, press volume down, then hold the side button until the Apple logo appears.
 
-This shows which of these things give reason 8, and how the lines look when a silent phone is certainly the cause.
+This shows which of these things give reason 8. After steps 5 and 6, the phone may say goodbye first. Then the board prints `ended` and reason 0x13, there was no silence, and the step is no use for comparing. Step 7 probably gives no time for a goodbye. None of this was tried yet.
+
+- **Reason 8 in step 5, 6 or 7:** that is how the lines look when the phone goes silent with a strong signal. Compare later losses with it.
+- **Reason 8 only in step 4:** compare only the pauses with it, not the signal, which is weak there.
+- **Reason 8 nowhere:** there is nothing to compare the pauses with. Then a long pause at a later loss proves nothing.
+
+Also look whether the last values of `signal` stay the same when the phone goes silent. With 720 ms until the loss, there is at most one value in the silence, so this may stay open.
 
 ### Run 2: near and still, 3 hours
 
-Same place, 0.5 to 1 m.
+Same place, 0.5 to 1 m. Leave nRF Connect open in front.
 
-- **A loss:** the signal is not the likely cause any more, if it was strong. Look at the second table above, and go to run 4.
-- **No loss:** go to run 3. If losses came as often as so far, 3 hours without one would happen by chance in about 1 of 200 cases. That is rough, because it comes from two losses.
+- **A loss:** the signal is not the likely cause any more, if it was strong. Look at the second table above, and go to run 5.
+- **No loss:** go to run 3. If losses came as often as so far, 3 hours without one would happen by chance in about 1 of 200 cases. That is rough, because it comes from two losses. It also only holds if the use of the phone does not matter, and at one of the losses the phone was probably used differently. So this run alone does not clear anything.
 
-### Run 3: the old place, up to 3 hours
+### Run 3: near and still, with a video, 3 hours
 
-Put the phone where it was when the connections were lost. Stop after the first loss.
+Everything as in run 2, with one change: nRF Connect is in the background, and a video plays in another app. Check now and then that it still plays, and that `numbers sent` grows.
 
-- **A loss with a weak signal:** the signal is very likely the cause.
-- **No loss:** nothing is shown. The person who had the phone at the old losses should say what they did with it then.
+- **A loss with a strong signal, and none in run 2:** the use of the phone may matter. One run each does not prove it. Repeat runs 2 and 3 in turn, then go to run 5.
+- **No loss:** go to run 4.
 
-### Run 4: only after a loss with a strong signal
+### Run 4: the old place, with a video, up to 3 hours
+
+Everything as in run 3, with one change: put the phone where it was at the loss of 28 December, 23:30. Stop after the first loss.
+
+- **A loss with a weak signal, and none in run 3:** the signal is very likely the cause.
+- **A loss with a strong signal:** go to run 5.
+- **No loss:** nothing is shown.
+
+### Run 5: only after a loss with a strong signal
 
 Record a loss with a Bluetooth sniffer near both. Only that can show whether the iPhone stopped sending or the board stopped hearing. To find out whether the newer version is worse, run 227fd1c and the newest version in turn, at the same place, several times each. The old one does not print the new lines.
 

@@ -117,6 +117,8 @@ static PAUSES: Pauses = Pauses::new();
 ///
 /// The radio works with the phone only if its interrupts are served in time. So a pause of many meetings with the
 /// phone says that something in the device held them up, or that the radio had no reason for one.
+/// Short pauses do not clear the device: its controller thread can be held up while interrupts go on, or the radio can
+/// listen at the wrong time or on the wrong channel.
 pub fn longest_pause() -> Duration {
     Duration::from_micros(PAUSES.take(|| port::now() as u32).into())
 }

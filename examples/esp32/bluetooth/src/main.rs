@@ -11,15 +11,18 @@
 //! to find out why. `docs/lost-connections.md` has a plan for tests with a phone.
 //!
 //! - "timing": how often phone and device meet, and after how long a silence the connection is lost. Printed at the
-//!   start and at each change. A loss right after a change, with a strong signal, points to that change.
+//!   start and at each change. A loss right after a change, with a strong signal, points to that change. A change that
+//!   the device has missed prints nothing.
 //! - "signal": how strong the packets of the phone arrive, asked once in a second. -50 is strong, below -90 is weak.
-//!   Weak or falling before the loss points to the distance or to something between the two. It is the value of the
-//!   last packet, so it stays the same during the silence itself.
+//!   Weak or falling before the loss points to the distance or to something between the two. It is probably the
+//!   value of the last packet that arrived, so it would stay the same during the silence itself. That was not checked
+//!   on the ESP32. Lost packets have no value, so a weak connection can look better than it is.
 //! - "last heard": when the phone last took a number or sent something. While it is subscribed, it takes one each
 //!   second. So up to a second plus the time of the silence is normal at a loss.
 //! - "longest pause of the radio": the longest time without an interrupt of the radio in each second. Much longer than
-//!   usual right before a loss: the device itself may have held up the radio. As usual: it probably did not. What is
-//!   usual while nothing arrives shows a run in which Bluetooth on the phone is switched off on purpose.
+//!   usual right before a loss: the device itself may have held up the radio. As usual: its
+//!   interrupts were served, but it can still have listened at the wrong time or on the wrong channel, or its
+//!   controller thread was held up. What is usual while nothing arrives has to be found out with losses on purpose.
 //!
 //! The controller gets one short question in a second for this. The rest is only read in the memory.
 //!
