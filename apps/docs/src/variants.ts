@@ -5,7 +5,7 @@
  * direction that follows from these sizes, not a decision.
  */
 /** A new project, in KiB. */
-export const programSize = 80;
+export const programSize = 41;
 export const bluetoothSize = 390.9;
 export type Mark = 'Works' | 'Planned' | 'Open' | 'No';
 type Id = 'nano' | 'lite' | 'micro' | 'micro-plus' | 'edge';

@@ -61,6 +61,8 @@ const PROFILES = [
 ];
 const commands = data.commands.map(([name]) => name);
 const help: Record<string, string> = data.help;
+/** The commands of two words, such as those of `ota`. */
+const groups: Record<string, string[][]> = data.groups;
 const options: Record<string, Array<{ name: string; about: string; value: string }>> = data.options;
 const values: Record<string, string[][]> = data.values;
 
@@ -99,7 +101,7 @@ function files({ project, board }: Shell): Record<string, string> {
 
 /** What a board prints after a restart, before its first thread runs. */
 export const bootText = (crash?: string) =>
-  `Auris bootloader 0.0.0\nslot A, version 0.1.0, Fallback${crash ? `\nlast crash: ${crash}` : ''}`;
+  `Auris bootloader 0.1.0-preview.1, number 1\nslot A, version 0.1.0, Fallback${crash ? `\nlast crash: ${crash}` : ''}`;
 
 /** Wrong usage, in the words of the real command. */
 class Refused extends Error {
@@ -143,7 +145,7 @@ function didYouMean(word: string, known: string[]) {
 function find(name: string) {
   if (commands.includes(name)) return name;
   throw new Refused(
-    `there is no command ${name}.${didYouMean(name, commands)} The commands are ${commands.join(', ')}. See auris --help`,
+    `there is no command ${name}.${didYouMean(name, data.names)} The commands are ${data.names.join(', ')}. See auris --help`,
   );
 }
 
@@ -199,9 +201,11 @@ function checkName(name: string, shell: Shell) {
 function checkProfile(id: string) {
   if (id === 'micro') return;
   const ids = PROFILES.map(([name]) => name);
-  if (ids.includes(id)) throw new Refused(`the profile ${id} is planned and does not work yet. Use micro`);
+  if (values['--profile'].some(([name]) => name === id))
+    throw new Refused(`the real command makes ${id} projects too, but this emulation has only micro. Use micro`);
+  if (ids.includes(id)) throw new Refused(`the profile ${id} is planned and does not work yet. Use nano, lite or micro`);
   throw new Refused(
-    `there is no profile ${id}. The profiles are ${ids.join(', ')}. Only micro works so far${didYouMean(id, ids).replace(' ', '. ')}`,
+    `there is no profile ${id}. The profiles are ${ids.join(', ')}. Only nano, lite and micro work so far${didYouMean(id, ids).replace(' ', '. ')}`,
   );
 }
 
@@ -253,7 +257,7 @@ function create(args: string[], shell: Shell): Answer {
     const items = PROFILES.map(([id, flash]) => ({
       value: id,
       name: id,
-      about: `${flash} of flash${id === 'micro' ? '' : ', planned'}`,
+      about: `${flash} of flash${id === 'micro' ? '' : values['--profile'].some(([name]) => name === id) ? ', not in this emulation' : ', planned'}`,
     }));
     const question: Question = {
       title: 'How much flash may it take?',
@@ -285,17 +289,17 @@ function create(args: string[], shell: Shell): Answer {
 const check = (name: string, message = '') => `ok       ${name.padEnd(17)} ${message}`.trimEnd();
 
 /** What one real build reported: the size of the program in KiB, and two times in seconds. */
-const hello = { program: 81, seconds: ['13.90', '11.19'] };
+const hello = { program: 41, seconds: ['13.90', '11.19'] };
 
 /** The steps and the box of a build. */
 export const built = (name: string, { program, seconds } = hello): Line[] => [
   line('Step 1 of 3  the program', 'step'),
   line(`   Compiling ${name} v0.1.0 (~/${name})\n    Finished \`release\` profile [optimized + debuginfo] target(s) in ${seconds[0]}s`, 'dim'),
   line('Step 2 of 3  the bootloader', 'step'),
-  line(`   Compiling auris-bootloader-esp32 v0.0.0\n    Finished \`release\` profile [optimized + debuginfo] target(s) in ${seconds[1]}s`, 'dim'),
+  line(`   Compiling auris-bootloader-esp32 v0.1.0-preview.1\n    Finished \`release\` profile [optimized + debuginfo] target(s) in ${seconds[1]}s`, 'dim'),
   line('Step 3 of 3  checks and flash.bin', 'step'),
   line(
-    `Built ${name} 0.1.0\n  profile     micro\n  target      ${TARGET}\n  program     ${program} of 704 KiB\n  bootloader  23 of 48 KiB\n  for flash   target/auris/flash.bin`,
+    `Built ${name} 0.1.0\n  profile     micro\n  target      ${TARGET}\n  program     ${program} of 704 KiB\n  bootloader  31 of 48 KiB\n  build ID    42aa695a3a9265e8\n  for flash   target/auris/flash.bin`,
     'box',
   ),
 ];
@@ -338,8 +342,19 @@ function auris(args: string[], shell: Shell): Answer {
   if (!name) return menu(shell);
   if (name === '--version' || name === '-V') return { shell, lines: [line(data.version)] };
   if (args.includes('--help') || args.includes('-h'))
-    return { shell, lines: [line(help[name] ?? data.overview, 'table')] };
+    return { shell, lines: [line(help[`${name} ${rest[0]}`] ?? help[name] ?? data.overview, 'table')] };
   const command = find(name);
+  const group = groups[command]?.map(([sub]) => `${command} ${sub}`);
+  if (group || command === 'explain') {
+    if (group && !rest[0])
+      throw new Refused(`\`${command}\` needs one more word. Use ${group.map((full) => `\`auris ${full}\``).join(' or ')}`);
+    const full = group ? `${command} ${rest[0]}` : command;
+    if (group && !group.includes(full)) find(full);
+    return {
+      shell,
+      lines: [line(help[full], 'table'), line(`The emulation only shows the help of \`auris ${full}\`. The real command does it.`, 'dim')],
+    };
+  }
   const project = () => {
     if (shell.inside && shell.project) return shell.project;
     throw new Refused(
@@ -508,6 +523,7 @@ export function candidates(input: string, shell: Shell): Candidate[] {
   if (before[0] !== 'auris') return [];
   if (before.length === 1) return fits(data.start);
   const [, command, ...used] = before;
+  if (groups[command]) return used.length === 0 ? fits(groups[command]) : [];
   const known = options[command];
   if (!known) return [];
   const valuesOf = (option: string) => (option === '--port' ? [[PORT, 'The emulated board']] : (values[option] ?? []));
