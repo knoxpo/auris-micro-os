@@ -5,6 +5,7 @@ code:
   - crates/bluetooth/src/lib.rs
   - crates/auris/tests/hosts/mod.rs
   - crates/auris/tests/hosts/faults.rs
+  - crates/auris/tests/hosts/layout.rs
   - ports/esp32/radio/src/link.rs
   - Cargo.toml
 ---
@@ -52,5 +53,5 @@ The host pairs with LE Secure Connections. The older way of pairing is switched 
 
 ## What was tested
 
-- **Without a radio**, a device and two phones, all with the real host, connect and exchange data through this package, on the computer and in the emulator. One phone pairs, and is refused before the time for it. 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait. On the computer, a phone also sends bad messages, guesses a value that it may not read, and comes back too early.
+- **Without a radio**, a device and two phones, all with the real host, connect and exchange data through this package, on the computer and in the emulator. One phone pairs, and is refused before the time for it. 100 packets for a host that reads nothing for a while all arrive in order, and never more than 8 wait. On the computer, a phone also sends bad messages, guesses a value that it may not read, and comes back too early. A phone that remembers the layout of one device also meets a second one with [another layout](device.md#when-you-change-the-values), and notices.
 - **On the ESP32**, the host resets the controller and reads its version, which is Bluetooth 4.2. An iPhone and a Mac have connected and paired. [The numbers](measured.md)

@@ -1,7 +1,7 @@
 # Proposal: Bluetooth in the `auris` package
 
-Status: built on `feature/connect-bluetooth` and tested without a radio. Not agreed yet, and no phone has
-tried it. This is the first part of C1 in the
+Status: built on `feature/connect-bluetooth` and tested without a radio. Not agreed yet. An
+iPhone that knew an older version of the example [could not read the value](#when-the-layout-changes). This is the first part of C1 in the
 [roadmap](../docs/roadmap.md). Everything above it, such as pairing with a label code and messages, is in
 the [proposal for the protocol](connect-protocol.md).
 
@@ -135,8 +135,8 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 
 - The decorators work out all sizes, so the program names none. A name that is too long, a wrong UUID, or
   a value that nobody can use does not compile.
-- A device has at most 10 values with `notify`, because the host has 64 bytes for what a phone has
-  subscribed to. More do not compile.
+- A device has at most 9 values with `notify`, because the host has 64 bytes for what a phone has
+  subscribed to, and Service Changed takes a part of them. More do not compile.
 - A write that does not fit the type is refused, and the program never sees it.
 - `advertise` stops when it is given up, so a program can advertise only while a button was pressed. A
   phone that connects at that moment is disconnected.
@@ -161,6 +161,75 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 - **Keys are not stored.** The phone pairs again on each connection, and a phone that has kept its own
   key cannot use it. The device therefore tells the phone at pairing that it keeps none.
 
+## When the layout changes
+
+A phone finds a value by its handle, a number that counts up through the whole table. Phones remember this
+layout. After an update of the device, a value can have another handle.
+
+This was seen with the `bluetooth` example. An iPhone knew an older version, with the value at handle 11.
+In the version written with this API it was at handle 9, and 10 was the last one. nRF Connect then said that
+the handle is invalid. The likely cause is the remembered layout. That is not proven.
+
+### What every device offers now
+
+The program does nothing for it.
+
+| | Handles | What it is for |
+|---|---|---|
+| Generic Access: name, appearance, Central Address Resolution | 1 to 7 | The same as TrouBLE makes itself |
+| Generic Attribute: Service Changed | 8 to 11 | Says that the layout can change |
+| Generic Attribute: Database Hash | 12 and 13 | 16 bytes that are different for another layout |
+| The services of the program | from 14 | |
+
+- **Service Changed** can only be subscribed to. It cannot be read or written, and it never sends anything.
+- **The hash** can be read without pairing. It covers the handles, the UUIDs and what each value allows by
+  its properties. All of that can be seen without pairing anyway. It does not cover values. Nor does it
+  change if only `paired`, the type or the size of a value changes.
+- **The limit for `notify` is 9 now, not 10.** Service Changed takes 6 of the 64 bytes. TrouBLE can have 128
+  bytes, for 64 more in each connection. That was not taken.
+
+### Where the facts come from
+
+From the source of TrouBLE 0.7.0: it has neither Service Changed nor Client Supported Features, and its
+Generic Attribute service is empty. It can calculate the hash. It knows the error Database Out Of Sync, but
+never sends it.
+
+From memory, and not looked up in the Bluetooth Core specification, Volume 3, Part G:
+
+- Without Service Changed, a phone may take the layout as fixed for ever.
+- With it, a phone without a bond has to look at the layout again on each connection, or compare the hash.
+- A phone with a bond may keep the layout until Service Changed tells it otherwise.
+- The handle of Service Changed must not move. So our own services come first and always have the same size.
+- Database Out Of Sync is for a phone that has said in Client Supported Features that it knows this error,
+  and has not noticed a change. A phone without a bond counts as informed when it connects.
+- The hash is sent with its lowest byte first. Phones only compare it, so another order would still work.
+
+### Why Client Supported Features is not there
+
+The layout never changes while the program runs, and the device keeps no keys. So there is no case in which
+it would have to answer Database Out Of Sync. It becomes necessary with stored keys. Whether every phone
+reads the hash without it is not known.
+
+### What this can and cannot do before keys are stored
+
+| Phone | What happens |
+|---|---|
+| Not bonded, met the device with this version or later | It has a standard way to notice. Tested with two simulated phones, not with a real one |
+| Knows a version without Service Changed, such as that iPhone | It may never look again. The device cannot change that. It may even read another entry at the old handle without an error |
+| Bonded | Our device cannot have one, because it stores no keys and says so when pairing. A phone that keeps a bond anyway can read the hash, but is told nothing |
+
+With stored keys, the device also has to store the hash that each phone has seen and whether it has
+subscribed, send Service Changed when the hash is another one, and have Client Supported Features.
+
+### Do handles stay the same when a program adds a value?
+
+Only those before the new value. TrouBLE numbers all entries without gaps, so no numbers can be kept free.
+A new value at the end of the last service leaves the older ones where they are. A phone should still not
+rely on that.
+
+The example has 3,184 bytes more in flash and 640 more in memory.
+[The sizes](../benchmarks/bluetooth-layout-6fe5c7dd6c69.txt)
+
 ## How it is built
 
 - `crates/bluetooth-device` holds all of it except the decorators, for any `Link`. So it runs on the
@@ -175,11 +244,11 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 - The host stays TrouBLE, in the same version. No outside package is new.
 - `auris build` takes the feature as the wish for a radio, and counts the radio's heap in its budget.
 
-The `bluetooth` example written this way has 2,144 bytes less in flash than before, and 848 less in memory.
-A second connection takes 896 bytes. [The sizes](../benchmarks/bluetooth-api-564c289a34a7.txt)
+When it was first written this way, the `bluetooth` example had 2,144 bytes less in flash than before, and
+848 less in memory. A second connection takes 896 bytes. [The sizes](../benchmarks/bluetooth-api-564c289a34a7.txt)
 
 ## Left out
 
-Stored keys, private addresses, passkeys, indications, long writes, a name that changes at run time, and
+Stored keys, private addresses, passkeys, sending indications, long writes, a name that changes at run time, and
 the phone's side. Each can come later without changing what is here. A program that needs one of them now
 can still use TrouBLE directly, as before.
