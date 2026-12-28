@@ -50,6 +50,6 @@ The package brings a panic handler too. See [what happens when a program fails](
 
 ## What it does not have yet
 
-The package gives programs no interrupt handlers of their own, no flash, no async tasks and no radio. [Bluetooth](../connect/index.md) works only in an example so far.
+The package gives programs no interrupt handlers of their own, no flash and no radio. For async tasks, add the package [`auris-async`](../kernel/async-tasks.md) beside it. [Bluetooth](../connect/index.md) works only in an example so far.
 
 The package gives programs devices, and [no pins by their number](board-module.md#no-pins-by-number).

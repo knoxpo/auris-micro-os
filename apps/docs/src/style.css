@@ -2058,21 +2058,134 @@ a:has(> .au-install-link):hover {
 .au-compared-systems[data-all] :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
   width: 9.5rem;
 }
+.au-compared-systems tbody th > small {
+  display: block;
+  margin-top: 0.375rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.au-compared-systems:not([data-all]) :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
+  width: 40%;
+}
+.au-outcome {
+  margin-inline-start: 0.625rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.375rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.au-compared-systems tr > td[data-ahead] {
+  color: var(--color-fd-foreground);
+  font-weight: 600;
+}
+.au-ahead {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: fit-content;
+  margin-bottom: 0.375rem;
+  padding: 0.125rem 0.5rem 0.125rem 0.375rem;
+  border-radius: 0.375rem;
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.au-ahead svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+/* On a phone, a point stands above its two answers. */
 @media (max-width: 40rem) {
-  .au-compared-systems:not([data-all]) table {
-    font-size: 0.8125rem;
-  }
-  .au-compared-systems:not([data-all]) :is(th, td) {
-    padding-inline: 0.75rem;
-  }
-  .au-compared-systems:not([data-all]) :is(thead td, tr:not(.au-compared-group) > th[scope="row"]) {
-    width: 31%;
-    min-width: 0;
-  }
   .au-compared-group small {
     display: block;
     margin: 0.25rem 0 0;
-    font-size: 0.8125rem;
+  }
+  .au-compared-systems:not([data-all]) :is(table, thead, tbody) {
+    display: block;
+  }
+  .au-compared-systems:not([data-all]) tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .au-compared-systems:not([data-all]) thead td {
+    display: none;
+  }
+  .au-compared-systems:not([data-all]) :is(thead th, td) {
+    width: auto;
+  }
+  .au-compared-systems:not([data-all]) tr:not(.au-compared-group) > :is(td:nth-child(2), th:nth-child(2)) {
+    background: color-mix(in srgb, var(--color-fd-primary) 8%, transparent);
+  }
+  .au-compared-systems:not([data-all]) tr:not(.au-compared-group) > th[scope="row"],
+  .au-compared-systems:not([data-all]) .au-compared-group > th {
+    position: static;
+    grid-column: 1 / -1;
+    width: auto;
+  }
+}
+
+/* The score of the chosen pair. Each colour stands beside its name. */
+.au-tally {
+  display: grid;
+  gap: 1.5rem 3.5rem;
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+}
+.au-versus .au-tally h3 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.au-tally-bar {
+  display: flex;
+  gap: 3px;
+  height: 0.625rem;
+  margin-block: 0.875rem 0.75rem;
+}
+.au-tally-bar i {
+  flex-basis: 0;
+  border-radius: 2px;
+}
+.au-tally [data-who="auris"] {
+  --au-who: #7475d6;
+}
+.au-tally [data-who="even"] {
+  --au-who: #8b8fa3;
+}
+.au-tally [data-who="other"] {
+  --au-who: #b99b58;
+}
+.au-tally-bar i,
+.au-tally li::before {
+  background: var(--au-who);
+}
+.au-versus .au-tally ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+}
+.au-versus .au-tally li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+.au-tally li::before {
+  content: "";
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 2px;
+}
+@media (min-width: 64rem) {
+  .au-tally {
+    grid-template-columns: 1fr 1fr;
   }
 }
 .au-points[data-count="4"] {

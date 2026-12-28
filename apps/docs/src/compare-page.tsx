@@ -1,7 +1,7 @@
 import { ArrowUpRight, Check } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { checked, ecosystem, kernel, others, systems } from './compare';
+import { checked, ecosystem, kernel, leads, others, systems, type Verdict, verdict } from './compare';
 import { comparePage } from './products';
 import { Points, Section, SiteLayout, Today, Traces } from './product';
 import { repository } from './products';
@@ -70,6 +70,7 @@ function SideBySide({ system, choose }: { system: System; choose: (id: string) =
           <i />
         </span>
       </div>
+      <Tally system={system} />
     </div>
   );
 }
@@ -79,9 +80,47 @@ const groups = [
   { title: 'Everything around it', text: 'Hardware, radio, updates and tools', rows: ecosystem },
 ];
 
-/** Every point, for Auris and the chosen system, or for all of them. */
+/** In how many points each one is ahead, for each area. */
+function Tally({ system }: { system: System }) {
+  const at = systems.indexOf(system);
+  return (
+    <div className="au-tally">
+      {groups.map(({ title, rows }) => {
+        const count = (which: Verdict) => rows.filter((row) => verdict(row, at) === which).length;
+        const parts = [
+          ['auris', 'Auris ahead', count('auris')],
+          ['even', 'Even', count('even')],
+          ['other', `${system.name} ahead`, count('other')],
+        ] as const;
+        return (
+          <section key={title}>
+            <h3>{title}</h3>
+            <div className="au-tally-bar" aria-hidden="true">
+              {parts.map(([who, , size]) => size > 0 && <i key={who} data-who={who} style={{ flexGrow: size }} />)}
+            </div>
+            <ul>
+              {parts.map(([who, label, size]) => (
+                <li key={who} data-who={who}>
+                  <strong>{size}</strong> {label}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+const outcomes: Partial<Record<Verdict, string>> = { even: 'Even', choice: 'Your choice', unknown: 'Cannot be said' };
+
+/**
+ * Every point, for Auris and the chosen system, or for all of them. The roles are written out,
+ * because on a phone the rows are laid out as a grid, and a browser may then forget the table.
+ */
 function Table({ system, all }: { system: System; all: boolean }) {
-  const shown = all ? [...systems] : [system];
+  const at = systems.indexOf(system);
+  const shown = all ? systems.map((_, i) => i + 1) : [at + 1];
   return (
     <div
       className="au-compared au-compared-systems"
@@ -90,36 +129,50 @@ function Table({ system, all }: { system: System; all: boolean }) {
       role="region"
       aria-label={all ? 'All systems, point by point' : `Auris and ${system.name}, point by point`}
     >
-      <table>
-        <thead>
-          <tr>
-            <td />
-            <th scope="col">Auris</th>
-            {shown.map(({ id, name }) => (
-              <th key={id} scope="col">
-                {name}
+      <table role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <td role="cell" />
+            <th scope="col" role="columnheader">Auris</th>
+            {shown.map((cell) => (
+              <th key={cell} scope="col" role="columnheader">
+                {systems[cell - 1].name}
               </th>
             ))}
           </tr>
         </thead>
         {groups.map(({ title, text, rows }) => (
-          <tbody key={title}>
-            <tr className="au-compared-group">
-              <th scope="rowgroup" colSpan={shown.length + 2}>
+          <tbody key={title} role="rowgroup">
+            <tr className="au-compared-group" role="row">
+              <th scope="rowgroup" colSpan={shown.length + 2} role="rowheader">
                 <span>
                   {title} <small>{text}</small>
                 </span>
               </th>
             </tr>
-            {rows.map(([what, auris, ...cells]) => (
-              <tr key={what}>
-                <th scope="row">{what}</th>
-                <td>{auris}</td>
-                {shown.map((each) => (
-                  <td key={each.id}>{cells[systems.indexOf(each)]}</td>
-                ))}
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const result = verdict(row, at);
+              const ahead = (cell: number) => (all ? leads(row, cell) : result === (cell ? 'other' : 'auris'));
+              return (
+                <tr key={row.what} role="row">
+                  <th scope="row" role="rowheader">
+                    {row.what}
+                    {!all && outcomes[result] && <span className="au-outcome">{outcomes[result]}</span>}
+                    {!all && <small>{row.why}</small>}
+                  </th>
+                  {[0, ...shown].map((cell) => (
+                    <td key={cell} role="cell" data-ahead={ahead(cell) || undefined}>
+                      {ahead(cell) && (
+                        <span className="au-ahead">
+                          <Check aria-hidden="true" /> Ahead
+                        </span>
+                      )}
+                      {row.cells[cell]}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         ))}
       </table>
@@ -148,7 +201,7 @@ export default function Compare() {
       <div className="au-wide au-sections">
         <Section
           title="Point by point"
-          text="The facts behind it. Where the pages of a project did not say something, the table says so."
+          text="Who is ahead where, and why it matters. It is our judgement, by what a program can use today. Where the pages of a project did not say something, nobody is ahead."
         >
           <div className="min-w-0">
             <div className="au-compared-choices" role="group" aria-label="Show beside Auris">

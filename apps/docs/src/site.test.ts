@@ -74,8 +74,12 @@ test('the parts of each variant fill its flash', () => {
 
 test('the comparison says something about each system in each row', () => {
   for (const row of [...kernel, ...ecosystem]) {
-    expect(row.length).toBe(systems.length + 2);
-    expect(row.every(Boolean)).toBe(true);
+    expect(row.cells.length).toBe(systems.length + 1);
+    expect([row.what, row.why, ...row.cells].every(Boolean)).toBe(true);
+    if (row.score) expect(row.score.length).toBe(row.cells.length);
+    // Nobody is ahead where the pages of a project said nothing.
+    for (const [i, cell] of row.cells.entries())
+      if (cell.startsWith('Not found')) expect(row.score?.[i] ?? null).toBeNull();
   }
 });
 
