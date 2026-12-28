@@ -99,11 +99,12 @@ const TAKEN: &[&str] = &[
     "Command", "Request", "Reason", "Message", "Reader", "Writer", "Object",
     // Rust
     "Self", "Option", "Result", "Some", "None", "Ok", "Err", "Changed", "Reading", "Header",
+    "VERSION", "NUMBER",
     // Dart
     "Bool", "DateTime", "Duration", "Enum", "Error", "Exception", "Function", "Future", "Iterable",
     "Iterator", "List", "Map", "Never", "Null", "Pattern", "Record", "Set", "Stream", "String",
     "Symbol", "Type", "Uri", "Client", "ProtocolException", "NoAnswer", "RequestRefused", "Frames",
-    "Joiner", "Uint8List", "ByteData", "Override",
+    "Joiner", "Session", "Uint8List", "ByteData", "Override", "Read", "StateError",
 ];
 
 /// The same for fields and values, as written in Dart.
@@ -144,10 +145,14 @@ fn type_name(section: &Section) -> Result<String, Problem> {
         );
     }
     if TAKEN.contains(&name) {
-        let text = format!("the generated code uses the name {name} itself. Choose another one");
-        return wrong(section, "name", text);
+        return used(section, name);
     }
     Ok(name.into())
+}
+
+fn used<T>(section: &Section, name: &str) -> Result<T, Problem> {
+    let text = format!("the generated code uses the name {name} itself. Choose another one");
+    wrong(section, "name", text)
 }
 
 /// The app calls a request like a function, so `New` could not be one.
@@ -265,7 +270,14 @@ fn check(name: &str, text: &str, auris: bool) -> Result<Schema, Problem> {
     }
     // Rust and Dart have one name space for all of them.
     let mut names = HashSet::new();
+    // Dart gets these beside them. The reasons may come later, and need their name then.
+    let title = upper(title);
+    let own =
+        ["Reason", if auris { "Requests" } else { "Commands" }].map(|end| title.clone() + end);
     let mut once = |section: &Section, name: &str| {
+        if own.iter().any(|own| own == name) {
+            return used(section, name);
+        }
         if names.insert(name.to_owned()) {
             return Ok(());
         }
@@ -290,8 +302,9 @@ fn check(name: &str, text: &str, auris: bool) -> Result<Schema, Problem> {
         let id = section.number("id", 0..=255)? as u8;
         let name = section.text("name")?;
         small_name(&section, "name", name)?;
-        if schema.leases.iter().any(|l| l.0 == name || l.1 == id) {
-            let text = format!("another lease has the id {id} or the name {name}");
+        let same = |l: &&(String, u8)| l.1 == id || lower(&l.0) == lower(name);
+        if let Some((other, _)) = schema.leases.iter().find(same) {
+            let text = format!("the leases {other} and {name} have the same id or name");
             return wrong(&section, "id", text);
         }
         schema.leases.push((name.into(), id));

@@ -1,6 +1,6 @@
 // Made by auris-schema from the schema auris 1.0. Change that file, not this one.
 
-import 'dart:convert';
+import 'dart:convert' as $convert;
 
 import 'auris_protocol.dart';
 
@@ -362,7 +362,7 @@ class Device extends Message {
   int get messageKind => kindId;
 
   @override
-  bool get isKept => id.length == 16 && utf8.encode(product).length <= 32 && utf8.encode(name).length <= 32 && firmware.length == 3;
+  bool get isKept => id.length == 16 && $convert.utf8.encode(product).length <= 32 && $convert.utf8.encode(name).length <= 32 && firmware.length == 3;
 
   @override
   void writeTo(Writer $to) {
@@ -403,7 +403,7 @@ class SetName extends Message {
   int get messageReply => Done.kindId;
 
   @override
-  bool get isKept => utf8.encode(name).length <= 32;
+  bool get isKept => $convert.utf8.encode(name).length <= 32;
 
   @override
   void writeTo(Writer $to) {

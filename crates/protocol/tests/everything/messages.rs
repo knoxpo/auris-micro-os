@@ -74,6 +74,35 @@ impl ::auris_protocol::Decode<'_> for Side {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Wrong {
+    Other = 0,
+    Same = 1,
+}
+
+impl ::core::convert::From<Wrong> for u8 {
+    fn from(value: Wrong) -> Self {
+        value as u8
+    }
+}
+
+impl ::auris_protocol::Encode for Wrong {
+    fn encode(&self, to: &mut ::auris_protocol::Writer<'_>) {
+        to.put(&(*self as u8));
+    }
+}
+
+impl ::auris_protocol::Decode<'_> for Wrong {
+    fn decode(from: &mut ::auris_protocol::Reader<'_>) -> ::core::result::Result<Self, ::auris_protocol::Wrong> {
+        ::core::result::Result::Ok(match from.value::<u8>()? {
+            0 => Self::Other,
+            1 => Self::Same,
+            _ => return ::core::result::Result::Err(::auris_protocol::Wrong::OutOfRange),
+        })
+    }
+}
+
 /// Why the product says no. The reasons of Auris are in `auris_protocol::auris`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -597,6 +626,45 @@ impl ::auris_protocol::Decode<'_> for Motor {
         let message = Self {
             current: from.value()?,
         };
+        ::core::result::Result::Ok(message)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Debug<'a> {
+    /// At most 9 bytes.
+    pub utf8: &'a str,
+    pub wrong: Wrong,
+}
+
+impl ::auris_protocol::Telemetry for Debug<'_> {
+    const ID: u8 = 8;
+    const MOST: usize = 11;
+}
+
+impl Debug<'_> {
+    fn is_kept(&self) -> bool {
+        self.utf8.len() <= 9
+    }
+}
+
+impl ::auris_protocol::Encode for Debug<'_> {
+    fn encode(&self, to: &mut ::auris_protocol::Writer<'_>) {
+        to.limit(self.is_kept());
+        to.put(&self.utf8);
+        to.put(&self.wrong);
+    }
+}
+
+impl<'a> ::auris_protocol::Decode<'a> for Debug<'a> {
+    fn decode(from: &mut ::auris_protocol::Reader<'a>) -> ::core::result::Result<Self, ::auris_protocol::Wrong> {
+        let message = Self {
+            utf8: from.value()?,
+            wrong: from.value()?,
+        };
+        if !message.is_kept() {
+            return ::core::result::Result::Err(::auris_protocol::Wrong::OutOfRange);
+        }
         ::core::result::Result::Ok(message)
     }
 }

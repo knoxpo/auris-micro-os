@@ -28,7 +28,7 @@ fn good_schemas() {
     assert_eq!(read("lamp.toml", LAMP).unwrap().version, [1, 1]);
     assert_eq!(
         read("all.toml", EVERYTHING).unwrap().messages.len(),
-        6 * 2 + 3
+        6 * 2 + 4
     );
     assert_eq!(read_auris("auris.toml", AURIS).unwrap().messages.len(), 18);
     // A product cannot write messages of Auris.
@@ -128,6 +128,51 @@ fn names_and_ids() {
         14,
         "no [[lease]] with the name dark",
     );
+}
+
+/// Two names that Dart would write in the same way, or one that it already has.
+#[test]
+fn names_that_dart_gets_twice() {
+    let first = "[[lease]]\nid = 1\nname = \"light\"";
+    for (one, two, taken) in [
+        ("zone_a_1", "zone_a1", false),
+        ("zone_a", "zone_a", false),
+        ("zone_a", "zone_b", true),
+    ] {
+        let leases = format!(
+            "{first}\n[[lease]]\nid = 2\nname = \"{one}\"\n[[lease]]\nid = 3\nname = \"{two}\""
+        );
+        let got = read("a", &change(LAMP, first, &leases));
+        assert_eq!(got.is_ok(), taken, "{one} and {two}");
+        if let Err(problem) = got {
+            assert!(problem.text.contains("same id or name"), "{problem}");
+            assert_eq!(problem.line, Some(44), "{problem}");
+        }
+    }
+
+    for name in ["LampReason", "LampCommands"] {
+        let to = format!("name = \"{name}\"");
+        let reason = format!("uses the name {name}");
+        refused("name = \"Mode\"", &to, 7, &reason);
+        refused("name = \"SetLight\"", &to, 12, &reason);
+        refused("name = \"Light\"", &to, 23, &reason);
+        refused("name = \"Supply\"", &to, 31, &reason);
+    }
+    let requests = change(AURIS, "name = \"GetDevice\"", "name = \"AurisRequests\"");
+    let problem = read_auris("auris.toml", &requests).err().unwrap();
+    assert!(
+        problem.text.contains("uses the name AurisRequests"),
+        "{problem}"
+    );
+}
+
+/// What the generated tests or the Dart package use without a path.
+#[test]
+fn names_of_the_tests() {
+    for name in ["VERSION", "NUMBER", "Read", "StateError", "Session"] {
+        let to = format!("name = \"{name}\"");
+        refused("name = \"Light\"", &to, 23, "uses the name");
+    }
 }
 
 #[test]

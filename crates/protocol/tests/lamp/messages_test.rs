@@ -2,10 +2,10 @@
 //
 // Each message as bytes that auris-schema made without this code, cut at every length, and with
 // values that are not allowed.
+//
+// What a message could be named like has its full path here.
 
-use std::fmt::Debug;
-
-use auris_protocol::{Changed, Decode, HEADER, Message, Reader, Reading, Wrong, write};
+use auris_protocol::{Changed, Message, Reader, Reading, write};
 
 use super::messages::*;
 
@@ -13,15 +13,20 @@ const NUMBER: u16 = 263;
 
 fn bytes(hex: &str) -> &'static [u8] {
     let byte = |at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
-    (0..hex.len()).step_by(2).map(byte).collect::<Vec<_>>().leak()
+    (0..hex.len()).step_by(2).map(byte).collect::<std::vec::Vec<_>>().leak()
 }
 
-fn read<M: Decode<'static>>(bytes: &'static [u8]) -> Result<M, Wrong> {
-    Reader::new(&bytes[HEADER..]).value()
+fn read<M: auris_protocol::Decode<'static>>(
+    bytes: &'static [u8],
+) -> Result<M, auris_protocol::Wrong> {
+    Reader::new(&bytes[auris_protocol::HEADER..]).value()
 }
 
 /// The message has exactly these bytes.
-fn good<M: Message + Decode<'static> + PartialEq + Debug>(message: M, hex: &str) {
+fn good<M>(message: M, hex: &str)
+where
+    M: Message + auris_protocol::Decode<'static> + std::cmp::PartialEq + std::fmt::Debug,
+{
     let mut out = [0; 2048];
     assert_eq!(write(NUMBER, &message, &mut out), Some(bytes(hex)), "{message:?}");
     assert!(bytes(hex).len() <= M::MOST);
@@ -29,21 +34,25 @@ fn good<M: Message + Decode<'static> + PartialEq + Debug>(message: M, hex: &str)
 }
 
 /// These bytes are from another version, and mean this message.
-fn other<M: Decode<'static> + PartialEq + Debug>(message: M, hex: &str) {
+fn other<M>(message: M, hex: &str)
+where
+    M: auris_protocol::Decode<'static> + std::cmp::PartialEq + std::fmt::Debug,
+{
     assert_eq!(read(bytes(hex)), Ok(message), "{hex}");
 }
 
 /// Every shorter length is wrong, except these.
-fn cut<M: Decode<'static>>(hex: &str, ends: &[usize]) {
-    for end in HEADER..bytes(hex).len() {
+fn cut<M: auris_protocol::Decode<'static>>(hex: &str, ends: &[usize]) {
+    for end in auris_protocol::HEADER..bytes(hex).len() {
         let wrong = read::<M>(&bytes(hex)[..end]).err();
         assert_eq!(wrong.is_none(), ends.contains(&end), "{hex} up to {end}");
-        assert!(matches!(wrong, None | Some(Wrong::Malformed)), "{hex} up to {end}");
+        let short = matches!(wrong, None | Some(auris_protocol::Wrong::Malformed));
+        assert!(short, "{hex} up to {end}");
     }
 }
 
-fn limit<M: Decode<'static>>(hex: &str) {
-    assert_eq!(read::<M>(bytes(hex)).err(), Some(Wrong::OutOfRange), "{hex}");
+fn limit<M: auris_protocol::Decode<'static>>(hex: &str) {
+    assert_eq!(read::<M>(bytes(hex)).err(), Some(auris_protocol::Wrong::OutOfRange), "{hex}");
 }
 
 #[test]

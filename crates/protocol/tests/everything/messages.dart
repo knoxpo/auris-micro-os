@@ -1,6 +1,6 @@
 // Made by auris-schema from the schema every_thing 2.3. Change that file, not this one.
 
-import 'dart:convert';
+import 'dart:convert' as $convert;
 
 import '../../dart/auris_protocol.dart';
 
@@ -65,6 +65,33 @@ class Side {
   String toString() => switch (value) {
         0 => 'left',
         1 => 'right',
+        _ => 'unknown value $value',
+      };
+}
+
+/// A newer device may send a value that is not known here.
+class Wrong {
+  const Wrong(this.value);
+
+  static const other = Wrong(0);
+  static const same = Wrong(1);
+
+  static const values = [other, same];
+
+  final int value;
+
+  bool get known => values.contains(this);
+
+  @override
+  bool operator ==(Object other) => other is Wrong && other.value == value;
+
+  @override
+  int get hashCode => value;
+
+  @override
+  String toString() => switch (value) {
+        0 => 'other',
+        1 => 'same',
         _ => 'unknown value $value',
       };
 }
@@ -190,7 +217,7 @@ class NumbersReply extends Message {
   int get messageKind => kindId;
 
   @override
-  bool get isKept => utf8.encode(note).length <= 5;
+  bool get isKept => $convert.utf8.encode(note).length <= 5;
 
   @override
   void writeTo(Writer $to) {
@@ -229,7 +256,7 @@ class Texts extends Message {
   int get messageReply => TextsReply.kindId;
 
   @override
-  bool get isKept => utf8.encode(title).length <= 40 && data.length <= 64;
+  bool get isKept => $convert.utf8.encode(title).length <= 40 && data.length <= 64;
 
   @override
   void writeTo(Writer $to) {
@@ -397,7 +424,7 @@ class Grown extends Message {
   int get messageReply => GrownReply.kindId;
 
   @override
-  bool get isKept => second >= 1 && utf8.encode(fourth).length <= 20 && fifth.length <= 4 && sixth.length == 2;
+  bool get isKept => second >= 1 && $convert.utf8.encode(fourth).length <= 20 && fifth.length <= 4 && sixth.length == 2;
 
   @override
   void writeTo(Writer $to) {
@@ -575,7 +602,7 @@ class Place extends Message {
   int get messageKind => kindId;
 
   @override
-  bool get isKept => at.length == 2 && utf8.encode(label).length <= 12;
+  bool get isKept => at.length == 2 && $convert.utf8.encode(label).length <= 12;
 
   @override
   void writeTo(Writer $to) {
@@ -651,6 +678,49 @@ class Motor extends Message {
   }
 }
 
+class Debug extends Message {
+  const Debug({required this.count, required this.atMs, required this.utf8, required this.wrong});
+
+  factory Debug.read(Reader $from) {
+    final count = $from.u16();
+    final atMs = $from.u32();
+    final utf8 = $from.text();
+    final wrong = Wrong($from.u8());
+    final $message = Debug(count: count, atMs: atMs, utf8: utf8, wrong: wrong);
+    $message.check();
+    return $message;
+  }
+
+  final int count;
+
+  final int atMs;
+
+  /// At most 9 bytes.
+  final String utf8;
+
+  final Wrong wrong;
+
+  static const groupId = 66;
+  static const kindId = 136;
+
+  @override
+  int get messageGroup => groupId;
+
+  @override
+  int get messageKind => kindId;
+
+  @override
+  bool get isKept => $convert.utf8.encode(utf8).length <= 9;
+
+  @override
+  void writeTo(Writer $to) {
+    $to.u16(count);
+    $to.u32(atMs);
+    $to.text(utf8);
+    $to.u8(wrong.value);
+  }
+}
+
 /// One function for each request. It ends with the reply, or throws [RequestRefused] or [NoAnswer].
 class EveryThingCommands {
   const EveryThingCommands(this._client);
@@ -694,5 +764,6 @@ Message? readEveryThingMessage(Header header, Reader fields) =>
       (Place.groupId, Place.kindId) => Place.read(fields),
       (Empty.groupId, Empty.kindId) => Empty.read(fields),
       (Motor.groupId, Motor.kindId) => Motor.read(fields),
+      (Debug.groupId, Debug.kindId) => Debug.read(fields),
       _ => null,
     };

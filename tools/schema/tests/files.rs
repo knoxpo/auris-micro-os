@@ -68,7 +68,9 @@ fn the_dart_files_are_whole() {
         for line in text.lines().filter(|l| l.starts_with("import ")) {
             let path = line.split('\'').nth(1).unwrap();
             let own = path.starts_with("dart:") || !path.contains(':');
-            assert!(own && line.ends_with("';"), "{file}: {line}");
+            let end = line.rsplit('\'').next().unwrap();
+            let whole = [";", " as $convert;"].contains(&end);
+            assert!(own && whole, "{file}: {line}");
         }
         let mut open = Vec::new();
         for (at, line) in text.lines().enumerate() {

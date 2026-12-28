@@ -12,6 +12,11 @@ values = { red = 3, green = 1, dark_blue = 255 }
 name = "Side"
 values = { left = 0, right = 1 }
 
+# Wrong, Debug, other and utf8 are also names that the generated code or its tests know.
+[[enum]]
+name = "Wrong"
+values = { other = 0, same = 1 }
+
 [[lease]]
 id = 9
 name = "motor"
@@ -106,3 +111,11 @@ name = "Empty"
 id = 7
 name = "Motor"
 fields = [{ name = "current", type = "i32", unit = "mA" }]
+
+[[telemetry]]
+id = 8
+name = "Debug"
+fields = [
+  { name = "utf8", type = "text", max = 9 },
+  { name = "wrong", type = "Wrong" },
+]

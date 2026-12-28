@@ -287,7 +287,9 @@ name = "light"
   empty.
 - `reasons = { too_hot = 128 }` names the reasons of the product, from 128 up.
 - Messages and enums are named like `SetLight`. Fields, values, leases and reasons are named like
-  `fade_ms`, and Dart gets `fadeMs`. Words that Rust or Dart keep for themselves are refused.
+  `fade_ms`, and Dart gets `fadeMs`. Words that Rust or Dart keep for themselves are refused,
+  and so are names that the generated code uses, such as `LampCommands`. Two names that Dart would write in
+  the same way, such as `zone_a_1` and `zone_a1`, count as double.
 
 `auris protocol generate` (PRD, M6) writes:
 

@@ -117,6 +117,7 @@ fn every(bytes: &[u8], seen: &mut [u32; 3]) {
         Changed<Place>,
         Changed<Empty>,
         Reading<Motor>,
+        Reading<Debug>,
     );
 }
 

@@ -71,6 +71,16 @@ void malformed(String hex, Read read) {
 }
 
 void main() {
+  // An item of bytes that is no byte is not cut to one.
+  for (final item in [-1, 256]) {
+    ProtocolException? found;
+    try {
+      Writer().bytes([0, item]);
+    } on ProtocolException catch (wrong) {
+      found = wrong;
+    }
+    expect(found == ProtocolException.outOfRange, 'the byte $item');
+  }
   good(SetLight(level: 18, fadeMs: 4660), '40010701123412', SetLight.read);
   other(SetLight(level: 18, fadeMs: 4660), '40010701123412FF', SetLight.read);
   other(SetLight(level: 18, fadeMs: 0), '4001070112', SetLight.read);

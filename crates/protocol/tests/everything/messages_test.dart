@@ -71,6 +71,16 @@ void malformed(String hex, Read read) {
 }
 
 void main() {
+  // An item of bytes that is no byte is not cut to one.
+  for (final item in [-1, 256]) {
+    ProtocolException? found;
+    try {
+      Writer().bytes([0, item]);
+    } on ProtocolException catch (wrong) {
+      found = wrong;
+    }
+    expect(found == ProtocolException.outOfRange, 'the byte $item');
+  }
   good(Numbers(on: true, a: 18, b: 4660, c: 305419896, d: 5, e: 4660, f: -7, side: Side.right), '400107010112341278563412053412F9FFFFFF01', Numbers.read);
   other(Numbers(on: true, a: 18, b: 4660, c: 305419896, d: 5, e: 4660, f: -7, side: Side.right), '400107010112341278563412053412F9FFFFFF01FF', Numbers.read);
   cut('400107010112341278563412053412F9FFFFFF01', [], Numbers.read);
@@ -162,5 +172,12 @@ void main() {
   cut('42870701FEFF60EA00F078563412', [], Motor.read);
   good(Motor(count: 65534, atMs: 4026591840, current: -2147483648), '42870701FEFF60EA00F000000080', Motor.read);
   good(Motor(count: 65534, atMs: 4026591840, current: 2147483647), '42870701FEFF60EA00F0FFFFFF7F', Motor.read);
+  good(Debug(count: 65534, atMs: 4026591840, utf8: '\u{FEFF}\$\'', wrong: Wrong.same), '42880701FEFF60EA00F005EFBBBF242701', Debug.read);
+  other(Debug(count: 65534, atMs: 4026591840, utf8: '\u{FEFF}\$\'', wrong: Wrong.same), '42880701FEFF60EA00F005EFBBBF242701FF', Debug.read);
+  cut('42880701FEFF60EA00F005EFBBBF242701', [], Debug.read);
+  malformed('42880701FEFF60EA00F001FF01', Debug.read);
+  limit('42880701FEFF60EA00F00A6161616161616161616101', Debug.read);
+  good(Debug(count: 65534, atMs: 4026591840, utf8: '', wrong: Wrong.other), '42880701FEFF60EA00F00000', Debug.read);
+  good(Debug(count: 65534, atMs: 4026591840, utf8: 'üüüüa', wrong: Wrong.same), '42880701FEFF60EA00F009C3BCC3BCC3BCC3BC6101', Debug.read);
   print('$checks checks passed');
 }

@@ -282,30 +282,48 @@ pub fn rust(schema: &Schema) -> String {
         indent: "    ",
         quote: '"',
     };
+    // Not every schema needs these two.
+    let has = |class| schema.messages.iter().any(|m| m.class == class);
+    let changed = if has(Class::State) { "Changed, " } else { "" };
+    let reading = if has(Class::Telemetry) {
+        "Reading, "
+    } else {
+        ""
+    };
     let mut out = made_from(schema);
     out += "//
 // Each message as bytes that auris-schema made without this code, cut at every length, and with
 // values that are not allowed.
-
-use std::fmt::Debug;
-
-use auris_protocol::{Changed, Decode, HEADER, Message, Reader, Reading, Wrong, write};
+//
+// What a message could be named like has its full path here.
+";
+    let _ = write!(
+        out,
+        "
+use auris_protocol::{{{changed}Message, Reader, {reading}write}};
 
 use super::messages::*;
-";
-    out += &format!("\nconst NUMBER: u16 = {NUMBER};\n");
+
+const NUMBER: u16 = {NUMBER};
+"
+    );
     out += r#"
 fn bytes(hex: &str) -> &'static [u8] {
     let byte = |at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
-    (0..hex.len()).step_by(2).map(byte).collect::<Vec<_>>().leak()
+    (0..hex.len()).step_by(2).map(byte).collect::<std::vec::Vec<_>>().leak()
 }
 
-fn read<M: Decode<'static>>(bytes: &'static [u8]) -> Result<M, Wrong> {
-    Reader::new(&bytes[HEADER..]).value()
+fn read<M: auris_protocol::Decode<'static>>(
+    bytes: &'static [u8],
+) -> Result<M, auris_protocol::Wrong> {
+    Reader::new(&bytes[auris_protocol::HEADER..]).value()
 }
 
 /// The message has exactly these bytes.
-fn good<M: Message + Decode<'static> + PartialEq + Debug>(message: M, hex: &str) {
+fn good<M>(message: M, hex: &str)
+where
+    M: Message + auris_protocol::Decode<'static> + std::cmp::PartialEq + std::fmt::Debug,
+{
     let mut out = [0; 2048];
     assert_eq!(write(NUMBER, &message, &mut out), Some(bytes(hex)), "{message:?}");
     assert!(bytes(hex).len() <= M::MOST);
@@ -313,25 +331,29 @@ fn good<M: Message + Decode<'static> + PartialEq + Debug>(message: M, hex: &str)
 }
 
 /// These bytes are from another version, and mean this message.
-fn other<M: Decode<'static> + PartialEq + Debug>(message: M, hex: &str) {
+fn other<M>(message: M, hex: &str)
+where
+    M: auris_protocol::Decode<'static> + std::cmp::PartialEq + std::fmt::Debug,
+{
     assert_eq!(read(bytes(hex)), Ok(message), "{hex}");
 }
 
 /// Every shorter length is wrong, except these.
-fn cut<M: Decode<'static>>(hex: &str, ends: &[usize]) {
-    for end in HEADER..bytes(hex).len() {
+fn cut<M: auris_protocol::Decode<'static>>(hex: &str, ends: &[usize]) {
+    for end in auris_protocol::HEADER..bytes(hex).len() {
         let wrong = read::<M>(&bytes(hex)[..end]).err();
         assert_eq!(wrong.is_none(), ends.contains(&end), "{hex} up to {end}");
-        assert!(matches!(wrong, None | Some(Wrong::Malformed)), "{hex} up to {end}");
+        let short = matches!(wrong, None | Some(auris_protocol::Wrong::Malformed));
+        assert!(short, "{hex} up to {end}");
     }
 }
 
-fn limit<M: Decode<'static>>(hex: &str) {
-    assert_eq!(read::<M>(bytes(hex)).err(), Some(Wrong::OutOfRange), "{hex}");
+fn limit<M: auris_protocol::Decode<'static>>(hex: &str) {
+    assert_eq!(read::<M>(bytes(hex)).err(), Some(auris_protocol::Wrong::OutOfRange), "{hex}");
 }
 
-fn malformed<M: Decode<'static>>(hex: &str) {
-    assert_eq!(read::<M>(bytes(hex)).err(), Some(Wrong::Malformed), "{hex}");
+fn malformed<M: auris_protocol::Decode<'static>>(hex: &str) {
+    assert_eq!(read::<M>(bytes(hex)).err(), Some(auris_protocol::Wrong::Malformed), "{hex}");
 }
 "#;
     for message in &schema.messages {
@@ -348,17 +370,7 @@ fn malformed<M: Decode<'static>>(hex: &str) {
         }
         let _ = write!(out, "\n#[test]\nfn {}() {{\n{body}}}\n", snake(name));
     }
-    // Not every schema needs all of these.
-    let kinds = |out: &str| {
-        let used = ["Changed", "Reading"].map(|name| (name, out.contains(&format!("{name} {{"))));
-        used.into_iter()
-            .filter(|u| !u.1)
-            .map(|u| format!("{}, ", u.0))
-            .collect::<Vec<_>>()
-    };
-    for unused in kinds(&out) {
-        out = out.replacen(&unused, "", 1);
-    }
+    // Nor all of these.
     for (call, start) in [("limit", "\nfn limit<"), ("malformed", "\nfn malformed<")] {
         if !out.contains(&format!("    {call}::<")) {
             let from = out.find(start).unwrap_or(0);
@@ -466,6 +478,16 @@ void malformed(String hex, Read read) {
 }
 
 void main() {
+  // An item of bytes that is no byte is not cut to one.
+  for (final item in [-1, 256]) {
+    ProtocolException? found;
+    try {
+      Writer().bytes([0, item]);
+    } on ProtocolException catch (wrong) {
+      found = wrong;
+    }
+    expect(found == ProtocolException.outOfRange, 'the byte $item');
+  }
 "#;
     for message in &schema.messages {
         out += &tests(schema, message, &language);

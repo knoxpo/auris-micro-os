@@ -1,4 +1,5 @@
-//! The Dart code for the app. Its parameters begin with `$`, so that no field can have their name.
+//! The Dart code for the app. Its parameters and the name of its import begin with `$`, so that no
+//! field can have their name.
 
 use std::fmt::Write;
 
@@ -15,7 +16,7 @@ pub fn code(schema: &Schema, runtime: &str) -> String {
         .iter()
         .any(|m| m.fields.iter().any(|f| f.kind == Type::Text));
     if text {
-        out += "\nimport 'dart:convert';\n";
+        out += "\nimport 'dart:convert' as $convert;\n";
     }
     let _ = write!(
         out,
@@ -210,7 +211,7 @@ fn kept(field: &Field) -> Vec<String> {
         least.into_iter().chain(most).collect::<Vec<_>>()
     };
     match &field.kind {
-        Type::Text => limit(&format!("utf8.encode({name}).length")),
+        Type::Text => limit(&format!("$convert.utf8.encode({name}).length")),
         Type::Bytes => limit(&format!("{name}.length")),
         Type::List(_, count) => {
             let mut parts = vec![format!("{name}.length == {count}")];
