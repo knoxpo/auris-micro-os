@@ -1,0 +1,11 @@
+# The line is high while nothing is sent, and at a reset GPIO12 has to be low.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart1]
+type = "uart"
+bind = { tx = 12, rx = 16 }  # warned: HW-101
+baud = 9600

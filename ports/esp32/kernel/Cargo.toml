@@ -21,3 +21,4 @@ auris-kernel.workspace = true
 auris-chip-esp32.workspace = true
 auris-runtime-esp32.workspace = true
 embedded-hal.workspace = true
+embedded-io.workspace = true

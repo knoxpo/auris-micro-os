@@ -59,6 +59,7 @@ embassy-futures = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
 embassy-time = { workspace = true, optional = true }
 embedded-hal.workspace = true
+embedded-io.workspace = true
 
 [dev-dependencies]
 critical-section.workspace = true
