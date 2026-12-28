@@ -254,6 +254,8 @@ def run(tools, count, slots):
         "      Nothing else may give the board power. It takes about a minute for each time.")
     if not check("0.0.1 runs", line.running(0) == ("0.0.1", GOOD)):
         return
+    # Only a person cuts the power.
+    cut = "cut" if type(cable) is Cable else "stop"
     begin = time.monotonic()
     if not tools.measured_install("0.0.2", "0.0.2 is installed without a cut"):
         return
@@ -265,7 +267,7 @@ def run(tools, count, slots):
         stage, part = PLAN[len(cuts) % len(PLAN)]
         old, new = now, f"0.0.{number}"
         others = cable.ports() - {cable.port}
-        say(f"Cut {len(cuts) + 1} of {count}, planned: {stage}. The update to {new} starts. Get ready.")
+        say(f"{cut.capitalize()} {len(cuts) + 1} of {count}, planned: {stage}. The update to {new} starts. Get ready.")
         begin = time.monotonic()
         process = tools.install(new)
         start = line.message([PART], begin, 60)
@@ -287,7 +289,7 @@ def run(tools, count, slots):
             _, said = tools.end(process)
             cable.close()
             stage, ran = stage_of(line, begin, gone)
-            say("The power is off. Leave the cable out.")
+            say("The board is gone. Leave the cable out.")
             time.sleep(OFF if tools.real else 1)
             others |= cable.ports()
             port = ask(cable, "plug", "PLUG IT IN AGAIN", lambda: new_port(others, cable.ports(), cable.port))
@@ -308,7 +310,7 @@ def run(tools, count, slots):
         say("Found the board again. Leave the cable in.")
         version, state = line.running(plugged)
         what = f"{stage}{f', the new version had run for {ran:.1f} s' if ran else ''}"
-        if not check(f"cut {len(cuts) + 1}, {what}: then {version or 'nothing'} runs{' on trial' if state == ON_TRIAL else ''}",
+        if not check(f"{cut} {len(cuts) + 1}, {what}: then {version or 'nothing'} runs{' on trial' if state == ON_TRIAL else ''}",
                      fits(stage, ran, old, new, version, state), f"state {state}\n{said}"):
             return
         version, _ = until_good(line, plugged)
@@ -331,7 +333,7 @@ def run(tools, count, slots):
         else:
             late += 1
             print("      The update was not on the way or over already, so this one does not count", flush=True)
-    print(f"\n{'cuts' if type(cable) is Cable else 'stops in place of cuts'} that count: " + ", ".join(f"{cuts.count(stage)} in the {stage}" for stage in STAGES)
+    print(f"\n{cut}s that count: " + ", ".join(f"{cuts.count(stage)} in the {stage}" for stage in STAGES)
           + f". {late} did not count", flush=True)
     if len(cuts) < count or any(stage not in cuts for stage in STAGES[:count]):
         return types.SimpleNamespace(text="INCONCLUSIVE, because too few cuts came at the right moment", status=3)
