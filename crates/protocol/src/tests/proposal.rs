@@ -1,12 +1,10 @@
 //! Every example in bytes of proposals/connect-protocol.md, as this package writes and reads it. The
 //! bytes come from the proposal itself, so the two cannot disagree.
 
-#[rustfmt::skip]
-#[path = "lamp/messages.rs"]
-mod lamp;
-
 use std::collections::BTreeMap;
 
+use super::lamp;
+use super::lamp::{Command, LEASE_LIGHT, Light, Mode, SetLight, SetLightReply, Supply};
 use auris_protocol::auris::{
     Given, Hello, Reason, Refused, Request, Role, SetName, Sync, Synced, Take, Welcome,
 };
@@ -14,9 +12,8 @@ use auris_protocol::{
     Answer, Changed, Connection, Frames, Header, Joiner, Message, Reading, Received, Verified,
     write,
 };
-use lamp::{Command, LEASE_LIGHT, Light, Mode, SetLight, SetLightReply, Supply};
 
-const PROPOSAL: &str = include_str!("../../../proposals/connect-protocol.md");
+const PROPOSAL: &str = include_str!("../../../../proposals/connect-protocol.md");
 
 fn unhex(text: &str) -> Vec<u8> {
     let bytes = text.split_whitespace();
@@ -66,7 +63,7 @@ fn owner() -> Connection {
     let hello = message(&["hello"]);
     let welcome = Received::<Command>::Answer(answer(&["welcome"]));
     assert_eq!(phone.receive(&hello, |_| false), welcome);
-    phone.verify(Verified::new(Role::Owner).unwrap());
+    phone.verify(Verified::without_proof_in_a_test(Role::Owner));
     phone
 }
 
@@ -118,7 +115,7 @@ fn every_example_has_a_test() {
 fn the_schema_is_the_one_of_the_proposal() {
     let schema = PROPOSAL.split("```toml\n").nth(1).unwrap();
     let schema = schema.split_once("```").unwrap().0;
-    let own = include_str!("lamp/messages.toml");
+    let own = include_str!("../../tests/lamp/messages.toml");
     assert!(own.ends_with(schema), "the schemas differ");
 }
 

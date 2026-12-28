@@ -80,16 +80,11 @@ match phone.receive::<messages::Command>(message, |scope| leases.holds(scope)) {
 
 ### Where the proof comes in
 
-```rust
-if let Some(verified) = Verified::new(role) {
-    phone.verify(verified);
-}
-```
-
-This is the only way to give a phone a role. Only the code that has checked the label code may call it,
-after it has stored the owner. **Nothing in Auris calls it**, and a product must not do it without a proof.
-The role in `Connection::new` is only what Welcome tells the app, and allows nothing. `Prove` is answered
-with `Unknown`, like any request that a device does not have.
+`phone.verify` gives a phone its role, and needs a `Verified`. **No program can make one.** The code that
+checks the label code will be the only one that can, after it has stored the owner. Until it exists, only the
+tests inside `crates/protocol` have a way around it, which is not compiled into a program. The role in
+`Connection::new` is only what Welcome tells the app, and allows nothing. `Prove` is answered with `Unknown`,
+like any request that a device does not have.
 
 ## In the app
 

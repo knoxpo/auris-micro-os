@@ -1,19 +1,15 @@
 //! Who may ask for what, in which order it is checked, and that each request gets one answer.
 
-#[rustfmt::skip]
-#[path = "everything/messages.rs"]
-#[allow(dead_code)]
-mod everything;
-
+use super::everything;
+use super::everything::{
+    Command, Grown, GrownReply, LEASE_HORN, LEASE_MOTOR, Nothing, Numbers, NumbersReply, Place,
+    Texts,
+};
 use auris_protocol::auris::{
     Device, Done, Ended, GetDevice, Hello, Prove, Reason, Request, Role, SetName, Welcome,
 };
 use auris_protocol::{
     Answer, Changed, Connection, Message, Received, Requests, Verified, Why, limits, write,
-};
-use everything::{
-    Command, Grown, GrownReply, LEASE_HORN, LEASE_MOTOR, Nothing, Numbers, NumbersReply, Place,
-    Texts,
 };
 
 const MINE: [u8; 2] = everything::VERSION;
@@ -44,7 +40,7 @@ fn say_hello(phone: &mut Connection, protocol: [u8; 2], schema: [u8; 2]) -> Vec<
 fn proved(role: Role) -> Connection {
     let mut phone = connection();
     say_hello(&mut phone, [1, 0], MINE);
-    phone.verify(Verified::new(role).unwrap());
+    phone.verify(Verified::without_proof_in_a_test(role));
     phone
 }
 
@@ -132,9 +128,8 @@ const PLACE: Place = Place {
 
 #[test]
 fn a_verified_phone_needs_a_role_and_a_hello() {
-    assert!(Verified::new(Role::None).is_none());
     let mut phone = connection();
-    phone.verify(Verified::new(Role::Owner).unwrap());
+    phone.verify(Verified::without_proof_in_a_test(Role::Owner));
     assert_eq!(
         ask(&mut phone, &bytes(2, &GetDevice)),
         no(1, 2, Reason::NotProved)
@@ -169,7 +164,7 @@ fn versions() {
     for minor in [0, 9] {
         let mut phone = connection();
         say_hello(&mut phone, [1, minor], [MINE[0], minor]);
-        phone.verify(Verified::new(Role::User).unwrap());
+        phone.verify(Verified::without_proof_in_a_test(Role::User));
         assert!(matches!(
             ask(&mut phone, &bytes(2, &GetDevice)),
             Received::Auris(..)
@@ -183,7 +178,7 @@ fn versions() {
     // Another schema: only Auris itself.
     let mut phone = connection();
     say_hello(&mut phone, [1, 0], [MINE[0] + 1, 0]);
-    phone.verify(Verified::new(Role::Owner).unwrap());
+    phone.verify(Verified::without_proof_in_a_test(Role::Owner));
     for group in 0x40..=0x42 {
         let message = [group, 3, 2, 0, 1];
         assert_eq!(ask(&mut phone, &message), no(group, 2, Reason::Version));
@@ -208,7 +203,7 @@ fn versions() {
         Received::Answer(answer) => assert_eq!(*answer, welcome[..]),
         other => panic!("{other:?}"),
     }
-    phone.verify(Verified::new(Role::Owner).unwrap());
+    phone.verify(Verified::without_proof_in_a_test(Role::Owner));
     assert_eq!(
         ask(&mut phone, &bytes(2, &GetDevice)),
         no(1, 2, Reason::Version)
@@ -404,7 +399,7 @@ fn a_reply_that_cannot_be_sent_leaves_the_request_open() {
         ..hello([1, 0], MINE)
     };
     let _ = ask(&mut phone, &bytes(1, &small));
-    phone.verify(Verified::new(Role::User).unwrap());
+    phone.verify(Verified::without_proof_in_a_test(Role::User));
     let mut out = [0; 512];
     let numbers = Numbers {
         on: true,
@@ -462,7 +457,7 @@ fn a_ticket_of_an_earlier_connection_answers_nothing() {
     let older = ticket(&mut proved(Role::Owner));
     let mut phone = Connection::new(2, MINE, Role::Owner);
     say_hello(&mut phone, [1, 0], MINE);
-    phone.verify(Verified::new(Role::Owner).unwrap());
+    phone.verify(Verified::without_proof_in_a_test(Role::Owner));
     // It even uses the same number.
     let new = ticket(&mut phone);
     assert_eq!(

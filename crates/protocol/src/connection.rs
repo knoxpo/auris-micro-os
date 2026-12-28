@@ -7,16 +7,18 @@ use crate::limits::{BUSY_MS, MESSAGE, OPEN};
 use crate::message::{HEADER, Header, Message, Requests};
 use crate::wire::{Encode, Failed, Reader, Wrong};
 
-/// Shows that the phone at the other end has proved who it is. **Only the code that checks the label
-/// code, or the key from an earlier proof, may make one**, and only after it has stored the owner. That
-/// code does not exist yet. Until it does, a device refuses every request but Hello.
+/// Shows that the phone at the other end has proved who it is. **No program can make one**, because the
+/// code that checks the label code, or the key from an earlier proof, does not exist yet. It will be the
+/// only one that can, after it has stored the owner. Until then, a device refuses every request but Hello.
 #[derive(Debug)]
 pub struct Verified(Role);
 
 impl Verified {
-    /// `None` for [`Role::None`], which allows nothing.
-    pub fn new(role: Role) -> Option<Self> {
-        (role != Role::None).then_some(Self(role))
+    /// A role without any proof. Only the tests of this package have this.
+    #[cfg(test)]
+    pub(crate) fn without_proof_in_a_test(role: Role) -> Self {
+        assert_ne!(role, Role::None);
+        Self(role)
     }
 }
 

@@ -8,13 +8,14 @@
 //!   notification, and put them together again.
 //! - [`Connection`] checks each request of one phone, and sees to it that each gets one answer.
 //!
-//! **It refuses everything but Hello until [`Connection::verify`] gets a [`Verified`].** Only the
-//! code that proves the label code may make one. That code does not exist yet, because the owner of
-//! Auris has not agreed how it works. The same is true for sealed messages, which are refused.
+//! **A device refuses everything but Hello.** The rest needs a phone that has proved the label code, and the
+//! code that checks this does not exist yet. So no program can make a [`Verified`]. Only the tests of this
+//! package can, and they are not part of a program. The same is true for sealed messages, which are refused.
 //!
 //! Nothing here allocates, waits, or knows Bluetooth. docs/connect-messages.md describes the use, and
 //! proposals/connect-protocol.md the bytes.
-#![no_std]
+// The tests are a part of this package, because only they may give a phone a role.
+#![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 // The generated code names this package, also inside it.
@@ -25,6 +26,8 @@ pub mod auris;
 mod connection;
 mod frame;
 mod message;
+#[cfg(test)]
+mod tests;
 mod wire;
 
 pub use connection::{Answer, Connection, NotSent, Received, Ticket, Verified, Why};
