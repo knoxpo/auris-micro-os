@@ -39,7 +39,9 @@ mod tests;
 mod wire;
 
 pub use auris_seal::Characteristic;
-pub use connection::{Answer, Broken, Connection, NotSent, Received, Ticket, Why};
+pub use connection::{
+    Answer, Broken, Connection, NotSent, Received, SEAL_END, SEAL_START, Ticket, Why,
+};
 pub use frame::{Frames, Joiner, MAX_FRAME, Refusal};
 pub use lease::{End, EndedBy, Leases};
 pub use message::{

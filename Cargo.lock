@@ -42,6 +42,7 @@ dependencies = [
  "auris-mock-indicator",
  "auris-pairing",
  "auris-protocol",
+ "auris-seal",
  "auris-start-esp32",
  "auris-storage",
  "auris-supervisor",
@@ -54,6 +55,7 @@ dependencies = [
  "embassy-time",
  "embedded-hal 1.0.0",
  "heapless",
+ "sha2 0.11.3",
  "spake2plus",
  "trouble-host",
 ]
@@ -159,11 +161,16 @@ name = "auris-connect"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-bluetooth-device",
+ "auris-boot",
+ "auris-pairing",
  "auris-protocol",
+ "auris-storage",
  "embassy-futures",
+ "embassy-sync",
  "embassy-time",
  "embassy-time-driver",
  "heapless",
+ "zeroize",
 ]
 
 [[package]]
@@ -1053,7 +1060,26 @@ name = "example-esp32-connect"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
+ "auris-chip-esp32",
+ "auris-kernel-esp32",
  "auris-protocol",
+ "auris-storage",
+]
+
+[[package]]
+name = "example-esp32-connect-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-bluetooth",
+ "auris-boot",
+ "auris-protocol",
+ "auris-seal",
+ "auris-storage",
+ "bt-hci",
+ "critical-section",
+ "heapless",
+ "trouble-host",
 ]
 
 [[package]]

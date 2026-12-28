@@ -141,7 +141,7 @@ fn after_one_fault_nothing_is_left() {
     let wrong: [fn(&mut Vec<u8>); 4] = [
         |sealed| sealed[5] ^= 1,
         |sealed| sealed[0] += 1,
-        |sealed| drop(sealed.pop()),
+        |sealed| sealed.truncate(sealed.len() - 1),
         |sealed| *sealed = bytes(3, &GetDevice),
     ];
     for change in wrong {

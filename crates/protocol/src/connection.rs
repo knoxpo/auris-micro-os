@@ -10,6 +10,10 @@ use crate::auris::{
     Continue, Hello, Prove, Proved, Reason, Refused, Request, Role, Take, VERSION, Welcome,
 };
 use crate::limits::{BUSY_MS, HELLO, MESSAGE, OPEN, SEAL};
+
+/// The bytes that sealing puts in front of a message, and behind it.
+pub const SEAL_START: usize = auris_seal::COUNTER;
+pub const SEAL_END: usize = auris_seal::TAG;
 use crate::message::{HEADER, Header, Message, Requests};
 use crate::proof::Verified;
 use crate::wire::{Encode, Failed, Reader, Writer, Wrong};
@@ -137,6 +141,8 @@ pub struct Connection {
     /// It has keys from the proof on.
     sealing: Sealing,
     is_sealed: bool,
+    /// Nothing is allowed any more, not even a new Hello.
+    has_ended: bool,
 }
 
 impl Connection {
@@ -158,6 +164,7 @@ impl Connection {
             proving: 0,
             sealing: Sealing::new(),
             is_sealed: false,
+            has_ended: false,
         }
     }
 
@@ -263,6 +270,19 @@ impl Connection {
         sealed.map_err(|_| Broken)
     }
 
+    /// The same for a message that begins at [`SEAL_START`] in `out`, and ends [`SEAL_END`] bytes before the end of it.
+    pub fn seal_in_place<'b>(
+        &mut self,
+        on: Characteristic,
+        out: &'b mut [u8],
+    ) -> Result<&'b [u8], Broken> {
+        let sealed = self.sealing.seal_in_place(on, out);
+        if sealed.is_err() {
+            self.end();
+        }
+        sealed.map_err(|_| Broken)
+    }
+
     /// Opens a request that has come, in its place. After an error nothing is left of it.
     pub fn open<'b>(&mut self, sealed: &'b mut [u8]) -> Result<&'b [u8], Broken> {
         let opened = self.sealing.open(Characteristic::Request, sealed);
@@ -275,6 +295,7 @@ impl Connection {
     /// The connection is over. Clears the keys of both directions, and allows nothing any more. `drop` does the
     /// same, but would move the keys first if the connection is moved into it.
     pub fn end(&mut self) {
+        self.has_ended = true;
         self.sealing.end();
         self.role = Role::None;
         self.agreed = Agreed::NoHello;
@@ -283,6 +304,16 @@ impl Connection {
         self.hello.zeroize();
         self.hello_length = 0;
         self.welcome = None;
+    }
+
+    /// Whether [`end`](Self::end) was called, or a fault did the same. The connection has to end then.
+    pub fn has_ended(&self) -> bool {
+        self.has_ended
+    }
+
+    /// What this phone may do. `None` before the proof and after the end.
+    pub fn role(&self) -> Role {
+        self.role
     }
 
     /// Whether the phone has proved who it is. Without that, it gets nothing but Welcome and refusals.
@@ -330,6 +361,9 @@ impl Connection {
             kind,
             number,
         } = header;
+        if self.has_ended {
+            return Err(Reason::NotProved);
+        }
         // 0 stands for a free place, so it is not looked for there.
         if number == 0 || self.open.contains(&number) {
             return Err(Reason::Malformed);

@@ -63,6 +63,14 @@ impl Verified {
         self.from_device.copy_from_slice(&from_device[..KEY]);
     }
 
+    /// Takes over what is in `other`, and clears that. It leaves no other copy.
+    pub fn take(&mut self, other: &mut Self) {
+        self.role = other.role;
+        self.from_app.copy_from_slice(&other.from_app);
+        self.from_device.copy_from_slice(&other.from_device);
+        other.clear();
+    }
+
     /// Clears the keys in the place where they are.
     pub fn clear(&mut self) {
         self.role = Role::None;

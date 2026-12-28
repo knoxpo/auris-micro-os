@@ -1,0 +1,379 @@
+//! The device, written as a program would write it.
+
+use std::{
+    cell::{Cell, RefCell},
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
+    sync::atomic::{AtomicU64, Ordering::SeqCst},
+};
+
+use auris::{
+    bluetooth::{self, Bluetooth, Device},
+    connect::{
+        Asked, Connect, Desk, DeviceId, Door, Ended, News, Next,
+        protocol::auris::{Device as About, Reason, Request, Role},
+    },
+    embassy_futures::{
+        join::join3,
+        select::{Either, Either4, select, select4},
+    },
+    embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
+    embassy_time::{Duration, Instant, Timer},
+};
+use auris_boot::Flash;
+use auris_chip_esp32::layout::LITE_512K;
+use auris_pairing::{Phone, read_phones};
+use auris_storage::{Error, Layout, Owner, Storage};
+
+use super::{
+    air::{Air, Controller},
+    flash::{PowerCut, Sim},
+    label, sim,
+};
+
+/// A schema with commands for users and for the owner.
+#[rustfmt::skip]
+#[allow(dead_code)]
+#[path = "../../../protocol/tests/everything/messages.rs"]
+pub mod messages;
+
+pub const DEVICE_ID: [u8; 16] = *b"0123456789abcdef";
+/// A piece of the long calculation, at the most that was estimated for the ESP32.
+pub const PIECE_US: u64 = 90_000;
+const SECTOR: u32 = LITE_512K.boot.sector_size;
+const LAYOUT: Layout = Layout::new(LITE_512K.settings, SECTOR);
+/// A setting of the product, which a factory reset removes.
+const SETTING: auris_storage::Key = auris_storage::Key::setting(Owner::new(2, 1), 0, 1);
+
+type Wake<T> = Signal<CriticalSectionRawMutex, T>;
+
+/// Flash that can lose its power. Nothing that comes after that happens any more.
+pub struct Disk {
+    pub sim: Sim,
+    last: usize,
+}
+
+impl Disk {
+    pub fn new() -> Self {
+        Self::on(Sim::around(LITE_512K.settings, SECTOR as usize))
+    }
+
+    fn on(mut sim: Sim) -> Self {
+        sim.left = None;
+        Self { sim, last: 0 }
+    }
+
+    fn done(&mut self, result: Result<(), PowerCut>) -> Result<(), PowerCut> {
+        if result.is_err() && self.sim.left.is_some() {
+            resume_unwind(Box::new(PowerCut));
+        }
+        self.last = self.sim.operations;
+        result
+    }
+
+    /// Everything that is stored of phones.
+    pub fn phones(&self) -> Vec<Phone> {
+        let mut sim = self.sim.clone();
+        sim.left = None;
+        let storage = Storage::open(&mut sim, &LAYOUT).unwrap();
+        let mut phones = [const { None }; auris_pairing::PHONES];
+        read_phones(&storage, &mut sim, &mut phones).unwrap();
+        phones.into_iter().flatten().collect()
+    }
+}
+
+impl Clone for Disk {
+    fn clone(&self) -> Self {
+        Self::on(self.sim.clone())
+    }
+}
+
+impl Flash for Disk {
+    type Error = PowerCut;
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), PowerCut> {
+        self.sim.read(offset, buf)
+    }
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
+        let result = self.sim.program(offset, data);
+        self.done(result)
+    }
+    fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
+        let result = self.sim.erase_sector(offset);
+        self.done(result)
+    }
+}
+
+/// What the thread of the door gets for one run of the device.
+struct Job {
+    desk: &'static Desk,
+    disk: Disk,
+}
+
+static JOB: Wake<Job> = Signal::new();
+/// The flash, and whether the power has gone.
+static BACK: Wake<Disk> = Signal::new();
+static CUT: Wake<()> = Signal::new();
+static STOP: Wake<()> = Signal::new();
+static BUTTON: Wake<()> = Signal::new();
+static PRESSED: Wake<()> = Signal::new();
+static RESET: Wake<()> = Signal::new();
+static RESET_DONE: Wake<()> = Signal::new();
+static NEWS: std::sync::Mutex<Vec<News>> = std::sync::Mutex::new(Vec::new());
+static RANDOM: AtomicU64 = AtomicU64::new(1);
+
+/// The same numbers each time, but none twice.
+fn random(to: &mut [u8]) -> bool {
+    let mut rng = super::flash::Rng(RANDOM.fetch_add(1, SeqCst) << 20);
+    to.copy_from_slice(&rng.bytes(to.len()));
+    true
+}
+
+fn clear(storage: &mut Storage, flash: &mut Disk) -> Result<(), Error<PowerCut>> {
+    storage.remove(flash, &SETTING)
+}
+
+/// The thread of the door, for one device after the other.
+pub async fn doors() -> ! {
+    loop {
+        let Job { desk, mut disk } = JOB.wait().await;
+        if door(desk, &mut disk).await.is_err() {
+            CUT.signal(());
+            STOP.wait().await;
+        }
+        BACK.signal(disk);
+    }
+}
+
+/// The program of the door. An error is the end of the power.
+async fn door(desk: &'static Desk, disk: &mut Disk) -> Result<(), ()> {
+    let cut = |gone: Box<dyn std::any::Any + Send>| {
+        if gone.downcast_ref::<PowerCut>().is_none() {
+            resume_unwind(gone);
+        }
+    };
+    let id = DeviceId::from_random(DEVICE_ID).unwrap();
+    let open = AssertUnwindSafe(|| {
+        let mut storage = Storage::open(disk, &LAYOUT).unwrap();
+        let door = Door::open(desk, &mut storage, disk, id, label::record(), clear).unwrap();
+        (storage, door)
+    });
+    let (mut storage, mut door) = catch_unwind(open).map_err(cut)?;
+    loop {
+        match select4(door.wait(), BUTTON.wait(), RESET.wait(), STOP.wait()).await {
+            Either4::First(()) => {}
+            Either4::Second(()) => {
+                door.button();
+                PRESSED.signal(());
+            }
+            Either4::Third(()) => {
+                let reset = door.reset(&mut storage, disk, clear);
+                CatchUnwind(Box::pin(reset)).await.map_err(cut)?.unwrap();
+                RESET_DONE.signal(());
+            }
+            Either4::Fourth(()) => return Ok(()),
+        }
+        let step = AssertUnwindSafe(|| door.step(&mut storage, disk, random));
+        let before = Instant::now();
+        let news = catch_unwind(step).map_err(cut)?;
+        assert_eq!(before, Instant::now(), "only this takes time here");
+        NEWS.lock().unwrap().extend(news);
+        sim::busy(PIECE_US);
+    }
+}
+
+struct CatchUnwind<F>(F);
+impl<F: Future + Unpin> Future for CatchUnwind<F> {
+    type Output = std::thread::Result<F::Output>;
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let poll = AssertUnwindSafe(|| std::pin::Pin::new(&mut self.0).poll(cx));
+        match catch_unwind(poll) {
+            Ok(poll) => poll.map(Ok),
+            Err(gone) => std::task::Poll::Ready(Err(gone)),
+        }
+    }
+}
+
+#[bluetooth::device(name = "Secured", connections = 2, remember)]
+pub struct Secured {
+    connect: Connect,
+}
+
+type SecuredDevice<'d> = Device<'d, Secured, Controller<'static>>;
+
+/// What the program did for a phone, and the role that the phone had.
+pub type Did = (Role, &'static str);
+
+pub struct World<'w, 'd> {
+    pub air: &'static Air,
+    device: &'w SecuredDevice<'d>,
+    desk: &'static Desk,
+    pub did: RefCell<Vec<Did>>,
+    ended: RefCell<Vec<Ended>>,
+    /// The program sends a reading every 20 milliseconds.
+    pub reads: Cell<bool>,
+    /// The program does not call the session of these connections any more.
+    pub sleeps: Cell<bool>,
+    /// The same for the connections of users only.
+    pub sleeps_for_users: Cell<bool>,
+}
+
+impl World<'_, '_> {
+    /// Somebody presses the button at the device.
+    pub async fn button(&self) {
+        BUTTON.signal(());
+        PRESSED.wait().await;
+        // Bluetooth hears of it a moment later.
+        Timer::after_millis(1).await;
+    }
+
+    pub async fn factory_reset(&self) {
+        RESET.signal(());
+        RESET_DONE.wait().await;
+        // And the program restarts here.
+    }
+
+    pub fn news(&self) -> Vec<News> {
+        std::mem::take(&mut NEWS.lock().unwrap())
+    }
+
+    pub fn did(&self) -> Vec<Did> {
+        self.did.take()
+    }
+
+    /// How the connections have ended since the last time.
+    pub fn ended(&self) -> Vec<Ended> {
+        self.ended.take()
+    }
+
+    pub fn name(&self) -> String {
+        self.desk.name().as_str().into()
+    }
+
+    async fn serve(&self) {
+        loop {
+            let phone = self.device.advertise().await.unwrap();
+            let device = self.device;
+            let mut session = device.connect.session(phone, messages::VERSION, self.desk);
+            let ended = loop {
+                while self.sleeps.get()
+                    || self.sleeps_for_users.get() && session.connection().role() == Role::User
+                {
+                    Timer::after_millis(1).await;
+                }
+                let next = match select(session.next(), Timer::after_millis(20)).await {
+                    Either::First(next) => next,
+                    Either::Second(()) => {
+                        if self.reads.get() {
+                            let reading = [0x42, 1, 0, 0, READING];
+                            let _ = session.telemetry(|_, out| {
+                                out[..5].copy_from_slice(&reading);
+                                Ok::<_, ()>(Some(&out[..5]))
+                            });
+                        }
+                        continue;
+                    }
+                };
+                match next {
+                    Next::Message => {}
+                    Next::Ended(ended) => break ended,
+                    Next::Sent | Next::Write(_) => continue,
+                }
+                let (ticket, what) = match session.receive::<messages::Command>(|_| None) {
+                    None => continue,
+                    Some(Asked::Auris(ticket, Request::GetDevice(_))) => {
+                        let role = session.connection().role();
+                        self.did.borrow_mut().push((role, "device"));
+                        let name = self.name();
+                        let about = About {
+                            id: DEVICE_ID,
+                            product: "test",
+                            name: &name,
+                            firmware: [0, 1, 0],
+                        };
+                        let written = session.write(|connection, out| {
+                            connection.reply(ticket, &about, out).map(Some)
+                        });
+                        assert!(written.unwrap(), "no room for an answer");
+                        continue;
+                    }
+                    Some(Asked::Auris(ticket, _)) => (ticket, "auris"),
+                    Some(Asked::Product(ticket, messages::Command::Grown(_))) => (ticket, "grown"),
+                    Some(Asked::Product(ticket, messages::Command::Nothing(_))) => {
+                        (ticket, "nothing")
+                    }
+                    Some(Asked::Product(ticket, _)) => (ticket, "other"),
+                };
+                let role = session.connection().role();
+                self.did.borrow_mut().push((role, what));
+                // Any answer will do. This reason says that the phone was allowed to ask.
+                let answer = session.connection().refuse(ticket, Reason::NotNow, 0);
+                assert!(session.answer(&answer.unwrap()));
+            };
+            assert_eq!(session.connection().role(), Role::None);
+            assert!(session.connection().has_ended());
+            self.ended.borrow_mut().push(ended);
+        }
+    }
+}
+
+pub const READING: u8 = 0x5C;
+
+/// The device runs from its start until `work` is done, or until the power goes. `work` plays the phones. Gives back
+/// the flash, and whether `work` came to its end.
+pub async fn device(
+    disk: Disk,
+    air: &'static Air,
+    work: impl AsyncFnOnce(&World<'_, '_>),
+) -> (Disk, bool) {
+    let desk: &'static Desk = Box::leak(Box::new(Desk::new()));
+    for wake in [&CUT, &STOP, &BUTTON, &PRESSED, &RESET, &RESET_DONE] {
+        wake.reset();
+    }
+    NEWS.lock().unwrap().clear();
+    JOB.signal(Job { desk, disk });
+    let mut is_done = false;
+    let all = async |device: &SecuredDevice<'_>| {
+        let world = World {
+            air,
+            device,
+            desk,
+            did: RefCell::default(),
+            ended: RefCell::default(),
+            reads: Cell::new(false),
+            sleeps: Cell::new(false),
+            sleeps_for_users: Cell::new(false),
+        };
+        let run = async {
+            desk.ready(device).await;
+            join3(world.serve(), world.serve(), desk.keep(device)).await;
+        };
+        let work = async {
+            work(&world).await;
+            is_done = true;
+        };
+        select(Box::pin(run), select(CUT.wait(), Box::pin(work))).await;
+    };
+    Box::pin(Secured::run(Bluetooth::new(air.controller(0)), all))
+        .await
+        .expect("the host of the device has ended");
+    STOP.signal(());
+    let disk = BACK.wait().await;
+    (Disk::on(disk.sim), is_done)
+}
+
+/// A device that nobody has used, with this controller.
+pub async fn fresh(work: impl AsyncFnOnce(&World<'_, '_>)) -> Disk {
+    let (disk, is_done) = device(Disk::new(), air(), work).await;
+    assert!(is_done);
+    disk
+}
+
+pub fn air() -> &'static Air {
+    Box::leak(Box::new(Air::new(true)))
+}
+
+pub async fn pause(ms: u64) {
+    Timer::after(Duration::from_millis(ms)).await;
+}

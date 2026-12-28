@@ -1,8 +1,8 @@
 //! Seals the messages of one connection between a device and an app, so that nobody between them can read
 //! or change one, leave one out, or send one again. proposals/connect-sealing.md has the bytes and the reasons.
 //!
-//! **No outside expert has reviewed this code.** Until that has happened, do not rely on it. No program uses
-//! it yet: joining it with the messages and with Bluetooth is step 7 of proposals/connect-pairing.md.
+//! **No outside expert has reviewed this code.** Until that has happened, do not rely on it. `auris-protocol`
+//! seals every message with it after a right proof, as proposals/connect-pairing.md says under step 7.
 //!
 //! Each connection has one [`Sealing`]:
 //!
@@ -32,8 +32,10 @@ pub const MESSAGE_MAX: usize = 488;
 pub const ADDED: usize = COUNTER + TAG;
 /// The longest sealed message.
 pub const SEALED_MAX: usize = MESSAGE_MAX + ADDED;
-const COUNTER: usize = 4;
-const TAG: usize = 16;
+/// The bytes of the counter, in front of the message.
+pub const COUNTER: usize = 4;
+/// The bytes of the tag, behind it.
+pub const TAG: usize = 16;
 
 /// One of the two ends of a connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,9 +158,28 @@ impl Sealing {
         let Some(out) = out.get_mut(..message.len() + ADDED) else {
             return Err(NotSealed::Message);
         };
-        if leaving_nothing::<MESSAGE, _>(|| self.sends.seal(characteristic, message, out)).is_none()
-        {
+        out[COUNTER..][..message.len()].copy_from_slice(message);
+        self.seal_in_place(characteristic, out)
+    }
+
+    /// The same for a message that is in its place already, so that there is no other copy of it. `out` is as long as
+    /// the sealed message: [`COUNTER`] bytes that are overwritten, the message, and [`TAG`] bytes that are overwritten.
+    /// If it ends, `out` holds only zeros.
+    pub fn seal_in_place<'a>(
+        &mut self,
+        characteristic: Characteristic,
+        out: &'a mut [u8],
+    ) -> Result<&'a [u8], NotSealed> {
+        if self.is_ended() {
+            return Err(NotSealed::Ended);
+        }
+        let length = out.len().saturating_sub(ADDED);
+        if characteristic.from() != self.sends.from || !(1..=MESSAGE_MAX).contains(&length) {
+            return Err(NotSealed::Message);
+        }
+        if leaving_nothing::<MESSAGE, _>(|| self.sends.seal(characteristic, out)).is_none() {
             self.end();
+            out.zeroize();
             return Err(NotSealed::Ended);
         }
         Ok(out)
@@ -241,15 +262,14 @@ impl Direction {
         *next = next.wrapping_add(1);
     }
 
-    /// `out` has [`ADDED`] bytes more than `message`.
-    fn seal(&mut self, on: Characteristic, message: &[u8], out: &mut [u8]) -> Option<()> {
+    /// The message is in `out`, with room before and after it.
+    fn seal(&mut self, on: Characteristic, out: &mut [u8]) -> Option<()> {
         let nonce = self.nonce(on)?;
         // First, so that no fault below lets a nonce come twice.
         self.count(on);
         let (counter, rest) = out.split_first_chunk_mut::<COUNTER>()?;
         let (text, tag) = rest.split_last_chunk_mut::<TAG>()?;
         counter.copy_from_slice(&nonce[9..]);
-        text.copy_from_slice(message);
         *tag = ccm::seal(self.aes.as_ref()?, &nonce, &[], text)?;
         Some(())
     }

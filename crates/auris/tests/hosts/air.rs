@@ -150,6 +150,8 @@ impl Controller<'_> {
             }
             // Bluetooth 4.2, by nobody.
             0x1001 => done(&[0, 8, 14, 0, 8, 0xFF, 0xFF, 1, 0]),
+            // The list for changing addresses. This controller does not know such commands.
+            0x2027..=0x2029 | 0x202D | 0x204E => done(&[1]),
             0x1009 => done(&[&[0], &address(self.me)[..]].concat()),
             0x2002 => {
                 let places = me.places.get();

@@ -59,6 +59,14 @@ name = "phone_shares"
 required-features = ["bluetooth"]
 
 [[test]]
+name = "secured"
+required-features = ["connect"]
+
+[[test]]
+name = "secured_breaks"
+required-features = ["connect"]
+
+[[test]]
 name = "stuck_phones"
 required-features = ["bluetooth"]
 
@@ -89,6 +97,8 @@ auris-protocol.workspace = true
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
 auris-pairing = { path = "../pairing" }
+auris-seal.workspace = true
+sha2.workspace = true
 spake2plus.workspace = true
 auris-storage.workspace = true
 bt-hci.workspace = true

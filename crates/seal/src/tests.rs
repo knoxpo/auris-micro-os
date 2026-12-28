@@ -329,9 +329,8 @@ fn an_empty_or_too_long_message_ends_the_connection() {
     for length in [0, MESSAGE_MAX + 1] {
         let mut app = both().1;
         let mut sealed = vec![0; length + ADDED];
-        app.sends
-            .seal(Request, &vec![1; length], &mut sealed)
-            .unwrap();
+        sealed[COUNTER..][..length].fill(1);
+        app.sends.seal(Request, &mut sealed).unwrap();
         ends(&mut both().0, Request, &sealed, (Request, &next));
     }
 }
@@ -366,9 +365,10 @@ fn a_message_in_another_characteristic_ends_the_connection() {
     ends(&mut both().1, Request, &reply, (Reply, &reply));
     ends(&mut both().0, Reply, &request, (Request, &request));
     let mut foreign = [0; 5 + ADDED];
+    foreign[COUNTER..][..5].copy_from_slice(b"reply");
     let mut other = both().1;
     other.sends.from = Side::Device;
-    other.sends.seal(Reply, b"reply", &mut foreign).unwrap();
+    other.sends.seal(Reply, &mut foreign).unwrap();
     ends(&mut both().0, Reply, &foreign, (Request, &request));
 }
 
@@ -473,6 +473,32 @@ fn a_mistake_of_the_program_uses_up_nothing() {
     assert!(is_clear(&out));
     let sealed = seal(&mut app, Request, b"text");
     opens(&mut device, Request, &sealed, b"text");
+}
+
+#[test]
+fn a_message_in_its_place_gives_the_same() {
+    for length in [1, 15, 16, 17, MESSAGE_MAX] {
+        let text = vec![7; length];
+        let expected = seal(&mut both().0, Reply, &text);
+        // What is around it does not count.
+        let mut out = vec![0xAB; length + ADDED];
+        out[COUNTER..][..length].copy_from_slice(&text);
+        let mut device = both().0;
+        assert_eq!(device.seal_in_place(Reply, &mut out), Ok(&expected[..]));
+        opens(&mut both().1, Reply, &out, &text);
+    }
+    let mut device = both().0;
+    for length in [0, ADDED, SEALED_MAX + 1] {
+        let mut out = vec![1; length];
+        let refused = device.seal_in_place(Reply, &mut out);
+        assert_eq!(refused, Err(NotSealed::Message));
+    }
+    let mut out = [1; 30];
+    let refused = device.seal_in_place(Request, &mut out);
+    assert_eq!(refused, Err(NotSealed::Message));
+    device.end();
+    let refused = device.seal_in_place(Reply, &mut out);
+    assert_eq!(refused, Err(NotSealed::Ended));
 }
 
 fn does_nothing(sealing: &mut Sealing) {

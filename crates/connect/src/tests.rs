@@ -1,5 +1,5 @@
-//! How messages are cut, ordered and tried again. A phone cannot see long messages or telemetry yet,
-//! because they need a proof, so they are tested only here.
+//! How messages are cut, ordered and tried again. Nothing is sealed here. That needs a proof, and is tested with the
+//! `auris` package.
 
 use std::{
     cell::{Cell, RefCell},
@@ -8,13 +8,13 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use auris_protocol::{Joiner, limits};
+use auris_protocol::{Characteristic, Connection, Joiner, auris::Role, limits};
 use embassy_futures::block_on;
 use embassy_time::{Duration, Instant};
 
 use crate::{
     Frame,
-    sending::{Line, Sending, Stuck},
+    sending::{Failed, Line, Outbox, Sending},
 };
 
 std::thread_local! {
@@ -48,11 +48,25 @@ fn message(length: usize) -> Vec<u8> {
     (0..length).map(|n| n as u8).collect()
 }
 
+/// Nobody has proved anything, so nothing is sealed.
+fn stranger() -> Connection {
+    Connection::new(1, [1, 0], Role::None)
+}
+
+fn put<const N: usize>(to: &mut Outbox<N>, message: &[u8]) {
+    let written = to.write(&mut stranger(), Characteristic::Reply, true, |_, out| {
+        let out = &mut out[..message.len()];
+        out.copy_from_slice(message);
+        Ok::<_, ()>(Some(out))
+    });
+    assert_eq!(written, Ok(true));
+}
+
 /// Something of each kind waits.
 fn both() -> Sending {
     let mut sending = Sending::new();
-    sending.telemetry.put(&message(64));
-    sending.reply.put(&message(300));
+    put(&mut sending.telemetry, &message(64));
+    put(&mut sending.reply, &message(300));
     sending
 }
 
@@ -62,7 +76,7 @@ fn long_messages_are_cut_to_the_room() {
         for length in [4, 17, 18, 241, 242, 300, 512] {
             let mut sending = Sending::new();
             assert!(sending.is_empty());
-            sending.reply.put(&message(length));
+            put(&mut sending.reply, &message(length));
             assert!(!sending.is_empty());
             let sent = RefCell::new(Vec::new());
             let notify = async |line, frame: &Frame| {
@@ -155,7 +169,7 @@ fn it_tries_again_until_the_limit() {
             true => pending().await,
             false => Err(()),
         };
-        assert_eq!(block_on(sending.send(|| 20, notify)), Err(Stuck));
+        assert_eq!(block_on(sending.send(|| 20, notify)), Err(Failed::Stuck));
         assert_eq!(start.elapsed(), Duration::from_secs(5));
     }
 }
@@ -175,7 +189,7 @@ fn giving_up_does_not_start_the_time_again() {
         NOW.set(now);
         let poll = future.as_mut().poll(&mut context);
         if poll.is_ready() {
-            assert_eq!(poll, Poll::Ready(Err(Stuck)));
+            assert_eq!(poll, Poll::Ready(Err(Failed::Stuck)));
             assert_eq!(n, 17, "after 5.1 s");
             return;
         }
@@ -199,11 +213,17 @@ fn nothing_waits_for_a_phone_that_does_not_listen() {
 #[test]
 fn a_program_can_have_nothing_to_send() {
     let mut sending = Sending::new();
-    let written = sending.reply.write(|out| Ok::<_, ()>(Some(&out[..7])));
-    assert_eq!(written, Ok(true));
-    assert!(!sending.is_empty());
-    assert_eq!(sending.reply.write(|_| Ok::<_, ()>(None)), Ok(false));
-    assert!(sending.is_empty());
-    assert_eq!(sending.reply.write(|_| Err("no room")), Err("no room"));
-    assert!(sending.is_empty());
+    let connection = &mut stranger();
+    let mut write = |listens, written: Result<Option<usize>, &'static str>| {
+        let on = Characteristic::Reply;
+        let write = sending.reply.write(connection, on, listens, |_, out| {
+            Ok(written?.map(|length| &out[..length]))
+        });
+        (write, sending.is_empty())
+    };
+    assert_eq!(write(true, Ok(Some(7))), (Ok(true), false));
+    assert_eq!(write(true, Ok(None)), (Ok(false), true));
+    assert_eq!(write(true, Err("no room")), (Err("no room"), true));
+    // Nobody listens, so it goes nowhere.
+    assert_eq!(write(false, Ok(Some(7))), (Ok(true), true));
 }
