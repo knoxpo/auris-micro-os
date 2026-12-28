@@ -5,9 +5,9 @@ Status: **proposal of 28 December 2026, not agreed.** Nothing here is built. It 
 decide](#what-the-owner-has-to-decide) is at the end. The security review that the PRD asks for
 comes before the format and the pairing are frozen.
 
-The PRD v0.2 was read for this, sections 5, 6.6, 11, 12, 13, 16, 17 and 21. The Auris Connect PRD
-v0.2 and the Auris OTA PRD v0.1, which hold more detail, **could not be read**. Compare this page
-with them before agreeing.
+The PRD v0.2 was read for this, sections 5, 6.6, 11, 12, 13, 15, 16, 17 and 21. The Auris
+Connect PRD v0.2 and the Auris OTA PRD v0.1, which hold more detail, **could not be read**.
+Compare this page with them before agreeing.
 
 ## What is decided, and what is proposed here
 
@@ -22,7 +22,7 @@ with them before agreeing.
 | One schema with version numbers makes the Rust and the Dart code | The format of the schema, and the bytes |
 | Identity, name and owner survive a power cut. A factory reset clears the owner and keeps the identity | Where each of them is kept |
 | Connect never checks or installs firmware | A group of messages that carries those of the update service unchanged |
-| Output stays off after a lost connection until someone acts on the device | A lease ends with the connection |
+| In the reference program, output stays off after a lost connection until someone acts on the device | A lease ends with the connection |
 
 Everything below this table is a proposal, unless it says PRD.
 
@@ -85,16 +85,17 @@ of the first byte are refused.
 |---|---|---|---|---|
 | 23, the least | 20 bytes | 17 bytes of the message | 19 | 1,214 |
 | 185 | 182 | 179 | 181 | 11,582 |
-| 247 | 244 | 241 | 243 | 15,550 |
+| 247 and more | 244 | 241 | 243 | 15,550 |
 
-- **MTU.** TrouBLE 0.7.0 with its default packets of 251 bytes agrees to at most 247. The phone asks
-  for a larger MTU, and each side uses what was agreed. Everything has to work with 23 as well.
+- **MTU.** The phone asks for a larger MTU, and each side uses what was agreed. Everything has to
+  work with 23 as well. TrouBLE 0.7.0, as Auris builds it with packets of 255 bytes, agrees to at
+  most 251. A frame still has at most 244 bytes, because a longer one needs two packets on the air.
 - **Never longer than one frame.** TrouBLE cuts a notification that is too long, without an error,
   so the sender has to stay within the MTU. The long writes of Bluetooth (prepare and execute) are
   off. The app must not let its library split a write.
 - **Order.** Bluetooth keeps the order, so a wrong index is a fault of the other side. The device
-  drops the message, answers `Malformed` with number 0, and waits for a first frame. A first frame
-  in the middle of a message drops the old message.
+  drops the message, answers `Malformed` in group `00` with number 0, and waits for a
+  first frame. A first frame in the middle of a message drops the old message.
 - **Too long.** The length comes first, so the device refuses with `TooLarge` before it stores
   anything. It ignores the next frames of that message.
 - There is no checksum. The link layer has one, and an encrypted link also detects changes.
@@ -133,7 +134,7 @@ IDs of the product are 1 to 126, because kind 255 is `Refused` in every group.
 | Group | Kind | Message | Fields | Role |
 |---|---|---|---|---|
 | `00` | 1 | Hello | Protocol version 2 × `u8`, schema version 2 × `u8`, largest message that the app takes `u16` | none |
-| `00` | 129 | Welcome | The same three of the device, then the role of this phone `u8` | |
+| `00` | 129 | Welcome | The same three of the device, then the role that the device remembers for this phone `u8` | |
 | `01` | 1 | Prove | `bytes` of the proof | none |
 | `01` | 129 | Continue | `bytes` of the proof | |
 | `01` | 130 | Proved | Role `u8` | |
@@ -333,6 +334,10 @@ So commands should name a goal (“level 40”) and not a step (“10 more”).
 | user | 1 | Proved the code while the device had an owner |
 | owner | 2 | The first that proved the code, while there was no owner |
 
+The role in Welcome is what the device remembers, 0 for a phone that it does not know. It tells the
+app whether to ask for the label code or to use the key it already has. It gives no right yet: that
+starts with `Proved`.
+
 There is one owner. The first proof writes the owner to flash before the device answers `Proved`.
 
 ## State
@@ -351,6 +356,10 @@ A state message holds the revision of the record, `u32`, and then its fields.
 3. `Synced` ends this, with the numbers to keep.
 4. From then on, each change is sent as it happens, until the connection ends.
 
+**The lowest revision always goes first**, during a sync and after it. The app keeps the revision of
+the last state message as its own, once it has `Synced`. In any other order, a break could make it
+skip a record that was still waiting.
+
 - State is never dropped, but steps can be skipped. If a record changes twice before it is sent,
   only the newer value goes out. So one mark for each record is enough memory, and a slow phone
   cannot fill a queue.
@@ -367,7 +376,8 @@ The queue has a fixed length. When it is full, the oldest reading goes (PRD). Th
 each reading that the program publishes, also with a dropped one, so the app can show the gap. The
 count and the time wrap. After a reconnect old readings are not sent again.
 
-If a value matters, it is state and not telemetry.
+If a value matters, it is state and not telemetry. Only a phone with a role gets telemetry, also if
+another one has subscribed.
 
 ## Leases
 
@@ -381,8 +391,8 @@ for the phone that holds that lease.
 - It ends at `Release`, when its time is up, or **when the connection ends**. It never survives a
   reconnect.
 - The program is told when it ends, and brings what it controls into its safe state. After a lost
-  connection, an output stays off until someone acts on the device (PRD). A new lease does not turn
-  it on again.
+  connection, an output stays off until someone acts on the device. The PRD asks this of the
+  reference program, and here it holds for every lease. A new lease does not turn it on again.
 - Nobody can take a lease away, not even the owner. The wait is at most the limit below. A stop
   button on the device always works, with or without a lease.
 
@@ -406,9 +416,10 @@ Fixed at build time (PRD). These defaults are for `micro`. The sizes are calcula
 | Name | 32 bytes | In flash |
 
 512 bytes hold the largest offer of an update, which takes 4 + 64 + 256 = 324. An update then goes
-in parts of at most 500 bytes, which its message `Ready` can already ask for. To move 704 KiB in 4
-minutes (U-03), 3 KiB each second have to arrive. C5 decides whether the bulk channel is needed for
-that.
+in parts of at most 500 bytes, or 476 if messages are sealed with 24 bytes more. Its message `Ready`
+can already ask for that. The update service itself asks for 1,024 today, so M7 has to change it.
+To move 704 KiB in 4 minutes (U-03), 3 KiB each second have to arrive. C5 decides whether the bulk
+channel is needed for that.
 
 | Full | What happens |
 |---|---|
@@ -437,8 +448,8 @@ seconds are proposed. The phone has the last word on it.
 
 | What | Made | Kept in | Factory reset |
 |---|---|---|---|
-| Device ID, 128 random bits | Once, by `auris provision identity` (PRD, M6) | Its own place | Stays |
-| What the label code is checked against | Once, with the label | Its own place | Stays |
+| Device ID, 128 random bits | Once, by `auris provision identity` (PRD, M6) | Factory data | Stays |
+| What the label code is checked against | Once, with the label | Factory data | Stays |
 | Name | By the owner | Settings | Cleared |
 | Owner and known phones, with their keys | By pairing | Pairing keys | Cleared |
 
@@ -446,9 +457,10 @@ seconds are proposed. The phone has the last word on it.
   code from them, and this holds for the ID too.
 - A factory reset needs someone at the device. How, for example a long press at the start, is up to
   the product. No message does it.
-- **Open for C2:** `clear` of `auris-storage` (phase 4) empties a whole kind, also what the system
-  keeps there. So the first two rows need a place that a reset does not touch. That store also
-  encrypts nothing: who can read the flash, can read the keys.
+- Factory data is a region of 16 KiB in the PRD (section 5.1), which names the label code
+  secret in it. The device ID is added here. It is apart from the settings, so clearing those leaves it alone.
+- Nothing encrypts this region or `auris-storage` (phase 4). Who can read the flash can read the
+  keys, and can use what the label code is checked against to try codes on a computer.
 
 ## Pairing
 
@@ -481,9 +493,9 @@ Android, and measured on the ESP32.
 |---|---|---|
 | The code as a fixed Bluetooth passkey, 6 digits | No code of ours. Phones ask for it themselves | **Not suitable.** Bluetooth wants a new random passkey for each pairing. With a fixed one, a listener to one pairing can work it out, because each of the 20 rounds shows whether one bit was right. TrouBLE 0.7.0 only offers a random one for display |
 | Bluetooth out-of-band data in a QR code | Made for this | iPhone apps have no public call for it, according to [Apple's forum](https://developer.apple.com/forums/thread/111428) |
-| **SPAKE2+**, RFC 9383, on P-256 | Made for a device that stores only a check value and not the code. Smart home devices with Matter pair like this. P-256 is in the image already for pairing | Needs a new crate, such as `spake2plus`. We found no audit of it |
+| **SPAKE2+**, RFC 9383, on P-256 | Made for a device that stores only a check value and not the code. Smart home devices with Matter pair like this. P-256 is in the image already for pairing | Needs a new crate, such as [`spake2plus`](https://docs.rs/spake2plus/). It says itself that nobody outside has reviewed it |
 | SRP-6a, RFC 5054 | Old and widely used | Large numbers of 2,048 or 3,072 bits: slow, and more memory |
-| CPace | Simple and modern | Not an RFC yet in [the version of April 2026](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/). Both sides hold the code or something as good |
+| CPace | Simple and modern | Not an RFC yet. [The draft](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/) is in its last review by the RFC Editor. Both sides hold the code or something as good |
 | J-PAKE, RFC 8236 | Thread uses a form of it | More steps and more data |
 | Noise or TLS with a shared key | Reviewed, and protects the messages too | Safe only with a long code of about 128 bits, which nobody types. It needs a QR code |
 
@@ -507,8 +519,9 @@ is that the proof also gives both sides a key, and all later messages are sealed
 for that is in the first frame. Until the method is agreed, `C0` is refused.
 
 **Recommendation: seal every message after the proof**, with the key of the chosen method and an
-established cipher such as AES-CCM. TrouBLE already brings AES. This page plans up to 24 bytes for
-each message, and leaves the rest to the choice and its review. Without it, the documentation has to
+established cipher such as AES-CCM. TrouBLE already brings AES. From then on, each side refuses
+a message that is not sealed. This page plans up to 24 bytes for each message, inside its largest
+length, and leaves the rest to the choice and its review. Without it, the documentation has to
 say that a relay during pairing is possible.
 
 ## Never sent, never logged
@@ -579,7 +592,7 @@ length 10.
 80 0A 00  00 01 01 00  01 00  01 01  00 02
 ```
 
-**Welcome:** the same versions and limit, and the role is owner.
+**Welcome:** the same versions and limit. The device remembers this phone as the owner.
 
 ```hex welcome
 80 0B 00  00 81 01 00  01 00  01 01  00 02  02
@@ -683,7 +696,7 @@ is not connected. Each can come later with a higher minor version. Wi-Fi and oth
 | | Question | Recommendation |
 |---|---|---|
 | 1 | Which method proves the label code? | SPAKE2+ on P-256, after its review and a size test |
-| 2 | May its crate be added? It is new, and we found no audit | Try it in a throwaway spike first, then decide |
+| 2 | May its crate be added? It is new, and has had no outside review | Try it in a throwaway spike first, then decide |
 | 3 | Are messages sealed between app and device as well? | Yes. Without it, C-04 does not hold against a relay |
 | 4 | How long is the code? | 8 characters, 40 bits, and a QR code |
 | 5 | Which encoding? | The fixed one, made from the schema |
