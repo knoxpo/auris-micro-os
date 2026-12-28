@@ -1,0 +1,692 @@
+# Proposal: the protocol of Auris Connect
+
+Status: **proposal of 28 December 2026, not agreed.** Nothing here is built. It is the base for C1
+(the Bluetooth API) and C3 (the messages in Rust and Dart from one schema). [What the owner has to
+decide](#what-the-owner-has-to-decide) is at the end. The security review that the PRD asks for
+comes before the format and the pairing are frozen.
+
+The PRD v0.2 was read for this, sections 5, 6.6, 11, 12, 13, 16, 17 and 21. The Auris Connect PRD
+v0.2 and the Auris OTA PRD v0.1, which hold more detail, **could not be read**. Compare this page
+with them before agreeing.
+
+## What is decided, and what is proposed here
+
+| Decided by the PRD | Proposed here |
+|---|---|
+| The phone reconnects. The device advertises and resumes state | How it resumes: a start number and a revision |
+| LE Secure Connections, a button press that opens pairing for 60 seconds (target), and a random code on the label | Which method proves the code: [a choice for the owner](#the-label-code) |
+| The device never sends or logs the code. No command and no ownership before the proof. Wrong tries are limited | How many tries, and what happens then |
+| An established, reviewed method, no cryptography of our own | Messages are also protected between app and device, because of [a relay](#why-the-link-alone-is-not-enough) |
+| Commands need a permission check of their own, and never drive an output directly | Two roles, and which message needs which |
+| Limits are fixed at build time. Full queue: telemetry drops the oldest, commands are refused with a reason | The limits, and what the other queues do |
+| One schema with version numbers makes the Rust and the Dart code | The format of the schema, and the bytes |
+| Identity, name and owner survive a power cut. A factory reset clears the owner and keeps the identity | Where each of them is kept |
+| Connect never checks or installs firmware | A group of messages that carries those of the update service unchanged |
+| Output stays off after a lost connection until someone acts on the device | A lease ends with the connection |
+
+Everything below this table is a proposal, unless it says PRD.
+
+## The layers
+
+| Layer | Does | Knows nothing about |
+|---|---|---|
+| Product | Its commands, state and telemetry | Frames and Bluetooth |
+| Messages | Group, kind, number and fields. Roles, leases, sync | Bluetooth |
+| Protection | Seals a message for one phone, once that is agreed | What the message means |
+| Frames | Cut a message into pieces that fit into one write or notification | What the message means |
+| Bluetooth | Services, encryption of the link, order of the pieces | All of the above |
+
+The three levels of the PRD use them like this. **Native** (C1) is only the last row, for products
+with services of their own. **Managed** adds advertising again and reconnecting. **Smart** (C2 to
+C4) is all of it.
+
+A message does not depend on Bluetooth. The same holds for the messages of updates over the cable in
+`crates/ota-link` (phase 4), which this page follows where it can: a number that the reply repeats,
+replies from 128 up, and the lowest byte first.
+
+## Service and characteristics
+
+| Slot | UUID | What | Properties |
+|---|---|---|---|
+| `0001` | `69f30001-29fd-4372-ad4f-3aba0053171f` | The service Auris Connect | |
+| `0002` | `69f30002-29fd-4372-ad4f-3aba0053171f` | **Request**, from the phone | Write with response |
+| `0003` | `69f30003-29fd-4372-ad4f-3aba0053171f` | **Reply**, and changes of state | Notify |
+| `0004` | `69f30004-29fd-4372-ad4f-3aba0053171f` | **Telemetry** | Notify |
+| `0005` to `000f` | the same pattern | Reserved, for example for the bulk channel of C5 | |
+
+- **These UUIDs are made up for Auris.** They are in no list of the Bluetooth SIG. One random UUID
+  (version 4) was made with Python's `uuid.uuid4()`, which uses the random numbers of the computer.
+  Then the last four digits of its first group became the slot. So all of them share 106 random
+  bits.
+- They never change. A format that old apps cannot read at all gets a new service.
+- A product that adds its own services makes its own random UUID, and does not use slots of this
+  one. The UUIDs in `examples/esp32/bluetooth` are only for that test.
+- Every characteristic, and the descriptor that turns notifications on, needs an encrypted link.
+- Telemetry has its own characteristic. So it never stands in front of a reply, and an app that does
+  not want it does not subscribe.
+
+**Advertising** holds the flags and the UUID of the service, 21 of 31 bytes. The scan response holds
+the name of the product. The name that the owner gave, the device ID and the state of ownership are
+never advertised, since everyone near can read them.
+
+## Frames
+
+One write or notification holds one frame. A frame holds bytes of one message only.
+
+| Frame | Bytes |
+|---|---|
+| First | `80`, or `C0` if the message is sealed. Then the length of the whole message, 2 bytes. Then its start |
+| Each next one | Its index, `01` to `3F`. Then more bytes |
+
+The message ends when its length is reached. A message of one frame has no others. All other values
+of the first byte are refused.
+
+| ATT MTU | One write or notification | First frame | Next frames | Largest message in 64 frames |
+|---|---|---|---|---|
+| 23, the least | 20 bytes | 17 bytes of the message | 19 | 1,214 |
+| 185 | 182 | 179 | 181 | 11,582 |
+| 247 | 244 | 241 | 243 | 15,550 |
+
+- **MTU.** TrouBLE 0.7.0 with its default packets of 251 bytes agrees to at most 247. The phone asks
+  for a larger MTU, and each side uses what was agreed. Everything has to work with 23 as well.
+- **Never longer than one frame.** TrouBLE cuts a notification that is too long, without an error,
+  so the sender has to stay within the MTU. The long writes of Bluetooth (prepare and execute) are
+  off. The app must not let its library split a write.
+- **Order.** Bluetooth keeps the order, so a wrong index is a fault of the other side. The device
+  drops the message, answers `Malformed` with number 0, and waits for a first frame. A first frame
+  in the middle of a message drops the old message.
+- **Too long.** The length comes first, so the device refuses with `TooLarge` before it stores
+  anything. It ignores the next frames of that message.
+- There is no checksum. The link layer has one, and an encrypted link also detects changes.
+- Each side sends one message after the other in a characteristic, never two mixed.
+
+## Messages
+
+Each message starts with the same four bytes. Then come its fields.
+
+| Byte | Holds |
+|---|---|
+| 0 | Group |
+| 1 | Kind. 1 to 127 from the phone, 128 to 255 from the device |
+| 2 to 3 | Number. The phone chooses 1 to 65535, not one that still waits for an answer. The reply repeats it. 0 means that nobody asked |
+
+The cable has a format version in byte 0. Here the version is agreed once for each connection, and
+the byte names the group.
+
+| Group | Of | Holds |
+|---|---|---|
+| `00` | Auris | The start of a session |
+| `01` | Auris | Device, proof of the label code, owner, name |
+| `02` | Auris | State sync |
+| `03` | Auris | Control leases |
+| `04` | Auris | Update. Kinds and fields exactly as in `crates/ota-link`, for M7 |
+| `05` to `3F` | Auris | Reserved |
+| `40` | Product | Commands. The kind is the ID of the command, and its reply is that plus 128 |
+| `41` | Product | State records. The kind is 128 plus the ID |
+| `42` | Product | Telemetry. The kind is 128 plus the ID |
+| `43` to `FF` | | Reserved |
+
+IDs of the product are 1 to 126, because kind 255 is `Refused` in every group.
+
+### The messages of Auris
+
+| Group | Kind | Message | Fields | Role |
+|---|---|---|---|---|
+| `00` | 1 | Hello | Protocol version 2 × `u8`, schema version 2 × `u8`, largest message that the app takes `u16` | none |
+| `00` | 129 | Welcome | The same three of the device, then the role of this phone `u8` | |
+| `01` | 1 | Prove | `bytes` of the proof | none |
+| `01` | 129 | Continue | `bytes` of the proof | |
+| `01` | 130 | Proved | Role `u8` | |
+| `01` | 2 | GetDevice | Nothing | user |
+| `01` | 131 | Device | ID, 16 bytes. Product `text`, name `text`, firmware version 3 × `u16` | |
+| `01` | 3 | SetName | `text`, up to 32 bytes | owner |
+| `01` | 4 | ForgetOthers | Nothing. Removes every phone but this one | owner |
+| `01` | 132 | Done | Nothing | |
+| `02` | 1 | Sync | Start number `u32`, revision `u32` | user |
+| `02` | 129 | Synced | Start number `u32`, revision `u32` | |
+| `03` | 1 | Take | Scope `u8`, time in ms `u16` | user |
+| `03` | 2 | Release | Scope `u8` | user |
+| `03` | 129 | Given | Scope `u8`, time in ms `u16` | |
+| `03` | 130 | Released | Scope `u8` | |
+| `03` | 131 | Ended | Scope `u8`. Number 0 | |
+| `04` | 1 to 4 | Hello, Offer, Part, Finish | See `crates/ota-link` | owner |
+| `04` | 129 to 132 | Status, Ready, Done, Refused | See `crates/ota-link` | |
+| any | 255 | Refused | [Reason](#errors) `u8`, wait in ms `u32` | |
+
+## Versions
+
+There are two, each with a major and a minor number. The **protocol version** covers this page. The
+**schema version** covers the messages of one product.
+
+| Change | Allowed with |
+|---|---|
+| A new message, or a new field at the end of one | A higher minor number |
+| A new value of an enum | A higher minor number |
+| Anything else: another type, order, meaning, limit, or a removed field | A higher major number |
+
+Hello and Welcome come first in each connection. The bytes of their versions never move, in any
+version.
+
+| Phone and device have | Then |
+|---|---|
+| The same major, any minor | They talk. The lower minor counts: the app offers only what the device knows |
+| Another schema major | Groups `40` to `42` are refused with `Version`. All others work, so the device can still be updated |
+| Another protocol major | Only Hello works, and the app says which side is too old. An update then goes over the cable, or with an app that speaks the old major too |
+
+Both sides follow these rules when they read:
+
+- **Longer than known:** the rest is from a newer minor version, and is ignored.
+- **Shorter than known:** allowed only if the message ends exactly where an older minor version
+  ended. The missing fields get the defaults of the schema. Any other length is `Malformed`.
+- **Unknown group or kind:** the device answers `Unknown`. The app ignores it.
+- **Unknown value of an enum:** the device answers `OutOfRange`. The app shows it as unknown and
+  goes on.
+
+The last field of an update message fills the rest of the message, and any other length is no
+message there. So group `04` cannot grow like this, and a change there needs new kinds.
+
+## Encoding
+
+| | Fixed, made from the schema | CBOR | postcard | protobuf |
+|---|---|---|---|---|
+| `SetLight { level: 40, fade_ms: 500 }` | 3 bytes | 8 as a map with numbers as keys, 6 as an array | 3 bytes | 5 bytes |
+| Code on the device | Copies bytes. No table, no `alloc` | A reader with types and lengths | Small, through `serde` | The largest reader of the four |
+| New crates | None | None if hand-made, as the manifest of updates is | `postcard`, `serde` | A Rust crate and a compiler for `.proto` |
+| Dart | Generated, with `dart:typed_data` only | A package exists | We know of no package that is maintained | Official package and generator |
+| Bytes explain themselves | No, the schema is needed | Partly | No | Partly |
+| Reads newer messages | Only new fields at the end | Yes | No, only by rules of our own | Yes |
+
+The sizes count only the fields. Code sizes are not measured. The other rows are judgement, not
+measurement.
+
+**Recommendation: the fixed encoding.** It needs no crate, the update messages already look like
+this, and both sides are generated anyway. Its price is the rule that fields are only added at the
+end. The manifest of an update stays CBOR, because it is a signed file and not a message.
+
+| Type | Bytes |
+|---|---|
+| `bool` | 1 byte, `00` or `01`. Anything else is `Malformed` |
+| `u8` `u16` `u32`, `i8` `i16` `i32` | 1, 2 or 4 bytes, the lowest first. Negative numbers in two's complement |
+| `enum` | 1 byte, the number from the schema |
+| `text` | Length in bytes, `u8`. Then UTF-8, without a zero at the end |
+| `bytes` | Length `u16`, then the bytes |
+| `[type; n]` | n values, without a length |
+
+There is no padding. There are no floating-point numbers: a value has a unit, such as `mV`. There
+are no 64-bit numbers and no lists of changing length, until a product needs them. One encoding for
+each value, so both sides can compare bytes.
+
+## The schema
+
+One TOML file for each product, such as `messages.toml` beside `auris.toml`. The messages of Auris
+are in a file of the same format, inside Auris. TOML because board files use it, and `tools/`
+already has a reader for it.
+
+```toml
+format = 1
+name = "lamp"
+version = [1, 1]
+
+[[enum]]
+name = "Mode"
+values = { off = 0, steady = 1, blink = 2 }
+
+[[command]]
+id = 1
+name = "SetLight"
+role = "user"
+lease = "light"
+repeat = true          # doing it twice is the same as once
+fields = [
+  { name = "level", type = "u8", unit = "%", max = 100 },
+  { name = "fade_ms", type = "u16", unit = "ms", since = 1, default = 0 },
+]
+
+[[state]]
+id = 1
+name = "Light"
+fields = [
+  { name = "mode", type = "Mode" },
+  { name = "level", type = "u8", unit = "%" },
+]
+
+[[telemetry]]
+id = 1
+name = "Supply"
+fields = [
+  { name = "voltage", type = "u16", unit = "mV" },
+  { name = "temperature", type = "i16", unit = "0.1 C" },
+]
+
+[[lease]]
+id = 1
+name = "light"
+```
+
+- `since` is the minor version that added the field. It needs a `default`, and stands behind all
+  older fields.
+- `max`, `min` and the length of a `text` are checked before the program sees the message.
+- A command without `role` does not pass. Nobody gets a permission by forgetting a line.
+- `reply` lists the fields of the answer, in the same way as `fields`. Without it the answer is
+  empty.
+
+`auris protocol generate` (PRD, M6) writes:
+
+| File | Holds |
+|---|---|
+| Rust | One struct or enum for each message, read and write without `alloc` and without `unsafe`, the largest size as a constant, the role and lease of each command |
+| Dart | The same classes, read and write, and one function for each command. No packages |
+| Test messages | Hex and values, good and bad ones. Both sides run them, which is gate C-02 |
+
+`auris connect validate` (PRD, M6) refuses double IDs and names, a `since` in the wrong place, a
+message larger than the limit, and a command without a role. Given the released file, it also
+refuses a change that needs a higher version.
+
+The files say in their first line that they are generated, and hold the schema version. The build
+fails if the Rust file does not fit the schema.
+
+## Requests and replies
+
+1. The phone sends a request with a new number.
+2. The device checks, in this order: length, group and kind, role, fields, lease, room in the queue.
+   The first check that fails decides the answer.
+3. A command goes into the queue. The program takes it, decides, and answers. **It gets a typed
+   value and never a pin** (PRD).
+4. The device sends exactly one reply or `Refused`. Replies may come in another order, and the
+   number says which is which.
+
+A write that Bluetooth has confirmed says only that the frame arrived. Only the reply says what the
+program did.
+
+**A lost connection leaves a question:** did the last command happen? The app sends it again by
+itself only if the schema says `repeat = true`. For all others it syncs first and shows the state.
+So commands should name a goal (“level 40”) and not a step (“10 more”).
+
+### Errors
+
+| Reason | Name | Meaning | Send again? |
+|---|---|---|---|
+| 1 | Unknown | No such group or kind here | No |
+| 2 | Malformed | Wrong length, index or value of a type | No |
+| 3 | TooLarge | Longer than Welcome allows | No |
+| 4 | Version | The major versions differ | No |
+| 5 | NotProved | The phone has not proved the label code, or no Hello came | After the proof |
+| 6 | NotAllowed | The role is too low | No |
+| 7 | Closed | Nobody pressed the button in the last 60 seconds | After the button |
+| 8 | Blocked | Too many wrong codes | After `wait` |
+| 9 | Busy | The queue is full | After `wait` |
+| 10 | OutOfRange | A field is outside its limits | No |
+| 11 | NeedsLease | This phone does not hold the lease | After Take |
+| 12 | LeaseTaken | Another phone holds it | After `wait` |
+| 13 | NotNow | The program says no in its present state | After a change |
+| 14 | Failed | The device tried, and it did not work | The person decides |
+| 128 to 255 | | Reasons of the product, named in its schema | |
+
+`wait` is in milliseconds. 0 means that time alone does not help. An app shows an unknown reason as
+`Failed`. The update messages keep their own `Refused` (kind 132) for reasons about the update.
+
+### Roles
+
+| Role | Number | Who |
+|---|---|---|
+| none | 0 | Every phone until its proof in this connection |
+| user | 1 | Proved the code while the device had an owner |
+| owner | 2 | The first that proved the code, while there was no owner |
+
+There is one owner. The first proof writes the owner to flash before the device answers `Proved`.
+
+## State
+
+State is what the device is now. The product divides it into small **records** in the schema. All
+records share one counter, the **revision**. Each change of a record adds one, and the record keeps
+that number. At each start the device makes a random **start number**, and the revision begins again
+at 1.
+
+A state message holds the revision of the record, `u32`, and then its fields.
+
+1. After the proof, the app sends `Sync` with the last start number and revision that it knows, or
+   two zeros.
+2. If the start number is the same, the device sends the records with a higher revision. Otherwise
+   it sends all of them.
+3. `Synced` ends this, with the numbers to keep.
+4. From then on, each change is sent as it happens, until the connection ends.
+
+- State is never dropped, but steps can be skipped. If a record changes twice before it is sent,
+  only the newer value goes out. So one mark for each record is enough memory, and a slow phone
+  cannot fill a queue.
+- The app never writes state. It sends a command, and the change comes back as state. So two phones
+  always see the same.
+- Until `Synced`, the app shows its old values as old.
+
+## Telemetry
+
+Telemetry is a stream of readings where a missing one does no harm. A message holds a count, `u16`,
+the time since the start in ms, `u32`, and then its fields.
+
+The queue has a fixed length. When it is full, the oldest reading goes (PRD). The count rises with
+each reading that the program publishes, also with a dropped one, so the app can show the gap. The
+count and the time wrap. After a reconnect old readings are not sent again.
+
+If a value matters, it is state and not telemetry.
+
+## Leases
+
+Two phones must not steer the same thing at once. A command with `lease` in the schema works only
+for the phone that holds that lease.
+
+- One phone holds a scope at a time. `Take` again renews it. The app does so at less than half of
+  the time.
+- The device sets the time: what the app asked for, but at most the limit. The clock of the phone
+  does not matter.
+- It ends at `Release`, when its time is up, or **when the connection ends**. It never survives a
+  reconnect.
+- The program is told when it ends, and brings what it controls into its safe state. After a lost
+  connection, an output stays off until someone acts on the device (PRD). A new lease does not turn
+  it on again.
+- Nobody can take a lease away, not even the owner. The wait is at most the limit below. A stop
+  button on the device always works, with or without a lease.
+
+A lease prevents confusion. It is not a safety function: that belongs in the device, and works
+without any phone.
+
+## Limits
+
+Fixed at build time (PRD). These defaults are for `micro`. The sizes are calculated, not measured.
+
+| Limit | Default | Memory |
+|---|---|---|
+| Phones connected at once | 2 | |
+| Largest message, each way | 512 bytes | 2 × 1,024 bytes |
+| Commands that wait | 4, of at most 128 bytes | 512 bytes |
+| Telemetry that waits | 8, of at most 64 bytes | 512 bytes |
+| State records | 16, together 256 bytes | 256 bytes |
+| **Sum** | | **3,328 bytes** of the 8 KiB that the PRD plans |
+| Requests without a reply, for each phone | 4 | |
+| Phones that the device knows | 4 | In flash |
+| Name | 32 bytes | In flash |
+
+512 bytes hold the largest offer of an update, which takes 4 + 64 + 256 = 324. An update then goes
+in parts of at most 500 bytes, which its message `Ready` can already ask for. To move 704 KiB in 4
+minutes (U-03), 3 KiB each second have to arrive. C5 decides whether the bulk channel is needed for
+that.
+
+| Full | What happens |
+|---|---|
+| Commands | `Busy`, with a time to wait |
+| Requests without a reply | `Busy` |
+| Telemetry | The oldest reading goes |
+| State | Never full, one mark for each record |
+| Replies | The device takes no new request until there is room, and Bluetooth lets the phone wait |
+| Connections | The device stops advertising until one is free |
+| Known phones | A new phone gets `NotAllowed`. The owner removes others with `ForgetOthers` |
+
+| Time | Default | Then |
+|---|---|---|
+| Pairing after the button | 60 s (target, PRD) | `Closed` |
+| Encryption, after the connection | 30 s | The device disconnects |
+| Hello, after encryption | 5 s | The device disconnects |
+| Proof, from Welcome to its last message | 60 s, with time to type the code | The device disconnects. If the proof had begun, it counts as a wrong try |
+| Between two frames of a message | 5 s | The message is dropped |
+| Reply, seen by the app | 5 s | The app says “not known” and syncs. It does not say “failed” |
+| Lease | At most 10 s | The lease ends |
+
+The supervision timeout of Bluetooth has to be at least four times the longest flash erase (PRD). 4
+seconds are proposed. The phone has the last word on it.
+
+## Identity and owner
+
+| What | Made | Kept in | Factory reset |
+|---|---|---|---|
+| Device ID, 128 random bits | Once, by `auris provision identity` (PRD, M6) | Its own place | Stays |
+| What the label code is checked against | Once, with the label | Its own place | Stays |
+| Name | By the owner | Settings | Cleared |
+| Owner and known phones, with their keys | By pairing | Pairing keys | Cleared |
+
+- The ID says nothing about the serial number, the address or the code. The PRD forbids to make the
+  code from them, and this holds for the ID too.
+- A factory reset needs someone at the device. How, for example a long press at the start, is up to
+  the product. No message does it.
+- **Open for C2:** `clear` of `auris-storage` (phase 4) empties a whole kind, also what the system
+  keeps there. So the first two rows need a place that a reset does not touch. That store also
+  encrypts nothing: who can read the flash, can read the keys.
+
+## Pairing
+
+1. Someone presses the button. The device allows pairing for 60 seconds, and shows that with its
+   light.
+2. The phone connects. Its first use of the service needs encryption, so the phone pairs with LE
+   Secure Connections and both keep the keys.
+3. Hello and Welcome. The role is `none`.
+4. The app asks for the code on the label, or scans it. `Prove` and `Continue` go back and forth as
+   the chosen method needs.
+5. The device writes the phone, and the owner if there is none. Then it answers `Proved`.
+
+| Rule | Proposal |
+|---|---|
+| Button not pressed | New phones get `Closed`. Phones that the device knows connect at any time |
+| Wrong code | 3 tries for each press of the button. After 10 in a row, `Blocked`: 1 minute, then twice as long each time, up to 1 hour. A right code starts the count again |
+| Restart in between | The count survives, or turning the device off and on would reset it. It is a setting and not a pairing key, because each change of those erases two sectors |
+| A proof that breaks off | Counts as a wrong try |
+| Bluetooth pairing without the proof | The device forgets the keys when the connection ends |
+
+A phone that comes back proves itself with a key that it got at the first proof, without the label.
+That is part of the same choice.
+
+### The label code
+
+Established ways to prove a shared code. **None is chosen here.** All have to be tried on iPhone and
+Android, and measured on the ESP32.
+
+| Method | For | Against |
+|---|---|---|
+| The code as a fixed Bluetooth passkey, 6 digits | No code of ours. Phones ask for it themselves | **Not suitable.** Bluetooth wants a new random passkey for each pairing. With a fixed one, a listener to one pairing can work it out, because each of the 20 rounds shows whether one bit was right. TrouBLE 0.7.0 only offers a random one for display |
+| Bluetooth out-of-band data in a QR code | Made for this | iPhone apps have no public call for it, according to [Apple's forum](https://developer.apple.com/forums/thread/111428) |
+| **SPAKE2+**, RFC 9383, on P-256 | Made for a device that stores only a check value and not the code. Smart home devices with Matter pair like this. P-256 is in the image already for pairing | Needs a new crate, such as `spake2plus`. We found no audit of it |
+| SRP-6a, RFC 5054 | Old and widely used | Large numbers of 2,048 or 3,072 bits: slow, and more memory |
+| CPace | Simple and modern | Not an RFC yet in [the version of April 2026](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/). Both sides hold the code or something as good |
+| J-PAKE, RFC 8236 | Thread uses a form of it | More steps and more data |
+| Noise or TLS with a shared key | Reviewed, and protects the messages too | Safe only with a long code of about 128 bits, which nobody types. It needs a QR code |
+
+**Recommendation: SPAKE2+ on P-256.** It is an RFC, it lets a short code be safe, and the device
+does not store the code. Before a decision: the review of the crate and of its P-256 code, its size,
+and its time on the ESP32. The phone needs an implementation too, and we have not looked for one in
+Dart.
+
+For the code itself: at least 40 random bits, for example 8 characters from an alphabet of 32
+without `0`, `O`, `1` and `I`, printed as text and as a QR code.
+
+### Why the link alone is not enough
+
+Without a passkey, Bluetooth pairing encrypts the link but does not prove who is at the other end.
+Someone near can use the 60 seconds to sit in the middle: he pairs with the phone and with the
+device, and passes the proof on. The proof succeeds, since the real phone knows the code. After
+that, he can read and change every command. This breaks gate C-04: he gets access without the code.
+
+An app cannot see the keys of the link, so it cannot tie the proof to them. The established answer
+is that the proof also gives both sides a key, and all later messages are sealed with it. The bit
+for that is in the first frame. Until the method is agreed, `C0` is refused.
+
+**Recommendation: seal every message after the proof**, with the key of the chosen method and an
+established cipher such as AES-CCM. TrouBLE already brings AES. This page plans up to 24 bytes for
+each message, and leaves the rest to the choice and its review. Without it, the documentation has to
+say that a relay during pairing is possible.
+
+## Never sent, never logged
+
+| | Sent | Logged on the device or in the app |
+|---|---|---|
+| Label code | Never, not even encrypted | Never |
+| What it is checked against, and all keys | Never | Never |
+| Content of `Prove` and `Continue` | Yes | Never |
+| Device ID, name | Only to a phone with a role | Never in full |
+| Fields of messages | Yes | Never by Auris. A product may log its own |
+| Group, kind, number, length, reason | Yes | Allowed |
+
+This also holds for crash records (PRD). A label code in a bug report is as good as the label.
+
+## Threats
+
+| Someone who | Can | Cannot |
+|---|---|---|
+| Listens near by | See that a device of this product is there, and how much it sends | Read messages |
+| Has a radio, but not the code | Connect, and occupy one of the two places for up to 95 seconds each time. Try codes after the button was pressed | Send a command or become the owner |
+| Relays during pairing | Break it off. Read and change messages if they are **not** sealed | Read or change sealed messages |
+| Sees the label and can press the button | Become a user, or the owner if there is none | Take over from an owner, without a factory reset |
+| Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
+| Has the unlocked phone of the owner | Everything that the owner can | |
+| Sends wrong bytes | Get errors, and be disconnected | Fill the memory, since every size is fixed |
+
+Not solved: a strong radio can always block Bluetooth. And if the device keeps the same address,
+others can recognise it again.
+
+## What the tests have to show
+
+**C-01.** 200 times: disconnect, reconnect, and compare. The ways to disconnect take turns: the
+phone, the device, the radio out of reach, and a restart of the device.
+
+- Each time the state of the app is equal to that of the device, also after changes while it was
+  away.
+- With the same start number, only the changed records are sent. After a restart, all are.
+- A lease and its output are gone after each break.
+- A command whose reply was lost is not sent again, unless it may be.
+- A break in the middle of a message, of a sync and of a proof leaves nothing behind. Memory use is
+  the same after the first and the last time.
+- An unpaired phone gets no notification. Each request without a proof is refused with its reason,
+  for every group and kind.
+
+| Gate | From this page |
+|---|---|
+| C-02 | Rust and Dart write the same bytes for every test message, and read them. Each message is cut at every length, has each byte changed, and is too long. The frames are tested with an MTU of 23, 185 and 247 |
+| C-03 | The power goes at every write of the owner, name and phones. A reset keeps the ID and the label code |
+| C-04 | A wrong code, no code, a known phone after a reset, and a relay in the 60 seconds |
+
+Rust and Dart, the messages and the sync are tested on a computer first, without a radio.
+
+## Examples in bytes
+
+All numbers are hex. They follow the schema [above](#the-schema). None is sealed.
+
+**Advertising:** the flags, then the UUID of the service with its lowest byte first.
+
+```hex adv
+02 01 06  11 07  1F 17 53 00 BA 3A 4F AD 72 43 FD 29 01 00 F3 69
+```
+
+**Hello**, number 1: protocol 1.0, schema 1.1, up to 512 bytes. `80 0A 00` is the frame: first,
+length 10.
+
+```hex hello
+80 0A 00  00 01 01 00  01 00  01 01  00 02
+```
+
+**Welcome:** the same versions and limit, and the role is owner.
+
+```hex welcome
+80 0B 00  00 81 01 00  01 00  01 01  00 02  02
+```
+
+**SetLight**, number 7: level 40, fade 500 ms. Then its empty reply.
+
+```hex set-light
+80 07 00  40 01 07 00  28  F4 01
+```
+
+```hex set-light-reply
+80 04 00  40 81 07 00
+```
+
+**The same from an app with schema 1.0**, which does not know the fade. The device uses the default,
+0.
+
+```hex set-light-old
+80 05 00  40 01 07 00  28
+```
+
+**Refused:** number 8 asked for level 200, which is `OutOfRange` (10). Number 9 found the queue
+full, `Busy` (9), and may come again after 100 ms.
+
+```hex out-of-range
+80 09 00  40 FF 08 00  0A  00 00 00 00
+```
+
+```hex busy
+80 09 00  40 FF 09 00  09  64 00 00 00
+```
+
+**A long message with an MTU of 23.** SetName, number 10, with “Reading light by the door”: 30 bytes
+in two frames.
+
+```hex set-name-1
+80 1E 00  01 03 0A 00  19  52 65 61 64 69 6E 67 20 6C 69 67 68
+```
+
+```hex set-name-2
+01  74 20 62 79 20 74 68 65 20 64 6F 6F 72
+```
+
+**Sync after a break**, number 11. The app knows start number `E4913A5C`, revision 41. One record
+has changed since: `Light` at revision 42 is steady, at 40%.
+
+```hex sync
+80 0C 00  02 01 0B 00  5C 3A 91 E4  29 00 00 00
+```
+
+```hex state
+80 0A 00  41 81 00 00  2A 00 00 00  01  28
+```
+
+```hex synced
+80 0C 00  02 81 0B 00  5C 3A 91 E4  2A 00 00 00
+```
+
+**Take the lease** `light` for 5 seconds, number 12. The device agrees.
+
+```hex take
+80 07 00  03 01 0C 00  01  88 13
+```
+
+```hex given
+80 07 00  03 81 0C 00  01  88 13
+```
+
+**Telemetry:** reading 258, 60 seconds after the start, 3,712 mV and −0.5 °C.
+
+```hex telemetry
+80 0E 00  42 81 00 00  02 01  60 EA 00 00  80 0E  FB FF
+```
+
+**A part of an update**, number 13: release `CBF43926`, offset 4,096, and the bytes `DE AD BE EF`.
+After the group, it is the message of `crates/ota-link`.
+
+```hex update-part
+80 10 00  04 03 0D 00  26 39 F4 CB  00 10 00 00  DE AD BE EF
+```
+
+## What C1 has to find out first
+
+- How to refuse a new Bluetooth pairing outside of the 60 seconds. In TrouBLE 0.7.0, a connection
+  can be made not to keep keys (`set_bondable`), but we found no call that refuses pairing.
+- That iPhone and Android ask to pair at the first use, and what they do after a factory reset, when
+  only the phone has the old keys.
+- The MTU that each phone really asks for, and the supervision timeout that it accepts.
+- Whether two connections fit into the memory of the radio. Only one was measured.
+- Whether the device can use private addresses that change, so that others cannot recognise it.
+
+## Left out on purpose
+
+More roles than two, handing over ownership, a list of the known phones, guests with an end date,
+lists and 64-bit numbers in messages, several schemas in one device, and a way to reach a phone that
+is not connected. Each can come later with a higher minor version. Wi-Fi and other links are M9.
+
+## What the owner has to decide
+
+| | Question | Recommendation |
+|---|---|---|
+| 1 | Which method proves the label code? | SPAKE2+ on P-256, after its review and a size test |
+| 2 | May its crate be added? It is new, and we found no audit | Try it in a throwaway spike first, then decide |
+| 3 | Are messages sealed between app and device as well? | Yes. Without it, C-04 does not hold against a relay |
+| 4 | How long is the code? | 8 characters, 40 bits, and a QR code |
+| 5 | Which encoding? | The fixed one, made from the schema |
+| 6 | Are two roles enough for v0.1? | Yes, owner and user |
+| 7 | How many phones at once? | 2, if the memory allows it. Otherwise 1, and leases stay for later links |
+| 8 | Who does the security review, and when? | Someone outside, after the method is chosen and before M6 ends |
