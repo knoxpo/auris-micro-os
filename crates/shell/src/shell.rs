@@ -72,9 +72,9 @@ impl Shell {
     pub fn take(&mut self, input: &Input, device: &mut dyn Device, send: Send) {
         match input {
             Input::Frame(frame) => {
-                // A program on the computer has the line now, and not a person.
+                // A program on the computer has the line now, and not a person. The next Enter only opens an
+                // empty prompt, so half a line from before never runs.
                 self.prompt.open = false;
-                self.prompt.clear();
                 self.frame(frame, device, send);
             }
             Input::Text(key) => self.key(*key, device, send),

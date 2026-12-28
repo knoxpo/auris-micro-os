@@ -225,3 +225,23 @@ fn it_finds_every_frame_that_a_receiver_finds() {
     assert!(expected.len() > 20_000);
     assert!(line.got == expected);
 }
+
+/// A part of an update can hold lines of text. If such a frame loses its first zero byte, the version
+/// number in its second byte shows that it is no text.
+#[test]
+fn a_frame_without_its_start_is_no_text() {
+    let mut buffer = [0; 100];
+    // The number and the kind have no byte that gives the frame away. The checksum may.
+    let bytes = encode(&mut buffer, 3, 0x2020, |to| {
+        to.put(b"\rrestart\r and so on, up to some length\r")
+    })
+    .unwrap();
+    let mut line = Line::new();
+    line.send(&bytes[1..]);
+    // Its first byte says how far the next zero is, and looks like a key.
+    let lines = line
+        .got
+        .iter()
+        .any(|got| matches!(got, Got::Text(text) if text.len() > 1));
+    assert!(!lines, "{:?}", line.got);
+}
