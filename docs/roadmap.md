@@ -305,7 +305,7 @@ the same work as an item from the PRD, the two are joined then.
   Missing: wake locks and `auris inspect power`. They keep a chip awake, and Auris has no sleep yet. A fuel gauge has no driver either, so no program can show a percentage.
 - [ ] Device shell. *Agreed, not started.*
   The [proposal](../proposals/device-shell.md) describes commands on a running device, over the cable, with `auris shell` or any serial terminal. A release has it only by choice, and then with signed commands.
-  Missing: all of the building. It starts when phase 4 is in `main`.
+  Missing: all of the building. It starts beside phase 4, on a branch that has merged `phase/4-ota-core`.
 - [x] **D-01** One native driver and one C driver installed as packages and tested
   Proof: `scripts/package_test.sh board` makes a project outside this repository with a driver in Rust and one in C as packages, and passes on the ESP32, with [these results](../benchmarks/phase-5-esp32.txt). Each driver measures with a simulated sensor, and says on the real bus that nobody answers.
   Not covered: a real sensor of either kind. H-01 has the real parts.

@@ -1,7 +1,7 @@
 # Proposal: a shell on the device
 
 Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-28-december-2026). Nothing of
-this is built. It starts in phase 5, once phase 4 is in `main`.
+this is built. It was to start once phase 4 is in `main`. The work now starts at once, beside phase 4.
 
 Today a running device only prints. To see how deep a stack went, or to try another value, a developer
 changes the program, builds it and writes it again. With a shell, they ask the device:
@@ -20,7 +20,7 @@ brightness is 40
 
 `threads` is built in. `level` belongs to the program.
 
-This page names code of phase 4, which is not in this branch yet: `crates/ota-link`, `auris::update`, the
+This page names code of phase 4, which this branch has merged: `crates/ota-link`, `auris::update`, the
 supervisor, the settings store and the decorators.
 
 ## Two ways in, one set of commands
@@ -376,7 +376,8 @@ running program cannot say which threads it has. It would work only with program
 - **It may change things,** and it is off unless a program turns it on.
 - **A release has a shell only by choice,** and then only with a signature.
 - **Phase 5,** after phase 4 is in `main`. The shell needs the frames, the update thread and the decorators of
-  phase 4, and that phase does not wait for it.
+  phase 4, and that phase does not wait for it. *Changed the same day:* the work starts at once, on a branch
+  of phase 5 that has merged `phase/4-ota-core`. So it can reach `main` only together with phase 4 or after it.
 - **`pin` refuses a pin that a device uses,** and nothing forces it. A command of the program does it better.
 - **The PRD has the shell** in section 13, with the gate SH-01.
 - **A key of its own,** made and kept like the one for updates. With one key for both, everyone who may use the
