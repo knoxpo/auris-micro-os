@@ -185,10 +185,16 @@ impl<H: Hardware> Master<H> {
     fn fill(&mut self, bytes: &[u8], count: usize) {
         let mut bytes = bytes.chunks(4);
         for word in 0..count.div_ceil(4) {
-            let mut value = [FILLER; 4];
-            if let Some(bytes) = bytes.next() {
-                value[..bytes.len()].copy_from_slice(bytes);
-            }
+            let value = match bytes.next() {
+                // A copy whose length is not known is a call, and takes longer than the register.
+                Some(&[a, b, c, d]) => [a, b, c, d],
+                Some(bytes) => {
+                    let mut value = [FILLER; 4];
+                    value[..bytes.len()].copy_from_slice(bytes);
+                    value
+                }
+                None => [FILLER; 4],
+            };
             let value = u32::from_le_bytes(value);
             self.hardware.write(at::BUFFER + 4 * word, value);
         }
@@ -198,7 +204,11 @@ impl<H: Hardware> Master<H> {
     fn take(&mut self, bytes: &mut [u8]) {
         for (word, bytes) in bytes.chunks_mut(4).enumerate() {
             let value = self.hardware.read(at::BUFFER + 4 * word).to_le_bytes();
-            bytes.copy_from_slice(&value[..bytes.len()]);
+            match bytes {
+                // As in `fill`.
+                [a, b, c, d] => [*a, *b, *c, *d] = value,
+                _ => bytes.copy_from_slice(&value[..bytes.len()]),
+            }
         }
     }
 
@@ -217,6 +227,11 @@ impl<H: Hardware> Master<H> {
         self.hardware.write(at::COMMAND, START);
         let limit = self.hardware.now() + u64::from(2 * us + SPARE_US);
         loop {
+            // Before the first look: a piece that is worth sleeping for cannot have ended yet. If this
+            // thread was held up, the signal is there already.
+            if sleeps {
+                wait.wait(limit);
+            }
             // First the time: this thread may be held up between the two.
             let now = self.hardware.now();
             if self.hardware.read(at::SLAVE) & DONE != 0 {
@@ -224,9 +239,6 @@ impl<H: Hardware> Master<H> {
             }
             if now >= limit {
                 return Err(Error::Stuck);
-            }
-            if sleeps {
-                wait.wait(limit);
             }
         }
     }

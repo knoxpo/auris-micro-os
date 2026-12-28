@@ -12,7 +12,10 @@
 #![no_std]
 #![no_main]
 
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
+use core::{
+    ops::Range,
+    sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed},
+};
 
 use auris::{
     Deadline, Duration, Priority, Queue, Stack, Thread, ThreadCx,
@@ -76,8 +79,42 @@ const PANIC: u32 = 2;
 /// The levels right after that.
 static AFTER_PANIC: AtomicU32 = AtomicU32::new(0);
 
+/// The watcher measures how long the processor is away, instead of looking at the pins.
+static METER: AtomicBool = AtomicBool::new(false);
+/// From when to when it was away, in processor cycles.
+static GAPS: [[AtomicU32; 2]; 64] = [const { [const { AtomicU32::new(0) }; 2] }; 64];
+static GAP_COUNT: AtomicU32 = AtomicU32::new(0);
+/// One round of the meter takes about 20 cycles, and the shortest interrupt several hundred.
+const GAP: u32 = 100;
+
+/// Does the same in each round, whatever happens on the bus. So only a thread or an interrupt in between
+/// makes a round longer. Counting the looks at the pins would not do: a look takes longer while a device
+/// is selected, because the watcher has more to do then.
+#[inline(never)]
+fn meter() {
+    let mut count = 0;
+    let mut last = cpu::cycles();
+    while METER.load(Relaxed) {
+        let now = cpu::cycles();
+        if now.wrapping_sub(last) <= GAP {
+            last = now;
+            continue;
+        }
+        if let Some([from, to]) = GAPS.get(count) {
+            from.store(last, Relaxed);
+            to.store(now, Relaxed);
+        }
+        count += 1;
+        last = cpu::cycles();
+    }
+    GAP_COUNT.store(count as u32, Relaxed);
+}
+
 fn watcher(_: ThreadCx) -> ! {
     loop {
+        if METER.load(Relaxed) {
+            meter();
+        }
         // SAFETY: reading the levels changes nothing.
         let levels = unsafe { reg::read(LEVELS) };
         let selected = !levels & ALL_SELECTS;
@@ -229,15 +266,38 @@ fn level(number: u8) -> bool {
     Pin::new(number).expect("is in the board file").read()
 }
 
-/// How long it takes to send the longest transfer, in microseconds, and how often the watcher could
-/// look meanwhile.
-fn measure(cx: &ThreadCx, device: &mut SpiDevice) -> (u64, u32) {
-    let bytes = [0; LONGEST];
-    let (from, looks) = (cx.now(), LOOKS.load(Relaxed));
-    let result = device.in_thread(cx).write(&bytes);
-    let us = (cx.now() - from).as_micros();
-    let looks = LOOKS.load(Relaxed).wrapping_sub(looks);
-    (if result.is_ok() { us } else { 0 }, looks)
+/// What a piece of 64 bytes may take from other threads, in microseconds. The driver spins for a piece
+/// up to this long, because sleeping is meant to cost less. If it cost more, spinning would be better.
+const PIECE_US: u32 = 20;
+const PIECES: u32 = LONGEST.div_ceil(64) as u32;
+/// One more for the start and the end of the transaction.
+const MOST_AWAY_US: u32 = (PIECES + 1) * PIECE_US;
+
+/// How long the longest transfer takes in both directions, and for how much of that no other thread had
+/// the processor, in microseconds. `None` if it failed, or the watcher did not see each piece.
+fn measure(cx: &ThreadCx, device: &mut SpiDevice) -> Option<(u32, u32)> {
+    const PER_US: u32 = 240;
+    let (bytes, mut got) = ([0; LONGEST], [0; LONGEST]);
+    METER.store(true, Relaxed);
+    cx.sleep(Duration::from_millis(1));
+    let from = cpu::cycles();
+    let result = device.in_thread(cx).transfer(&mut got, &bytes);
+    let all = cpu::cycles().wrapping_sub(from);
+    // The watcher sees the end of the last gap, and then that it is over.
+    cx.sleep(Duration::from_millis(1));
+    METER.store(false, Relaxed);
+    cx.sleep(Duration::from_millis(1));
+    let gaps = GAPS.get(..GAP_COUNT.load(Relaxed) as usize)?;
+    let (mut away, mut seen) = (0, 0);
+    for gap in gaps {
+        let [start, end] = [0, 1].map(|n| {
+            let since = gap[n].load(Relaxed).wrapping_sub(from) as i32;
+            since.clamp(0, all as i32) as u32
+        });
+        away += end - start;
+        seen += u32::from(end > start);
+    }
+    (result.is_ok() && seen > PIECES).then_some((all / PER_US, away / PER_US))
 }
 
 fn test(cx: ThreadCx) -> ! {
@@ -294,18 +354,23 @@ fn test(cx: ThreadCx) -> ! {
         "0 to 1000 bytes come back on the other bus",
     );
 
-    let looks = LOOKS.load(Relaxed);
-    cx.sleep(Duration::from_millis(80));
-    let idle = LOOKS.load(Relaxed).wrapping_sub(looks);
-    let (slow, during) = measure(&cx, &mut board.slow0);
-    let (fast, _) = measure(&cx, &mut board.fast0);
-    println!("1000 bytes took {slow} us at 100 kHz and {fast} us at 10 MHz");
+    let slow = measure(&cx, &mut board.slow0);
+    let fast = measure(&cx, &mut board.fast0);
+    println!(
+        "1000 bytes took {slow:?} us at 100 kHz and {fast:?} us at 10 MHz: all, and away from others"
+    );
+    let within = |measured: Option<(u32, u32)>, range: Range<u32>| {
+        measured.is_some_and(|(us, _)| range.contains(&us))
+    };
     check(
-        (80_000..84_000).contains(&slow) && (800..2_000).contains(&fast),
+        within(slow, 80_000..84_000) && within(fast, 800..2_000),
         "the clock has the speed of the board file",
     );
-    println!("the watcher looked {during} times meanwhile, and {idle} times in 80 ms of nothing");
-    check(during > idle / 10 * 9, "others run during a long transfer");
+    let little = |measured: Option<(u32, u32)>| measured.is_some_and(|(_, us)| us <= MOST_AWAY_US);
+    check(
+        little(slow) && little(fast),
+        "others run during a long transfer",
+    );
 
     let sent = DEVICE.send(&cx, board.fast2, Deadline::NOW).is_ok();
     let mine = rounds(&cx, &mut board.slow1, 0xC3);
