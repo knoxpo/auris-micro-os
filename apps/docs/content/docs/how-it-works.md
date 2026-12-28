@@ -1,6 +1,6 @@
 ---
 description: The way from power-on to your threads, and the ideas that the system is built on.
-branch: phase/4-ota-core
+branch: main
 code:
   - ports/esp32/bootloader/src/main.rs
   - ports/esp32/runtime/src/lib.rs

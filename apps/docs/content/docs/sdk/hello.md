@@ -1,6 +1,6 @@
 ---
 description: The smallest complete program, line by line.
-branch: phase/4-ota-core
+branch: main
 code: [examples/esp32/hello/src/main.rs, examples/esp32/hello/build.rs, tools/cli/template/Cargo.toml.in]
 ---
 

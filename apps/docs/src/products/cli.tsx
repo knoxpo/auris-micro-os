@@ -167,9 +167,7 @@ export default function Cli() {
           'The menu, the questions, completion, the full screen and the build report',
           'Macs with Apple silicon, and the first board, an ESP32',
           'On Linux and Windows x64: setup, new, build and doctor, on GitHub’s computers',
-        ]}
-        tested={[
-          'Projects for Nano and Lite',
+          'Projects for Nano, Lite and Micro',
           'ota key, sign and install: signed updates to a program that runs',
           'ota recover, for a device on which nothing starts, and inspect for its crash records',
         ]}

@@ -1,6 +1,6 @@
 ---
 description: What the system does after a panic, an exception, a stack overflow or a hang.
-branch: phase/4-ota-core
+branch: main
 code:
   - ports/esp32/start/src/lib.rs
   - ports/esp32/kernel/src/crash.rs

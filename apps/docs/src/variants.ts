@@ -1,8 +1,8 @@
-import { phase4, type Status } from './status';
+import { settings, type Status } from './status';
 
 /*
  * What each variant holds. The parts of Nano, Lite and Micro are the real layouts on the ESP32, from
- * ports/esp32/chip/src/layout.rs of phase 4 and content/docs/ota/slots.md. Bluetooth is from
+ * ports/esp32/chip/src/layout.rs and content/docs/ota/slots.md. Bluetooth is from
  * benchmarks/bluetooth-fa7c9ffdc383.txt. Micro Plus and Edge are a direction, not a decision.
  */
 /** A new project, in KiB. */
@@ -31,8 +31,9 @@ export const variants: Record<Id, Variant> = {
     lead: 'One job, done on time. For a device that never needs to talk to a phone.',
     comes: [
       'The kernel, with threads, priorities and time',
-      'About 3 KiB of settings that last, and two crash records',
+      'A supervisor that restarts the device when a thread hangs, and two crash records',
       'A program of up to 188 KiB. A new project takes about 40',
+      'Tested, and next: about 3 KiB of settings that last',
     ],
     leaves: [
       `Bluetooth and Wi-Fi. The Bluetooth example alone took ${bluetoothSize} KiB, more than all of its flash`,
@@ -77,11 +78,11 @@ export const variants: Record<Id, Variant> = {
     flash: 2048,
     flashName: '2 MiB',
     devices: 'A pump, a lock, a wearable',
-    lead: 'The first one, and the one that you can use now. Made for a device with an app.',
+    lead: 'The first one, with the most room so far. Made for a device with an app.',
     comes: [
-      'All of Lite, and it runs today: kernel, crash records, two slots',
+      'All of Lite, with larger slots and more crash records',
       `Up to 704 KiB for your program. A new project takes ${programSize}`,
-      'Tested, and next: settings that last, a supervisor, and signed updates by cable',
+      'Tested, and next: settings that last',
       'Planned for version 0.1: Bluetooth with pairing, and updates from the phone',
     ],
     leaves: ['Wi-Fi beside Bluetooth is open, until its size is measured', 'Large files, sounds and pictures'],
@@ -91,7 +92,7 @@ export const variants: Record<Id, Variant> = {
       ['Slot A', 896, 'program'],
       ['Slot B', 896, 'program'],
       ['Crash records', 64],
-      ['Free', 64, 'free'],
+      ['Settings', 64],
     ],
     fit: 'This is the real layout on the first board. Each slot has 896 KiB, and the build allows a program 704 KiB of it.',
   },
@@ -125,13 +126,13 @@ export const variants: Record<Id, Variant> = {
 
 /** The variants side by side, in the order Nano, Lite, Micro, Micro Plus, Edge. */
 export const compared: Array<[what: string, ...marks: Mark[]]> = [
-  ['Threads, time and priorities', phase4, phase4, 'Works', 'Planned', 'Planned'],
-  ['Crash records', phase4, phase4, 'Works', 'Planned', 'Planned'],
-  ['Two slots and a way back', 'No', phase4, 'Works', 'Planned', 'Planned'],
-  ['Settings that last', phase4, phase4, phase4, 'Planned', 'Planned'],
-  ['A supervisor for threads that hang', phase4, phase4, phase4, 'Planned', 'Planned'],
-  ['Rescue by cable, if no program starts', phase4, phase4, phase4, 'Planned', 'Planned'],
-  ['Signed updates by cable', 'No', phase4, phase4, 'Planned', 'Planned'],
+  ['Threads, time and priorities', 'Works', 'Works', 'Works', 'Planned', 'Planned'],
+  ['Crash records', 'Works', 'Works', 'Works', 'Planned', 'Planned'],
+  ['Two slots and a way back', 'No', 'Works', 'Works', 'Planned', 'Planned'],
+  ['Settings that last', settings, settings, settings, 'Planned', 'Planned'],
+  ['A supervisor for threads that hang', 'Works', 'Works', 'Works', 'Planned', 'Planned'],
+  ['Rescue by cable, if no program starts', 'Works', 'Works', 'Works', 'Planned', 'Planned'],
+  ['Signed updates by cable', 'No', 'Works', 'Works', 'Planned', 'Planned'],
   ['Bluetooth with pairing', 'No', 'Open', 'Example', 'Planned', 'Planned'],
   ['Updates from a phone', 'No', 'Open', 'Planned', 'Planned', 'Planned'],
   ['Wi-Fi', 'No', 'Open', 'Open', 'Planned', 'Planned'],

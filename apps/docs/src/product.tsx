@@ -5,7 +5,6 @@ import { Link } from 'react-router';
 import { ModuleMark } from './marks';
 import { domains, type ProductName, parts, products, repository } from './products';
 import { actions, bar, changelog, Footer, HeaderLogo, list, ThemeButton } from './site';
-import { phase4 } from './status';
 
 /** The frame of the home page and of the product pages. */
 export function SiteLayout({ title, children }: { title: string; children: ReactNode }) {
@@ -254,11 +253,9 @@ export function Steps({ steps }: { steps: Array<{ state: State; title: string; t
 
 /** What works and what does not, side by side and in plain words. */
 export function Today({ works, tested = [], planned }: { works: string[]; tested?: string[]; planned: string[] }) {
-  // Once phase 4 is in `main`, what was tested simply works.
-  const done = phase4 === 'Works';
   const states = [
-    { title: 'Works today', items: done ? [...works, ...tested] : works, Icon: Check, state: 'Works' },
-    { title: 'Tested, comes next', items: done ? [] : tested, Icon: Check, state: 'Tested' },
+    { title: 'Works today', items: works, Icon: Check, state: 'Works' },
+    { title: 'Tested, comes next', items: tested, Icon: Check, state: 'Tested' },
     { title: 'Not yet', items: planned, Icon: Circle, state: 'Planned' },
   ].filter(({ items }) => items.length > 0);
   return (
