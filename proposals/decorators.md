@@ -495,6 +495,10 @@ and that is main.
 - **A plain main does not return.** It is `-> !`, like every thread. `cx.exit()` ends it, and the other
   threads go on. Its stack is not given back, because it is a static.
 - **An async main may return.** The tasks that it has spawned go on. It may also be `-> !`.
+- **An async main gets no `ThreadCx`,** because that is what the blocking calls need, and a task must not
+  block. So it cannot call `check_in(&cx)` or `crash_record(&cx, ...)`. For a check-in there is a way today,
+  which compiled in the trial: `ALIVE.check_in_at(Instant::from_micros(embassy_time::Instant::now().as_micros()))`.
+  A program that needs more of `cx` first has a plain main that ends with `run_tasks`, like `bluetooth`.
 - **Settings of the whole program** are here too, `threads` and `supervisor`, because there is one main.
 
 ### No default for the priority and the stack
@@ -551,6 +555,9 @@ their packages.
 The feature is separate because it is not free: with it, and with nothing async in the program, `hello`
 grew by 148 bytes of flash. Without it, a program stays the same to the byte.
 
+The PRD says that application code is async by default (6.1). This does not go that far yet: the feature is
+off, and the new project has a plain main. It is a point [to decide](#to-decide).
+
 This feature brings no Bluetooth. That stays a package of its own, as now.
 
 ## Mistakes and their messages
@@ -561,6 +568,7 @@ These are the real messages of the trial, from Rust 1.100.1. "At" is what they u
 |---|---|---|
 | `stack = 5000` | `evaluation panicked: a stack is a multiple of 16, at least 1024` | `5000` |
 | `priority = 32` | `evaluation panicked: a priority is 1 to 31` | `32` |
+| `priority = Priority::new(5)` | `mismatched types`, ``expected `u8`, found `Priority` `` | the value |
 | No stack | `` `stack` is missing, such as `stack = 4096` `` | the decorator |
 | No priority, or only `#[auris::main]` | `` `priority` is missing, such as `priority = 5` `` | the decorator |
 | `prio = 5` | `` there is no setting `prio`. There are `priority`, `stack`, `threads` and `supervisor` `` | `prio` |
@@ -575,7 +583,9 @@ These are the real messages of the trial, from Rust 1.100.1. "At" is what they u
 | No `cx`, or no `-> !` | `` a thread looks like `fn main(cx: ThreadCx) -> !`. It never returns, but can end with `cx.exit()` `` | the first line of the function |
 | `cx: &ThreadCx` | `mismatched types`, `expected fn pointer, found fn item` | the name of the function |
 | `fn main<T>` | `a thread cannot be generic` | `<T>` |
-| `unsafe`, `const` or `extern` | such as `` a thread cannot be `const` `` | the word |
+| `const fn` | `` a thread cannot be `const` `` | `const` |
+| `unsafe fn` | `` the system starts this function, so it cannot be `unsafe` `` | `unsafe` |
+| `extern "C" fn` | `a thread is a plain Rust function` | `extern "C"` |
 | `async` on a thread | `` a thread is not async. Use `#[auris::task]`, and spawn the task in an async main `` | `async` |
 | An async main without the feature | `` an async main needs the feature `async` of the auris package `` | `async` |
 | `#[auris::task]` without the feature | `` cannot find `task` in `auris` ``, and as a note, that the feature `async` was not on | `task` |
@@ -587,13 +597,16 @@ These are the real messages of the trial, from Rust 1.100.1. "At" is what they u
 
 Mistakes inside the body point to the right word, as without a decorator.
 
-Four of these are not as good as they should be:
+Five of these are not as good as they should be:
 
 - **Two mains** show only in `auris build`. `cargo check` and an editor find nothing. The same is true
   for two `app!` today.
 - **No main** ends in a long message of the linker. That is not new either. `auris build` could recognise
   the name and say it in one sentence, for both ways of writing.
 - **A thread that is `pub`** in a package gets no warning if no program lists it, because another program could.
+- **A thread twice in the list** is only found if it is written the same way twice. `[level, crate::level]`
+  compiles, and so does `crate::main` in main's own list. Then the kernel stops at the start with "two threads
+  share a stack", as it does today for a thread that is twice in `app!`.
 - **`_` as the name of the spawner** is refused by Embassy with "pattern matching in task arguments is
   not yet supported". `_spawner` works.
 
@@ -665,7 +678,8 @@ are those of the computer's compiler, except the two that only a build shows. No
   the proposal counts as done. The type `level` can show up beside the function in lists, although it is
   hidden from the documentation.
 - **The build report:** it finds stacks by names that end in `STACK`, and the new ones do. They would show as
-  `<device::level>::THREAD::STACK`. This was read in the code, and not run.
+  `<device::level>::THREAD::STACK`. The programs of the trial have these names. The report itself was not run
+  on them.
 - **The kernel and the ports:** no change.
 
 ## Packages
@@ -723,8 +737,8 @@ package, which D3 ends. The [roadmap](../docs/roadmap.md) gets one item for this
   way to have several of one kind.
 - **No list per chip or profile.** `cfg` works on a thread, but not inside `threads = [...]`. Such a program
   writes two mains with `cfg`, or uses `app!`.
-- **No renamed package.** The code says `::auris`, so a program cannot call the package something else. Macros
-  of this kind cannot find out.
+- **No renamed package.** The code says `::auris`, so a program cannot call the package something else. A macro
+  is not told the other name.
 - **No check for blocking calls in tasks.** That is a rule of the PRD (6.1), and a separate job.
 - **No decorator for interrupts or for the self-test.**
 
@@ -736,3 +750,5 @@ package, which D3 ends. The [roadmap](../docs/roadmap.md) gets one item for this
    is then called `main` in crash records.
 4. **When?** Recommended: D1 and D2 with phase 4, as asked. D3 can go beside them, because it changes no
    program that does not switch it on.
+5. **Is async the default?** Recommended: not yet. The feature stays off and `auris new` makes a plain main, because
+   the small async program needs 2,096 bytes more flash and a larger stack. Look at it again once drivers are async.
