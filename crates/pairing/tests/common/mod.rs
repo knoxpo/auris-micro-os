@@ -163,7 +163,7 @@ impl Device {
         self.setting(&PRODUCT)
     }
 
-    pub fn set_name(&mut self, name: &str) -> Outcome {
+    pub fn set_name(&mut self, name: &str) -> Result<(), Refusal> {
         set_name(&mut self.storage, &mut self.flash, name)
     }
 

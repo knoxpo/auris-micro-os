@@ -185,8 +185,10 @@ Someone holds the button while the device starts, or whatever the product choose
 1. All phones are disconnected.
 2. A mark takes the place of the name. From this write on, the reset is finished after a power cut, also if
    the device had no name.
-3. All pairing keys are erased, then the settings of the product, and the mark last.
-4. The device restarts. If it finds the mark, it does step 3 again.
+3. All pairing keys are erased, then the settings of the product, and the mark last. Nothing of
+   the mark stays in flash. Otherwise one wrong bit could bring it back, and the next start would erase all phones.
+4. The device restarts. If it finds the mark, it does step 3 again. While the mark is there, no
+   phone can pair and nobody can set a name.
 
 The product uses `clear_owner` for its own settings, and not `clear`, which would also remove the count of tries.
 Who knows the label can pair again after the button. The app has to say so to someone who sells the

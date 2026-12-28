@@ -26,7 +26,7 @@ use auris_storage::{Error, Kind, Storage};
 
 pub use label::{DeviceId, LabelCode};
 pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, phones, set_name};
-use records::{Place, count, is_resetting, mark_reset, places, remove_name, set_count};
+use records::{Place, count, erase_mark, is_resetting, mark_reset, places, set_count};
 
 /// How long pairing is open after the button.
 pub const OPEN_MS: u64 = 60_000;
@@ -63,7 +63,7 @@ pub enum Refusal {
     /// The proof failed, for whatever reason, or it came too late.
     NotProved,
     /// Flash does not work, or what it holds is damaged, so the device cannot count tries or does not
-    /// know whether it has an owner.
+    /// know whether it has an owner. Or a factory reset is not finished.
     Failed,
 }
 
@@ -287,7 +287,7 @@ impl Pairing {
         storage.clear(flash, Kind::Pairing)?;
         clear(storage, flash)?;
         marked?;
-        remove_name(storage, flash)
+        erase_mark(storage, flash)
     }
 
     fn close(&mut self) {

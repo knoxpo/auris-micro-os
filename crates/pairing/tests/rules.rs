@@ -256,8 +256,59 @@ fn a_reset_that_failed_lets_nobody_in_and_goes_on_at_the_next_start() {
         assert_eq!(failed, Err(Error::Full));
         d.pairing.button(d.now);
         assert_eq!(d.check(), Err(Refusal::Failed));
+        // A name would take the place of the mark.
+        assert_eq!(d.set_name("hall"), Err(Refusal::Failed));
         d.restart();
         assert_eq!(d.pair(2), Ok(Role::Owner));
+    }
+}
+
+/// One write or erase of the reset reports an error, and then somebody sets a name.
+#[test]
+fn a_reset_with_a_flash_error_is_not_forgotten_for_a_name() {
+    for mut d in devices() {
+        d.pair(1).unwrap();
+        d.pair(2).unwrap();
+        d.storage.set(&mut d.flash, &PRODUCT, &[7]).unwrap();
+        let mut refused = 0;
+        for at in 0.. {
+            let mut d = d.with(d.flash.clone());
+            d.flash.fail_once = Some(at);
+            if d.reset().is_ok() {
+                break;
+            }
+            d.flash.fail_once = None;
+            refused += u32::from(d.set_name("hall").is_err());
+            d.restart();
+            assert_eq!((d.phones(), d.product()), (vec![], None), "{at}");
+        }
+        assert!(refused > 5, "{refused}");
+    }
+}
+
+/// Turns each bit of the settings, long after a reset.
+#[test]
+fn damage_does_not_bring_a_finished_reset_back() {
+    for mut d in devices() {
+        d.pair(1).unwrap();
+        d.set_name("kitchen").unwrap();
+        d.reset().unwrap();
+        d.restart();
+        d.storage.set(&mut d.flash, &PRODUCT, &[7]).unwrap();
+        d.pair(2).unwrap();
+        d.pair(3).unwrap();
+        let phones = d.phones();
+        let used: Vec<_> = d
+            .settings()
+            .filter(|&at| d.flash.data[at] != 0xFF)
+            .collect();
+        for at in used {
+            for bit in 0..8 {
+                let mut flash = d.flash.clone();
+                flash.data[at] ^= 1 << bit;
+                assert_eq!(d.with(flash).phones(), phones, "{at:#x} {bit}");
+            }
+        }
     }
 }
 
@@ -437,7 +488,7 @@ fn names_have_a_limit() {
     let mut d = Device::new(&layout::MICRO);
     assert_eq!(d.name(), None);
     let long = "n".repeat(NAME_MAX + 1);
-    assert_eq!(d.set_name(&long), Err(Error::TooLong));
+    assert_eq!(d.set_name(&long), Err(Refusal::Failed));
     d.set_name("Küche").unwrap();
     d.restart();
     assert_eq!(d.name().as_deref(), Some("Küche"));

@@ -6,6 +6,8 @@ use core::fmt;
 use auris_boot::Flash;
 use auris_storage::{Error, Key, Kind, Owner, SYSTEM_OWNERS, Storage};
 
+use crate::Refusal;
+
 /// The most phones that a device knows.
 pub const PHONES: usize = 4;
 /// The most bytes of a name.
@@ -167,13 +169,15 @@ pub fn name<'a, F: Flash>(
     Ok(name.and_then(|name| core::str::from_utf8(name).ok()))
 }
 
-/// Stores the name. Only the owner may ask for that, which `crates/protocol` checks.
-pub fn set_name<F: Flash>(
-    storage: &mut Storage,
-    flash: &mut F,
-    name: &str,
-) -> Result<(), Error<F::Error>> {
-    storage.set(flash, &NAME, name.as_bytes())
+/// Stores the name. Only the owner may ask for that, which `crates/protocol` checks, and also the
+/// length. It is refused while a factory reset is not finished, because the mark of the reset stands
+/// in its place.
+pub fn set_name<F: Flash>(storage: &mut Storage, flash: &mut F, name: &str) -> Result<(), Refusal> {
+    let failed = |_| Refusal::Failed;
+    if is_resetting(storage, flash).map_err(failed)? {
+        return Err(Refusal::Failed);
+    }
+    storage.set(flash, &NAME, name.as_bytes()).map_err(failed)
 }
 
 pub(crate) fn mark_reset<F: Flash>(
@@ -193,9 +197,11 @@ pub(crate) fn is_resetting<F: Flash>(
     }
 }
 
-pub(crate) fn remove_name<F: Flash>(
+/// Ends the reset. If the mark stayed in flash as removed, one wrong bit could bring it back, and the
+/// next start would erase all phones.
+pub(crate) fn erase_mark<F: Flash>(
     storage: &mut Storage,
     flash: &mut F,
 ) -> Result<(), Error<F::Error>> {
-    storage.remove(flash, &NAME)
+    storage.erase(flash, &NAME)
 }
