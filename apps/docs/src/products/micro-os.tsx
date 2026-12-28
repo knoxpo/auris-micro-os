@@ -312,7 +312,7 @@ export default function MicroOs() {
         text={
           <>
             One package, one line to start, and a stack whose size you choose.{' '}
-            <Link to="/docs/sdk/hello">Read about hello</Link>
+            <Link to="/docs/sdk/hello">Read about hello, with a picture for each name</Link>
           </>
         }
       >
@@ -320,15 +320,21 @@ export default function MicroOs() {
           <Snippet name="program" title="src/main.rs" />
           <ol>
             <li>
-              <strong>A stack of its own.</strong> 4,096 bytes, set aside when the program is built. The
+              <strong>A <Link to="/docs/kernel/reference/threads#stack">stack</Link> of its own.</strong> 4,096 bytes, set aside when the program is built. The
               kernel never allocates memory.
             </li>
             <li>
-              <strong>A priority.</strong> It decides who runs. Threads with the same one take turns.
+              <strong>A <Link to="/docs/kernel/reference/threads#priority">priority</Link>.</strong> It decides who runs. Threads with the same one take turns.
             </li>
             <li>
               <strong>Sleep until, not sleep for.</strong> The next second starts on time, however long
-              the line took to print.
+              the line took to print. That is what a{' '}
+              <Link to="/docs/kernel/reference/time#duration">duration</Link> is for.
+            </li>
+            <li>
+              <strong>A pass to wait.</strong> <code>cx</code>, the{' '}
+              <Link to="/docs/kernel/reference/context#threadcx">thread context</Link>, proves that this
+              code may sleep. An interrupt handler has none.
             </li>
           </ol>
         </div>

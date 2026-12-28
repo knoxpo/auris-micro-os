@@ -47,6 +47,20 @@ Links are relative, also to files outside this folder. The build checks each one
 its heading too. It does not check web addresses. A file that is only on a phase branch needs its full
 address on GitHub, because links to files always lead to `main`.
 
+## The reference pages
+
+The pages in a `reference` folder get their signatures and most of their text from the comments in the Rust
+code, each time the site is built. A line such as `::api crates/kernel/src/time.rs Duration` stands for a type
+with all its public methods. The lines below it, such as `- from_millis: So many milliseconds.`, explain what
+the code has no comment for. The top of [api.ts](scripts/api.ts) has the details.
+
+- The build stops if a public name has no explanation, if a page names something that the code no longer has, or
+  if no page explains a name that programs can use.
+- On every page, a name in code leads to its explanation by itself.
+- `::api-index` writes the list of all names.
+
+The examples on these pages are not compiled by the build. Compile them in a project when you change one.
+
 ## The comparison
 
 `src/compare.ts` holds what `/compare` says about other systems, with the sources of each. Read those again

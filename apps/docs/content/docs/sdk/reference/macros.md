@@ -1,0 +1,44 @@
+---
+description: The macros app!, println! and board!, and what else the auris package adds to the kernel.
+branch: main
+code: [crates/auris/src/lib.rs, crates/macros/src/lib.rs, tools/board/src/module.rs]
+---
+
+# app!, println! and board!
+
+These are the parts of the package `auris` that are not from the kernel. A name with `!` is a macro: it writes code for you when the program is built.
+
+```rust
+static STACK: Stack<4096> = Stack::new();
+static HELLO: Thread = Thread::new("hello", Priority::new(5), &STACK, hello);
+
+auris::app!(HELLO);
+
+fn hello(cx: ThreadCx) -> ! {
+    loop {
+        println!("running for {} us", cx.now().as_micros());
+        cx.sleep(Duration::from_millis(1000));
+    }
+}
+```
+
+::api crates/auris/src/lib.rs app
+- app= Names the threads of the program. The system starts all of them once the chip is ready. Use it once, outside any function. More threads than `MAX_APP_THREADS` do not compile.
+
+::api crates/auris/src/lib.rs println
+- println: It takes the same patterns as the `println!` of Rust: `{}` for a value, and `{:?}` for the details of one.
+
+::api crates/auris/src/lib.rs board
+- board= Makes the module `board` from the board file of the project. Use it once, at the top of the program. `board::Board` then has one field for each bus and device in the file, so the program names a device and never a pin. A device that the board does not have does not compile. A wrong board file does not compile either, and the message says the file, the line and the reason.
+
+[The board module](../board-module.md) shows how to take the board, and [Devices in detail](../../drivers/reference/devices.md) has the types of its fields.
+
+::api crates/auris/src/lib.rs MAX_APP_THREADS
+- MAX_APP_THREADS: That makes 30.
+
+## Modules
+
+| Module | What is in it |
+|---|---|
+| `auris::wiring` | The types of [devices and buses](../../drivers/reference/devices.md) |
+| `auris::embedded_hal` | The common traits for pins and buses of the package `embedded-hal` 1.0. A driver that you bring takes these |

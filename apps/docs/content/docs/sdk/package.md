@@ -17,6 +17,8 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 
 ## What is in it
 
+[All names](reference/index.md) explains each of them, with its calls and examples.
+
 | From `auris` | What it is |
 |---|---|
 | `app!` | Names the threads of the program |

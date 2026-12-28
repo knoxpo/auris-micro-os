@@ -120,6 +120,9 @@ export function highlight(code: string, language = 'text') {
     defaultColor: false,
     transformers: [
       {
+        pre(node) {
+          node.properties['data-language'] = lang;
+        },
         // The Rust grammar takes the number in `Stack<4096>` for a name.
         span(node) {
           const [text] = node.children;

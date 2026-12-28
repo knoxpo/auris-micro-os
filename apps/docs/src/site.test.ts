@@ -2,7 +2,9 @@ import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
 import meta from '../content/docs/meta.json';
 import cli from './cli-data.json';
+import { program } from './emulator';
 import { play } from './inheritance';
+import { buttonEvents, overrun, rounds, usedBy } from './reference';
 import * as flows from './flows';
 import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
@@ -102,4 +104,39 @@ test('the install page has the commands of the guide, and the files that a relea
   expect(targets.length).toBe(downloads.length);
   for (const [, target] of targets)
     expect(downloads.some(({ file }) => file.includes(`-${target}.`))).toBe(true);
+});
+
+test('the pictures of the reference follow the code', async () => {
+  // The highlighted lines of hello are the ones that use the name.
+  const lines = program.split('\n');
+  const source = await Bun.file(`${import.meta.dir}/demos/hello-parts.tsx`).text();
+  const parts = [...source.matchAll(/name: '(\w+)',\n    lines: \[([\d, ]+)\]/g)];
+  expect(parts.length).toBe(5);
+  const uses: Record<string, RegExp> = { Stack: /STACK/, Thread: /HELLO/, ThreadCx: /\bcx\b/ };
+  for (const [, name, list] of parts) {
+    const used = lines.flatMap((line, i) => (i && (uses[name] ?? new RegExp(`\\b${name}\\b`)).test(line) ? [i] : []));
+    expect(list.split(',').map(Number)).toEqual(used);
+  }
+  expect(buttonEvents(40)).toEqual([]);
+  expect(buttonEvents(1000).map(({ name }) => name)).toEqual(['Pressed', 'LongPressed', 'Released']);
+  expect(rounds(30, true)[4]).toBe(400);
+  expect(rounds(30, false)[4]).toBe(520);
+  expect(overrun(usedBy(3), 1024)).toBe(false);
+  expect(overrun(usedBy(4), 1024)).toBe(true);
+});
+
+test('names on the pages lead to headings that exist', async () => {
+  const { pages } = await Bun.file(`${import.meta.dir}/../.source/reference.json`).json();
+  const all = new Map<string, string>(pages.map(({ url, html }: { url: string; html: string }) => [url, html]));
+  let links = 0;
+  for (const html of all.values())
+    for (const [, url, id] of html.matchAll(/class="au-api" href="([^"#]+)#([^"]+)"/g)) {
+      links++;
+      expect(all.get(url)).toContain(`id="${id}"`);
+    }
+  expect(links).toBeGreaterThan(200);
+  // So do the links of the pictures and the product pages.
+  for (const file of ['demos/hello-parts.tsx', 'products/micro-os.tsx'])
+    for (const [, url, id] of (await Bun.file(`${import.meta.dir}/${file}`).text()).matchAll(/"?'?(\/docs\/[\w/-]+)#([\w-]+)/g))
+      expect(all.get(url)).toContain(`id="${id}"`);
 });

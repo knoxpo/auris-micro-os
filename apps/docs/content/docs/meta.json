@@ -50,6 +50,13 @@
               ]
             }
           ]
+        },
+        {
+          "title": "Reference",
+          "pages": [
+            "sdk/reference/index",
+            "sdk/reference/macros"
+          ]
         }
       ]
     },
@@ -92,6 +99,19 @@
             "kernel/ports",
             "kernel/flash-windows"
           ]
+        },
+        {
+          "title": "Reference",
+          "pages": [
+            "kernel/reference/index",
+            "kernel/reference/threads",
+            "kernel/reference/context",
+            "kernel/reference/time",
+            "kernel/reference/locks",
+            "kernel/reference/messages",
+            "kernel/reference/system",
+            "kernel/reference/trace"
+          ]
         }
       ]
     },
@@ -115,6 +135,14 @@
           "title": "Inside",
           "pages": [
             "drivers/inside"
+          ]
+        },
+        {
+          "title": "Reference",
+          "pages": [
+            "drivers/reference/index",
+            "drivers/reference/devices",
+            "drivers/reference/packages"
           ]
         }
       ]

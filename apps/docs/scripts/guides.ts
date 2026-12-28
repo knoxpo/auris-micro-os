@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { branchNote, type Page, type TocEntry } from '../src/model';
+import { checkCoverage, expandIndex, expandItems, type Known, linkNames } from './api';
 import { describeBlocks, embedBlocks, extractBlocks } from './blocks';
 import { highlightHtml } from './highlight';
 import { docsDir, repository, root } from './paths';
@@ -145,7 +146,12 @@ const headingIds = (markdown: string) =>
  * Check each link to a page, a heading or a file of the repository, and point it at its address.
  * Links are relative, as on GitHub.
  */
-async function publishLinks(body: string, path: string, links: ReadonlyMap<string, string>) {
+async function publishLinks(
+  body: string,
+  path: string,
+  links: ReadonlyMap<string, string>,
+  bodies: ReadonlyMap<string, string>,
+) {
   for (const [whole, destination] of body.matchAll(/\]\(([^\s)]+)\)/g)) {
     if (/^https?:\/\//.test(destination)) continue;
     const [name, fragment] = destination.split('#');
@@ -153,7 +159,7 @@ async function publishLinks(body: string, path: string, links: ReadonlyMap<strin
     if (!target.startsWith(`${root}/`) || !(await stat(target).catch(() => null)))
       throw new Error(`Broken link in ${path}: ${destination}`);
     if (fragment && target.endsWith('.md')) {
-      const markdown = target === path ? body : await readFile(target, 'utf8');
+      const markdown = target === path ? body : (bodies.get(target) ?? (await readFile(target, 'utf8')));
       if (!headingIds(markdown).has(fragment))
         throw new Error(`Broken link in ${path}: ${destination}`);
     }
@@ -165,6 +171,17 @@ async function publishLinks(body: string, path: string, links: ReadonlyMap<strin
   }
   return body;
 }
+
+/** The address of each heading in code. `flash_window` and `FlashWindow` differ only by a number. */
+const codeIds = (markdown: string): Map<string, string> =>
+  new Map(
+    Array.from(
+      Bun.markdown
+        .html(markdown, { headings: { ids: true } })
+        .matchAll(/<h[1-6] id="([^"]+)"><code>([^<]+)<\/code></g),
+      ([, id, name]) => [`\`${name}\``, id] as const,
+    ),
+  );
 
 /** Wide tables scroll inside the page on a phone, as Fumadocs does for MDX tables. */
 const scrollableTables = (html: string) =>
@@ -210,11 +227,34 @@ export async function guideFiles(): Promise<GuideFile[]> {
       module.sections.flatMap(({ pages }) => foldersIn(pages, folderOf(module))),
     ),
   ];
+  const known: Known[] = [];
+  const pages = new Map(
+    await Promise.all(
+      list.map(async ({ path }) => {
+        const source = relative(root, path);
+        return [path, { source, ...frontMatter(await readFile(path, 'utf8'), source) }] as const;
+      }),
+    ),
+  );
+  const bodies = new Map([...pages].map(([path, { body, source }]) => [path, expandItems(body, source, known)]));
+  const ids = new Map([...new Set(known.map(({ page }) => page))].map((page) => [page, codeIds(bodies.get(join(root, page)) ?? '')]));
+  const idOf = (page: string, heading: string) => {
+    const id = ids.get(page)?.get(heading);
+    if (!id) throw new Error(`No heading ${heading} on ${page}`);
+    return id;
+  };
+  for (const [path, body] of bodies) bodies.set(path, expandIndex(body, pages.get(path)?.source ?? '', known, idOf));
+  checkCoverage(known, [...bodies.values()].join('\n'));
+  const addresses = new Map<string, string>();
+  for (const { name, page, heading } of known) {
+    if (addresses.has(name)) throw new Error(`Two reference pages explain ${name}`);
+    addresses.set(name, `${links.get(join(root, page))}#${idOf(page, heading)}`);
+  }
   for (const { path, page, section } of list) {
-    const source = relative(root, path);
-    const { data, title, body } = frontMatter(await readFile(path, 'utf8'), source);
-    const { text, blocks } = extractBlocks(await publishLinks(body, path, links), source);
-    const rendered = scrollableTables(
+    const { data, title, source } = pages.get(path) as NonNullable<ReturnType<typeof pages.get>>;
+    const body = bodies.get(path) ?? '';
+    const { text, blocks } = extractBlocks(await publishLinks(body, path, links, bodies), source);
+    const rendered = linkNames(scrollableTables(
       highlightHtml(
         Bun.markdown.html(text, {
           headings: { ids: true },
@@ -223,7 +263,7 @@ export async function guideFiles(): Promise<GuideFile[]> {
           tagFilter: true,
         }),
       ),
-    );
+    ), addresses, urlOf(page));
     const described = describeBlocks(text, blocks);
     const note = data.branch === 'main' ? '' : `> ${branchNote(data.branch)}\n\n`;
     files.push({
