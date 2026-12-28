@@ -33,7 +33,8 @@ fn log(text: &str) {
     LOG.lock().unwrap().push(format!("{text}@{now}"));
 }
 
-static DONE: Mutex<Option<mpsc::Sender<()>>> = Mutex::new(None);
+/// Takes what was logged until the end of the test.
+static DONE: Mutex<Option<mpsc::Sender<String>>> = Mutex::new(None);
 static TOLD: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Logs the name of its thread and returns. Its tasks go on.
@@ -73,7 +74,9 @@ fn last(cx: ThreadCx) -> ! {
     cx.sleep(auris::Duration::from_millis(12));
     TOLD.signal(());
     cx.sleep(auris::Duration::from_millis(20));
-    DONE.lock().unwrap().take().unwrap().send(()).unwrap();
+    // Read here, at an exact time. The simulation goes on after the message, and the tasks log more.
+    let logged = LOG.lock().unwrap().join(" ");
+    DONE.lock().unwrap().take().unwrap().send(logged).unwrap();
     cx.exit()
 }
 
@@ -91,10 +94,8 @@ fn main_and_its_tasks_run() {
     // SAFETY: the decorator of main defines it with this type.
     std::thread::spawn(|| auris_kernel::start(unsafe { AURIS_APP_THREADS }));
     // Long, because a busy computer can need 20 seconds for a test that does not hang.
-    done.recv_timeout(std::time::Duration::from_secs(120))
+    let logged = done
+        .recv_timeout(std::time::Duration::from_secs(120))
         .expect("a thread hangs or has panicked");
-    assert_eq!(
-        LOG.lock().unwrap().join(" "),
-        "first@5 a@10 told@12 b@15 a@20 b@30 a@30"
-    );
+    assert_eq!(logged, "first@5 a@10 told@12 b@15 a@20 b@30 a@30");
 }
