@@ -1,13 +1,13 @@
 # Proposal: the protocol of Auris Connect
 
-Status: **proposal of 28 December 2026, not agreed.** Nothing here is built. It is the base for C1
-(the Bluetooth API) and C3 (the messages in Rust and Dart from one schema). [What the owner has to
-decide](#what-the-owner-has-to-decide) is at the end. The security review that the PRD asks for
+Status: **proposal of 28 December 2026. Its eight decisions were agreed on the same day**, and are
+[at the end](#what-the-owner-decided). It is the base for C1 (the Bluetooth API) and C3 (the
+messages in Rust and Dart from one schema), which are being built. The security review that the PRD asks for
 comes before the format and the pairing are frozen.
 
 The PRD v0.2 was read for this, sections 5, 6.6, 11, 12, 13, 15, 16, 17 and 21. The Auris
 Connect PRD v0.2 and the Auris OTA PRD v0.1, which hold more detail, **could not be read**.
-Compare this page with them before agreeing.
+Compare this page with them before the format is frozen.
 
 ## What is decided, and what is proposed here
 
