@@ -13,6 +13,8 @@ panic-handler = []
 shell = ["dep:auris-link", "dep:auris-shell"]
 # Deep sleep.
 sleep = ["dep:auris-sleep", "auris-chip-esp32/sleep", "auris-kernel-esp32/sleep"]
+# Light sleep in the idle time, if the settings of the program say so.
+light-sleep = ["sleep", "auris-chip-esp32/light-sleep", "auris-kernel-esp32/light-sleep"]
 pretended-sleep = ["sleep", "auris-chip-esp32/pretended-sleep"]
 # Takes signed updates over the serial line.
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]

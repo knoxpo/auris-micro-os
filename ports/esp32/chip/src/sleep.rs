@@ -1,8 +1,9 @@
-//! Deep sleep: the slow clock that goes on, the ways to wake, and pins that keep their level.
+//! Deep and light sleep: the slow clock that goes on, the ways to wake, and pins that keep their level.
 //!
 //! What the registers mean is in the Technical Reference Manual, chapters 6 and 9. It does not say in which
 //! order to set them. That order, and which of them matter, are facts from ESP-IDF v5.5:
-//! `components/esp_hw_support/port/esp32/rtc_sleep.c` and `sleep_modes.c`.
+//! `components/esp_hw_support/port/esp32/rtc_sleep.c` and `sleep_modes.c`, and for the times to wait,
+//! `include/soc/rtc.h` beside them.
 
 use auris_boot::Slot;
 
@@ -502,10 +503,181 @@ mod falling {
             core::hint::spin_loop();
         }
     }
+
+    /// Light sleep: the program stays as it is, and goes on behind the call.
+    #[cfg(feature = "light-sleep")]
+    pub(super) mod light {
+        use super::*;
+
+        /// How long the PLL, the crystal and the fast clock inside the chip take, and the processor.
+        const WAITS: usize = CONTROL + 0x1C;
+        const INTERRUPTS: usize = CONTROL + 0x40;
+        const WOKE: u32 = 1 << 0;
+        const REJECTED: u32 = 1 << 1;
+        const BY_PINS: u32 = 1 << 2;
+
+        /// All that is different while it sleeps. It gets its value back afterwards, so that nothing else has
+        /// to know of light sleep.
+        const CHANGED: [usize; 13] = [
+            OPTIONS,
+            WAITS,
+            POWER_UP_RADIO_AND_ROM,
+            POWER_UP_PINS_AND_DIGITAL,
+            POWER_UP_SLOW_MEMORY,
+            ANALOG,
+            REJECT,
+            CLOCKS,
+            FLASH_POWER,
+            BIAS,
+            VOLTAGES,
+            PINS_AND_MEMORY,
+            DIGITAL,
+        ];
+
+        /// What ended a light sleep.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Woke {
+            Time,
+            /// One that [`Pin::await_level`] names.
+            Pins,
+            /// It did not fall asleep.
+            Never,
+        }
+
+        /// Sleeps until the slow clock has `alarm`, or until a pin wakes it, as [`Pin::await_level`] says. The
+        /// clock of `timer` stands still meanwhile, and the caller has to move it and to set its alarm again.
+        ///
+        /// `crystal_wait` is how long the crystal gets to start, in ticks.
+        ///
+        /// # Safety
+        /// Interrupts must be masked up to level 5. No flash operation may be under way, the send buffer
+        /// must be empty, and the radio must be off.
+        pub unsafe fn light(alarm: u64, crystal_wait: u16) -> Woke {
+            if cfg!(feature = "pretended-sleep") {
+                return pretend(alarm);
+            }
+            let speed = clock::speed();
+            // As for deep sleep: the voltage goes down.
+            clock::use_crystal();
+            // SAFETY: nothing else runs, and everything gets its old value back.
+            unsafe {
+                let before = CHANGED.map(|register| reg::read(register));
+                set_up(alarm, crystal_wait);
+                let slept = sleep();
+                let cause = reg::read(WAKE_UP);
+                change(WAKE_UP, 0x7FF << 11, 0);
+                reg::write(ALARM_HIGH, 0);
+                reg::write(INTERRUPTS_CLEAR, WOKE | REJECTED | 1 << 8);
+                for (register, value) in CHANGED.into_iter().zip(before) {
+                    reg::write(register, value);
+                }
+                clock::set(speed);
+                match cause {
+                    _ if !slept => Woke::Never,
+                    cause if cause & BY_PINS != 0 => Woke::Pins,
+                    _ => Woke::Time,
+                }
+            }
+        }
+
+        /// # Safety
+        /// As for [`light`].
+        unsafe fn set_up(alarm: u64, crystal_wait: u16) {
+            // SAFETY: promised by the caller.
+            unsafe {
+                reg::write(ALARM_HIGH, 0);
+                reg::write(ALARM_LOW, alarm as u32);
+                reg::write(ALARM_HIGH, (alarm >> 32) as u32 & 0xFFFF | ALARM_ON);
+                change(WAKE_UP, 0x7FF << 11, (BY_TIME | BY_PINS) << 11);
+                // A pin that has its level already wakes the chip at once.
+                change(REJECT, 0xF << 24, 0);
+
+                // The PLL and the crystal off.
+                change(
+                    OPTIONS,
+                    1 << 7 | 1 << 13 | 1 << 16 | 1 << 19 | 1 << 22,
+                    clock::PLL_OFF | 1 << 14 | 1 << 17 | 1 << 20,
+                );
+                let crystal_wait = u32::from(crystal_wait.min(0x3FF));
+                change(WAITS, !0x3F, 1 << 24 | crystal_wait << 14 | 4 << 6);
+                reg::write(POWER_UP_RADIO_AND_ROM, SHORTEST);
+                reg::write(POWER_UP_PINS_AND_DIGITAL, SHORTEST);
+                // At least 128 ticks of sleep.
+                change(POWER_UP_SLOW_MEMORY, !0xFF, 1 << 25 | 1 << 16 | 128 << 8);
+                change(ANALOG, 1 << 27 | 1 << 28 | 1 << 30 | 1 << 31, 0);
+                change(CLOCKS, 1 << 26, 0);
+                // The flash keeps its power.
+                change(FLASH_POWER, 1 << 21 | 1 << 22, 0);
+                change(BIAS, 3 << 24, 0);
+                // About 1.10 V all the time, for both parts of the chip.
+                change(
+                    VOLTAGES,
+                    7 << 8 | 7 << 11 | 7 << 22 | 7 << 25 | 1 << 29,
+                    4 << 8 | 4 << 11 | 4 << 22 | 4 << 25 | 1 << 28,
+                );
+                // Nothing goes off: neither the memories and pins of the low-power part, nor the digital one.
+                change(
+                    PINS_AND_MEMORY,
+                    1 << 14 | 1 << 17 | 1 << 20,
+                    1 << 0 | 1 << 2 | 1 << 8 | 1 << 11 | 1 << 13 | 1 << 16,
+                );
+                change(DIGITAL, 1 << 4 | 0xFF << 24, 0);
+                reg::write(INTERRUPTS_CLEAR, WOKE | REJECTED | 1 << 8);
+            }
+        }
+
+        /// In RAM, because the clock of the flash stops. Returns whether the chip slept.
+        ///
+        /// # Safety
+        /// As for [`light`].
+        #[inline(never)]
+        #[unsafe(link_section = ".rwtext.auris.light_sleep")]
+        unsafe extern "C" fn sleep() -> bool {
+            // SAFETY: promised by the caller.
+            unsafe {
+                reg::write(STATE, reg::read(STATE) | FALL_ASLEEP);
+                let start = cpu::cycles();
+                loop {
+                    if reg::read(INTERRUPTS) & (WOKE | REJECTED) != 0 {
+                        return reg::read(INTERRUPTS) & REJECTED == 0;
+                    }
+                    // The counter stands still in sleep, so this is 25 ms awake.
+                    if cpu::cycles().wrapping_sub(start) > 1_000_000 {
+                        reg::write(STATE, reg::read(STATE) & !FALL_ASLEEP);
+                        return false;
+                    }
+                }
+            }
+        }
+
+        /// Waits until the time, or until an interrupt wants to come. Then the clock gets the time from
+        /// before, as if it had stood still.
+        fn pretend(alarm: u64) -> Woke {
+            let before = crate::timer::now();
+            // A clock that stands still raises no alarm. The caller sets it again.
+            crate::timer::set_alarm(u64::MAX);
+            let woke = loop {
+                if ticks() >= alarm {
+                    break Woke::Time;
+                }
+                if cpu::interrupt_waits() {
+                    break Woke::Pins;
+                }
+                for i in 0..1_000u32 {
+                    core::hint::black_box(i);
+                }
+            };
+            // SAFETY: the caller moves it right after this.
+            unsafe { crate::timer::set(before) };
+            woke
+        }
+    }
 }
 
 #[cfg(all(target_arch = "xtensa", feature = "sleep"))]
 pub(crate) use falling::let_go;
+#[cfg(all(target_arch = "xtensa", feature = "light-sleep"))]
+pub use falling::light::{Woke, light};
 #[cfg(all(target_arch = "xtensa", feature = "sleep"))]
 pub use falling::{CRYSTAL_MHZ, Sleep, cause, count, enter};
 

@@ -125,8 +125,10 @@ pub fn enough_power() -> bool {{
             high: {high:#x},
             low: {low:#x},
             keep: {keep:#x},
+            light: {},
         }};
-        ::auris::sleep::__set_up(&SLEEP);"
+        ::auris::sleep::__set_up(&SLEEP);",
+            found.light
         );
     }
     format!(

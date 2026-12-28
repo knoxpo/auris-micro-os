@@ -1,8 +1,8 @@
-//! The rules of deep sleep: when the device wakes, how long that is on the slow clock, and which data
-//! survives. Knows no chip and no thread: the caller brings the clocks and the memory.
+//! The rules of sleep: when the device wakes, how long that is on the slow clock, which data survives, and
+//! what keeps it awake. Knows no chip and no thread: the caller brings the clocks and the memory.
 //!
 //! Only the slow clock counts during sleep. It differs from chip to chip and with the temperature, so it
-//! is counted against the crystal before each sleep, and [`Rate`] is the result.
+//! is counted against the crystal first, and [`Rate`] is the result.
 #![no_std]
 #![deny(unsafe_code)]
 
@@ -10,6 +10,8 @@
 extern crate std;
 
 pub mod kept;
+pub mod light;
+pub mod locks;
 pub mod place;
 
 /// How long one tick of the slow clock takes, in microseconds with 19 bits behind the point.

@@ -1,4 +1,4 @@
-//! Deep sleep in `auris.toml` and in the board file: each pin that can wake the device or keep its level,
+//! Sleep in `auris.toml` and in the board file: each pin that can wake the device or keep its level,
 //! each setting that does not pass, and the code that the board module gets for it.
 
 use auris_board::{Project, Refused, SETTINGS, Sleep, TARGETS, lines, read_with};
@@ -192,13 +192,23 @@ fn times_have_a_unit_and_limits() {
 #[test]
 fn wrong_settings_are_refused() {
     for (service, message) in [
-        ("", ":5: [services.sleep] needs mode, which is \"deep\""),
+        (
+            "",
+            ":5: [services.sleep] needs mode, which is \"light\" or \"deep\"",
+        ),
         ("wake_every = \"1s\"\n", ":5: [services.sleep] needs mode"),
         (
-            "mode = \"light\"\n",
-            ":6: the mode light is planned and does not work yet. Use deep",
+            "mode = \"light\"\nwake_every = \"15min\"\n",
+            ":7: wake_every is only for the mode deep",
         ),
-        ("mode = \"off\"\n", ":6: there is no mode off. Use deep"),
+        (
+            "mode = \"light\"\nafter = \"5min\"\n",
+            ":7: after is planned and does not work yet. Remove it",
+        ),
+        (
+            "mode = \"off\"\n",
+            ":6: there is no mode off. Use light or deep",
+        ),
         (
             "mode = \"deep\"\nafter = \"5min\"\n",
             ":7: after is planned and does not work yet. Remove it",
@@ -231,6 +241,21 @@ fn wrong_settings_are_refused() {
     }
 }
 
+/// In light sleep every input wakes it, also those that deep sleep refuses, and more than two to ground.
+#[test]
+fn light_sleep_has_no_limits_for_buttons() {
+    let all: String = [0, 2, 5, 12, 18, 23, 32, 33, 39]
+        .map(|pin| button(pin, true))
+        .concat();
+    let sleep = accepted("mode = \"light\"\n", &all);
+    assert!(sleep.light);
+    assert_eq!((sleep.high, sleep.low), (vec![], vec![]));
+    // And it needs none, because a thread that waits wakes it.
+    let project = read("mode = \"light\"\n", "").unwrap();
+    let module = project.module();
+    assert!(module.contains("            light: true,\n"), "{module}");
+}
+
 /// A button that was refused for another reason is not reported as missing.
 #[test]
 fn a_wrong_device_is_the_only_problem() {
@@ -252,6 +277,7 @@ fn the_module_sets_the_sleep_up_before_anything_else() {
             high: 0x8100000000,
             low: 0x10,
             keep: 0x200000000,
+            light: false,
         };
         ::auris::sleep::__set_up(&SLEEP);
         ::core::option::Option::Some(Self {

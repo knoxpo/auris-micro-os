@@ -169,3 +169,13 @@ unsafe extern "C" fn switch(settings: &Settings) {
 const fn note(value: u32) -> u32 {
     value << 16 | value
 }
+
+/// How fast the processor runs, to go back to it after light sleep.
+#[cfg(feature = "light-sleep")]
+pub(crate) fn speed() -> Speed {
+    // SAFETY: reading changes nothing.
+    match unsafe { reg::read(CPU_PERIOD) } & 3 {
+        2 => Speed::Mhz240,
+        _ => Speed::Mhz160,
+    }
+}

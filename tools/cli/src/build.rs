@@ -377,8 +377,9 @@ fn feature(package: &str, layout: &FlashLayout) -> Vec<String> {
 /// What a program needs beside that: a service in auris.toml that is a part of `auris`.
 fn features(project: &Project, layout: &FlashLayout) -> Vec<String> {
     let mut features = feature("auris", layout);
-    if project.files.board.sleep.is_some() {
-        features.extend(["--features".into(), "auris/sleep".into()]);
+    if let Some(sleep) = &project.files.board.sleep {
+        let feature = if sleep.light { "light-sleep" } else { "sleep" };
+        features.extend(["--features".into(), format!("auris/{feature}")]);
     }
     features
 }

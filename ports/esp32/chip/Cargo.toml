@@ -17,7 +17,10 @@ lite-1m = []
 signed-start = ["auris-boot/signed-start"]
 # Pins that were held in deep sleep, and the way there. Programs that do not sleep hold none of it.
 sleep = []
-# Only for tests in the emulator, which ignores sleep: a restart takes its place.
+# Light sleep in the idle time too.
+light-sleep = ["sleep"]
+# Only for tests in the emulator, which ignores sleep: a restart takes the place of deep sleep, and waiting
+# that of light sleep.
 pretended-sleep = []
 
 [dependencies]

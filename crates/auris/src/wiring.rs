@@ -92,7 +92,8 @@ impl Button {
         sure(self.driver.poll(cx.now().as_micros()))
     }
 
-    /// Sleeps until something happens, and looks at the button every [`POLL`](Self::POLL).
+    /// Sleeps until something happens, and looks at the button every [`POLL`](Self::POLL). With light sleep,
+    /// it does not look while the button is at rest: the pin wakes the device.
     pub fn next(&mut self, cx: &ThreadCx, deadline: Deadline) -> Result<ButtonEvent, TimedOut> {
         loop {
             if let Some(event) = self.poll(cx) {
@@ -100,6 +101,18 @@ impl Button {
             }
             if deadline <= Deadline::at(cx.now()) {
                 return Err(TimedOut);
+            }
+            // In light sleep, a pin wakes the device, and nobody has to look until then.
+            #[cfg(feature = "light-sleep")]
+            if self.driver.is_at_rest() && crate::sleep::is_light() {
+                let pressed = !self.driver.is_active_low();
+                let _ = auris_start_esp32::light::wait_for_level(
+                    cx,
+                    __pin(self.pin),
+                    pressed,
+                    deadline,
+                );
+                continue;
             }
             cx.sleep(Self::POLL);
         }

@@ -1,4 +1,4 @@
-//! Deep sleep: `[services.sleep]` in the settings, checked against the buttons and outputs of the board.
+//! Sleep: `[services.sleep]` in the settings, checked against the buttons and outputs of the board.
 
 use crate::{
     Board, Device, Problem,
@@ -22,6 +22,8 @@ const LOW_AT_MOST: usize = 2;
 /// How the device sleeps, and what wakes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sleep {
+    /// Light sleep in the idle time. Otherwise deep sleep, when the program asks for it.
+    pub light: bool,
     pub wake_every_seconds: Option<u32>,
     /// Pins of buttons to 3.3 V that wake the device.
     pub high: Vec<u8>,
@@ -40,20 +42,22 @@ impl Sleep {
         }
         section.only(&[MODE, WAKE_EVERY])?;
         if !section.has(MODE) {
-            let text =
-                "[services.sleep] needs mode, which is \"deep\". Other ways to sleep are planned";
+            let text = "[services.sleep] needs mode, which is \"light\" or \"deep\". After light sleep the program goes on, and after deep sleep it starts from its top";
             return refuse(MODE, text.into());
         }
-        match section.text(MODE)? {
-            "deep" => {}
-            "light" => {
-                let text = "the mode light is planned and does not work yet. Use deep, after which the program starts from its top";
-                return refuse(MODE, text.into());
-            }
-            other => return refuse(MODE, format!("there is no mode {other}. Use deep")),
-        }
+        let light = match section.text(MODE)? {
+            "deep" => false,
+            "light" => true,
+            other => return refuse(MODE, format!("there is no mode {other}. Use light or deep")),
+        };
         let mut wake_every_seconds = None;
         if section.has(WAKE_EVERY) {
+            if light {
+                let text = format!(
+                    "{WAKE_EVERY} is only for the mode deep. In light sleep, a thread that waits wakes the device itself. Remove it"
+                );
+                return refuse(WAKE_EVERY, text);
+            }
             let text = section.text(WAKE_EVERY)?;
             wake_every_seconds = seconds(text);
             if wake_every_seconds.is_none() {
@@ -64,6 +68,7 @@ impl Sleep {
             }
         }
         Ok(Self {
+            light,
             wake_every_seconds,
             ..Self::default()
         })
@@ -97,7 +102,8 @@ impl Sleep {
         let mut wake = 0;
         for device in &board.devices {
             let Some(pin) = device.pin() else { continue };
-            if is(device, WAKE) {
+            // In light sleep every pin can, and any number of them.
+            if is(device, WAKE) && !self.light {
                 wake += 1;
                 if !target.pins.deep_sleep_wake.contains(&pin) {
                     let text = format!(
@@ -137,7 +143,7 @@ impl Sleep {
                 refuse(device, WAKE, too_many(&device.name, 1));
             }
         }
-        if wake == 0 && self.wake_every_seconds.is_none() {
+        if !self.light && wake == 0 && self.wake_every_seconds.is_none() {
             let text = format!(
                 "nothing wakes this device: add {WAKE_EVERY}, or {WAKE} = true to a button in {board_file}"
             );

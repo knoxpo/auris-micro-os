@@ -1,4 +1,5 @@
-//! Deep sleep for programs: what has to be true before, when the chip wakes, and what it says then.
+//! Deep sleep for programs: what has to be true before, when the chip wakes, and what it says then. And what
+//! keeps the device awake, for light sleep too.
 
 use core::{
     convert::Infallible,
@@ -19,13 +20,16 @@ use auris_chip_esp32::{
     timer,
 };
 use auris_kernel::{Deadline, Mutex, ThreadCx};
+pub use auris_kernel_esp32::awake;
 use auris_kernel_esp32::{
     crash,
     flash::{WindowedFlash, is_writing},
 };
+use auris_runtime_esp32::println;
 use auris_sleep::{
     Moment, Rate, Steps,
     kept::{self, HEAD},
+    locks::Lock,
 };
 
 /// From `auris.toml` and the board file. Pins have one bit each.
@@ -39,6 +43,8 @@ pub struct Settings {
     pub low: u64,
     /// Outputs that keep their level.
     pub keep: u64,
+    /// Whether it sleeps in the idle time by itself.
+    pub light: bool,
 }
 
 static NONE: Settings = Settings {
@@ -46,15 +52,20 @@ static NONE: Settings = Settings {
     high: 0,
     low: 0,
     keep: 0,
+    light: false,
 };
 static SETTINGS: AtomicPtr<Settings> = AtomicPtr::new(null_mut());
 
 /// The board module calls this before the program gets the board.
 pub fn set_up(settings: &'static Settings) {
     SETTINGS.store(core::ptr::from_ref(settings).cast_mut(), Relaxed);
+    #[cfg(feature = "light-sleep")]
+    if settings.light {
+        crate::light::set_up();
+    }
 }
 
-fn settings() -> &'static Settings {
+pub fn settings() -> &'static Settings {
     // SAFETY: only `set_up` writes it, with one that nobody changes. Nothing else has to be seen first.
     unsafe { SETTINGS.load(Relaxed).as_ref() }.unwrap_or(&NONE)
 }
@@ -73,6 +84,73 @@ static UPDATE_UNTIL: AtomicU32 = AtomicU32::new(0);
 /// A lost connection comes back within this time, or the rest of the update has to wait anyway.
 #[cfg(feature = "update")]
 const AFTER_UPDATE_SECONDS: u32 = 30;
+
+/// The same for the cable, since when something came over it.
+static CABLE_UNTIL: AtomicU32 = AtomicU32::new(0);
+/// Somebody who types, or `auris`, goes on within this time. What comes while the chip sleeps gets lost.
+const AFTER_CABLE_SECONDS: u32 = 30;
+
+/// Something came over the cable.
+#[cfg(any(feature = "shell", feature = "update"))]
+pub(crate) fn note_cable() {
+    CABLE_UNTIL.store(seconds() + AFTER_CABLE_SECONDS, Relaxed);
+}
+
+/// Whether a lock holds the device awake.
+#[cfg(feature = "light-sleep")]
+pub(crate) fn stays_awake() -> bool {
+    let now = seconds();
+    now < UPDATE_UNTIL.load(Relaxed)
+        || now < CABLE_UNTIL.load(Relaxed)
+        || awake::with(|locks| !locks.is_free())
+}
+
+/// Says it once if a lock is held for longer than its time. It still holds.
+pub(crate) fn warn() {
+    while let Some(lock) = awake::with(|locks| locks.too_long(awake::now_ms())) {
+        too_long(&lock);
+    }
+}
+
+/// By itself, because the idle thread has a small stack.
+#[inline(never)]
+fn too_long(lock: &Lock) {
+    let Lock { name, limit, .. } = lock;
+    println!(
+        "the wake lock {name} is held for more than its {limit} ms, and the device cannot sleep"
+    );
+}
+
+/// Calls `each` with everything that keeps the device awake, for how long it already does, and for how long it
+/// should at most, in milliseconds. Its own locks come first. A time that is not known is 0.
+pub fn locks(each: &mut dyn FnMut(&str, u32, u32)) {
+    let now = awake::now_ms();
+    for place in 0.. {
+        // One after the other, because `each` may take its time.
+        let Some(lock) = awake::with(|locks| locks.iter().nth(place)) else {
+            break;
+        };
+        each(lock.name, lock.held(now), lock.limit);
+    }
+    for _ in 0..awake::with(|locks| locks.nameless()) {
+        each(NAMELESS, 0, 0);
+    }
+    for (name, until, after) in [
+        ("update", &UPDATE_UNTIL, 30_000),
+        ("cable", &CABLE_UNTIL, AFTER_CABLE_SECONDS * 1000),
+    ] {
+        let left = until.load(Relaxed).saturating_sub(seconds()) * 1000;
+        if left != 0 {
+            each(name, after.max(left) - left, after);
+        }
+    }
+    if radio::is_on() {
+        each("radio", 0, 0);
+    }
+}
+
+/// One of more locks than have a place for their name.
+const NAMELESS: &str = "a lock without a name";
 
 fn seconds() -> u32 {
     (timer::now() / 1_000_000) as u32
@@ -95,6 +173,8 @@ pub enum Refusal {
     Held(u64),
     Radio,
     Emulator,
+    /// A wake lock, or something on the cable.
+    Lock(&'static str),
 }
 
 /// What the next start has to know. The crash records are before it, and what the program keeps after it.
@@ -136,6 +216,15 @@ pub fn mark() -> kept::Mark {
 /// 7 ms on the crystal.
 const COUNTED_TICKS: u16 = 1024;
 
+/// Counts the slow clock. `None` if that did not work, also because another thread did it meanwhile.
+pub fn count() -> Option<Rate> {
+    static COUNTS: AtomicU32 = AtomicU32::new(0);
+    let own = COUNTS.fetch_add(1, Relaxed) + 1;
+    let cycles = chip::count(COUNTED_TICKS)?;
+    let rate = Rate::counted(cycles, chip::CRYSTAL_MHZ, COUNTED_TICKS.into());
+    rate.filter(|_| COUNTS.load(Relaxed) == own)
+}
+
 /// Sends the chip to deep sleep. With `off`, only the reset pin or power brings it back. It never waits for
 /// something that keeps the device awake, because a thread that waits in here could not check in with the
 /// supervisor.
@@ -169,10 +258,8 @@ pub fn sleep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
         return Err(Refusal::Trial);
     }
 
-    let counted = chip::count(COUNTED_TICKS);
-    let rate = counted
-        .and_then(|cycles| Rate::counted(cycles, chip::CRYSTAL_MHZ, COUNTED_TICKS.into()))
-        .unwrap_or(Rate::nominal(150_000));
+    warn();
+    let rate = count().unwrap_or(Rate::nominal(150_000));
     let last = last_steps();
     let woke_by_time = woken().is_some_and(|(time, _)| time);
     // What other threads have printed. Little can come after it.
@@ -184,6 +271,15 @@ pub fn sleep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
         }
         if seconds() < UPDATE_UNTIL.load(Relaxed) {
             return Err(Refusal::Update);
+        }
+        if seconds() < CABLE_UNTIL.load(Relaxed) {
+            return Err(Refusal::Lock("cable"));
+        }
+        if let Some(name) = awake::with(|locks| match locks.is_free() {
+            true => None,
+            false => Some(locks.iter().next().map_or(NAMELESS, |lock| lock.name)),
+        }) {
+            return Err(Refusal::Lock(name));
         }
         match held(settings.high, true) | held(settings.low, false) {
             0 => {}

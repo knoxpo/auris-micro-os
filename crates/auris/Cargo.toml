@@ -19,10 +19,13 @@ update = ["auris-start-esp32?/update"]
 # The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, so
 # `auris ota sign` refuses a program that uses it.
 shell = ["auris-start-esp32?/shell"]
-# The module `sleep`: deep sleep, waking by time and by buttons, and data that survives. `auris build` turns
+# The module `sleep`: deep sleep, waking by time and by buttons, data that survives, and wake locks. `auris build` turns
 # it on for a project with `[services.sleep]`.
 sleep = ["dep:auris-sleep", "auris-start-esp32?/sleep"]
-# Only for tests in the emulator, which cannot sleep: a restart takes its place.
+# Light sleep in the idle time, for a project with `mode = "light"`.
+light-sleep = ["sleep", "auris-start-esp32?/light-sleep"]
+# Only for tests in the emulator, which cannot sleep: a restart takes the place of deep sleep, and waiting that
+# of light sleep.
 pretended-sleep = ["sleep", "auris-start-esp32?/pretended-sleep"]
 # Async tasks inside a thread, an async main, and the packages of the Embassy project that they need.
 async = [

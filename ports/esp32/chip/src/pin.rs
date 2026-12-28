@@ -328,7 +328,9 @@ mod registers {
                 reg::write(self.of(EDGE_CLEAR), self.bit());
                 if let Some(edge) = edge {
                     for other in group {
-                        let used = reg::read(register(other)) & EDGE_KIND != 0;
+                        let used = reg::read(register(other)) & EDGE_KIND;
+                        // Interrupts by a level do not disturb anything.
+                        let used = (RISING..=BOTH).contains(&used);
                         assert!(!used, "pin {other} already watches for edges");
                     }
                     reg::write(
@@ -382,6 +384,59 @@ mod registers {
         pins & (u64::from(high) << 32 | u64::from(low))
     }
 
+    const RISING: u32 = (Edge::Rising as u32) << 7;
+    const BOTH: u32 = (Edge::Both as u32) << 7;
+
+    #[cfg(feature = "light-sleep")]
+    mod levels {
+        use super::*;
+
+        const LOW: u32 = 4 << 7;
+        const HIGH: u32 = 5 << 7;
+        const WAKES: u32 = 1 << 10;
+        /// The input of the serial line. No program gets it as a pin.
+        pub const CABLE: Pin = Pin(3);
+
+        impl Pin {
+            /// Raises `Source::PINS` and wakes the chip from light sleep as soon as the pin has this level,
+            /// and as long as it does. The handler has to end that with [`ignore`](Self::ignore).
+            pub fn await_level(self, high: bool) {
+                let register = INTERRUPT + 4 * usize::from(self.0);
+                let level = if high { HIGH } else { LOW };
+                // SAFETY: this register only belongs to this pin.
+                cpu::masked(|| unsafe {
+                    let open_drain = reg::read(register) & OPEN_DRAIN;
+                    reg::write(register, open_drain | WAKES | level | INTERRUPT_CORE_0);
+                });
+            }
+
+            /// Ends [`await_level`](Self::await_level).
+            pub fn ignore(self) {
+                self.watch(None);
+            }
+        }
+
+        /// The pins that have the level somebody waits for, one bit each. Ends [`Pin::await_level`] for them.
+        /// The handler of `Source::PINS` must call this, or it comes again at once.
+        pub fn take_levels() -> u64 {
+            let pins = waiting_edges(u64::MAX);
+            for pin in (0..40).filter(|pin| pins >> pin & 1 != 0) {
+                Pin(pin).ignore();
+            }
+            pins
+        }
+
+        /// Whether a pin watches for edges. Light sleep would miss them.
+        pub fn any_edges() -> bool {
+            // SAFETY: reading changes nothing.
+            let kind = |pin: usize| unsafe { reg::read(INTERRUPT + 4 * pin) } & EDGE_KIND;
+            (0..40).any(|pin| (RISING..=BOTH).contains(&kind(pin)))
+        }
+    }
+
+    #[cfg(feature = "light-sleep")]
+    pub use levels::{CABLE, any_edges, take_levels};
+
     /// The pins that saw an edge since the last call, one bit each. The handler of
     /// `Source::PINS` must call this, or it comes again at once.
     #[inline(always)]
@@ -400,6 +455,8 @@ mod registers {
 pub(crate) use registers::outputs_for_sleep;
 #[cfg(target_arch = "xtensa")]
 pub use registers::take_edges;
+#[cfg(all(target_arch = "xtensa", feature = "light-sleep"))]
+pub use registers::{CABLE, any_edges, take_levels};
 #[cfg(target_arch = "xtensa")]
 pub(crate) use registers::{forget_edges, waiting_edges};
 
