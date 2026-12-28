@@ -228,7 +228,8 @@ the same work as an item from the PRD, the two are joined then.
 - [x] Package metadata
   Done when: a package says in its `Cargo.toml` what it is and what it needs, the drivers of Auris do so, `auris build` refuses a package that does not fit the project with its file, line and reason, and each rule has an example that passes and one that does not.
   Proof: `tools/board/tests/packages.rs` has the rules. `scripts/project_test.sh` builds a project with such a package, and sees it refused three times before anything is compiled. The [page](packages.md) describes the format.
-  Not covered: what a driver says about its stack, buffers and heap is not compared with anything. Auris has no device interface yet, so that check was seen only with made-up packages. The checks for a missing bus or analog input were seen only with made-up targets. A board file cannot name the driver of another package yet.
+  The settings are those of the example in section 9.2 of the PRD. `profiles`, `uses`, `buffer_bytes`, `target` of a board, and the types `analog-input` and `i2c` were added to them.
+  Not covered: what a driver says about its stack, buffers and heap is not compared with anything, and neither are `interrupt` and `exclusive`. Auris has no device interface yet, so that check was seen only with made-up packages. The checks for a missing bus or analog input were seen only with made-up targets. A board file cannot name the driver of another package yet.
 - [ ] Private registry
 - [ ] C driver
 - [ ] Power service

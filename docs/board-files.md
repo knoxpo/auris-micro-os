@@ -217,7 +217,7 @@ another pin, such as GPIO4`.
 | HW-005 | An analog input on ADC2, also without the radio |
 | HW-006 | Two edge interrupts in one group of pins, which chip fault 3.14 does not allow |
 | HW-007 | A binding that is missing or of the wrong kind, or a pin that the module does not have |
-| HW-008 | A driver, bus, profile or [package](packages.md) that does not fit the target, a package that does not fit the profile, or an address that the device cannot have |
+| HW-008 | A driver, bus or profile that does not fit the target, a [package](packages.md) that does not fit the target or the profile, or an address that the device cannot have |
 | HW-009 | Pull-up resistors that are too low or too high for the bus |
 | HW-101 | Only warns: a pin that decides how the chip starts |
 | HW-102 | Only warns: an input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |

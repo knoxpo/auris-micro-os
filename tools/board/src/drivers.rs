@@ -133,7 +133,7 @@ mod tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
     use super::*;
-    use crate::{Kind, Package, Part};
+    use crate::{Binding, Kind, Package, Part};
 
     #[test]
     fn the_metadata_of_each_driver_package_agrees() {
@@ -156,7 +156,14 @@ mod tests {
                 Bind::Bus("i2c") => Part::I2c,
                 Bind::Bus(other) => panic!("the metadata has no word for the bus {other}"),
             };
-            assert_eq!(bind, [(key.to_owned(), needs)], "{name}");
+            let needs = Binding {
+                name: key.to_owned(),
+                part: needs,
+                exclusive: false,
+                interrupt: false,
+                optional: false,
+            };
+            assert_eq!(bind, [needs], "{name}");
             found.insert(package.name);
         }
         assert_eq!(found, DRIVERS.iter().map(|d| d.name.to_owned()).collect());

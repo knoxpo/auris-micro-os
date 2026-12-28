@@ -13,13 +13,21 @@ edition = "2024"
 [package.metadata.auris]
 schema = 1                      # version of this format
 kind = "driver"
-targets = ["esp32-wroom-32"]    # optional
+adi = 1                         # version of the driver interface
+chips = ["esp32"]               # optional
 profiles = ["micro"]            # optional
 uses = ["clock.v1"]             # optional
-bind = { bus = "i2c" }
 stack_bytes = 200
-buffer_bytes = 16
+buffer_bytes = 16               # optional
 heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+
+[package.metadata.auris.bind.ready]
+type = "gpio-input"
+interrupt = true                # optional
+optional = true                 # optional
 ```
 
 A crate without this table is just a crate. Nothing here is checked for it, so any crate from
@@ -31,23 +39,36 @@ elsewhere still works.
 |---|---|---|
 | `schema` | All, required | `1` |
 | `kind` | All, required | `"driver"`, `"service"`, `"library"` or `"board"`. The kinds `protocol`, `template` and `tool` are planned |
-| `targets` | All, required for a board | Names of files in [targets/](../targets). Leave it out if the package works on every target. A board names exactly one |
+| `target` | Board, required | The name of a file in [targets/](../targets), as in a [board file](board-files.md) |
+| `chips` | All but a board | Such as `"esp32"`, the `chip` of a target. Leave it out if the package works on every chip. It may name chips that Auris does not support |
 | `profiles` | All | `"nano"`, `"lite"`, `"micro"`, `"micro-plus"` or `"edge"`. Leave it out if the package works with every profile |
 | `provides`, `uses` | All but a board | [Interfaces](#interfaces) |
-| `bind` | Driver, required | What it is connected to |
+| `adi` | Driver, required | `1`, the version of the rules between Auris and a driver |
+| `bind` | Driver, required | [What it is connected to](#bindings), one table for each pin or bus |
 | `stack_bytes` | Driver, required | The most stack that its own functions take, without the pin or the bus below them |
-| `buffer_bytes` | Driver, required | Its buffers for data that it sends or receives, 0 for none |
+| `buffer_bytes` | Driver | Its buffers for data that it sends or receives. Leave it out if it has none |
 | `heap` | Driver, required | Whether it needs one |
 
-The names in `bind` are those that a [board file](board-files.md) uses for the driver. Each has one of
-these words:
+## Bindings
 
-| Word | Is |
+Each table `[package.metadata.auris.bind.<name>]` is one pin or bus. The name is the one that a
+[board file](board-files.md) uses in `bind` for the driver. `type` is required:
+
+| `type` | Is |
 |---|---|
-| `"input"` | A pin that is read |
-| `"output"` | A pin that is driven |
-| `"analog"` | A pin whose voltage is measured |
+| `"gpio-input"` | A pin that is read |
+| `"gpio-output"` | A pin that is driven |
+| `"analog-input"` | A pin whose voltage is measured |
 | `"i2c"` | An I2C bus |
+| `"uart"` | A serial line. Auris has no driver for one yet, so no target has it |
+
+These are `false` if they are left out:
+
+| Setting | For | Means |
+|---|---|---|
+| `optional` | All | The driver also works without it |
+| `interrupt` | `gpio-input` | A change of the pin has to wake the driver |
+| `exclusive` | `i2c`, `uart` | No other device may use the bus |
 
 ## Interfaces
 
@@ -65,24 +86,25 @@ those for tests and build scripts only. It does so before Cargo compiles anythin
 script. A message names the file, the line and the reason:
 
 ```text
-/projects/pressure/Cargo.toml:10: HW-008: the package pressure does not support the profile micro of this project, only: edge
+/projects/pressure/Cargo.toml:11: HW-008: the package pressure does not support the profile micro of this project, only: edge
 ```
 
 These are refused:
 
-- An unknown setting, a missing one, or one of the wrong kind. Also a target, a profile or a word
-  that this version of Auris does not know.
-- A package that does not support the target or the profile of the project. That is HW-008, as for a
+- An unknown setting, a missing one, or one of the wrong kind. Also a kind, a
+  target, a profile, a type of binding or a version of the driver interface that this version of Auris
+  does not know.
+- A package that does not support the chip or the profile of the project, or a board for another target. That is HW-008, as for a
   [board file](board-files.md#checks).
-- A driver for an I2C bus or an analog input on a target that has none. That is HW-008 too.
+- A driver that needs a bus or an analog input that the target does not have. That is HW-008 too.
 - A package that uses another version of an interface than the project has.
 
 All wrong packages are reported at once, one problem for each. With `--json` they are in `problems`.
 
 ## The packages of Auris
 
-The five packages in [drivers/](../drivers) have this metadata. They name no target and no profile,
-because they know no chip. `bind` has to be the same as in the
+The five packages in [drivers/](../drivers) have this metadata. They name no chip and no profile,
+because their code knows none. `bind` has to be the same as in the
 [list of drivers](../tools/board/src/drivers.rs) that board files use, and a test compares the two.
 
 Their `stack_bytes` were measured on 28 December 2026 in one small program for the ESP32, built with
@@ -94,6 +116,8 @@ compiler puts functions together in other ways.
 
 - What a driver says about its stack, buffers and heap. The [build report](build-report.md) measures
   the stacks and memory of the finished program.
+- `interrupt` and `exclusive`. A board file cannot name such a driver yet, so there is nothing to
+  compare them with.
 - Whether a package really has the interfaces that it names.
 - Anything, with plain `cargo build`. Only `auris build` reads the metadata.
 - Whether a package has a build script. Cargo runs it on your computer, so look at a package before

@@ -10,10 +10,12 @@ publish.workspace = true
 [package.metadata.auris]
 schema = 1
 kind = "driver"
-bind = { input = "input" }
+adi = 1
 stack_bytes = 48
-buffer_bytes = 0
 heap = false
+
+[package.metadata.auris.bind.input]
+type = "gpio-input"
 
 [lib]
 doctest = false

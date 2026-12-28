@@ -2,8 +2,8 @@
 //! not. Each is the package below with one change.
 
 use auris_board::{
-    Interface, Kind, PROFILES, Package, Part, SETTINGS, TARGETS, Target, check_packages, lines,
-    read_with,
+    Binding, Interface, Kind, PROFILES, Package, Part, SETTINGS, TARGETS, Target, check_packages,
+    lines, read_with,
 };
 
 const DRIVER: &str = r#"[package]
@@ -13,14 +13,18 @@ version = "1.0.0"
 [package.metadata.auris]
 schema = 1
 kind = "driver"
-targets = ["esp32-wroom-32"]
+adi = 1
+chips = ["esp32"]
 profiles = ["micro"]
 uses = ["clock.v2"]
-bind = { bus = "i2c" }
 stack_bytes = 200
 buffer_bytes = 16
 heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
 "#;
+const BIND: &str = "\n[package.metadata.auris.bind.bus]\ntype = \"i2c\"";
 const HEAD: &str = "[package]\nname = \"clock\"\n[package.metadata.auris]\nschema = 1\n";
 const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
 
@@ -136,22 +140,34 @@ fn each_rule_has_a_passing_and_a_failing_example() {
         ),
         ("\"driver\"", "", "\"drivers\"", "there is no kind drivers"),
         (
-            "targets = [\"esp32-wroom-32\"]",
+            "adi = 1",
             "",
-            "targets = []",
-            "targets in [package.metadata.auris] has to be a list of texts",
+            "adi = 2",
+            "the driver was made for version 2 of the driver interface, but this version of Auris has 1",
         ),
         (
-            "[\"esp32-wroom-32\"]",
+            "adi = 1",
             "",
-            "\"esp32-wroom-32\"",
-            "targets in [package.metadata.auris] has to be a list of texts",
+            "",
+            "5: adi in [package.metadata.auris] is missing",
         ),
         (
-            "[\"esp32-wroom-32\"]",
+            "chips = [\"esp32\"]",
             "",
-            "[\"esp32-wroom-32\", \"esp99\"]",
-            "there is no target esp99. The targets are: esp32-wroom-32",
+            "chips = []",
+            "chips in [package.metadata.auris] has to be a list of texts",
+        ),
+        (
+            "[\"esp32\"]",
+            "",
+            "\"esp32\"",
+            "chips in [package.metadata.auris] has to be a list of texts",
+        ),
+        (
+            "[\"esp32\"]",
+            "[\"esp32\", \"esp32c3\"]",
+            "[\"esp32c3\"]",
+            "HW-008: the package pressure does not support the chip esp32 of this project, only: esp32c3",
         ),
         (
             "[\"micro\"]",
@@ -172,29 +188,37 @@ fn each_rule_has_a_passing_and_a_failing_example() {
             "clock is no interface",
         ),
         (
-            "{ bus = \"i2c\" }",
-            "{ input = \"analog\", output = \"output\" }",
-            "{ bus = \"can\" }",
-            "bus cannot be bound to can. A driver can be bound to: input, output, analog, i2c",
+            "type = \"i2c\"",
+            "type = \"i2c\"\nexclusive = true",
+            "type = \"can\"",
+            "there is no type can for a binding. The types are: gpio-input, gpio-output, analog-input, i2c, uart",
         ),
         (
-            "{ bus = \"i2c\" }",
-            "{ input = \"input\" }",
-            "{}",
-            "bind is empty",
+            "type = \"i2c\"",
+            "type = \"gpio-output\"\noptional = false",
+            "type = 1",
+            "type in [package.metadata.auris.bind.bus] has to be text in quotes",
         ),
         (
-            "{ bus = \"i2c\" }",
-            "{ input = \"input\" }",
-            "\"i2c\"",
+            "type = \"i2c\"",
+            "type = \"gpio-input\"\ninterrupt = true",
+            "interrupt = true\ntype = \"i2c\"",
+            "unknown setting interrupt in [package.metadata.auris.bind.bus]. The settings there are: type, optional, exclusive",
+        ),
+        (
+            BIND,
+            "bind.bus.type = \"i2c\"",
+            "bind = \"i2c\"",
             "package.metadata.auris.bind has to be a table",
         ),
         (
+            BIND,
+            "bind = { bus = { type = \"i2c\" } }",
             "bind = { bus = \"i2c\" }",
-            "bind.bus = \"i2c\"",
-            "",
-            "5: [package.metadata.auris.bind] is missing",
+            "package.metadata.auris.bind.bus has to be a table",
         ),
+        (BIND, "", "bind = {}", "bind is empty"),
+        (BIND, "", "", "5: [package.metadata.auris.bind] is missing"),
         (
             "stack_bytes = 200",
             "stack_bytes = 0",
@@ -209,9 +233,9 @@ fn each_rule_has_a_passing_and_a_failing_example() {
         ),
         (
             "buffer_bytes = 16",
-            "buffer_bytes = 0",
             "",
-            "5: buffer_bytes in [package.metadata.auris] is missing",
+            "buffer_bytes = true",
+            "buffer_bytes in [package.metadata.auris] has to be a number from 0",
         ),
     ] {
         refused(&esp32, from, bad, message);
@@ -220,7 +244,7 @@ fn each_rule_has_a_passing_and_a_failing_example() {
         }
     }
     // The settings that may be missing.
-    for setting in ["targets", "profiles", "uses"] {
+    for setting in ["chips", "profiles", "uses", "buffer_bytes"] {
         let rest: Vec<_> = DRIVER.lines().filter(|l| !l.starts_with(setting)).collect();
         assert_eq!(rest.len() + 1, DRIVER.lines().count());
         assert_eq!(check(&[&rest.join("\n")]), "", "{setting}");
@@ -231,19 +255,29 @@ fn each_rule_has_a_passing_and_a_failing_example() {
 #[test]
 fn a_package_has_to_fit_the_target() {
     let mut other = target("", "");
+    other.chip = "esp99".into();
+    let message =
+        "HW-008: the package pressure does not support the chip esp99 of this project, only: esp32";
+    refused(&other, "chips", "chips", message);
+    let more = DRIVER.replace("[\"esp32\"]", "[\"esp32\", \"esp99\"]");
+    assert_eq!(check_for(&other, &[&more]), "");
     other.id = "other".into();
-    let message = "HW-008: the package pressure does not support the target other of this project, only: esp32-wroom-32";
-    refused(&other, "targets", "targets", message);
+    let board = format!("{HEAD}kind = \"board\"\ntarget = \"esp32-wroom-32\"\n");
+    let message = "a:6: HW-008: the package clock does not support the target other of this project, only: esp32-wroom-32";
+    assert_eq!(check_for(&other, &[&board]).trim_end(), message);
+    assert_eq!(check(&[&board]), "");
 
     let no_bus = target("type = \"i2c\"", "type = \"spi\"");
     let message =
         "HW-008: the package pressure needs an I2C bus, but the target esp32-wroom-32 has none";
-    refused(&no_bus, "bind", "bind", message);
-    let analog = DRIVER.replace("\"i2c\"", "\"analog\"");
+    refused(&no_bus, "type", "type", message);
+    let optional = format!("{DRIVER}optional = true\n");
+    assert_eq!(check_for(&no_bus, &[&optional]), "");
+    let analog = DRIVER.replace("i2c", "analog-input");
     assert_eq!(check_for(&no_bus, &[&analog]), "");
 
     let no_adc = target("adc1 = [32, 33, 34, 35, 36, 39]", "adc1 = []");
-    let message = "a:11: HW-008: the package pressure needs an analog input";
+    let message = "a:17: HW-008: the package pressure needs an analog input";
     assert!(check_for(&no_adc, &[&analog]).starts_with(message));
     assert_eq!(check_for(&no_adc, &[DRIVER]), "");
 }
@@ -253,7 +287,7 @@ fn two_packages_have_to_speak_the_same_version() {
     let clock = |versions| format!("{HEAD}kind = \"service\"\nprovides = {versions}\n");
     let (old, right) = (clock("[\"clock.v1\"]"), clock("[\"clock.v2\"]"));
     let message =
-        "a:10: the package pressure uses clock.v2, but clock provides clock.v1. Use versions";
+        "a:11: the package pressure uses clock.v2, but clock provides clock.v1. Use versions";
     assert!(check(&[DRIVER, &old]).starts_with(message));
     for good in [
         &[DRIVER, &right][..],
@@ -268,7 +302,7 @@ fn two_packages_have_to_speak_the_same_version() {
 
 #[test]
 fn each_kind_has_its_own_settings() {
-    let one = "targets = [\"esp32-wroom-32\"]\n";
+    let one = "target = \"esp32-wroom-32\"\n";
     for (kind, more, message) in [
         ("service", "uses = [\"a.v1\"]\n", ""),
         ("library", "", ""),
@@ -276,14 +310,23 @@ fn each_kind_has_its_own_settings() {
         (
             "library",
             "heap = true\n",
-            ":6: unknown setting heap in [package.metadata.auris]. The settings there are: schema, kind, targets, profiles, provides, uses",
+            ":6: unknown setting heap in [package.metadata.auris]. The settings there are: schema, kind, profiles, chips, provides, uses",
         ),
         (
             "board",
-            "targets = [\"esp32-wroom-32\"]\nuses = [\"a.v1\"]\n",
+            "target = \"esp32-wroom-32\"\nuses = [\"a.v1\"]\n",
             ":7: unknown setting uses",
         ),
-        ("board", "", ":3: a board is built around one target"),
+        (
+            "board",
+            "",
+            ":3: target in [package.metadata.auris] is missing",
+        ),
+        (
+            "board",
+            "target = \"esp99\"\n",
+            ":6: there is no target esp99. The targets are: esp32-wroom-32",
+        ),
     ] {
         let found = check(&[&format!("{HEAD}kind = \"{kind}\"\n{more}")]);
         match message {
@@ -333,20 +376,74 @@ fn every_wrong_package_is_reported() {
     let wrong = DRIVER.replace("[\"micro\"]", "[\"edge\"]");
     let found = check(&[&wrong, "[package]\nname = \"x\"\n", &wrong]);
     let starts: Vec<_> = found.lines().map(|l| &l[..5]).collect();
-    assert_eq!(starts, ["b:1: ", "a:9: ", "c:9: "], "{found}");
+    assert_eq!(starts, ["b:1: ", "a:10:", "c:10:"], "{found}");
 }
 
 #[test]
 fn everything_in_the_file_is_read() {
     let package = Package::read("a", DRIVER.to_owned()).unwrap();
     assert_eq!(package.name, "pressure");
-    assert_eq!(package.targets, ["esp32-wroom-32"]);
+    assert_eq!(package.chips, ["esp32"]);
     assert_eq!(package.profiles, ["micro"]);
     let expected = Kind::Driver {
-        bind: vec![("bus".into(), Part::I2c)],
+        bind: vec![Binding {
+            name: "bus".into(),
+            part: Part::I2c,
+            exclusive: false,
+            interrupt: false,
+            optional: false,
+        }],
         stack_bytes: 200,
         buffer_bytes: 16,
         heap: false,
     };
     assert_eq!(package.kind, expected);
+}
+
+/// The example of the plan. No target has a UART yet, so nothing else is wrong with it.
+#[test]
+fn a_driver_can_have_several_bindings() {
+    let motor = r#"[package]
+name = "acme-bldc"
+version = "1.0.0"
+license = "MIT"
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+provides = ["motor.control.v1", "motor.telemetry.v1", "motor.fault.v1"]
+chips = ["esp32"]
+heap = false
+stack_bytes = 1024
+
+[package.metadata.auris.bind.link]
+type = "uart"
+exclusive = true
+
+[package.metadata.auris.bind.fault]
+type = "gpio-input"
+interrupt = true
+
+[package.metadata.auris.bind.enable]
+type = "gpio-output"
+optional = true
+"#;
+    let message =
+        "a:16: HW-008: the package acme-bldc needs a UART, but the target esp32-wroom-32 has none";
+    assert_eq!(check(&[motor]).trim_end(), message);
+    let uart = target("i2c1 = { type = \"i2c\"", "uart1 = { type = \"uart\"");
+    assert_eq!(check_for(&uart, &[motor]), "");
+    let Kind::Driver { bind, .. } = Package::read("a", motor.into()).unwrap().kind else {
+        panic!("it is a driver");
+    };
+    let flags = bind
+        .iter()
+        .map(|b| (b.part, b.exclusive, b.interrupt, b.optional));
+    let expected = [
+        (Part::Uart, true, false, false),
+        (Part::Input, false, true, false),
+        (Part::Output, false, false, true),
+    ];
+    assert!(flags.eq(expected), "{bind:?}");
 }

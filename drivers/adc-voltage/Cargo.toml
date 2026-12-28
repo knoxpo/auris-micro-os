@@ -10,10 +10,12 @@ publish.workspace = true
 [package.metadata.auris]
 schema = 1
 kind = "driver"
-bind = { input = "analog" }
+adi = 1
 stack_bytes = 160
-buffer_bytes = 0
 heap = false
+
+[package.metadata.auris.bind.input]
+type = "analog-input"
 
 [lib]
 doctest = false

@@ -253,16 +253,16 @@ printf '[package]\nname = "sensors"\nversion = "1.0.0"\nedition = "2024"\n[depen
 echo '#![no_std]' | tee "$work/sensors/src/lib.rs" >"$work/pressure/src/lib.rs"
 sed "s|^auris = .*|&\nsensors = { path = \"$work/sensors\" }|" "$work/Cargo.toml" >Cargo.toml
 metadata() {
-  printf '[package]\nname = "pressure"\nversion = "1.0.0"\nedition = "2024"\n[package.metadata.auris]\nschema = 1\nkind = "driver"\n%s\nbind = { bus = "i2c" }\nstack_bytes = 200\nbuffer_bytes = 16\nheap = false\n' "$1" >"$work/pressure/Cargo.toml"
+  printf '[package]\nname = "pressure"\nversion = "1.0.0"\nedition = "2024"\n[package.metadata.auris]\nschema = 1\nkind = "driver"\nadi = 1\n%s\nstack_bytes = 200\nheap = false\n[package.metadata.auris.bind.bus]\ntype = "i2c"\n' "$1" >"$work/pressure/Cargo.toml"
 }
-metadata 'targets = ["esp32-wroom-32"]'
+metadata 'chips = ["esp32"]'
 auris build >/dev/null
 echo 'compile_error!("too late");' >>"$work/pressure/src/lib.rs"
 metadata 'profiles = ["edge"]'
-refuses 1 "pressure/Cargo.toml:8: HW-008: the package pressure does not support the profile micro of this project, only: edge"
-refuses 1 '"line":8,"code":"HW-008"' --json
-metadata 'target = "esp32-wroom-32"'
-refuses 1 "pressure/Cargo.toml:8: unknown setting target in [package.metadata.auris]"
+refuses 1 "pressure/Cargo.toml:9: HW-008: the package pressure does not support the profile micro of this project, only: edge"
+refuses 1 '"line":9,"code":"HW-008"' --json
+metadata 'chip = "esp32"'
+refuses 1 "pressure/Cargo.toml:9: unknown setting chip in [package.metadata.auris]"
 cp "$work/Cargo.toml" Cargo.toml
 
 echo 'fn wrong() -> u32 { "text" }' >>src/main.rs

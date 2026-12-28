@@ -10,10 +10,13 @@ publish.workspace = true
 [package.metadata.auris]
 schema = 1
 kind = "driver"
-bind = { bus = "i2c" }
+adi = 1
 stack_bytes = 208
 buffer_bytes = 12
 heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
 
 [lib]
 doctest = false
