@@ -42,3 +42,11 @@ OTHER PROGRAMS
 All 27 programs for the ESP32 that were there before were built before this change, and after it once more in an empty
 folder. Each file is the same to the byte. So `spake2plus` and its P-256 are in no image.
 The program `pairing-test`, which is new, has no part of them either.
+
+LATER, at commit 541f9e34c801
+The same test in the emulator, NOT ON A BOARD: 59 passed, 0 failed. It now looks for a 14th secret too, the stored Bluetooth keys
+of a phone, and has more cases: a start with a stored phone, the program reading its phones with `read_phones`, and a phone
+that falls silent, when the program only calls `tick`. Nothing was left after them.
+Before that commit, a start with a stored phone left 51 words of the phone key on the stack.
+Instructions and stack of the rows above and the 768 bytes are the same, but for less than 0.1% of the instructions. The size
+of the program was not measured again.

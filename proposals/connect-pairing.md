@@ -222,7 +222,7 @@ open.
 
 | If | Then |
 |---|---|
-| The app was installed again | Button and label. It keeps its role, if the connection uses the stored Bluetooth keys. In a new Bluetooth pairing anyone can claim an address, so that alone is not enough |
+| The app was installed again | Button and label. It keeps its role, if the connection uses the stored Bluetooth keys. In a new Bluetooth pairing anyone can claim an address, so that alone is not enough. [This has a weakness](#known-weaknesses) |
 | The phone has forgotten the device in its Bluetooth settings | Button, but no label: the app still has its key. The new Bluetooth key can only be stored after that proof, so this needs step 5 |
 | The device was reset | Button and label. The person may have to remove the device in the Bluetooth settings of the phone first. To be tried |
 | The owner has lost his phone | Factory reset |
@@ -235,7 +235,7 @@ Read on 28 December, while both were still being built. `connect-messages` was a
 | Part | Is there | Missing |
 |---|---|---|
 | `crates/protocol` | `Prove`, `Continue`, `Proved`, roles, one answer for each request | `Prove` gets `Unknown`. It has to reach the pairing code, and be answered by `Continue` or `Proved` |
-| | `Verified::new(role)`, which anyone can call | It should also take the keys of the connection. Then nobody can give a role without a proof |
+| | `Verified`, which a phone needs for its role. No program can make one now | A way to make one from a `Paired` and the keys of the connection, and from nothing else |
 | | 24 bytes free for sealing | `Joiner` refuses `C0`, `Frames` only writes `80`. After `verify`, both have to use only `C0` |
 | `auris::bluetooth` | `allow_pairing_until`, which is the button | |
 | | Values with up to 244 bytes, `notify`, `longest`, two connections | |
@@ -254,6 +254,12 @@ names the source of each instruction.
 |---|---|
 | Subtraction | **Yes, for one purpose.** It compares a number with a fixed limit: `y`, `w0`, and the coordinates of stored points when they are read. In the program these are two branches for each word |
 | Counting zeros, division, Montgomery multiplication, comparing numbers of variable length, `BoxedMontyForm::invert` | No. None of them is in the program |
+
+**The comparisons of the package `subtle` become branches too.** `finish` compares the 32 bytes of the confirmation with
+it. In the program for the ESP32 there is one branch for each byte, which depends on whether that byte was right. The
+first piece of the calculation has such a comparison too. For the confirmation, this matters less: each run takes one
+confirmation, and the right one is different in every run. The time was not measured, and the reviewer should look at it
+with the rest.
 
 **But the same problem is in `p256` itself**, which the notice does not name. It has its own additions, subtractions and
 multiplications in `arithmetic/util.rs`. The compiler for the ESP32 makes branches out of their carries, a few hundred of them in
@@ -304,6 +310,7 @@ proof and when the phone is in flash. No other code can make a `Paired` or the k
 | Transcript, both confirmations, shared key | As in RFC 9383 for P256-SHA256-HKDF-SHA256-HMAC-SHA256 |
 | Phone ID | The first 16 bytes of HKDF with "auris label code 1: phone id" |
 | Phone key | HKDF with "auris label code 1: phone key" |
+| `w0` and `w1` | **Not decided yet.** See [what is missing](#missing) |
 | Keys of this connection | HKDF with "auris label code 1: key from auris device", and with "auris label code 1: key from auris app" |
 
 HKDF uses SHA-256, the shared key of the RFC as its input, no salt, and 32 bytes of output. [Two cases with every
@@ -317,8 +324,16 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
   point, and with `y` in place of `w0` in the last hash. So the answer has the same length, comes at the same time
   after the same pieces, and nobody can calculate it. Then `finish` says `NotProved`, also for the right confirmation.
 - A last message that comes before the answer, or from another connection, or after 10 seconds, is `NotProved` too.
-- The secrets are cleared after success, failure, the end of the connection, the 10 seconds, a reset, and
-  when the `Pairing` is dropped. After each step, 5 KiB of the stack below it are cleared.
+- If the right confirmation came but flash reports an error while the phone is stored, `finish` says `Failed`, and the
+  phone has no role in this connection. As after a power cut, it may still be in flash.
+- The secrets are cleared after success, failure, the end of the connection, a reset, and when the `Pairing` is dropped.
+  After each step, 5 KiB of the stack below it are cleared.
+- **After the 10 seconds, the program has to say so.** `Pairing` has no clock. It clears the secrets at the next `tick`,
+  `answer` or `finish`, or when another proof starts. `tick` is for a phone that falls silent and stays connected, and
+  says when to call it again. `check` changes nothing, so it does not clear them.
+- The keys of the stored phones are cleared from the stack too, after each call that reads them, also at the start. A
+  program reads them with `read_phones`, and has to overwrite them itself. `phones` leaves a copy on the stack, and is
+  for tests.
 
 ### Tests
 
@@ -326,10 +341,11 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
   50 runs with `spake2plus` as the phone, which is also the phone in all tests of the rules; more than 1,000 bad points; the
   identity; `w0*M` as a share for a right and a wrong guess; replays; swapped and changed messages; a random generator that
   fails; two phones at once; and a power cut at every write, with six kinds of damage.
-- **In the emulator:** `pairing-test` looks for 13 secrets in the whole data RAM after each way to end. [The
+- **In the emulator:** `pairing-test` looks for 14 secrets in the whole data RAM after each way to end. [The
   results](../benchmarks/pairing-label-code-b289ccc8b317.txt).
-- **54 rules were broken on purpose**, one at a time. 49 made a test on the computer fail, and five the one in the
-  emulator. At first four of them were not noticed at all, so tests were added.
+- **59 rules were broken on purpose**, one at a time. 51 made a test on the computer fail, and eight the one in the
+  emulator. At first four of them were not noticed at all, so tests were added. A later review found more that no test
+  had noticed: keys of a stored phone on the stack after a start, and secrets that stay after the 10 seconds.
 
 | Measured in the emulator, or from the build | |
 |---|---|
@@ -342,6 +358,11 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
 
 - **The outside review.**
 - **A run on the ESP32, and with a phone.** The times are estimates. Other chips were not measured, also not their stack.
+- **How `w0` and `w1` come from the code.** The hash, its cost and the salt are fixed, but not the rest: the exact
+  bytes that go into it, whether the names of the two sides are among them, the length of the output, and how it
+  becomes two numbers. RFC 9383 leaves that to us, and recommends at least 80 bytes, one half for each number, modulo the
+  order of the curve. The app and `auris provision` need the same rule, and it cannot change once a label is printed. So
+  it has to be decided, with fixed test values, before `auris provision` makes the first one.
 - **`scrypt`.** The tests begin with `w0` and `w1`, so nothing checks the way from the code to them. The Python on the
   computer that ran the tests has no `scrypt`.
 - **The way to the messages.** `crates/protocol` does not pass `Prove` on yet. That is step 7.
@@ -350,6 +371,31 @@ value](../crates/pairing/tests/label_code.txt) come from a second version in Pyt
 - **Time differences**, as [above](#a-notice-about-the-library-for-p-256).
 - **The registers of the processor** were not searched for secrets. If the program moves the keys of a connection, a copy
   stays behind. The test found that, and the documentation says it.
+
+### Known weaknesses
+
+**A relay at the first pairing can later take the place of the owner, if he also has the label code.** The device then does
+not need a factory reset for that:
+
+1. Somebody sits between the phone of the owner and the device while they pair. He has paired over Bluetooth with both, and
+   passes the proof on. The proof is right, but the device stores **his** Bluetooth keys in the record of the owner.
+2. Without the label code he gets no role from that.
+3. If he learns the code later, and somebody presses the button, he pairs as a phone whose app was installed again. He
+   gets the role of the owner, and the real owner is erased.
+
+The proof cannot cover the Bluetooth keys, because no app can see them. Sealing does not help here, because the role
+comes from the stored keys. [A test](../crates/pairing/tests/relay.rs) shows it with a simulated device. Nobody has tried
+it over Bluetooth. Somebody with the code who was not a relay before becomes a user, and never the owner.
+
+The cause is the rule that an app which was installed again keeps its role. [The owner has to
+decide](#still-to-decide) whether that stays.
+
+### Questions for the outside review
+
+- Is the calculation right, and are the messages, names and derived keys?
+- Are the time differences of [`p256` and `subtle`](#a-notice-about-the-library-for-p-256) enough for an attack?
+- Is it right that stored Bluetooth keys keep the role of a phone, with [the weakness above](#known-weaknesses)?
+- Is the rule for `w0` and `w1` right, once it is written?
 
 ## Stored Bluetooth keys
 
@@ -483,3 +529,10 @@ On 28 December 2026 the owner agreed to all eight recommendations.
 | 6 | How does a known phone prove itself? | AKEP2 with HMAC, and show it to the reviewer. Noise with a shared key would also protect old messages, but needs P-256 each time and more code |
 | 7 | The longest wait after wrong codes | At most 5 minutes, instead of 1 hour. A stranger can then block a new phone for less long, and codes stay safe enough |
 | 8 | Does the time problem of `p256` 0.13.2 get an item of its own on the roadmap? | Yes. It also concerns the Bluetooth pairing that Auris has today |
+
+## Still to decide
+
+| | Question | Now |
+|---|---|---|
+| 1 | May an app that was installed again keep the role of the **owner**, only because the connection uses the stored Bluetooth keys and the label code is right? | Yes, as agreed. It has [a weakness](#known-weaknesses). The other way: it becomes a user, and only the phone key or a factory reset makes an owner. Then an owner who installs the app again needs a factory reset |
+| 2 | How do [`w0` and `w1`](#missing) come from the code? | Not defined. The recommendation of RFC 9383 is one way |

@@ -5,7 +5,8 @@ Status: **proposal of 28 December 2026. Its eight decisions were agreed on the s
 messages in Rust and Dart from one schema). The frames, messages, versions, roles, the schema, sync, leases
 and the queue of telemetry are built, and can still change. So is the way of the messages over Bluetooth, with
 the time limits, but no phone and no board has tried it. [This page](../docs/connect-messages.md) says how to
-use them. Pairing, the label code and sealing are not built, so a device refuses everything but Hello.
+use them. A device refuses everything but Hello, because the messages do not reach the check of the label code yet. That
+check is built in `crates/pairing`, and no outside expert has reviewed it. Sealing is not built.
 Some answers were missing here, [for C4](#what-c4-had-to-decide) and
 [for the way over Bluetooth](#what-the-way-over-bluetooth-had-to-decide). They are at the end. The
 security review that the PRD asks for comes before the format and the pairing are frozen.
@@ -626,6 +627,10 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 Not solved: a strong radio can always block Bluetooth. And if the device keeps the same address,
 others can recognise it again.
 
+**One exception to the table.** Somebody who relayed the first pairing of the owner, and later has the label code while
+pairing is open, can take over from the owner without a factory reset. Sealing does not prevent that. [How, and what has
+to be decided](connect-pairing.md#known-weaknesses).
+
 ## What the tests have to show
 
 **C-01.** 200 times: disconnect, reconnect, and compare. The ways to disconnect take turns: the
@@ -664,7 +669,7 @@ sync, a lease and three commands, in each of the four ways.
 | Only changed records with the same start number, all after a restart | Compared with a count that the test keeps itself |
 | A lease and its output are gone after each break | Checked in each step, also that each end comes once |
 | A command is not sent again, unless it may be | Counted, also with lost replies |
-| A break leaves nothing behind | In a message and in a sync. **Not in a proof, which does not exist** |
+| A break leaves nothing behind | In a message and in a sync. **Not in a proof, which these messages do not reach yet** |
 | Memory use is the same | Every size is fixed. A place that is not given back would stop the third connection |
 | An unpaired phone gets nothing | All 65,535 other groups and kinds are refused. No state and no telemetry go out |
 
