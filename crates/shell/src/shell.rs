@@ -5,7 +5,7 @@ use core::fmt::Write;
 use auris_link::{Frame, Input};
 
 use crate::{
-    commands::{BUILT_IN, Device, find},
+    commands::{BUILT_IN, Call, Device, Ready, find},
     mark,
     message::{MAX_LINE, MAX_NAME, Refusal, Reply, Request, State, is_visible},
     out::{Out, Send, reply},
@@ -17,6 +17,8 @@ pub struct Shell {
     session: Option<u32>,
     last: Option<Run>,
     prompt: Prompt,
+    /// A command has stopped everything else. Once its reply is on the way, the device restarts.
+    restart: bool,
 }
 
 /// The last command of the session, for a computer that did not hear of its end.
@@ -62,6 +64,7 @@ impl Shell {
                 problem: None,
                 returned: false,
             },
+            restart: false,
         }
     }
 
@@ -82,6 +85,9 @@ impl Shell {
                 self.prompt.problem = Some("some of this line got lost");
             }
             Input::Cut => {}
+        }
+        if core::mem::take(&mut self.restart) {
+            device.restart();
         }
     }
 
@@ -107,7 +113,7 @@ impl Shell {
                 Some(command) => Reply::Command {
                     app: "",
                     name: command.name,
-                    arguments: "",
+                    arguments: command.arguments,
                     help: command.help,
                 },
                 None => Reply::Refused(Refusal::Unknown),
@@ -147,7 +153,7 @@ impl Shell {
         if ahead > 0 {
             let command = find(line)?;
             let mut out = Out::new(send, Some(number));
-            let result = (command.run)(self.name, device, &mut out);
+            let result = self.call(&command, device, &mut out);
             self.last = Some(Run {
                 number,
                 length: out.end(),
@@ -155,6 +161,23 @@ impl Shell {
             });
         }
         self.last.as_ref().ok_or(Refusal::NoSession)
+    }
+
+    fn call(
+        &mut self,
+        command: &Ready,
+        device: &mut dyn Device,
+        out: &mut Out,
+    ) -> Result<(), &'static str> {
+        let mut call = Call {
+            name: self.name,
+            device,
+            out,
+            restart: false,
+        };
+        let result = command.run(&mut call);
+        self.restart = call.restart;
+        result
     }
 
     fn key(&mut self, key: u8, device: &mut dyn Device, send: Send) {
@@ -169,7 +192,9 @@ impl Shell {
                 }
                 self.prompt.open = true;
                 self.prompt.clear();
-                self.show(send);
+                if !self.restart {
+                    self.show(send);
+                }
             }
             _ if !self.prompt.open => {}
             // Ctrl-C
@@ -209,14 +234,22 @@ impl Shell {
     fn enter(&mut self, device: &mut dyn Device, send: Send) {
         let line = &self.prompt.line[..self.prompt.length];
         let mut out = Out::new(send, None);
-        let result = match (self.prompt.problem, str::from_utf8(line)) {
+        let found = match (self.prompt.problem, str::from_utf8(line)) {
             (Some(problem), _) => Err(problem),
-            (None, Ok(line)) if !line.trim_ascii().is_empty() => match find(line) {
-                Ok(command) => (command.run)(self.name, device, &mut out),
-                Err(Refusal::Arguments) => Err("this command takes no arguments"),
-                Err(_) => Err("there is no such command. Type help to see them"),
-            },
-            _ => Ok(()),
+            (None, Ok(line)) if !line.trim_ascii().is_empty() => {
+                find(line).map(Some).map_err(|refusal| match refusal {
+                    Refusal::Arguments => {
+                        "this command does not take these arguments. Type help to see them"
+                    }
+                    _ => "there is no such command. Type help to see them",
+                })
+            }
+            _ => Ok(None),
+        };
+        let result = match found {
+            Ok(Some(command)) => self.call(&command, device, &mut out),
+            Ok(None) => Ok(()),
+            Err(problem) => Err(problem),
         };
         if let Err(problem) = result {
             let _ = writeln!(out, "{problem}");

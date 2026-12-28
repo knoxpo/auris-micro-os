@@ -52,15 +52,6 @@ fn records(area: &[u8], sector_size: usize) -> Vec<Record> {
     records
 }
 
-fn reason(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Panic => "panic",
-        Kind::Watchdog => "hang",
-        Kind::Deadline => "missed deadline",
-        Kind::SelfTest => "failed self-test",
-    }
-}
-
 fn build_id(record: &Record) -> Option<String> {
     (record.build != [0; 8]).then(|| build::id_text(&record.build))
 }
@@ -76,7 +67,7 @@ fn to_text(record: &Record) -> String {
     let mut lines = vec![format!(
         "{}. {} in {:?}, {}",
         record.sequence,
-        reason(record.kind),
+        record.kind.reason(),
         clean(record.thread.as_str()),
         match (record.uptime_us, record.kind) {
             (0, _) => "at an unknown time".to_owned(),
@@ -125,7 +116,7 @@ fn to_json(record: &Record) -> String {
     let thread = record.thread.as_str();
     object(&[
         ("number", record.sequence.to_string()),
-        ("reason", string(reason(record.kind))),
+        ("reason", string(record.kind.reason())),
         ("thread", string(thread)),
         ("message", string(record.message.as_str())),
         (

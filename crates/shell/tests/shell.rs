@@ -1,8 +1,10 @@
 //! Both ways into the shell, over a line that loses, damages, doubles and cuts what goes over it.
 
+use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
-    Activity, BUFFER, Device, MAX_FRAME, MAX_LINE, Refusal, Reply, Request, Shell, State, Thread,
+    Activity, BUFFER, Device, MAX_FRAME, MAX_LINE, NotChanged, Refusal, Reply, Request, Shell,
+    State, Thread,
 };
 
 struct Chip {
@@ -10,11 +12,57 @@ struct Chip {
     /// How often the command `threads` ran.
     runs: usize,
     count: usize,
+    uptime: u64,
+    /// The latest first.
+    crashes: Vec<Record>,
+    /// What changed something, in this order.
+    done: Vec<Done>,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Done {
+    Priority(u8, u8),
+    /// The outputs are off.
+    Stop,
+    Restart,
+}
+
+impl Chip {
+    fn acts(&self) -> usize {
+        self.runs + self.done.len()
+    }
 }
 
 impl Device for Chip {
     fn version(&mut self) -> Option<([u16; 3], State)> {
         self.version
+    }
+
+    fn uptime(&mut self) -> u64 {
+        self.uptime
+    }
+
+    fn crash(&mut self, newer: u32) -> Option<Record> {
+        self.crashes.get(newer as usize).copied()
+    }
+
+    fn set_priority(&mut self, thread: u8, level: u8) -> Result<&'static str, NotChanged> {
+        match thread {
+            0 | 1 => {
+                self.done.push(Done::Priority(thread, level));
+                Ok(["panel", "console"][usize::from(thread)])
+            }
+            2 => Err(NotChanged::System),
+            _ => Err(NotChanged::NoThread),
+        }
+    }
+
+    fn stop(&mut self) {
+        self.done.push(Done::Stop);
+    }
+
+    fn restart(&mut self) {
+        self.done.push(Done::Restart);
     }
 
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {
@@ -51,6 +99,9 @@ impl Running {
                 version: Some(([0, 3, 0], State::Confirmed)),
                 runs: 0,
                 count: 3,
+                uptime: 0,
+                crashes: Vec::new(),
+                done: Vec::new(),
             },
         }
     }
@@ -98,7 +149,7 @@ fn frame(number: u16, request: Request) -> Vec<u8> {
 #[derive(Debug, PartialEq, Eq, Clone)]
 enum Answer {
     Opened(u32, State, u8, String),
-    Command(String, String),
+    Command(String, String, String),
     Output(u16, String),
     Ended(u16, Option<String>),
     Refused(Refusal),
@@ -129,8 +180,8 @@ fn answers(bytes: &[u8]) -> Vec<Answer> {
                 arguments,
                 help,
             } => {
-                assert_eq!((app, arguments), ("", ""));
-                Answer::Command(name.into(), help.into())
+                assert_eq!(app, "");
+                Answer::Command(name.into(), arguments.into(), help.into())
             }
             Reply::Output { at, text } => {
                 Answer::Output(at, String::from_utf8(text.to_vec()).unwrap())
@@ -162,28 +213,36 @@ const THREADS: &str = " #  NAME              PRIORITY  STATE    MOST STACK USED
  1  console                  2  running  940 of 4,096
  2  a thread with a long name        31  ready    101,600 of 104,848
 ";
-const HELP: &str = "help     Lists the commands
-threads  Lists the threads, and how deep their stacks went
-version  Says which version runs, and if it is on trial
+const HELP: &str = "\
+crashes                      Shows what the last crashes left behind
+help                         Lists the commands
+priority <thread> <1 to 30>  Changes the priority of a thread, until the restart
+restart                      Switches the outputs off, and restarts
+threads                      Lists the threads, and how deep their stacks went
+uptime                       Says how long the device has run
+version                      Says which version runs, and if it is on trial
 ";
+const COUNT: u8 = 7;
 
 #[test]
 fn a_program_on_the_computer_runs_commands() {
     let mut device = Running::new();
     assert_eq!(
         device.ask(1, Request::Open { session: 1 }),
-        [Answer::Opened(1, State::Confirmed, 3, "lamp".into())]
+        [Answer::Opened(1, State::Confirmed, COUNT, "lamp".into())]
     );
     let mut names = Vec::new();
-    for command in 0..3 {
+    for command in 0..COUNT {
         match &device.ask(2, Request::List { command })[..] {
-            [Answer::Command(name, help)] => names.push(format!("{name:<8} {help}\n")),
+            [Answer::Command(name, arguments, help)] => {
+                names.push(format!("{name:<8} {arguments:<18}  {help}\n"));
+            }
             other => panic!("{other:?}"),
         }
     }
     assert_eq!(names.concat(), HELP);
     let none = [Answer::Refused(Refusal::Unknown)];
-    assert_eq!(device.ask(2, Request::List { command: 3 }), none);
+    assert_eq!(device.ask(2, Request::List { command: COUNT }), none);
 
     assert_eq!(output(&device.run(3, "help")), HELP);
     assert_eq!(output(&device.run(4, "threads")), THREADS);
@@ -200,6 +259,181 @@ fn a_program_on_the_computer_runs_commands() {
     // Its end can be asked for again too.
     device.chip.version = Some(([0, 3, 0], State::Confirmed));
     assert_eq!(device.run(7, "version"), failed);
+}
+
+#[test]
+fn uptime_leaves_out_what_is_zero_in_front() {
+    let day = 24 * 3600;
+    for (seconds, text) in [
+        (0, "0 s\n"),
+        (59, "59 s\n"),
+        (60, "1 min 0 s\n"),
+        (3 * 3600 + 5, "3 h 0 min 5 s\n"),
+        (
+            200 * day + 23 * 3600 + 59 * 60 + 59,
+            "200 d 23 h 59 min 59 s\n",
+        ),
+    ] {
+        let mut device = Running::opened();
+        device.chip.uptime = seconds * 1_000_000 + 999_999;
+        assert_eq!(output(&device.run(2, "uptime")), text);
+    }
+}
+
+#[test]
+fn crashes_come_with_the_latest_first_and_steer_no_terminal() {
+    let mut device = Running::opened();
+    assert_eq!(output(&device.run(1, "crashes")), "no crash records\n");
+    let record = |kind, sequence, uptime_us, message| Record {
+        sequence,
+        ..Record::new(kind, uptime_us, Text::new("panel"), message)
+    };
+    let mut fault = record(Kind::Panic, 9, 1_002_003, "a\x1b[2Jb\r\nc");
+    fault.address = Some(0x400d_1234);
+    device.chip.crashes = vec![
+        fault,
+        record(Kind::Watchdog, 8, 61_000_000, "no sign of life"),
+        record(Kind::Deadline, 7, 0, "no check-in for 500 ms"),
+    ];
+    assert_eq!(
+        output(&device.run(2, "crashes")),
+        "9. panic in \"panel\", 1.002 s after the start
+   a [2Jb  c
+   at 0x400d1234
+8. hang in \"panel\", later than 61.000 s after the start
+   no sign of life
+7. missed deadline in \"panel\", at an unknown time
+   no check-in for 500 ms
+"
+    );
+}
+
+#[test]
+fn restart_happens_once() {
+    let mut device = Running::opened();
+    let answer = device.run(2, "restart");
+    assert_eq!(device.chip.done, [Done::Stop, Done::Restart]);
+    let text = "the outputs are off, and the device restarts\n";
+    assert_eq!(output(&answer), text);
+    // The same number does not restart it again. After a real restart, the session is gone.
+    device.run(2, "restart");
+    assert_eq!(device.chip.done.len(), 2);
+    let mut device = Running::new();
+    let refused = [Answer::Refused(Refusal::NoSession)];
+    assert_eq!(device.run(2, "restart"), refused);
+    assert_eq!(device.chip.done, []);
+
+    // At the prompt, no new prompt comes any more.
+    device.type_in("\r");
+    let text = device.type_in("restart\r");
+    assert!(text.ends_with("the device restarts\r\n"), "{text:?}");
+    assert_eq!(device.chip.done, [Done::Stop, Done::Restart]);
+}
+
+/// All of the reply is out before the restart, and nothing before the outputs are off.
+#[test]
+fn the_reply_goes_out_between_the_stop_and_the_restart() {
+    use std::{cell::RefCell, rc::Rc};
+    struct Noting(Chip, Rc<RefCell<Vec<&'static str>>>);
+    impl Device for Noting {
+        fn version(&mut self) -> Option<([u16; 3], State)> {
+            self.0.version()
+        }
+        fn uptime(&mut self) -> u64 {
+            self.0.uptime()
+        }
+        fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {
+            self.0.threads(each);
+        }
+        fn crash(&mut self, newer: u32) -> Option<Record> {
+            self.0.crash(newer)
+        }
+        fn set_priority(&mut self, thread: u8, level: u8) -> Result<&'static str, NotChanged> {
+            self.0.set_priority(thread, level)
+        }
+        fn stop(&mut self) {
+            self.1.borrow_mut().push("off");
+        }
+        fn restart(&mut self) {
+            self.1.borrow_mut().push("restart");
+        }
+    }
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let mut chip = Noting(Running::new().chip, log.clone());
+    let (mut shell, mut reader) = (Shell::new("lamp"), Reader::<BUFFER>::new());
+    let line = "restart";
+    let bytes = [
+        frame(1, Request::Open { session: 1 }),
+        frame(2, Request::Run { session: 1, line }),
+    ];
+    for byte in bytes.concat() {
+        if let Some(input) = reader.take(byte) {
+            shell.take(&input, &mut chip, &mut |_| log.borrow_mut().push("sent"));
+        }
+    }
+    // The answer to Open. Then the output, and the end.
+    assert_eq!(*log.borrow(), ["sent", "off", "sent", "sent", "restart"]);
+}
+
+#[test]
+fn restart_is_refused_unless_the_version_is_confirmed() {
+    for version in [
+        Some(([0, 3, 0], State::OnTrial)),
+        Some(([0, 3, 0], State::Unknown)),
+        None,
+    ] {
+        let mut device = Running::opened();
+        device.chip.version = version;
+        let answer = device.run(2, "restart");
+        assert!(
+            matches!(&answer[..], [Answer::Ended(0, Some(why))] if why.contains("trial")),
+            "{answer:?}"
+        );
+        let text = device.type_in("\rrestart\r");
+        assert!(text.contains("trial") && text.ends_with("lamp> "), "{text}");
+        assert_eq!(device.chip.done, []);
+    }
+}
+
+#[test]
+fn priority_changes_only_threads_of_the_program() {
+    let mut device = Running::opened();
+    let text = "console has priority 30 until the next restart\n";
+    assert_eq!(output(&device.run(2, "priority 1 30")), text);
+    output(&device.run(3, "priority  0  1 "));
+    let done = [Done::Priority(1, 30), Done::Priority(0, 1)];
+    assert_eq!(device.chip.done, done);
+    for (line, word) in [("priority 2 5", "system"), ("priority 255 5", "no thread")] {
+        let answer = device.run(device.chip.done.len() as u16 + 10, line);
+        assert!(
+            matches!(&answer[..], [Answer::Ended(0, Some(why))] if why.contains(word)),
+            "{answer:?}"
+        );
+        device = Running::opened();
+        device.chip.done = done.to_vec();
+    }
+    for line in [
+        "priority",
+        "priority 1",
+        "priority 1 0",
+        "priority 1 31",
+        "priority 1 2 3",
+        "priority 256 2",
+        "priority 1 258",
+        "priority 1 99999999999999999999",
+        "priority +1 2",
+        "priority -1 2",
+        "priority 1 2x",
+        "priority 0x1 2",
+        "priority console 2",
+        "priority 1,2",
+    ] {
+        let refused = [Answer::Refused(Refusal::Arguments)];
+        assert_eq!(device.run(9, line), refused, "{line}");
+        let text = device.type_in(&format!("\r{line}\r"));
+        assert!(text.contains("does not take these arguments"), "{text}");
+    }
+    assert_eq!(device.chip.done, done);
 }
 
 /// The place in the output counts on from 0 after 65,535.
@@ -285,7 +519,12 @@ fn a_command_runs_once() {
 /// request again brings its end, and a second of silence brings the prompt back.
 #[test]
 fn a_spoiled_frame_never_runs_twice_and_does_not_swallow_the_prompt() {
-    let line = "threads";
+    for line in ["threads", "priority 1 30"] {
+        spoil(line);
+    }
+}
+
+fn spoil(line: &str) {
     let good = frame(9, Request::Run { session: 1, line });
     let mut spoiled = Vec::new();
     for at in 0..good.len() {
@@ -314,23 +553,23 @@ fn a_spoiled_frame_never_runs_twice_and_does_not_swallow_the_prompt() {
             let mut device = Running::opened();
             device.type_in(before);
             device.send(bytes);
-            assert!(device.chip.runs <= 1, "{n}");
+            assert!(device.chip.acts() <= 1, "{n}");
             let end = device.run(9, line).pop().unwrap();
             assert!(matches!(end, Answer::Ended(_, None)), "{n}: {end:?}");
-            assert_eq!(device.chip.runs, 1, "{n}");
+            assert_eq!(device.chip.acts(), 1, "{n}");
 
             let mut device = Running::opened();
             device.type_in(before);
             device.send(bytes);
-            let runs = device.chip.runs;
+            let runs = device.chip.acts();
             assert!(runs <= 1, "{n}");
             device.reader.quiet();
             // The line that was there may be lost, but then it says so. The next one works.
             device.type_in("ads\r");
-            assert_eq!(device.chip.runs, runs, "{n} made a line of two halves");
+            assert_eq!(device.chip.acts(), runs, "{n} made a line of two halves");
             let text = device.type_in("\rthreads\r");
             assert!(text.contains("1,204 of 4,096"), "{n}: {text}");
-            assert_eq!(device.chip.runs, runs + 1, "{n}");
+            assert_eq!(device.chip.acts(), runs + 1, "{n}");
         }
     }
 }
@@ -362,7 +601,8 @@ fn a_person_types_in_any_terminal() {
     assert_eq!(device.chip.runs, 1);
     let unknown = "x\r\nthere is no such command. Type help to see them\r\nlamp> ";
     assert_eq!(device.type_in("x\r"), unknown);
-    let arguments = "help me\r\nthis command takes no arguments\r\nlamp> ";
+    let arguments =
+        "help me\r\nthis command does not take these arguments. Type help to see them\r\nlamp> ";
     assert_eq!(device.type_in("help me\r"), arguments);
     device.chip.version = None;
     let text = device.type_in("version\r");
@@ -439,6 +679,7 @@ fn noise_runs_nothing() {
         device.reader.quiet();
     }
     assert_eq!(device.chip.runs, 0);
+    assert_eq!(device.chip.done, []);
     device.type_in("\r\r");
     device.type_in("threads\r");
     device.ask(7, Request::Open { session: 1 });

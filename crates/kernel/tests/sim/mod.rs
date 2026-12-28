@@ -8,7 +8,7 @@ use std::sync::{
     mpsc,
 };
 
-use auris_kernel::{IsrCx, MAX_THREADS, Priority, ThreadCx, ThreadId, port, spawn_raw};
+use auris_kernel::{IsrCx, MAX_THREADS, Priority, Thread, ThreadCx, ThreadId, port, spawn_raw};
 
 struct Baton {
     mine: Mutex<bool>,
@@ -254,14 +254,22 @@ fn finish(result: Result<(), String>) {
 /// Boots the kernel, runs `test` in a thread of priority 1 and returns when it is over.
 /// There is one kernel per process, so each test file calls this once.
 pub fn boot(test: impl FnOnce(&ThreadCx) + Send + 'static) {
+    boot_with(&[], test);
+}
+
+/// The same with these threads beside it.
+pub fn boot_with(
+    threads: &'static [&'static Thread],
+    test: impl FnOnce(&ThreadCx) + Send + 'static,
+) {
     let (send, done) = mpsc::channel();
     *DONE.lock().unwrap() = Some(send);
-    std::thread::spawn(|| {
+    std::thread::spawn(move || {
         spawn("test", 1, |cx| {
             test(cx);
             finish(Ok(()));
         });
-        auris_kernel::start(&[])
+        auris_kernel::start(threads)
     });
     if let Err(e) = done
         .recv_timeout(std::time::Duration::from_secs(20))

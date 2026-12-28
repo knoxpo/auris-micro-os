@@ -266,3 +266,13 @@ pub fn own_build(flash: &mut impl Flash) -> [u8; 8] {
     }
     build
 }
+
+// Down here, because the messages of a panic hold line numbers.
+/// For a restart that somebody asked for: masks all interrupts for good and switches the outputs off, as a
+/// panic does, but leaves no record. The caller has to call `watchdog::reset` within 2 seconds, or the
+/// watchdog does it. No thread runs any more, so the caller must not sleep or wait for one.
+// Without this, a program that never calls it would still get its functions in another order.
+#[inline(always)]
+pub fn stop_for_restart() {
+    stop_all();
+}

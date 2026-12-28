@@ -17,7 +17,7 @@ mod message;
 mod out;
 mod shell;
 
-pub use commands::{Activity, Device, Thread};
+pub use commands::{Activity, Device, NotChanged, Thread};
 pub use mark::is_in_image;
 pub use message::{
     BUFFER, MAX_FRAME, MAX_LINE, MAX_NAME, MAX_OUTPUT, Refusal, Reply, Request, State,
