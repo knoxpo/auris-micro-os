@@ -1,5 +1,6 @@
 //! The full screen of `auris monitor --screen`. It draws every row itself, from text that `log`
-//! has made harmless, and gives the terminal back however the command ends.
+//! has made harmless, and gives the terminal back however the command ends. `auris shell` uses its
+//! parts too.
 
 #[cfg(unix)]
 mod keys;
@@ -7,14 +8,19 @@ mod log;
 mod save;
 #[cfg(unix)]
 #[path = "full_screen/unix.rs"]
-mod signals;
+pub mod signals;
 #[cfg(windows)]
 #[path = "full_screen/windows.rs"]
-mod signals;
+pub mod signals;
 mod view;
 
-pub use log::Log;
+#[cfg(unix)]
+pub use keys::Keys;
+pub use log::{Line, Log, Style, width};
 pub use save::{Recorder, check};
+#[cfg(windows)]
+pub use signals::Keys;
+pub use view::Row;
 
 use std::{
     io::{self, Write},
@@ -44,12 +50,7 @@ use crate::{
     serial::{self, Serial},
     ui,
 };
-#[cfg(unix)]
-use keys::Keys;
-use log::Style;
-#[cfg(windows)]
-use signals::Keys;
-use view::{Action, Connection, Row, View, lines};
+use view::{Action, Connection, View, lines};
 
 /// The smallest window that it starts in.
 const ROWS: u16 = 8;
@@ -287,8 +288,38 @@ impl<'a> Board<'a> {
     }
 }
 
-/// Whether the terminal has to be given back.
+/// Whether the terminal shows the full screen, and whether it hands over single keys. Both have to end.
 static OPEN: AtomicBool = AtomicBool::new(false);
+static RAW: AtomicBool = AtomicBool::new(false);
+
+/// From now on, a panic gives the terminal back before it reports.
+pub fn give_back_in_a_panic() {
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        let report = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            give_back();
+            report(info);
+        }));
+    });
+}
+
+/// Lets the terminal hand over each key, and show none, until [`give_back`]. Returns false if the command
+/// has to end. In the background, this stops it until the shell gives it the terminal.
+pub fn take_keys() -> Result<bool, Failure> {
+    loop {
+        if STOP.load(Ordering::Relaxed) || signals::ended() {
+            return Ok(false);
+        }
+        match enable_raw_mode() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            result => break result.map_err(|e| failed(&e))?,
+        }
+    }
+    RAW.store(true, Ordering::Relaxed);
+    signals::continued();
+    Ok(true)
+}
 
 /// The terminal, as long as this lives.
 struct Screen {
@@ -300,14 +331,7 @@ struct Screen {
 
 impl Screen {
     fn open() -> Result<Self, Failure> {
-        static HOOK: Once = Once::new();
-        HOOK.call_once(|| {
-            let report = panic::take_hook();
-            panic::set_hook(Box::new(move |info| {
-                give_back();
-                report(info);
-            }));
-        });
+        give_back_in_a_panic();
         let mut screen = Self {
             rows: Vec::new(),
             size: (0, 0),
@@ -321,16 +345,9 @@ impl Screen {
     /// gives it the terminal, and then the call has to be repeated.
     fn take(&mut self) -> Result<(), Failure> {
         self.rows.clear();
-        loop {
-            if STOP.load(Ordering::Relaxed) || signals::ended() {
-                return Ok(());
-            }
-            match enable_raw_mode() {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                result => break result.map_err(|e| failed(&e))?,
-            }
+        if !take_keys()? {
+            return Ok(());
         }
-        signals::continued();
         OPEN.store(true, Ordering::Relaxed);
         let mut out = io::stdout();
         queue!(out, EnterAlternateScreen, DisableLineWrap, Hide)
@@ -388,23 +405,24 @@ impl Drop for Screen {
 }
 
 /// Also runs in a panic, so it reports nothing. Once is enough.
-fn give_back() {
-    if !OPEN.swap(false, Ordering::Relaxed) {
-        return;
+pub fn give_back() {
+    if OPEN.swap(false, Ordering::Relaxed) {
+        let mut out = io::stdout();
+        let _ = queue!(out, Show, EnableLineWrap, LeaveAlternateScreen);
+        let _ = out.flush();
     }
-    let mut out = io::stdout();
-    let _ = queue!(out, Show, EnableLineWrap, LeaveAlternateScreen);
-    let _ = out.flush();
-    signals::in_background(|| _ = disable_raw_mode());
+    if RAW.swap(false, Ordering::Relaxed) {
+        signals::in_background(|| _ = disable_raw_mode());
+    }
 }
 
-fn failed(e: &io::Error) -> Failure {
+pub fn failed(e: &io::Error) -> Failure {
     Failure::failed(format!("cannot use the terminal: {e}"))
 }
 
 /// A row with the codes for its styles, which are the only ones that reach the terminal. Without
 /// colours, only reversed text is left, because the search needs it.
-fn coded(row: &Row, colours: bool) -> String {
+pub fn coded(row: &Row, colours: bool) -> String {
     let mut out = String::new();
     for (style, text) in row {
         let codes = codes(*style, colours);
