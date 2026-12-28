@@ -14,6 +14,8 @@ auris-storage.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+# One test has a bootloader with signed start.
+auris-boot = { workspace = true, features = ["signed-start"] }
 # The tests use the layout of the ESP32 that its feature chooses.
 auris-chip-esp32.workspace = true
 # Signs in the tests. The device itself only checks.

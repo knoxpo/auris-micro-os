@@ -1,7 +1,8 @@
 //! Signed start in simulated flash: only programs that are signed with the key of the bootloader
 //! start. The signature here is a stand-in, which says who signed what. The real one is checked in
-//! the emulator, by scripts/signed_start_test.sh.
+//! the emulator, by scripts/signed_start_test.sh. crates/ota/tests/signed_start.rs cuts the power.
 
+#[allow(dead_code, reason = "nothing cuts the power here")]
 mod sim;
 
 use auris_boot::{
@@ -9,7 +10,7 @@ use auris_boot::{
     *,
 };
 use sha2::{Digest, Sha256};
-use sim::{DAMAGE, PowerCut, SECTOR, Sim};
+use sim::{PowerCut, SECTOR, Sim};
 
 const LAYOUT: Layout = Layout {
     slot_a: 0x3000,
@@ -286,21 +287,4 @@ fn recovery_takes_only_a_signed_program() {
     }
     let mut off = Device::new(None);
     assert_eq!(recover(&mut off, 3, &program(3)), Reply::Starts);
-}
-
-/// A power cut during the writes of the slot choice never lets an unsigned program start.
-#[test]
-fn no_power_cut_starts_an_unsigned_program() {
-    for damage in DAMAGE {
-        for cut in 0..6 {
-            let mut device = Device::new(Some(KEY));
-            device.write(Slot::A, 1, &signed(1, KEY));
-            keep(&mut device, &LAYOUT, Slot::A).unwrap();
-            device.write(Slot::B, 2, &program(2));
-            device.flash.left = Some((cut, damage));
-            let _ = select(&mut device, &LAYOUT, Slot::B);
-            device.flash.left = None;
-            assert_eq!(device.reset(), Some(1), "{cut} {damage:?}");
-        }
-    }
 }
