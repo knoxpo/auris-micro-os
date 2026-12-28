@@ -11,11 +11,13 @@ import { root } from './paths';
  *     - from_millis: The same for a method. Text here comes after a comment of the code.
  *     - app= This replaces the comment of the code.
  *
- * `Event as ButtonEvent` gives the name under which programs know it. `::api-inside` is for code that
+ * `Event as ButtonEvent` gives the name under which programs know it, also with its module as in
+ * `App as shell::App`. `::api-inside` is for code that
  * programs do not use: other pages do not link to it. `::api-index kernel/reference` lists all names of
  * the pages below that address, and can take several. Anything public without an explanation is an error, and so is a name
  * that the code no longer has. What the `auris` package passes on from elsewhere is found there by its
- * `pub use`, and a decorator is shown as `#[auris::main]`.
+ * `pub use`, and a decorator is shown as `#[auris::main]`. A macro of a module, which the module passes on
+ * from its package, is shown as `shell::app!`.
  */
 interface Item {
   name: string;
@@ -126,10 +128,17 @@ function find(file: string, name: string): { item: Item; members: Item[] } {
   const docs = commentAbove(lines, at);
   if (docs === undefined) throw new Error(`${name} in ${file} is hidden`);
   const from = passedOn.exec(lines[at])?.[1].replace(/ as .*/, '');
-  const macro = from ? from.startsWith('auris_macros::') : !kind;
+  const inModule = from?.startsWith('crate::') ?? false;
+  const macro = from ? inModule || from.startsWith('auris_macros::') : !kind;
   const item = {
     name,
-    shown: !macro ? name : from && isDecorator(name) ? `#[auris::${name}]` : `${name}!`,
+    shown: !macro
+      ? name
+      : inModule
+        ? `${basename(file, '.rs')}::${name}!`
+        : from && isDecorator(name)
+          ? `#[auris::${name}]`
+          : `${name}!`,
     docs,
     line: at + 1,
     code: kind ? declaration(lines, at, kind) : from && !macro ? origin(from, name) : '',
@@ -167,7 +176,7 @@ export interface Known {
 const firstSentence = (text: string) =>
   (/^[\s\S]+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text).replace(/\s+/g, ' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
 
-const directive = /^::api(-inside)? (\S+) (\w+)(?: as (\w+))?((?:\n- [^\n]+)*)$/gm;
+const directive = /^::api(-inside)? (\S+) (\w+)(?: as ([\w:]+))?((?:\n- [^\n]+)*)$/gm;
 
 /** Write the items of a page out as Markdown, and note where each one is. */
 export function expandItems(body: string, path: string, known: Known[]) {
@@ -187,7 +196,7 @@ export function expandItems(body: string, path: string, known: Known[]) {
     const code = (text: string) => (text ? `\`\`\`rust\n${text}\n\`\`\`\n\n` : '');
     const text = explain({ ...item, name });
     const parts = [
-      `## \`${shown}\`\n\n${code(alias ? item.code.replace(name, alias) : item.code)}${text}\n\n[In the code](${relative(dirname(join(root, path)), join(root, file))}#L${item.line})`,
+      `## \`${shown}\`\n\n${code(alias && !alias.includes('::') ? item.code.replace(name, alias) : item.code)}${text}\n\n[In the code](${relative(dirname(join(root, path)), join(root, file))}#L${item.line})`,
       ...members.map((member) => `### \`${shown}::${member.name}\`\n\n${code(member.code)}${explain(member)}`),
     ];
     if (own.size) throw new Error(`${path} explains ${[...own.keys()]}, which ${name} does not have`);
@@ -217,7 +226,9 @@ export const expandIndex = (body: string, path: string, known: Known[], idOf: (p
 
 /** Everything that the `auris` package and the kernel hand out has to be on a reference page. */
 export function checkCoverage(known: Known[], texts: string) {
-  for (const file of ['crates/auris/src/lib.rs', 'crates/auris/src/wiring.rs', 'crates/kernel/src/lib.rs']) {
+  for (const file of ['crates/auris/src/lib.rs', 'crates/auris/src/shell.rs', 'crates/auris/src/wiring.rs', 'crates/kernel/src/lib.rs']) {
+    // Names that others have too stand there with their module.
+    const module = file === 'crates/auris/src/shell.rs' ? 'shell::' : '';
     const code = linesOf(file).join('\n').replace(/#\[doc\(hidden\)\]\npub use[^;]+;/g, '');
     const names = [
       ...Array.from(code.matchAll(/^pub use \w+::(?:\w+::)*\{([^}]+)\};/gm), ([, list]) => list.split(',')).flat(),
@@ -226,7 +237,7 @@ export function checkCoverage(known: Known[], texts: string) {
       ...Array.from(code.matchAll(/^macro_rules! (\w+)/gm), ([, name]) => name),
     ].map((name) => name.trim().replace(/.* as /, '')).filter((name) => name && !name.startsWith('__'));
     for (const name of new Set(names))
-      if (!known.some((entry) => entry.name.replace(/^#\[auris::|[!\]]$/g, '') === name) && !texts.includes(`## \`${name}\``))
+      if (!known.some((entry) => [name, module + name].includes(entry.name.replace(/^#\[auris::|[!\]]$/g, ''))) && !texts.includes(`## \`${name}\``))
         throw new Error(`No reference page explains ${name} of ${file}`);
     // Whole packages and modules, such as `auris::embassy_time`.
     if (file !== 'crates/auris/src/lib.rs') continue;
@@ -256,7 +267,10 @@ export function linkNames(html: string, addresses: ReadonlyMap<string, string>, 
       // The time of Embassy has the same names, and a build script prints for Cargo.
       if (/embassy_|cargo:/.test(whole)) return whole;
       return whole
-        .replace(/\b(app|board|println)(?=!|<\/span><span[^>]*>!)/g, (name) => link(`${name}!`, name))
+        .replace(
+          /(shell(?:<[^>]*>)*::(?:<[^>]*>)*)?\b(app|apps|board|commands|println)(?=!|<\/span><span[^>]*>!)/g,
+          (_, module: string | undefined, name: string) => (module ?? '') + link(`${module ? 'shell::' : ''}${name}!`, name),
+        )
         .replace(/>([^<>"]+)<(?!\/a>)/g, (_, text: string) =>
           `>${text.replace(/\b[A-Z]\w+\b/g, (name) => link(name))}<`,
         );
