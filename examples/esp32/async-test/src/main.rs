@@ -25,7 +25,7 @@ use auris::{
 use auris_chip_esp32::{interrupt::Source, second_timer};
 use auris_runtime_esp32::interrupt::{self, Level};
 
-#[auris::main(priority = 10, stack = 32768, threads = [low])]
+#[auris::main(priority = 10, stack = 36864, threads = [low])]
 async fn main(_spawner: Spawner) {
     timers().await;
     interrupts().await;
