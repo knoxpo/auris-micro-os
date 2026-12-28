@@ -84,8 +84,8 @@ The `auris` command does not know layer 2. `auris flash` cannot write a bootload
 
 | | On the computer | In the emulator | On a chip |
 |---|---|---|---|
-| On, off, and on again | Yes | Yes | No |
-| Signed starts. Unsigned, changed or another key is refused | Yes | Yes | No |
+| On, off, and on again | Yes | Yes | On and off again, in Micro |
+| Signed starts. Unsigned, changed or another key is refused | Yes | Yes | Yes, in Micro |
 | The same as an update, with the way back. Nano has one slot, so it has no updates | Yes | Micro and Lite | No |
 | Whole updates with `auris ota install`, also one that is not signed for the start | No | Micro and Lite | No |
 | Recovery refuses an unsigned program and takes a signed one | Yes | Yes | No |
@@ -98,8 +98,9 @@ The emulator ran all four layouts, except where the table says otherwise. On the
 made-up layout with small slots, and the power cuts in those of Micro and both sizes of Lite. `crates/ota/tests/signed_start.rs`
 has the cuts, for a signed update and for one that is not.
 
-The emulator runs a copy of the ROM of the chip, but its hardware is simulated. So these stay open until
-a chip has done them: the check of the ROM with the real RSA hardware and how long it takes, a restart by
+The emulator runs a copy of the ROM of the chip, but its hardware is simulated. The check of the ROM with
+the real RSA hardware works on the ESP32, and is [too short to see](../benchmarks/signed-start-esp32.txt) in the time of a
+start. These stay open until a chip has done them: a restart by
 the watchdog in the middle of a check, what the cable can still do with secure boot on, and everything about
 fuses. Nobody has tried to disturb the chip with its voltage or clock to get around a check, or to imitate its
 flash chip.

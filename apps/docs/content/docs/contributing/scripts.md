@@ -33,6 +33,7 @@ code:
 
 | Profile | Overwritten each time | What else is in there |
 |---|---|---|
+| `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
 | `micro` | `0x000000` to `0x100000` | The slot choice, radio calibration, factory data, and the progress of updates |
 | `lite`, 1 MiB | `0x000000` to `0x080000` | The slot choice |
 | `lite`, 512 KiB | `0x000000` to `0x040000` | The slot choice |

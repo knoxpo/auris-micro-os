@@ -49,9 +49,9 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | Diagnostics | [Crash records](kernel/crash-records.md) work on the ESP32. Missing: the compact log |
 | Power cuts at 11 points | Simulated on the computer, and resets on the ESP32. Missing: real ones. [The script](contributing/scripts.md#real-power-cuts) for them is ready |
 | Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. Missing: a service that knows the power |
-| [Signed start](ota/signed-start.md), a switch in our bootloader | On the branch `feature/secure-boot`. Works on the computer and in the emulator. Not tried on the ESP32 |
+| [Signed start](ota/signed-start.md), a switch in our bootloader | Works on the ESP32 in Micro. Missing there: updates and recovery with it on, Lite and Nano |
 | Secure boot of the chip | Not finished. [The software](../../../../proposals/secure-boot.md) works in the emulator. It needs a second board |
-| A signed start and a refused start on a chip, U-05 | Not started, needs a second board |
+| A signed start and a refused start on a chip, U-05 | Shown with signed start. Secure boot of the chip needs a second board |
 
 ## Still open in the boards phase
 
