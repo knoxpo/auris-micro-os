@@ -73,3 +73,4 @@
 - [Branches](/docs/contributing/branches.md): How work gets into main, and the rules that go with it.
 - [Sharing the test board](/docs/contributing/test-board.md): There is one test board. A lock lets people and agents take turns.
 - [Scripts and tests](/docs/contributing/scripts.md): The scripts for checks, board tests, benchmarks and the emulator.
+- [Changelog](/docs/changelog.md): Every version, with what it brought and what it cannot do yet.

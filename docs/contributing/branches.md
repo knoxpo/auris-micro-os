@@ -6,10 +6,12 @@
 |---|---|---|---|
 | `phase/<number>-<title>` | `main` | `main`, by pull request | The whole phase is done |
 | `feature/<name>` | Its phase branch | Its phase branch | The feature is done |
+| `release/<version>` | `main` | `main`, by pull request | A [release](https://github.com/knoxpo/auris-micro-os/blob/main/docs/releasing.md) is prepared |
 
 - One feature, one branch, one agent or developer. Features of a phase can run side by side, each in its own Git worktree.
 - A finished feature merges right away. Before that, it takes in the latest phase branch, and [`scripts/check.sh`](/docs/contributing/scripts.md) passes.
 - If a feature changes what runs on the board, its board tests pass too.
+- Every change worth telling users about adds a line under `## Unreleased` in [CHANGELOG.md](https://github.com/knoxpo/auris-micro-os/blob/main/CHANGELOG.md), in the same pull request.
 - Merged branches stay. Only the project owner removes old ones.
 
 The full rules are in [branches.md](https://github.com/knoxpo/auris-micro-os/blob/main/docs/branches.md).
