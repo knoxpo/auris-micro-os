@@ -3,26 +3,16 @@
 use core::num::NonZeroU32;
 use core::ops::Deref;
 
-use crate::auris::{Hello, Prove, Reason, Refused, Request, Role, Take, VERSION, Welcome};
-use crate::limits::{BUSY_MS, MESSAGE, OPEN};
+use auris_seal::{Characteristic, Keys, Sealing, Side};
+use zeroize::Zeroize;
+
+use crate::auris::{
+    Continue, Hello, Prove, Proved, Reason, Refused, Request, Role, Take, VERSION, Welcome,
+};
+use crate::limits::{BUSY_MS, HELLO, MESSAGE, OPEN, SEAL};
 use crate::message::{HEADER, Header, Message, Requests};
-use crate::wire::{Encode, Failed, Reader, Wrong};
-
-/// Shows that the phone at the other end has proved who it is. **No program can make one.** The code that
-/// checks the label code, or the key from an earlier proof, is in `auris-pairing`, and no outside expert
-/// has reviewed it. The messages do not pass a proof on to it yet. Once they do, only a proof that it
-/// found right will give one of these. Until then, a device refuses every request but Hello.
-#[derive(Debug)]
-pub struct Verified(Role);
-
-impl Verified {
-    /// A role without any proof. Only the tests of this package have this.
-    #[cfg(test)]
-    pub(crate) fn without_proof_in_a_test(role: Role) -> Self {
-        assert_ne!(role, Role::None);
-        Self(role)
-    }
-}
+use crate::proof::Verified;
+use crate::wire::{Encode, Failed, Reader, Writer, Wrong};
 
 /// A short message that is ready to be sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +67,9 @@ pub struct Ticket {
 pub enum Received<'a, C> {
     /// Nothing for the program. Send this back.
     Answer(Answer),
+    /// The next part of a proof. Give it to `auris-pairing`, and answer with [`Connection::go_on`],
+    /// [`Connection::proved`] or [`Connection::refuse`]. There is one at a time.
+    Prove(Ticket, &'a [u8]),
     /// A request to Auris that this phone may make. Never `Hello` or `Prove`.
     Auris(Ticket, Request<'a>),
     /// A command of the product that this phone may give.
@@ -105,6 +98,11 @@ pub struct NotSent {
     pub ticket: Ticket,
 }
 
+/// The connection has to end now: a message after the proof was not the one that the other side sealed next, or
+/// there is no key any more. Nothing is sealed, opened or allowed from here on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Broken;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Agreed {
     NoHello,
@@ -116,6 +114,9 @@ enum Agreed {
 }
 
 /// One connected phone. A new connection needs a new one of these.
+///
+/// **Leave it in its place after the proof.** It holds the keys of the connection then, and a move would leave a copy
+/// of them behind that nothing clears.
 pub struct Connection {
     id: u32,
     /// The versions of the product's messages.
@@ -127,6 +128,15 @@ pub struct Connection {
     largest: usize,
     /// The numbers of the requests that wait for their answer. 0 is a free place.
     open: [u16; OPEN],
+    /// The Hello that counts and the Welcome to it, because both proofs cover them.
+    hello: [u8; HELLO],
+    hello_length: usize,
+    welcome: Option<Answer>,
+    /// The number of the part of a proof that waits for its answer, or 0.
+    proving: u16,
+    /// It has keys from the proof on.
+    sealing: Sealing,
+    is_sealed: bool,
 }
 
 impl Connection {
@@ -142,7 +152,24 @@ impl Connection {
             role: Role::None,
             largest: 0,
             open: [0; OPEN],
+            hello: [0; HELLO],
+            hello_length: 0,
+            welcome: None,
+            proving: 0,
+            sealing: Sealing::new(),
+            is_sealed: false,
         }
+    }
+
+    /// What Welcome tells the phone about its role, if that was not known when it connected. It allows nothing.
+    pub fn remember(&mut self, role: Role) {
+        self.remembered = role;
+    }
+
+    /// The Hello that counts and the Welcome to it, as whole messages. Both proofs need them.
+    pub fn start(&self) -> Option<(&[u8], &[u8])> {
+        let welcome = self.welcome.as_ref()?;
+        Some((&self.hello[..self.hello_length], welcome))
     }
 
     /// The `id` from [`new`](Self::new).
@@ -150,9 +177,112 @@ impl Connection {
         self.id
     }
 
-    /// Lets the phone do what its role allows, until the connection ends.
-    pub fn verify(&mut self, proof: Verified) {
-        self.role = proof.0;
+    /// A role without any proof or keys. Only the tests of this package have this.
+    #[cfg(test)]
+    pub(crate) fn verify_without_proof_in_a_test(&mut self, role: Role) {
+        assert_ne!(role, Role::None);
+        self.role = role;
+    }
+
+    /// Answers a part of the proof with the next one of the device, in a `Continue`. It is not sealed.
+    pub fn go_on<'b>(
+        &mut self,
+        ticket: Ticket,
+        proof: &[u8],
+        out: &'b mut [u8],
+    ) -> Result<&'b [u8], NotSent> {
+        let header = Header {
+            group: Continue::GROUP,
+            kind: Continue::KIND,
+            number: ticket.number,
+        };
+        let written = if self.is_proving(&ticket) {
+            self.write(header, &Continue { proof }, out)
+        } else {
+            Err(Why::Gone)
+        };
+        match written {
+            Ok(message) => {
+                self.close(&ticket);
+                Ok(message)
+            }
+            Err(why) => Err(NotSent { why, ticket }),
+        }
+    }
+
+    /// The proof was right. From here on the phone may do what its role allows, until the connection ends, and
+    /// **everything is sealed, both ways**. Gives `Proved`, which is the first message to be [sealed](Self::seal).
+    /// Take only sealed frames after this: [`Joiner::only_sealed`](crate::Joiner::only_sealed).
+    ///
+    /// `proof` is empty afterwards.
+    pub fn proved(&mut self, ticket: Ticket, proof: &mut Verified) -> Result<Answer, Broken> {
+        let role = proof.role;
+        let keys = Keys {
+            from_app: &mut proof.from_app,
+            from_device: &mut proof.from_device,
+        };
+        let has_keys = role != Role::None && self.sealing.start(Side::Device, keys).is_ok();
+        proof.clear();
+        if !has_keys || !self.is_proving(&ticket) {
+            self.end();
+            return Err(Broken);
+        }
+        self.close(&ticket);
+        self.is_sealed = true;
+        self.role = role;
+        let header = Header {
+            group: Proved::GROUP,
+            kind: Proved::KIND,
+            number: ticket.number,
+        };
+        Ok(Answer::new(header, &Proved { role }))
+    }
+
+    fn is_proving(&self, ticket: &Ticket) -> bool {
+        self.is_open(ticket) && self.proving == ticket.number
+    }
+
+    /// Whether everything is sealed now. That is so from the proof to the end.
+    pub fn is_sealed(&self) -> bool {
+        self.is_sealed
+    }
+
+    /// Seals a message, right before it is sent. **Send every message that this gives, in the same order for each
+    /// characteristic**, or the phone ends the connection. `out` needs [`SEAL`] bytes more than the message.
+    pub fn seal<'b>(
+        &mut self,
+        on: Characteristic,
+        message: &[u8],
+        out: &'b mut [u8],
+    ) -> Result<&'b [u8], Broken> {
+        // A message of the wrong size is a mistake of ours. The phone would miss it, so the connection ends too.
+        let sealed = self.sealing.seal(on, message, out);
+        if sealed.is_err() {
+            self.end();
+        }
+        sealed.map_err(|_| Broken)
+    }
+
+    /// Opens a request that has come, in its place. After an error nothing is left of it.
+    pub fn open<'b>(&mut self, sealed: &'b mut [u8]) -> Result<&'b [u8], Broken> {
+        let opened = self.sealing.open(Characteristic::Request, sealed);
+        if opened.is_err() {
+            self.end();
+        }
+        opened.map_err(|_| Broken)
+    }
+
+    /// The connection is over. Clears the keys of both directions, and allows nothing any more. `drop` does the
+    /// same, but would move the keys first if the connection is moved into it.
+    pub fn end(&mut self) {
+        self.sealing.end();
+        self.role = Role::None;
+        self.agreed = Agreed::NoHello;
+        self.open = [0; OPEN];
+        self.proving = 0;
+        self.hello.zeroize();
+        self.hello_length = 0;
+        self.welcome = None;
     }
 
     /// Whether the phone has proved who it is. Without that, it gets nothing but Welcome and refusals.
@@ -223,9 +353,8 @@ impl Connection {
         if self.agreed == Agreed::NoHello {
             return Err(Reason::NotProved);
         }
-        // The proof is not built, so it is a kind that this device does not know.
         if (group, kind) == (Prove::GROUP, Prove::KIND) {
-            return Err(Reason::Unknown);
+            return self.prove(number, rule.reply, fields);
         }
         if !self.is_proved() {
             return Err(Reason::NotProved);
@@ -261,11 +390,39 @@ impl Connection {
         Ok(received)
     }
 
+    /// A phone proves itself once, and each part waits for the answer to the one before.
+    fn prove<'a, C>(
+        &mut self,
+        number: u16,
+        reply: u8,
+        fields: &'a [u8],
+    ) -> Result<Received<'a, C>, Reason> {
+        if self.is_proved() || self.proving != 0 {
+            return Err(Reason::NotNow);
+        }
+        let Prove { proof } = Reader::new(fields).value()?;
+        let ticket = Ticket {
+            connection: self.id,
+            group: Prove::GROUP,
+            number,
+            reply,
+            lease: None,
+        };
+        let free = self.open.iter_mut().find(|open| **open == 0);
+        *free.ok_or(Reason::Busy)? = number;
+        self.proving = number;
+        Ok(Received::Prove(ticket, proof))
+    }
+
     /// The first Hello with the right major version counts. After another one, the phone may try
     /// again.
     fn hello(&mut self, number: u16, fields: &[u8]) -> Result<Answer, Reason> {
         if matches!(self.agreed, Agreed::OnlyAuris | Agreed::All) {
             return Err(Reason::NotNow);
+        }
+        // A later minor version may have more fields, but both proofs have to cover all of them.
+        if HEADER + fields.len() > HELLO {
+            return Err(Reason::TooLarge);
         }
         // Only these bytes are the same in every major version.
         let mut from = Reader::new(fields);
@@ -293,7 +450,16 @@ impl Connection {
             largest: MESSAGE as u16,
             remembered: self.remembered,
         };
-        Ok(Answer::new(header, &welcome))
+        let answer = Answer::new(header, &welcome);
+        if self.agreed != Agreed::Nothing {
+            let mut to = Writer::new(&mut self.hello);
+            to.put(&[Hello::GROUP, Hello::KIND]);
+            to.put(&number);
+            self.hello[HEADER..][..fields.len()].copy_from_slice(fields);
+            self.hello_length = HEADER + fields.len();
+            self.welcome = Some(answer);
+        }
+        Ok(answer)
     }
 
     fn is_open(&self, ticket: &Ticket) -> bool {
@@ -301,6 +467,9 @@ impl Connection {
     }
 
     fn close(&mut self, ticket: &Ticket) {
+        if self.proving == ticket.number {
+            self.proving = 0;
+        }
         for open in &mut self.open {
             if *open == ticket.number {
                 *open = 0;
@@ -314,7 +483,9 @@ impl Connection {
         fields: &impl Encode,
         out: &'b mut [u8],
     ) -> Result<&'b [u8], Why> {
-        let room = out.len().min(self.largest).min(MESSAGE);
+        let most = self.largest.min(MESSAGE);
+        let most = if self.is_sealed { most - SEAL } else { most };
+        let room = out.len().min(most);
         Ok(header.write(fields, &mut out[..room])?)
     }
 

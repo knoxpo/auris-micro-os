@@ -69,7 +69,7 @@ pub struct Ended;
 /// Why a message was not sealed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotSealed {
-    /// It is empty or longer than [`MESSAGE_MAX`], or this side never sends there. That is a mistake of the
+    /// It is empty, longer than [`MESSAGE_MAX`] or too long for `out`, or this side never sends there. That is a mistake of the
     /// program. Nothing was used up, and other messages can follow.
     Message,
     /// See [`Ended`]. Also if a counter has reached its end.
@@ -139,13 +139,13 @@ impl Sealing {
         if good { Ok(()) } else { Err(BadKeys) }
     }
 
-    /// Seals `message` into `out`, and gives the part of `out` to send. Every sealed message has to be sent,
+    /// Seals `message` into `out`, which needs [`ADDED`] bytes more, and gives the part of `out` to send. Every sealed message has to be sent,
     /// in this order, or the other side ends the connection.
     pub fn seal<'a>(
         &mut self,
         characteristic: Characteristic,
         message: &[u8],
-        out: &'a mut [u8; SEALED_MAX],
+        out: &'a mut [u8],
     ) -> Result<&'a [u8], NotSealed> {
         if self.is_ended() {
             return Err(NotSealed::Ended);
@@ -153,7 +153,9 @@ impl Sealing {
         if characteristic.from() != self.sends.from || !(1..=MESSAGE_MAX).contains(&message.len()) {
             return Err(NotSealed::Message);
         }
-        let out = &mut out[..message.len() + ADDED];
+        let Some(out) = out.get_mut(..message.len() + ADDED) else {
+            return Err(NotSealed::Message);
+        };
         if leaving_nothing::<MESSAGE, _>(|| self.sends.seal(characteristic, message, out)).is_none()
         {
             self.end();

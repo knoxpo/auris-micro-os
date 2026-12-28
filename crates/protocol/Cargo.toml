@@ -8,4 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [lib]
-doctest = false
+# The doctest shows that nobody can make a `Verified` by hand. All others are checked in the tests.
+[dependencies]
+auris-pairing.workspace = true
+auris-seal.workspace = true
+zeroize.workspace = true

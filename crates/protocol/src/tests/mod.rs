@@ -1,10 +1,11 @@
 //! Tests that need a phone with a role. They are inside the package, because
-//! `Verified::without_proof_in_a_test` is not in any program.
+//! `Connection::verify_without_proof_in_a_test` is not in any program.
 
 mod app;
 mod connection;
 mod damaged;
 mod lease;
+mod proof;
 mod proposal;
 mod simulation;
 mod state;
@@ -24,7 +25,7 @@ mod fan;
 mod lamp;
 
 use auris_protocol::auris::{Hello, Role};
-use auris_protocol::{Connection, Message, Received, Ticket, Verified, write};
+use auris_protocol::{Connection, Message, Received, Ticket, write};
 
 /// The same numbers each time.
 struct Random(u64);
@@ -62,7 +63,7 @@ fn stranger(id: u32, schema: [u8; 2]) -> Connection {
 
 fn user(id: u32) -> Connection {
     let mut phone = stranger(id, fan::VERSION);
-    phone.verify(Verified::without_proof_in_a_test(Role::User));
+    phone.verify_without_proof_in_a_test(Role::User);
     phone
 }
 

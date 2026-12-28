@@ -11,7 +11,7 @@ use auris_protocol::auris::{
 };
 use auris_protocol::{
     Connection, Encode, EndedBy, Frames, Header, Joiner, Leases, MAX_FRAME, Message, Reader,
-    Received, Record, Ticket, Verified, Writer, limits,
+    Received, Record, Ticket, Writer, limits,
 };
 
 use super::app::App;
@@ -214,7 +214,7 @@ impl Device {
             Received::Answer(answer) => {
                 if answer[..2] == [Welcome::GROUP, Welcome::KIND] {
                     // There is no proof yet that could come here.
-                    connection.verify(Verified::without_proof_in_a_test(Role::User));
+                    connection.verify_without_proof_in_a_test(Role::User);
                 }
                 Some(answer)
             }
@@ -287,6 +287,7 @@ impl Device {
                 });
                 None
             }
+            Received::Prove(..) => panic!("nobody proves anything here"),
         };
         link.replies.extend(answer.map(|a| a.to_vec()));
     }
