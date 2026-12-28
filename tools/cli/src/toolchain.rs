@@ -16,7 +16,10 @@ use std::{
 
 use serde_json::Value;
 
-use crate::output::{Failure, array, object, print_error, string};
+use crate::{
+    compiler,
+    output::{Failure, array, object, print_error, string},
+};
 
 /// scripts/setup.sh uses the same versions.
 const VERSIONS: &str = include_str!("../../../scripts/versions.env");
@@ -161,6 +164,8 @@ impl Toolchain {
             "--message-format=json"
         });
         change(&mut command);
+        compiler::wrap(&mut command)
+            .map_err(|e| Failure::failed(format!("cannot find the auris command: {e}")))?;
         command.stdout(Stdio::piped());
         let mut child = command.spawn().map_err(|e| no_start("rustup", &e))?;
         let mut messages = Vec::new();

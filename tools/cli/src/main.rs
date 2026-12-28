@@ -3,6 +3,7 @@
 mod board;
 mod build;
 mod commands;
+mod compiler;
 mod completion;
 mod doctor;
 mod extras;
@@ -35,6 +36,9 @@ pub const IS_RELEASE: bool = match option_env!("AURIS_RELEASE") {
 };
 
 fn main() -> ExitCode {
+    if let Some(done) = compiler::run() {
+        return done;
+    }
     let words: Vec<_> = env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
