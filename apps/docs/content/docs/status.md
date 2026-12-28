@@ -14,7 +14,7 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
 | M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 10 items done, the other 4 partly | `main` |
-| M4 Auris OTA core | 4 of 12 items done, 6 partly | `phase/4-ota-core` |
+| M4 Auris OTA core | 5 of 13 items done, 6 partly | `phase/4-ota-core` |
 | Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `phase/4-ota-core` |
 | M5 to M10 | Not started | |
 

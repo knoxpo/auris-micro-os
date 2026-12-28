@@ -25,6 +25,7 @@ code:
 | `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
+| `scripts/update_test.sh emulator signed-start` | [Sends updates](#updates-over-the-cable) to a program behind a bootloader with signed start on, in the emulator. The last one is not signed for the start and is refused there |
 
 ## On the board
 

@@ -40,9 +40,11 @@ slot A, version 0.1.0, Fallback
 auris flash --signed-start off
 ```
 
-This writes the usual bootloader. It works without the key, so the owner of a device can always bring it back.
+This writes the usual bootloader. It works without the key, and also with a key file that is damaged, so the owner of a device can always bring it back. The program is then not signed, and a warning says so if there is a key file.
 
 Without `--signed-start`, `auris flash` reads the board first and leaves the switch as it is. If the board has signed start on with a key that this computer does not have, nothing is written, and the message says how to go on.
+
+If a write was stopped, there may be no whole bootloader on the board, and then nothing says whether signed start was on. If the project has a start key, `auris flash` writes nothing in that case, and asks for `--signed-start on` or `off`. The same happens on a new board. After a write that failed, the message has the whole command for the next try.
 
 ## What is checked
 
@@ -61,7 +63,7 @@ The bootloader prints why it refuses a slot:
 slot A: not signed with this key, or changed since
 ```
 
-Updates need nothing extra. [`auris ota sign`](../cli/ota.md) builds the project, so the program in the release is signed for the start too. The update has [its own signature](updates.md) as before, with another key.
+Updates need nothing extra on the computer. [`auris ota sign`](../cli/ota.md) builds the project, so the program in the release is signed for the start too. The update has [its own signature](updates.md) as before, with another key. Whole updates over the cable to a device with signed start on have only run in the emulator.
 
 A signed program also starts on a device where signed start is off.
 
@@ -69,9 +71,10 @@ A signed program also starts on a device where signed start is off.
 
 - **Somebody with the cable.** The ROM of the chip takes any bootloader over it.
 - **A program that writes flash directly.** The updates, the settings and the crash records of Auris cannot reach the bootloader. But a program with `unsafe` code can write all of flash, so your own signed program has to be one that you trust.
+- **Somebody with wires on the flash chip.** The bootloader reads the program once to check it and again to start it. Whoever can swap or imitate the flash chip in between can start another program.
 - **An older version that you have signed.** It still starts. Only updates look at the [security epoch](updates.md#the-security-epoch).
 
-Only the secure boot of the chip closes the first two. It is permanent, and Auris does not offer it. [The plan](../../../../../proposals/secure-boot.md) says what is missing.
+Only the secure boot of the chip closes the first two. It is permanent, and Auris does not offer it. The third stays open even then, because it needs flash encryption, which is not planned for v0.1. [The plan](../../../../../proposals/secure-boot.md) says what is missing.
 
 ## The key
 

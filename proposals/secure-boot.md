@@ -16,7 +16,11 @@ There are two layers with two names:
 | Stops a changed program | Yes | Only together with layer 1 |
 | Stops a changed bootloader | No | Yes |
 
-Layer 1 needs nothing of layer 2. Layer 2 later makes layer 1 impossible to go around.
+Layer 1 needs nothing of layer 2. Layer 2 later closes the way around layer 1 through a replaced bootloader.
+
+One way stays open with both. The program is read twice from a flash chip of its own: once for the check, and
+again to load and run it. Whoever can swap or imitate that chip in between, with wires on the board, can show the
+signed program first and another one afterwards. Only flash encryption stops that, and the plan has none for v0.1.
 
 ## Like the switch in a computer
 
@@ -57,6 +61,9 @@ program | statement, 64 bytes | signature, 1216 bytes
 - The record in flash covers all of it. So updates, recovery and the running program carry the
   signature along and need no change, and a signed program also starts with signed start off.
 
+The project's key file is not needed to turn signed start off. If it is damaged, `auris flash --signed-start off`
+says so and writes a program without a signature.
+
 The bootloader hashes the program once, as before, and then asks the ROM of the chip to check the block. So
 Auris has no RSA code of its own. The ROM has this function from revision 3.0. On an older one, the
 bootloader with signed start refuses every program. Auris does not support those chips anyway.
@@ -79,19 +86,23 @@ The `auris` command does not know layer 2. `auris flash` cannot write a bootload
 |---|---|---|---|
 | On, off, and on again | Yes | Yes | No |
 | Signed starts. Unsigned, changed or another key is refused | Yes | Yes | No |
-| The same as an update, with the way back | Yes | Yes | No |
+| The same as an update, with the way back. Nano has one slot, so it has no updates | Yes | Micro and Lite | No |
+| Whole updates with `auris ota install`, also one that is not signed for the start | No | Micro and Lite | No |
 | Recovery refuses an unsigned program and takes a signed one | Yes | Yes | No |
 | The power goes at every write of an update | Yes | No | No |
 | The ROM starts a signed bootloader, and refuses six wrong ones | No | Yes | No |
 | A bootloader signed for the ROM also starts on a chip without fuses | No | Yes | No |
 | Both layers together | No | Yes | No |
 
-In all four layouts.
+The emulator ran all four layouts, except where the table says otherwise. On the computer, the rules ran in one
+made-up layout with small slots, and the power cuts in those of Micro and both sizes of Lite. `crates/ota/tests/signed_start.rs`
+has the cuts, for a signed update and for one that is not.
 
 The emulator runs a copy of the ROM of the chip, but its hardware is simulated. So these stay open until
 a chip has done them: the check of the ROM with the real RSA hardware and how long it takes, a restart by
 the watchdog in the middle of a check, what the cable can still do with secure boot on, and everything about
-fuses. Nobody has tried to disturb the chip with its voltage or clock to get around a check.
+fuses. Nobody has tried to disturb the chip with its voltage or clock to get around a check, or to imitate its
+flash chip.
 
 ## What cannot be undone on a real chip
 
@@ -103,6 +114,7 @@ A fuse is a bit that goes from 0 to 1 by a physical change. There is no way back
 | Hash of the key | This chip takes one key, for its whole life |
 | Write protection of the hash | Nobody can damage the hash either |
 | Read access of the hash stays | If it is closed by mistake, the ROM cannot check anything. The chip is lost |
+| Lock on the setting that closes read access | Nobody can close it later either, by mistake or as an attack. No other key in the fuses can be hidden after it |
 | Debug port and serial mode closed | Each is a choice of its own. Without the serial mode, no cable helps any more |
 
 This is why it cannot be switched off again as in a computer. If it could, an attacker would do just that.
@@ -120,7 +132,7 @@ not sign one without signed start.
 | `auris` calls the `openssl` of the computer? | Yes for now. It needs no new package. Before a normal release, decide on an RSA package, because Windows has no `openssl` |
 | Plain `auris flash` leaves the switch as it is on the board? | Yes. Otherwise the first flash without the option turns it off unnoticed |
 | Builds are signed as soon as the project has a start key? | Yes. An unsigned release for a device with signed start is hard to notice before it is refused |
-| A limit of 36 KiB for the bootloader with signed start, in Micro and Lite? | Yes. It has 32,784 bytes, 16 more than our target. The chip takes 48 KiB. Nano has 29,744 bytes and stays below its 32 KiB |
+| A limit of 36 KiB for the bootloader with signed start, in Micro and Lite? | Yes. It has 32,816 bytes, 48 more than our target. The chip takes 48 KiB. Nano has 29,776 bytes and stays below its 32 KiB |
 | One RSA key for both layers, or two? | Two for a product: the one for the ROM is used rarely and stays offline. One is enough for tests |
 | The bootloader refuses older signed programs? | Not now. It needs a counter that a program cannot turn back, which is fuses again |
 | Who sets the fuses, and with what? | Open. Decide it with the second board on the table |
@@ -130,7 +142,8 @@ not sign one without signed start.
 Not before this board may be lost. In this order, and it stops at the first surprise:
 
 1. Mark the second board. Unplug every other one. Read its chip revision, which has to be 3.0 or newer, and
-   note all its fuses.
+   note all its fuses. Decide whether this chip will ever need a key that programs cannot read, such as one for
+   flash encryption. It has to be set and hidden before step 5 ends, because that is not possible later.
 2. With no fuse changed: signed start on, off, and on again. Repeat everything from the emulator with it, in
    both slots, with recovery. Measure how long the check takes, and compare it with the 9 seconds of the
    watchdog. This part can be undone, so any board that may be erased will do.
@@ -139,8 +152,8 @@ Not before this board may be lost. In this order, and it stops at the first surp
 4. Make the key for this board, and keep two copies in two places. Sign with each copy, and compare the hash
    that `auris-pack start-key` prints.
 5. A second person reads the planned fuse values aloud from the list in the emulator test. Then the hash is
-   set, read back and compared. Then it is protected against writing, and stays readable. Then secure boot is
-   turned on. The serial mode and the debug port stay open, so that the next steps are possible.
+   set, read back and compared. Then it is protected against writing. That does not keep it readable, so the
+   setting that could hide it is locked too, as Espressif does it. Then secure boot is turned on. The serial mode and the debug port stay open, so that the next steps are possible.
 6. The signed bootloader starts the signed program. This is the signed start of U-05.
 7. Write one after the other: an unsigned bootloader, one with a changed byte, and one with another key. The ROM has to
    refuse each, with its message on the serial line. This is the refused start of U-05. After each, the good one

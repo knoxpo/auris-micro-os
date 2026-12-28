@@ -46,7 +46,7 @@ The bootloader comes last, when a complete program is in place. The board restar
 
 ## Signed start
 
-Before it writes, `auris flash` reads the start of the bootloader on the board, to see whether [signed start](../ota/signed-start.md) is on there. It then stays on. With `--dry-run` it does not look, and shows the same places as always.
+Before it writes, `auris flash` reads the start of the bootloader on the board, to see whether [signed start](../ota/signed-start.md) is on there. It then stays on. If the project has a start key and there is no whole Auris bootloader on the board, as after a write that was stopped or on a new board, it writes nothing and asks for `--signed-start on` or `off`. With `--dry-run` it does not look, and shows the same places as always.
 
 ## Another profile
 
