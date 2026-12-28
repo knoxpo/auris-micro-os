@@ -1,0 +1,17 @@
+[package]
+name = "example-esp32-seal-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-seal-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+auris-chip-esp32.workspace = true
+auris-seal.workspace = true

@@ -37,6 +37,9 @@ bluetooth_packages+='|hmac|inout|p256|ppv-lite86|primeorder|rand|rand_chacha|ran
 bluetooth_packages+='|convert_case|darling|darling_core|darling_macro|document-features|embassy-executor-macros|fnv'
 bluetooth_packages+='|ident_case|litrs|proc-macro2|quote|strsim|syn|trouble-host-macros|unicode-ident'
 bluetooth_packages+='|unicode-segmentation|version_check'
+# What only a program that seals messages may hold: AES and what clears its keys.
+seal=auris-seal
+seal_packages='aes|cipher|generic-array|inout|version_check|zeroize'
 fail() { echo "$1" >&2; exit 1; }
 tree() { cargo tree --locked --target $target -e normal,build,no-proc-macro --prefix none "$@" | awk '{ print $1 }' | sort -u; }
 
@@ -52,7 +55,9 @@ mkdir -p target/logs
 map=$PWD/target/logs/link-$$.map
 trap 'rm -f "$map"' EXIT
 build=(--locked --release --target $target -Zbuild-std=core,alloc)
-cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $programs)
+# Sealing turns on a feature of `aes`. In one build with the programs with Bluetooth, they would get it too.
+cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' ${programs/example-esp32-seal-test/})
+cargo +esp build "${build[@]}" --target-dir target/esp32 -p example-esp32-seal-test
 
 for package in $programs; do
   packages=$(tree -p "$package")
@@ -62,6 +67,7 @@ for package in $programs; do
   if grep -qxF "$bluetooth" <<<"$packages"; then
     allowed+="|$async_packages|$bluetooth_packages"
   fi
+  if grep -qxF "$seal" <<<"$packages"; then allowed+="|$seal_packages"; fi
   if grep -qxF "$driver" <<<"$packages"; then
     allowed+="|$radio_package" files_ok="|$radio_files" names_ok=$radio_names
     result="from Espressif only the radio libraries"

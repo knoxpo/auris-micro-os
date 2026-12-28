@@ -1,0 +1,49 @@
+What sealed messages cost, and what they leave in the memory. Built and run on 28 and 29 December 2026.
+settings code: crates/seal and examples/esp32/seal-test, as they were first added to the repository
+settings command: scripts/emulator.sh seal-test 120 "seal tests done"
+settings emulator: Espressif's QEMU. It counts 240 cycles for 250 instructions, and knows neither the cache nor the flash
+settings sizes: the example `bluetooth`, profile micro, with one call each of start, seal, open and end. This is not in
+settings the repository. The stand-in has the same calls, which do almost nothing
+NOT RUN ON A BOARD, and no outside expert has reviewed the code
+
+SIZES of the image in bytes
+the example as it is                                       421200
+with the stand-in                                          421568
+with crates/seal, but without `zeroize` of `aes`           424272
+with crates/seal                                           424832  3264 more than the stand-in, 560 for `zeroize`
+the example as it is, only with `zeroize` of `aes` on      421584  384 more, because Bluetooth uses AES too
+Memory that is taken at the start is the same in all. One connection takes 744 bytes, where the program puts it.
+
+INSTRUCTIONS and stack in bytes
+                     instructions     stack
+start                       17239      1392  16216 without `zeroize` of `aes`
+end                           908       256     13 without
+                     seal     open    stack
+text of 4           12674    12930     1144
+text of 16          12891    13145     1144
+text of 100         43335    43697     1144
+text of 244         89324    89849     1144
+text of 488        166046   166842     1144
+Clearing the stack and the registers is in these numbers. Without `zeroize`, messages take the same, up to one.
+A time was not measured. The check of a signature takes 25.2 million instructions and 159 ms on the ESP32. If sealing
+runs as fast, 166842 instructions take about 1.1 ms. That is an estimate.
+
+THE SAME NUMBER OF INSTRUCTIONS, without interrupts, in cycles for 25 times
+160 wrong tags, with the wrong byte in every place         1485658 to 1485659
+64 keys and texts, sealed and opened                       2931222 to 2931223
+
+WHAT STAYS in the memory: 250 secrets of 4 bytes, without those that hold a zero byte. Keys, round keys, text, tags,
+and the bytes that hide the text
+after 5 rounds with almost no interrupts, 30 with 86106    none, after wrong tags and after right messages with the end
+three longer runs, 900 rounds with 1276880 interrupts      none
+what 16 keys and texts leave in stack and registers        no difference
+while the keys are in use, the same search finds           131
+of a text that nobody clears, 25 words                     25
+Before that, the search found numbers that were no secrets: the time in the kernel, and values that the search had
+itself in a register. Both are repaired in the test program.
+
+ON PURPOSE WORSE
+without clearing the registers                             105 to 135 words differ between keys and texts
+half of the stack cleared after a message                  up to 13 secrets found, 285 words differ
+half of the stack cleared after a start                    up to 10 secrets found
+tags compared until the first wrong byte                   1482538 to 1486499 cycles, so this is seen

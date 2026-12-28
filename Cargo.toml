@@ -28,6 +28,7 @@ auris-macros = { path = "crates/macros" }
 auris-ota = { path = "crates/ota" }
 auris-ota-link = { path = "crates/ota-link" }
 auris-protocol = { path = "crates/protocol" }
+auris-seal = { path = "crates/seal" }
 auris-signature = { path = "crates/signature" }
 auris-storage = { path = "crates/storage" }
 auris-supervisor = { path = "crates/supervisor" }
@@ -56,8 +57,10 @@ embedded-hal-async = "=1.0.0"
 sha2 = { version = "=0.11.3", default-features = false }
 # Checks the signature of an update, for the same reason. It brings ecdsa, signature and rfc6979.
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
-# Clears a private key from the memory of this computer. p256 uses the same one.
-zeroize = "=1.9.2"
+# Seals messages. TrouBLE brings the same one. `zeroize` clears its keys when they are dropped.
+aes = { version = "=0.8.4", default-features = false, features = ["zeroize"] }
+# Clears keys from memory, on the device and on this computer. p256 uses the same one.
+zeroize = { version = "=1.9.2", default-features = false }
 # Lists, text input and the spinner of the auris command. It draws again in place, and gives the
 # terminal back after Ctrl-C.
 cliclack = "=0.5.8"

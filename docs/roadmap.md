@@ -311,6 +311,7 @@ the same work as an item from the PRD, the two are joined then.
   Also step 3, stored Bluetooth keys, in `auris::bluetooth`. On the computer, with the real host as the device and as simulated phones, a known phone comes back after a restart without the button, and a new one does not get in. The power was cut at every write and erase while a phone is stored or removed. A stored key says only that it is the same phone as before. [What it does and what is missing](../proposals/connect-pairing.md#stored-bluetooth-keys).
   Missing: the owner's decisions, the check of the label code, sealing, everything on the ESP32 and with a real phone, and the security review.
 - [ ] Permissions
+- [ ] Sealed messages. *Partly done.* Built in `crates/seal`, with a [page about the bytes and the reasons](../proposals/connect-sealing.md), and tested on a computer and in the emulator. Missing: the security review, a run on the ESP32, the app side, and joining it with the messages and Bluetooth, so no program uses it.
 - [ ] Reconnect
 - [ ] Protocol document. *Partly done.* The eight decisions at its end were agreed on 28 December 2026.
   The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes. A test compares them with the code, except those for advertising and the part of an update, which have no code yet.
