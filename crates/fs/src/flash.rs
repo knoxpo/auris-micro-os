@@ -18,6 +18,8 @@ pub struct FlashDisk<F, P> {
 }
 
 impl<F: Flash, P: FnMut()> FlashDisk<F, P> {
+    /// It takes any region and does not look at the map of the flash. With a region of the system, it
+    /// overwrites that. On the ESP32, `flash::volumes` in `auris-kernel-esp32` gives the right one.
     pub fn new(flash: F, region: Region, sector_size: u32, pause: P) -> Self {
         Self {
             flash,

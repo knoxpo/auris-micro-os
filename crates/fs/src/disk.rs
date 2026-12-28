@@ -65,8 +65,8 @@ impl DiskInfo {
         if at > self.size || length > self.size - at {
             return Err(DiskError::Outside);
         }
-        // A unit of 0 fits nothing.
-        if (at | length) & u64::from(unit).wrapping_sub(1) != 0 {
+        // A unit of 0 is a fault of the driver. Nothing fits it, not even an empty call.
+        if unit == 0 || (at | length) & u64::from(unit - 1) != 0 {
             return Err(DiskError::Misaligned);
         }
         Ok(())

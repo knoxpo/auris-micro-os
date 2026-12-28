@@ -215,7 +215,8 @@ fn an_application_does_the_same_in_ram_and_in_flash() {
 /// The disk for volumes in each layout, with flash that is full of other things.
 #[test]
 fn no_volume_reaches_a_part_of_the_system() {
-    // A program can only make a disk of this one region, and only where there is one.
+    // `volumes` of the port makes a disk of this one region, and only where there is one. Nothing stops a
+    // program yet that calls `FlashDisk::new` with another region.
     assert_eq!(ALL.iter().filter(|l| l.volumes.is_some()).count(), 1);
     let region = MICRO.volumes.unwrap();
     let mut sim = flash::Sim::new(MICRO.visible as usize);
@@ -376,6 +377,10 @@ fn flash_is_a_disk() {
         Program(first),
     ];
     assert_eq!(sim.log, done);
+
+    // A sector size of 0 is a fault of the driver. It must not end in a division by it.
+    let mut disk = FlashDisk::new(&mut sim, region, 0, || ());
+    assert_eq!(disk.erase(0, 0), Err(DiskError::Misaligned));
 
     for damage in flash::DAMAGE {
         sim.left = Some((0, damage));
