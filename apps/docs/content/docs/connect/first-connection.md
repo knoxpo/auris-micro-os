@@ -58,16 +58,15 @@ Connect again. One attempt failed in our test too. We do not know why, nor wheth
 
 The board forgets its keys. If the iPhone still has old ones, remove Auris in its Bluetooth settings first. We have not tested that step.
 
+## If the board restarts when you pair
+
+Versions from 28 December 2026 can stop with `thread main has overrun its stack` when the iPhone starts to pair. The compiler had put a second copy of the Bluetooth host on the stack. This is [repaired](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt), and pairing passes in the emulator. **Nobody has run the repaired version on an ESP32 yet.**
+
 ## If the iPhone says that the handle is invalid
 
-A handle is the number of a value. An iPhone that knew an older version of this example showed this message in nRF Connect when it read the value. The likely cause is that the iPhone still used the layout that it remembered. That is not proven.
+A handle is the number of a value. An iPhone that knew an older version of this example showed this message in nRF Connect when it read the value. The reason was the layout that the iPhone remembered.
 
-**The steps below are not proven either.** Nobody has tried them for this:
-
-1. Disconnect in the app.
-2. If Auris is listed in the iPhone's Bluetooth settings, choose **Forget This Device**.
-3. Turn Bluetooth off and on again in the Settings app, not in Control Center. If that does not help, restart the iPhone.
-4. Scan and connect again.
+**Restart the iPhone**, then scan and connect again. After that, the iPhone [found the new layout by itself](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-83756b6.txt). This was seen with one iPhone. Whether it is enough to turn Bluetooth off and on was not tried.
 
 New versions tell phones that [the layout can change](device.md#when-you-change-the-values). That does not help an iPhone that remembers a version from before. It may read a wrong value then, without a message. It may also write, be told that it worked, and change nothing. That can happen with a value of 2 bytes whose handle was 11, because phones now subscribe to Service Changed there.
 
@@ -76,7 +75,7 @@ New versions tell phones that [the layout can change](device.md#when-you-change-
 - **Anyone near can pair, at any time.** The connection is encrypted, but nothing proves who is at the other end.
 - **It stores no keys.** The phone has to pair again on each connection. [Your program](device.md#let-a-phone-come-back) can store them.
 - **One phone at a time.** [Your program](device.md#more-than-one-phone) can have more.
-- It was tried with one iPhone and one Mac. There is no result with an Android phone. The example was written anew since then, on [`auris::bluetooth`](device.md), and there is no successful test of that version with a phone yet.
+- It was tried with one iPhone and one Mac. There is no result with an Android phone. The example was written anew since then, on [`auris::bluetooth`](device.md), and an iPhone has paired with that version [in a test](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-83756b6.txt), but not with the version as it is now.
 
 ## How it is put together
 

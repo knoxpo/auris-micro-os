@@ -1,0 +1,21 @@
+What an iPhone showed on the ESP32 with the `bluetooth` example of phase 6, on 28 December 2026.
+settings program: commit 83756b6, plus prints of each request from the phone. The older one: 0d988d7, with
+settings the same prints and one more entry in the Generic Access service
+settings stack of main: 16384 bytes, as committed, unless a line says otherwise
+Each result is from one or two tries with one iPhone and one board.
+THE REPAIR THAT CAME AFTER THIS IS NOT IN IT. Nobody has run that on an ESP32.
+
+THE REMEMBERED LAYOUT
+An iPhone that knew an older version said that the handle is invalid. After a restart of the iPhone it found
+the new layout by itself, and subscribed to Service Changed: handle 11, value 02 00.
+
+PAIRING, bytes of the stack of main
+                                 used     of
+83756b6                       overrun  16384   the device restarts, 2 of 2 tries
+0d988d7                         11904  16384   pairing works
+83756b6 with a larger stack     18960  32768   pairing works, 1 of 1. 15788 before pairing
+Reading (handle 16) or subscribing to (handle 17) the value that needs pairing starts it. With too little
+stack, the device then stops with:
+panic in thread "main": lib.rs:55 thread main has overrun its stack
+In the run with the larger stack, no number was sent to the phone.
+The thread of the closed library used 1632 of 5120 bytes there, before and after pairing.

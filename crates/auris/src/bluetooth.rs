@@ -74,10 +74,13 @@
 //! **That it is the same phone as before does not say that it is allowed anything.** The keys are secret, and
 //! who has them can come in as that phone.
 //!
-//! Everything here runs in one thread, with 24 KiB of stack. What `run` returns has about 7.5 KiB, and the
-//! stack holds it once more while it is moved. So await it at once, or use `pin!` on it, and do not pass it
-//! on. The radio needs 48 KiB in the upper data RAM, and the memory below the main data RAM, which is of no
-//! other use.
+//! Everything here runs in one thread, with 24 KiB of stack. Pairing needs the most, about 12 KiB. What `run`
+//! returns is a future of about 7.5 KiB, and the compiler can decide to copy it on the stack. A small device
+//! with one connection has room for one copy. One with more connections or many values, or a build without
+//! link-time optimisation (`lto`), needs a larger stack for that. Await the future where you make it, or use
+//! `pin!` on it, and give large values to the task by reference. What `main` holds while the tasks run takes
+//! from the same stack. The radio needs 48 KiB in the upper data RAM, and the memory below the main data RAM,
+//! which is of no other use.
 
 #[doc(hidden)]
 pub use auris_bluetooth_device as __private;

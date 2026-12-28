@@ -8,7 +8,7 @@ code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates
 
 With the feature `bluetooth`, a program can show itself to phones under a name, offer values to read and write, and send new ones.
 
-**There is no successful test with a phone yet.** An iPhone that knew an older version of the example [said that the handle is invalid](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid). It was tested on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. In the emulator, it passes only [with a change for the test](host.md#what-was-tested). The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
+**An iPhone has paired with the `bluetooth` example in tests, but not with the version as it is now.** The version before it had 16 KiB of stack, and the ESP32 [restarted when the iPhone began to pair](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-83756b6.txt). The [repair](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt) has not been run on an ESP32 yet. It was tested on a computer and in the emulator, with the real Bluetooth host on both sides and no radio. In the emulator, it passes only [with a change for the test](host.md#what-was-tested). The driver below it is the one that [held a connection with an iPhone for an hour](measured.md).
 
 ## A lamp
 
@@ -80,6 +80,11 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 - **Await `run` at once**, as here, or use `pin!` on it. It is large, and each time it is moved, the stack has to hold it once more.
 - **Leave the inner loop after `Disconnected`**, so that `phone` is dropped. Until then, the same phone cannot come back.
 - **A write that does not fit the type is refused**, and the program never sees it. `write.refuse()` refuses one that fits.
+
+Two things keep the need for stack small:
+
+- **Await `run` where you call it**, as above.
+- **Give large values by reference** to an async function that calls `run`. The compiler can keep a copy of them, and of the whole Bluetooth host, on the stack.
 
 The project needs no other package. [All names and settings](../sdk/reference/bluetooth.md)
 
@@ -154,7 +159,7 @@ Each device tells phones about that, and your program does nothing for it:
 - **Service Changed** says that the layout can change. So a phone that has not bonded should look again on each connection. The device never sends it, because the layout stays the same while the program runs.
 - **A hash of the layout** is different for another layout. A phone can compare it with the one it remembers. It says nothing about the values. It also stays the same if you only change `paired`, or the type of a value.
 
-This was tested with simulated phones, not with a real one. It does not help a phone that remembers a version from before this was added. [What you can do then](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid)
+This was tested with simulated phones. A real iPhone found the new layout and subscribed to Service Changed, but only after it was restarted. Whether it notices the next change by itself was not tested. All this does not help a phone that remembers a version from before it was added. [What you can do then](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid)
 
 Add a new value at the end of the last service. Then the older ones keep their numbers. Anything after a new value moves.
 
@@ -165,9 +170,19 @@ Add a new value at the end of the last service. Then the older ones keep their n
 | Flash | 404 KiB for the whole `bluetooth` example. `remember` adds about 7 KiB, without the part that stores |
 | Main data RAM | 59,580 bytes in that example, with all stacks. `remember` adds 384 |
 | Upper data RAM | 49,152 bytes, for the radio |
-| Stack of the thread | 24 KiB. That is calculated, and was not measured on the ESP32 yet |
+| Stack of the thread | 24 KiB. Pairing needs the most, about 12 KiB by calculation. An earlier version used 11,420 bytes [in the emulator](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-stack-f0bba32.txt), without the radio. In a small device with one connection, the rest has room for a copy of the Bluetooth host that the compiler can put there. This version was not measured on the ESP32 yet. [Some need more](#when-24-kib-is-not-enough) |
 
 A program without the feature holds none of it. The first three are [from the build](https://github.com/knoxpo/auris-micro-os/tree/main/benchmarks).
+
+### When 24 KiB is not enough
+
+Give the thread a larger stack, such as 28 KiB, in these cases:
+
+- **More than one connection, or many values.** The Bluetooth host is larger then, and so is a copy of it.
+- **A build with other settings** than the `opt-level = "s"`, `lto = "fat"` and `codegen-units = 1` of a new project. With `lto` off and 16 units, the compiler did keep a copy on the stack.
+- **Large values in `main`.** They stay on the same stack while the tasks run.
+
+No program checks this for you. `scripts/check.sh` calculates it only for two small devices with one connection.
 
 ## What it does not have
 

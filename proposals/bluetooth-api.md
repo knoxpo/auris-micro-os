@@ -1,7 +1,8 @@
 # Proposal: Bluetooth in the `auris` package
 
 Status: built on `feature/connect-bluetooth` and tested without a radio. Not agreed yet. An
-iPhone that knew an older version of the example [could not read the value](#when-the-layout-changes). This is the first part of C1 in the
+iPhone paired with the example in [a test](../benchmarks/bluetooth-iphone-83756b6.txt), but not since
+[pairing overran the stack](#how-much-stack-it-needs) and that was repaired. This is the first part of C1 in the
 [roadmap](../docs/roadmap.md). Everything above it, such as pairing with a label code and messages, is in
 the [proposal for the protocol](connect-protocol.md).
 
@@ -171,7 +172,8 @@ layout. After an update of the device, a value can have another handle.
 
 This was seen with the `bluetooth` example. An iPhone knew an older version, with the value at handle 11.
 In the version written with this API it was at handle 9, and 10 was the last one. nRF Connect then said that
-the handle is invalid. The likely cause is the remembered layout. That is not proven.
+the handle is invalid. The remembered layout was the reason: after a restart, the iPhone
+[found the new one by itself](../benchmarks/bluetooth-iphone-83756b6.txt) and subscribed to Service Changed.
 
 ### What every device offers now
 
@@ -217,8 +219,8 @@ Whether every phone reads the hash without it is not known.
 
 | Phone | What happens |
 |---|---|
-| Not bonded, met the device with this version or later | It has a standard way to notice. Tested with two simulated phones, not with a real one |
-| Knows a version without Service Changed, such as that iPhone | It may never look again. The device cannot change that. It may even read another entry at the old handle without an error. It may also write 2 bytes to handle 11, be told that it worked, and change nothing, because that is now the place to subscribe to Service Changed. Any other length is refused |
+| Not bonded, met the device with this version or later | It has a standard way to notice. Tested with two simulated phones. A real iPhone subscribed to Service Changed, but no change after that was tried |
+| Knows a version without Service Changed, such as that iPhone | It may not look again until it is restarted. The device cannot change that. It may even read another entry at the old handle without an error. It may also write 2 bytes to handle 11, be told that it worked, and change nothing, because that is now the place to subscribe to Service Changed. Any other length is refused |
 | Bonded, which needs `remember` | It can read the hash, but is told nothing. After an update that moves values, it may use the old handles. So the program should forget its phones after such an update |
 
 **Still missing for phones with stored keys:** the device has to store the hash that each phone has seen and whether
@@ -235,16 +237,25 @@ rely on that.
 The example has 3,184 bytes more in flash and 640 more in memory.
 [The sizes](../benchmarks/bluetooth-layout-6fe5c7dd6c69.txt)
 
-## The stack
+## How much stack it needs
 
-What `run` returns is one future of about 7.5 KiB. The compiler copies it on the stack while a program builds it, and
-how often can change with any change of the code. At commit `edacde9` that needed a frame of 10,848 bytes in the
-example, and 16,512 in a program that only awaits `run`, with a stack of 16,384. Now the
-compiler builds it in its place in both examples, and `scripts/bluetooth_stack.py` calculates what pairing needs:
-about 12 KiB in the example, which has 24 KiB, and about 13 KiB in the `connect` example, which has 28 KiB because
-its future is larger. The rest leaves room for one copy. `scripts/check.sh` runs this. It is a calculation, and
-no phone has paired with these versions on an ESP32 yet.
-[The sizes](../benchmarks/bluetooth-stored-keys-ee5298f52b74.txt)
+A device program is one large future, of about 7.5 KiB. The compiler can keep a copy of it on the stack while it
+runs. That happened when `Hci` got a `bool`: the task then used 7 KiB more, and pairing [overran the 16 KiB of
+stack](../benchmarks/bluetooth-iphone-83756b6.txt) on the ESP32. [The reason and the
+numbers](../benchmarks/bluetooth-stack-f0bba32.txt)
+
+- `Bluetooth` now holds only the driver, and `run` is no async function around another one. So there is
+  almost nothing to copy when the task starts.
+- The stack is 24 KiB: 12 to 13 KiB for pairing, by calculation, and room for one such copy in a small device
+  with one connection. The `connect` example has two connections and a larger future, so it has 28 KiB. One with
+  many values, or a build without LTO, can need more too.
+- `scripts/check.sh` calculates this for both examples and for the lamp of the documentation, and fails if they
+  do not fit.
+- A helper async function that takes a large struct by value still leads to copies. The documentation says to
+  give it by reference.
+
+In the emulator, pairing needed 11,420 bytes before stored keys came in. Nobody has run the repair on an ESP32.
+[The sizes with stored keys](../benchmarks/bluetooth-stored-keys-ee5298f52b74.txt)
 
 ## How it is built
 
