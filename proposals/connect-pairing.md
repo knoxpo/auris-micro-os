@@ -1128,11 +1128,13 @@ Later on 28 December 2026 the owner decided four more:
 | 11 | What seals the messages? | AES-CCM of our own, with AES-128, in [`crates/seal`](connect-sealing.md). [Step 7](#step-7-all-parts-together) uses it |
 | 12 | How do `w0` and `w1` come from the label code? | As RFC 9383 recommends, [byte by byte](connect-label-keys.md). No program uses it yet |
 
-On 29 December 2026 the owner decided one more:
+On 29 December 2026 the owner decided three more:
 
 | | Question | Decided |
 |---|---|---|
 | 13 | Does the device send its ID one message earlier, so that a broken first pairing does not lock the owner out? | Yes. [With its share](#a-first-pairing-that-breaks-off), and in the context of the proof. Built, and tested without a real phone. No outside expert has reviewed it |
+| 14 | May an app keep every saved key until the person removes the device in the app? | Yes. Without that, a relay could [push the owner down to a user](#a-first-pairing-that-breaks-off) for good. The price is one more connection for each other key at every start, only for a phone that is a user. A rule for the app, and there is no app yet |
+| 15 | May somebody nearby learn the device ID without the label code? | Yes. Only while pairing is open, after pairing over Bluetooth, and it costs one counted try. The ID gives no access |
 
 ## Still to decide
 
