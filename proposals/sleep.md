@@ -1,7 +1,7 @@
 # Proposal: sleep, schedules and the time of day
 
-Status: written on 29 December 2026. **Deep sleep, off, light sleep in the idle time, wake locks and
-`auris inspect power` are built, and have not run on a real chip yet.** The rest is not built. That Auris gets it was agreed the same day:
+Status: written on 29 December 2026. **Deep sleep, off, light sleep in the idle time, wake locks,
+`auris inspect power` and the time of day are built, and have not run on a real chip yet.** The rest is not built. That Auris gets it was agreed the same day:
 light and deep sleep, waking by time and by a button, schedules, sleep after a time without use, all of it
 configurable, and a clock that is set by whatever connects. What is still open is [at the
 end](#decisions-for-the-owner).
@@ -9,9 +9,10 @@ end](#decisions-for-the-owner).
 Nothing here says how much current a device needs or how long a battery lasts, because nobody has measured that.
 
 **What is built:** `mode = "deep"`, `wake_every`, `wake`, `in_sleep`, `sleep::now`, `deep`, `off`, `wake_in`,
-`woken`, `missed` and `Kept`. Then `mode = "light"`, `stay_awake` and `auris inspect power`. The pages [Deep
-sleep](../apps/docs/content/docs/sdk/sleep.md) and [Light sleep](../apps/docs/content/docs/sdk/light-sleep.md)
-describe them as they are. Every other name in this document does not exist yet, neither in a program nor in a file. [What building it
+`woken`, `missed` and `Kept`. Then `mode = "light"`, `stay_awake` and `auris inspect power`. Then
+`[services.clock]`, everything in `auris::clock`, `auris time set` and `auris time zone`. The pages [Deep
+sleep](../apps/docs/content/docs/sdk/sleep.md), [Light sleep](../apps/docs/content/docs/sdk/light-sleep.md) and [The
+time of day](../apps/docs/content/docs/sdk/clock.md) describe them as they are. Every other name in this document does not exist yet, neither in a program nor in a file. [What building it
 changed](#what-building-it-changed) has the places where the first design was wrong.
 
 | Part | In short |
@@ -310,9 +311,9 @@ Today Auris knows only how long it has been running. That does not change: **thr
 on counting from the start, and setting the time never moves them.** The time of day is a second clock beside
 it: a start value and the time that has passed since.
 
-It stays through deep sleep and through a restart, because the slow clock runs on and the start value is kept
+It stays through deep sleep, a restart and an update, because the slow clock runs on and the start value is kept
 beside it. It is lost when the battery is empty, when the reset pin is used, and after the few kinds of restart
-that reset the whole chip. Then it is unknown, and nobody gets an old time that looks right.
+that reset the whole chip, such as the last stage of the watchdog in the clock part. Then it is unknown, and nobody gets an old time that looks right.
 
 ### One way in for every connection
 
@@ -334,7 +335,7 @@ own, `crates/clock`, without a chip, so tests on the computer give them any time
 
 | Source | When it offers | Taken as right within | Comes |
 |---|---|---|---|
-| The cable with `auris` | By itself at `auris flash`, `auris monitor`, `auris shell` and `auris ota install`, or with `auris time` | 1 s | First |
+| The cable with `auris` | By itself at `auris flash`, `auris monitor`, `auris shell` and `auris inspect power`, or with `auris time set` | 1 s | First |
 | A phone over Bluetooth | By itself after each connection and its proof | 1 s | Phase 6 |
 | A clock part on I2C with its own cell | At each start of the device, before anything else | What its driver says | With its first driver |
 | Wi-Fi, from a time server | When it is up | What the answer says | With Wi-Fi |
@@ -354,7 +355,7 @@ has proved who it is**, and the check is in the connection, before `offer`.
 
 | Connection | Trusted when |
 |---|---|
-| Cable, development build | Always, as with the shell. Whoever has the cable can also write another program |
+| Cable, development build | Always, as with the shell. Whoever has the cable can also write another program. `auris ota sign` finds this way in and refuses the program |
 | Cable, release | Never without a signature. If the release has a shell, its signed commands include `time`. Otherwise the cable cannot set it |
 | Phone | After the proof of the label code, in the protocol of phase 6 |
 | Clock part | It is soldered in |
@@ -372,7 +373,8 @@ time can be by now: the value at the last setting, plus what the clocks may have
 
 1. If the time is unknown, take the reading.
 2. If both agree within what they allow, keep the more exact one. After a long sleep that is the reading. For a
-   phone that connects every minute, it is ours, and nothing changes.
+   phone that connects every minute, it is ours, and nothing changes. Ours stays until it can be off by more than
+   twice what the reading can. Otherwise the clock would follow every small mistake.
 3. If they do **not** agree, one of them is wrong. A computer, a phone or a network then wins, and it is
    reported as a jump. A clock part or the program does not win, and the disagreement is reported.
 
@@ -382,9 +384,11 @@ time can be by now: the value at the last setting, plus what the clocks may have
   runs. Auris corrects by that, and keeps the value with the time.
 - It keeps two values: one for the time awake, one for the slow clock. Only a stretch that was mostly one of
   them counts for it.
-- A correction above 1 % for the time awake is taken for a wrong source, not for drift, and is not used.
-- Before anything is measured, the device assumes a wide drift, so that its "within" is honest. Step 1 gives the
-  number.
+- Only a reading that agrees counts. So a wrong source is never taken for drift, and no other limit is needed.
+- Before anything is measured, the device assumes a wide drift, so that its "within" is honest: 100 millionths
+  awake and 5 % on the slow clock, and 0.2 seconds for each start. After it has learnt, it still allows for 10
+  millionths and 0.5 %, because clocks change with the temperature. **All of these are chosen.** Step 1 gives the
+  numbers.
 
 ### When the time jumps
 
@@ -424,6 +428,9 @@ Inside, everything is UTC. A zone is used only for `wake_at`, `off_at`, `on_at` 
   than many programs, and a new crate.
 - `auris time zone Europe/Berlin` prints the line, from the database of the computer. `auris build` does not
   look it up itself, because two computers could then build two different programs.
+- A few places have no fixed rule. In Casablanca, El Aaiun, Gaza and Hebron, summer time follows the moon. No line
+  can say that, and `auris time zone` warns there. All others of the 598 places in one database gave the same time
+  as the database at every moment that was compared.
 - If a country changes its rule, the device needs a new line: through an update, the program, or a phone.
 - Without a zone, `auris build` refuses `wake_at` and `off_at`. UTC has to be written as `"UTC0"`. A silent UTC
   would switch a device off at the wrong hour.
@@ -448,7 +455,15 @@ work does not change it. A new message means a higher minor version there. All o
   pairing, and our proof would not cover it.
 
 On the cable there are two new frames beside those of the update and the shell: `Time`, kind 48, and its answer,
-kind 176. A program without the clock ignores them.
+kind 176. **The device asks first.** It sends the answer `Wants` when it starts, twice more within 4 seconds, once a
+day, and when somebody opens its shell. A command that listens then sends `Time`. So a program without the clock
+never gets a frame that it did not ask for. Only `auris time set` and `auris flash` send it unasked. In another
+serial terminal, the question shows as a few odd characters.
+
+| Frame | Fields |
+|---|---|
+| `Time`, 48 | Milliseconds since 1970 `u64` |
+| Its answer, 176 | What the device did `u8`: wants it, first, corrected, kept, jumped or refused. The time before and the time now `u64` each, 0 for none. How far off it can be in milliseconds `u32` |
 
 ## Sleep after a time without use
 
@@ -620,7 +635,7 @@ seconds, and sleep again, with `wake_every`.
 | Step | Work | Done when |
 |---|---|---|
 | 1 | Facts. A test program sleeps light and deep, on the ESP32, without any of the names above | These are written down: time from wake-up to the program for a small, a middle and the largest program. How far off the slow clock is over 15 minutes and over a night, and whether it changes its speed at waking. What survives. Whether the pins of the start are read again. Whether UART0 wakes it. Whether held pins keep their level |
-| 2 | The time of day: `crates/clock`, `[services.clock]`, the cable, `auris time` | Tests on the computer have every line of [the jumps](#when-the-time-jumps), a year with both changes of summer time, and two sources that disagree. On the ESP32, the time is set by `auris monitor` alone, is right after a restart, and is unknown after power was off. No thread that waits notices the setting |
+| 2, **written, but not run on the ESP32** | The time of day: `crates/clock`, `[services.clock]`, the cable, `auris time` | Tests on the computer have every line of [the jumps](#when-the-time-jumps), a year with both changes of summer time, and two sources that disagree. On the ESP32, the time is set by `auris monitor` alone, is right after a restart, and is unknown after power was off. No thread that waits notices the setting |
 | 3, **written, but not run on the ESP32** | `sleep::now`, `light`, `deep` and `off`, `Kept`, the reason, `wake_every`, locks, the supervisor and the trial | The first of the [four devices](#four-devices) runs for a night on the ESP32 in both modes, and every wake-up is counted. An update to a version that wants to sleep at once is confirmed, and does not go back. Every damaged byte of a `Kept` value is noticed |
 | 4, **written, but not run on the ESP32** | Buttons, outputs in sleep, the rules in `auris build` | The second and the fourth device work on the ESP32. Each line of the table of pins has an example that builds and one that is refused with file, line and reason |
 | 5 | `after`, `wake_at`, `off_at`, `on_at`, and the rest of `auris inspect power` | The third device goes off and comes on over three nights. The clock is moved forward and back meanwhile, and nothing runs twice |
@@ -632,7 +647,7 @@ Deep sleep was written before step 1 has run, because no board was free for it. 
 the test program of step 3 instead, and the code takes the careful side until then: pins of the start are
 refused, and the clock is counted anew before each sleep.
 
-Step 2 can start before step 1 has ended. It needs no sleep, and it gives every program the time of day. Light
+Step 2 needs no sleep, and it gives every program the time of day. Light
 sleep after `after` would work after step 5 for everything but Bluetooth.
 
 Each step brings the reference pages of its names, and two pages for builders: one about sleep, one about time.
@@ -678,6 +693,9 @@ scripts/sleep_test.sh board night    # one night
 scripts/light_sleep_test.sh emulator
 scripts/light_sleep_test.sh board          # about 15 minutes
 scripts/light_sleep_test.sh board night    # one night
+scripts/clock_test.sh emulator       # the time of day
+scripts/clock_test.sh board          # about 5 minutes
+scripts/clock_test.sh board night    # one night
 ```
 
 - **By time:** the computer writes down when each line arrives, and compares that with the time the device
@@ -710,7 +728,7 @@ These are goals, and each step corrects them. What deep sleep takes is [below](#
 | | Goal |
 |---|---|
 | Flash, sleep with everything | At most 8 KiB. Deep sleep alone is above that, light sleep alone is below |
-| Flash, clock with zones | At most 6 KiB |
+| Flash, clock with zones | At most 6 KiB. **It takes more,** see [below](#what-the-time-of-day-takes) |
 | RAM | At most 512 bytes, and no stack |
 | Memory that survives deep sleep | 256 bytes for the system, up to 4 KiB for the program |
 | A program without both tables | **The same to the byte as before.** `hello` and `buttons` are compared for it |
@@ -759,6 +777,24 @@ Two small programs in Micro, which differ only in `[services.sleep]` with `mode 
 It needs no stack of its own. In the emulator, the idle thread used 564 of its 2,048 bytes, with a warning printed
 from there. The bootloader and every program without the table are the same to the byte.
 
+### What the time of day takes
+
+Small programs in Micro, which differ only in the clock, by the build report:
+
+| More bytes | With `clock::local()` printed | With the thread for the cable too | Beside the shell |
+|---|---|---|---|
+| Program in flash | 9,840 | 17,088 | 14,464 |
+| Of that, copied to instruction memory | 96 | 480 | 0 |
+| Main data RAM | 196 | 4,292, of which 3,072 are a stack | 192 |
+| Memory that survives | 160 | 160 | 160 |
+
+**That is more flash than the goal of 6 KiB.** About 1.5 KiB are the zones and the calendar. Most of the rest is
+the rules for sources and drift, writing and reading what survives, the log lines, and the frames on the cable. All
+of it is 64-bit arithmetic, which this processor does in several steps. The other goals are met: with sleep, 256
+bytes of the system survive.
+
+`hello`, `buttons`, `power` and `shell-test` are the same to the byte as before.
+
 The code is written from the manual, the datasheet and the errata. The manual does not give the order of the
 registers for going to sleep. That order is taken as a fact from ESP-IDF v5.5
 (`components/esp_hw_support/port/esp32/rtc_sleep.c` and `sleep_modes.c`), named in our source, and no code is
@@ -781,6 +817,11 @@ copied. No permanent fuse of the chip is written.
 | The supervisor begins anew after light sleep | It goes on | Its own deadline wakes the device, at most a second later |
 | UART0 wakes the chip | The pin of the cable does | It needs no fact that the manual leaves open |
 | A lock `shell` during a session | `cable`, for 30 seconds after the last input | A session has no end that the device can see |
+| `auris time` alone sets the time | `auris time set` | Two words need a group, as in `auris ota sign`, and `auris time zone` was there already |
+| `auris ota install` brings the time | It does not | It sends releases, and a release takes no time from the cable |
+| A correction above 1 % is no drift | No such rule | A reading that disagrees teaches nothing in any case |
+| The computer sends the time when it connects | The device asks for it | A program that does not know the frame would never see it, but a program of somebody else on this line could |
+| `auris inspect power` shows the time zone | It shows the local time with its distance from UTC | The line of a zone says little to a person |
 
 ## Not in the first version
 
@@ -799,10 +840,12 @@ copied. No permanent fuse of the chip is written.
 | 1 | Is the full check of the program done at every wake-up from deep sleep? | **Yes, always, and measure it in step 1** | A shorter check would wake faster, but could start a damaged program. If the measured time is too long for a product, a shorter check can be proposed with numbers. With signed start it stays in any case |
 | 2 | A wake lock is held longer than its time. Warn, or let the device sleep anyway? | **Warn.** Built this way | Sleep would cut into work that asked not to be cut. The price: a mistake in a program can empty a battery, and only the warning shows it |
 | 3 | Which phone may set the time? | **Every phone that proved the label code. The time zone only the owner** | Otherwise a device whose owner is away can keep a wrong time. The other way, owner only, is stricter: a second person could not move the time of `off_at` |
-| 4 | May the cable set the time in a release? | **Only with a signed command, if the release has a shell** | Without a signature, whoever has the cable could switch the device off by its schedule. The price: a release without shell and phone never learns the time from the cable |
+| 4 | May the cable set the time in a release? | **Only with a signed command, if the release has a shell.** Built this way so far: no release takes it, because there are no signed commands yet | Without a signature, whoever has the cable could switch the device off by its schedule. The price: a release without shell and phone never learns the time from the cable |
 | 5 | A sensor has only `wake_at`, and the time is unknown. Stay awake, or sleep? | **Stay awake, and warn at the build** | Sleep without a known end would look like a dead device. `wake_every` beside it solves it |
 | 6 | Outputs during sleep: off, or as they were? | **In deep sleep off, unless the board file says `keep`. In light sleep as they were.** Built this way | Off is the safe side for anything that moves or heats. In the short pauses of light sleep, a light would flicker, and a program that runs would find its outputs off |
 | 7 | How many deep sleep wake-up buttons to ground are enough? | **Two, as the chip allows** | More need other wiring, to 3.3 V. This matters if a board is being designed now |
 | 8 | Does a board for later get the 32 kHz crystal? | **Yes, if it has to stay connected over Bluetooth and sleep, or needs exact times at night** | It takes pins 32 and 33. The bench uses both for its buttons, so they would have to move |
 | 9 | Does `mode = "light"` sleep in every pause, or only after a time without use? | **In every pause.** Built this way | It needs no change in a program. A sleep through all waits can still come with `after` |
 | 10 | How long does the device stay awake after something came over the cable? | **30 seconds, as after an update.** Built this way | Shorter, and somebody who types slowly loses the first letters again. It is one number in `ports/esp32/start/src/sleep.rs` |
+| 11 | The clock takes more flash than its goal. Is that all right? | **Yes, for now** | It is only in programs that ask for it. Without the rules for drift it would be smaller, and worse after a week without a connection |
+| 12 | From which difference on is a change of the time a jump? | **More than 2 seconds.** Built this way | A smaller number reports corrections that nobody notices. It is one number in `crates/clock/src/rules.rs` |

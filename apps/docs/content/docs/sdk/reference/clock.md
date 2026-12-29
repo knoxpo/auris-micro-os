@@ -1,0 +1,57 @@
+---
+description: Every call for the time of day, its sources, jumps and time zones.
+branch: phase/5-packages-and-power
+code: [crates/auris/src/clock/mod.rs, crates/auris/src/clock/device.rs, crates/clock/src/rules.rs, crates/clock/src/utc.rs, crates/clock/src/zone.rs, ports/esp32/start/src/clock.rs]
+---
+
+# Time of day
+
+These are in `auris::clock`. They exist in a program for the ESP32 when `auris.toml` has `[services.clock]`. If you build with Cargo alone, turn on the feature `clock` of the `auris` package. [The time of day](../clock.md) shows how to use them.
+
+## Ask
+
+::api crates/auris/src/clock/device.rs now
+
+::api crates/auris/src/clock/device.rs local
+
+::api crates/auris/src/clock/device.rs at
+
+::api crates/auris/src/clock/device.rs state
+
+::api crates/auris/src/clock/device.rs changed
+
+::api crates/clock/src/utc.rs Utc
+
+::api crates/clock/src/utc.rs Local
+
+::api crates/clock/src/utc.rs Weekday
+
+::api crates/auris/src/clock/mod.rs State
+
+::api crates/clock/src/rules.rs Jump
+
+## Set
+
+::api ports/esp32/start/src/clock.rs over_cable
+
+::api ports/esp32/start/src/clock.rs STACK
+
+::api crates/auris/src/clock/device.rs offer
+
+::api crates/auris/src/clock/mod.rs Reading
+
+::api crates/clock/src/rules.rs Source
+
+::api crates/clock/src/rules.rs Change
+
+::api crates/clock/src/rules.rs Refused
+
+## Time zones
+
+::api crates/auris/src/clock/device.rs zone
+
+::api crates/auris/src/clock/device.rs set_zone
+
+::api crates/clock/src/zone.rs Zone
+
+::api crates/clock/src/zone.rs BadZone

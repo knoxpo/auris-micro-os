@@ -1,5 +1,5 @@
 ---
-description: Ask a running device how it sleeps, how late its deadlines were, and what keeps it awake.
+description: Ask a running device how it sleeps, how late its deadlines were, what keeps it awake, and its time.
 branch: phase/5-packages-and-power
 code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/src/shell.rs]
 ---
@@ -43,6 +43,18 @@ woken by   the time
 
 A program without `[services.sleep]` answers that it never sleeps.
 
+## The time of day
+
+With [`[services.clock]`](../sdk/clock.md), there are these lines too, also in a program that never sleeps:
+
+```text
+time       2026-12-29 00:49:24 UTC, set by a computer 0 s ago, within 2 s
+local      2026-12-29 01:49:24, UTC+01:00
+last jump  from 2026-12-28 22:49:24 UTC to 2026-12-29 00:49:24 UTC, by a computer
+```
+
+`within` is how far off the time can be by now. `local` needs a time zone. The device gets the time of this computer when the command connects, before it answers.
+
 ## No answer
 
 In deep sleep and off, a device hears nothing. The command then says so and ends with exit code 3. Wake the device with its button or its reset pin, and ask again while it is awake. From light sleep, the question wakes it.
@@ -51,6 +63,6 @@ In deep sleep and off, a device hears nothing. The command then says so and ends
 
 `--port` chooses the board, and `--json` prints the text in the field `output`. In any terminal with the shell, the command `power` prints the same.
 
-It does not show the battery, the last use or the time of day yet.
+It does not show the battery or the last use yet.
 
 It works in the emulator. Nobody has run it with a real board yet.

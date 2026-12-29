@@ -28,6 +28,8 @@ lamp> priority 1 5
 panel has priority 5 until the next restart
 ```
 
+If the program has [`[services.clock]`](../sdk/clock.md), the device also gets the time of this computer when you connect.
+
 What the program prints appears above the line that you type, in a darker colour.
 
 | Key | What it does |

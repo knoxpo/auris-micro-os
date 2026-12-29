@@ -64,7 +64,7 @@ lamp> threads
 |---|---|
 | `crashes` | What the last crashes left behind, the newest first |
 | `help` | The commands |
-| `power` | How the device sleeps, and what keeps it awake. [`auris inspect power`](../cli/power.md) shows an example |
+| `power` | How the device sleeps, what keeps it awake, and [the time](clock.md). [`auris inspect power`](../cli/power.md) shows an example |
 | `priority <thread> <1 to 30>` | Gives a thread another priority, until the next restart. The number of the thread is in `threads` |
 | `restart` | Switches the outputs off, as a panic does, and restarts |
 | `threads` | Each thread, with its priority, what it does now, and how deep its stack went |
