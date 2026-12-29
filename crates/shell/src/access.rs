@@ -22,6 +22,13 @@ impl Access {
     /// A development build is open and does not look at them, so the list may be empty there. A release with
     /// `release = "signed"` needs at least one.
     ///
+    /// ```ignore
+    /// const ACCESS: Access = Access::new(
+    ///     env!("CARGO_PKG_NAME"),
+    ///     &[(2, include_bytes!("../lamp-shell.pub"))],
+    /// );
+    /// ```
+    ///
     /// In a `const`, a wrong name or an ID that comes twice does not compile:
     ///
     /// ```compile_fail,E0080
