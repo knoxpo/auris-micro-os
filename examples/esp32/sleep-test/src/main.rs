@@ -392,6 +392,8 @@ fn test(cx: ThreadCx) -> ! {
         if stayed { "high" } else { "low" }
     );
     if cfg!(feature = "update") && progress.wake_ups == 0 {
+        // The other thread takes the cable first. What arrives before that is thrown away.
+        cx.sleep(Duration::from_millis(100));
         println!("     ask for an update now");
         cx.sleep(Duration::from_millis(3000));
     }
