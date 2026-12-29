@@ -103,7 +103,7 @@ export function versionsOf(page: { html: string; toc: TocEntry[] }): Version[] {
     });
 }
 
-const folderOf = (module: Module) => `(${module.title.toLowerCase().replaceAll(' ', '-')})`;
+export const folderOf = (module: Pick<Module, 'title'>) => `(${module.title.toLowerCase().replaceAll(' ', '-')})`;
 
 /** The pages that `content/docs/meta.json` lists. A page that it does not list is an error. */
 async function sources() {

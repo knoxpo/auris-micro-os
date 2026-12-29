@@ -64,7 +64,7 @@ export const products = [
     docs: '/docs/ota',
     title: 'Auris OTA: updates that have to prove themselves',
     description:
-      'Two slots and one trial for each new version. If it fails, the last good one comes back. Images come over serial today.',
+      'Two slots and one trial for each new version. If it fails, the last good one comes back. Signed updates come by cable today.',
     short: 'Two slots, one trial, and a way back.',
   },
   {
