@@ -146,6 +146,10 @@ loop {
 - **`lease_ended`** gives each end once: by time, given back, or because the connection ended. Until the program has taken it, nobody else gets
   this lease. **If no task calls it, an output stays on, and nobody can steer any more.**
 - **A command that waited in a queue:** ask `shared.allow(&ticket)` right before doing it.
+- **Call `shared.next` until it gives `Next::Ended`.** If the program drops a session before that, the lease of this phone lasts until its time is
+  up. At the latest it ends when another phone gets the same place, and then that phone can use `Sync` as usual.
+- **With more than two connections,** a phone that comes while two others are there gets its Welcome, but its proof is refused with `Busy`. It
+  does not hold up the others.
 - **If a phone stops listening** to the replies while a change is there for it, the connection ends with `Ended::Broken`. When it comes back, it
   gets what it missed.
 
