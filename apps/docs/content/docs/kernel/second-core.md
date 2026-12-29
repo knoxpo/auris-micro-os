@@ -1,14 +1,14 @@
 ---
-description: How a program runs one function on the second core of the ESP32, what it may do there, and what is not tested yet.
+description: How a program runs one function on the second core of the ESP32, what it may do there, and what the tests on a board showed.
 branch: phase/6-connect
-code: [ports/esp32/kernel/src/second_core.rs, ports/esp32/chip/src/second_core.rs, ports/esp32/runtime/src/second_core.rs, examples/esp32/second-core-test/src/main.rs, proposals/second-core.md]
+code: [ports/esp32/kernel/src/second_core.rs, ports/esp32/chip/src/second_core.rs, ports/esp32/runtime/src/second_core.rs, examples/esp32/second-core-test/src/main.rs, examples/esp32/second-core-bench/src/main.rs, benchmarks/second-core-esp32.txt, proposals/second-core.md]
 ---
 
 # The second core
 
 The ESP32 has two cores. The kernel, the drivers and all threads run on core 0. Core 1 can run **one function of your program** beside them, for example a calculation that takes long.
 
-**This is the first of three steps, and it only ran in Espressif's emulator.** It has not run on a board yet. Do not use it in a product before the [tests on the board](../../../../../proposals/second-core.md#tests) are done. Threads on core 1 are the second step, and are only planned.
+**This is the first of three steps.** Its [tests](../../../../../proposals/second-core.md#tests) passed on one board, with chip revision 3.1. Do not use it in a product yet: the supervisor does not watch core 1, and nobody has compared the registers with the reference manual. Threads on core 1 are the second step, and are only planned.
 
 It is in the package `auris-kernel-esp32`, with the feature `second-core`. The `auris` package does not have it yet, so a project names that package itself, in its `Cargo.toml`. It has to come from the same place as `auris`:
 
@@ -72,7 +72,7 @@ The panic says `core 1 cannot use the kernel, a driver or flash`. Its file and l
 
 ## Flash, crashes and restarts
 
-- **While flash is written, core 1 stands still**, like the threads. An erase took up to 24 ms on the board. If core 1 does not stop within 10 ms, the program ends in a panic. Only code that masks all interrupts can cause that. If a flash window is opened inside another one, core 1 waits for the end of the outer one.
+- **While flash is written, core 1 stands still**, like the threads. An erase took up to 24 ms on the board. Each use of flash also takes about 7 µs longer, to stop core 1 and let it go on. If core 1 does not stop within 10 ms, the program ends in a panic. Only code that masks all interrupts can cause that. If a flash window is opened inside another one, core 1 waits for the end of the outer one.
 - **A panic or a fault on either core stops both.** It leaves one [crash record](crash-records.md). If core 1 failed, the name of the thread is `core 1`, and the message ends with the thread that core 0 was running. A long message has no room for that and leaves it out. After a bad read or write, that is usual.
 - **A restart stops core 1 first**, and it can start again afterwards.
 - **Its stack is watched**, and `stack_use` says how much of it was used.
@@ -93,11 +93,25 @@ loop {
 
 ## What it costs
 
-A program without the feature stays the same to the byte. With it, each critical section also asks which core it is on. `kernel-test` got 3,040 bytes of instruction RAM and 2,244 bytes of other code and constants larger by that, without starting core 1. The time was not measured, because the emulator does not show it. The cache of core 1 takes 32 KiB that no program can use anyway.
+A program without the feature stays the same to the byte. With it, each critical section also asks which core it is on. `kernel-test` got 3,360 bytes of instruction RAM and 2,252 bytes of other code and constants larger by that, without starting core 1. The cache of core 1 takes 32 KiB that no program can use anyway.
 
-## Not solved yet
+Measured on [a board](../../../../../benchmarks/second-core-esp32.txt):
 
-The chip has a [fault, number 3.15](../../../../../proposals/second-core.md#fault-315-in-detail), by which both cores can lock up while both use their caches. It concerns the revisions 3.0 and 3.1. A repair is planned and **not built**. The emulator has no such fault.
+| What | Time |
+|---|---|
+| From `start` until your function runs | 0.7 ms. `start` itself returns after about 1.6 ms |
+| Stop core 1 for flash, and let it go on | 4.5 µs and 2.8 µs |
+| A check of a label code, on either core | 242 ms. If core 1 does it, core 0 keeps all of its time |
+
+Two cores share one flash chip. If both need code or constants all the time that are not in their caches, each gets about half of its speed.
+
+## A fault of the chip
+
+The chip has a [fault, number 3.15](../../../../../proposals/second-core.md#fault-315-in-detail), by which both cores can lock up while both use their caches. It concerns the revisions 3.0 and 3.1. Auris has Espressif's repair for it built in, and you do not have to do anything: every 20 ms, a timer interrupts both cores and lets them wait for each other for a moment.
+
+- **It costs** 0.07 % of each core. An interrupt on core 0 can come about 14 µs later because of it.
+- **It uses** timer 0 of timer group 1 of the chip, so your program cannot have that one.
+- **It is not proven.** We tried to raise the fault on the board without the repair, and it never came. So no test shows that the repair works, or that the fault cannot come. If it does, both cores should stand still for at most 20 ms.
 
 ## The names
 

@@ -1,7 +1,9 @@
 # Proposal: the second core
 
-Status: proposed on 29 December 2026. Step 1 [is built](#step-1-as-it-is-built) without its repair of fault 3.15, and passes in the emulator.
-**It never ran on a board.** Step 2 is not built, and none of the [questions](#to-decide) at the end is agreed yet.
+Status: proposed on 29 December 2026. Step 1 [is built](#step-1-as-it-is-built), with its repair of fault 3.15, and
+[ran on a board](#what-the-board-showed) with chip revision 3.1. **Step 1 is not done yet:** the supervisor for
+core 1 and the comparison with the reference manual are open.
+Step 2 is not built, and none of the [questions](#to-decide) at the end is agreed yet.
 
 The plan (PRD, section 6.6) brings the second core up in three gated steps:
 
@@ -35,7 +37,7 @@ The plan (PRD, section 6.6) brings the second core up in three gated steps:
 | [AUR] | This repository |
 
 **The technical reference manual was not read for this.** Each register that step 1 uses has to be compared with
-it first. Where a point is marked "to check", there is no source yet.
+it first. That is still open. Where a point is marked "to check", there is no source yet.
 
 ## How the chip does it
 
@@ -60,7 +62,7 @@ it first. Where a point is marked "to check", there is no source yet.
    Its interrupt routes were cleared by core 0 before the start, because of [fault 3.16](#faults-of-this-chip).
 8. Core 1 says that it runs. If that does not happen within 1 second, the program ends in a panic with that reason.
 
-Core 0 does not wait for it. The time to start is not known: the emulator does not show the real one.
+Core 0 does not wait for it. On the board, core 1 runs the program after 0.7 ms.
 
 ### Stop
 
@@ -82,6 +84,11 @@ device never starts. ESP-IDF resets core 0, ends its stall, and resets core 1 la
 **A third way is reset.** Core 0 can hold core 1 in reset with `APPCPU_CTRL_A`. That leaves nothing behind for the next start.
 There is no such switch for core 0. ESP-IDF also resets the other core before it stalls it, because a core that is
 stalled in the middle of `s32c1i` could block a part of the RAM. [IDF]
+
+**The board showed exactly that.** Core 1 stopped core 0 by the pattern alone, and in 2 of 50 panics it then hung itself: no
+record, and the watchdog ended it. A probe that kept core 0 inside `s32c1i` got there in 53 of 300 tries, and in the 30 cases that were looked at, always at
+the first use of RAM or registers after the stop. With core 0 in plain loads and stores it was 0 of 300. With `s32c1i` on another word of RAM it was
+0 of 150, and we do not know why. Now core 1 resets core 0 in the same write that stalls it, and the same probe gave 0 of 300.
 
 So only a panic and a restart may force, and core 0 does it by reset. Everything else asks. A program cannot stop core 1 for good in step 2.
 Nobody needs that yet.
@@ -107,7 +114,7 @@ Nobody needs that yet.
 |---|---|---|
 | `40078000` to `40080000` | 32 KiB | Cache of core 1. [IDF] |
 | `3FFE3F20` to `3FFE4350` | 1,072 bytes | The ROM's data for core 1. [IDF] Must stay |
-| `3FFE4350` to `3FFE7E30` | 15,072 bytes | Around the ROM's first stack of core 1. The ROM gave it `3FFE7DC0`. [EMU] It should be free once core 1 has left the ROM. To check on the board |
+| `3FFE4350` to `3FFE7E30` | 15,072 bytes | Around the ROM's first stack of core 1. The ROM gave it `3FFE7DC0`. [EMU] It is free once core 1 has left the ROM. The board showed that |
 
 **The bootloader lies in that cache.** It is over when the program runs, so core 1 may take the RAM then. ESP-IDF
 does the same: its bootloader also runs from `40078000`. [IDF] No program uses these 32 KiB today, because our memory
@@ -116,7 +123,7 @@ map leaves them out. [AUR]
 The way back matters more. After each reset, the ROM loads the bootloader into that RAM again, so the
 cache of core 1 must be off by then. The register list gives "off" as the value after a reset. [PAC] In the
 emulator, the "on" bit was still set after a restart by software. [EMU] So our restart switches it off first,
-and the board has to show that a reset by the watchdog, which cannot do that, is safe as well.
+and the board showed that a reset by the watchdog, which cannot do that, is safe as well.
 
 RTC fast memory can be reached only by core 0. [IDF] We do not use it. Crash records are in the slow half.
 
@@ -130,13 +137,14 @@ It is in the ESP32 port, behind the feature `second-core`. The `auris` package g
 | What may run there | `fn(SecondCoreCx) -> !`. Calls that wait or send want a `ThreadCx` or `IsrCx`, so they do not compile there. The calls of the kernel that want none end in a panic on core 1. So do drivers that mask interrupts, serial input, and the watchdog. Setting the level of a pin and `println!` work there |
 | Shared data | Atomics only. Neither the kernel's lock nor the chip's is needed yet, so neither is built |
 | Fault 3.16 | Only core 0 touches `3FF00000` to `3FF1EFFF`. Core 1 answers through RAM. It uses these registers only once the end of the program is its own. `reg::read` and `reg::write` check the address, so a new driver is covered too. They do not cover a raw pointer in `unsafe` code, or the closed radio library, which stays on core 0 |
-| Vectors | **The same table for both cores.** The code for register windows works on any core. Level 4 is used on core 1 only, for the stop. A fault asks which core it is on. So 1 KiB is saved, and the usual interrupts of core 0 do not get slower |
+| Vectors | **The same table for both cores.** The code for register windows works on any core. Level 4 is used for the stop of core 1, and on both cores for the repair of fault 3.15. A fault asks which core it is on. So 1 KiB is saved, and the usual interrupts of core 0 do not get slower |
 | Stack | From the program, with its own type and the guard register. There is no interrupt stack: the handler for the stop uses none |
-| Stack for a fault | Below `3FFE7DC0`, the old stack of the ROM for core 1. To check on the board |
+| Stack for a fault | Below `3FFE7DC0`, the old stack of the ROM for core 1. The board showed that it is free |
 | Stop for flash | By an interrupt of level 4 and three counters: asked, answered, go on. Numbers instead of flags, so an old answer never counts for a new question. Core 0 counts how many windows are open, one inside another, and core 1 goes on after the outermost. The request is `Source::SOFTWARE[1]`, and with core 1 running it is refused to the program |
-| Panic or fault | The first core puts its mark into one word with a compare and store, and the other waits for ever. Core 0 stops core 1 by reset. Core 1 stops core 0 with the pattern `86`. The watchdog is started before that and again after it, because until then the other core can feed it or lock its registers |
+| Panic or fault | The first core puts its mark into one word with a compare and store, and the other waits for ever. Core 0 stops core 1 by reset. Core 1 stops core 0 with the pattern `86` and a reset in one write, [for a reason](#stop). The core that ends the program first switches off its own interrupts of level 4. The watchdog is started before that and again after it, because until then the other core can feed it or lock its registers |
 | Restart | The same, then one write that resets core 0, ends its stall and resets the chip |
 | Crash record | The old form. The thread is called `core 1`, and the message ends with the thread that core 0 ran if all of that fits. After a bad read or write it usually does not. So `auris inspect crashes` of any version can read it |
+| Fault 3.15 | [The repair](#fault-315-in-detail), every 20 ms. With the feature, `cpu::masked` masks level 1 to 3, so that it does not hold the repair up. Only the read of the serial FIFO still masks all levels, because of fault 3.21 |
 | Clock | Read without masking: upper half, lower half, upper half again. If the upper half has changed, once more |
 
 **Step 2 has to change two of these.** A stop at level 4 can come in the middle of a kernel section, so it must become level 3, which every
@@ -144,10 +152,26 @@ lock masks. Then core 1 also needs an interrupt stack, for thread switches.
 
 **What the emulator showed on the way.** It does not hold a core in reset, so a stop by reset also needs the simple stall there. After a restart, core
 1 stands in the middle of the old program, so the start resets it once more. Neither should matter on the chip. Clearing the first address
-after the start stopped core 1, so it stays as it is.
+after the start stopped core 1, so it stays as it is. The repair of fault 3.15 is off there, because each core would wait for a whole
+turn of the other one.
 
-**What was left out:** the repair of fault 3.15 (question 4), the supervisor's signal to core 1, the comparison with the reference
-manual, and everything on the board.
+**What is left out:** the supervisor's signal to core 1, and the comparison with the reference manual.
+
+### What the board showed
+
+One board with chip revision 3.1, on 29 December 2026. All numbers are in
+[one file](../benchmarks/second-core-esp32.txt). The programs are `second-core-test` and `second-core-bench`.
+
+| What | Result |
+|---|---|
+| Start | Core 1 runs the program after 0.7 ms |
+| Park and release core 1 | 4.5 µs and 2.8 µs |
+| A flash window with core 1 | About 7 µs longer. Writing a page takes 304 µs instead of 253. An erase takes as long as before, 11 to 24 ms, and core 1 stands still for all of it |
+| The check of a label code | 242 ms on either core. On core 1, core 0 keeps all of its time |
+| The repair of fault 3.15 | 0.07 % of each core. An interrupt on core 0 can come 14 µs later because of it |
+| [Fault 3.15](#fault-315-in-detail) | **Never came**, with or without the repair |
+
+**One fault was found and repaired:** a panic on core 1 sometimes left no record, [see above](#stop).
 
 ## Two ways for step 2
 
@@ -417,12 +441,31 @@ stages.
   for pins. And outside of sections, Auris has no regular
   interrupt: with nothing to do for a second, two cores could stand for a second.
 
-**Recommended: build the repair in, from step 1.** It needs a timer of group 1, line 24 or another of level 4 on each core, a handler in RAM
-without a stack, and `cpu::masked` with level 3 instead of 5 wherever code from flash can run. The PRD keeps level 4 and 5
-free for this. The cost is about 50 µs of every 20 ms at most, 0.25 %, from the waiting times in esp-hal. [HAL] A test
-on the board tries to provoke the fault without the repair. For that, both cores need code **and** constants in flash whose addresses fall into
-the same cache set, and more of them than the set can hold, so that all of them miss again and again. Two cores that only run code are not
-enough: that is two buses, and the fault needs three. If it never appears, that is no proof that it cannot.
+**The repair is built in**, and runs as long as core 1 does. No program has to ask for it.
+
+- **What it uses:** timer 0 of timer group 1, and line 24 with level 4 on each core. [PAC] The handlers are in RAM, and use no stack.
+  With the feature, `cpu::masked` masks level 1 to 3 instead of 1 to 5.
+- **What happens every 20 ms:** the timer interrupts both cores. First both wait until their writes are through. Then core 0
+  waits while core 1 goes on, and then core 1 waits while core 0 goes on. These are the three stages of [ERR]. The 20 ms are from [IDF].
+- **How long a core waits:** 7 µs or more. The time comes from a formula in the comments of ESP-IDF, which gives 4.25 µs for our flash with
+  two data lines at 40 MHz. [IDF] Faster flash needs less.
+- **If core 1 does not come**, core 0 waits up to 21 µs, counts it and goes on. `second_core::repairs` of the chip package gives both counts.
+- **During a flash window it waits.** Both caches are off then, so the fault cannot come.
+- **A lock-up lasts up to 20 ms**, until the next interrupt of the timer. That is the longest delay that a program would see.
+
+**What the board showed.** The repair came on time and never missed core 1. **But the fault itself never came, also without the
+repair.** `second-core-bench` lets both cores go through code and constants in flash that all fall into one cache set, more than it can
+hold, and masks the interrupts of core 0. It did that in six ways, 20 s each, about 1.6 million rounds on each core without the repair. The times show that
+nearly every line came from flash.
+
+**What no test can show:**
+
+- That the fault cannot come without the repair. It only did not come here.
+- That the repair frees two cores that are locked up. For that, the fault would have to come once. It follows Espressif's description, and
+  that is all we have.
+- Whether three misses ever came at the same moment. We know of no register that tells.
+- Whether the fault needs external RAM. The description says "external memory", which flash is too. ESP-IDF and esp-hal have the repair
+  for external RAM only, and give no reason that we found.
 
 ## How a program asks
 
@@ -465,10 +508,10 @@ fn filter(cx: ThreadCx) -> ! {
 **Without the feature: nothing.** All of it is behind the feature. `scripts/same_bytes.py` compares programs with those of the
 commit before.
 
-**With it.** These are estimates, except where marked. Step 1 alone makes `kernel-test` larger by 3,040 bytes of instruction RAM and 2,244 bytes of other
-code and constants, without starting core 1. Its data RAM stays the same. Measured with the size of the parts of the program: vectors and `.iram`, then `.text` and `.rodata`, for
+**With it.** These are estimates, except where marked. Step 1 alone makes `kernel-test` larger by 3,360 bytes of instruction RAM and 2,252 bytes of other
+code and constants, without starting core 1. Its data RAM grows by 36 bytes. Measured with the size of the parts of the program: vectors and `.iram`, then `.text` and `.rodata`, for
 `cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc -p auris-bootloader-esp32 -p example-esp32-kernel-test`,
-once as it is and once with `--features auris-kernel-esp32/second-core`. Its times can only be measured on the board.
+once as it is and once with `--features auris-kernel-esp32/second-core`.
 
 | | Estimate |
 |---|---|
@@ -483,7 +526,7 @@ once as it is and once with `--features auris-kernel-esp32/second-core`. Its tim
 | Thread switch | 0.4 to 1.2 µs more with its four sections of today, so 4.4 to 5.2 µs. The limit is 5, and 4.0 were measured. **It can miss the limit.** As one section, 0.1 to 0.3 µs more |
 | Waking a thread on the other core | 5 to 10 µs. The request goes through registers of [fault 3.16](#faults-of-this-chip), so it needs the chip's lock as well: 0.1 to 0.3 µs of that |
 | Core 1 during a flash window | Stands still, up to 23.8 ms for an erase (measured on core 0) |
-| Repair of fault 3.15 | At most 0.25 % of both cores |
+| Repair of fault 3.15 | 0.07 % of both cores (measured) |
 
 Two cores are not twice as fast. Both share the RAM and the flash chip. How much a calculation really gains belongs into
 the results of step 2.
@@ -493,10 +536,12 @@ the results of step 2.
 **Step 1: start and stop.** No threads on core 1, just one test function.
 
 1. Compare all registers with the reference manual. **Open.**
-2. Start, park, stall and restart, and the clock without a lock. **Built.** The timer against fault 3.15: open. The chip's lock moved to
+2. Start, park, stall and restart, and the clock without a lock. **Built**, with the timer against fault 3.15. The chip's lock moved to
    step 2, because nothing needs it before.
-3. Flash windows with core 1 parked. Panic and crash record with both cores. **Built.** The supervisor: open.
+3. Flash windows with core 1 parked. Panic and crash record with both cores. **Built.** The supervisor: **open.**
 4. **Gate:** all rows for step 1 below pass on the board, and programs without the feature are the same to the byte.
+   **Not met yet.** A core 1 that hangs with its interrupts masked is only noticed at the next flash window, because the supervisor is open, and
+   so is point 1. The other rows [pass](#tests), and a chip with one core is not here. 31 programs without the feature are the same to the byte.
 
 **Step 2: threads with a fixed core.**
 
@@ -522,13 +567,35 @@ for the other's report, and each missing check of a call from core 1.
 **What it does not show in the emulator:**
 
 - **Both cores that fail at the same moment.** The emulator gives each core turns of 100 ms, so one is always long done. The test holds the first one up between its mark and
-  the stop, to see the second one wait. On the computer, two threads race for the mark, with the real function. On the board, the test lets both panic at once 20 times, at slightly different moments.
+  the stop, to see the second one wait. On the computer, two threads race for the mark, with the real function. On the board, the test lets both panic at once 50 times, at slightly different moments. In one run core 0 was first 31 times, and core 1 19 times.
 - **A time put together wrongly.** `second-core-test` moves the clock over the wrap of its lower half while both cores read it, 12 times in the emulator. A version that
   does not look at the upper half again was noticed there, but by only one wrong time on each core. So the proof is a test on the computer: it uses the real function that puts the halves together, with every way in which the other core can copy the time between its reads.
-- **The wait until the cache of core 1 is idle**, and the second start of the watchdog in a crash. The emulator has neither the wait nor that watchdog. Nothing tests these two yet.
+- **The wait until the cache of core 1 is idle**, and the second start of the watchdog in a crash. The emulator has neither the wait nor that watchdog. The board has both, but no test there takes them away to see what happens.
+- **The repair of fault 3.15.** It is off there.
 
-**Nothing of it has run on the board**, and the
-other rows of step 1 have no test yet: the pattern test of the ROM's old RAM, lost signals, and fault 3.15.
+**On the board**, `second-core-test` runs all of its checks, and `second-core-bench` has the rest of the rows for step 1:
+
+| Row for step 1 | On the board |
+|---|---|
+| 1,000 starts | Passed: 1,000 in a row, after 940 restarts, 40 panics and 20 times that both cores hung |
+| The bootloader after core 1 ran from flash | Passed, in the same starts |
+| The ROM's old RAM of core 1 | Passed: two patterns, and no word changed during the 10 million signals and the 1,000 erases |
+| Right sums with atomics | Passed. The lock comes with step 2 |
+| A panic and a restart by each core | Passed, 50 times each, after the repair of the stop |
+| Two threads with flash windows | Passed |
+| The clock where its lower half wraps | Passed, 50,000 wraps |
+| 10 million signals | Passed, none lost. Core 0 also used the registers next to it. Core 1 never uses these registers, so this does not try the fault itself |
+| Fault 3.15 | It ran, and [the fault never came](#fault-315-in-detail) |
+| 1,000 erases while core 1 runs from flash | Passed |
+| A core that does not park | Passed |
+| Two flash windows, one in the other | Passed |
+| What core 1 must not use | Passed |
+| A panic on both cores at once | Passed, 50 times |
+| Core 1 hangs with interrupts masked | Passed for the next flash window, which leaves a record. Both cores hanging: the watchdog, with a record. **Without a flash window nothing notices it**, because the supervisor for core 1 is open |
+| A chip with one core | No such chip here |
+
+`radio-start` with the feature `second-core` also ran for a minute with core 1 busy all the time. The radio advertised, heard 1,105
+advertisements of others and dropped none. No phone looked at what it sent.
 
 "Emulator" means that a test can run there. It does not mean that it proves the rule on the chip.
 
@@ -603,7 +670,7 @@ Not for v0.1, and not planned here. It would need:
 | Work | Where it meets |
 |---|---|
 | Sleep | Idle, the alarm, "all cores idle", the restart |
-| New drivers | Every place that masks interrupts as a lock, and the timers of group 1 |
+| New drivers | Every place that masks interrupts as a lock, and the timers of group 1. **Timer 0 of group 1 belongs to the repair of fault 3.15** when core 1 runs |
 | Compact log | A record written on both cores at once, and the number of the core |
 | RISC-V | The port functions of the kernel. The lock and the number of cores have to stay optional there |
 
@@ -615,7 +682,8 @@ makes that search short.
 1. **One scheduler with fixed cores** (A), as recommended?
 2. **Core 0 keeps the radio, flash writes, updates and all interrupts of peripherals** in v0.1?
 3. **The feature `second-core` and `core = 1` at the thread**, and an error instead of a silent change on a chip with one core?
-4. **The repair of fault 3.15 from the start**, although Espressif has it only for external RAM?
+4. **The repair of fault 3.15 from the start**, although Espressif has it only for external RAM? It is built that way now, and costs 0.07 % of each core. It can
+   delay an interrupt by 14 µs, which is more than the 10 µs that the kernel allows itself.
 5. **The 24-hour run of K-02 on one core before step 2**?
 6. **How much may the thread switch grow** for programs with the second core? The limit is 5 µs. With the four sections of today, 4.4 to 5.2 µs are expected, so it can miss
    it. Recommended: first join them into one section, which should give 4.1 to 4.3 µs, and then decide with the measured number.

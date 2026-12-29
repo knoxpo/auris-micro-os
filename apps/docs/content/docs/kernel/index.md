@@ -47,10 +47,10 @@ So a program does not name the kernel itself. Two things are only in `auris-kern
 - [Measured speed and memory](performance.md): the numbers, with their limits
 - [Ports](ports.md): what the kernel asks of a chip
 - [Flash windows](flash-windows.md): why the system stands still while flash is written
-- [The second core](second-core.md): one function on core 1 of the ESP32, so far only tried in the emulator
+- [The second core](second-core.md): one function on core 1 of the ESP32
 
 ## What is not there yet
 
-- **Threads on the second core.** The kernel runs on one core. [One function without the kernel](second-core.md) can run on the other one, and that was only tried in the emulator.
+- **Threads on the second core.** The kernel runs on one core. [One function without the kernel](second-core.md) can run on the other one, and nothing watches it there yet.
 - **A second port.** The ESP32 is the only one. The kernel also builds for RISC-V, but no RISC-V chip runs it.
 - **The 24-hour stress run.** The longest so far took 30 minutes and found no fault.
