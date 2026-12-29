@@ -241,7 +241,7 @@ You type as before: [`auris shell`](../cli/shell.md) signs by itself. The device
 - **There is no plain prompt.** A terminal cannot sign, so Enter does nothing.
 - **A session ends** one minute after it was opened, whatever happens in it, or at a restart. A command that runs then goes on. `auris shell` opens a new one after half a minute, and signs in again by itself.
 - **After a wrong signature,** the device rests for a second.
-- **The random bytes** come from noise in the radio, or in the ADC while the radio is off. A program can read voltages beside it: a reading waits until the bytes are there. If something else holds the ADC, nobody can sign in, and `auris shell` says so. The first session without the radio gives the ADC its power, if no voltage was read before. Pins 36 and 39 then read low for about 80 ns. A button does not notice it, but nobody has tested a [serial line](../drivers/serial-lines.md) there, and `auris` does not warn of it.
+- **The random bytes** come from noise in the radio, or in the ADC while the radio is off. A program can read voltages beside it: a reading waits until the bytes are there. If something else holds the ADC, nobody can sign in, and `auris shell` says so. The first session without the radio gives the ADC its power, if no voltage was read before. Pins 36 and 39 then read low for about 80 ns. A button does not notice it, but nobody has tested a [serial line](../drivers/serial-lines.md), an SPI input or a pulse input there. With `release = "signed"`, `auris` warns of every input on them, with [HW-102](../boards/checks.md).
 
 ### What it does not do
 

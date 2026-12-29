@@ -110,3 +110,32 @@ fn everything_else_is_refused() {
         assert!(text.starts_with(&expected), "{text}");
     }
 }
+
+/// A signed shell takes random numbers from the ADC, so its start disturbs the same pins as an analog input.
+#[test]
+fn a_signed_shell_warns_of_every_input_that_the_adc_disturbs() {
+    let inputs = "[buses.uart2]\ntype = \"uart\"\nbind = { rx = 39 }\nbaud = 9600\n\
+        [buses.spi2]\ntype = \"spi\"\nbind = { sck = 18, miso = 36 }\n";
+    let pulses = "[devices.light]\ndriver = \"auris-pulse-input\"\nbind = { input = 39 }\n";
+    let warnings = |board: &str, settings: &str| {
+        let open = |file: &str| match file {
+            SETTINGS => Ok(format!("{APP}{settings}")),
+            "board.toml" => Ok(format!("{BOARD}{board}")),
+            _ => Err("no such file".to_owned()),
+        };
+        let project = read_with(open, TARGETS).unwrap_or_else(|r| panic!("{}", lines(&r.problems)));
+        project.warnings
+    };
+    let signed = "[services.shell]\nrelease = \"signed\"\n";
+    for (board, count) in [(inputs, 2), (pulses, 1)] {
+        let found = warnings(board, signed);
+        assert_eq!(found.len(), count, "{}", lines(&found));
+        for warning in found {
+            assert_eq!(warning.code, Some("HW-102"));
+            assert!(warning.text.contains("signed shell"), "{warning}");
+        }
+        for settings in ["", "[services.shell]\nrelease = \"off\"\n"] {
+            assert_eq!(lines(&warnings(board, settings)), "");
+        }
+    }
+}

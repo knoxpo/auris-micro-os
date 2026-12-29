@@ -34,7 +34,7 @@ Mistakes in the format itself, such as an unknown setting, are refused too, but 
 | Code | Warns about |
 |---|---|
 | HW-101 | A pin that decides how the chip starts |
-| HW-102 | An input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |
+| HW-102 | An input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC or with a signed shell in a release |
 | HW-103 | A bus without `pull_up_ohms` |
 
 Each check has one example that passes and one that fails, in the tests of `tools/board`.

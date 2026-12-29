@@ -324,7 +324,7 @@ another pin, such as GPIO4`.
 | HW-009 | Pull-up resistors that are too low or too high for the bus |
 | HW-010 | More PWM outputs, PWM frequencies or pulse inputs than the chip has |
 | HW-101 | Only warns: a pin that decides how the chip starts |
-| HW-102 | Only warns: an input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |
+| HW-102 | Only warns: an input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC or with a signed shell in a release |
 | HW-103 | Only warns: a bus without `pull_up_ohms` |
 
 Each has at least one example that passes and one that fails, in [its tests](../tools/board/tests/checks).

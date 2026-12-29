@@ -102,6 +102,8 @@ struct Checker<'a> {
     claims: Vec<Claim>,
     /// Every number in the file that could be a pin, so that no advice names one of them.
     mentioned: Vec<i64>,
+    /// Whether a release has a shell that asks for signatures. It takes random numbers from the ADC.
+    signed_shell: bool,
     warnings: &'a mut Vec<Problem>,
     open: &'a dyn Fn(&str) -> Result<String, String>,
 }
@@ -111,6 +113,7 @@ pub fn board(
     file: &File,
     open: &dyn Fn(&str) -> Result<String, String>,
     target: &Target,
+    signed_shell: bool,
     problems: &mut Vec<Problem>,
     warnings: &mut Vec<Problem>,
 ) -> Option<Board> {
@@ -145,6 +148,7 @@ pub fn board(
         target,
         claims: console.collect(),
         mentioned,
+        signed_shell,
         warnings,
         open,
     };
@@ -164,7 +168,7 @@ pub fn board(
             Err(problem) => keep(problem),
         }
     }
-    if later.adc {
+    if later.adc || signed_shell {
         checker.warnings.append(&mut later.glitches);
     }
     Some(Board {
@@ -332,12 +336,18 @@ impl Checker<'_> {
         Ok(())
     }
 
-    /// Warns of an input that the ADC disturbs, if the board turns out to use the ADC.
+    /// Warns of an input that the ADC disturbs, if the board turns out to use the ADC or a release has a signed
+    /// shell.
     fn glitch(&self, bind: &Section, key: &str, name: &str, later: &mut Later) {
         let pin = bind.integer(key).and_then(|n| u8::try_from(n).ok());
         if let Some(pin) = pin.filter(|pin| self.target.pins.adc_glitch.contains(pin)) {
+            let user = if self.signed_shell {
+                "the signed shell of a release uses the ADC while the radio is off"
+            } else {
+                "this board uses the ADC"
+            };
             let text = format!(
-                "{name} is on GPIO{pin}, which sees a short false pulse when the ADC powers up, and this board uses the ADC{}",
+                "{name} is on GPIO{pin}, which sees a short false pulse when the ADC powers up, and {user}{}",
                 self.advice(Use::Input)
             );
             later.glitches.push(bind.problem(key, Some("HW-102"), text));
