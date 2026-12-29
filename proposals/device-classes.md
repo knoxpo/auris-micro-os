@@ -1,7 +1,7 @@
 # Proposal: one interface for each kind of device
 
-Status: **proposed** on 29 December 2026, and not agreed yet. Nothing of it is built. The [open
-decisions](#open-decisions) are at the end. The main points were [tried in code](#what-was-tried) outside this
+Status: **agreed on 29 December 2026**, with the recommendation in each of the [twelve decisions](#open-decisions) at the
+end. Nothing of it is built yet. The main points were [tried in code](#what-was-tried) outside this
 repository, only on the computer and in the emulator. **No real sensor and no real light was used.**
 
 ## What it is for
@@ -508,6 +508,8 @@ The number of the wrong model, and `signal` and `ambient` of the distance, are o
 Version 1.0 of the crate is published only after step 6. Until then it can change, and so can the drivers.
 
 ## Open decisions
+
+All twelve were decided on 29 December 2026, each as recommended here.
 
 | | Question | Recommendation |
 |---|---|---|
