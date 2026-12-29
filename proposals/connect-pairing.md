@@ -864,7 +864,7 @@ At every other point, and at every point of the second phone, of a phone that co
 - `Door::prove` in `crates/connect/src/door.rs`. This is the one place with the order of the messages.
 - `CODE_ANSWER` and `Answer::Send` in `crates/pairing/src/code.rs`. The answer gets 16 bytes longer. A confirmation has to cover the
   ID, or somebody in the middle could change it: either the context has it, or the message gets an HMAC of its own.
-- The size of `Reply::Continue` in `crates/connect/src/desk.rs`. It has room for the answer of today.
+- The size of `Reply::proof` in `crates/connect/src/desk.rs`. It has room for the answer of today.
 - [The bytes](#the-bytes), the values in `label_code.txt` with the second version in Python, the phones of the tests, and
   the app, which has to store the ID and the key before it sends confirmP.
 
@@ -896,7 +896,7 @@ not change.
 | From the app | From the device |
 |---|---|
 | **With the label code:** `Prove` 00 | `Continue` 00, cost, salt. Or a refusal, before the person types |
-| `Prove` 01, shareP | `Continue` 01, shareV, confirmV. After 0.5 seconds, always |
+| `Prove` 01, shareP | `Continue` 01, shareV, confirmV. After 0.5 seconds, or a multiple of that if the calculation takes longer |
 | `Prove` 02, confirmP | `Proved` with the role, sealed |
 | **With a phone key:** `Prove` 10, phone ID, random | `Continue` 10, random, HMAC |
 | `Prove` 11, HMAC | `Proved` with the role, sealed |
@@ -921,8 +921,20 @@ lets go of the phone. It is used for:
 - the time limits, a phone that takes no packets, and the end of the connection itself;
 - `Proved` for a phone that has not subscribed to the replies. It would not count what follows.
 
-`Session::next` then says why. When another phone takes the place, or after `ForgetOthers`, the answer waits until the old connection is gone,
-at most 2 seconds. So the person who hears “done” can rely on it that the old phone is out.
+`Session::next` then says why.
+
+**What “done” means.** When another phone takes the place, or after `ForgetOthers`, the old phone is removed from flash first, and it
+cannot come back. The answer then waits until its session has ended the connection. That is at once if the program calls `Session::next` for it, also
+while the old phone takes no packets. **After 2 seconds the answer leaves anyway.** Then the old phone can still be connected, but only if the
+program does not call its session. The connection ends with the next call, before anything else of that phone is read.
+
+**The time limits wait for the door.** While the door works on a question of a phone, the connection of that phone does not end by its time limit.
+The door may be storing it just then. If the connection ended there, a first phone would be the owner without knowing it. After the
+answer the limit counts again. This gives no phone much more time, because the door gives a proof up 10 seconds after shareP.
+
+**The door takes turns.** It answers one question, and then does one piece of the calculation. The next question comes from the other phone, if it
+has one. So a phone that asks again and again cannot stop the pairing of another one. It can slow it down, and more than one piece may then not
+fit into 0.5 seconds.
 
 ### What the rest does
 
@@ -959,6 +971,11 @@ side themselves, for the label code with the package `spake2plus`.
 | A phone comes back | 14 | 39 | 0 |
 | The owner removes the others | 17 | 30 | 0 |
 
+- **After a review of the joining**, these were added, and each fails without its repair: the time of a phone ends while flash stores it; a
+  stranger asks without a pause while another phone pairs; a share that comes after the time of the one before it; several requests at once over a
+  slow radio; and the session of a removed phone, which waits for the radio. `crates/connect/src/tests.rs` has the turns at the desk, a wake-up that
+  a new phone took from the other one, and Bluetooth keys that stayed on the desk. The last one can only fail in an optimised build, so
+  `scripts/check.sh` runs these tests like that too.
 - **44 rules of the joining were broken on purpose**, one at a time: which phone has to go, what waits for what, the place and the new
   key in `Taken`, roles, seals, the end of a connection, and the desk between two connections. A test noticed 42. Seven of them only after the
   tests were improved. The other two change nothing, because a second place does the same: a message that does not open also ends the
@@ -970,8 +987,8 @@ measures the stack and the times, and looks for secrets in the whole memory. [Th
 | In the emulator, not on a board | |
 |---|---|
 | Stack of the Bluetooth thread | 12,348 bytes |
-| Stack of the thread of the door | 10,668 bytes |
-| `Desk` and `Door` in memory | 1,016 and 1,496 bytes |
+| Stack of the thread of the door | 10,812 bytes |
+| `Desk` and `Door` in memory | 960 and 1,488 bytes |
 | The longest that the door works without a stop | 58 ms |
 | Longest wait of a thread between the two, during the calculation | 0.2 ms |
 | Answer to another question of the same phone, during the calculation | 0.2 ms at most |
@@ -980,8 +997,13 @@ measures the stack and the times, and looks for secrets in the whole memory. [Th
 Nothing secret was left after a phone was gone in the calculation, before `Proved`, after pairing, and after it came back. While
 it is connected, only its keys inside AES are there.
 
-**What that search does not see:** single words of the keys inside AES. `seal-test` looks for those. Nor the keys of Bluetooth
-itself, which the host has to keep.
+**What that search does not see:** single words of the keys inside AES. `seal-test` looks for those.
+
+**The keys of Bluetooth stay in memory.** The host has to keep them while it knows the phone, and the desk only passes them on. The test looks
+for the key of its phone on the desk, and it is not there, neither while the phone is known nor after a factory reset. In the whole memory it was in 32 places
+before the reset and in 25 after it. Those are the stacks, the memory of the Bluetooth host, and the simulated phone, which shares this memory and still
+has its key. The test cannot tell them apart. So a removed Bluetooth key can stay in RAM until the next start. A factory reset asks for a
+restart, `ForgetOthers` does not.
 
 ### Missing
 

@@ -103,7 +103,8 @@ The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/m
   to flash can take longer.
 - **`reset`** is the factory reset. It ends the connections and removes all phones. `clear` removes the settings of the product. It
   is called again at the next start if the power goes in the middle. Restart the device afterwards.
-- **If a phone loses its place**, its connection ends, with `Ended::Removed`.
+- **If a phone loses its place**, its connection ends, with `Ended::Removed`. That happens in `next`. The other phone hears “done” when it is gone,
+  but after 2 seconds in any case.
 - **Leave a `Session` and the `Desk` in their place.** They hold keys, and Rust does not clear the old place when it moves a value.
 - **Call `next` again and again.** Everything is sent in there, and there the time is measured. A program that
   stops calling it keeps the phone and its place.
@@ -112,7 +113,7 @@ The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/m
   the Bluetooth error 0xFD and takes nothing. The app can subscribe and then say Hello again.
 - **Answers:** `session.answer` for a short one, `session.write` for what `reply`, `State::next` or `tell` write,
   and `session.telemetry` for `Readings::next`. The last two do nothing for a phone without a proof. All three say
-  whether there was room. If not, try again after `Next::Sent`.
+  whether there was room. Right after `receive` has given a request, there is room for one answer. At other times, try again after `Next::Sent`.
 - **If the program always has something to send,** it and the phone take turns.
 - **After the end** nothing is left of the connection. A phone that comes back starts from the beginning.
 - **When a phone may pair** is decided by the door. A program with a door does not call `allow_pairing_until`, `know` or `take_new_keys`.

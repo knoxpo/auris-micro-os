@@ -560,9 +560,10 @@ channel is needed for that.
 | Turn of the phone that waits for a lease | 2 s after the time that it was told | Every phone can get the lease |
 
 **The limits for encryption, Hello and the proof are built** in `crates/connect`, which disconnects the phone.
-No phone can end the last stage yet, so the device ends each connection after at most 95 seconds. The place is free
+A phone that proves nothing is disconnected after at most 95 seconds. If the device works on a part of its proof just then, the
+connection ends with the answer, because the device may be storing the phone. The place is free
 when the controller confirms that. A phone that does not answer can delay it by its supervision timeout, which it
-chooses and which Bluetooth limits to 32 seconds. The 10 seconds within the proof wait for the proof. Two limits were
+chooses and which Bluetooth limits to 32 seconds. The 10 seconds within the proof are built in `crates/pairing`. Two limits were
 added:
 
 | Time | Default | Then |
