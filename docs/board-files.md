@@ -256,8 +256,8 @@ for each single `read`, `write` and `flush`, and `read_exact` and `write_all` ma
 - SPI with any real device. `spi-test` passes on the ESP32 with nothing connected.
 - PWM, pulse inputs and 1-Wire with real parts. `scripts/run.sh pulse-test 60 "pulse tests done"` passes on the
   ESP32, with nothing connected.
-- All of these at once. `scripts/run.sh io-test 90 "io tests done"` tests that, with nothing connected. PWM, pulse
-  inputs and 1-Wire were right in it, and serial lines were not.
+- All of these at once with real parts. `scripts/run.sh io-test 90 "io tests done"` passes on the ESP32, with nothing
+  connected. I2C only hears there that nobody answers.
 
 The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
 all of these devices.

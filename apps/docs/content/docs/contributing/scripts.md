@@ -52,9 +52,9 @@ code:
 | `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
-| `scripts/run.sh uart-test 120 "uart tests done"` | Tests [serial lines](../drivers/serial-lines.md) on UART1 and UART2, with nothing wired to the board. It passes on the ESP32 |
+| `scripts/run.sh uart-test 120 "uart tests done"` | Tests [serial lines](../drivers/serial-lines.md) on UART1 and UART2, with nothing wired to the board |
 | `scripts/run.sh pulse-test 60 "pulse tests done"` | Tests PWM, pulse capture and 1-Wire, with nothing wired to the board |
-| `scripts/run.sh io-test 90 "io tests done"` | Uses UART, SPI, PWM, pulse capture, 1-Wire and I2C at once, with nothing wired to the board, and prints how much stack each thread used. It has not passed on the ESP32 yet |
+| `scripts/run.sh io-test 90 "io tests done"` | Uses UART, SPI, PWM, pulse capture, 1-Wire and I2C at once, with nothing wired to the board, and prints how much stack each thread used |
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |

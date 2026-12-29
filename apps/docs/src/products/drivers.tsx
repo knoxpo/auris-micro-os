@@ -73,7 +73,7 @@ export default function Drivers() {
 
       <Section
         title="What there is to begin with"
-        text="They pass their tests with simulated parts. None has met a real part yet, so nobody has measured how exact a distance or a voltage is. PWM, pulses and 1-Wire pass their test on the ESP32 with nothing connected."
+        text="They pass their tests with simulated parts. None has met a real part yet, so nobody has measured how exact a distance or a voltage is. PWM, pulses, 1-Wire, SPI and serial lines pass their tests on the ESP32 with nothing connected."
       >
         <Points
           points={[

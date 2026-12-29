@@ -111,7 +111,7 @@ fn check(cx: &ThreadCx, battery: &mut VoltageInput) {
 ::api drivers/ds18b20/src/lib.rs Temperature
 
 ::api drivers/ds18b20/src/lib.rs Error as TemperatureError
-**Serial lines.** The board module has one of these for each UART that the board file names. [Serial lines](../serial-lines.md) shows them in use, and says that **they have not run on the ESP32 yet**.
+**Serial lines.** The board module has one of these for each UART that the board file names. [Serial lines](../serial-lines.md) shows them in use, and says what was tested. **No real device was tried yet.**
 
 ::api crates/auris/src/wiring/uart.rs Uart
 - Uart: UART1 or UART2, with its pins, its speed and its frame from the board file.

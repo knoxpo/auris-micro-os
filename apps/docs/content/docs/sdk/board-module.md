@@ -58,4 +58,4 @@ A thread owns the device and passes its `&cx`, so that other threads run while t
 
 ## What was tested
 
-`board-test` uses the bus, the analog input and the drivers through the module. It passes on the ESP32, with nothing wired to the pins. PWM, pulses, 1-Wire, SPI and serial lines have tests of their own, which pass there too.
+`board-test` uses the bus, the analog input and the drivers through the module. It passes on the ESP32, with nothing wired to the pins. PWM, pulses, 1-Wire, SPI and serial lines have tests of their own, which pass there too. **No real part was ever connected.**

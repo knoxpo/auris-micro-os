@@ -20,7 +20,7 @@ code:
 
 The [board file](../boards/board-files.md) names the driver of each device, and the [board module](board-module.md) hands the device to your program. [Devices in detail](../drivers/reference/devices.md) has every call, result and error.
 
-**No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured. PWM, pulses and 1-Wire pass their own test on the ESP32, also with nothing connected.
+**No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured. PWM, pulses, 1-Wire and SPI pass their own tests on the ESP32, alone and all at once, also with nothing connected.
 
 The examples on this page use devices named `bell`, `light`, `distance`, `battery`, `clock` and `display`.
 

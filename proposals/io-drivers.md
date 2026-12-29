@@ -5,7 +5,8 @@ built, with the temperature sensor DS18B20 as the first driver on top. Their tes
 simulated registers. All five also pass their tests on an ESP32 of chip revision 3.1, with nothing connected.
 The first run there failed. What was wrong is in the part [about UART](#what-the-esp32-showed-about-uart),
 in [the one about SPI](#spi), and [at the end](#what-the-first-run-on-the-esp32-showed) for the other three.
-**No real part was tried.**
+After the repairs, all tests passed twice in a row, with [these results](../benchmarks/io-drivers-esp32.txt).
+**No real device was ever connected.**
 
 Building them changed this page. [What was wrong before](#what-building-changed) is at the end.
 
@@ -434,8 +435,10 @@ At the end it prints how much of each stack was used, and how much of the proces
 too little of this hardware, so nearly all of it fails there. It did show that the program ends, and that
 each second user was refused, 300 of 300 times.
 
-On the ESP32, PWM with pulse capture and 1-Wire were right in every part of `io-test`: more than 2800 and 7000
-rounds, and none was wrong. UART failed in that run, so the whole test has not passed yet.
+On the ESP32, `io-test` passes with all repairs together, twice in a row, with
+[these results](../benchmarks/io-drivers-esp32.txt). With everything at work, 49 % of the processor were left. No
+round was wrong, and 300 of 300 second users were refused. It does not show everything: I2C only sends an address there
+and hears that nobody answers, only SPI2 and UART1 are reset, and the panic is only its first function.
 
 On the computer, a test starts, resets and stops each block, and compares both shared registers bit by bit:
 nobody else's clock or reset changes.
@@ -464,8 +467,8 @@ and sleeps, and calls each function of the driver once. It was built and not run
 - The stack is the deepest chain of calls in the built program, from its own function on. The empty
   program has 224. Calls through a pointer and a panic are not in it, so it is a lower limit. The handlers have their own stack,
   and take up to 192 bytes there. `io-test` prints what is really used on the ESP32.
-- The threads of `io-test` also hold their own buffers, 200 to 600 bytes. In the emulator, the most that one used
-  was 1488 bytes with SPI and 944 with any other. Many steps fail early there, so on the ESP32 it can be more.
+- The threads of `io-test` also hold their own buffers, 200 to 600 bytes. On the ESP32, the most that one used
+  was 1552 bytes with SPI and 1072 with any other, which is UART.
 - A program with one serial line has the buffer of that port only. That was measured too with
   `page-examples`, which uses the port in several functions.
 - `hello`, `buttons` and the bootloader are the same to the byte as before the drivers.
