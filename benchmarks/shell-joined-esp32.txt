@@ -52,6 +52,14 @@ radio-start   ended with ok. The controller ran after 225 ms with stored calibra
 bluetooth     the controller ran after 216 ms. It said that a phone can see it, and ran for 60 seconds. No phone connected
 bench         starts. All 7 devices are missing, as they should be with nothing wired
 
+OPENING THE CABLE WHILE THE LOG SENDS, a day later. Only the `auris` command on the computer has changed for it
+A second run of shell_test.sh board failed one check of 171: a person saw a part of a log frame as text. What arrives
+while the port gets its speed is damaged, so a frame can come without its zero bytes. `auris shell` now drops the
+first 100 ms after opening, and the rest of a frame that began before. Opened 10 times each beside the log, the
+command without the 100 ms showed such a rest 4 times, and the new one never. After that, all 171 checks passed.
+During that last run, writing one of the programs hung for 10 minutes. It was stopped by hand, and the script
+tried again by itself. The cause is not known. The cable may have been out.
+
 Not tested: a phone that connects to `bluetooth` with this code, a new calibration of the radio with it, a radio that
 starts while the shell takes random numbers from the ADC, Lite and Nano on the ESP32 with this code, a project of its
 own with `auris flash --release` on the ESP32, the level of a pin before `restart`, and a serial terminal that a
