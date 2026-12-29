@@ -4,7 +4,8 @@
 #                                what it says. check.sh runs this
 #   mac_phone_test.sh board      over the radio, with the ESP32. A PERSON HAS TO BE AT THE MAC. The first time, macOS asks
 #                                whether the bridge may use Bluetooth. ERASES the program and the phones on the board
-# docs/mac-as-phone.md has the steps for the person. Its last line is "phone test done over the radio, all passed".
+# docs/mac-as-phone.md has the steps for the person. Its last line is "phone test done over the radio, all passed",
+# or "phone test done, FAILED".
 # PORT chooses the board if there are several.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -53,7 +54,8 @@ if [ "$where" = board ]; then
 
 >>> PLEASE STAY AT THIS MAC for the next minutes. Keep the board within about a metre.
 >>> 1. If macOS asks whether "Auris Phone Bridge" may use Bluetooth, that is for the owner of the Mac to decide.
->>>    Nothing works without it. If you refuse, the test ends, and nothing else happens.
+>>>    Nothing works without it. If you refuse, the test ends. The program on the board has been
+>>>    replaced by then. Its phones and settings are only removed after a yes.
 >>> 2. If macOS shows a window about connecting or pairing with "Lamp", accept it within 30 seconds.
 >>> 3. If a line here asks for the button BOOT, press it on the board. Normally the USB cable does that.
 >>> The label code is known to everyone. This board is only for tests, and nothing here is reviewed.
@@ -66,6 +68,19 @@ fi
 cargo build --locked -p auris-phone --target-dir target/host
 cargo build --locked -p auris --example phone_stand_in --features connect --target-dir target/host
 "$phone" --stand-in "$stand_in"
+
+# A factory reset that leaves something behind has to show.
+# Usage: left_behind <mode of the stand-in> <text in the reason>
+left_behind() {
+  local out code=0
+  out=$("$phone" --stand-in "$stand_in" "$1" 2>&1) || code=$?
+  [ "$code" -eq 1 ] && tail -2 <<<"$out" | head -1 | grep -F "FAIL " | grep -qF "$2" &&
+    [ "$(tail -1 <<<"$out")" = "phone test done, FAILED" ] ||
+    { echo "$out"; fail "nobody noticed the reset that $1"; }
+  echo "ok   a factory reset that $1 is noticed"
+}
+left_behind keeps-all OwnersPlace
+left_behind keeps-name "the device still has a name after the reset"
 
 # Each line of the stand-in once in each kind of damage. The phone has to notice every one of them.
 lines=0 noticed=0 harmless=0

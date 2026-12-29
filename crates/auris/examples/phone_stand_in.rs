@@ -5,6 +5,11 @@
 //! `phone_stand_in <line> <damage>` damages one of its lines, counted from 0. See [`Damage`].
 //! `phone_stand_in pressed` presses its button before each connection. Then `auris-phone` can ask `mac_phone.py` for it,
 //! as with a real board.
+//!
+//! At its start, the device has an owner and a name, which the factory reset has to remove. The owner has the address of
+//! the phone that comes, and other Bluetooth keys: somebody has removed the lamp in the settings of the phone.
+//! `phone_stand_in keeps-all` says that the reset is done and does nothing, and `phone_stand_in keeps-name` removes only
+//! the owner. Only with `pressed` the device knows nobody, because nobody tells it to reset then.
 
 use std::{
     io::{Read, Write, stdin, stdout},
@@ -25,11 +30,12 @@ use auris::{
     embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
     embassy_time::Timer,
 };
+use auris_pairing::{PHONES, Role, read_phones, set_name};
 use auris_phone::{
     Link, Value,
     lines::{Lines, Order, Said},
 };
-use auris_storage::Storage;
+use auris_storage::{Key, Owner, SYSTEM_OWNERS, Storage};
 
 #[path = "../../../examples/esp32/connect/src/label.rs"]
 #[allow(dead_code)]
@@ -116,10 +122,35 @@ async fn serve(device: &LampDevice<'_>) {
     }
 }
 
+fn mode() -> String {
+    std::env::args().nth(1).unwrap_or_default()
+}
+
+/// Stores an owner and a name, as if they were from an earlier time.
+fn remember_somebody(storage: &mut Storage, flash: &mut Disk) {
+    // The role, the ID and the phone key. Then the Bluetooth keys: format, kind of address, address and two keys.
+    let mut record = vec![Role::Owner as u8];
+    record.extend([[3; 16], [4; 16], [5; 16]].concat());
+    record.extend([1, 0]);
+    record.extend(User::new(1).person.own);
+    record.extend([[1; 16], [6; 16]].concat());
+    let place = Key::pairing(Owner::new(SYSTEM_OWNERS + 2, 1), 1, record.len());
+    storage.set(flash, &place, &record).unwrap();
+    set_name(storage, flash, "an old name").unwrap();
+    let mut phones = [const { None }; PHONES];
+    read_phones(storage, flash, &mut phones).unwrap();
+    let first = phones[0].as_ref().expect("the record has another form");
+    assert_eq!(first.role, Role::Owner);
+}
+
 #[auris::task]
 async fn who_may_come_in() {
+    let mode = mode();
     let mut flash = Disk::new();
     let mut storage = Storage::open(&mut flash, &LAYOUT).unwrap();
+    if mode != "pressed" {
+        remember_somebody(&mut storage, &mut flash);
+    }
     let device = DeviceId::from_random(label::DEVICE).unwrap();
     let record = CodeRecord::new(&label::RECORD).unwrap();
     let door = Door::open(&DESK, &mut storage, &mut flash, device, record, |_, _| {
@@ -135,10 +166,18 @@ async fn who_may_come_in() {
                 door.button();
                 BUTTON_DONE.signal(());
             }
+            Either3::Third(()) if mode == "keeps-all" => BUTTON_DONE.signal(()),
             Either3::Third(()) => {
                 let reset = door.reset(&mut storage, &mut flash, |_, _| Ok(()));
                 reset.await.unwrap();
                 // The real device starts again here.
+                if mode == "keeps-name" {
+                    set_name(&mut storage, &mut flash, "an old name").unwrap();
+                }
+                let again = Door::open(&DESK, &mut storage, &mut flash, device, record, |_, _| {
+                    Ok(())
+                });
+                door = again.unwrap();
                 BUTTON_DONE.signal(());
             }
         }
@@ -175,7 +214,7 @@ impl Out {
     fn new() -> Self {
         let arguments: Vec<_> = std::env::args().skip(1).collect();
         let damage = match &arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-            [] | ["pressed"] => None,
+            [] | ["pressed" | "keeps-all" | "keeps-name"] => None,
             [line, damage] => {
                 let damage = match *damage {
                     "short" => Damage::Short,
@@ -187,12 +226,14 @@ impl Out {
                 };
                 Some((line.parse().unwrap(), damage))
             }
-            _ => panic!("usage: phone_stand_in [pressed | <line> <damage>]"),
+            _ => {
+                panic!("usage: phone_stand_in [pressed | keeps-all | keeps-name | <line> <damage>]")
+            }
         };
         Self {
             number: 0,
             damage,
-            presses: arguments == ["pressed"],
+            presses: mode() == "pressed",
         }
     }
 

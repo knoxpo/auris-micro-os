@@ -60,3 +60,12 @@ check_port() {
     return 1
   fi
 }
+
+# Keeps only printable characters, tabs and line ends of its input.
+printable() {
+  local at_once=
+  # Without a terminal behind it, `tr` keeps its output for a while, and a request to press a button comes too late. That of
+  # Linux has no option against it.
+  if LC_ALL=C tr -ucd a </dev/null >/dev/null 2>&1; then at_once=-u; fi
+  LC_ALL=C tr $at_once -cd "\11\12\40-\176"
+}

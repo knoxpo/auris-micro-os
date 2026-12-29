@@ -23,6 +23,10 @@ const CONNECTED: u64 = 80;
 const WRITTEN: u64 = 40;
 /// The device calculates for about half a second, and waits for flash.
 const REPLY: u64 = 15;
+/// The device ends a connection without a proof so long after Welcome.
+const PROOF: u64 = 60;
+/// This much of it is for the proof itself, after somebody has pressed the button.
+const PROOF_NEEDS: u64 = 15;
 /// The radio may lose a connection.
 const TRIES: usize = 3;
 
@@ -130,19 +134,30 @@ impl Bridge {
         self.connections.get() == 1
     }
 
-    /// Opens pairing for 60 seconds.
+    /// Opens pairing for 60 seconds. Nobody is connected, so there is time to press the button by hand.
     pub fn press(&self) -> Result<(), Bad> {
-        self.button(&Order::Press)
+        self.button(&Order::Press, "press")
     }
 
-    /// The device forgets all phones.
-    pub fn hold(&self) -> Result<(), Bad> {
-        self.button(&Order::Hold)
+    /// The same while the phone is connected without a proof. The device does not wait long for that.
+    pub fn press_for_proof(&self, welcome: Instant) -> Result<(), Bad> {
+        let left = seconds_to_press(welcome.elapsed());
+        self.button(&Order::Press, &format!("press {left}"))
     }
 
-    fn button(&self, order: &Order) -> Result<(), Bad> {
+    /// The device forgets all phones. Gives what was seen of that.
+    pub fn hold(&self) -> Result<&'static str, Bad> {
+        self.button(&Order::Hold, "hold")?;
+        Ok(match self.stand_in {
+            true => "the simulated device says that its factory reset is done",
+            false => "the device has started again after BOOT was held",
+        })
+    }
+
+    /// `script` is the order for `mac_phone.py`.
+    fn button(&self, order: &Order, script: &str) -> Result<(), Bad> {
         if !self.stand_in {
-            return ask_script(&order.line());
+            return ask_script(script);
         }
         self.order(order)?;
         match self.hear(REPLY)? {
@@ -240,6 +255,12 @@ impl Drop for Bridge {
         let _ = child.kill();
         let _ = child.wait();
     }
+}
+
+/// How long somebody may take to press the button, so long after Welcome.
+fn seconds_to_press(since: Duration) -> u64 {
+    // A second that has begun is gone.
+    (PROOF - PROOF_NEEDS).saturating_sub(since.as_secs() + 1)
 }
 
 fn unexpected(said: &Said) -> Bad {
@@ -341,6 +362,29 @@ impl Link for Radio<'_> {
         match self.hear(REPLY)? {
             Said::Reply(frame) => Ok((Value::Reply, frame)),
             other => Err(self.silent(unexpected(&other))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_press_leaves_time_for_the_proof() {
+        for (since, left) in [
+            (0, 44),
+            (900, 44),
+            (1_000, 43),
+            (43_999, 1),
+            (44_000, 0),
+            (90_000, 0),
+        ] {
+            assert_eq!(
+                seconds_to_press(Duration::from_millis(since)),
+                left,
+                "{since}"
+            );
         }
     }
 }

@@ -8,7 +8,7 @@
 //! It keeps its keys only in memory, and prints none.
 #![forbid(unsafe_code)]
 
-use std::{fs::File, io::Read, pin::pin, process::ExitCode, task};
+use std::{fs::File, io::Read, pin::pin, process::ExitCode, task, time::Instant};
 
 use auris_phone::{
     No, Talk,
@@ -187,11 +187,12 @@ fn refused<T>(app: &App<'_>, got: Result<T, No>, reason: Reason, what: &str) -> 
 async fn story(bridge: &Bridge) -> Result<(), Bad> {
     let no = |app: &App<'_>, no| app.link.why(no);
     println!("\n1. A device that knows nobody");
-    bridge.hold()?;
-    ok("the device has forgotten all phones and its name");
+    // Whether it has forgotten everything shows only later: this phone can become the owner, and there is no name.
+    ok(bridge.hold()?);
 
     println!("\n2. The first connection, before any proof");
     let (app, role) = connect(bridge, true).await?;
+    let welcome = Instant::now();
     must(
         role == Role::None as u8,
         "the device does not know this phone",
@@ -239,7 +240,7 @@ async fn story(bridge: &Bridge) -> Result<(), Bad> {
     )?;
 
     println!("\n4. The right label code");
-    bridge.press()?;
+    bridge.press_for_proof(welcome)?;
     let number = Number(random()?);
     let share = app.label_share(number, |_| {}).await;
     let (confirm, shared) = share.map_err(|error| no(&app, error))?;
@@ -251,6 +252,7 @@ async fn story(bridge: &Bridge) -> Result<(), Bad> {
         role == Role::Owner as u8,
         "this phone is the owner. The device said so in a sealed message",
     )?;
+    ok("so no older owner was left");
 
     println!("\n5. Read and write, sealed");
     let told = read(&app).await?;
@@ -259,10 +261,16 @@ async fn story(bridge: &Bridge) -> Result<(), Bad> {
         "it is the lamp of the example",
     )?;
     ok(&format!(
-        "its firmware is {}, and its name is {:?}",
-        told.firmware.map(|part| part.to_string()).join("."),
-        told.name
+        "its firmware is {}",
+        told.firmware.map(|part| part.to_string()).join(".")
     ));
+    if !told.name.is_empty() {
+        return Err(format!(
+            "the device still has a name after the reset: {:?}",
+            told.name
+        ));
+    }
+    ok("it has no name");
     let kept = Kept::from_label(&shared, DEVICE);
     app.ask(1, 3, &named)
         .await
