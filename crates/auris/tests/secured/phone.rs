@@ -349,6 +349,7 @@ impl<'a> App<'a> {
     }
 
     /// The host has confirmed every request. A phone may send the next one only then.
+    #[allow(dead_code, reason = "only `reconnect.rs` needs it")]
     pub fn may_throw(&self) -> bool {
         self.thrown.get() == 0
     }
