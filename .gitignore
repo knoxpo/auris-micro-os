@@ -1,6 +1,7 @@
 /target/
 .DS_Store
 /spikes/*/target/
+/examples/packages/*/target/
 /apps/docs/node_modules/
 /apps/docs/.source/
 /apps/docs/dist/

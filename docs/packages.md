@@ -155,3 +155,16 @@ temperature and humidity sensor. **C code shares the memory of the firmware and 
 
 A board file can only name the drivers of Auris so far. A program uses any other driver through
 `auris-i2c-device`, as [board files](board-files.md#any-other-device-on-a-bus) show.
+
+## A package for the registry
+
+[auris-bh1750](../examples/packages/bh1750) is a driver for a light sensor, made for the
+[registry](../proposals/private-registry.md). It is not in the workspace of this repository and does not
+depend on it. It has its own version, `Cargo.lock` and licence files, because `auris publish` packs only what
+is in the folder of the package. Copy it to start a driver of your own. **No real sensor was ever connected to
+it.** Its tests use a simulated one.
+
+```bash
+cd examples/packages/bh1750
+cargo test                      # on this computer. Needs no compiler for the ESP32
+```

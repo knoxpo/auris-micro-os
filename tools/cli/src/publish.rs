@@ -1172,7 +1172,8 @@ mod tests {
         }
     }
 
-    /// The names of all packages below this folder.
+    /// The names of all packages of Auris below this folder. One that is made for the registry is not part
+    /// of Auris, and has to have a name that the registry takes.
     fn packages(folder: &Path, names: &mut Vec<String>) {
         for entry in fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
@@ -1184,10 +1185,16 @@ mod tests {
             } else if file == "Cargo.toml" {
                 let manifest = fs::read_to_string(&path).unwrap();
                 let manifest: toml_edit::DocumentMut = manifest.parse().unwrap();
-                let name = manifest
-                    .get("package")
-                    .and_then(|p| p.get("name")?.as_str());
-                names.extend(name.map(str::to_owned));
+                let Some(package) = manifest.get("package") else {
+                    continue;
+                };
+                let name = package["name"].as_str().unwrap();
+                let publish = package.get("publish").and_then(|p| p.as_array());
+                if publish.is_some_and(|p| p.iter().any(|r| r.as_str() == Some(REGISTRY))) {
+                    assert_eq!(check_name(name, "auris-"), [""; 0]);
+                } else {
+                    names.push(name.to_owned());
+                }
             }
         }
     }
