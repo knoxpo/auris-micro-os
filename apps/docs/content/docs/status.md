@@ -6,7 +6,7 @@ code: [docs/roadmap.md, docs/branches.md]
 
 # Where the project stands
 
-The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 29 December 2026.
+The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 30 December 2026.
 
 | Phase | State | Where |
 |---|---|---|

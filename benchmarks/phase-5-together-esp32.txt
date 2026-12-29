@@ -9,6 +9,8 @@ scripts/run.sh io-test 120 "io tests done"               10 pass
 scripts/run.sh kernel-test 90 "kernel tests done"        29 pass, 0 skipped. 1,019,999 switches after 1,020,000 interrupts
 scripts/run.sh chip-test 30 "chip tests done"            36 pass. Without HOST=chip_test.py, so without serial input
 scripts/update_test.sh board                             20 pass
+In io-test and in shell_test.sh, the first connection to write a program failed once. The script tried again by itself,
+and that worked. The cause is not known.
 The first and the last one cannot see whether something behind the profile was written. Only the emulator shows that.
 
 IN ESPRESSIF'S EMULATOR, which is not hardware, each once, and each passed at its first run
