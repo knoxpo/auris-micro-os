@@ -151,7 +151,7 @@ longest_us = 12000              # the longest level inside a signal
 | `TimedOut` | No signal came, or it did not end by the deadline |
 | `TooLong` | It had more than 255 levels, or more than the buffer holds. There is never a part of a signal |
 
-`longest_us` is 10 to 98,000, and 20,000 if it is not there. A smaller one measures finer: up to 409 the step is 12.5 ns, and at 98,000 it is 3 us. Pulses below 1 us are taken for noise. Between two calls nothing is measured, so a program has to check the start and the length of what it gets. There can be two pulse inputs.
+`longest_us` is 10 to 98,000, and 20,000 if it is not there. A smaller one measures finer: up to 384 the step is 12.5 ns, and at 98,000 it is 3 us. Pulses below 1 us are taken for noise. Between two calls nothing is measured, so a program has to check the start and the length of what it gets. There can be two pulse inputs.
 
 ## A temperature
 

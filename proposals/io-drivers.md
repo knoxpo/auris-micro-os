@@ -77,7 +77,10 @@ that nothing overlaps:
 | Channels | For |
 |---|---|
 | 0 and 2, each with the memory of the next | The two pulse inputs, 256 levels each |
-| 4 and 5, 6 and 7 | The two 1-Wire buses, one channel to send and one to receive |
+| 4 and 5 | What the two 1-Wire buses receive |
+| 6 and 7 | What they send |
+
+The senders have to be the highest channels. See [what two 1-Wire buses did to each other](#what-the-esp32-showed-about-1-wire).
 
 ### Interrupts
 
@@ -174,8 +177,9 @@ the registers found the reasons.
 
 - **The addresses of the sender are the other way round.** After 126 bytes were written, the register
   `UART_MEM_TX_STATUS` had 254 in its low part and 131 in its high part, and the count was 123. So the low one
-  is where the next byte goes. In `UART_MEM_RX_STATUS` it is where the next byte is read. The TRM names the parts only
-  for the receiver, and the driver took them to be the same. So it read 123 waiting bytes as 5 and wrote on, and the
+  is where the next byte goes. In `UART_MEM_RX_STATUS` it is where the next byte is read. For the sender, the TRM 5.9 shows it the
+  other way round: register 19.24 has the write address in the high part. The measurement says that this is wrong,
+  and the driver had it as the TRM shows it. So it read 123 waiting bytes as 5 and wrote on, and the
   chip drops what it has no room for. Texts of up to 126 bytes were right, and so was one byte at a time in the
   flash window.
 - **A reset does not empty the sender completely.** A port was dropped with 80 bytes left. After the reset the count was
@@ -321,8 +325,8 @@ if something else starts it.
 time of up to 127 periods, and from them the period and the frequency.
 
 - **Limits.** `longest_us` can be 10 to 98,000, and is 20,000 if it is left out. A level has 15 bits (TRM
-  30.2.2), so the step is the smallest multiple of 12.5 ns that fits: 12.5 ns up to 409 us, 0.6 us for
-  20,000, and 3 us at the end. Two inputs, and 255 levels in one signal. Pulses below 1 us are taken for
+  30.2.2), so the step is the smallest multiple of 12.5 ns that fits: 12.5 ns up to 384 us, 0.6 us for
+  20,000, and 3 us at the end. It leaves 25 us of room above `longest_us`, for the reason below. Two inputs, and 255 levels in one signal. Pulses below 1 us are taken for
   noise and ignored.
 - **Accuracy.** One step, and the crystal. Interrupts and the radio change nothing, because the hardware
   measures.
@@ -333,7 +337,12 @@ time of up to 127 periods, and from them the period and the frequency.
 - **Reading while another receiver runs.** A read of the RMT's memory destroys the word that it reads, if any receiver
   writes at that moment. The manual and the list of chip faults do not have this. A receiver writes about 1 us after
   an edge, because of its filter. So the driver looks at the pins of the others, reads only after 1.4 us without an
-  edge, and puts the end of their signals off meanwhile. It masks interrupts for that, up to 5 us at a time.
+  edge, and puts the end of their signals off meanwhile. It masks interrupts for that. That took up to 7 us at a
+  time, and 11 us with nothing in the cache of the flash.
+- **Levels a little over `longest_us`.** So while the other input or a 1-Wire bus is read, a signal can end later.
+  A level got up to 11.7 us longer that way on the ESP32. It then counts with its true length, or it ends the
+  signal, as it should. But a length has only 15 bits, and the step once left no room. With `longest_us` = 409, levels
+  of 410 us came out as pulses of 363 ns, in 240 of 400 tries. Now there is room for 25 us.
 - **Errors.** `TimedOut` if no signal came, or if it did not end. `TooLong` if it had more levels than the
   hardware or the buffer holds. Then there are no numbers, and not half of them. The manual does not say
   clearly what the hardware does when its memory is full. On the ESP32 it stores nothing more. It also reports an
@@ -390,6 +399,28 @@ bind = { bus = "onewire0" }
   moments. The fast speed.
 - **Cost.** One line of level 1, together with pulse capture.
 
+### What the ESP32 showed about 1-Wire
+
+**Two threads with a bus each disturbed each other.** `io-test` had one thread for both buses, so they took turns,
+and nobody noticed. With two threads, bus 0 was wrong in 4 of 3920 rounds. The reason is
+in the memory of the RMT. If a receiver stores the end of its signal at the moment at which a sender takes a word, the word
+turns to 0, which means the end. The manual and the list of chip faults do not have this.
+
+It depends on the numbers of the channels. Each pair was tried 24,000 times, with the end of the received signal at each moment around the
+start of the other:
+
+| Sender | Receiver | Times that a word was destroyed |
+|---|---|---|
+| 4 | 5 or 7 | 128 and 131 |
+| 5 | 6 | 143 |
+| 6 | 7 | 126 |
+| 5 | 4 | 0 |
+| 6 or 7 | 0, 2, 4 or 5 | 0 |
+
+So only a receiver with a higher number does harm. The buses used to send on 4 and 6. Now they send on 6 and 7, above
+every receiver. After that, no round was wrong in 20 seconds with a thread for each bus. A
+test in `pulse-test` starts one bus just when the other ends: 12 of 12,000 tries were wrong before, and none now.
+
 ## Tests on the ESP32 with nothing connected
 
 The input of a pin stays on while the pin is an output. So one peripheral can listen to the pin that another
@@ -400,13 +431,14 @@ may be connected to the pins of the test**.
 |---|---|---|
 | UART | RX listens to the pin of TX, and UART2 to UART1 | Every byte value at 300, 9600, 115,200 and 921,600 baud, each parity and both stop bits. Wrong speed and wrong parity are noticed. No byte is lost at 115,200 baud while flash is written, and at 921,600 baud a loss is reported |
 | SPI | MISO listens to the pin of MOSI | Lengths 0, 1, 63, 64, 65 and 1000, in each mode, at 100 kHz and 10 MHz. Two threads with two devices, and only one chip select is ever low. Another thread reads the pins, and decodes the slow transfers as a device in that mode would. A controller that is held in reset is an error in time, and the next transfer works. `spi-test` does this, and passes on the ESP32 |
-| PWM | A pulse input listens to the pin | Period and high time at 50 Hz, 1 kHz, 25 kHz and 40 kHz. Duty 0 and full have no edge. Many duties within a few periods, at 10 Hz and 1 kHz: no pulse is wrong, and the last one counts. A second output with the same frequency does not change. The pin is off after a drop and in a panic |
-| Pulse capture | It listens to a pin that a timer sets, and to a PWM output | Known lengths from 10 us to 98 ms, 255 levels, one too many, no signal, and a signal that does not end |
-| 1-Wire | A pretended device on the same pin, as in `bus-test`: the pulls of the pin stand for the line and for the device | Reset with and without a device, a shorted line, every byte value, and the search with several addresses |
+| PWM | A pulse input listens to the pin | Period and high time at 50 Hz, 1 kHz, 25 kHz and 40 kHz. Duty 0 and full have no edge. Many duties within a few periods, at 10 Hz and 1 kHz: no pulse is wrong, and the last one counts. A second output with the same frequency does not change. Eight outputs at once with four frequencies are right. The pin is off after a drop and in a panic |
+| Pulse capture | It listens to a pin that a timer sets, and to a PWM output | Known lengths from 10 us to 98 ms, 255 levels, one too many, no signal, and a signal that does not end. A level a little over the longest is never a short pulse, also while the other input is read |
+| 1-Wire | A pretended device on the same pin, as in `bus-test`: the pulls of the pin stand for the line and for the device | Reset with and without a device, a shorted line, every byte value, and the search with several addresses. One bus begins just when the other ends |
 
 This shows our side. It does not show that a real part understands it, nor long wires, nor the true speed,
 because sender and receiver share one crystal. `pulse-test` also measures its pulses with the cycle counter of
-the processor, so that a wrong sender does not look like a wrong receiver. An error in both directions, such as a swapped bit order,
+the processor, so that a wrong sender does not look like a wrong receiver. A pulse that the test itself makes more than 3 us too
+long is an error too. An error in both directions, such as a swapped bit order,
 would also pass. So each driver has tests on the computer that compare the registers with numbers worked out
 by hand from the TRM, and its page says that no real part was tried until one was.
 
@@ -415,7 +447,7 @@ both ports joined outside of it, bytes went through the driver in both direction
 Most checks of `uart-test` fail there. A test there is worth little for timing, and does not count for the
 roadmap. SPI2 and SPI3 move no bytes there: 2 checks of `spi-test` pass and 22 fail.
 
-`examples/esp32/pulse-test` has the last three rows, and ends with one line. All of its 36 checks pass on the
+`examples/esp32/pulse-test` has the last three rows, and ends with one line. All of its 39 checks pass on the
 ESP32. The emulator has neither this LEDC nor this RMT: when the test had 34 checks, 26 of them failed there, and
 the 8 that passed mostly expect that nothing happens. So the emulator only shows that the program ends and that
 each wait has an end.
@@ -423,7 +455,7 @@ each wait has an end.
 ### All at once
 
 `examples/esp32/io-test` uses UART1, UART2, SPI2, SPI3, two PWM outputs, two pulse inputs, two 1-Wire buses
-and I2C at the same time, in six threads, also with nothing connected. Each output is heard by an input
+and I2C at the same time, in seven threads, also with nothing connected. Each 1-Wire bus has a thread of its own. Each output is heard by an input
 inside the chip, and every byte and every length is compared. Meanwhile
 
 - others ask for each block again and again, and have to be refused,
@@ -435,8 +467,11 @@ At the end it prints how much of each stack was used, and how much of the proces
 too little of this hardware, so nearly all of it fails there. It did show that the program ends, and that
 each second user was refused, 300 of 300 times.
 
-On the ESP32, `io-test` passes with all repairs together, twice in a row, with
-[these results](../benchmarks/io-drivers-esp32.txt). With everything at work, 49 % of the processor were left. No
+Until 29 December 2026, one thread had both 1-Wire buses, and they took turns. So what this page said about all at
+once was not shown for them. With a thread for each, [the test found a fault](#what-the-esp32-showed-about-1-wire).
+
+On the ESP32, `io-test` passes with all repairs together, with
+[these results](../benchmarks/io-drivers-esp32.txt). With everything at work, 41 % of the processor were left. No
 round was wrong, and 300 of 300 second users were refused. It does not show everything: I2C only sends an address there
 and hears that nobody answers, only SPI2 and UART1 are reset, and the panic is only its first function.
 
@@ -503,6 +538,8 @@ the processor as a second way. The first five were faults of the drivers, and th
 | With all drivers at work, about 1 of 500 rounds was wrong | A read of the RMT's memory while another receiver writes destroys the word | The driver reads when no other can write |
 | A pulse of the last signal came again | Started within a level and with one edge before the end, the hardware hands out an old length | The driver knows it by its level, and drops it |
 | A pulse of 10 us read 24 us | It was that long. The code that made it waited for the flash | That code is in RAM |
+| Found later by a review: a level a little over the longest came out as a pulse of 363 ns | Its end was put off while the other input was read, and the length began from 0 again | The scale leaves room for 25 us |
+| Found later by a review: with a thread for each 1-Wire bus, about 1 of 1000 rounds of bus 0 was wrong | A receiver with a higher channel destroys a word that a sender takes, when its signal ends | The senders have the highest channels |
 | The pretended 1-Wire device got nothing | Its handler was called twice for some edges, because the first call had not cleared them in time | It ignores a call without an edge |
 
 ## Questions

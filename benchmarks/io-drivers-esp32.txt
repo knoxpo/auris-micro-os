@@ -1,36 +1,49 @@
-UART, SPI, PWM, pulse capture, 1-Wire and I2C on the ESP32, after the repairs, 29 December 2026.
-Commit 6675f9ccc01a, profile micro. What came after it changes only pages and this file.
+UART, SPI, PWM, pulse capture, 1-Wire and I2C on the ESP32, after a review and the repairs, 29 December 2026.
+Commit 74bbdab4f96d, profile micro. Only pages were changed and not committed yet, so the tests print "-dirty".
 Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it. Outputs and inputs are joined inside
 the chip. No real device was ever connected to any of these drivers.
 
-Each test ran twice, one after the other, in this order. The two runs are the last ones.
+Each test ran once with this commit, in this order. Before that, each had passed twice with commit 6675f9ccc01a,
+which had two faults that those tests did not notice.
 
-                                                        first run, c3bce0d   run 1       run 2
+                                                        first run, c3bce0d   6675f9c     74bbdab
 scripts/run.sh board-test 20 "board tests done"         13 pass              13 pass     13 pass
 scripts/run.sh spi-test 30 "spi tests done"             1 failed             24 pass     24 pass
-scripts/run.sh pulse-test 60 "pulse tests done"         11 failed            36 pass     36 pass
+scripts/run.sh pulse-test 60 "pulse tests done"         11 failed            36 pass     39 pass
 scripts/run.sh uart-test 120 "uart tests done"          39 failed            69 pass     69 pass
-scripts/run.sh io-test 90 "io tests done"               6 failed             9 pass      9 pass
+scripts/run.sh io-test 120 "io tests done"              6 failed             9 pass      10 pass
 
-The tests changed too since the first run. One check of spi-test was wrong and measures something else now. The
-pulses of pulse-test were longer than it said. In io-test, the two serial ports had unlike parity. The proposal
-proposals/io-drivers.md says how each of these was measured. serial-lines-esp32.txt and spi-esp32.txt have more
-about these two.
+The two faults, both in the RMT:
+- A level a little over the longest one could look like a pulse of 363 ns, if the other input was read meanwhile.
+- Two threads with a 1-Wire bus each disturbed each other. The earlier io-test had one thread for both, so the
+  buses took turns. What this file said about all at once was not shown for them.
+The new checks fail with the old driver and pass with the new one:
+                                                        old driver           new driver
+  pulse-test, levels a little over the longest one      540 of 1200 wrong    0 of 1200 wrong
+  pulse-test, one bus begins just when the other ends   12 of 24000 wrong    0 of 24000 wrong
+  io-test, both 1-Wire buses for 20 seconds             4 of 7848 wrong      0 of 7855 wrong
+With the old driver, one more 1-Wire round was wrong beside all others.
+
+The other tests changed too since the first run. One check of spi-test was wrong and measures something else now.
+The pulses of pulse-test were longer than it said, and it now fails if they are. In io-test, the two serial ports
+had unlike parity. The proposal proposals/io-drivers.md says how each of these was measured. serial-lines-esp32.txt
+and spi-esp32.txt have more about these two.
 
 io-test: rounds in all of its parts together, with none wrong
-  UART1 and UART2             2788    2788
-  SPI2                        9988    9985
-  SPI3                       69168   69168
-  PWM and pulse capture       2854    2859
-  1-Wire                      7138    7136
-  I2C                        21630   21625
-SPI2 was stuck 5 times in each run, because the test held it in its reset 5 times.
+  UART1 and UART2             2788
+  SPI2                        9865
+  SPI3                       66685
+  PWM and pulse capture       2827
+  1-Wire 0                    8844
+  1-Wire 1                    8844
+  I2C                        21424
+SPI2 was stuck 5 times, because the test held it in its reset 5 times.
 
-Not tested: any real device, a long wire, another clock at the other end, these drivers beside the radio, more
-than two PWM outputs at once, the search on the second 1-Wire bus, data over I2C beside the others, and a real
-panic. The tests call the function that a panic calls first.
+Not tested: any real device, a long wire, another clock at the other end, these drivers beside the radio, a pulse
+of 98 ms, the search on the second 1-Wire bus, data over I2C beside the others, and a real panic. The tests call
+the function that a panic calls first.
 
-Output of board-test, run 2:
+Output of board-test:
 
 pass the board is there once
 pass light is off at first, which is low
@@ -45,13 +58,13 @@ Ok(Pressed) after 20057 us, then Err(TimedOut) and Ok(Released)
 pass stop is pressed and let go, not long enough for a long press
 no device in 100 and Ok(100) of 100 tries
 pass two threads on one bus, and nobody answers
-open pin of the battery: Ok(Reading { value: Voltage { millivolts: 1286, calibrated: true }, at: Instant(1145869) })
+open pin of the battery: Err(TooLow)
 pass the ADC reads the pin of the battery
 pass a pulse input without a signal gives up in time
 pass no temperature sensor answers
 board tests done, all passed
 
-Output of spi-test, run 2:
+Output of spi-test:
 
 spi test
 pass no device is selected at first
@@ -92,9 +105,11 @@ the levels after a panic: 0x026fee39, Ok(())
 pass a panic in a transfer selects nobody
 spi tests done, all passed
 
-Output of pulse-test, run 2:
+Output of pulse-test:
 
 pulse test
+24 of 24 right, and off after that: true
+pass eight outputs with four frequencies
 pass PWM at 50 Hz
 pass PWM at 1 kHz
 pass PWM at 25 kHz
@@ -127,6 +142,11 @@ pass a pulse far below 1 us is ignored, and the wait has an end
 pass a signal without an end
 pass the next signal is whole again
 pass nothing of the last signal comes again
+0 of 1200 levels wrong
+pass a level that is too long never looks short
+bus 1 begins at the end of bus 0: 0 and 0 of 12000 wrong
+bus 0 begins at the end of bus 1: 0 and 0 of 12000 wrong
+pass a bus is not disturbed by the end of the other
 pass the 1-Wire line is free at first
 pass nobody answers
 pass every byte comes back as it was sent
@@ -134,7 +154,7 @@ pass a line that stays low is shorted
 pass a device answers
 bytes: Ok(256)
 pass every byte goes to a device and back
-search in 59009 us: Ok([Some(Address([40, 1, 2, 3, 4, 5, 6, 158])), Some(Address([40, 1, 2, 3, 4, 5, 7, 192])), Some(Address([40, 255, 0, 0, 0, 0, 128, 196])), None])
+search in 59025 us: Ok([Some(Address([40, 1, 2, 3, 4, 5, 6, 158])), Some(Address([40, 1, 2, 3, 4, 5, 7, 192])), Some(Address([40, 255, 0, 0, 0, 0, 128, 196])), None])
 pass the search finds all three
 Address([40, 1, 2, 3, 4, 5, 6, 158]): Ok(Temperature { millicelsius: 25062 })
 Address([40, 1, 2, 3, 4, 5, 7, 192]): Ok(Temperature { millicelsius: -500 })
@@ -144,61 +164,71 @@ pass they are gone again
 pass the bus can be taken again
 pulse tests done, all passed
 
-Output of io-test, run 2:
+Output of io-test:
 
 io test
 pass every output is off at first
 each alone, for a second
   UART1 and UART2: 104 rounds, 0 wrong, 0 stuck
-  SPI2: 393 rounds, 0 wrong, 0 stuck
-  SPI3: 2864 rounds, 0 wrong, 0 stuck
+  SPI2: 394 rounds, 0 wrong, 0 stuck
+  SPI3: 2860 rounds, 0 wrong, 0 stuck
   PWM and pulse capture: 110 rounds, 0 wrong, 0 stuck
-  1-Wire: 281 rounds, 0 wrong, 0 stuck
-  I2C: 859 rounds, 0 wrong, 0 stuck
+  1-Wire 0: 198 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 198 rounds, 0 wrong, 0 stuck
+  I2C: 860 rounds, 0 wrong, 0 stuck
 pass each works alone
+both 1-Wire buses, for 20 seconds
+  1-Wire 0: 3927 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 3928 rounds, 0 wrong, 0 stuck
+pass two threads with a 1-Wire bus each
 all at once, for 10 seconds
   UART1 and UART2: 1030 rounds, 0 wrong, 0 stuck
-  SPI2: 3859 rounds, 0 wrong, 0 stuck
-  SPI3: 26685 rounds, 0 wrong, 0 stuck
-  PWM and pulse capture: 1090 rounds, 0 wrong, 0 stuck
-  1-Wire: 2748 rounds, 0 wrong, 0 stuck
-  I2C: 8338 rounds, 0 wrong, 0 stuck
-  49 % of the processor were left
+  SPI2: 3803 rounds, 0 wrong, 0 stuck
+  SPI3: 25657 rounds, 0 wrong, 0 stuck
+  PWM and pulse capture: 1086 rounds, 0 wrong, 0 stuck
+  1-Wire 0: 1894 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 1893 rounds, 0 wrong, 0 stuck
+  I2C: 8237 rounds, 0 wrong, 0 stuck
+  41 % of the processor were left
 pass all work at once
 others ask for the same blocks meanwhile
   UART1 and UART2: 309 rounds, 0 wrong, 0 stuck
-  SPI2: 1158 rounds, 0 wrong, 0 stuck
-  SPI3: 8001 rounds, 0 wrong, 0 stuck
-  PWM and pulse capture: 328 rounds, 0 wrong, 0 stuck
-  1-Wire: 825 rounds, 0 wrong, 0 stuck
-  I2C: 2505 rounds, 0 wrong, 0 stuck
+  SPI2: 1143 rounds, 0 wrong, 0 stuck
+  SPI3: 7710 rounds, 0 wrong, 0 stuck
+  PWM and pulse capture: 326 rounds, 0 wrong, 0 stuck
+  1-Wire 0: 569 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 569 rounds, 0 wrong, 0 stuck
+  I2C: 2475 rounds, 0 wrong, 0 stuck
   300 of 300 times refused
 pass a second user is refused, and disturbs nobody
 threads stand still for 5 ms again and again, as when flash is written
   UART1 and UART2: 501 rounds, 0 wrong, 0 stuck
-  SPI2: 1613 rounds, 0 wrong, 0 stuck
-  SPI3: 11126 rounds, 0 wrong, 0 stuck
-  PWM and pulse capture: 493 rounds, 0 wrong, 0 stuck
-  1-Wire: 1169 rounds, 0 wrong, 0 stuck
-  I2C: 3509 rounds, 0 wrong, 0 stuck
+  SPI2: 1597 rounds, 0 wrong, 0 stuck
+  SPI3: 10714 rounds, 0 wrong, 0 stuck
+  PWM and pulse capture: 468 rounds, 0 wrong, 0 stuck
+  1-Wire 0: 797 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 797 rounds, 0 wrong, 0 stuck
+  I2C: 3507 rounds, 0 wrong, 0 stuck
 pass all go on around flash windows
 SPI2 hangs five times
   UART1 and UART2: 278 rounds, 0 wrong, 0 stuck
-  SPI2: 1039 rounds, 0 wrong, 5 stuck
-  SPI3: 7192 rounds, 0 wrong, 0 stuck
+  SPI2: 1027 rounds, 0 wrong, 5 stuck
+  SPI3: 6934 rounds, 0 wrong, 0 stuck
   PWM and pulse capture: 294 rounds, 0 wrong, 0 stuck
-  1-Wire: 741 rounds, 0 wrong, 0 stuck
-  I2C: 2249 rounds, 0 wrong, 0 stuck
+  1-Wire 0: 512 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 512 rounds, 0 wrong, 0 stuck
+  I2C: 2222 rounds, 0 wrong, 0 stuck
 pass a reset of SPI2 repairs it and disturbs nobody else
 UART1 starts and ends again and again
   UART1 and UART2: 50 rounds, 0 wrong, 0 stuck
   UART1 and UART2: 516 rounds, 0 wrong, 0 stuck
-  SPI2: 1923 rounds, 0 wrong, 0 stuck
-  SPI3: 13300 rounds, 0 wrong, 0 stuck
-  PWM and pulse capture: 544 rounds, 0 wrong, 0 stuck
-  1-Wire: 1372 rounds, 0 wrong, 0 stuck
-  I2C: 4165 rounds, 0 wrong, 0 stuck
-  1648 starts
+  SPI2: 1901 rounds, 0 wrong, 0 stuck
+  SPI3: 12810 rounds, 0 wrong, 0 stuck
+  PWM and pulse capture: 543 rounds, 0 wrong, 0 stuck
+  1-Wire 0: 947 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 947 rounds, 0 wrong, 0 stuck
+  I2C: 4123 rounds, 0 wrong, 0 stuck
+  1647 starts
 pass starts and ends of UART1 disturb nobody, and not UART2 either
 pass a panic switches everything off
 stack of idle: 288 of 2048 bytes used
@@ -207,14 +237,15 @@ stack of uarts: 1072 of 4096 bytes used
 stack of spi2: 1552 of 4096 bytes used
 stack of spi3: 1552 of 4096 bytes used
 stack of waves: 960 of 4096 bytes used
-stack of one_wires: 752 of 4096 bytes used
+stack of one_wire0: 848 of 4096 bytes used
+stack of one_wire1: 848 of 4096 bytes used
 stack of i2c: 944 of 4096 bytes used
 stack of rest: 352 of 1024 bytes used
 stack of the handlers: 3712 bytes were never used
 pass every stack has room left
 io tests done, all passed
 
-Output of uart-test, run 2, without the 72 lines about each speed, parity and stop bits, which all passed:
+Output of uart-test, without the 72 lines about each speed, parity and stop bits, which all passed:
 
 uart test
 pass the line to the device is high from the start
@@ -239,7 +270,7 @@ pass with the wrong parity, every byte is reported and none handed out
 26 damaged and 0 good bytes
 pass the wrong speed is noticed
 pass at 115,200 baud, no byte is lost in a long flash window
-the shortest erase took 11121 us
+the shortest erase took 11175 us
 pass no byte is lost while flash is really erased
 then Err(Lost(Lost { buffer_full: 1488, fifo_full: 0, damaged: 0 }))
 pass at 921,600 baud, a full buffer is reported, with the number of bytes
