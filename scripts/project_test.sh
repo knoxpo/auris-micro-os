@@ -825,22 +825,17 @@ if grep -qF -e "$says_open" -e "$warns" "$work/text" "$work/other"; then fail "i
 cp Cargo.lock "$work/Cargo.lock"
 cp "$repo/Cargo.lock" Cargo.lock
 sed 's/"esp32"/"esp32", "shell"/' "$work/Cargo.toml" >Cargo.toml
-cat >src/main.rs <<'END'
-#![no_std]
-#![no_main]
-use auris::{Duration, ThreadCx, shell::{self, Access}};
-const ACCESS: Access = Access { product: "device", keys: &[] };
-#[auris::thread(priority = 2, stack = shell::STACK)]
-fn console(cx: ThreadCx) -> ! {
-    shell::over_cable(cx, &ACCESS, shell::commands![])
-}
-#[auris::main(priority = 5, stack = 4096, threads = [console])]
-fn main(cx: ThreadCx) -> ! {
-    loop {
-        cx.sleep(Duration::from_millis(500));
-    }
-}
-END
+# The whole program that the page about the shell shows.
+page=$repo/apps/docs/content/docs/sdk/shell.md
+awk '/^```/ { if (is_program) exit; next } /^\/\/ src\/main.rs$/ { is_program = 1 } is_program' "$page" >src/main.rs
+grep -qF '#[auris::main(' src/main.rs || fail "the page about the shell has no whole program"
+# auris.toml alone chooses what a release does with the shell.
+sed -i.bak 's/"shell"/"shell", "shell-off"/' Cargo.toml
+for option in "" --release; do
+  if CARGO_NET_OFFLINE=true auris build $option >"$work/text" 2>&1; then fail "shell-off in Cargo.toml was accepted"; fi
+  grep -qF "a Cargo.toml asks for the feature shell-off of Auris" "$work/text" || { cat "$work/text"; fail "why not shell-off"; }
+done
+mv Cargo.toml.bak Cargo.toml
 CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
 grep -qxF "$says_open" "$work/text" || { cat "$work/text"; fail "auris build does not name the shell"; }
 grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "no warning of the shell"; }
@@ -901,8 +896,8 @@ not_written "nobody could use the shell of this release" flash --signed-start on
 not_written "nobody could use the shell of this release" ota sign
 # With a key of its own.
 auris ota key device-shell --id 2 >"$work/text"
-grep -qF 'keys` of its `shell::Access`' "$work/text" || { cat "$work/text"; fail "where the key belongs"; }
-sed 's|keys: &\[\]|keys: \&[(2, *include_bytes!("../device-shell.pub"))]|' src/main.rs >"$work/with-key.rs"
+grep -qF 'shell::Access    (2, include_bytes!("../device-shell.pub")),' "$work/text" || { cat "$work/text"; fail "where the key belongs"; }
+sed 's|"), &\[\])|"), \&[(2, include_bytes!("../device-shell.pub"))])|' src/main.rs >"$work/with-key.rs"
 cp "$work/with-key.rs" src/main.rs
 CARGO_NET_OFFLINE=true auris build --release --json >"$work/text"
 /usr/bin/python3 -I - "$work/text" "$result/report.json" <<'END'
@@ -913,6 +908,12 @@ assert report["shell"] == {"kind": "signed", "built_in_commands": ["look"]}, rep
 END
 no_paths_in_report
 LC_ALL=C grep -qaF "Changes the priority of a thread" "$result/app.bin" && fail "a release has commands that nobody chose"
+# A look at the report leaves the release there, although the report is of a development build.
+cksum "$result"/{flash.bin,flash.json,report.json,app.bin,bootloader.bin} >"$work/release"
+CARGO_NET_OFFLINE=true auris inspect memory >/dev/null
+CARGO_NET_OFFLINE=true auris explain auris-shell >/dev/null
+cksum "$result"/{flash.bin,flash.json,report.json,app.bin,bootloader.bin} | cmp - "$work/release" ||
+  fail "inspect or explain changed the last build"
 auris ota sign --epoch 0 --no-build
 rm "$result"/*.ota
 CARGO_NET_OFFLINE=true auris ota sign --epoch 0 >"$work/text"

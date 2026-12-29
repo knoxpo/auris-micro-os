@@ -1,7 +1,7 @@
 ---
 description: The shell on a running device with every call, and the macros for commands and apps.
 branch: phase/5-packages-and-power
-code: [crates/auris/src/shell.rs, crates/shell/src/program.rs, crates/shell/src/out.rs, ports/esp32/start/src/shell.rs]
+code: [crates/auris/src/shell.rs, crates/shell/src/program.rs, crates/shell/src/out.rs, crates/shell/src/access.rs, ports/esp32/start/src/shell.rs]
 ---
 
 # Shell reference
@@ -22,6 +22,8 @@ A command is a function with [`#[auris::command]`](decorators.md#auriscommand).
 
 ::api crates/shell/src/out.rs Out
 
+::api crates/shell/src/access.rs Access as shell::Access
+
 ::api crates/shell/src/program.rs Result as shell::Result
 
 ::api crates/shell/src/program.rs Error as shell::Error
@@ -33,7 +35,5 @@ A command is a function with [`#[auris::command]`](decorators.md#auriscommand).
 The rest exists only in a program for the ESP32.
 
 ::api ports/esp32/start/src/shell.rs over_cable
-
-::api ports/esp32/start/src/shell.rs Access
 
 ::api ports/esp32/start/src/shell.rs STACK

@@ -922,6 +922,28 @@ fn keys_are_kept_well() {
     let public = fs::read(folder.join("lamp.pub")).unwrap();
     assert_eq!((public.len(), public[0]), (65, 4));
 
+    // Whatever its name is, it says what each place gives away, and that no key belongs into both.
+    let shell = run(&["shell-of-the-lamp", "--id", "2"]);
+    for output in [&output, &shell, &run(&["lamp-shell", "--id", "3"])] {
+        assert_ends(output, 0, "can replace the program on your devices");
+        assert_ends(output, 0, "can run the commands of a release");
+        assert_ends(
+            output,
+            0,
+            "into one of two lists of the program, and never into both",
+        );
+    }
+    assert_ends(
+        &shell,
+        0,
+        "update::Product  (2, *include_bytes!(\"../shell-of-the-lamp.pub\")),",
+    );
+    assert_ends(
+        &shell,
+        0,
+        "shell::Access    (2, include_bytes!(\"../shell-of-the-lamp.pub\")),",
+    );
+
     // Another key is another one, and nothing is overwritten.
     let mut all = vec![output];
     all.push(run(&["other"]));

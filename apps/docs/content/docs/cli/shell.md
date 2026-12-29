@@ -60,9 +60,9 @@ Runs one command, and prints only its output. What the program prints meanwhile 
 | Exit code | Meaning |
 |---|---|
 | 0 | It worked |
-| 1 | The device says no, such as `restart` while a version is on trial, or a command of the program that returns an error. Or nobody could [sign in](#a-release), so no command ran |
+| 1 | The device says no, such as `restart` while a version is on trial, or a command of the program that returns an error. Or nobody could [sign in](#a-release), so no command was sent |
 | 2 | There is no such command or app, or not with these arguments |
-| 3 | No shell answers, the time is over, or nobody knows if the command ran |
+| 3 | No shell answers, the time is over, or nobody knows if the command ran. Also if the device refuses the signature of a command after somebody has signed in |
 | 130 | Ctrl-C ended it before the command was sent. `auris shell` without a command also ends with this while it still looks for a shell |
 
 If Ctrl-C comes after the command was sent, the code is 3, because it may have run.
@@ -95,7 +95,11 @@ the lights are at 40 %
 
 The [shell of a release](../sdk/shell.md#in-a-release) runs only what the owner of a key has signed. `auris shell` does that by itself. It asks the device for the name of its program, and takes the key of that name from `~/.auris/keys`, such as `lamp-shell.key`. [`auris ota key`](ota.md#auris-ota-key) makes it, and `--key` names another file. Nothing else changes, only that each command takes about 0.2 seconds longer.
 
-If the device does not take the key, or has no random numbers, no command runs, and `auris` says why. A key for updates does not open a shell.
+If the device does not take the key, or has no random numbers, no command is sent, and `auris` says why. A key for updates does not open a shell.
+
+**A second key** has another name, so name its file: `auris shell --key ~/.auris/keys/lamp-shell-service.key`.
+
+A session with the device lasts a minute at most. `auris` opens a new one after half a minute, and you see nothing of that. When `auris shell` ends, it ends the session too, which can take up to a second if the device does not answer. Until then, a signed command that got lost [can still run](../sdk/shell.md#what-it-does).
 
 No outside expert has reviewed the code for signing in. Nothing on the cable is hidden, and [the answers are not signed](../sdk/shell.md#what-it-does-not-do).
 
@@ -113,6 +117,7 @@ The cable can lose or damage bytes. `auris` asks again until it gets an answer, 
 `auris` waits 8 seconds, and then says what it saw. After the first second it prints `Asking the device`, unless it runs a single command.
 
 - **The program has no shell:** something was printed, but nothing answered. The program needs the feature `shell` and its thread. A more urgent thread that never rests also keeps the shell from answering, and so does an earlier command that still runs.
+- **It is a release without a shell:** that is what `release = "off"` under `[services.shell]` in `auris.toml` does. A device in the field cannot say so. Look into the project that it was built from.
 - **Nothing is printed either:** check the power and the cable.
 
 If a shell answers but does not name its commands, `auris` asks for them for 5 seconds at most, and says so. Everything works then, only Tab does not know them all. When another program or version starts on the device, `auris` asks for its commands after the next command that you run.

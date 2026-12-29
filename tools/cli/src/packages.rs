@@ -95,12 +95,12 @@ impl<'a> Packages<'a> {
         text(self.metadata, "target_directory").into()
     }
 
-    /// Whether the program is built with this feature of Auris.
-    pub fn has_feature(&self, feature: &str) -> bool {
-        let auris = self.by_name("auris").map(|p| text(p, "id"));
+    /// Whether the program is built with this feature of this package.
+    pub fn has_feature(&self, package: &str, feature: &str) -> bool {
+        let package = self.by_name(package).map(|p| text(p, "id"));
         let nodes = list(&self.metadata["resolve"], "nodes");
         nodes
-            .filter(|node| Some(text(node, "id")) == auris)
+            .filter(|node| Some(text(node, "id")) == package)
             .any(|node| list(node, "features").any(|f| f == feature))
     }
 
@@ -374,6 +374,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::release_shell;
 
     fn package(name: &str, folder: &str, repository: Option<&str>) -> Value {
         json!({
@@ -601,5 +602,39 @@ mod tests {
         assert!(same_folder(&ours.canonicalize().unwrap(), Some(ours)).is_ok());
         assert!(same_folder(Path::new("/"), Some(ours)).is_err());
         assert!(same_folder(Path::new("/no/such"), Some(Path::new("/no/such"))).is_err());
+    }
+
+    /// Two packages can both have a feature with the same name.
+    #[test]
+    fn a_feature_belongs_to_one_package() {
+        let metadata = json!({
+            "packages": [package("auris", "/os", None), package("driver", "/home", None)],
+            "resolve": {"nodes": [
+                {"id": "auris", "features": ["esp32", "shell"]},
+                {"id": "driver", "features": ["shell-off"]},
+            ]},
+        });
+        let packages = Packages::new(&metadata);
+        assert!(
+            packages.has_feature("auris", "shell") && packages.has_feature("driver", "shell-off")
+        );
+        assert!(
+            !packages.has_feature("auris", "shell-off") && !packages.has_feature("none", "shell")
+        );
+        assert!(release_shell::check_features(&packages).is_ok());
+        for package in ["auris", "auris-start-esp32"] {
+            let mut metadata = metadata.clone();
+            metadata["packages"][1] = self::package(package, "/os", None);
+            metadata["resolve"]["nodes"][1]["id"] = package.into();
+            if package == "auris" {
+                metadata["resolve"]["nodes"][0]["features"] = json!([]);
+            }
+            let refused = release_shell::check_features(&Packages::new(&metadata)).unwrap_err();
+            assert!(
+                refused
+                    .message()
+                    .contains("asks for the feature shell-off of Auris")
+            );
+        }
     }
 }

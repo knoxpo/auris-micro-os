@@ -161,7 +161,7 @@ impl Refusal {
 }
 
 /// Whether a character may be in a line.
-pub(crate) fn is_visible(byte: u8) -> bool {
+pub(crate) const fn is_visible(byte: u8) -> bool {
     byte == b' ' || byte.is_ascii_graphic()
 }
 

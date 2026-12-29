@@ -60,17 +60,15 @@ fn prints() -> bool {
 fn updates(cx: ThreadCx) -> ! {
     #[cfg(feature = "shell")]
     {
-        const ACCESS: auris::shell::Access = auris::shell::Access {
-            product: PRODUCT.name,
-            // The second is the key of the updates, which no program should name here. The shell refuses it.
-            keys: &[
-                (
-                    2,
-                    *include_bytes!(concat!(env!("OUT_DIR"), "/shell-key.pub")),
-                ),
-                PRODUCT.keys[0],
-            ],
-        };
+        const KEYS: &[(u32, &[u8; 65])] = &[
+            (
+                2,
+                include_bytes!(concat!(env!("OUT_DIR"), "/shell-key.pub")),
+            ),
+            // That of the updates, which no program should name here. The shell refuses it.
+            (PRODUCT.keys[0].0, &PRODUCT.keys[0].1),
+        ];
+        const ACCESS: auris::shell::Access = auris::shell::Access::new(PRODUCT.name, KEYS);
         #[cfg(feature = "pretend-noise")]
         // The emulator has no noise source, so nobody could sign in there.
         auris_chip_esp32::random::pretend_noise();

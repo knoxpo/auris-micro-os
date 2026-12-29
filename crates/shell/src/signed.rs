@@ -17,8 +17,9 @@ use crate::{
     shell::Core,
 };
 
-/// How long a session lasts without a command, in microseconds.
-const IDLE: u64 = 5 * 60 * 1_000_000;
+/// No command of a session starts later than this many microseconds after it was opened, and nothing makes it
+/// longer. A command that was signed and did not arrive is still good in that time, whoever sends it then.
+pub const LONGEST_SESSION: u64 = 60 * 1_000_000;
 
 /// What starts everything that is signed for a shell. An update signs a manifest, and none starts like this:
 /// the first byte of a manifest is 0xAE. So a signature for one is none for the other.
@@ -98,8 +99,8 @@ struct Session {
     /// Who has signed in.
     key: Option<u32>,
     address: [u8; ADDRESS_LEN],
-    /// When it was opened, or when the last command ended.
-    used: u64,
+    /// The time of the device.
+    opened: u64,
 }
 
 impl SignedShell {
@@ -122,12 +123,6 @@ impl SignedShell {
             return;
         };
         let number = received.number;
-        let now = device.uptime();
-        if let Some(session) = &self.session
-            && now.saturating_sub(session.used) > IDLE
-        {
-            self.session = None;
-        }
         let answer = self.answer(request, number, cx, device, send);
         frame(answer.kind(), number, &|to| answer.write(to), send);
         if answer == Reply::Refused(Refusal::Signature) {
@@ -157,7 +152,9 @@ impl SignedShell {
                 Err(refusal) => Reply::Refused(refusal),
             },
             Request::List { command } => match &self.session {
-                Some(Session { key: Some(_), .. }) => self.core.describe(command.into()),
+                Some(session) if session.key.is_some() && !session.is_over(device) => {
+                    self.core.describe(command.into())
+                }
                 _ => Reply::Refused(Refusal::NotSignedIn),
             },
             Request::Run { .. } => Reply::Refused(Refusal::NotSignedIn),
@@ -174,7 +171,8 @@ impl SignedShell {
 
     /// The same session once more gets the same random bytes: the first answer may have got lost.
     fn open(&mut self, number: u32, device: &mut dyn Guard) -> Reply<'_> {
-        if self.session.as_ref().is_none_or(|s| s.number != number) {
+        let goes_on = |s: &Session| s.number == number && !s.is_over(device);
+        if !self.session.as_ref().is_some_and(goes_on) {
             // Nobody can go on in the old one, also if this fails.
             self.session = None;
             self.core.forget();
@@ -186,7 +184,7 @@ impl SignedShell {
                 random,
                 key: None,
                 address: device.address(),
-                used: device.uptime(),
+                opened: device.uptime(),
             });
         }
         let Some(session) = &self.session else {
@@ -212,7 +210,8 @@ impl SignedShell {
         device: &mut dyn Guard,
     ) -> Result<(), Refusal> {
         let name = self.core.name();
-        let Some(open) = self.session.as_mut().filter(|s| s.number == session) else {
+        let goes_on = |s: &&mut Session| s.number == session && !s.is_over(device);
+        let Some(open) = self.session.as_mut().filter(goes_on) else {
             return Err(Refusal::NoSession);
         };
         // The first answer may have got lost. This needs no second check, which takes time. A session
@@ -222,7 +221,6 @@ impl SignedShell {
         }
         open.check(number, key, name, None, signature, device)?;
         open.key = Some(key);
-        open.used = device.uptime();
         Ok(())
     }
 
@@ -241,7 +239,7 @@ impl SignedShell {
         send: Send,
     ) -> Result<(), Refusal> {
         let name = self.core.name();
-        let Some(open) = self.session.as_mut().filter(|s| s.number == session) else {
+        let Some(open) = self.session.as_ref().filter(|s| s.number == session) else {
             return Err(Refusal::NoSession);
         };
         let key = open.key.ok_or(Refusal::NotSignedIn)?;
@@ -255,17 +253,24 @@ impl SignedShell {
                 Ordering::Greater => {}
             }
         }
+        // Only here, because the last command may have taken longer than that, and somebody asks for its end.
+        if open.is_over(device) {
+            return Err(Refusal::NoSession);
+        }
         open.check(number, key, name, Some(line), signature, device)?;
         // The number is used up, whatever happens. So a recorded line costs one check at most.
         if let Err(refusal) = self.core.run(number, line, cx, device, send) {
             self.core.keep_refusal(number, refusal);
         }
-        open.used = device.uptime();
         Ok(())
     }
 }
 
 impl Session {
+    fn is_over(&self, device: &mut dyn Guard) -> bool {
+        device.uptime().saturating_sub(self.opened) > LONGEST_SESSION
+    }
+
     // It needs much stack, and the commands do not run on top of it.
     #[inline(never)]
     fn check(

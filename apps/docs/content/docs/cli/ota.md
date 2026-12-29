@@ -30,7 +30,16 @@ Makes a pair of ECDSA P-256 keys. Without a name, the pair is called like the pr
 | Private key | `~/.auris/keys/<name>.key` | Keep it secret, and keep a copy. It signs |
 | Public key | `<name>.pub` in the project | Put it in the program, and in git |
 
-**The private key is not encrypted.** Whoever can read the file can sign updates for your devices. Only your user can read it, but a backup or a stolen disk may hold it too. Encrypt the file yourself if you need more, and keep the only readable copy offline.
+The public key belongs into one of two lists of the program. `auris` cannot know which one, so it prints the line for each. They differ by a `*`:
+
+| List | Whoever has the private key can |
+|---|---|
+| `keys` of [`update::Product`](../ota/cable.md#add-it-to-a-program) | Replace the program on your devices |
+| [`shell::Access`](../sdk/shell.md#the-key) | Run the commands of a release, with `auris shell` |
+
+Never put one key into both. The shell refuses a key that is also for updates.
+
+**The private key is not encrypted.** Whoever can read the file can do what the table says. Only your user can read it, but a backup or a stolen disk may hold it too. Encrypt the file yourself if you need more, and keep the only readable copy offline.
 
 If you lose the private key, devices in the field take no more updates. You then have to write to each one over the cable with [`auris flash`](flash.md).
 

@@ -3,7 +3,7 @@
 //!
 //! **In a development build, it is open to whoever has the cable.** No release has that. `auris build --release`,
 //! `auris flash --release` and `auris ota sign` ask once what a release does with the shell, and keep the answer
-//! in `auris.toml`: it is left out, or it runs only what the owner of a key has signed. `Access::keys` has the
+//! in `auris.toml`: it is left out, or it runs only what the owner of a key has signed. [`Access`] has the
 //! public halves of those keys. `auris ota key <name>-shell --id 2` makes a pair.
 //!
 //! **No outside expert has reviewed the code for signing in.**
@@ -13,10 +13,10 @@
 //! ```ignore
 //! use auris::shell::{self, Access};
 //!
-//! const ACCESS: Access = Access {
-//!     product: env!("CARGO_PKG_NAME"),
-//!     keys: &[(2, *include_bytes!("../lamp-shell.pub"))],
-//! };
+//! const ACCESS: Access = Access::new(
+//!     env!("CARGO_PKG_NAME"),
+//!     &[(2, include_bytes!("../lamp-shell.pub"))],
+//! );
 //!
 //! #[auris::thread(priority = 2, stack = shell::STACK)]
 //! fn console(cx: ThreadCx) -> ! {
@@ -24,7 +24,7 @@
 //! }
 //! ```
 //!
-//! With `keys: &[]`, only development builds have a shell, and `auris` makes no release with one. A key that
+//! With `&[]` in place of the keys, only development builds have a shell, and `auris` makes no release with one. A key that
 //! signs updates must not be in the list, and does not open the shell.
 //!
 //! `level` is a function with [`command`](crate::command). `shell::commands![]` is for a program that has
@@ -36,9 +36,9 @@ use core::any::Any;
 
 use auris_kernel::ThreadCx;
 
-pub use auris_shell::{App, Commands, Error, Out, Result};
+pub use auris_shell::{Access, App, Commands, Error, Out, Result};
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
-pub use auris_start_esp32::shell::{Access, STACK, over_cable};
+pub use auris_start_esp32::shell::{STACK, over_cable};
 
 #[doc(hidden)]
 pub use auris_shell::{Arguments as __Arguments, Command as __Command};
@@ -104,6 +104,8 @@ pub use crate::__shell_app as app;
 /// lines, each gets the name. Up to 126 bytes go out together, so no other thread prints into a line that is
 /// not longer.
 pub use crate::__shell_println as println;
+#[doc(hidden)]
+pub use crate::__shell_println_without_app as __println_without_app;
 
 #[doc(hidden)]
 #[macro_export]
@@ -153,7 +155,24 @@ macro_rules! __shell_app {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __shell_println {
+    // Only a text, or a text and its values. An app is never a literal.
+    ($text:literal $($values:tt)*) => {
+        $crate::shell::__println_without_app!()
+    };
     ($app:expr, $($part:tt)+) => {
         $crate::shell::__print($app.name(), ::core::format_args!($($part)+))
+    };
+    ($($other:tt)*) => {
+        $crate::shell::__println_without_app!()
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __shell_println_without_app {
+    () => {
+        ::core::compile_error!(
+            "the app and a comma come first, such as `shell::println!(SHELL, \"it is dark\")`"
+        )
     };
 }

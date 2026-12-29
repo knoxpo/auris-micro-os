@@ -209,6 +209,20 @@ struct Chip {
     mute_from: usize,
     /// The program prints this before and after each frame.
     prints: &'static [u8],
+    /// Somebody between the two keeps each frame with a signed command, so it does not reach the device.
+    keeps: Option<Keeps>,
+    kept: Vec<Vec<u8>>,
+}
+
+/// What else that somebody does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keeps {
+    /// Everything else goes through.
+    Commands,
+    /// Nothing behind the first command goes through.
+    AllBehind,
+    /// The computer hears that the device refused the signature.
+    AndRefuses,
 }
 
 impl Chip {
@@ -238,6 +252,8 @@ impl Chip {
             resets_at: None,
             mute_from: usize::MAX,
             prints: b"the program prints this\n",
+            keeps: None,
+            kept: Vec::new(),
         }
     }
 
@@ -277,6 +293,24 @@ impl Chip {
         self.requests += 1;
         if self.has_none {
             return out(self.prints);
+        }
+        if let Some(how) = self.keeps {
+            let mut receiver = Receiver::<{ MAX_FRAME + 2 }>::new();
+            let (end, rest) = frame.split_last().unwrap();
+            rest.iter().for_each(|&byte| _ = receiver.take(byte));
+            let request = receiver.take(*end).unwrap();
+            let is_command = matches!(
+                Request::read_signed(&request),
+                Some(Request::SignedRun { .. })
+            );
+            if is_command || how == Keeps::AllBehind && !self.kept.is_empty() {
+                self.kept.push(frame.to_vec());
+                if how == Keeps::AndRefuses {
+                    let refused = Reply::Refused(auris_shell::Refusal::Signature);
+                    out(&self::frame(request.number, refused));
+                }
+                return;
+            }
         }
         if self.resets_at == Some((number, false)) {
             self.reset();
@@ -414,11 +448,6 @@ fn signer() -> &'static (PathBuf, Vec<u8>) {
             command.args(["ota", "key", name, "--id", id]);
             let output = run(command);
             assert_eq!(output.status.code(), Some(0), "{output:?}");
-            let what = match name.ends_with("-shell") {
-                true => "among the `keys` of its `shell::Access`",
-                false => "among the `keys` of its `update::Product`",
-            };
-            assert!(text(&output.stdout).contains(what), "{output:?}");
         }
         let public = fs::read(folder.join("lamp-shell.pub")).unwrap();
         (folder.join("home"), public)
@@ -753,6 +782,7 @@ fn it_says_when_nobody_knows_if_the_command_ran() {
 fn it_says_that_there_is_no_shell() {
     for (prints, why) in [
         (&b"hello\n"[..], "has no shell"),
+        (b"hello\n", "`release = \"off\"` under `[services.shell]`"),
         (b"", "nothing is printed there"),
     ] {
         let mut chip = Chip::new();
@@ -1414,6 +1444,58 @@ fn a_signed_command_runs_once_whatever_happens_to_a_frame() {
     });
 }
 
+/// Somebody between the device and the computer keeps a signed command, and sends it once `auris` is gone.
+#[test]
+fn a_command_that_somebody_keeps_runs_nothing_later() {
+    let cases = [Keeps::Commands, Keeps::AllBehind, Keeps::AndRefuses];
+    all(cases.len(), |number| {
+        let how = cases[number];
+        let mut chip = Chip::release();
+        chip.keeps = Some(how);
+        let board = Running::new(chip);
+        let output = board.run(&["priority 1 5"]);
+        // It may still run, as far as the computer can know.
+        let why = match how {
+            Keeps::AndRefuses => "did not take the signature of this command",
+            _ => "nobody knows if this command ran",
+        };
+        assert_ends(&output, 3, "", why);
+        let chip = &mut *board.chip();
+        chip.keeps = None;
+        if how == Keeps::AllBehind {
+            // The device did not hear that `auris` is gone. Its own clock ends the session.
+            chip.hardware.now += auris_shell::LONGEST_SESSION + 1;
+        }
+        let kept = std::mem::take(&mut chip.kept);
+        assert!(!kept.is_empty(), "{how:?}");
+        for frame in kept {
+            chip.take(&frame, &mut |_| ());
+        }
+        assert_eq!(chip.hardware.changes, 0, "{how:?}");
+    });
+}
+
+/// So the session of a command is over once `auris` has ended, also if the command worked.
+#[test]
+fn a_session_does_not_outlive_auris() {
+    let board = Running::new(Chip::release());
+    let output = board.run(&["priority 1 5"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    // Open, Sign in and Run, and then the end.
+    assert_eq!(board.chip().requests, 4);
+    let mut terminal = board.open();
+    terminal.press("priority 1 6\r");
+    terminal.wait_for("has priority 6 until");
+    let before = board.chip().requests;
+    terminal.press("\x04");
+    assert_eq!(terminal.end(), Some(0));
+    assert_eq!(board.chip().requests, before + 1);
+    // Nobody signs in to an open shell, so there is nothing to end.
+    let board = Running::new(Chip::new());
+    board.run(&["priority 1 5"]);
+    assert_eq!(board.chip().requests, 2);
+}
+
 #[test]
 fn a_release_runs_nothing_for_another_key() {
     let (home, _) = signer();
@@ -1426,7 +1508,12 @@ fn a_release_runs_nothing_for_another_key() {
             assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
             let said = text(&[output.stdout, output.stderr].concat());
             assert!(
-                said.contains("does not take this key for its shell"),
+                said.contains("does not take this key for its shell")
+                    && said.contains(if name == "other-id" {
+                        "the ID 3"
+                    } else {
+                        "the ID "
+                    }),
                 "{said}"
             );
         }
@@ -1448,6 +1535,36 @@ fn a_release_runs_nothing_for_another_key() {
     let output = board.run(&["priority 1 5", "--key", &key("lamp-shell")]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(board.chip().hardware.changes, 1);
+}
+
+/// A program can have a name of 32 characters, and the key for its shell has a longer one.
+#[test]
+fn a_program_with_the_longest_name_has_a_key_too() {
+    const NAME: &str = "greenhouse-light-and-heater-cont";
+    assert_eq!(NAME.len(), 32);
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shell-long-name");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let start = |args: &[&str]| {
+        let mut command = auris(&home);
+        command.env("AURIS_HOME", &home).args(args);
+        if args[0] == "shell" {
+            // As in `command`.
+            command.env("PATH", "");
+        }
+        run(command)
+    };
+    let key = format!("{NAME}-shell");
+    let output = start(&["ota", "key", &key, "--id", "2"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let mut chip = Chip::release();
+    chip.hardware.keys = vec![(2, fs::read(home.join(format!("{key}.pub"))).unwrap())];
+    let shell = SignedShell::new(NAME, Groups::LOOK_AND_CONTROL, APPS);
+    chip.signed = Some((shell, Reader::new()));
+    let board = Running::new(chip);
+    board.board.unlock();
+    let output = start(&["shell", "--port", &board.board.name, "version"]);
+    assert_ends(&output, 0, &format!("{NAME} 0.3.0, confirmed\n"), "");
 }
 
 #[test]
@@ -1484,7 +1601,7 @@ fn a_release_that_restarts_runs_nothing_twice() {
     });
 }
 
-/// One session goes on for all commands. After five minutes, or a restart, `auris` signs in anew.
+/// One session goes on for the commands of half a minute. After that, or a restart, `auris` signs in anew.
 #[test]
 fn a_person_signs_in_once() {
     let board = Running::new(Chip::release());
@@ -1495,7 +1612,8 @@ fn a_person_signs_in_once() {
     terminal.wait_for("has priority 5 until");
     // One to sign in, and one for each command.
     assert_eq!(board.chip().hardware.checks, 3);
-    board.chip().hardware.now += 6 * 60 * 1_000_000;
+    // The clock of the device can be faster, and then its minute is over first.
+    board.chip().hardware.now += 61 * 1_000_000;
     terminal.press("priority 1 6\r");
     terminal.wait_for("has priority 6 until");
     assert_eq!(board.chip().hardware.checks, 5);
@@ -1503,7 +1621,11 @@ fn a_person_signs_in_once() {
     terminal.press("priority 1 7\r");
     terminal.wait_for("has priority 7 until");
     assert_eq!(board.chip().hardware.checks, 7);
-    assert_eq!(board.chip().hardware.changes, 3);
+    sleep(Duration::from_secs(31));
+    terminal.press("priority 1 8\r");
+    terminal.wait_for("has priority 8 until");
+    assert_eq!(board.chip().hardware.checks, 9);
+    assert_eq!(board.chip().hardware.changes, 4);
     terminal.press("\x04");
     assert_eq!(terminal.end(), Some(0));
 }

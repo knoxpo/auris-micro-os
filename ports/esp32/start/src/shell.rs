@@ -4,14 +4,18 @@ use core::fmt;
 
 use auris_chip_esp32::console::Console;
 use auris_kernel::ThreadCx;
-use auris_shell::{Commands, MAX_FRAME, Named, PUBLIC_KEY_LEN};
+pub use auris_shell::Access;
+use auris_shell::{Commands, MAX_FRAME, Named};
 
 /// Not in a release with `release = "off"`.
 #[cfg(not(feature = "shell-off"))]
 pub(crate) mod answers;
 
-/// The stack that the thread of [`over_cable`] needs: 4 KiB in a development build. In a signed release, 16 KiB,
+/// The stack that the thread of [`over_cable`] needs: 6 KiB in a development build. In a signed release, 16 KiB,
 /// because the check of a signature takes most of it. Without the shell, 2 KiB for a thread that only ends.
+///
+/// The commands of the program run on this stack too. One that needs more than about 1.5 KiB, such as for an
+/// array, needs a larger one: `stack = shell::STACK + 4096`. A plain number may be too small for a release.
 pub const STACK: usize = stack();
 
 const fn stack() -> usize {
@@ -20,21 +24,8 @@ const fn stack() -> usize {
     } else if cfg!(feature = "shell-signed") {
         16 * 1024
     } else {
-        4 * 1024
+        6 * 1024
     }
-}
-
-/// Who the shell belongs to.
-pub struct Access {
-    /// 1 to 32 visible ASCII characters. The prompt shows it.
-    pub product: &'static str,
-    /// Who may use the shell of a release, each with the ID that the key was made with. `auris ota key
-    /// lamp-shell --id 2` makes one. It has to be another key than those for updates: one of
-    /// `update::Product` does not open the shell.
-    ///
-    /// A development build is open and does not look at them, so the list may be empty there. A release with
-    /// `release = "signed"` needs at least one.
-    pub keys: &'static [(u32, [u8; PUBLIC_KEY_LEN])],
 }
 
 // Inlined in a signed release, because the compiler has to see the list of keys.

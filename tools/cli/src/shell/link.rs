@@ -5,13 +5,16 @@
 //! until it restarts, and runs one number of it once. A frame that comes once more, or late, runs nothing.
 //!
 //! The shell of a release wants a signature for each command, and another one to sign in. So there one session
-//! goes on for all of them. Its numbers only rise, and the device runs none twice.
+//! goes on for the commands of half a minute. Its numbers only rise, and the device runs none twice. A signed
+//! command that did not arrive is good until its session ends. So [`Link::leave`] ends the session, and after a
+//! minute the device does that by itself.
 
 use std::{
     collections::hash_map::RandomState,
     hash::{BuildHasher, Hasher},
     io, mem,
     path::{Path, PathBuf},
+    thread::sleep,
     time::{Duration, Instant},
 };
 
@@ -39,8 +42,12 @@ const RUN: (u32, Duration) = (10, Duration::from_millis(1500));
 const STARTED: Duration = Duration::from_millis(3000);
 /// The rest of a frame does not come any more after this long.
 const QUIET: Duration = Duration::from_millis(1000);
-/// The device forgets who signed in after five minutes without a command. This is a little earlier.
-const SIGNED_IN: Duration = Duration::from_secs(4 * 60);
+/// A command that starts later than this gets a session of its own. The device ends each one after
+/// [`auris_shell::LONGEST_SESSION`], and until then there is still time to open it again and to send the command
+/// as often as `RUN` says.
+const SIGNED_IN: Duration = Duration::from_secs(30);
+/// To end a session, and how long to wait for the answer to that.
+const LEAVE: (u32, Duration) = (3, Duration::from_millis(250));
 /// Behind this number, a new session starts. The numbers of one must not start again.
 const LAST_NUMBER: u16 = 60_000;
 /// How often to sign in anew, if the device has restarted in between.
@@ -71,8 +78,11 @@ pub enum End {
     WrongArguments,
     /// No shell answers. No command was sent.
     Silent,
-    /// Nobody could sign in, or the device did not take a signature. This says why. No command ran.
+    /// Nobody could sign in. This says why. No command was sent.
     Locked(String),
+    /// The device did not take the signature of a command. An earlier try may have run, and what says this may
+    /// also be something between the device and here.
+    NotTaken,
     /// The command was sent, and may have run or not.
     Unknown,
     /// It has started, and nobody waits for it any more.
@@ -131,8 +141,8 @@ struct Locked {
     random: [u8; RANDOM_LEN],
     /// The number of commands is not known before somebody has signed in.
     device: Device,
-    /// The last time that the device did something in it.
-    used: Instant,
+    /// When this side asked for it first. So the device has opened it later than that.
+    opened: Instant,
 }
 
 struct Asked {
@@ -157,6 +167,14 @@ pub struct Link {
     key: Option<(String, PrivateKey)>,
     /// Where somebody has signed in.
     signed_in: Option<Box<Locked>>,
+    /// When the session was asked for first.
+    opened: Instant,
+    /// The device may still have a session that somebody has signed in to.
+    has_signed: bool,
+    /// The session was ended, and there is no new one yet.
+    is_left: bool,
+    /// Nobody waits for a command any more that has started, so the device may not answer.
+    may_run: bool,
     /// How often the device forgot the session while somebody signed in.
     again: u32,
     /// Whether anything ever arrived.
@@ -191,6 +209,10 @@ impl Link {
             key_file,
             key: None,
             signed_in: None,
+            opened: Instant::now(),
+            has_signed: false,
+            is_left: false,
+            may_run: false,
             again: 0,
             heard: false,
         })
@@ -208,7 +230,7 @@ impl Link {
 
     fn start(&mut self, line: Option<String>) -> Result<(), Failure> {
         self.again = 0;
-        let good = |open: &Locked| open.used.elapsed() < SIGNED_IN && self.number < LAST_NUMBER;
+        let good = |open: &Locked| open.opened.elapsed() < SIGNED_IN && self.number < LAST_NUMBER;
         if !self.signed_in.as_deref().is_some_and(good) {
             self.new_session();
         }
@@ -217,6 +239,7 @@ impl Link {
 
     fn new_session(&mut self) {
         self.signed_in = None;
+        self.opened = Instant::now();
         self.session = random() as u32;
         if self.number >= LAST_NUMBER {
             self.number = random() as u16 % (LAST_NUMBER / 2);
@@ -246,11 +269,82 @@ impl Link {
 
     /// Waits for no answer any more. Returns how the command ends with that.
     pub fn give_up(&mut self) -> End {
-        match self.asked.take().map(|asked| asked.step) {
+        let end = match self.asked.take().map(|asked| asked.step) {
             Some(Step::Run { has_started, .. }) if has_started => End::Running,
             Some(Step::Run { .. }) => End::Unknown,
-            _ => End::Silent,
+            _ => return End::Silent,
+        };
+        self.may_run = end == End::Running;
+        // The device may not have got it, and then nobody else may send it later.
+        self.end_session();
+        end
+    }
+
+    /// Whether [`Link::list`] can get an answer.
+    pub fn has_session(&self) -> bool {
+        !self.is_left
+    }
+
+    /// Ends the session, because nobody needs it any more. It waits a moment for the device. If that does not
+    /// answer, there is nothing more to do: the session ends there by itself.
+    pub fn leave(&mut self) {
+        self.give_up();
+        let (tries, wait) = LEAVE;
+        for _ in 0..tries {
+            let Some(number) = self.end_session() else {
+                return;
+            };
+            if self.may_run {
+                return;
+            }
+            let start = Instant::now();
+            while start.elapsed() < wait {
+                match self.answers(number) {
+                    Some(false) => sleep(Duration::from_millis(2)),
+                    Some(true) => {
+                        self.has_signed = false;
+                        return;
+                    }
+                    None => return,
+                }
+            }
         }
+    }
+
+    /// Opens a session that nobody will sign in to, which ends the one before. Returns the number of the request,
+    /// or nothing if there was nothing to end, or the cable is gone.
+    fn end_session(&mut self) -> Option<u16> {
+        if !self.has_signed {
+            return None;
+        }
+        self.new_session();
+        self.is_left = true;
+        self.number += 1;
+        let session = self.session;
+        let request = Request::Open { session };
+        let mut buffer = [0; SIGNED_BUFFER];
+        let bytes = encode(&mut buffer, request.kind(), self.number, |to| {
+            request.write(to)
+        });
+        let bytes = bytes.expect("there is room for it");
+        self.serial.write(bytes).ok()?;
+        Some(self.number)
+    }
+
+    /// Whether the answer to this request is there now. Nothing if the cable is gone. All else is dropped.
+    fn answers(&mut self, number: u16) -> Option<bool> {
+        let mut bytes = [0; 4096];
+        let count = self.serial.read(&mut bytes).ok()?;
+        let mut pieces = Vec::new();
+        self.splitter.take(&bytes[..count], &mut pieces);
+        Some(pieces.iter().any(|piece| match piece {
+            Piece::Text(_) => false,
+            Piece::Frame(bytes) => {
+                let mut receiver = Receiver::<{ MAX_FRAME + 2 }>::new();
+                bytes.iter().for_each(|&byte| _ = receiver.take(byte));
+                receiver.take(0).is_some_and(|f| f.number == number)
+            }
+        }))
     }
 
     /// Takes what has arrived. It does not wait.
@@ -282,6 +376,7 @@ impl Link {
             Step::Open(_) => Request::Open { session },
             Step::List(command) => Request::List { command: *command },
             Step::SignIn(open, _) => {
+                self.has_signed = true;
                 let key = self.key(&open.device.name)?;
                 signature = open.sign(number, None, key);
                 let (key, signature) = (key.id, &signature);
@@ -344,6 +439,8 @@ impl Link {
         line: Option<String>,
         events: &mut Vec<Event>,
     ) -> Result<(), Failure> {
+        self.is_left = false;
+        self.may_run = false;
         events.push(Event::Opened(device));
         match line {
             Some(line) => self.ask(Step::Run {
@@ -358,7 +455,7 @@ impl Link {
         }
     }
 
-    /// Nobody can sign in, or the device did not take a signature.
+    /// Nobody can sign in.
     fn locked(&mut self, why: impl Into<String>, events: &mut Vec<Event>) {
         self.asked = None;
         self.signed_in = None;
@@ -423,6 +520,7 @@ impl Link {
                     version: describe(version, state),
                 };
                 self.signed_in = None;
+                self.has_signed = false;
                 self.is_open(device, line, events)?;
             }
             (
@@ -447,7 +545,9 @@ impl Link {
                     let device = open.device.clone();
                     return self.is_open(device, line, events);
                 }
+                // With that, the device has forgotten the one before.
                 self.signed_in = None;
+                self.has_signed = false;
                 let open = Locked {
                     session,
                     address: *address,
@@ -457,7 +557,7 @@ impl Link {
                         commands: 0,
                         version,
                     },
-                    used: Instant::now(),
+                    opened: self.opened,
                 };
                 if let Err(e) = self.key(name) {
                     self.locked(e.message(), events);
@@ -472,7 +572,6 @@ impl Link {
                 let line = line.take();
                 let mut open = open.clone();
                 open.device.commands = commands;
-                open.used = Instant::now();
                 let device = open.device.clone();
                 self.signed_in = Some(open);
                 self.is_open(device, line, events)?;
@@ -487,7 +586,8 @@ impl Link {
             (Step::SignIn(open, _), Reply::Refused(why)) => {
                 let why = match why {
                     Refusal::Signature => format!(
-                        "the device does not take this key for its shell. Its public half has to be among the `keys` of `shell::Access` with the same ID, and not among the keys for updates. The device is {}",
+                        "the device does not take this key for its shell. Its public half has to be among the `keys` of `shell::Access` with the ID {}, and not among the keys for updates. The device is {}",
+                        self.key.as_ref().map_or(0, |(_, key)| key.id),
                         open.device.name
                     ),
                     _ => "the device forgets again and again that somebody wants to sign in. Perhaps it keeps restarting, or another program talks to it".into(),
@@ -537,9 +637,6 @@ impl Link {
                 if missing > 0 {
                     events.push(Event::Missing(missing.into()));
                 }
-                if let Some(open) = &mut self.signed_in {
-                    open.used = Instant::now();
-                }
                 events.push(Event::End(match problem {
                     None => End::Worked,
                     Some(problem) => End::Failed(problem.to_owned()),
@@ -554,18 +651,13 @@ impl Link {
                     // talks to it. An earlier try may have run.
                     Refusal::NoSession | Refusal::TooLate if *has_started => End::Forgotten,
                     Refusal::NoSession | Refusal::TooLate => End::Unknown,
-                    Refusal::NotSignedIn | Refusal::Signature | Refusal::NoRandom => {
-                        End::Locked(NOT_TAKEN.into())
-                    }
+                    Refusal::NotSignedIn | Refusal::Signature | Refusal::NoRandom => End::NotTaken,
                 }));
-                if matches!(why, Refusal::Unknown | Refusal::Arguments) {
-                    if let Some(open) = &mut self.signed_in {
-                        open.used = Instant::now();
-                    }
-                } else {
-                    self.signed_in = None;
-                }
                 self.asked = None;
+                if !matches!(why, Refusal::Unknown | Refusal::Arguments) {
+                    self.signed_in = None;
+                    self.end_session();
+                }
             }
             _ => {}
         }
@@ -591,7 +683,6 @@ impl Locked {
 }
 
 const NO_RANDOM: &str = "nobody can sign in, because the device has no random numbers. Something else in the program holds the ADC, which makes them while the radio is off";
-const NOT_TAKEN: &str = "the device did not take the signature, so the command did not run";
 
 /// The key that signs for the shell of a program with this name. The name comes from the device.
 fn read_key(file: Option<&Path>, name: &str) -> Result<PrivateKey, Failure> {
@@ -603,7 +694,7 @@ fn read_key(file: Option<&Path>, name: &str) -> Result<PrivateKey, Failure> {
         Ok(()) => key::default_file(&own)?,
         Err(_) => {
             return Err(Failure::failed(
-                "the shell of this device asks for a signature. `--key <file>` names the key, because the name of the program cannot be that of a file",
+                "the shell of this device asks for a signature. `--key <file>` names the key, because no key can be called like this program",
             ));
         }
     };

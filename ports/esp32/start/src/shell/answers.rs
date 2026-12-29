@@ -26,7 +26,7 @@ const PAUSE: Duration = Duration::from_millis(3);
 /// `auris` refuses a release with a shell that has no key. This says so to it.
 #[inline(always)]
 pub fn look_for_keys(access: &Access) {
-    if cfg!(feature = "shell-signed") && access.keys.is_empty() {
+    if cfg!(feature = "shell-signed") && !access.has_keys() {
         auris_shell::leave_without_key();
     }
 }
@@ -63,7 +63,7 @@ mod kind {
             _: &[(u32, [u8; PUBLIC_KEY_LEN])],
             commands: &'static Commands,
         ) -> Self {
-            Self(Shell::new(access.product, commands))
+            Self(Shell::new(access.product(), commands))
         }
 
         /// Gives the shell the next input, and sends what it answers.
@@ -99,7 +99,7 @@ mod kind {
 
     pub struct Running<'a> {
         shell: SignedShell,
-        keys: &'a Keys,
+        access: &'a Access,
         /// Those for updates. They open no shell.
         others: &'a Keys,
     }
@@ -112,8 +112,8 @@ mod kind {
                 Groups::LOOK
             };
             Self {
-                shell: SignedShell::new(access.product, groups, commands),
-                keys: access.keys,
+                shell: SignedShell::new(access.product(), groups, commands),
+                access,
                 others,
             }
         }
@@ -127,7 +127,7 @@ mod kind {
                     cx,
                     stopped: &stopped,
                 },
-                keys: self.keys,
+                access: self.access,
                 others: self.others,
             };
             self.shell
@@ -137,7 +137,7 @@ mod kind {
 
     struct Locked<'a> {
         chip: Chip<'a>,
-        keys: &'a Keys,
+        access: &'a Access,
         others: &'a Keys,
     }
 
@@ -156,10 +156,9 @@ mod kind {
         // The check needs more stack than all the rest.
         #[inline(never)]
         fn is_signed(&mut self, id: u32, message: &[u8], signature: &[u8; SIGNATURE_LEN]) -> bool {
-            let known = self.keys.iter().find(|(known, _)| *known == id);
-            known
-                .filter(|(_, key)| self.others.iter().all(|(_, other)| other != key))
-                .and_then(|(_, key)| PublicKey::from_bytes(key))
+            self.access
+                .key(id, self.others)
+                .and_then(PublicKey::from_bytes)
                 .is_some_and(|key| key.signed(message, signature))
         }
 

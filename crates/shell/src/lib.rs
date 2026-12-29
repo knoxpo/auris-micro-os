@@ -14,6 +14,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod access;
 mod commands;
 mod mark;
 mod message;
@@ -23,6 +24,7 @@ mod records;
 mod shell;
 mod signed;
 
+pub use access::Access;
 pub use commands::{Activity, Device, Groups, NotChanged, Thread};
 pub use mark::{Kind, kind_in_image, leave_without_key};
 pub use message::{
@@ -35,4 +37,4 @@ pub use program::{
 };
 pub use records::latest_before;
 pub use shell::Shell;
-pub use signed::{Guard, MAX_TO_SIGN, SignedShell, ToSign};
+pub use signed::{Guard, LONGEST_SESSION, MAX_TO_SIGN, SignedShell, ToSign};

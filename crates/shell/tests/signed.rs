@@ -667,38 +667,80 @@ fn without_random_bytes_nobody_signs_in() {
     assert_eq!((device.acts(), device.chip.checks), ((0, 0), 1));
 }
 
+const SECONDS: u64 = 1_000_000;
+
+/// Nothing makes it longer, also no command.
 #[test]
-fn a_session_ends_after_five_minutes_without_a_command() {
-    const MINUTES: u64 = 60_000_000;
+fn a_session_ends_a_minute_after_it_was_opened() {
     let mut device = device();
     let random = device.signed_in(9);
     let level = |number, random| run(&to_sign(9, number, random, LEVEL), &key(7));
     for number in 3..6 {
-        device.chip.now += 5 * MINUTES;
+        device.chip.now += 20 * SECONDS;
         assert_eq!(device.ask(&level(number, &random)), worked());
     }
-    // Nothing but a command keeps it: no question, and no repeated or wrong command.
-    device.chip.now += 4 * MINUTES;
-    device.open(9);
-    device.ask(&frame(2, Request::List { command: 0 }));
-    device.ask(&level(5, &random));
-    device.ask(&run(&to_sign(9, 6, &random, LEVEL), &key(9)));
-    device.chip.now += MINUTES + 1;
-    assert_eq!(
-        device.ask(&level(6, &random)),
-        [Refused(Refusal::NoSession)]
-    );
+    assert_eq!(device.open(9), random);
+    device.chip.now += 1;
+    let no_session = [Refused(Refusal::NoSession)];
+    assert_eq!(device.ask(&level(6, &random)), no_session);
+    let list = frame(2, Request::List { command: 0 });
+    assert_eq!(device.ask(&list), [Refused(Refusal::NotSignedIn)]);
+    let again = sign_in(&to_sign(9, 2, &random, None), &key(7));
+    assert_eq!(device.ask(&again), no_session);
+    // The end of the last command is still there, for a computer that did not hear of it. That runs nothing.
+    assert_eq!(device.ask(&level(5, &random)), [Ended(None)]);
+    assert_eq!(device.acts().0, 3);
     // The same number of the session gets new random bytes then.
     assert_ne!(device.open(9), random);
     assert_eq!(
         device.ask(&level(7, &random)),
         [Refused(Refusal::NotSignedIn)]
     );
-    assert_eq!(device.acts().0, 3);
     // A session that nobody signs in to ends too.
-    device.chip.now += 5 * MINUTES + 1;
-    let late = sign_in(&to_sign(9, 2, &[5; 32], None), &key(7));
-    assert_eq!(device.ask(&late), [Refused(Refusal::NoSession)]);
+    let random = device.open(10);
+    device.chip.now += 60 * SECONDS + 1;
+    let late = sign_in(&to_sign(10, 2, &random, None), &key(7));
+    assert_eq!(device.ask(&late), no_session);
+    assert_eq!(device.acts().0, 3);
+}
+
+/// Somebody has recorded a signed command that did not reach the device, and sends it later.
+#[test]
+fn a_command_that_got_lost_runs_in_its_session_only() {
+    let lost = |random| run(&to_sign(9, 3, random, LEVEL), &key(7));
+    // The owner has left, and `auris` has ended the session with a new one that nobody signs in to.
+    let mut left = device();
+    let random = left.signed_in(9);
+    left.open(10);
+    assert_eq!(left.ask(&lost(&random)), [Refused(Refusal::NoSession)]);
+    assert_eq!(left.acts(), (0, 0));
+
+    // Somebody has kept that away from the device too. Then the clock ends the session.
+    let mut late = device();
+    let random = late.signed_in(9);
+    late.chip.now += 60 * SECONDS + 1;
+    assert_eq!(late.ask(&lost(&random)), [Refused(Refusal::NoSession)]);
+    assert_eq!(late.acts(), (0, 0));
+
+    // Until then it runs. The proposal and the site say so.
+    let mut soon = device();
+    let random = soon.signed_in(9);
+    soon.chip.now += 60 * SECONDS;
+    assert_eq!(soon.ask(&lost(&random)), worked());
+}
+
+/// Each command that runs gives those behind it no more time.
+#[test]
+fn kept_commands_do_not_make_a_session_longer() {
+    let mut device = device();
+    let random = device.signed_in(9);
+    let kept = |number| run(&to_sign(9, number, &random, LEVEL), &key(7));
+    let kept: Vec<_> = (3..15).map(kept).collect();
+    for command in &kept {
+        device.chip.now += 11 * SECONDS;
+        device.ask(command);
+    }
+    assert_eq!(device.acts().0, 5);
 }
 
 #[test]

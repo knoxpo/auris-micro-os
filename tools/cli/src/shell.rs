@@ -49,6 +49,7 @@ const YELLOW: u8 = 3;
 const NOT_KNOWN: &str = "nobody knows if this command ran, because its answer did not come. The device may have restarted, or the cable has a problem. Look before you run it again";
 /// Behind what happened to the cable.
 const HINT: &str = "Nobody knows if this command ran. Look before you run it again";
+const NOT_TAKEN: &str = "the device did not take the signature of this command. It may have restarted, or something between it and this computer changes what is sent. Nobody knows if the command ran. Look before you run it again";
 const RUNNING: &str = "the command has started, and nobody waits for its end now. It may still run";
 const FORGOTTEN: &str = "the command has started, and nobody knows if it ended, because the device does not know it any more. It has probably restarted. Look before you run it again";
 const UNKNOWN_COMMAND: &str = "the device has no such command. `help` lists them";
@@ -85,7 +86,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     port::check_free(&port)?;
     serial::on_ctrl_c(&STOP);
     let mut link = Link::open_port(&port, options.value("--key").map(Into::into))?;
-    match line {
+    let result = match line {
         Some(line) => run_one(&mut link, &port, &line, &app, timeout, json),
         None => {
             // Caught before anything changes the terminal, and until it is given back.
@@ -98,7 +99,9 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             signals::release();
             result.map(|()| String::new())
         }
-    }
+    };
+    link.leave();
+    result
 }
 
 /// The app that `--app` names, or all of them.
@@ -173,7 +176,7 @@ fn silent(port: &Path, heard: bool) -> Failure {
     let port = port.display();
     Failure::device(if heard {
         format!(
-            "the program on {port} has no shell, or never gets to answer, or still runs an earlier command. It needs the feature `shell` of the `auris` package, and a thread for the shell"
+            "the program on {port} has no shell, or never gets to answer, or still runs an earlier command. It needs the feature `shell` of the `auris` package, and a thread for the shell. A release has none if auris.toml says `release = \"off\"` under `[services.shell]`"
         )
     } else {
         format!(
@@ -277,6 +280,7 @@ fn run_one(
         End::UnknownCommand => return Err(Failure::usage(app.unknown())),
         End::WrongArguments => return Err(Failure::usage(app.wrong(line))),
         End::Failed(problem) => Failure::failed(problem),
+        End::NotTaken => Failure::device(NOT_TAKEN),
         End::Unknown => lost.unwrap_or_else(|| Failure::device(NOT_KNOWN)),
         End::Running => lost.unwrap_or_else(|| Failure::device(RUNNING)),
         End::Forgotten => Failure::device(FORGOTTEN),
@@ -584,7 +588,7 @@ impl<'a> Session<'a> {
             self.take(event)?;
         }
         self.end_long_list();
-        if self.is_new && !self.link.is_busy() {
+        if self.is_new && !self.link.is_busy() && self.link.has_session() {
             self.asked = Instant::now();
             self.list()?;
         }
@@ -688,6 +692,7 @@ impl<'a> Session<'a> {
                     }
                     End::Silent => "the device does not answer, so the command did not run".into(),
                     End::Locked(why) => why,
+                    End::NotTaken => NOT_TAKEN.into(),
                     End::Unknown => NOT_KNOWN.into(),
                     End::Running => RUNNING.into(),
                     End::Forgotten => FORGOTTEN.into(),

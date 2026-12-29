@@ -24,42 +24,19 @@ A program can answer commands over the USB cable while it runs. A few commands a
 
 ## Add it to a program
 
-Turn on the feature `shell` of `auris` in `Cargo.toml`, and give the shell a thread:
+Turn on the feature `shell` of `auris` in `Cargo.toml`, and nothing more there: [`auris.toml`](#in-a-release) says what a release does with it. Then give the shell a thread. This is a whole program, with one command of its own:
 
 ```rust
-use auris::shell::{self, Access};
+// src/main.rs
+#![no_std]
+#![no_main]
 
-const ACCESS: Access = Access {
-    product: env!("CARGO_PKG_NAME"),
-    keys: &[],
-};
-
-#[auris::thread(priority = 2, stack = shell::STACK)]
-fn console(cx: ThreadCx) -> ! {
-    shell::over_cable(cx, &ACCESS, shell::commands![])
-}
-```
-
-Add `console` to the `threads` of `#[auris::main]`. `shell::commands![]` stands for no commands of your own. [The next part](#a-command-of-your-own) adds some. `keys` is for [a release](#in-a-release), and a development build does not look at it.
-
-If the program takes [updates](../ota/cable.md) too, one thread does both. Only one can have the cable, and a second one prints that and ends:
-
-```rust
-#[auris::thread(priority = 3, stack = update::STACK)]
-fn cable(cx: ThreadCx) -> ! {
-    update::with_shell(cx, &PRODUCT, || Ok(()), &ACCESS, shell::commands![])
-}
-```
-
-While a command runs, no update goes on.
-
-## A command of your own
-
-Write a function, and put `#[auris::command]` above it:
-
-```rust
 use core::{fmt::Write, sync::atomic::{AtomicU8, Ordering}};
-use auris::{ThreadCx, shell::{self, Out}};
+
+use auris::{Duration, ThreadCx, shell::{self, Access, Out}};
+
+/// Who the shell belongs to.
+const ACCESS: Access = Access::new(env!("CARGO_PKG_NAME"), &[]);
 
 static LEVEL: AtomicU8 = AtomicU8::new(0);
 
@@ -73,9 +50,38 @@ fn level(_cx: &ThreadCx, out: &mut Out, percent: u8) -> shell::Result {
     writeln!(out, "brightness is {percent}")?;
     Ok(())
 }
+
+#[auris::thread(priority = 2, stack = shell::STACK)]
+fn console(cx: ThreadCx) -> ! {
+    shell::over_cable(cx, &ACCESS, shell::commands![level])
+}
+
+#[auris::main(priority = 5, stack = 4096, threads = [console])]
+fn main(cx: ThreadCx) -> ! {
+    loop {
+        // Your program. It reads `LEVEL`.
+        cx.sleep(Duration::from_millis(500));
+    }
+}
 ```
 
-Then list it where the shell starts: `shell::over_cable(cx, &ACCESS, shell::commands![level])`.
+- **`Access::new`** takes the name of the program and the keys. The name has 1 to 32 visible ASCII characters, or it does not compile. If your project has a longer name, write a shorter one there. The keys are for [a release](#in-a-release), and a development build does not look at them.
+- **`shell::commands![level]`** lists the commands of your own. With `shell::commands![]`, there are only the built-in ones.
+
+If the program takes [updates](../ota/cable.md) too, one thread does both. Only one can have the cable, and a second one prints that and ends:
+
+```rust
+#[auris::thread(priority = 3, stack = update::STACK)]
+fn cable(cx: ThreadCx) -> ! {
+    update::with_shell(cx, &PRODUCT, || Ok(()), &ACCESS, shell::commands![level])
+}
+```
+
+While a command runs, no update goes on.
+
+## A command of your own
+
+Write a function, put `#[auris::command]` above it, as above `level` in the program, and list it where the shell starts.
 
 ```
 lamp> level 40
@@ -94,7 +100,7 @@ this command does not take these arguments. Type help to see them
 
 The compiler refuses a name twice and the name of a built-in command. It warns about a command that no list has.
 
-**A command runs in the thread of the shell,** and on [its stack](#what-it-takes). It may block, and the shell answers nobody until it has ended. It hands its work to another thread with an [atomic, a `Mutex` or a `Queue`](../kernel/reference/index.md), as any thread does.
+**A command runs in the thread of the shell,** and on [its stack](#stack), which has room for about 1.5 KiB of yours. It may block, and the shell answers nobody until it has ended. It hands its work to another thread with an [atomic, a `Mutex` or a `Queue`](../kernel/reference/index.md), as any thread does.
 
 ## Several apps in one program
 
@@ -145,7 +151,7 @@ lamp 0.3.0, confirmed
 lamp> threads
  #  NAME              PRIORITY  STATE    MOST STACK USED
  0  panel                    7  waiting  1,204 of 4,096
- 1  console                  2  running  2,848 of 4,096
+ 1  console                  2  running  2,848 of 6,144
 ```
 
 | Command | What it does |
@@ -184,6 +190,8 @@ commands = ["look"]
 | `release = "off"` | The release has no shell. In a program with nothing else on the cable, a small thread is left that ends at once |
 | `commands` | The built-in commands in a signed release. `look` has `help`, `version`, `uptime`, `threads` and `crashes`, and is always there. `control` adds `restart` and `priority`. Without this line, there is only `look` |
 
+Choose it only there. The features `shell-signed`, `shell-control` and `shell-off` belong to `auris`, which refuses a `Cargo.toml` that names one.
+
 The commands of your program are always there, so a release has them without being asked. Look through them before you choose `signed`.
 
 ### The key
@@ -195,23 +203,43 @@ auris ota key lamp-shell --id 2
 makes a pair. The name is that of the program with `-shell` behind it. The private half stays in your home folder, where `auris shell` finds it. The public half, `lamp-shell.pub`, belongs into the program:
 
 ```rust
-const ACCESS: Access = Access {
-    product: env!("CARGO_PKG_NAME"),
-    keys: &[(2, *include_bytes!("../lamp-shell.pub"))],
-};
+const ACCESS: Access = Access::new(
+    env!("CARGO_PKG_NAME"),
+    &[(2, include_bytes!("../lamp-shell.pub"))],
+);
 ```
 
-- **It is not the key for updates.** That one can replace the program on every device. The shell does not take a key that is also in `update::Product`, and `auris` refuses a signed release without any key in the list.
-- **Several people** can each have a key, with an ID of its own.
+- **It is not the key for updates.** That one can replace the program on every device. The shell does not take a key that is also in `update::Product`. `auris` refuses a signed release without any key in the list. It cannot see that all of them are also for updates. Then nobody can use the shell, and the device prints that at its start.
 - **To take a key away,** send an update without it. Until a device has that update, the key works there.
 - The private half is not encrypted. Whoever has the file can use the shell of your devices.
 
+**A second person** gets a key of their own, with another ID. They make it on their computer, and send you only the `.pub` file:
+
+```bash
+auris ota key lamp-shell-service --id 3
+```
+
+```rust
+    &[
+        (2, include_bytes!("../lamp-shell.pub")),
+        (3, include_bytes!("../lamp-shell-service.pub")),
+    ],
+```
+
+Two keys with the same ID do not compile. `auris shell` looks only for `lamp-shell.key` by itself, so the second person names the file:
+
+```bash
+auris shell --key ~/.auris/keys/lamp-shell-service.key
+```
+
 ### What it does
 
-You type as before: [`auris shell`](../cli/shell.md) signs by itself. The device makes 32 random bytes for each session. `auris` signs them to sign in, and signs each command with them, its number, the name of the program and the address of the device. So a command that somebody has recorded runs nothing later, and nothing on another device. Nobody can change one on the cable either.
+You type as before: [`auris shell`](../cli/shell.md) signs by itself. The device makes 32 random bytes for each session. `auris` signs them to sign in, and signs each command with them, its number, the name of the program and the address of the device. So a command that has run does not run again, whoever sends it, and a recorded one runs nothing on another device. Nobody can change one on the cable either.
+
+**A command that did not arrive can still run for up to a minute.** Somebody between the computer and the device can keep it, and send it a little later. `auris` says then that nobody knows if the command ran. When `auris shell` ends, it also ends the session, and after that the command runs nothing. If the device does not hear that, the session ends by itself.
 
 - **There is no plain prompt.** A terminal cannot sign, so Enter does nothing.
-- **A session ends** at a restart, or after five minutes without a command. `auris shell` then signs in again by itself.
+- **A session ends** one minute after it was opened, whatever happens in it, or at a restart. A command that runs then goes on. `auris shell` opens a new one after half a minute, and signs in again by itself.
 - **After a wrong signature,** the device rests for a second.
 - **The random bytes** come from noise in the radio, or in the ADC while the radio is off. A program can read voltages beside it: a reading waits until the bytes are there. If something else holds the ADC, nobody can sign in, and `auris shell` says so.
 
@@ -226,13 +254,25 @@ You type as before: [`auris shell`](../cli/shell.md) signs by itself. The device
 
 | | Alone | Beside updates |
 |---|---|---|
-| Flash | 13,520 bytes. In Nano, 16,096 | 10,544 bytes |
-| Flash in a signed release | 67,184 bytes. In Nano, 69,760 | 14,928 bytes, because updates check signatures too |
+| Flash | 13,392 bytes. In Nano, 15,968 | 10,560 bytes |
+| Flash in a signed release | 67,520 bytes. In Nano, 70,096 | 15,392 bytes, because updates check signatures too |
 | Instruction memory, already part of the flash | 2,096 bytes. In Nano, 3,592 | |
-| Data memory | About 1 KB, and `shell::STACK` for its thread: 4 KiB, or 16 KiB in a signed release | It uses the stack of the updates |
+| Data memory | About 1 KB, and `shell::STACK` for its thread: 6 KiB, or 16 KiB in a signed release | It uses the stack of the updates |
 
 This is without a command of your own, and in a signed release with `look` only, measured in the build. Each of those adds its code, its name and its help. A program without the feature `shell` holds nothing of it.
 
-In the emulator, the built-in commands used 3,056 of the 4,096 bytes of the stack, and 6,416 of the 16,384 in a signed release. If a command of yours needs more than they do, give the thread a larger stack than `shell::STACK`, such as `stack = 8192`. `threads` shows how much it has used.
+### Stack
+
+In the emulator, the built-in commands used 3,056 of the 6,144 bytes of the stack, and 6,416 of the 16,384 in a signed release. A command of yours has room for about 1.5 KiB, for its arrays and everything that it calls. That leaves a quarter of the stack free. With an array of 1,536 bytes in a command that prints, the test went to 3,168. `threads` shows how much was used.
+
+If it needs more, add to `shell::STACK`:
+
+```rust
+#[auris::thread(priority = 2, stack = shell::STACK + 4096)]
+```
+
+Do not write a plain number such as 8192. In a signed release, the check of a signature alone needs more than half of that, and `shell::STACK` grows there by itself.
+
+**Too much is not always noticed.** The kernel [looks at the end of each stack](../kernel/threads.md) when it switches threads, and stops the program if a thread has written there. A large array can reach past that place without touching it. Then the command writes over the data of something else, and the device can crash later, with a message about another thread. So keep large arrays out of a command, in a `static` with a `Mutex`.
 
 A more urgent thread that never rests keeps the shell from answering.

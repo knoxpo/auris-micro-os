@@ -96,6 +96,9 @@ fn beside_shell(
     access: &crate::shell::Access,
     commands: &'static auris_shell::Commands,
 ) -> ! {
+    if cfg!(feature = "shell-signed") && access.has_only(product.keys) {
+        println!("nobody can use the shell: each of its keys is also one for updates");
+    }
     let mut shell = crate::shell::answers::Running::new(access, product.keys, commands);
     run(cx, product, ready, |cx, input| shell.take(cx, input))
 }

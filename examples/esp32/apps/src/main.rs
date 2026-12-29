@@ -18,11 +18,8 @@ use auris::{
 };
 
 /// In a development build, the shell is open to whoever has the cable.
-const ACCESS: Access = Access {
-    product: env!("CARGO_PKG_NAME"),
-    // The keys for the shell of a release.
-    keys: &[],
-};
+// The list is for the keys that open the shell of a release.
+const ACCESS: Access = Access::new(env!("CARGO_PKG_NAME"), &[]);
 
 #[auris::main(priority = 2, stack = shell::STACK, threads = [lights::run, heater::run])]
 fn console(cx: ThreadCx) -> ! {

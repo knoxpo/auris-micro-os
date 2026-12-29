@@ -5,9 +5,10 @@ use core::{any::Any, fmt::Write};
 use auris_link::{Frame, Input};
 
 use crate::{
+    access::is_name,
     commands::{self, Call, Device, Groups},
     mark::{self, Kind},
-    message::{MAX_LINE, MAX_NAME, Refusal, Reply, Request, State, is_visible},
+    message::{MAX_LINE, Refusal, Reply, Request, State, is_visible},
     out::{Out, Send, reply},
     program::{Commands, Error},
 };
@@ -71,9 +72,8 @@ impl Core {
     /// # Panics
     /// If the name does not have 1 to 32 visible ASCII characters.
     pub fn new(name: &'static str, groups: Groups, commands: &'static Commands) -> Self {
-        let fits = (1..=MAX_NAME).contains(&name.len()) && name.bytes().all(is_visible);
         assert!(
-            fits,
+            is_name(name),
             "the name for the shell needs 1 to 32 visible ASCII characters"
         );
         Self {

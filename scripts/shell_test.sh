@@ -74,7 +74,7 @@ for name in without with signed control off; do
     END { printf "%s: %d bytes of flash, %d of instruction memory, %d of data memory\n", name, file, code, data }'
 done | tee "$work/size.txt"
 awk '{ flash[NR] = $2; code[NR] = $6; data[NR] = $10 } END {
-  printf "the shell: %d bytes of flash, %d of instruction memory, %d of data memory, with its stack and a second one of 4096\n",
+  printf "the shell: %d bytes of flash, %d of instruction memory, %d of data memory, with its stack and a second one of 6144\n",
     flash[2] - flash[1], code[2] - code[1], data[2] - data[1]
   printf "signing in: %d bytes of flash more, %d of instruction memory, %d of data memory, most of it for two stacks\n",
     flash[3] - flash[2], code[3] - code[2], data[3] - data[2]

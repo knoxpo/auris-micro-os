@@ -13,13 +13,13 @@ mod with_shell {
         shell::{self, Access, Commands},
     };
 
-    const ACCESS: Access = Access {
-        product: "shell-test",
-        #[cfg(feature = "key")]
-        keys: &[(2, *include_bytes!(concat!(env!("OUT_DIR"), "/key.pub")))],
-        #[cfg(not(feature = "key"))]
-        keys: &[],
-    };
+    #[cfg(feature = "key")]
+    const ACCESS: Access = Access::new(
+        "shell-test",
+        &[(2, include_bytes!(concat!(env!("OUT_DIR"), "/key.pub")))],
+    );
+    #[cfg(not(feature = "key"))]
+    const ACCESS: Access = Access::new("shell-test", &[]);
 
     #[cfg(not(feature = "commands"))]
     const COMMANDS: &Commands = shell::commands![];

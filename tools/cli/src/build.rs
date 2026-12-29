@@ -103,7 +103,7 @@ pub fn build(wanted: Wanted) -> Result<(Image, String, Report), Failure> {
     }
     let warnings = problems_json(&project.files.warnings);
     let start = Instant::now();
-    let built = compile(&here, &mut project, wanted).and_then(|(report, checked)| {
+    let built = compile(&here, &mut project, wanted, false).and_then(|(report, checked)| {
         let (image, text) = checked.map_err(|failure| {
             let failure = failure.with_field("report", report.json());
             failure.with_list(report.text())
@@ -125,17 +125,19 @@ pub fn measure(locked: bool, json: bool) -> Result<(Project, Report, Option<Fail
         json,
         ..Wanted::default()
     };
-    let (report, checked) = compile(&here, &mut project, wanted)?;
+    let (report, checked) = compile(&here, &mut project, wanted, true)?;
     Ok((project, report, checked.err()))
 }
 
 /// The image, and what to print about it. An error if the report has something that is refused.
 type Checked = Result<(Image, String), Failure>;
 
+/// With `only_report`, the result of the last build stays as it is.
 fn compile(
     here: &Path,
     project: &mut Project,
     wanted: Wanted,
+    only_report: bool,
 ) -> Result<(Report, Checked), Failure> {
     let Wanted {
         locked,
@@ -154,9 +156,10 @@ fn compile(
     ui::step(1, 3, "the program");
     let mut features = feature("auris", layout);
     let mut metadata = toolchain.metadata(&project.folder, locked, &features)?;
+    release_shell::check_features(&Packages::new(&metadata))?;
     // Only a release asks, so this comes before the old build goes away.
     let mut chosen = None;
-    if release && Packages::new(&metadata).has_feature("shell") {
+    if release && Packages::new(&metadata).has_feature("auris", "shell") {
         let shell = release_shell::choose(project)?;
         for name in release_shell::features(shell) {
             features.extend(["--features".into(), format!("auris/{name}")]);
@@ -166,7 +169,12 @@ fn compile(
     }
     let project = &*project;
     let packages = Packages::new(&metadata);
-    let out = packages.target_folder().join("auris");
+    let results = packages.target_folder().join("auris");
+    // A report is of a development build. The last build can be a release that somebody still wants to flash.
+    let out = match only_report {
+        true => results.join("measured"),
+        false => results.clone(),
+    };
     let flash_file = out.join(FLASH_FILE);
     // From here on, a build that fails leaves no older program that could be taken for the new one.
     remove(&flash_file)?;
@@ -212,7 +220,7 @@ fn compile(
     check_c_code(&packages.manifests(&built.with_c))?;
 
     ui::step(2, 3, "the bootloader");
-    let bootloader = build_bootloader(&toolchain, &system, layout, built_in, &out)?;
+    let bootloader = build_bootloader(&toolchain, &system, layout, built_in, &results)?;
     ui::step(3, 3, "checks and flash.bin");
     let boot = toolchain.save_image(&bootloader, flash_size, &out.join("bootloader.bin"))?;
     let app_file = out.join("app.bin");

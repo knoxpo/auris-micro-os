@@ -475,6 +475,17 @@ def signed_release():
     check("release: what was recorded runs nothing in a session with the same number",
           answer == refused(recorded[0][1], wrong) + refused(recorded[1][1], not_signed_in), answer)
 
+    # Somebody has kept a signed command away from the device, and sends it when the owner is gone.
+    locked = new(b"\5\6\7\x09")
+    answer = ask(*frame(SIGN_IN))
+    kept = frame(SIGNED_RUN, b"priority 0 5")
+    check("release: somebody signs in for a command that does not arrive", [m[0] for m in answer] == [SIGNED_IN], answer)
+    for _ in range(4):
+        pause(15_500)
+    answer = ask(*kept)
+    check("release: a minute after its session was opened, that command runs nothing", answer == refused(kept[1], no_session),
+          answer)
+
     # Each session takes random numbers while the other thread reads the ADC.
     start, chances = voltages(), set()
     for session in range(100):
@@ -671,7 +682,7 @@ try:
         (b"version\r", b"version\r\nshell-test 0.0.1, confirmed\r\nshell-test> "),
         (b"vex\x08rsion\r\n", b"shell-test 0.0.1, confirmed\r\nshell-test> "),
         (b"thread\r", b"there is no such command. Type help to see them\r\nshell-test> "),
-        (b"threads\r", b" of 4,096\r\nshell-test> "),
+        (b"threads\r", b" of 6,144\r\nshell-test> "),
         (b"help\r", b"and then how long it was\r\nshell-test> "),
         (b"repeat \"a b\" 2 false\r", b"a b\r\na b\r\nshell-test> "),
         (b"fail\r", b"this command never works\r\nshell-test> "),
@@ -718,7 +729,7 @@ try:
     check("a person opens it", good, person.seen)
     good = person.types(b"\t", b"Lists the threads, and how deep their stacks went")
     check("Tab lists the commands that the device has", good, person.seen)
-    good = person.types(b"thr\t\r", b" of 4,096\r\n")
+    good = person.types(b"thr\t\r", b" of 6,144\r\n")
     check("Tab completes, and Enter runs", good, person.seen)
     good = person.types(b"half", b"shell test: running for") and person.types(b"", b"shell-test> half")
     check("text of the program goes above the line that is typed", good, person.seen)

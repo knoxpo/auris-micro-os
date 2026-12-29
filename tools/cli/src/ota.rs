@@ -78,18 +78,9 @@ pub fn key(options: &Options, json: bool) -> Result<String, Failure> {
         "{first}\n  private  {}\n  public   {shown}",
         private.display()
     );
-    // A name that `auris shell` looks for.
-    if name.ends_with("-shell") {
-        return Ok(format!(
-            "{}\n\nThe private key is not encrypted. Whoever has that file can use the shell of your devices, and\nwithout it nobody can. Keep a copy in a safe place, and never put it into Git.\nThe public key belongs into the program, among the `keys` of its `shell::Access`. It must not be\namong those of `update::Product`, or the shell refuses it:\n\n  ({}, *include_bytes!(\"../{name}.pub\"))",
-            ui::result(&text),
-            key.id
-        ));
-    }
+    let (id, result) = (key.id, ui::result(&text));
     Ok(format!(
-        "{}\n\nThe private key is not encrypted. Whoever has that file can sign updates for your devices, and\nwithout it nobody can. Keep a copy in a safe place, and never put it into Git.\nThe public key belongs into the program, among the `keys` of its `update::Product`:\n\n  ({}, *include_bytes!(\"../{name}.pub\"))",
-        ui::result(&text),
-        key.id
+        "{result}\n\nThe private key is not encrypted. Keep a copy in a safe place, and never put it into Git.\n\nThe public key belongs into one of two lists of the program, and never into both:\n  update::Product  ({id}, *include_bytes!(\"../{name}.pub\")),\n  shell::Access    ({id}, include_bytes!(\"../{name}.pub\")),\n\nIn the first, whoever has the private key can replace the program on your devices. In the second,\nthey can run the commands of a release, with `auris shell`."
     ))
 }
 

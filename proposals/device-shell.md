@@ -130,7 +130,7 @@ Where it differs from the plan in [Signing in](#signing-in) and [Messages](#mess
 - **A changed `[services.shell]`** makes an older release build too old for `--no-build`.
 - **`"off"` leaves a little:** the thread that would have had the shell, which ends at once. That is 240 bytes in
   `shell-test`, and 16 beside updates.
-- **`shell::STACK` depends on the build:** 4 KiB in development, 16 KiB in a signed release, and 2 KiB without a shell.
+- **`shell::STACK` depends on the build:** 6 KiB in development, 16 KiB in a signed release, and 2 KiB without a shell.
 
 **Random numbers and the ADC.** Without the radio, the random bytes come from the noise of the ADC. A thread that reads
 voltages through Auris shares the ADC with that: both wait for each other, and neither fails. `shell-test` has a
@@ -149,7 +149,7 @@ scripts/update_test.sh board shell
 Then the same by hand, with a project of your own that has the shell:
 
 ```bash
-auris ota key lamp-shell --id 2     # and put the line that it prints into `keys`
+auris ota key lamp-shell --id 2     # and put the line that it prints for `shell::Access` there
 auris flash --release               # asks once what a release does with the shell
 auris shell                         # signs by itself
 ```
@@ -163,6 +163,30 @@ What is left open:
   shell needs a cable that nobody else holds.
 - **The numbers of a session are in the memory of the device only.** That is enough, because each session has new
   random bytes. If those ever came twice, recorded commands would run again.
+
+### Changed after a review
+
+Reviewers of this project read steps 3 and 4 and tried to break them. That is no review by an outside expert, and there
+still was none. What differs from the agreed plan since then:
+
+- **A session has one minute, counted from its start.** Before, it had five minutes from the last command. Somebody on
+  the cable could keep signed commands away from the device and send them much later, and each one that ran gave the
+  next another five minutes. Now no command starts later than a minute after the session was opened. `auris` uses a
+  session for half a minute, so that the last command has time to arrive. A person signs in more often, and sees
+  nothing of that.
+- **`auris shell` ends its session when it leaves,** or when it gives up on a command. It opens a new session that nobody
+  signs in to, so this needs no new message. What was kept runs nothing then. If that message is kept away too, the
+  minute counts.
+- **A refused signature after a command was sent is exit code 3,** and no longer 1. An earlier try may have run.
+- **`shell::Access` is made with `Access::new`,** and its fields are private. So a name that is too long and an ID that
+  comes twice do not compile. Before, the first stopped the device at its start, and the second went unnoticed. The
+  public keys stand there without `*`, because the compiler accepts only that in a call.
+- **`auris ota key` prints a line for both places,** and what each gives away. It no longer guesses from the name.
+- **`shell::STACK` is 6 KiB in a development build,** so that a command of the program has about 1.5 KiB. Nothing checks
+  this after each command. Only the kernel looks, at each switch of threads, and an array can reach past that place.
+- **A `Cargo.toml` that names `shell-signed`, `shell-control` or `shell-off` is refused.** Only `auris.toml` chooses.
+- **If all keys of the shell are also for updates,** the device prints at its start that nobody can use it. `auris` cannot
+  see that in the finished program.
 
 ### How long a command may take
 
@@ -242,10 +266,10 @@ auris ota key lamp-shell --id 2
 ```
 
 ```rust
-const ACCESS: shell::Access = shell::Access {
-    product: env!("CARGO_PKG_NAME"),
-    keys: &[(2, *include_bytes!("../lamp-shell.pub"))],
-};
+const ACCESS: shell::Access = shell::Access::new(
+    env!("CARGO_PKG_NAME"),
+    &[(2, include_bytes!("../lamp-shell.pub"))],
+);
 ```
 
 The device holds only the public key. The private one stays on the developer's computer. For the person, the
@@ -253,8 +277,9 @@ shell feels the same: `auris shell` finds the key and signs by itself.
 
 1. The computer opens a session. The device answers with 32 new random bytes and its own address.
 2. The computer signs them. Only then does the device say which commands it has.
-3. **Every command is signed too,** together with those bytes and its number. So a recorded command is worth
-   nothing later or on another device, and nobody on the cable can slip one in or change one.
+3. **Every command is signed too,** together with those bytes and its number. So a command that has run is worth
+   nothing later or on another device, and nobody on the cable can slip one in or change one. One that somebody
+   kept away from the device can still run [until its session ends](#changed-after-a-review).
 
 - **Its own key, not the one for updates.** Both are made and kept in the same way. But the key for updates can
   replace the program on every device, so few people should have it. A key for the shell can go to a person
@@ -264,7 +289,8 @@ shell feels the same: `auris shell` finds the key and signs by itself.
 - **Taking a key away** needs an update without it. Until a device has that update, the key works there.
 - **Wrong signatures** cost the device 0.16 s each. It rests for a second after each, as for updates. A right
   one costs the same 0.16 s, so each command answers a little later.
-- **A session ends** at a restart, or after five minutes without a command.
+- **A session ends** at a restart, or one minute after it was opened. *Changed after a review:* it was five minutes
+  without a command.
 - **Random bytes need a noise source** on this chip, the radio or the ADC. Without one, the device refuses the
   session. [Step 4](#step-4-as-built) shares the ADC with a program that uses it. That was not tried on the ESP32 yet.
 
@@ -519,15 +545,15 @@ of flash together, with the text formatting that they bring.
 
 | Without a command of the program | Development build | Signed, with Look | Signed, with Look and Control | `"off"` |
 |---|---|---|---|---|
-| Flash, in a program that has nothing else on the cable | 13,520 bytes. In `nano`, 16,096 | 67,184 bytes. In `nano`, 69,760 | 67,968 bytes. In `nano`, 70,544 | 240 bytes. In `nano`, 2,192 |
-| Flash, beside updates | 10,544 bytes | 14,928 bytes | Not measured | 16 bytes |
-| Stack, in a thread of its own, in the emulator | 3,056 of 4,096 bytes. **A quarter has to stay free, and that is 16 bytes away** | | 6,416 of 16,384 bytes, with commands of the program | |
-| Stack, beside updates, in the emulator | 10,400 of 16,384 bytes | 10,128 of 16,384 bytes | Not measured | |
+| Flash, in a program that has nothing else on the cable | 13,392 bytes. In `nano`, 15,968 | 67,520 bytes. In `nano`, 70,096 | 68,304 bytes. In `nano`, 70,880 | 240 bytes. In `nano`, 2,192 |
+| Flash, beside updates | 10,560 bytes | 15,392 bytes | Not measured | 16 bytes |
+| Stack, in a thread of its own, in the emulator | 3,056 of 6,144 bytes. With 4,096, only 16 more could be used, because a quarter has to stay free | | 6,416 of 16,384 bytes, with commands of the program | |
+| Stack, beside updates, in the emulator | 10,256 of 16,384 bytes | 10,144 of 16,384 bytes | Not measured | |
 
-- **The goals for the development build still hold:** 14 KiB in `micro`, 16 KiB in `nano` with 288 bytes left, and
+- **The goals for the development build still hold:** 14 KiB in `micro`, 16 KiB in `nano` with 416 bytes left, and
   11 KiB beside updates. The next step that adds anything to `nano` needs a new goal there.
-- **The goal for signing in, about 44 KB, is missed.** It takes 53,664 bytes more than the open shell: the check of
-  signatures, the hash, the random numbers and the ADC. Beside updates it takes 4,384 bytes more, because the check is
+- **The goal for signing in, about 44 KB, is missed.** It takes 54,128 bytes more than the open shell: the check of
+  signatures, the hash, the random numbers and the ADC. Beside updates it takes 4,832 bytes more, because the check is
   there already.
 - **The stack for signing in** is 16 KiB, as planned.
 

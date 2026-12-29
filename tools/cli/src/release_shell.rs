@@ -7,11 +7,28 @@ use auris_board::{SETTINGS, Shell};
 use auris_shell::Kind;
 use toml_edit::Document;
 
-use crate::{output::Failure, project::Project, prompt};
+use crate::{output::Failure, packages::Packages, project::Project, prompt};
 
 const QUESTION: &str = "The program has a shell. What does a release do with it?";
-const HOW: &str =
-    "`auris ota key <name>-shell --id 2` makes one, and prints the line for the program";
+const HOW: &str = "`auris ota key <name>-shell --id 2` makes one, and prints the line for `shell::Access` in the program";
+
+/// The features that only `auris.toml` chooses, through [`features`].
+const CHOSEN: [&str; 3] = ["shell-signed", "shell-control", "shell-off"];
+
+/// Refuses a Cargo.toml that names one of those. In a release, it would win over `auris.toml`, and a
+/// development build would have another shell than anybody expects.
+pub fn check_features(packages: &Packages) -> Result<(), Failure> {
+    let named = CHOSEN.iter().find(|feature| {
+        let mut both = ["auris", "auris-start-esp32"].iter();
+        both.any(|package| packages.has_feature(package, feature))
+    });
+    match named {
+        None => Ok(()),
+        Some(feature) => Err(Failure::failed(format!(
+            "a Cargo.toml asks for the feature {feature} of Auris. Remove it there. Only [services.shell] in {SETTINGS} chooses what a release does with the shell"
+        ))),
+    }
+}
 
 /// What `auris.toml` says. If it says nothing, a person has to choose, and the answer goes there.
 pub fn choose(project: &mut Project) -> Result<Shell, Failure> {
