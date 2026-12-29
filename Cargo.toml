@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["packages"]
 members = ["crates/*", "drivers/*", "ports/*/*", "tools/*", "examples/*/*"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.

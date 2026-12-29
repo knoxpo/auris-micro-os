@@ -1,0 +1,24 @@
+[package]
+name = "auris-relay"
+description = "Active-high or active-low relay control"
+version = "0.1.0-preview.1"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+publish = ["auris-private"]
+include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+provides = ["actuator.switched.v1"]
+stack_bytes = 256
+heap = false
+
+[package.metadata.auris.bind.output]
+type = "gpio-output"
+
+[dependencies]
+auris-controller-io = { path = "../io", version = "=0.1.0-preview.1", registry = "auris-private", features = ["switched"] }

@@ -1,0 +1,33 @@
+[package]
+name = "auris-drv8833"
+description = "Direction, braking and fast-decay PWM for one DRV8833 channel"
+version = "0.1.0-preview.1"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+publish = ["auris-private"]
+include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+provides = ["actuator.dual_pwm.v1"]
+stack_bytes = 256
+heap = false
+
+[package.metadata.auris.bind.in1]
+type = "pwm"
+
+[package.metadata.auris.bind.in2]
+type = "pwm"
+
+[package.metadata.auris.bind.fault]
+type = "gpio-input"
+optional = true
+
+[dependencies]
+auris-actuator-core = { path = "../../auris-actuator-core", version = "=0.1.0-preview.1", registry = "auris-private" }
+auris-controller-io = { path = "../io", version = "=0.1.0-preview.1", registry = "auris-private", features = ["fault"] }
+embedded-hal = "=1.0.0"
