@@ -1,0 +1,12 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "../power/boards/power.toml"
+
+# The same limits and the same board as in the example `power`.
+[services.power]
+source = "battery"
+monitor = "battery"
+low_mv = 3500
+enough_mv = 3700

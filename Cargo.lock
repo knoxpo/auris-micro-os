@@ -227,6 +227,7 @@ dependencies = [
  "auris-kernel",
  "auris-link",
  "auris-ota",
+ "auris-power",
  "auris-storage",
  "auris-supervisor",
  "p256",
@@ -1095,6 +1096,22 @@ dependencies = [
  "auris-kernel-esp32",
  "auris-ota",
  "auris-storage",
+]
+
+[[package]]
+name = "example-esp32-update-power"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-power",
+]
+
+[[package]]
+name = "example-esp32-update-power-mains"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-power",
 ]
 
 [[package]]

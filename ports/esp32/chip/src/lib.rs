@@ -28,19 +28,22 @@ pub mod clock;
 pub mod console;
 #[cfg(target_arch = "xtensa")]
 pub mod cpu;
-#[cfg(target_arch = "xtensa")]
+// The computer has it for tests of its rules.
+#[cfg(any(not(target_arch = "xtensa"), feature = "cut-points"))]
+pub mod cut_points;
+#[cfg(all(target_arch = "xtensa", not(feature = "cut-points")))]
 pub mod flash;
 #[cfg(target_arch = "xtensa")]
 pub mod radio;
 #[cfg(target_arch = "xtensa")]
 pub mod second_timer;
-#[cfg(target_arch = "xtensa")]
+#[cfg(all(target_arch = "xtensa", not(feature = "cut-points")))]
 pub mod serial;
 #[cfg(all(target_arch = "xtensa", feature = "signed-start"))]
 pub mod signed_start;
 #[cfg(target_arch = "xtensa")]
 pub mod timer;
-#[cfg(target_arch = "xtensa")]
+#[cfg(all(target_arch = "xtensa", not(feature = "cut-points")))]
 pub mod watchdog;
 #[cfg(target_arch = "xtensa")]
 pub mod wiring;
@@ -53,6 +56,11 @@ pub mod wiring;
 compile_error!(
     "`auris build` chooses nano, lite-512k or lite-1m, so leave all of them out of Cargo.toml"
 );
+
+#[cfg(all(target_arch = "xtensa", feature = "cut-points"))]
+pub use cut_points::hooked::{flash, serial, watchdog};
+#[cfg(all(feature = "cut-points", feature = "signed-start"))]
+compile_error!("the tests with cut-points have no signed start");
 
 /// The layout that this bootloader or program is built for.
 pub const FLASH: FlashLayout = if cfg!(feature = "nano") {

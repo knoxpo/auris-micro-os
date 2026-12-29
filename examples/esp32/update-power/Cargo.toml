@@ -1,0 +1,22 @@
+[package]
+name = "example-esp32-update-power"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The voltage comes from the program: it falls in the middle of an update and before the restart.
+made-up = []
+# It asks the power service only before the restart, and says yes during the transfer.
+late = []
+
+[[bin]]
+name = "example-esp32-update-power"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "update"] }
+auris-power.workspace = true
