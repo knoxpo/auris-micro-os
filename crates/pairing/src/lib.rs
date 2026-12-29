@@ -62,7 +62,9 @@ pub use known::{
     CONTINUE, FIRST, FIRST_PROVE, KnownPhones, KnownProof, Proved, SECOND, SECOND_PROVE,
 };
 pub use label::{DeviceId, LabelCode};
-pub use records::{NAME_MAX, PHONES, Phone, PhoneId, Role, name, read_phones, set_name};
+pub use records::{
+    Known, NAME_MAX, PHONES, Phone, PhoneId, Role, name, read_known, read_phones, set_name,
+};
 use records::{Place, count, erase_mark, is_resetting, mark_reset, places, set_count};
 use secret::apart;
 use spake::Verifier;

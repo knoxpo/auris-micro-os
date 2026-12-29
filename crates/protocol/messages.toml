@@ -11,7 +11,7 @@ values = { none = 0, user = 1, owner = 2 }
 
 [[enum]]
 name = "Reason"
-values = { unknown = 1, malformed = 2, too_large = 3, version = 4, not_proved = 5, not_allowed = 6, closed = 7, blocked = 8, busy = 9, out_of_range = 10, needs_lease = 11, lease_taken = 12, not_now = 13, failed = 14 }
+values = { unknown = 1, malformed = 2, too_large = 3, version = 4, not_proved = 5, not_allowed = 6, closed = 7, blocked = 8, busy = 9, out_of_range = 10, needs_lease = 11, lease_taken = 12, not_now = 13, failed = 14, owners_place = 15 }
 
 # The versions in Hello and Welcome never move, in any version.
 [[message]]
@@ -47,7 +47,7 @@ fields = [
   { name = "wait", type = "u32", unit = "ms" },
 ]
 
-# The largest proof depends on the method, which is not chosen. Nothing answers Prove yet.
+# The parts of a proof are in proposals/connect-pairing.md. The largest has 98 bytes today.
 [[message]]
 group = 1
 kind = 1

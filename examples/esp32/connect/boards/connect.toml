@@ -1,0 +1,14 @@
+# A development board with its BOOT button, and nothing else.
+schema = 1
+
+[board]
+name = "BOOT button"
+target = "esp32-wroom-32"
+test_only = true
+
+[devices.boot]
+driver = "auris-gpio-button"
+bind = { input = 0 }
+active_low = true
+pull = "up"
+long_press_ms = 10000

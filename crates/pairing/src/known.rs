@@ -3,9 +3,9 @@
 //! HMAC-SHA-256. "The proof of a known phone" in proposals/connect-pairing.md has the exact bytes, where each
 //! choice comes from, and what this does not give.
 //!
-//! **No outside expert has reviewed this code or its messages.** Until messages are sealed with
-//! the keys in [`Proved`], which is not built, somebody who relays all messages between the phone and the device can
-//! change what comes after the proof. Sealing does not stop him from getting his own Bluetooth keys stored:
+//! **No outside expert has reviewed this code or its messages.** Seal all messages with
+//! the keys in [`Proved`], as `auris-protocol` does. Without that, somebody who relays all messages between the phone and
+//! the device can change what comes after the proof. Sealing does not stop him from getting his own Bluetooth keys stored:
 //! [`Proved::replace_bond`].
 
 use core::fmt;
@@ -104,7 +104,7 @@ impl Proved {
         self.role
     }
 
-    /// The key of this connection for what the device sends. It is for sealing messages, which does not exist yet.
+    /// The key of this connection for what the device sends. It is for sealing messages.
     /// Never print, store or copy it.
     pub fn to_app(&self) -> &[u8; 32] {
         &self.to_app

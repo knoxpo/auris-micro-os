@@ -254,6 +254,12 @@ fn finish(result: Result<(), String>) {
 /// Boots the kernel, runs `test` in a thread of priority 1 and returns when it is over.
 /// There is one kernel per process, so each test file calls this once.
 pub fn boot(test: impl FnOnce(&ThreadCx) + Send + 'static) {
+    // Long, because a busy computer can need 20 seconds for a test that does not hang.
+    boot_for(120, test);
+}
+
+/// The same, for a test that may need more seconds than others.
+pub fn boot_for(seconds: u64, test: impl FnOnce(&ThreadCx) + Send + 'static) {
     let (send, done) = mpsc::channel();
     *DONE.lock().unwrap() = Some(send);
     std::thread::spawn(|| {
@@ -263,9 +269,8 @@ pub fn boot(test: impl FnOnce(&ThreadCx) + Send + 'static) {
         });
         auris_kernel::start(&[])
     });
-    // Long, because a busy computer can need 20 seconds for a test that does not hang.
     if let Err(e) = done
-        .recv_timeout(std::time::Duration::from_secs(120))
+        .recv_timeout(std::time::Duration::from_secs(seconds))
         .expect("the test hangs")
     {
         panic!("{e}");

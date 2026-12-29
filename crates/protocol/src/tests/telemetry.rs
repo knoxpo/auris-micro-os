@@ -1,7 +1,7 @@
 //! The queue of telemetry.
 
 use auris_protocol::auris::Role;
-use auris_protocol::{Connection, HEADER, Reader, Reading, Verified, Why, limits};
+use auris_protocol::{Connection, HEADER, Reader, Reading, Why, limits};
 
 use super::fan::{Current, Noise, Readings};
 use super::{stranger, user};
@@ -89,7 +89,7 @@ fn only_a_phone_with_a_role_gets_telemetry() {
     let proved = user(1);
     let mut other = stranger(2, [1, 0]);
     let mut version = stranger(3, [2, 0]);
-    version.verify(Verified::without_proof_in_a_test(Role::Owner));
+    version.verify_without_proof_in_a_test(Role::Owner);
     for phone in [&proved, &other, &version] {
         assert_eq!(next(&mut readings, phone), None);
     }
@@ -98,7 +98,7 @@ fn only_a_phone_with_a_role_gets_telemetry() {
     assert_eq!(next(&mut readings, &version), None);
     assert_eq!(counts(&mut readings, &proved), [0]);
     // It took no place, and begins with its proof.
-    other.verify(Verified::without_proof_in_a_test(Role::User));
+    other.verify_without_proof_in_a_test(Role::User);
     assert_eq!(next(&mut readings, &other), None);
     publish(&mut readings, 1, 1);
     assert_eq!(counts(&mut readings, &other), [1]);

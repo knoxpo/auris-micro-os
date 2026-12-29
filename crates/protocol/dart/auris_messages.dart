@@ -54,8 +54,9 @@ class Reason {
   static const leaseTaken = Reason(12);
   static const notNow = Reason(13);
   static const failed = Reason(14);
+  static const ownersPlace = Reason(15);
 
-  static const values = [unknown, malformed, tooLarge, version, notProved, notAllowed, closed, blocked, busy, outOfRange, needsLease, leaseTaken, notNow, failed];
+  static const values = [unknown, malformed, tooLarge, version, notProved, notAllowed, closed, blocked, busy, outOfRange, needsLease, leaseTaken, notNow, failed, ownersPlace];
 
   final int value;
 
@@ -83,6 +84,7 @@ class Reason {
         12 => 'leaseTaken',
         13 => 'notNow',
         14 => 'failed',
+        15 => 'ownersPlace',
         _ => 'unknown value $value',
       };
 }

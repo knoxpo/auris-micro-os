@@ -1,7 +1,9 @@
 //! Messages in pieces. One Bluetooth write or notification holds one frame.
 //!
-//! The first frame is `80`, the length of the message in 2 bytes, and its start. Each next one is
+//! The first frame is `80`, or `C0` if the message is sealed, the length of the message in 2 bytes, and its start. Each next one is
 //! its index, `01` to `3F`, and more bytes.
+
+use zeroize::Zeroize;
 
 use crate::auris::Reason;
 use crate::connection::Answer;
@@ -13,11 +15,13 @@ pub const MAX_FRAME: usize = 244;
 /// What Bluetooth has room for without agreeing on more.
 const LEAST_ROOM: usize = 20;
 const FIRST: u8 = 0x80;
+const FIRST_SEALED: u8 = 0xC0;
 const LAST_INDEX: u8 = 0x3F;
 
 /// Cuts one message into frames.
 pub struct Frames<'a> {
     rest: &'a [u8],
+    first: u8,
     length: [u8; 2],
     index: u8,
     room: usize,
@@ -35,9 +39,19 @@ impl<'a> Frames<'a> {
         let length = u16::try_from(message.len()).ok()?;
         (message.len() <= most).then_some(Self {
             rest: message,
+            first: FIRST,
             length: length.to_le_bytes(),
             index: 0,
             room,
+        })
+    }
+
+    /// The same for a message that is sealed. The frames say so.
+    pub fn sealed(message: &'a [u8], room: usize) -> Option<Self> {
+        let frames = Self::new(message, room)?;
+        Some(Self {
+            first: FIRST_SEALED,
+            ..frames
         })
     }
 
@@ -47,7 +61,7 @@ impl<'a> Frames<'a> {
             return None;
         }
         let start = if self.index == 0 {
-            out[..3].copy_from_slice(&[FIRST, self.length[0], self.length[1]]);
+            out[..3].copy_from_slice(&[self.first, self.length[0], self.length[1]]);
             3
         } else {
             out[0] = self.index;
@@ -103,6 +117,8 @@ pub struct Joiner<const N: usize> {
     length: usize,
     filled: usize,
     state: State,
+    /// The first byte of a message that it takes.
+    first: u8,
 }
 
 impl<const N: usize> Default for Joiner<N> {
@@ -118,7 +134,23 @@ impl<const N: usize> Joiner<N> {
             length: 0,
             filled: 0,
             state: State::Idle,
+            first: FIRST,
         }
+    }
+
+    /// From now on it takes only sealed messages, and before this it takes none. Forgets what it has of a message
+    /// that is not sealed. After a refusal from here on, the connection has to end, because a sealed message is lost.
+    pub fn only_sealed(&mut self) {
+        self.clear();
+        self.first = FIRST_SEALED;
+    }
+
+    /// Forgets the message, and overwrites it.
+    pub fn clear(&mut self) {
+        self.buffer.zeroize();
+        self.length = 0;
+        self.filled = 0;
+        self.state = State::Idle;
     }
 
     /// Takes one frame, and gives the message if it was the last one of it. `now_ms` is any clock
@@ -126,7 +158,7 @@ impl<const N: usize> Joiner<N> {
     pub fn put(&mut self, frame: &[u8], now_ms: u32) -> Result<Option<&[u8]>, Refusal> {
         let before = core::mem::replace(&mut self.state, State::Skipping);
         let (part, next) = match *frame {
-            [FIRST, low, high, ref part @ ..] => {
+            [first, low, high, ref part @ ..] if first == self.first => {
                 self.length = u16::from_le_bytes([low, high]).into();
                 self.filled = 0;
                 if self.length > N {
@@ -151,7 +183,7 @@ impl<const N: usize> Joiner<N> {
                 }
                 _ => return Err(Reason::Malformed.into()),
             },
-            // Also sealed messages, until it is agreed how they are sealed.
+            // Also a sealed message before the proof, and one that is not sealed after it.
             _ => return Err(Reason::Malformed.into()),
         };
         let room = self.buffer[..self.length].get_mut(self.filled..self.filled + part.len());
@@ -175,5 +207,11 @@ impl<const N: usize> Joiner<N> {
     pub fn message(&self) -> Option<&[u8]> {
         let whole = self.state == State::Idle && self.filled > 0;
         whole.then(|| &self.buffer[..self.length])
+    }
+
+    /// The same, to open it in its place.
+    pub fn message_mut(&mut self) -> Option<&mut [u8]> {
+        let whole = self.state == State::Idle && self.filled > 0;
+        whole.then(|| &mut self.buffer[..self.length])
     }
 }

@@ -13,10 +13,16 @@ doctest = false
 
 [dependencies]
 auris-bluetooth-device.workspace = true
+auris-boot.workspace = true
+auris-pairing.workspace = true
 auris-protocol.workspace = true
+auris-storage.workspace = true
 embassy-futures.workspace = true
+embassy-sync.workspace = true
 embassy-time.workspace = true
 heapless.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
+critical-section.workspace = true
 embassy-time-driver.workspace = true

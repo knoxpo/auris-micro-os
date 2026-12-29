@@ -12,7 +12,7 @@ use std::{
 use auris::{
     bluetooth::{self, Bluetooth, Device, Link, Reason as Why},
     connect::{
-        Connect, Ended, Next, Stage,
+        Connect, Desk, Ended, Next, Stage,
         protocol::{self, Answer, Frames, Joiner, MAX_FRAME},
     },
     embassy_futures::{
@@ -51,6 +51,9 @@ struct Own {
     #[value(uuid = 0x2A19, write_without_response)]
     number: u8,
 }
+
+/// No door is behind it. `tests/secured.rs` has one, and phones that prove themselves.
+static DESK: Desk = Desk::new();
 
 type TestDevice<'d, 'a> = Device<'d, Test, Controller<'a>>;
 type Packet = <DefaultPacketPool as PacketPool>::Packet;
@@ -122,7 +125,7 @@ async fn serve(device: &TestDevice<'_, '_>, shared: &Shared) {
     loop {
         let phone = device.advertise().await.unwrap();
         let start = Instant::now();
-        let mut session = device.connect.session(phone, messages::VERSION);
+        let mut session = device.connect.session(phone, messages::VERSION, &DESK);
         let number = session.connection().id();
         assert!(number > shared.last.replace(number), "used before");
         let said = Answer::refused(9, SAID, NOT_NOW, 0);
@@ -475,6 +478,10 @@ impl World<'_, '_, '_, '_, '_> {
             // Of the groups that do not exist, only some kinds, because the phone has a minute.
             let all = group < 6 || (0x3E..0x45).contains(&group);
             for kind in (0..=255).step_by(if all { 1 } else { 50 }) {
+                if (group, kind) == (1, 1) {
+                    // The door answers a part of a proof, and there is none here.
+                    continue;
+                }
                 number += 1;
                 let reason = match (group, kind) {
                     (0, 1) => NOT_NOW,

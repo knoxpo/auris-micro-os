@@ -112,7 +112,7 @@ lamp.allow_pairing_until(Instant::now() + Duration::from_secs(60));
 
 Two limits matter for a product:
 
-- **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. The check of the code on the label, which will prove the owner, [is built](../../../../../proposals/connect-pairing.md#step-4-the-check-of-the-label-code). But no program can use it yet, because the messages do not reach it, and no outside expert has reviewed it.
+- **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. The module `connect` has [a check of the code on the label](pairing.md), which does. It has not run on a board or with a phone, and no outside expert has reviewed it.
 - **Without more, no keys are kept.** A phone pairs again on each connection, so it needs such a time each time.
 
 One phone can pair at a time, for at most 31 seconds. Another one that asks meanwhile is refused.
@@ -140,7 +140,7 @@ To forget a phone, erase its key, call `know` with the others, and drop its `Pho
 - **The keys are secret.** Who can read them can come in as that phone. Do not print them. The flash is not encrypted.
 - **Store in another thread.** Flash is slow. While a task waits for it, only its own phone waits.
 - **Store each phone as one record**, so that a power cut leaves all of it or nothing.
-- `phone.key()` can fail. `NotKept` means that the phone does not want to be remembered, or that all places are taken. `Taken(place)` means that a phone with this address is known, and this one has not used its key. It may be the same phone after someone removed the device in its settings, or a stranger who uses the address. The known one keeps its place until your program forgets it.
+- `phone.key()` can fail. `NotKept` means that the phone does not want to be remembered, or that all places are taken. `Taken { place, key }` means that a phone with this address is known, and this one has not used its key. It may be the same phone after someone removed the device in its settings, or a stranger who uses the address. The known one keeps its place until your program forgets it. `key` is the new one, but only if the program has called `take_new_keys`. Store it only if the phone has proved in another way that it is the known one. The module [`connect`](pairing.md) does all this by itself.
 - **While a stranger with the address of a known phone is connected**, the known one cannot get in. While pairing is closed, the stranger gets nothing that needs it. While it is open, he can pair like any phone, but is not known and does not replace the key.
 - **After an update that moves values**, a known phone may still use the old places, because the device cannot tell it yet. Until then, forget the phones after such an update, or [add new values at the end](#when-you-change-the-values).
 

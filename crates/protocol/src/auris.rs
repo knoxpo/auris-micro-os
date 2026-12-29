@@ -56,6 +56,7 @@ pub enum Reason {
     LeaseTaken = 12,
     NotNow = 13,
     Failed = 14,
+    OwnersPlace = 15,
 }
 
 impl ::core::convert::From<Reason> for u8 {
@@ -87,6 +88,7 @@ impl ::auris_protocol::Decode<'_> for Reason {
             12 => Self::LeaseTaken,
             13 => Self::NotNow,
             14 => Self::Failed,
+            15 => Self::OwnersPlace,
             _ => return ::core::result::Result::Err(::auris_protocol::Wrong::OutOfRange),
         })
     }

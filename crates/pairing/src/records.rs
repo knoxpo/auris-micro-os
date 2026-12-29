@@ -5,6 +5,7 @@ use core::{fmt, ops::Range};
 
 use auris_boot::Flash;
 use auris_storage::{Error, Key, Kind, Owner, SYSTEM_OWNERS, Storage};
+use zeroize::Zeroize;
 
 use crate::{Refusal, secret::apart};
 
@@ -144,6 +145,41 @@ pub fn read_phones<F: Flash>(
         for (to, place) in to.iter_mut().zip(places(storage, flash)?) {
             if let Place::Taken(phone) = place {
                 *to = Some(phone);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// What Bluetooth needs to know of a phone, without the phone key.
+pub struct Known {
+    pub role: Role,
+    pub id: PhoneId,
+    /// The Bluetooth keys and the address. They are secret.
+    pub bond: [u8; 40],
+}
+
+impl Drop for Known {
+    fn drop(&mut self) {
+        self.bond.zeroize();
+    }
+}
+
+/// The phones that the device knows, each in its place. For [`Known`], what [`read_phones`] says is the same.
+pub fn read_known<F: Flash>(
+    storage: &Storage,
+    flash: &mut F,
+    to: &mut [Option<Known>; PHONES],
+) -> Result<(), Error<F::Error>> {
+    apart(|| {
+        to.fill_with(|| None);
+        for (to, place) in to.iter_mut().zip(places(storage, flash)?) {
+            if let Some(phone) = place.phone() {
+                *to = Some(Known {
+                    role: phone.role,
+                    id: phone.id,
+                    bond: phone.bond,
+                });
             }
         }
         Ok(())
