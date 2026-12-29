@@ -1,13 +1,14 @@
 """Brings updates to a device that runs version 0.0.1 of update-test, with the `auris` command.
 update_test.sh starts it. Arguments: auris, folder with the releases, and then either the port of the
 board, or the emulator and the size of the profile."""
-import json, os, re, signal, subprocess, sys, tempfile, threading, time, tty
+import json, os, re, signal, subprocess, sys, tempfile, termios, threading, time, tty
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qemu, serial_port
 from frames import decode, encode
 
 auris, work = sys.argv[1:3]
+HELLO, STATUS = 1, 129
 
 
 class Board:
@@ -49,8 +50,19 @@ class Board:
 
 class Emulator:
     """A pseudo terminal in place of the port. It has no reset line, so a restart turns the emulator
-    off and on again."""
+    off and on again.
+
+    It needs ten times as long as the ESP32 for a signature check, 1.7 seconds on a free computer, and more on
+    a busy one. After four seconds, `auris` asks again, and each time costs another check. The device was still
+    busy with those when the next command asked who is there, and got no answer in its six seconds. So before
+    each command, this waits until nothing is left to do, and until the emulator is quick enough."""
     name = "emulator, not hardware"
+    # Seconds of the device in one second here. On a free computer they are eight, because the program is always
+    # busy and does easy work. With two, a start and a check take four times as long as there, and `auris` can
+    # stop to wait for a new version.
+    QUICK = 2
+    # For all waits for a free computer together. Then the test goes on, and may fail.
+    PATIENCE = 600
 
     def __init__(self, program, size):
         self.program, self.size = program, size
@@ -63,15 +75,24 @@ class Emulator:
         self.reset_option = ["--no-reset"]
         self.chip = qemu.start(program, self.folder.name, sleep=True)
         self.log = open(f"{work}/emulator.log", "wb", buffering=0)
-        self.sent = 0
+        self.sent = self.asked = 0
+        self.patience = self.PATIENCE
+        self.answered, self.lines = None, 0
         threading.Thread(target=self.from_chip, daemon=True).start()
         threading.Thread(target=self.to_chip, daemon=True).start()
 
     def from_chip(self):
+        rest = b""
         while True:
             data = os.read(self.chip.stdout.fileno(), 4096)
             if data:
                 self.log.write(data)
+                *pieces, rest = (rest + data).split(b"\0")
+                for piece in pieces:
+                    if (found := decode(piece)) and found[0] == STATUS:
+                        self.answered = found[1]
+                # One byte, because what is longer can arrive in two pieces.
+                self.lines += data.count(b"\n")
                 os.write(self.line, data)
             else:
                 time.sleep(0.01)
@@ -103,10 +124,43 @@ class Emulator:
             time.sleep(0.05)
 
     def free(self):
-        """`auris` keeps the port for itself until everybody has closed it, and `other_end` never does."""
+        """`auris` keeps the port for itself until everybody has closed it, and `other_end` never does. Then
+        this waits until the device can answer."""
         import fcntl
-        import termios
         fcntl.ioctl(self.other_end, termios.TIOCNXCL)
+        self.wait_until_idle()
+        while (pace := self.pace()) < self.QUICK and self.patience > 0:
+            if self.patience == self.PATIENCE:
+                print(f"      the computer is busy, and the device gets {pace:.1f} of its seconds in one here. This waits",
+                      flush=True)
+            begin = time.monotonic()
+            self.nobody_listens(5)
+            self.wait_until_idle()
+            self.patience -= time.monotonic() - begin
+
+    def nobody_listens(self, seconds, enough=lambda: False):
+        """Drops what the device prints. Otherwise a full line would stop it."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and not enough():
+            termios.tcflush(self.other_end, termios.TCIFLUSH)
+            time.sleep(0.01)
+
+    def wait_until_idle(self):
+        """The device answers one request after the other. So with the answer to the last one, it has done all."""
+        first, end = self.asked + 1, time.monotonic() + 300
+        came = lambda number: self.answered is not None and number <= self.answered <= self.asked
+        while not came(first) and time.monotonic() < end:
+            # One that comes during a start gets lost.
+            self.asked += 1
+            os.write(self.chip.stdin.fileno(), encode(HELLO, self.asked))
+            self.nobody_listens(5, lambda: came(first))
+        self.nobody_listens(end - time.monotonic(), lambda: came(self.asked))
+
+    def pace(self):
+        """The program prints five lines in each second of the device."""
+        begin, before = time.monotonic(), self.lines
+        self.nobody_listens(1)
+        return (self.lines - before) / 5 / (time.monotonic() - begin)
 
     def held_back(self, _):
         """The program prints five lines each second, also while it does not agree to the restart."""
@@ -127,8 +181,14 @@ class Emulator:
         return qemu.kept_outside(self.flash, self.size)
 
 
+# When the last command started.
+begun = 0
+
+
 def command(*args):
+    global begun
     device.free()
+    begun = time.monotonic()
     # Without `lsof`, which would find this script at the end of the emulator.
     env = {**os.environ, "PATH": "" if isinstance(device, Emulator) else os.environ["PATH"],
            "AURIS_HOME": f"{work}/home"}
@@ -154,10 +214,9 @@ def check(what, good, out):
 
 
 def install(what, release, code, text):
-    begin = time.monotonic()
     status, out = run("ota", "install", f"{work}/{release}.ota")
     good = status == code and text in out
-    check(f"{what} ({time.monotonic() - begin:.1f} s)", good, f"exit code {status}\n{out}")
+    check(f"{what} ({time.monotonic() - begun:.1f} s)", good, f"exit code {status}\n{out}")
 
 
 def runs(program):
@@ -251,11 +310,10 @@ try:
     device.restart()
     runs("first")
     install(busy, "0.0.2", 1, "it is busy")
-    begin = time.monotonic()
     status, out = run("ota", "install", f"{work}/0.0.2.ota", "--json")
     result = json.loads(out.strip().splitlines()[-1])
     good = status == 0 and result["version"] == "0.0.2" and result["continued_at"] == 65536
-    seconds = time.monotonic() - begin
+    seconds = time.monotonic() - begun
     check(f"after a restart it goes on at 64 KiB, and 0.0.2 is installed ({seconds:.1f} s)", good, out)
     check("the restart waited until the program agreed", device.held_back(seconds), out)
 
@@ -264,9 +322,8 @@ try:
     install("the same version is refused", "0.0.2", 1, "it runs this version already")
     install("an older version is refused", "0.0.1", 1, "it runs a newer version")
     install("a version that crashes goes back", "0.0.3", 1, "The device went back to 0.0.2")
-    begin = time.monotonic()
     install("a version that does not pass its self-test goes back", "0.0.4", 1, "The device went back to 0.0.2")
-    check("it had a minute for that", device.had_a_minute("failing", time.monotonic() - begin), "")
+    check("it had a minute for that", device.had_a_minute("failing", time.monotonic() - begun), "")
     runs("second")
     device.restart()
     runs("second")
