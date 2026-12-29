@@ -92,7 +92,10 @@ impl Test {
         let system = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let system = system.canonicalize().unwrap();
         let system = system.display();
-        test.write(&format!("{linker}/xtensa-esp32-elf-gcc"), "");
+        common::program(
+            &test.folder.join(linker).join("xtensa-esp32-elf-gcc"),
+            common::GCC,
+        );
         test.write("port", "");
         test.write("on-board", "");
         test.write(
@@ -325,6 +328,41 @@ fn a_broken_link_is_tried_again() {
     // There is no lsof in this PATH, so only espflash notices.
     assert_fails(&run("busy"), 1, "is in use by another program");
     assert_eq!(test.order(), [PROGRAM]);
+}
+
+/// The tools are those of the build, and not the choice of now.
+#[test]
+fn an_older_build_names_the_tools_that_made_it() {
+    let test = Test::new("tools");
+    let output = test.run(&["--no-build", "--dry-run"]);
+    let said = |output: &Output| String::from_utf8(output.stderr.clone()).unwrap();
+    assert!(said(&output).contains("Nothing says which tools made this build"));
+    let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
+    let with = |gcc: &str, changed: bool| {
+        let tools = format!(
+            r#""tools":[{{"name":"esp32-compiler","version":"1.100.0.0","gcc":"{gcc}","chosen_by":"computer","override":{changed},"tested":{}}}]}}"#,
+            !changed
+        );
+        test.write(
+            "target/auris/flash.json",
+            &note.replacen('}', &format!(",{tools}"), 1),
+        );
+        test.run(&["--no-build", "--dry-run", "--json"])
+    };
+    let output = with("16.1.0_20260609", false);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(said(&output), "");
+    let output = with("15.2.0_1", true);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = said(&output);
+    for part in [
+        "This build was made with esp32-compiler 1.100.0.0 with GCC 15.2.0_1, chosen by: computer",
+        "but the choice is 1.100.0.0 with GCC 16.1.0_20260609 now",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["tools"][0]["gcc"], "15.2.0_1");
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! to run it in.
 #![allow(dead_code)]
 
+pub mod computer;
 pub mod registry;
 
 use std::{
@@ -22,6 +23,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Says that it is the GCC that Auris needs, and does nothing else.
+pub const GCC: &str = "[ \"$1\" != --version ] || echo 'xtensa-esp-elf-gcc (crosstool-NG esp-16.1.0_20260609) 16.1.0'";
+
+/// Writes a script that can run.
+pub fn program(file: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, format!("#!/bin/sh\n{text}\n")).unwrap();
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// `auris`, which finds no board, no tools and no settings of this computer.
 pub fn auris(folder: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
@@ -31,12 +43,15 @@ pub fn auris(folder: &Path) -> Command {
         ("AURIS_HOME", "no-auris"),
         ("HOME", "no-home"),
         ("CARGO_HOME", "no-cargo"),
+        ("RUSTUP_HOME", "no-rustup"),
     ] {
         command.env(name, Path::new(env!("CARGO_TARGET_TMPDIR")).join(value));
     }
     for name in [
         "AURIS_PORT",
         "AURIS_CHECKOUT",
+        "AURIS_ESP32_COMPILER",
+        "AURIS_ESPFLASH",
         "AURIS_NO_INPUT",
         "CI",
         "NO_COLOR",

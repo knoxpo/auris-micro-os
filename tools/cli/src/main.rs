@@ -3,6 +3,7 @@
 mod add;
 mod board;
 mod build;
+mod choice;
 mod commands;
 mod compiler;
 mod completion;
@@ -13,6 +14,7 @@ mod extras;
 mod flash;
 mod full_screen;
 mod inspect;
+mod links;
 mod log;
 mod menu;
 mod monitor;
@@ -33,6 +35,7 @@ mod shell;
 mod sources;
 mod start_key;
 mod toolchain;
+mod tools;
 mod ui;
 mod wiring;
 

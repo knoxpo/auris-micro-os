@@ -26,6 +26,9 @@ use toml::{File, Section};
 pub const SETTINGS: &str = "auris.toml";
 /// The setting that lets no package run code on this computer.
 pub const BUILD_SCRIPTS: &str = "build_scripts";
+/// The table with the version of espflash, if it is not the one of the release.
+const TOOLS: &str = "tools";
+const ESPFLASH: &str = "espflash";
 
 /// ID and file.
 pub const TARGETS: &[(&str, &str)] = &[(
@@ -142,8 +145,11 @@ pub fn read_with(
     };
     let settings = File::open(SETTINGS, open).map_err(one)?;
     let root = settings.root();
-    root.only(&["schema", BUILD_SCRIPTS, "app", "services"])
+    root.only(&["schema", BUILD_SCRIPTS, "app", "services", TOOLS])
         .map_err(one)?;
+    if root.has(TOOLS) {
+        espflash(&root).map_err(one)?;
+    }
     let refuses_build_scripts = root.has(BUILD_SCRIPTS);
     if refuses_build_scripts {
         check_build_scripts(&root).map_err(one)?;
@@ -212,6 +218,30 @@ pub fn read_with(
         }),
         _ => Err(Refused { problems, warnings }),
     }
+}
+
+/// The version of espflash that the settings name. Only for a project that needs another one than its
+/// release of Auris. A path or a name would mean something else on each computer.
+fn espflash(root: &Section) -> Result<String, Problem> {
+    let tools = root.table(TOOLS)?;
+    tools.only(&[ESPFLASH])?;
+    let number = tools.text(ESPFLASH)?;
+    let fits = |c: char| c.is_ascii_alphanumeric() || ".-+".contains(c);
+    if number.starts_with(|c: char| c.is_ascii_digit()) && number.chars().all(fits) {
+        return Ok(number.to_owned());
+    }
+    let text =
+        format!("{ESPFLASH} in [{TOOLS}] is {number}, but has to be a version, such as 4.7.0");
+    Err(tools.problem(ESPFLASH, None, text))
+}
+
+/// As the settings of the project in this folder name it. Nothing if they are wrong, which [`read`]
+/// reports.
+pub fn pinned_espflash(folder: &Path) -> Option<String> {
+    let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
+    let settings = File::open(SETTINGS, open).ok()?;
+    let root = settings.root();
+    root.has(TOOLS).then(|| espflash(&root).ok())?
 }
 
 /// Whoever writes another word expects something of it, so it is no way to turn this off.

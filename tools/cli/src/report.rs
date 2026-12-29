@@ -35,6 +35,8 @@ pub struct Report {
     /// With the devices in the board file that use them.
     pub drivers: Vec<(&'static str, Vec<String>)>,
     pub extras: Vec<Found>,
+    /// What made it, as JSON.
+    tools: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -113,6 +115,7 @@ impl Report {
         root: &str,
         board: &Board,
         sizes: Vec<Budget>,
+        tools: String,
     ) -> Self {
         let mut budgets = sizes;
         let in_flash = program.sections.iter().filter(|s| s.in_flash);
@@ -192,6 +195,7 @@ impl Report {
             unnamed,
             drivers,
             extras,
+            tools,
         }
     }
 
@@ -254,6 +258,7 @@ impl Report {
             ("unnamed_flash_bytes", self.unnamed.to_string()),
             ("drivers", array(drivers)),
             ("optional_code", array(extras)),
+            ("tools", self.tools.clone()),
         ]
     }
 
@@ -629,7 +634,7 @@ mod tests {
             bytes: image,
             limit: 704 * 1024,
         }];
-        Report::new(&program, packages, "device", &board, sizes)
+        Report::new(&program, packages, "device", &board, sizes, "[]".into())
     }
 
     fn over(report: &Report) -> Vec<(&str, usize)> {
@@ -701,7 +706,7 @@ mod tests {
         for (value, expected) in [
             (
                 &json,
-                "budgets drivers largest_in_flash largest_in_memory main_stack_bytes memory optional_code packages padding_bytes schema stacks unnamed_flash_bytes",
+                "budgets drivers largest_in_flash largest_in_memory main_stack_bytes memory optional_code packages padding_bytes schema stacks tools unnamed_flash_bytes",
             ),
             (&json["budgets"][0], "bytes limit_bytes name ok"),
             (

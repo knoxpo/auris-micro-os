@@ -9,13 +9,17 @@ use std::{fs, path::PathBuf, time::Instant};
 use auris_ota::{Boards, MAX_MANIFEST, Manifest, epoch::Epoch};
 use auris_ota_link::State;
 use auris_pack::signing;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
     build,
     commands::Options,
     monitor,
-    output::{Failure, object, string},
-    port, project, serial, start_key, ui,
+    output::{Failure, object, print_error, string},
+    port, project, serial, start_key,
+    toolchain::with_gcc,
+    ui,
 };
 use key::PrivateKey;
 use link::Link;
@@ -114,12 +118,17 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         }
     })?;
 
-    let (flash, folder) = match file {
+    let (flash, folder, tools) = match file {
         Some(file) => {
             let flash = fs::read(&file)
                 .map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))?;
             let folder = file.parent().map(PathBuf::from).unwrap_or_default();
-            (flash, folder)
+            if !json {
+                print_error(
+                    "Nobody knows which tools made this file, so the release does not say it",
+                );
+            }
+            (flash, folder, "null".to_owned())
         }
         None => {
             let locked = options.has("--locked");
@@ -128,7 +137,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
             } else {
                 build::build(locked, false, None)?.0
             };
-            (image.flash, image.folder)
+            (image.flash, image.folder, image.tools)
         }
     };
     let (layout, record, image) = release::image_in(&flash)?;
@@ -178,6 +187,23 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         None => folder.join(format!("{product}-{version}.ota")),
     };
     release::write(&out, &release)?;
+    let bytes = fs::read(&out)
+        .map_err(|e| Failure::failed(format!("cannot read {}: {e}", out.display())))?;
+    let digest = Sha256::digest(&bytes);
+    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    // Beside the release, whose format every device knows.
+    let about = out.with_file_name(format!(
+        "{}.tools.json",
+        out.file_stem().unwrap_or_default().to_string_lossy()
+    ));
+    let text = object(&[
+        ("schema", "1".into()),
+        ("product", string(&product)),
+        ("version", string(&version)),
+        ("sha256", string(&digest)),
+        ("tools", tools.clone()),
+    ]);
+    build::write(&about, format!("{text}\n").as_bytes())?;
     let start = signing::signed_by(image).map(|id| start_key::short(&id));
     if json {
         return Ok(object(&[
@@ -194,6 +220,8 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
                 "start_key",
                 start.as_ref().map_or("null".into(), |id| string(id)),
             ),
+            ("tools", tools),
+            ("tools_file", string(&about.display().to_string())),
         ]));
     }
     let boards: Vec<_> = manifest
@@ -204,7 +232,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         .collect();
     let shown = out.strip_prefix(&here).unwrap_or(&out).display();
     Ok(ui::result(&format!(
-        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}{}",
+        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}{}{}",
         key.id,
         layout.name,
         boards.join(", "),
@@ -212,7 +240,26 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         start.map_or(String::new(), |id| format!(
             "\n  start    also signed with start key {id}"
         )),
+        made_with(&tools),
     )))
+}
+
+/// A line for each tool that made the program.
+fn made_with(tools: &str) -> String {
+    let tools: Value = serde_json::from_str(tools).unwrap_or_default();
+    let lines = tools.as_array().into_iter().flatten().map(|tool| {
+        let text = |key: &str| tool[key].as_str();
+        let version = with_gcc(text("version").unwrap_or("unknown"), text("gcc"));
+        let who = match tool["override"] == true {
+            true => ", in place of the one that the project names",
+            false => "",
+        };
+        format!(
+            "\n  tool     {} {version}{who}",
+            text("name").unwrap_or("unknown")
+        )
+    });
+    lines.collect()
 }
 
 /// `auris ota install`

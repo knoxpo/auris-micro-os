@@ -30,7 +30,7 @@ use auris_ota_link::{BUFFER, Receiver, Reply, Service, encode};
 use common::{Board, MAKING, auris};
 use device::{FLASH, LAYOUT, PROGRESS, SIZE, Sim};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
-use sha2::Digest;
+use sha2::{Digest, Sha256};
 
 /// Parts of 1 KiB. Hello and offer come before them, and the finish after them.
 const PARTS: usize = (SIZE as usize).div_ceil(1024);
@@ -1063,6 +1063,17 @@ fn signing_is_exact_and_repeatable() {
     let output = run(&args);
     assert_ends(&output, 0, "Signed lamp 0.2.0 with key 5");
     assert!(release("again.ota") == release("2.ota"));
+    // Nobody knows what made a file that comes from elsewhere, and the file beside the release says so.
+    assert!(text(&output).contains("Nobody knows which tools made this file"));
+    let about: serde_json::Value = serde_json::from_slice(&release("again.tools.json")).unwrap();
+    assert!(about["tools"].is_null());
+    assert_eq!(
+        (&about["product"], &about["version"]),
+        (&"lamp".into(), &"0.2.0".into())
+    );
+    let digest = Sha256::digest(release("again.ota"));
+    let digest: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(about["sha256"], digest.as_str());
     // The manifest is what the encoder of the update core writes.
     let bytes = release("2.ota");
     let length = usize::from(u16::from_le_bytes([bytes[6], bytes[7]]));

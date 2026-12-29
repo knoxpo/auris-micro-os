@@ -24,7 +24,7 @@ use crate::{
     project::{self, Project, problems_json},
     report::{Budget, Report},
     sources, start_key,
-    toolchain::Toolchain,
+    toolchain::{TRIPLE, Toolchain, show_tools, tools_json},
     ui,
 };
 
@@ -33,6 +33,9 @@ const FLASH_FILE: &str = "flash.bin";
 const REPORT_FILE: &str = "report.json";
 /// Says what `flash.bin` was built for, and holds its checksum.
 const BUILT_FOR: &str = "flash.json";
+/// Which compiler and GCC made what is in the target folder.
+const MADE_WITH: &str = "made-with.txt";
+const BOOTLOADER_FOLDER: &str = "bootloader";
 const BOOTLOADER: &str = "auris-bootloader-esp32";
 const CHIP: &str = "auris-chip-esp32";
 
@@ -46,6 +49,8 @@ pub struct Image {
     pub flash: Vec<u8>,
     /// Where they go.
     pub layout: &'static FlashLayout,
+    /// The tools that made it, as JSON. Null if nobody knows.
+    pub tools: String,
 }
 
 impl Image {
@@ -146,6 +151,7 @@ fn compile(
     let program_limit = layout.program_limit as usize;
     let bootloader_limit = layout.bootloader_limit() as usize;
     let toolchain = Toolchain::find()?;
+    show_tools(&toolchain.tools);
 
     ui::step(1, 3, "the program");
     let mut arguments = feature("auris", layout);
@@ -159,6 +165,7 @@ fn compile(
     remove(&report_file)?;
     fs::create_dir_all(&out)
         .map_err(|e| Failure::failed(format!("cannot create {}: {e}", out.display())))?;
+    drop_what_others_made(&toolchain, &packages.target_folder(), &out)?;
     arguments.extend(locked.then(|| LOCKED.into()));
     // The report reads names and source files from the program. They never reach the board.
     for setting in ["debug=2", "strip='none'"] {
@@ -238,6 +245,7 @@ fn compile(
             budget("program", app.len(), program_limit),
             budget("bootloader", boot.len(), bootloader_limit),
         ],
+        tools_json(&toolchain.tools),
     );
     write(&report_file, report.json().as_bytes())?;
     if let Err(failure) = check_report(&report) {
@@ -250,6 +258,7 @@ fn compile(
         .map(|(key, value)| (key, string(&value)))
         .to_vec();
     note.push(("crc32", crc32(&flash).to_string()));
+    note.push(("tools", tools_json(&toolchain.tools)));
     write(&out.join(BUILT_FOR), object(&note).as_bytes())?;
     write(&flash_file, &flash)?;
     let image = Image {
@@ -258,6 +267,7 @@ fn compile(
         folder: out,
         flash,
         layout,
+        tools: tools_json(&toolchain.tools),
     };
 
     // Each build has its own file, so that a board with an older one can still be read.
@@ -336,8 +346,8 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
     let layout = layout_of(&project);
-    let metadata =
-        Toolchain::find()?.metadata(&project.folder, locked, &feature("auris", layout))?;
+    let toolchain = Toolchain::find()?;
+    let metadata = toolchain.metadata(&project.folder, locked, &feature("auris", layout))?;
     let packages = Packages::new(&metadata);
     let system = packages.system()?;
     let root = packages.root()?;
@@ -367,13 +377,77 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
             file.display()
         )));
     }
+    show_makers(&note["tools"], &toolchain);
     Ok(Image {
         name: name.into(),
         version: version.into(),
         folder,
         flash,
         layout,
+        tools: note["tools"].to_string(),
     })
+}
+
+/// Says which tools made an image that is there already, if that is not what everybody expects.
+fn show_makers(made: &Value, toolchain: &Toolchain) {
+    let now: Value = serde_json::from_str(&tools_json(&toolchain.tools)).unwrap_or_default();
+    let Some(list) = made.as_array() else {
+        output::print_error(
+            "Nothing says which tools made this build. It is from an older `auris`",
+        );
+        return;
+    };
+    let version = |tool: &Value| {
+        let version = tool["version"].as_str().unwrap_or("unknown");
+        crate::toolchain::with_gcc(version, tool["gcc"].as_str())
+    };
+    for tool in list {
+        let name = tool["name"].as_str().unwrap_or("unknown");
+        if tool["override"] == true || tool["tested"] == false {
+            let who = tool["chosen_by"].as_str().unwrap_or("unknown");
+            output::print_error(&format!(
+                "This build was made with {name} {}, chosen by: {who}",
+                version(tool)
+            ));
+        }
+        let now = now
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|t| t["name"] == name);
+        if let Some(now) = now.filter(|now| version(now) != version(tool)) {
+            output::print_error(&format!(
+                "warning: this build was made with {name} {}, but the choice is {} now. Leave out --no-build to build it again",
+                version(tool),
+                version(now)
+            ));
+        }
+    }
+}
+
+/// Cargo compiles again after a change of the Rust compiler, but does not see another GCC. What that has
+/// compiled and linked would stay. So everything for the chip goes, if other tools made it.
+fn drop_what_others_made(toolchain: &Toolchain, target: &Path, out: &Path) -> Result<(), Failure> {
+    let file = out.join(MADE_WITH);
+    let now = toolchain.identity();
+    if fs::read_to_string(&file).is_ok_and(|before| before == now) {
+        return Ok(());
+    }
+    let folders = [
+        target.join(TRIPLE),
+        out.join(BOOTLOADER_FOLDER).join(TRIPLE),
+    ];
+    let old: Vec<_> = folders.iter().filter(|folder| folder.exists()).collect();
+    if !old.is_empty() {
+        output::print_error(
+            "The compiler or its GCC is not the one of the last build, so everything for the chip is built again",
+        );
+    }
+    for folder in old {
+        fs::remove_dir_all(folder)
+            .map_err(|e| Failure::failed(format!("cannot remove {}: {e}", folder.display())))?;
+    }
+    write(&file, now.as_bytes())
 }
 
 pub fn no_start_key(name: &str) -> Failure {
@@ -540,7 +614,7 @@ fn build_bootloader(
             "--config",
             "profile.release.trim-paths='all'",
         ]);
-        cargo.arg("--target-dir").arg(out.join("bootloader"));
+        cargo.arg("--target-dir").arg(out.join(BOOTLOADER_FOLDER));
         cargo.env_remove("AURIS_START_KEY");
         if let Some(id) = start_key {
             cargo.args(["--features", &format!("{BOOTLOADER}/signed-start")]);

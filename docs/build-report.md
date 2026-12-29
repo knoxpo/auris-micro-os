@@ -84,11 +84,29 @@ time. Names for people, such as those of regions, stay the same too. All sizes a
 | `unnamed_flash_bytes` | Flash that belongs to no package: text, numbers beside code, assembly and closed libraries |
 | `drivers` | `name` of each driver in the board file, and the `devices` that ask for it. |
 | `optional_code` | For radio, ADC, update and battery: `name`, `compiled` for this program, what was `found`, and `asked_by`. The linker may still have dropped it, see `in_image` in `packages` |
+| `tools` | The compiler and espflash that made it: `name`, `version`, `gcc`, `chosen_by`, `without_override`, `override` and `tested`. See [below](#tools) |
 
 `c_code` is `true` if the package contains [C code](c-drivers.md) or a finished library: its build script
 has linked one, or its metadata says so. C code shares the memory of the firmware and can corrupt it.
 
 Rust's own library has an empty `version` and no `used_by`.
+
+## Tools
+
+The image depends on the ESP32 compiler with its GCC, and on espflash. `tools` has one entry for each.
+
+| Field | Holds |
+|---|---|
+| `name` | `esp32-compiler` or `espflash` |
+| `version`, `gcc` | What the tool says about itself. `gcc` is `null` for espflash |
+| `chosen_by` | `environment`, `computer-for-project`, `computer`, `project` or `release`. The [order](https://auris.knoxpo.com/docs/cli/tools) says which one wins |
+| `without_override` | What the project or the Auris release names |
+| `override` | `true` if this computer or the environment decided |
+| `tested` | `true` if this version of Auris was tested with this version |
+
+It holds no path, because that can have the name of a person in it. The same list is in
+`target/auris/flash.json`, so `auris flash --no-build` and `auris ota sign --no-build` name the tools that made the
+image, and not the choice of now.
 
 ## How it counts
 

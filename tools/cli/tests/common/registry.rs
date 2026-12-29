@@ -176,7 +176,7 @@ impl World {
         program("esp/bin/rustc", &format!("exec '{tools}/rustc' \"$@\""));
         program(
             "esp/xtensa-esp-elf/1/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc",
-            "exit 1",
+            &format!("{}\n[ \"$1\" = --version ]", super::GCC),
         );
         program(
             "bin/rustup",

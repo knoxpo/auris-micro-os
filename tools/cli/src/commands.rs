@@ -3,7 +3,7 @@
 
 use crate::{
     IS_RELEASE, add, build, completion, crashes, doctor, explain, flash, inspect, monitor, new,
-    ota, output::Failure, publish, recover, setup, shell, start_key, wiring,
+    ota, output::Failure, publish, recover, setup, shell, start_key, tools, wiring,
 };
 
 pub struct Command {
@@ -65,13 +65,17 @@ const LOG_TEXTS: Flag = flag(
 );
 
 /// The first word of the commands that have two, and what they are about.
-pub const GROUPS: [(&str, &str); 3] = [
+pub const GROUPS: [(&str, &str); 4] = [
     ("board", "Check a board file, or start a new one"),
     (
         "inspect",
         "Show the pins, the memory or the crashes of a project",
     ),
     ("ota", "Sign an update and send it, or recover a device"),
+    (
+        "tools",
+        "Show, choose or remove versions of the compiler and espflash",
+    ),
 ];
 
 pub const COMMANDS: &[Command] = &[
@@ -448,11 +452,14 @@ something fails, the package is not added, and only what was pulled stays.",
     Command {
         name: "setup",
         about: "Install the compiler and tools for the ESP32",
-        word: "",
+        word: "<tool@version>",
         details: "\
 Installs what `build` and `flash` need: Espressif's Rust compiler with its linker, and espflash.
-Everything goes to your home folder, and no password is needed. It shows what is missing and
-how big it is, and installs nothing without a yes. Safe to run again.",
+In a project, these are the versions that the project uses here. Everything goes to your home
+folder, and no password is needed. It shows what is missing and how big it is, and installs
+nothing without a yes. Each version gets its own folder, and no toolchain that is there already is
+replaced. With <tool@version>, such as esp32-compiler@1.100.0.0 or espflash@4.7.0, it installs only
+that, beside the others, and no project uses it because of that. Safe to run again.",
         options: &[
             flag("--yes", "", "install without asking"),
             flag("--dry-run", "", "only show what would be installed"),
@@ -474,6 +481,59 @@ its Auris. Every problem comes with its fix. Changes nothing.",
         )],
         example: "auris doctor",
         run: doctor::run,
+    },
+    Command {
+        name: "tools list",
+        about: "Show the versions on this computer, and which one counts here",
+        word: "",
+        details: "\
+Shows every ESP32 compiler and espflash on this computer: its version, how much room it takes,
+where it is, and whether Auris installed it. A * is at those that count in the current folder.
+Below, it says what counts here and who decided that: the environment, this computer, the project
+or the Auris release.",
+        options: &[],
+        example: "auris tools list",
+        run: tools::list,
+    },
+    Command {
+        name: "tools use",
+        about: "Choose the version of a tool for this project or this computer",
+        word: "<tool@version>",
+        details: "\
+Chooses a version for this project, only on this computer. It is stored in ~/.auris/tools.toml and
+not in Git, and every build shows it. The tools are esp32-compiler and espflash. After the @ comes a
+version, a path, or for the compiler the name of a toolchain in rustup, such as esp32-compiler@esp.
+A version that is missing is installed, after a yes.
+
+With --pin, it goes into the files of the project instead, for everybody. AURIS_ESP32_COMPILER and
+AURIS_ESPFLASH choose for one command, and win over everything else.",
+        options: &[
+            flag("--all", "", "for all projects on this computer"),
+            flag(
+                "--pin",
+                "",
+                "write the version into the project. Alone, those of the Auris release",
+            ),
+            flag(
+                "--reset",
+                "",
+                "end the choice of this computer. Takes only the name of the tool",
+            ),
+            flag("--yes", "", "install a missing version without asking"),
+        ],
+        example: "auris tools use esp32-compiler@esp",
+        run: tools::choose,
+    },
+    Command {
+        name: "tools remove",
+        about: "Delete a version that Auris installed",
+        word: "<tool@version>",
+        details: "\
+Deletes the folder of this version, after a yes, and its name in rustup. It never deletes a tool
+that Auris did not install, and none that this computer has chosen with `auris tools use`.",
+        options: &[flag("--yes", "", "delete it without asking")],
+        example: "auris tools remove esp32-compiler@1.100.0.0",
+        run: tools::remove,
     },
     Command {
         name: "completion",

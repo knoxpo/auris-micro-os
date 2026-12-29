@@ -97,6 +97,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             ("dry_run", dry_run.to_string()),
             ("written", array(written.iter().map(region_json))),
             ("kept", array(kept.iter().map(region_json))),
+            ("tools", image.tools.clone()),
         ])
     } else {
         let (name, version) = (&image.name, &image.version);

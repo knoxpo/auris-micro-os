@@ -271,7 +271,7 @@ fn pack(folder: &Path, checkout: &Checkout, work: &Path) -> Result<Packed, Failu
 
     // Outside the package, and with the Cargo.lock that is there, so that nothing there changes.
     let out = work.join("target");
-    let mut cargo = toolchain::cargo();
+    let mut cargo = toolchain::cargo()?;
     cargo.current_dir(folder).stdout(Stdio::null());
     cargo.args(["package", "--locked", "--package", name]);
     in_folder(&mut cargo, &out);
@@ -387,7 +387,7 @@ fn in_folder(cargo: &mut Command, out: &Path) {
 
 /// What Cargo knows about the package with this Cargo.toml, without what it depends on.
 fn metadata(folder: &Path, manifest: &Path) -> Result<Value, Failure> {
-    let mut cargo = toolchain::cargo();
+    let mut cargo = toolchain::cargo()?;
     cargo.current_dir(folder).stderr(Stdio::inherit());
     cargo.args(["metadata", "--format-version=1", "--no-deps"]);
     let output = cargo
@@ -449,6 +449,7 @@ pub fn address(work: &Path, from: &Path) -> Result<Result<String, Failure>, Fail
 /// The paths of the files that Cargo would pack, or what Cargo said.
 fn packed_files(folder: &Path, name: &str) -> Result<Vec<String>, String> {
     let output = toolchain::cargo()
+        .map_err(|failure| failure.message().to_owned())?
         .current_dir(folder)
         // Without --locked, this would already change Cargo.lock.
         .args(["package", "--list", "--locked"])
@@ -465,7 +466,7 @@ fn packed_files(folder: &Path, name: &str) -> Result<Vec<String>, String> {
 
 /// Cargo itself knows which files count: those that it packs.
 fn check_committed(folder: &Path, name: &str) -> Result<(), Failure> {
-    let output = toolchain::cargo()
+    let output = toolchain::cargo()?
         .current_dir(folder)
         .args(["package", "--list", "--locked", "--package", name])
         .output()
@@ -480,7 +481,7 @@ fn check_committed(folder: &Path, name: &str) -> Result<(), Failure> {
 
 /// The Cargo.toml of the workspace that this folder belongs to. Without a workspace, its own.
 pub fn workspace_manifest(folder: &Path) -> Result<Option<PathBuf>, Failure> {
-    let output = toolchain::cargo()
+    let output = toolchain::cargo()?
         .current_dir(folder)
         .stderr(Stdio::inherit())
         .args(["locate-project", "--workspace", "--message-format=plain"])
@@ -535,7 +536,7 @@ fn links_c(copy: &Path, packed: &Value, out: &Path) -> Result<bool, Failure> {
     if !has_script {
         return Ok(false);
     }
-    let mut cargo = toolchain::cargo();
+    let mut cargo = toolchain::cargo()?;
     cargo.current_dir(copy);
     cargo.args(["build", "--message-format=json"]);
     in_folder(&mut cargo, out);
