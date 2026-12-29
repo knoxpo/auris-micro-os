@@ -9,7 +9,9 @@
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use auris::{
-    CheckIn, Deadline, Duration, Semaphore, Supervisor, ThreadCx, println,
+    CheckIn, Deadline, Duration, Semaphore, Supervisor, ThreadCx,
+    embedded_hal::pwm::SetDutyCycle,
+    println,
     shell::{self, Access},
     sleep::{self, StaysAwake},
     wiring::ButtonEvent,
@@ -17,18 +19,22 @@ use auris::{
 use auris_chip_esp32::{
     interrupt::Source,
     pin::{Pin, Pull},
+    pwm::Pwm,
     second_timer, sleep as chip, timer,
+    uart::{Config, Parity, Port},
 };
-use auris_kernel_esp32::in_interrupt;
+use auris_kernel_esp32::{in_interrupt, uart::Uart};
 use auris_runtime_esp32::interrupt::{self, Level};
 use auris_start_esp32::{
     light::{asleep, wait_for_level},
-    sleep::count,
+    sleep::{count, locks as each_lock},
 };
 
 auris::board!();
 
 const PRETENDED: bool = cfg!(feature = "pretended-sleep");
+/// Nothing is connected to them.
+const FREE: [Pin; 2] = [Pin::new(16).unwrap(), Pin::new(17).unwrap()];
 /// The pin of the button in the board file.
 const BUTTON: Pin = Pin::new(18).unwrap();
 /// A deadline may be this late. In the emulator nothing takes time to wake, so there it shows mistakes in the
@@ -138,6 +144,46 @@ fn locks(cx: &ThreadCx) {
     check(asleep().times > before, "it sleeps after the last lock");
 }
 
+/// Light sleep would lose what a UART receives, and stop a PWM output in the middle of a period.
+fn drivers(cx: &ThreadCx) {
+    let sleeps = || {
+        let before = asleep().times;
+        cx.sleep(Duration::from_millis(400));
+        asleep().times > before
+    };
+    let is_named = |wanted| {
+        let mut found = false;
+        each_lock(&mut |name, _, _| found |= name == wanted);
+        found
+    };
+    let config = const { Config::new(9600, Parity::None, 1) };
+    let port = Uart::new(Port::One, None, Some(FREE[0]), config).expect("nobody else has it");
+    let named = is_named("uart");
+    check(named && !sleeps(), "no sleep while a UART receives");
+    drop(port);
+    check(!is_named("uart") && sleeps(), "it sleeps without the UART");
+    let port = Uart::new(Port::One, Some(FREE[0]), None, config).expect("it was given back");
+    check(
+        !is_named("uart") && sleeps(),
+        "it sleeps beside a UART that only sends, and has nothing to send",
+    );
+    drop(port);
+
+    let mut pwm = Pwm::new(FREE[1], 0, 0, 1_000, false);
+    check(
+        !is_named("pwm") && sleeps(),
+        "it sleeps beside a PWM output that is off",
+    );
+    let _ = pwm.set_duty_cycle_percent(50);
+    let named = is_named("pwm");
+    check(named && !sleeps(), "no sleep while a PWM output is on");
+    drop(pwm);
+    check(
+        !is_named("pwm") && sleeps(),
+        "it sleeps without the PWM output",
+    );
+}
+
 static ARRIVED: Semaphore = Semaphore::new(0);
 
 fn on_alarm() {
@@ -227,6 +273,7 @@ fn test(cx: ThreadCx) -> ! {
     counts();
     deadlines(&cx);
     locks(&cx);
+    drivers(&cx);
     interrupts(&cx);
     pins(&cx, &mut board);
     check(board.stays.is_on(), "the light is on all the time");
