@@ -15,7 +15,7 @@ mod remote;
 #[allow(dead_code, reason = "shared with `secured.rs`")]
 mod world;
 
-use world::{aes, device, fan, flash, kept, person, phone};
+use world::{aes, device, fan, flash, person, phone};
 
 /// How many phones the device serves at once.
 const CONNECTIONS: usize = 2;

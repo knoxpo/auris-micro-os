@@ -12,8 +12,9 @@ schema can still change until the security review.
 proof. Until then a device answers Hello and the proof, and refuses everything else. It also sends no state and no telemetry, and gives no
 lease. After the proof every message is [sealed](../proposals/connect-sealing.md), both ways.
 
-**No outside expert has reviewed the proofs or the sealing, so do not rely on them.** Nothing here has
-run on the ESP32, and no phone has tried it. It was tested on a computer and in the emulator, without a radio.
+**No outside expert has reviewed the proofs or the sealing, so do not rely on them.** No real phone has tried
+anything here. It was tested with simulated phones and without the radio: on a computer, in the emulator, and in part
+[on the ESP32](../benchmarks/connect-reconnect-esp32.txt).
 
 ## The schema
 
@@ -93,7 +94,8 @@ loop {
 }
 ```
 
-The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/main.rs). **It has never run on a board.** It uses `Shared`, [below](#state-and-leases-over-bluetooth).
+The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/main.rs). It uses `Shared`, [below](#state-and-leases-over-bluetooth).
+**Like this it has never run on a board.** Before it had `Shared`, it started on an ESP32. No phone has connected to it.
 
 - **What a phone may do** is in the schema. `receive` gives the program only what the role of this phone allows. A user who tries a
   command of the owner gets `NotAllowed`.
@@ -284,6 +286,9 @@ come. `Joiner::only_sealed` refuses every other frame. If one of them says `Brok
 The role in `Connection::new` is only what Welcome tells the app, and allows nothing.
 
 ## In the app
+
+There is no app yet. [A Mac can play the phone](mac-as-phone.md) for tests with the example `connect`, but that has not run
+over Bluetooth yet.
 
 `crates/protocol/dart` has `auris_protocol.dart`, written by hand, and `auris_messages.dart`, made from the
 schema of Auris. They need no package. `Session` gives each request its number and finds the reply, and

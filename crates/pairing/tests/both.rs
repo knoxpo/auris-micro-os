@@ -1,5 +1,5 @@
 //! Both proofs together: a phone proves the label code, and comes back later with the key that it got from that. The app
-//! side of the label code is the package `spake2plus`, and the rest of the app is in `known_app`.
+//! side of the label code is the package `spake2plus`. The app is in `tools/phone`, and `known_app` has the rest.
 
 mod common;
 mod known_app;
@@ -30,7 +30,7 @@ fn kept(n: u8) -> Kept {
         d.pairing.button(d.now);
         d.start(1, n).unwrap();
         let (answer, _) = app::answer(&mut d.pairing, 1, d.now).unwrap();
-        let (_, shared) = app::Knows::default().confirm(n, &answer).unwrap();
+        let (_, shared) = app::knows().confirm(n, &answer).unwrap();
         Kept::from_label(&shared, DEVICE)
     };
     all.entry(n).or_insert_with(new).clone()
@@ -194,7 +194,7 @@ fn a_connection_with_the_label_code_and_later_ones_have_other_keys() {
     d.pairing.button(d.now);
     d.start(1, 1).unwrap();
     let (answer, now) = app::answer(&mut d.pairing, 1, d.now).unwrap();
-    let (confirm, _) = app::Knows::default().confirm(1, &answer).unwrap();
+    let (confirm, _) = app::knows().confirm(1, &answer).unwrap();
     let mut keys = None;
     let (storage, flash) = (&mut d.storage, &mut d.flash);
     let pairing = &mut d.pairing;
@@ -266,7 +266,7 @@ fn a_phone_comes_back_while_another_one_is_at_its_label_code() {
                 assert!(matches!(d.check(), Err(Refusal::Busy { .. })));
                 let (answer, now) =
                     sent.unwrap_or_else(|| app::answer(&mut d.pairing, 2, d.now).unwrap());
-                let (confirm, _) = app::Knows::default().confirm(2, &answer).unwrap();
+                let (confirm, _) = app::knows().confirm(2, &answer).unwrap();
                 let (storage, flash) = (&mut d.storage, &mut d.flash);
                 let pairing = &mut d.pairing;
                 let paired = pairing.finish(storage, flash, 2, &confirm, &bond(2), &mut None, now);

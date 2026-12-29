@@ -13,12 +13,12 @@ use auris::{
     embassy_futures::select::select4,
     embassy_time::{Duration, Instant, Timer},
 };
+use auris_phone::known::Kept;
 
 use super::{
     device::{CUT_AFTER, Disk, World, air, device_with, pause},
     fan::{Done, FORBIDDEN, Fan, LEASE_MS},
     flash::{Damage, Rng},
-    kept::Kept,
     phone::{App, No, REPLY, User, no},
     remote::{Cut, Remote, Stage, Want},
 };

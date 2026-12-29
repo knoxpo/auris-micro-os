@@ -41,6 +41,7 @@ dependencies = [
  "auris-macros",
  "auris-mock-indicator",
  "auris-pairing",
+ "auris-phone",
  "auris-protocol",
  "auris-seal",
  "auris-start-esp32",
@@ -55,8 +56,6 @@ dependencies = [
  "embassy-time",
  "embedded-hal 1.0.0",
  "heapless",
- "sha2 0.11.3",
- "spake2plus",
  "trouble-host",
 ]
 
@@ -272,11 +271,22 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
+ "auris-phone",
  "auris-storage",
  "p256 0.13.2",
  "sha2 0.11.3",
  "spake2plus",
  "zeroize",
+]
+
+[[package]]
+name = "auris-phone"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-protocol",
+ "auris-seal",
+ "sha2 0.11.3",
+ "spake2plus",
 ]
 
 [[package]]

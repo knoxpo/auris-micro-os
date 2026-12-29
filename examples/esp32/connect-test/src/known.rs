@@ -1,5 +1,5 @@
 //! The proof of a phone that comes back, calculated by the phone. The fixed messages work only once in a row, because the
-//! device takes no random number twice. It follows proposals/connect-pairing.md, as `crates/pairing/tests/common/kept.rs`.
+//! device takes no random number twice. It follows proposals/connect-pairing.md, as `tools/phone/src/known.rs`.
 
 use auris_seal::{Keys, Sealing, Side};
 use sha2::{Digest, Sha256};

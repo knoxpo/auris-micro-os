@@ -37,11 +37,29 @@ host() {
     rustc --edition 2024 --test -D warnings examples/esp32/bluetooth/src/record.rs -o target/host/bluetooth-record &&
     target/host/bluetooth-record &&
     release_mode &&
+    only_tests_have_the_phone &&
+    scripts/mac_phone_test.sh stand-in &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/bluetooth_stack_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
     /usr/bin/python3 -I scripts/power_cuts_test.py
+}
+# `auris-phone` plays the phone in tests. No other package may use it for more than that, and it does not build for a chip.
+only_tests_have_the_phone() {
+  local users out
+  users=$(cargo tree --locked --workspace --all-features --target all -e normal,build -i auris-phone --depth 1 --prefix none) || return
+  # Its own line is the only one.
+  [ "$(wc -l <<<"$users")" -eq 1 ] || { echo "$users"; echo "auris-phone is only for tests"; return 1; }
+  users=$(cargo tree --locked --workspace --all-features --target all -e normal,build -i spake2plus --depth 1 --prefix none | tail -n +2) || return
+  [[ "$users" == "auris-phone "* ]] && [ "$(wc -l <<<"$users")" -eq 1 ] ||
+    { echo "$users"; echo "spake2plus is only for tests"; return 1; }
+  out=$(cargo check --locked -p auris-phone --lib --target "$RISCV_TARGET" --target-dir target/riscv 2>&1)
+  if [ $? -eq 0 ] || ! grep -qF "No program for a device may have it" <<<"$out"; then
+    echo "$out"
+    echo "a build of auris-phone for a chip did not stop with its message"
+    return 1
+  fi
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
@@ -72,7 +90,7 @@ esp32() {
   local seals="auris-seal auris-protocol auris-connect example-esp32-connect example-esp32-connect-test example-esp32-seal-test"
   # Every crate in the workspace, except the tools for this computer. What seals messages is built alone, because it
   # turns on a feature of `aes`, and Cargo would give that to the other programs with Bluetooth in the same build too.
-  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-schema \
+  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-schema --exclude auris-phone \
     $(printf ' --exclude %s' $seals) \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     cargo +esp build --locked --release $(printf ' -p %s' $seals) \
