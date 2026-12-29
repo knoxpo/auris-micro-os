@@ -1,7 +1,7 @@
 //! Uses UART, SPI, PWM, pulse capture, 1-Wire and I2C at once on a bare board. **Nothing may be
 //! connected to the pins in boards/unwired.toml**, because the test drives them.
 //!
-//! `scripts/run.sh io-test 90 "io tests done"`
+//! `scripts/run.sh io-test 120 "io tests done"`
 //!
 //! `uart-test`, `spi-test` and `pulse-test` look at each driver alone. This one asks whether they leave
 //! each other alone: all blocks work at the same time, and meanwhile some of them are reset, stopped,
@@ -46,16 +46,24 @@ static UARTS: Load = Load::new("UART1 and UART2");
 static SPI2: Load = Load::new("SPI2");
 static SPI3: Load = Load::new("SPI3");
 static WAVES: Load = Load::new("PWM and pulse capture");
-static ONE_WIRES: Load = Load::new("1-Wire");
+static ONE_WIRES: [Load; 2] = [Load::new("1-Wire 0"), Load::new("1-Wire 1")];
 static I2C: Load = Load::new("I2C");
-static ALL: [&Load; 6] = [&UARTS, &SPI2, &SPI3, &WAVES, &ONE_WIRES, &I2C];
+static ALL: [&Load; 7] = [
+    &UARTS,
+    &SPI2,
+    &SPI3,
+    &WAVES,
+    &ONE_WIRES[0],
+    &ONE_WIRES[1],
+    &I2C,
+];
 
 type Waves = (PwmOutput, PwmOutput, PulseInput, PulseInput);
 static FOR_UARTS: Queue<(Uart, Uart), 1> = Queue::new();
 static FOR_SPI2: Queue<SpiDevice, 1> = Queue::new();
 static FOR_SPI3: Queue<SpiDevice, 1> = Queue::new();
 static FOR_WAVES: Queue<Waves, 1> = Queue::new();
-static FOR_ONE_WIRES: Queue<[OneWire; 2], 1> = Queue::new();
+static FOR_ONE_WIRES: [Queue<OneWire, 1>; 2] = [const { Queue::new() }; 2];
 static FOR_I2C: Queue<I2cDevice, 1> = Queue::new();
 
 /// Waits for what the thread needs. The test has all of it at first.
@@ -89,9 +97,15 @@ fn waves(cx: ThreadCx) -> ! {
 }
 
 #[auris::thread(priority = 5, stack = 4096)]
-fn one_wires(cx: ThreadCx) -> ! {
-    let buses = get(&cx, &FOR_ONE_WIRES);
-    load::one_wires(&cx, &ONE_WIRES, buses)
+fn one_wire0(cx: ThreadCx) -> ! {
+    let bus = get(&cx, &FOR_ONE_WIRES[0]);
+    load::one_wire(&cx, &ONE_WIRES[0], bus)
+}
+
+#[auris::thread(priority = 5, stack = 4096)]
+fn one_wire1(cx: ThreadCx) -> ! {
+    let bus = get(&cx, &FOR_ONE_WIRES[1]);
+    load::one_wire(&cx, &ONE_WIRES[1], bus)
 }
 
 #[auris::thread(priority = 5, stack = 4096)]
@@ -122,7 +136,8 @@ auris::app!(
     spi2::THREAD,
     spi3::THREAD,
     waves::THREAD,
-    one_wires::THREAD,
+    one_wire0::THREAD,
+    one_wire1::THREAD,
     i2c::THREAD,
     REST
 );
@@ -236,12 +251,15 @@ fn test(cx: ThreadCx) -> ! {
         FOR_SPI2.send(&cx, board.display, Deadline::NOW).is_ok(),
         FOR_SPI3.send(&cx, board.card, Deadline::NOW).is_ok(),
         FOR_WAVES.send(&cx, waves, Deadline::NOW).is_ok(),
-        FOR_ONE_WIRES
-            .send(&cx, [board.onewire0, board.onewire1], Deadline::NOW)
+        FOR_ONE_WIRES[0]
+            .send(&cx, board.onewire0, Deadline::NOW)
+            .is_ok(),
+        FOR_ONE_WIRES[1]
+            .send(&cx, board.onewire1, Deadline::NOW)
             .is_ok(),
         FOR_I2C.send(&cx, board.clock, Deadline::NOW).is_ok(),
     ];
-    assert!(sent == [true; 6], "the queues are empty at first");
+    assert!(sent == [true; 7], "the queues are empty at first");
     // Each thread sets its blocks up.
     cx.sleep(Duration::from_millis(200));
     let idle = left_over(&cx, 1000);
@@ -252,6 +270,11 @@ fn test(cx: ThreadCx) -> ! {
         alone &= run(&cx, &[load], 1000, 0, nap);
     }
     check(alone, "each works alone");
+
+    // The two share the RMT, and a fault between them came only every few seconds.
+    println!("both 1-Wire buses, for 20 seconds");
+    let both = run(&cx, &[&ONE_WIRES[0], &ONE_WIRES[1]], 20_000, 0, nap);
+    check(both, "two threads with a 1-Wire bus each");
 
     println!("all at once, for 10 seconds");
     let before = LEFT_OVER.load(Relaxed);

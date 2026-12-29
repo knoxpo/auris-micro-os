@@ -29,13 +29,14 @@ fn alternating(levels: impl IntoIterator<Item = u64>) -> Vec<(bool, u64)> {
     signal
 }
 
-/// Worked out by hand: `longest_us` times 80, divided by 32,767, and rounded up.
+/// Worked out by hand: `longest_us` times 80 and 2000 more, divided by 32,765, and rounded up.
 #[test]
 fn steps_are_as_short_as_the_longest_level_allows() {
     for (longest_us, divider, idle) in [
         (10, 1, 801),
-        (409, 1, 32_721),
-        (410, 2, 16_401),
+        (384, 1, 30_721),
+        (385, 2, 15_401),
+        (409, 2, 16_361),
         (12_000, 30, 32_001),
         (20_000, 49, 32_655),
         (98_000, 240, 32_668),
@@ -44,8 +45,11 @@ fn steps_are_as_short_as_the_longest_level_allows() {
     }
     for longest_us in LONGEST_US {
         let scale = Scale::new(longest_us).unwrap();
-        assert!(scale.divider <= 0xFF && scale.idle <= LONGEST);
+        assert!(scale.divider <= 0xFF);
         assert!(scale.ns(scale.idle) >= longest_us * 1000);
+        // The end can come this much later, and the length must not start from 0 again until then.
+        let room = LONGEST.checked_sub(scale.idle).unwrap() * scale.divider;
+        assert!(room >= PUT_OFF, "{longest_us} us has {room} cycles of room");
     }
     assert_eq!(Scale::new(9), None);
     assert_eq!(Scale::new(98_001), None);
@@ -76,7 +80,7 @@ fn a_remote_control_is_measured() {
 
 #[test]
 fn every_length_is_right_to_one_step() {
-    for longest_us in [10, 100, 409, 410, 20_000, 98_000] {
+    for longest_us in [10, 100, 384, 385, 409, 20_000, 98_000] {
         let step = Scale::new(longest_us).unwrap().ns(1);
         for ns in [1_100, 5_000, longest_us * 500, longest_us * 1000] {
             let mut recorder = recorder(0, longest_us);
@@ -178,10 +182,11 @@ fn another_receiver_does_not_harm_what_is_read() {
             let Scale { divider, idle } = Scale::new(longest_us).unwrap();
             one.rmt.receive(other, divider, idle);
             one.rmt.chip().play_part(other.number, &[(true, 2_000)]);
-            one.rmt.chip().traffic = Some(Traffic {
+            one.rmt.chip().traffic.push(Traffic {
                 channel: other.number,
                 levels,
                 phase,
+                starts: 0,
             });
             let mut buffer = [Pulse::default(); 200];
             let found = one.take(&mut buffer).unwrap();
@@ -196,6 +201,110 @@ fn another_receiver_does_not_harm_what_is_read() {
     }
 }
 
+/// A receiver that has heard nothing yet writes soon after its first edge, and that can come while
+/// another one is read.
+#[test]
+fn a_receiver_that_begins_does_not_harm_what_is_read() {
+    let sent: Vec<u64> = (0..60).map(|n| 5_000 + n * 100).collect();
+    for starts in (1..6_000).step_by(7) {
+        let mut one = recorder(0, 100);
+        one.play(&alternating(sent.clone()));
+        // The first makes the driver look for long, and the second begins meanwhile.
+        let [busy, new] = [rmt::PULSES[1], rmt::ONE_WIRE[0][1]];
+        one.rmt.receive(busy, 1, 8000);
+        one.rmt.chip().play_part(busy.number, &[(true, 2_000)]);
+        one.rmt.receive(new, 80, 100);
+        one.rmt.chip().traffic = vec![
+            Traffic {
+                channel: busy.number,
+                levels: [480, 620],
+                phase: 0,
+                starts: 0,
+            },
+            Traffic {
+                channel: new.number,
+                levels: [300, 5_000],
+                phase: 0,
+                starts,
+            },
+        ];
+        let mut buffer = [Pulse::default(); 60];
+        let found = one.take(&mut buffer).unwrap();
+        assert_eq!(found.len(), sent.len(), "first edge at {starts}");
+        for (pulse, ns) in found.iter().zip(&sent) {
+            let right = pulse.ns.abs_diff(*ns as u32) <= 13;
+            assert!(right, "first edge at {starts}: {pulse:?}, not {ns}");
+        }
+    }
+}
+
+/// The processor can wait for its bus between the look at the pins and the read. An edge that comes
+/// meanwhile makes the look worthless.
+#[test]
+fn a_late_read_does_not_trust_an_old_look() {
+    let sent: Vec<u64> = (0..60).map(|n| 5_000 + n * 100).collect();
+    for stall in [100, 300, 600] {
+        for phase in (0..6_000).step_by(7) {
+            let mut one = recorder(0, 100);
+            one.play(&alternating(sent.clone()));
+            let other = rmt::PULSES[1];
+            one.rmt.receive(other, 1, 8000);
+            one.rmt.chip().play_part(other.number, &[(true, 2_000)]);
+            one.rmt.chip().stall = stall;
+            one.rmt.chip().traffic.push(Traffic {
+                channel: other.number,
+                levels: [1_500, 4_500],
+                phase,
+                starts: 0,
+            });
+            let mut buffer = [Pulse::default(); 60];
+            let found = one.take(&mut buffer).unwrap();
+            assert_eq!(found.len(), sent.len(), "stall {stall}, phase {phase}");
+            for (pulse, ns) in found.iter().zip(&sent) {
+                let right = pulse.ns.abs_diff(*ns as u32) <= 13;
+                assert!(right, "stall {stall}, phase {phase}: {pulse:?}, not {ns}");
+            }
+        }
+    }
+}
+
+/// While one input is read, the end of a signal on another is put off. On the ESP32, a level that was
+/// a little longer than the longest one then came out as a pulse of less than 1 us.
+#[test]
+fn a_level_that_is_too_long_never_looks_like_a_short_one() {
+    for longest_us in [
+        100, 384, 385, 405, 409, 410, 815, 819, 20_000, 97_970, 98_000,
+    ] {
+        let scale = Scale::new(longest_us).unwrap();
+        let step = scale.ns(1);
+        // How far the level is when the read begins, and how much longer it gets, in cycles of 240 MHz.
+        for before in (0..1_600).step_by(80) {
+            for beyond in [0, 60, 240, 480, 960, 1_440] {
+                let mut one = recorder(0, 100);
+                one.play(&alternating([5_000; 200]));
+                let input = rmt::PULSES[1];
+                one.rmt.receive(input, scale.divider, scale.idle);
+                let so_far = longest_us * 1000 - before * 1000 / 240;
+                let chip = one.rmt.chip();
+                chip.play_part(input.number, &[(true, so_far.into())]);
+                chip.goes_on(input.number, before + beyond);
+                let mut buffer = [Pulse::default(); 200];
+                assert_eq!(one.take(&mut buffer).map(<[_]>::len), Ok(200));
+
+                one.rmt.chip().wait_for_end(input.number, before + beyond);
+                (one.channel, one.scale) = (input, scale);
+                let found = one.take(&mut buffer).unwrap();
+                let ns = longest_us * 1000 + beyond * 1000 / 240;
+                let whole = |pulse: &Pulse| pulse.high && pulse.ns.abs_diff(ns) <= step + 10;
+                assert!(
+                    found.is_empty() || found.len() == 1 && whole(&found[0]),
+                    "{ns} ns with the longest of {longest_us} us: {found:?}"
+                );
+            }
+        }
+    }
+}
+
 /// Then the receiver is full, or its filter lets nothing through.
 #[test]
 fn a_line_that_never_rests_does_not_stop_a_read() {
@@ -203,10 +312,11 @@ fn a_line_that_never_rests_does_not_stop_a_read() {
     one.play(&alternating([5_000; 5]));
     let other = rmt::PULSES[1];
     one.rmt.receive(other, 1, 8000);
-    one.rmt.chip().traffic = Some(Traffic {
+    one.rmt.chip().traffic.push(Traffic {
         channel: other.number,
         levels: [100, 100],
         phase: 0,
+        starts: 0,
     });
     let mut buffer = [Pulse::default(); 5];
     assert_eq!(one.take(&mut buffer).map(<[_]>::len), Ok(5));

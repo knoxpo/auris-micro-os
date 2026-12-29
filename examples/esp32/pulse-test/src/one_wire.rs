@@ -8,6 +8,7 @@ use core::{
 
 use auris_chip_esp32::{
     cpu,
+    one_wire::OneWire,
     pin::{Edge, Pull, take_edges},
     timer,
 };
@@ -21,7 +22,7 @@ use auris_one_wire::{
 use auris_runtime_esp32::println;
 use embedded_hal::delay::DelayNs;
 
-use crate::{LINE, check, wait_us};
+use crate::{LINE, SECOND, check, wait_us};
 
 /// Sixteenths of a degree.
 const RAW: [i16; 3] = [0x0191, -8, 0x0550];
@@ -147,6 +148,46 @@ fn search(bus: &mut ThreadOneWire) -> Result<[Option<Address>; 4], Error> {
         *place = search.next(bus)?;
     }
     Ok(found)
+}
+
+/// One bus begins to send at the moment at which the signal of the other one ends. If the hardware
+/// gives the end of a receiver precedence over a sender, the bus sends nothing or something else.
+pub fn two_buses(cx: &ThreadCx) {
+    const TRIES: u32 = 12_000;
+    let mut buses = [OneWire::new(0, LINE), OneWire::new(1, SECOND)];
+    wait_us(20);
+    let mut all = 0;
+    for first in 0..2 {
+        let [one, two] = &mut buses;
+        let (ends, begins) = if first == 0 { (one, two) } else { (two, one) };
+        let (mut wrong, mut others) = (0, 0);
+        for n in 0..TRIES {
+            let mut result = None;
+            let start = cpu::cycles();
+            // A 1 is low for 6 us, and the signal is over 100 us later. So this goes through all moments
+            // from 100 to 112 us after the start.
+            let sent = ends.exchange(1, 1, |_| {
+                if result.is_none() {
+                    let at = 240 * 100 + n * 7 % (240 * 12);
+                    while cpu::cycles().wrapping_sub(start) < at {}
+                    result = Some(begins.exchange(0b01, 2, |_| {}));
+                }
+            });
+            wrong += u32::from(result != Some(Ok(0b01)));
+            others += u32::from(sent != Ok(1));
+            if n % 500 == 0 {
+                cx.sleep(Duration::from_millis(1));
+            }
+        }
+        println!(
+            "bus {} begins at the end of bus {first}: {wrong} and {others} of {TRIES} wrong",
+            1 - first
+        );
+        all += wrong + others;
+    }
+    check(all == 0, "a bus is not disturbed by the end of the other");
+    drop(buses);
+    SECOND.input(Pull::None);
 }
 
 pub fn run(cx: &ThreadCx) {

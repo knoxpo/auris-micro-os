@@ -221,8 +221,9 @@ pub fn unsent(registers: &impl Registers) -> u32 {
 }
 
 /// Where the next byte goes, and where the sender reads next, with other bits above them. That is the
-/// other way round than for the receiver: the low one is always the processor's. The manual does not
-/// give the order, so it was measured on the ESP32.
+/// other way round than for the receiver: the low one is always the processor's. Register 19.24 of the
+/// manual 5.9 shows the write address in the high part, and that is wrong: after 126 bytes were
+/// written and three had left, the ESP32 had 254 in the low part and 131 in the high one.
 fn send_addresses(registers: &impl Registers) -> (u32, u32) {
     let addresses = registers.read(SEND_ADDRESSES);
     (addresses >> 2, addresses >> 13)

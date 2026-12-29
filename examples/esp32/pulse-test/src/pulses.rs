@@ -16,7 +16,7 @@ use auris_kernel_esp32::pulse::PulseInput;
 use auris_runtime_esp32::println;
 use embedded_hal::pwm::SetDutyCycle;
 
-use crate::{SIGNAL, check, wait_us, within};
+use crate::{SECOND, SIGNAL, check, wait_us, within};
 
 /// So many levels, the first one high. The first lasts `us`, and each one 1 us more than the one
 /// before.
@@ -78,8 +78,8 @@ fn play(cx: &ThreadCx, levels: u32, us: u32) {
 }
 
 /// All levels are there, and each is as long as the cycle counter says, to one step of an input that
-/// was set up for `longest_us`, and 0.3 us for the way of an edge. The player makes them as long as
-/// wanted or a little longer.
+/// was set up for `longest_us`, and 0.3 us for the way of an edge. That says nothing about the lengths
+/// themselves, so the player also has to make them as long as wanted, or up to 3 us longer.
 fn are_right(pulses: &[Pulse], levels: u32, us: u32, longest_us: u32) -> bool {
     let made = MADE.load(Relaxed);
     if pulses.len() != levels as usize || made != levels + 1 {
@@ -91,13 +91,16 @@ fn are_right(pulses: &[Pulse], levels: u32, us: u32, longest_us: u32) -> bool {
         let [from, to] = [n, n + 1].map(|n| EDGES[n].load(Relaxed));
         // 240 cycles are 1 us.
         let ns = (u64::from(to.wrapping_sub(from)) * 25 / 6) as u32;
-        let right = pulse.high == (n % 2 == 0)
-            && pulse.ns.abs_diff(ns) <= most
-            && ns + 1000 >= (us + n as u32) * 1000;
+        let wanted = (us + n as u32) * 1000;
+        let made = (wanted - 1000..=wanted + 3000).contains(&ns);
+        let right = pulse.high == (n % 2 == 0) && pulse.ns.abs_diff(ns) <= most;
         if !right {
             println!("level {n}: {pulse:?}, and {ns} ns by the cycle counter");
         }
-        right
+        if !made {
+            println!("the test is wrong: level {n} was {ns} ns long, and not {wanted}");
+        }
+        right && made
     })
 }
 
@@ -117,6 +120,48 @@ fn is_right(
             false
         }
     }
+}
+
+/// A level that is a little too long, while the other input is read near its end. That puts the end
+/// off, and the length has only 15 bits. It once came out as a pulse of less than 1 us.
+fn too_long_beside_a_read(cx: &ThreadCx) {
+    const LONGEST_US: u32 = 409;
+    let after = |start: u32, cycles: u32| while cpu::cycles().wrapping_sub(start) < cycles {};
+    let mut wrong = 0;
+    for tenths in [4100, 4110, 4120] {
+        let mut input = Receiver::new(SECOND, Pull::None, 1, LONGEST_US);
+        let mut other = Receiver::new(SIGNAL, Pull::Down, 0, 2000);
+        let mut pwm = Pwm::new(SECOND, 7, 3, 1000, false);
+        let duty = u32::from(pwm.max_duty_cycle()) * tenths / 10_000;
+        let Ok(()) = pwm.set_duty_cycle(duty as u16);
+        cx.sleep(Duration::from_millis(3));
+        for round in 0..400 {
+            other.start();
+            while !SECOND.read() {}
+            while SECOND.read() {}
+            input.start();
+            cpu::masked(|| {
+                while !SECOND.read() {}
+                // At another moment each time, from 404 to 410 us after the edge.
+                after(cpu::cycles(), 240 * 404 + round % 40 * 36);
+                let _ = other.take(&mut []);
+            });
+            // The line is low now, and rises in the next period, after more than the longest level.
+            wait_us(500);
+            let mut found = [Pulse::default(); 4];
+            let found = input.take(&mut found);
+            // It is not there, or it is as long as it was.
+            let whole = |pulse: &Pulse| pulse.high && pulse.ns.abs_diff(tenths * 100) < 500;
+            if !found.is_ok_and(|all| all.is_empty() || all.len() == 1 && whole(&all[0])) {
+                wrong += 1;
+                if wrong < 4 {
+                    println!("{tenths} tenths of 1 us: {found:?}");
+                }
+            }
+        }
+    }
+    println!("{wrong} of 1200 levels wrong");
+    check(wrong == 0, "a level that is too long never looks short");
 }
 
 pub fn run(cx: &ThreadCx) {
@@ -227,5 +272,7 @@ pub fn run(cx: &ThreadCx) {
     }
     check(right, "nothing of the last signal comes again");
     drop(input);
+    too_long_beside_a_read(cx);
     SIGNAL.input(Pull::None);
+    SECOND.input(Pull::None);
 }

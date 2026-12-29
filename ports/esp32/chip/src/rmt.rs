@@ -21,9 +21,14 @@
 //! - After the end it goes on with the next signal, behind the first one. So the first one stays.
 //! - **A read of the memory destroys the word that it reads**, if a receiver of any channel writes at
 //!   that moment. The word then holds what the program last wrote to the block, and the read returns
-//!   the word that was read before. A sender does no such harm, and neither do writes of the program.
+//!   the word that was read before. A sender does no such harm to a read, and neither do writes of the
+//!   program.
 //!   A receiver writes 246 to 300 cycles of 240 MHz after an edge, and when a signal is over. So
 //!   [`Rmt::levels`] reads only when no other receiver can write.
+//! - **A receiver destroys a word that a sender takes from its memory**, if it writes the end of its
+//!   signal at that moment, and if its channel has the higher number. The word is 0 then, which is the
+//!   end, so the rest is never sent. With the lower number it did no harm. So the senders have the
+//!   highest channels, see [`ONE_WIRE`].
 //!
 //! Source: ESP32 Technical Reference Manual 5.9, table 6.9-1 and chapter 30, and for the states of a
 //! channel `rmt_reg.h` of ESP-IDF 5.4.
@@ -59,25 +64,26 @@ pub const PULSES: [Channel; 2] = [
     },
 ];
 
-/// Of each 1-Wire bus: the one that sends, and the one that receives.
+/// Of each 1-Wire bus: the one that sends, and the one that receives. Every sender has a higher number
+/// than every receiver, or a receiver could destroy what is sent.
 pub const ONE_WIRE: [[Channel; 2]; 2] = [
-    [
-        Channel {
-            number: 4,
-            blocks: 1,
-        },
-        Channel {
-            number: 5,
-            blocks: 1,
-        },
-    ],
     [
         Channel {
             number: 6,
             blocks: 1,
         },
         Channel {
+            number: 4,
+            blocks: 1,
+        },
+    ],
+    [
+        Channel {
             number: 7,
+            blocks: 1,
+        },
+        Channel {
+            number: 5,
             blocks: 1,
         },
     ],
@@ -117,8 +123,14 @@ const ACCESS: usize = 0xF0;
 /// the end of the signal.
 const MACHINE: u32 = 7 << 24;
 const RECEIVES: u32 = 3 << 24;
-/// Of `config`: the longest idle time.
+/// Of `config`: the longest idle time. No level lasts that long, so it never ends a signal.
 const NEVER_IDLE: u32 = 0xFFFF << 8;
+/// While another receiver's memory is read, the end of a signal is put off, and its last level goes
+/// on. This is how much longer a level can get, in cycles of the 80 MHz clock: 25 us. On the ESP32 it
+/// was 11.7 us at most, with nothing in the cache of the flash. Beyond [`LONGEST`], the hardware would
+/// count from 0 again, and a long level would look like a very short one. So the idle time has to leave
+/// room for this.
+pub(crate) const PUT_OFF: u32 = 2000;
 /// The word of a channel's memory with the levels `2 * n` and `2 * n + 1`.
 const fn word(channel: u8, n: usize) -> usize {
     MEMORY - BASE + 4 * (WORDS * channel as usize + n)
@@ -549,8 +561,18 @@ mod tests {
         );
         assert_eq!(
             (PULSES[1].signal_in(), ONE_WIRE[1][0].signal_out()),
-            (85, 93)
+            (85, 94)
         );
+    }
+
+    /// Measured on the ESP32: a receiver with a higher number destroys what a sender is about to send.
+    #[test]
+    fn no_receiver_can_harm_a_sender() {
+        for [sender, _] in ONE_WIRE {
+            for receiver in RECEIVERS {
+                assert!(receiver.number < sender.number);
+            }
+        }
     }
 
     #[test]

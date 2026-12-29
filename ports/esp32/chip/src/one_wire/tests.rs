@@ -6,7 +6,10 @@ use std::{boxed::Box, cell::RefCell, rc::Rc, vec::Vec};
 use auris_one_wire::{Address, Bus, Search, checksum, simulated};
 
 use super::*;
-use crate::rmt::simulated::{Chip, Signal, rmt};
+use crate::rmt::{
+    RECEIVERS,
+    simulated::{Chip, Signal, Traffic, rmt},
+};
 
 type Sensors<const N: usize> = Rc<RefCell<simulated::Line<N>>>;
 
@@ -155,6 +158,36 @@ fn every_byte_arrives_and_comes_back() {
                 line.read(&mut memory).unwrap();
                 assert_eq!(memory[2..5], [byte, !byte, 0x7F]);
                 assert_eq!(checksum(&memory), 0);
+            }
+        }
+    }
+}
+
+/// On the ESP32, a receiver with a higher channel destroyed what a bus was about to send, if its own
+/// signal ended at that moment. Two threads with a bus each came across that.
+#[test]
+fn the_end_of_another_signal_does_not_harm_what_is_sent() {
+    for bus in 0..BUSES {
+        let own = rmt::ONE_WIRE[usize::from(bus)][1];
+        for other in RECEIVERS.into_iter().filter(|other| *other != own) {
+            // The line rests for longer than the receiver waits, which is 24,000 cycles.
+            let levels = [2_400, 30_000];
+            for phase in (0..levels[0] + levels[1]).step_by(19) {
+                let mut chip = Chip::default();
+                chip.line = Some(Box::new(|sent| sent));
+                let mut master = Master::new(rmt(chip), bus);
+                master.rmt.receive(other, DIVIDER, BYTE_IDLE);
+                let chip = master.rmt.chip();
+                chip.play_part(other.number, &[(true, 2_000)]);
+                chip.traffic.push(Traffic {
+                    channel: other.number,
+                    levels,
+                    phase,
+                    starts: 0,
+                });
+                master.start_bits(0xA5, 8);
+                let result = master.finish(true);
+                assert_eq!(result, Ok(0xA5), "bus {bus} beside {other:?} at {phase}");
             }
         }
     }

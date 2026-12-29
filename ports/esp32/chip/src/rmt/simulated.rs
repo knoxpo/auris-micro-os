@@ -4,8 +4,8 @@
 use std::{boxed::Box, cell::Cell, vec, vec::Vec};
 
 use super::{
-    ACCESS, DIRECT, INT_ACTIVE, INT_CLEAR, INT_ENABLE, INT_RAW, Level, MEMORY, Memory, RECEIVE,
-    RECEIVER_HAS_MEMORY, SEND, WORDS, WRITE_FROM_START, failed, received, sent,
+    ACCESS, DIRECT, INT_ACTIVE, INT_CLEAR, INT_ENABLE, INT_RAW, LONGEST, Level, MEMORY, Memory,
+    ONE_WIRE, RECEIVE, RECEIVER_HAS_MEMORY, SEND, WORDS, WRITE_FROM_START, failed, received, sent,
 };
 use crate::block::Block;
 
@@ -34,12 +34,33 @@ pub struct Traffic {
     pub levels: [u32; 2],
     /// Where in this it is at the start.
     pub phase: u32,
+    /// When its first edge comes. The line is low before. With 0, it has been there forever.
+    pub starts: u32,
+}
+
+/// What a receiver writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Writes {
+    Level,
+    End,
+}
+
+/// The level that a receiver hears lasts until `at`, and what is played counts up to `from`.
+#[derive(Clone, Copy)]
+struct Lasts {
+    channel: u8,
+    from: u32,
+    at: u32,
 }
 
 pub struct Chip {
     registers: [u32; 64],
     memory: Vec<Cell<u32>>,
-    pub traffic: Option<Traffic>,
+    pub traffic: Vec<Traffic>,
+    lasts: Option<Lasts>,
+    /// The program stands still for so long after every third look at the pins.
+    pub stall: u32,
+    looks: Cell<u32>,
     /// Goes on with each access, in cycles of 240 MHz.
     now: Cell<u32>,
     /// What the program last wrote to the block, and which word it last read.
@@ -57,7 +78,10 @@ impl Default for Chip {
         Self {
             registers: [0; 64],
             memory: vec![Cell::new(0xDEAD_BEEF); 8 * WORDS],
-            traffic: None,
+            traffic: Vec::new(),
+            lasts: None,
+            stall: 0,
+            looks: Cell::new(0),
             now: Cell::new(0),
             written: 0,
             last_read: Cell::new(0),
@@ -80,29 +104,74 @@ impl Chip {
     /// How long an access of the program takes.
     const ACCESS_TIME: u32 = 20;
 
-    /// Where in its period the traffic is, after the time that the filter takes.
-    fn place(traffic: Traffic, now: u32) -> u32 {
-        let period = traffic.levels[0] + traffic.levels[1];
-        // The first edge is at 0, and is written 270 cycles later.
-        (now + traffic.phase + period - 270 % period) % period
+    /// What this receiver writes during an access that begins now, if it does: after the high level,
+    /// and after the low one or, if that is longer than the idle time, when that is over.
+    fn writes(&self, traffic: &Traffic) -> Option<Writes> {
+        if self.machine(traffic.channel) != 3 {
+            return None;
+        }
+        let [high, low] = traffic.levels;
+        let period = high + low;
+        let since = self.now.get() - traffic.starts;
+        if traffic.starts != 0 && since < high {
+            return None;
+        }
+        // An edge is written 270 cycles later, because of the filter.
+        let place = (since + traffic.phase + period - 270 % period) % period;
+        let idle = self.idle(traffic.channel) * 3 * self.divider(traffic.channel) as u32;
+        let last = if low > idle {
+            Writes::End
+        } else {
+            Writes::Level
+        };
+        [(high, Writes::Level), (high + low.min(idle), last)]
+            .into_iter()
+            .find(|(end, _)| (end % period).wrapping_sub(place) < Self::ACCESS_TIME)
+            .map(|(_, what)| what)
     }
 
-    /// Whether another receiver writes during an access that begins now: after the high level, and
-    /// after the low one or, if that is longer than the idle time, when that is over.
     fn others_write(&self) -> bool {
-        let Some(traffic) = self.traffic else {
-            return false;
-        };
-        if self.machine(traffic.channel) != 3 {
-            return false;
+        self.traffic.iter().any(|one| self.writes(one).is_some())
+    }
+
+    /// The level that this receiver hears now, and that has begun, lasts for so many more cycles.
+    pub fn goes_on(&mut self, channel: u8, cycles: u32) {
+        let from = self.now.get();
+        let at = from + cycles;
+        self.lasts = Some(Lasts { channel, from, at });
+    }
+
+    /// Lets that much time go by, and then the line is quiet until the signal is over.
+    pub fn wait_for_end(&mut self, channel: u8, cycles: u32) {
+        self.now.set(self.now.get() + cycles);
+        self.catch_up();
+        if let Some((high, _)) = self.receivers[usize::from(channel)].open {
+            self.end(channel, high);
         }
-        let place = Self::place(traffic, self.now.get());
-        let [high, low] = traffic.levels;
-        let idle = self.config(traffic.channel) >> 8 & 0xFFFF;
-        let idle = idle * 3 * self.divider(traffic.channel) as u32;
-        let ends = [high, high + low.min(idle)];
-        ends.iter()
-            .any(|end| (end % (high + low)).wrapping_sub(place) < Self::ACCESS_TIME)
+    }
+
+    /// What happened to the level of [`goes_on`](Self::goes_on) until now, with the settings that are
+    /// there. The length has 15 bits, and the hardware counts from 0 again after that.
+    fn catch_up(&mut self) {
+        let Some(Lasts { channel, from, at }) = self.lasts else {
+            return;
+        };
+        let Some((high, ns)) = self.receivers[usize::from(channel)].open else {
+            self.lasts = None;
+            return;
+        };
+        let now = self.now.get();
+        let ns = ns + u64::from(now.min(at) - from) * 1000 / 240;
+        let steps = ns * 80 / (1000 * self.divider(channel));
+        if steps >= u64::from(self.idle(channel)) {
+            self.lasts = None;
+            self.end(channel, high);
+        } else if now >= at {
+            self.lasts = None;
+            let steps = steps as u32 & LONGEST;
+            self.store(channel, Level { high, steps });
+            self.receivers[usize::from(channel)].open = Some((!high, 0));
+        }
     }
 
     fn pass_time(&self) {
@@ -133,7 +202,11 @@ impl Chip {
 
     /// 0 is nothing, 3 receives, and 4 waits for the end of the signal with a full memory.
     fn machine(&self, channel: u8) -> u32 {
+        let has_begun = |one: &Traffic| {
+            one.channel == channel && one.starts != 0 && one.starts <= self.now.get()
+        };
         match self.receivers[usize::from(channel)].open {
+            None if self.listens(channel) && self.traffic.iter().any(has_begun) => 3,
             None => 0,
             Some(_) if self.is_full(channel) => 4,
             Some(_) => 3,
@@ -256,6 +329,11 @@ impl Chip {
         }
         assert_eq!(self.config(channel) >> 28 & 1, 0, "the carrier is on");
         let divider = self.divider(channel);
+        // The sender takes its first word now. It takes the others too, but nothing here writes then.
+        let harms = |one: &Traffic| one.channel > channel && self.writes(one) == Some(Writes::End);
+        if self.traffic.iter().any(harms) {
+            self.memory[WORDS * usize::from(channel)].set(0);
+        }
         let mut signal = Signal::new();
         'end: for word in &self.memory[WORDS * usize::from(channel)..][..WORDS] {
             let word = word.get();
@@ -273,7 +351,9 @@ impl Chip {
         self.raise(sent(channel));
         if let Some(line) = &mut self.line {
             let signal = line(signal);
-            self.play(channel + 1, &signal);
+            let bus = ONE_WIRE.iter().find(|[sender, _]| sender.number == channel);
+            let [_, receiver] = bus.expect("only 1-Wire sends");
+            self.play(receiver.number, &signal);
         }
     }
 }
@@ -317,6 +397,7 @@ impl Block for Chip {
             return;
         }
         self.written = value;
+        self.catch_up();
         match offset {
             INT_CLEAR => return self.registers[INT_RAW / 4] &= !value,
             INT_RAW | INT_ACTIVE | 0x60..0x80 => panic!("only the hardware writes this"),
@@ -333,6 +414,7 @@ impl Block for Chip {
                     self.end(channel, high);
                 }
             }
+            self.catch_up();
         }
         // An odd word of the first 16 is the second register of a channel.
         if (0x20..0x60).contains(&offset) && offset % 8 == 4 {
@@ -359,14 +441,21 @@ impl Memory for Chip {
 
     fn levels(&self) -> u64 {
         self.pass_time();
-        let Some(traffic) = self.traffic else {
-            return 0;
-        };
+        let now = self.now.get();
         // Other pins change all the time, and nobody listens to them.
-        let others = u64::from(self.now.get()) << 32;
-        let period = traffic.levels[0] + traffic.levels[1];
-        let place = (self.now.get() + traffic.phase) % period;
-        others | u64::from(place < traffic.levels[0]) << traffic.channel
+        let mut levels = u64::from(now) << 32;
+        for traffic in &self.traffic {
+            let Some(since) = now.checked_sub(traffic.starts) else {
+                continue;
+            };
+            let place = (since + traffic.phase) % (traffic.levels[0] + traffic.levels[1]);
+            levels |= u64::from(place < traffic.levels[0]) << traffic.channel;
+        }
+        self.looks.set(self.looks.get() + 1);
+        if self.looks.get().is_multiple_of(3) {
+            self.now.set(now + self.stall);
+        }
+        levels
     }
 
     fn now(&self) -> u32 {

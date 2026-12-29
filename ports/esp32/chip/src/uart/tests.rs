@@ -654,6 +654,11 @@ fn a_new_start_sends_nothing_old() {
                 for _ in 0..=soon {
                     eager.read(STATUS);
                 }
+                // Another thread or a write of flash comes in between, for 1 ms. Only at the slowest
+                // speed, no more bytes leave in that time.
+                if uart.register(CLOCK_DIVIDER) != 0xF_FFFF {
+                    (0..11).for_each(|_| uart.send_one());
+                }
                 uart.restart();
             });
             line::set_up(&uart, &config(), true);

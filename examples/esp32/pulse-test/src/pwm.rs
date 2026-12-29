@@ -1,8 +1,8 @@
 //! PWM, measured by a pulse input on the same pin.
 
 use auris_chip_esp32::{
-    pin::{self, Edge, Pull},
-    pulse::{Error, Wave},
+    pin::{self, Edge, Pin, Pull},
+    pulse::{Error, Wave, hear},
     pwm::Pwm,
     timer,
 };
@@ -114,7 +114,49 @@ fn changes(hz: u32, name: &str) {
     check(right, name);
 }
 
+/// All eight outputs at once, two on each timer, one of them active low.
+fn eight(cx: &ThreadCx) {
+    const PINS: [Pin; 8] = {
+        let mut pins = [SIGNAL; 8];
+        let numbers = [13, 14, 18, 19, 21, 22, 25, 26];
+        let mut n = 0;
+        while n < pins.len() {
+            pins[n] = Pin::new(numbers[n]).expect("exists");
+            n += 1;
+        }
+        pins
+    };
+    const HZ: [u32; 4] = [50, 1000, 25_000, 40_000];
+    let mut outputs: [Pwm; 8] =
+        core::array::from_fn(|n| Pwm::new(PINS[n], n as u8, n as u8 % 4, HZ[n % 4], n >= 4));
+    let mut right = 0;
+    for round in 0..3 {
+        // Another duty for each, from 100 to 870 of 1000.
+        let part = |n: usize| 100 + (n as u32 * 3 + round * 5) % 8 * 110;
+        for (n, output) in outputs.iter_mut().enumerate() {
+            set(output, part(n));
+        }
+        cx.sleep(Duration::from_millis(45));
+        for (n, pin) in PINS.into_iter().enumerate() {
+            let hz = HZ[n % 4];
+            let longest_us = 1_100_000 / hz;
+            let mut input = PulseInput::new(SECOND, Pull::None, 0, longest_us);
+            hear(0, pin);
+            let high = if n < 4 { part(n) } else { 1000 - part(n) };
+            right += u32::from(is(cx, &mut input, hz, high.into(), longest_us));
+        }
+    }
+    drop(outputs);
+    let off = (0..8).all(|n| PINS[n].read() == (n >= 4));
+    println!("{right} of 24 right, and off after that: {off}");
+    check(right == 24 && off, "eight outputs with four frequencies");
+    for pin in PINS {
+        pin.input(Pull::None);
+    }
+}
+
 pub fn run(cx: &ThreadCx) {
+    eight(cx);
     for (hz, name) in [
         (50, "PWM at 50 Hz"),
         (1000, "PWM at 1 kHz"),

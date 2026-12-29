@@ -1,4 +1,5 @@
-//! Tests PWM, pulse capture and 1-Wire on a bare board, with nothing wired to pins 22, 27 and 33:
+//! Tests PWM, pulse capture and 1-Wire on a bare board, with nothing wired to pins 13, 14, 18, 19, 21,
+//! 22, 25, 26, 27 and 33:
 //!
 //! `scripts/run.sh pulse-test 60 "pulse tests done"`
 //!
@@ -31,7 +32,7 @@ auris_runtime_esp32::entry!(main);
 
 /// The PWM and the pulses.
 const SIGNAL: Pin = Pin::new(22).expect("exists");
-/// A second output.
+/// A second output, and a second 1-Wire bus.
 const SECOND: Pin = Pin::new(27).expect("exists");
 /// The 1-Wire bus. In the other group of pins, because only one of a group can watch for edges.
 const LINE: Pin = Pin::new(33).expect("exists");
@@ -79,6 +80,7 @@ fn test(cx: ThreadCx) -> ! {
     interrupt::connect(Source::PINS, Level::Three, one_wire::on_edge);
     pwm::run(&cx);
     pulses::run(&cx);
+    one_wire::two_buses(&cx);
     one_wire::run(&cx);
     match FAILED.load(Relaxed) {
         0 => println!("pulse tests done, all passed"),

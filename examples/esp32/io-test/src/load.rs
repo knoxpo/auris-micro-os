@@ -210,15 +210,17 @@ pub fn waves(
 }
 
 /// There is no device, so each bit comes back as it was sent.
-pub fn one_wires(cx: &ThreadCx, load: &Load, buses: [OneWire; 2]) -> ! {
+pub fn one_wire(cx: &ThreadCx, load: &Load, bus: OneWire) -> ! {
     let mut byte = 0u8;
     load.work(cx, || {
         byte = byte.wrapping_add(37);
-        let mut right = true;
-        for (bus, byte) in buses.iter().zip([byte, !byte]) {
-            let mut bus = bus.in_thread(cx);
-            right &= bus.reset() == Err(OneWireError::NoDevice);
-            right &= bus.exchange(byte, 8) == Ok(byte);
+        let mut bus = bus.in_thread(cx);
+        let mut right = bus.reset() == Err(OneWireError::NoDevice);
+        right &= bus.exchange(byte, 8) == Ok(byte);
+        // Few bits too, so that each of the two buses often begins when the other one ends.
+        for count in 1..=8 {
+            let bits = byte & (0xFF >> (8 - count));
+            right &= bus.exchange(bits, count) == Ok(bits);
         }
         right.into()
     })

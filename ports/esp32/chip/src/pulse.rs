@@ -1,14 +1,16 @@
 //! Pulse capture: how long a pin was high and low, measured by a receiver of [`rmt`](crate::rmt).
 //!
 //! The receiver starts with the first edge and ends when the pin has not changed for the longest
-//! level. So the last level has no length. Pulses below 1 us are ignored.
+//! level. So the last level has no length. Pulses below 1 us are ignored. While another receiver is
+//! read, the end can come up to 25 us later, so a level that is too long by less than that can still
+//! count as one, with its true length.
 //!
 //! Source: ESP32 Technical Reference Manual 5.9, chapter 30, and what [`rmt`](crate::rmt) names as
 //! measured. The driver makes sure itself that the end of the signal is there.
 
 use core::ops::RangeInclusive;
 
-use crate::rmt::{self, Channel, LONGEST, Memory, Rmt, State, WORDS};
+use crate::rmt::{self, Channel, LONGEST, Memory, PUT_OFF, Rmt, State, WORDS};
 
 #[cfg(test)]
 mod tests;
@@ -85,10 +87,10 @@ impl Scale {
             return None;
         }
         let cycles = longest_us * 80;
-        let divider = cycles.div_ceil(LONGEST);
+        // Two steps less than fit, because the idle time is rounded up and gets one more below.
+        let divider = (cycles + PUT_OFF).div_ceil(LONGEST - 2);
         // One more, because a level that starts within a step can seem that much longer.
         let idle = cycles.div_ceil(divider) + 1;
-        let idle = if idle > LONGEST { LONGEST } else { idle };
         Some(Self { divider, idle })
     }
 
