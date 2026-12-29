@@ -945,7 +945,7 @@ fit into 0.5 seconds.
 - **A phone whose new Bluetooth keys cannot be stored** may not start the label code. It could not come back.
 - **`Refusal::OwnersPlace`** is reason 15.
 - **`GetDevice`, `SetName`, `ForgetOthers` and the end of a lease at a break** belong to the program or to the door, as
-  [the page about the messages](../docs/connect-messages.md#over-bluetooth) says.
+  [the page about the messages](../docs/connect-messages.md#over-bluetooth) says. With `Shared`, the end of a lease reaches the program by itself.
 - **Hello may be 64 bytes long.** It is kept until the proof is over, because both proofs cover it. The one of today has 10.
 
 ### Tests
@@ -994,9 +994,8 @@ measures the stack and the times, and looks for secrets in the whole memory. [Th
 | Answer to another question of the same phone, during the calculation | 0.2 ms at most |
 | Example `connect` | 505,536 bytes of program, 83,428 more than before step 7 |
 
-**On the ESP32**, the same test [passes](../benchmarks/connect-test-esp32.txt) too. There, the longest step of the door takes 348 ms, another question is answered
-within 9.3 ms, and the answer to the share leaves after 1 second and not after half a second. A thread between the two once waited
-18.6 ms. Nobody has looked yet at why.
+**On an ESP32** the same test ran on 29 December 2026, without the radio. The answer to the share came after 1.0 to 1.5 seconds, and the door worked
+for up to 0.41 seconds without a stop. A thread between the two waited 21 ms at most. [All numbers](../benchmarks/connect-reconnect-esp32.txt).
 
 Nothing secret was left after a phone was gone in the calculation, before `Proved`, after pairing, and after it came back. While
 it is connected, only its keys inside AES are there.
@@ -1012,7 +1011,7 @@ restart, `ForgetOthers` does not.
 ### Missing
 
 - **The outside review.**
-- **A run on an ESP32, and with a phone.** The example `connect` is ready for it, with a label that is printed in the source.
+- **A run with a phone and the radio.** The example `connect` is ready for it, with a label that is printed in the source.
 - **The app.** Only the phones of the tests know the other side.
 - **`scrypt` and the factory data.** A program has to bring the record of its label code itself.
 - **Flash beside the radio.** The emulator has no radio, so nobody has seen both at once with this code.

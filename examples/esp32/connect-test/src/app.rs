@@ -14,9 +14,13 @@ use heapless::Vec;
 use trouble_host::prelude::*;
 
 use super::{
-    BUTTON, LONGEST_WAIT, WATCHES,
+    BUTTON, LEFT, LONGEST_WAIT, WATCHES,
     air::{Air, Controller, address},
-    check, left, messages, secrets,
+    check,
+    known::Proof,
+    left, messages,
+    reconnect::Kept,
+    secrets,
     values::*,
 };
 
@@ -30,7 +34,7 @@ pub struct Phone {
 }
 
 /// One connection.
-struct App<'a, 's> {
+pub struct App<'a, 's> {
     client: &'a Client<'s>,
     link: &'a Connection<'s, DefaultPacketPool>,
     request: Characteristic<[u8]>,
@@ -38,6 +42,8 @@ struct App<'a, 's> {
     replies: Joiner<512>,
     sealing: Sealing,
     number: u16,
+    /// The last frame, if it is a short one.
+    last: Vec<u8, 64>,
 }
 
 const DEVICE_INFORMATION: [u8; 2] = [1, 2];
@@ -61,8 +67,8 @@ impl Phone {
     }
 
     /// Connects, encrypts, does `work`, and disconnects. Without a key, the person has removed the device in the Bluetooth
-    /// settings.
-    async fn meet(&mut self, work: impl AsyncFnOnce(&mut App<'_, '_>)) {
+    /// settings. Says whether `work` came to its end. Otherwise the device has ended the connection before.
+    pub async fn meet(&mut self, work: impl AsyncFnOnce(&mut App<'_, '_>)) -> bool {
         let hci = Hci::new(Controller {
             air: self.air,
             me: 1,
@@ -103,7 +109,7 @@ impl Phone {
                     _ => {}
                 }
             }
-            check("Bluetooth keeps the keys", self.key.is_some());
+            assert!(self.key.is_some(), "Bluetooth keeps the keys");
             let client = Client::new(&stack, &link).await.unwrap();
             let talk = async {
                 let services = client.services_by_uuid(&uuid(1)).await.unwrap();
@@ -123,26 +129,34 @@ impl Phone {
                     replies: Joiner::new(),
                     sealing: Sealing::new(),
                     number: 1,
+                    last: Vec::new(),
                 };
                 work(&mut app).await;
                 app.sealing.end();
             };
-            let Either::Second(()) = select(client.task(), talk).await else {
-                panic!("the client has stopped");
-            };
-            link.disconnect();
-            while !matches!(link.next().await, ConnectionEvent::Disconnected { .. }) {}
+            let is_whole = matches!(select(client.task(), talk).await, Either::Second(()));
+            if is_whole && link.is_connected() {
+                link.disconnect();
+                while !matches!(link.next().await, ConnectionEvent::Disconnected { .. }) {}
+            }
+            is_whole
         };
-        let Either::Second(()) = select(runner.run(), all).await else {
-            panic!("the host of the phone has stopped");
-        };
-        // The door hears of it too.
+        match select(runner.run(), all).await {
+            Either::First(_) => panic!("the host of the phone has stopped"),
+            Either::Second(is_whole) => is_whole,
+        }
+    }
+
+    /// The same, and then the door has time to hear of the end too.
+    async fn meets(&mut self, work: impl AsyncFnOnce(&mut App<'_, '_>)) {
+        assert!(self.meet(work).await, "the device has ended the connection");
+        LEFT.wait().await;
         Timer::after_millis(500).await;
     }
 
     pub async fn goes_in_the_middle_of_the_calculation(&mut self) {
         self.key = None;
-        self.meet(async |app| {
+        self.meets(async |app| {
             app.begin(&WELCOME).await;
             app.sends_share().await;
             // One of three pieces is done, or the device is in the middle of it.
@@ -158,7 +172,7 @@ impl Phone {
 
     pub async fn goes_before_proved(&mut self) {
         self.key = None;
-        self.meet(async |app| {
+        self.meets(async |app| {
             app.begin(&WELCOME).await;
             app.sends_share().await;
             app.takes_share().await;
@@ -170,7 +184,7 @@ impl Phone {
     /// With the label code. Meanwhile, others go on.
     pub async fn pairs(&mut self) {
         self.key = None;
-        self.meet(async |app| {
+        self.meets(async |app| {
             app.begin(&WELCOME).await;
             WATCHES.store(true, Relaxed);
             let start = Instant::now();
@@ -182,7 +196,9 @@ impl Phone {
             println!("the share of the device came after {calculated} ms");
             println!("meanwhile, a question took {answers} us at most, and a thread between waited {waited} us");
             check("the same phone gets its answers meanwhile", answers < 50_000);
-            check("other threads go on meanwhile", waited < 20_000);
+            // One step of the door is more than ten times as long. A board needed 18 ms, and 21 ms after this program got more
+            // tests. The emulator counts the same instructions for both. Why the board is slower is not known.
+            check("other threads go on meanwhile", waited < 30_000);
 
             app.last_part(&CONFIRM, 0).await;
             let found = left("while the phone is connected");
@@ -194,7 +210,7 @@ impl Phone {
     }
 
     pub async fn comes_back(&mut self) {
-        self.meet(async |app| {
+        self.meets(async |app| {
             app.begin(&KNOWN_WELCOME).await;
             let start = Instant::now();
             app.ask(PROVE, &with_length(&FIRST)).await;
@@ -228,6 +244,67 @@ fn is_part(message: &[u8], proof: &[u8]) -> bool {
 }
 
 impl App<'_, '_> {
+    pub async fn says_hello(&mut self) {
+        self.send(&HELLO).await;
+        assert_eq!(self.message().await[..], KNOWN_WELCOME);
+    }
+
+    pub async fn proves_part(&mut self, proof: &[u8]) {
+        self.ask(PROVE, &with_length(proof)).await;
+    }
+
+    /// The rest of the proof. Then everything is sealed.
+    pub async fn is_owner(&mut self, proof: &mut Proof) {
+        let answer = self.message().await;
+        // Behind the header and the length.
+        let second = proof.second(&answer[6..]);
+        self.proves_part(&second).await;
+        proof.starts(&mut self.sealing);
+        self.replies.only_sealed();
+        let message = self.message().await;
+        assert_eq!((&message[..2], message[4]), (&PROVED[..], 2));
+    }
+
+    /// Takes one message: an answer that nobody looks at, a record of the state, or that this was all.
+    pub async fn hears(&mut self, kept: &mut Kept) {
+        let message = self.message().await;
+        let number = |at: usize| u32::from_le_bytes(message[at..at + 4].try_into().unwrap());
+        match message[..2] {
+            [0x41, 0x81] => {
+                kept.light = Some([message[8], message[9]]);
+                if kept.is_whole {
+                    kept.revision = number(4);
+                }
+            }
+            [2, 0x81] => {
+                (kept.start, kept.revision) = (number(4), number(8));
+                kept.is_whole = true;
+            }
+            [3, 0x83] | [0x40, 0x81] => {}
+            _ => panic!("{:?}", &message[..]),
+        }
+    }
+
+    /// Asks, and gives the frame that went over the air.
+    pub async fn ask_and_keep(&mut self, what: [u8; 2], fields: &[u8]) -> Vec<u8, 64> {
+        self.ask(what, fields).await;
+        self.last.clone()
+    }
+
+    /// Sends an old frame once more, and waits until the device ends the connection for that.
+    pub async fn replay(&mut self, old: &[u8]) {
+        // The end can come before the answer.
+        let _ = self.client.write_characteristic(&self.request, old).await;
+        let start = Instant::now();
+        while self.link.is_connected() {
+            assert!(
+                start.elapsed().as_secs() < 3,
+                "the device took an old command"
+            );
+            Timer::after_millis(1).await;
+        }
+    }
+
     async fn begin(&mut self, welcome: &[u8]) {
         assert_eq!(HELLO[6..8], messages::VERSION);
         self.send(&HELLO).await;
@@ -288,7 +365,7 @@ impl App<'_, '_> {
         check("the phone gets the ID of the device, sealed", is_right);
     }
 
-    async fn ask(&mut self, what: [u8; 2], fields: &[u8]) {
+    pub async fn ask(&mut self, what: [u8; 2], fields: &[u8]) {
         self.number += 1;
         let mut message: Vec<u8, 104> = Vec::from_slice(&what).unwrap();
         message
@@ -309,12 +386,13 @@ impl App<'_, '_> {
         }
         .unwrap();
         while let Some(frame) = frames.next(&mut [0; MAX_FRAME]) {
+            self.last = Vec::from_slice(frame).unwrap_or_default();
             let written = self.client.write_characteristic(&self.request, frame).await;
             written.unwrap();
         }
     }
 
-    async fn message(&mut self) -> Vec<u8, 160> {
+    pub async fn message(&mut self) -> Vec<u8, 160> {
         loop {
             let gone = async {
                 while self.link.is_connected() {

@@ -1,7 +1,7 @@
 ---
 description: The types and calls of auris::connect, with the feature connect.
 branch: phase/6-connect
-code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src/door.rs, crates/pairing/src/code.rs, crates/pairing/src/label.rs, crates/pairing/src/lib.rs]
+code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src/door.rs, crates/connect/src/shared.rs, crates/pairing/src/code.rs, crates/pairing/src/label.rs, crates/pairing/src/lib.rs]
 ---
 
 # Connect
@@ -28,6 +28,8 @@ These names are in the module `auris::connect`, with the feature `connect` of th
 
 ::api-inside crates/connect/src/desk.rs Desk
 - new: An empty desk, for a `static`.
+
+::api-inside crates/connect/src/shared.rs Shared
 
 ## In the thread of the door
 

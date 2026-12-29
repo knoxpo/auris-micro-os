@@ -5,6 +5,7 @@
 //!   messages, sends in the right order, and disconnects a phone that takes too long.
 //! - The [`Door`] checks who the phones are, and stores them. It runs in a less urgent thread, because that takes long.
 //! - The [`Desk`] is where the two meet.
+//! - [`Shared`] has the state and the leases, for a product with these. It wakes and answers all phones.
 //!
 //! A phone that has proved nothing gets only Welcome, the parts of its proof and refusals. After at most 95 seconds, the
 //! device ends its connection. If the door works on a question of this phone just then, it ends with the answer. If the
@@ -22,6 +23,7 @@
 mod desk;
 mod door;
 mod sending;
+mod shared;
 
 use core::{cell::Cell, convert::Infallible, future::pending, mem, num::NonZeroU32, pin::pin};
 
@@ -42,6 +44,7 @@ pub use desk::Desk;
 use desk::{Ask, Bytes, Said, What};
 pub use door::{Door, News};
 use sending::{Failed, Line, Sending};
+pub use shared::Shared;
 
 type Frame = heapless::Vec<u8, MAX_FRAME>;
 
@@ -174,7 +177,8 @@ pub enum Ended {
     /// goes if one packet is lost on the air.
     Stuck,
     /// After the proof, something came that the phone has not sealed as the next message. Or it stopped to listen to
-    /// the replies in the middle of one. Somebody between the two may have changed something, or one side has a mistake.
+    /// the replies, and something was on its way to it. Somebody between the two may have changed something, or one side
+    /// has a mistake.
     Broken,
     /// The device does not know this phone any more: the owner has removed it, another phone has taken its place with the
     /// label code, or there was a factory reset.
@@ -300,10 +304,23 @@ impl<'p> Session<'_, 'p> {
     /// on its way, or the door works on it. That is so for both proofs, and for `SetName` and `ForgetOthers` of the owner.
     ///
     /// `holds` gives the number of the lease of a scope, if this phone holds it. A product without leases
-    /// passes `|_| None`.
+    /// passes `|_| None`. For one with leases or state, use [`Shared::receive`], which does all that.
     pub fn receive<'s, C: Requests<'s>>(
         &'s mut self,
         holds: impl FnOnce(u8) -> Option<NonZeroU32>,
+    ) -> Option<Asked<'s, C>> {
+        self.receive_and(holds, |_, ticket, request| Err((ticket, request)))
+    }
+
+    /// `own` answers a request to Auris that needs more than this session. It gives back what is for the program.
+    fn receive_and<'s, C: Requests<'s>>(
+        &'s mut self,
+        holds: impl FnOnce(u8) -> Option<NonZeroU32>,
+        own: impl FnOnce(
+            &mut Connection,
+            Ticket,
+            Request<'s>,
+        ) -> Result<Option<Answer>, (Ticket, Request<'s>)>,
     ) -> Option<Asked<'s, C>> {
         if !mem::take(&mut self.message_waits) {
             return None;
@@ -328,7 +345,17 @@ impl<'p> Session<'_, 'p> {
             Received::Auris(ticket, Request::ForgetOthers(ForgetOthers)) => {
                 (ticket, What::ForgetOthers, None)
             }
-            Received::Auris(ticket, request) => return Some(Asked::Auris(ticket, request)),
+            Received::Auris(ticket, request) => {
+                return match own(&mut self.connection, ticket, request) {
+                    Ok(answer) => {
+                        if let Some(answer) = answer {
+                            say(&mut self.connection, &mut self.sending, &answer);
+                        }
+                        None
+                    }
+                    Err((ticket, request)) => Some(Asked::Auris(ticket, request)),
+                };
+            }
             Received::Product(ticket, command) => return Some(Asked::Product(ticket, command)),
             Received::Answer(answer) => {
                 let header = Header::split(&answer).map(|(h, _)| (h.group, h.kind));
@@ -660,7 +687,7 @@ impl<'p> Session<'_, 'p> {
     }
 }
 
-/// Dropping a session ends it like anything else.
+/// Dropping a session ends its connection. [`Shared`] hears of that only later, see [`Shared::next`].
 impl Drop for Session<'_, '_> {
     fn drop(&mut self) {
         self.end(Ended::Disconnected(Left::UNKNOWN));
