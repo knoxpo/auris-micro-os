@@ -19,7 +19,7 @@ A log message is short on the cable. The device sends a number and the values, a
     1.204117  warn   tank 2 is at 61 C  (src/main.rs:31)
 ```
 
-**This is a first version, and it is only proposed.** Names can still change. [The proposal](../../../../../proposals/compact-log.md) has the reasons and the open questions. It works in Espressif's emulator in all four profiles, and in `micro` [on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt).
+**This is a first version.** Names can still change until the first release. [The plan](../../../../../proposals/compact-log.md) is agreed and has the reasons. It works in Espressif's emulator in all four profiles, and in `micro` [on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt).
 
 `println!` stays as it is, and a program can use both.
 

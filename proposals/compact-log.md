@@ -1,7 +1,7 @@
 # Proposal: a compact log
 
-Status: proposed on 29 December 2026. A first version is built beside this page, so that the numbers below
-are real. **Nothing here is agreed yet.** [What is built](#built-so-far) says how far it is.
+Status: proposed and agreed on 29 December 2026, with the [three answers](#questions-and-answers) at the end. A first version
+is built, and the numbers below are from it. [What is built](#built-so-far) says how far it is.
 
 Today a program prints with `println!`. That is easy to read in any terminal, but it has three costs. Each text
 takes room in flash. Each value is turned into text on the device. And the thread waits as soon as the send
@@ -186,7 +186,10 @@ cycles are from [the ESP32](../benchmarks/log-and-update-points-esp32.txt).**
 | `auris monitor` | `tools/cli/src/log.rs` |
 | A program that shows it, and a script | `examples/esp32/log-test`, `scripts/log_test.sh` |
 
-## Questions
+## Questions and answers
+
+The owner agreed to all three recommendations on 29 December 2026: the log has a thread of its own, texts of old
+builds stay until `cargo clean`, and the level at the start is `info`, so debug messages are off.
 
 1. **Is the feature right as a separate thread?** It costs a stack. The other way is one thread for everything on
    the cable, but then a program without the shell needs a second way anyway. I recommend to keep the thread, and
