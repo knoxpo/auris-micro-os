@@ -1,14 +1,14 @@
 ---
 description: How a phone proves with the code on the label who it is, and what a program does for it.
 branch: phase/6-connect
-code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src/door.rs, examples/esp32/connect/src/main.rs]
+code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src/door.rs, crates/connect/src/shared.rs, examples/esp32/connect/src/main.rs]
 ---
 
 # Pairing with the code on the label
 
 Each device gets a label with a code of 8 characters. Who has the label can pair a phone. This page shows it from outside, and what your program does for it.
 
-**Do not rely on it yet.** No outside expert has reviewed it. It was tested on a computer and in the emulator, with simulated phones. It has not run on a board or with a real phone, and there is no app for it.
+**Do not rely on it yet.** No outside expert has reviewed it. It was tested on a computer, in the emulator and on an ESP32, always with simulated phones and never over the radio. It has not run with a real phone, and there is no app for it.
 
 ## What a person does
 
@@ -46,7 +46,7 @@ Turn on the feature `connect` of the `auris` package. Two threads share the work
 | Thread | Has | Priority |
 |---|---|---|
 | Bluetooth | A `Session` for each phone. It answers fast and never waits for flash | High |
-| The door | A `Door`: the code, the stored phones and the long calculation, about 0.4 seconds by our estimate | Lower |
+| The door | A `Door`: the code, the stored phones and the long calculation, about 1 second on an ESP32 | Lower |
 
 A `Desk` in a `static` is where they meet. In the Bluetooth thread:
 
@@ -79,8 +79,9 @@ loop {
 - **Call `door.button()`** when somebody presses the button.
 - **Call `session.next()` again and again.** A connection ends only in there. When the owner removes a phone, the device says “done” after 2 seconds at the latest. If the program does not call the session of the removed phone, that one is still connected then.
 - **`door.reset(...)`** is the factory reset. Restart the device after it.
+- **State and control:** a `Shared` keeps the state of all phones up to date, and lets one phone at a time steer. Your program switches the output off each time `lease_ended` says so. [How to use it](../../../../../docs/connect-messages.md#state-and-leases-over-bluetooth).
 - **Your messages** come from [a file](../../../../../docs/connect-messages.md#the-schema), which also says what only the owner may do.
-- **The stacks:** 28 KiB for Bluetooth and 16 KiB for the door. In the emulator, 12,348 and 10,812 bytes of them were used.
+- **The stacks:** 28 KiB for Bluetooth and 16 KiB for the door. On an ESP32, 12,444 and 11,088 bytes of them were used.
 
 The whole program is [examples/esp32/connect](../../../../../examples/esp32/connect/src/main.rs). [All names](../sdk/reference/connect.md) are in the reference.
 

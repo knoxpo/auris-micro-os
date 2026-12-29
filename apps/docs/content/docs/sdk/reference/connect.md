@@ -1,14 +1,14 @@
 ---
 description: The types and calls of auris::connect, with the feature connect.
 branch: phase/6-connect
-code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src/door.rs, crates/pairing/src/code.rs, crates/pairing/src/label.rs, crates/pairing/src/lib.rs]
+code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src/door.rs, crates/connect/src/shared.rs, crates/pairing/src/code.rs, crates/pairing/src/label.rs, crates/pairing/src/lib.rs]
 ---
 
 # Connect
 
 These names are in the module `auris::connect`, with the feature `connect` of the package `auris`. That brings the feature `bluetooth` too. [Pairing with the code on the label](../../connect/pairing.md) shows how they work together, and [messages between a device and an app](../../../../../../docs/connect-messages.md) how a product makes its own messages.
 
-**No outside expert has reviewed the pairing and the sealing behind these names.** They have not run on a board or with a phone.
+**No outside expert has reviewed the pairing and the sealing behind these names.** They ran on an ESP32 with a simulated phone and without the radio, but never with a real phone.
 
 `auris::connect::protocol` is the package `auris-protocol`: `Request`, `Reason`, `Role`, `State`, `Leases` and the other parts of the messages.
 
@@ -28,6 +28,8 @@ These names are in the module `auris::connect`, with the feature `connect` of th
 
 ::api-inside crates/connect/src/desk.rs Desk
 - new: An empty desk, for a `static`.
+
+::api-inside crates/connect/src/shared.rs Shared
 
 ## In the thread of the door
 

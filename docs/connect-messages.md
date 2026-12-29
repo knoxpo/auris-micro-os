@@ -93,13 +93,13 @@ loop {
 }
 ```
 
-The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/main.rs). **It has never run on a board.**
+The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/main.rs). **It has never run on a board.** It uses `Shared`, [below](#state-and-leases-over-bluetooth).
 
 - **What a phone may do** is in the schema. `receive` gives the program only what the role of this phone allows. A user who tries a
   command of the owner gets `NotAllowed`.
 - **The door answers** `Prove`, `SetName` and `ForgetOthers`. The program answers `GetDevice`, with `DESK.name()` as the name.
 - **`button`** opens pairing for 60 seconds. The first phone with the right code is the owner, and all others are users.
-- **`step`** does one piece of the work, and `wait` waits for the next. One piece takes about 0.1 seconds at most, by our estimate. A write
+- **`step`** does one piece of the work, and `wait` waits for the next. On an ESP32, the longest piece took 0.4 seconds. A write
   to flash can take longer.
 - **`reset`** is the factory reset. It ends the connections and removes all phones. `clear` removes the settings of the product. It
   is called again at the next start if the power goes in the middle. Restart the device afterwards.
@@ -117,6 +117,37 @@ The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/m
 - **If the program always has something to send,** it and the phone take turns.
 - **After the end** nothing is left of the connection. A phone that comes back starts from the beginning.
 - **When a phone may pair** is decided by the door. A program with a door does not call `allow_pairing_until`, `know` or `take_new_keys`.
+
+### State and leases over Bluetooth
+
+For state or leases, put a `Shared` beside the desk. All phones use the same one:
+
+```rust
+let shared = Shared::new(messages::State::new(start), Leases::new(messages::LEASES, limits::LEASE_MS));
+shared.set(&Light { mode: Mode::Off, level: 0 })?;     // every record, before a phone can connect
+
+// for each phone, instead of session.next() and session.receive()
+match shared.next(&mut session).await {
+    Next::Message => match shared.receive::<Command>(&mut session) { /* commands of the product */ },
+    /* the rest as above */
+}
+
+// one task, beside the phones
+loop {
+    let end = shared.lease_ended().await;
+    /* bring what end.scope controls into its safe state, before anything else */
+}
+```
+
+`start` is a new random number at each start of the device.
+
+- **`Sync`, `Take` and `Release`** are answered in `receive`. The program does not see them.
+- **`set`** may be called at any time. Each phone that has asked with `Sync` gets the change.
+- **`lease_ended`** gives each end once: by time, given back, or because the connection ended. Until the program has taken it, nobody else gets
+  this lease. **If no task calls it, an output stays on, and nobody can steer any more.**
+- **A command that waited in a queue:** ask `shared.allow(&ticket)` right before doing it.
+- **If a phone stops listening** to the replies while a change is there for it, the connection ends with `Ended::Broken`. When it comes back, it
+  gets what it missed.
 
 ### Phones that stay silent
 
@@ -179,6 +210,8 @@ match phone.receive::<messages::Command>(message, holds) {
   later has to copy them.
 
 ### State, telemetry and leases
+
+With Bluetooth, [`Shared`](#state-and-leases-over-bluetooth) does this for state and leases. This is what is inside.
 
 These three belong to the device, and not to one phone. All have a fixed size, and get the time from the
 program. The generated code has their types, with the sizes of the schema:

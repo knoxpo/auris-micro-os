@@ -741,9 +741,29 @@ sync, a lease and three commands, in each of the four ways.
 | Memory use is the same | Every size is fixed. A place that is not given back would stop the third connection |
 | An unpaired phone gets nothing | All 65,535 other groups and kinds are refused. No state and no telemetry go out |
 
-**So C-01 is not reached.** This simulation has no Bluetooth, no chip, no real phone, no Dart and no proof. It
-gives the phones a role in a way that no program has. The proofs have [tests of their own](connect-pairing.md#step-7-all-parts-together), with the real
-Bluetooth host, but not with 200 disconnects.
+This simulation has no Bluetooth, no chip and no proof. It gives the phones a role in a way that no program has.
+
+**A second test has all parts together**, `crates/auris/tests/reconnect.rs`: the real Bluetooth host for the device and both phones,
+the proofs, sealing, state and leases through `auris::connect::Shared`. Only radio, flash and phones are simulated. It makes at least
+200 breaks at random moments and prints its seed. `AURIS_SEED` takes another one. The device restarts in between, also by a power cut.
+
+| After each break | |
+|---|---|
+| The phone comes back | It proves its key, and has the same role |
+| State | What the app has is what the device has, for both phones |
+| Output | The motor never runs without a lease, looked at after each step |
+| Old commands | None is done twice, and none after the end of its lease. An old message that is sent again ends the connection |
+| A phone that is not paired | Each request is refused, also beside another phone at any stage |
+
+Nine rules were broken on purpose, such as a lease that stays after the disconnect. Each time the test failed. For three of them only
+after the test was improved.
+
+`examples/esp32/connect-test` does it inside one chip, with one phone, and compares heap and stack. It ran 2,400 times in the emulator and 900
+times on an ESP32, and no memory was lost. [All numbers](../benchmarks/connect-reconnect-esp32.txt).
+
+**C-01 is still not reached.** It needs a real phone with an app, over the radio of a board. No test here has seen lost packets of a real
+radio, a phone that walks away until its connection times out, how iOS and Android treat an app in the background, or flash that is written while the radio
+works.
 
 ## Examples in bytes
 
