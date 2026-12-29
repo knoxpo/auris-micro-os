@@ -860,12 +860,14 @@ not_written() { # <text> <command>
 }
 not_written "$open" flash --no-build --release --port "$work/port"
 not_written "$open" flash --no-build --signed-start on --port "$work/port"
+not_written "$open" ota recover --no-build --release --port "$work/port"
 not_written "$open" ota sign --no-build
 not_written "$open" ota sign --file "$result/flash.bin" --product device
 # Nobody has said what a release does with the shell. A script cannot answer, so it gets the lines to add.
 not_written 'release = "signed"' build --release
 not_written 'release = "signed"' flash --release --port "$work/port"
 not_written 'release = "signed"' flash --signed-start on --port "$work/port"
+not_written 'release = "signed"' ota recover --release --port "$work/port"
 not_written 'release = "signed"' ota sign
 command cp -f auris.toml "$work/auris.toml"
 # A person can answer. The first answer is `signed`, and goes into the file.
