@@ -149,7 +149,14 @@ fn each_rule_has_a_passing_and_a_failing_example() {
             "adi = 1",
             "",
             "adi = 2",
-            "the driver was made for version 2 of the driver interface, but this version of Auris has 1",
+            "the driver was made for version 2 of the driver interface, but this version of Auris has 1. Update Auris, or use an older version",
+        ),
+        // Named before a setting that only the other version has.
+        (
+            "adi = 1",
+            "",
+            "adi = 2\ndevice = \"Pressure\"",
+            "the driver was made for version 2 of the driver interface",
         ),
         (
             "adi = 1",

@@ -145,6 +145,10 @@ impl Package {
                 return Err(section.problem("kind", None, text));
             }
         });
+        // First, because a driver for another version can have settings that this one does not know.
+        if kind == "driver" {
+            adi(section)?;
+        }
         section.only(&known)?;
 
         Ok(Self {
@@ -179,14 +183,23 @@ fn board(section: &Section) -> Result<Kind, Problem> {
     })
 }
 
-fn driver(section: &Section) -> Result<Kind, Problem> {
+fn adi(section: &Section) -> Result<(), Problem> {
     let adi = section.number("adi", 1..=u32::MAX)?;
-    if adi != ADI {
-        let text = format!(
-            "the driver was made for version {adi} of the driver interface, but this version of Auris has {ADI}. Use a version of the package that was made for this one"
-        );
-        return Err(section.problem("adi", None, text));
+    if adi == ADI {
+        return Ok(());
     }
+    let fix = if adi > ADI {
+        "Update Auris, or use an older version of the package"
+    } else {
+        "Use a newer version of the package"
+    };
+    let text = format!(
+        "the driver was made for version {adi} of the driver interface, but this version of Auris has {ADI}. {fix}"
+    );
+    Err(section.problem("adi", None, text))
+}
+
+fn driver(section: &Section) -> Result<Kind, Problem> {
     let table = section.table("bind")?;
     let bind = table.keys().map(|name| binding(name, &table.table(name)?));
     let bind = bind.collect::<Result<Vec<_>, _>>()?;
