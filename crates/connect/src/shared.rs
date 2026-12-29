@@ -172,12 +172,13 @@ where
     /// If the program does the command later, it asks [`allow`](Self::allow) right before that.
     pub fn receive<'s, C: Requests<'s>>(&self, session: &'s mut Session) -> Option<Asked<'s, C>> {
         let id = session.connection.id();
-        let Some(at) = session.seat else {
-            // It gets its Welcome and refusals like any other. Its message has to go, or `next` would give it for ever.
-            return session.receive(|_| None);
-        };
+        let seat = session.seat;
         let holds = |scope| self.now(|now| now.leases.holds(id, scope, now_ms()));
         session.receive_and(holds, |phone, ticket, request| {
+            // Without a seat it still gets its Welcome and refusals. Its message has to go, or `next` would give it for ever.
+            let Some(at) = seat else {
+                return Err((ticket, request));
+            };
             self.now(|now| {
                 let now_ms = now_ms();
                 let answer = match request {
