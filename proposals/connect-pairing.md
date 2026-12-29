@@ -992,7 +992,7 @@ measures the stack and the times, and looks for secrets in the whole memory. [Th
 | The longest that the door works without a stop | 58 ms |
 | Longest wait of a thread between the two, during the calculation | 0.2 ms |
 | Answer to another question of the same phone, during the calculation | 0.2 ms at most |
-| Example `connect` | 503,752 bytes of program, 81,644 more than before step 7 |
+| Example `connect` | 505,536 bytes of program, 83,428 more than before step 7 |
 
 Nothing secret was left after a phone was gone in the calculation, before `Proved`, after pairing, and after it came back. While
 it is connected, only its keys inside AES are there.

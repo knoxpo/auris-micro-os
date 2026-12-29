@@ -3,17 +3,17 @@ settings profile micro, optimised for size as all programs
 NOT RUN ON A BOARD AND NOT WITH A PHONE. Sizes are from the build, stacks and times from the emulator, which has no radio.
 No outside expert has reviewed this code
 
-IN THE EMULATOR: scripts/emulator.sh connect-test 300 "connect-test: "    26 passed, 0 failed
+IN THE EMULATOR: scripts/emulator.sh connect-test 300 "connect-test: "    29 passed, 0 failed
 The device and a phone run on one ESP32, each with the real Bluetooth host. The flash is simulated in RAM. The random numbers of
 the pairing are fixed, those of the test values.
 
 STACK, bytes used                           of
 thread of Bluetooth          12,348     28,672
-thread of the door           10,668     16,384
-the simulated phone          10,720     20,480
+thread of the door           10,812     16,384
+the simulated phone          10,736     20,480
 scripts/bluetooth_stack.py calculates from the example `connect` that Bluetooth needs about 12,688 bytes there
 
-OTHER MEMORY for two phones: 1,016 bytes for the `Desk`, 1,496 for the `Door`
+OTHER MEMORY for two phones: 960 bytes for the `Desk`, 1,488 for the `Door`
 
 TIME, by the clock of the emulator
 the answer to the share of the phone came after                    501 ms    it is always held back for 0.5 s
@@ -31,22 +31,29 @@ after a phone left in the calculation     nothing
 after a phone left before `Proved`        nothing
 after a phone that had paired left        nothing
 after a phone that had come back left     nothing
-NOT LOOKED AT: the registers, the keys of the connection that Bluetooth itself has, and single words of the round keys. seal-test
+THE BLUETOOTH KEY OF THE PHONE, all 16 bytes in a row
+on the desk, while the device knows the phone, and after a factory reset     not there
+in the whole data RAM                     32 places before the reset, and 25 after it: stacks, the Bluetooth host, and the simulated
+phone, which still has its key. The test cannot tell these apart, and nothing clears them before the next start
+NOT LOOKED AT: the registers, and single words of the round keys. seal-test
 looks for those. It still finds the known gap: in 50 of 200 connections with interrupts, values from the middle of AES were left in
 the stack of another thread
 
 SIZE of programs in bytes, before (2f51dd0) and after
                            text              data            memory without start values
-connect           422,108  503,752     9,920   8,880     110,624  136,416
-bluetooth         416,232  416,248     the same           the same
-async-test        323,764  323,936     the same           the same
-pairing-stack     282,044  282,192     the same           the same
+connect           422,108  505,536     9,920   8,824     110,624  136,416
+bluetooth         416,232  416,316     the same           the same
+async-test        323,764  323,988     the same           the same
+pairing-stack     282,044  282,260     the same           the same
 seal-test          77,584   77,684     the same           the same
-So the example `connect` has 81,644 bytes more of program and constants, and 24,752 bytes more of RAM. It could only say Hello before. Now it
+So the example `connect` has 83,428 bytes more of program and constants, and 24,696 bytes more of RAM. It could only say Hello before. Now it
 stores phones, checks both proofs, seals, and has threads for the door (16,384 bytes of stack) and the button (4,096).
-The next three share the crate for Bluetooth, which can give out new keys of a known phone now. seal-test has the changed crate for sealing.
+The next three share the crate for Bluetooth, which can give out new keys of a known phone now, and clears a key that is dropped. seal-test has the changed crate for sealing.
 The same bytes as before in these 24: bare-start, bench, benchmark, board-test, bus-test, buttons, callback-test, chip-test,
 crash-test, flash-test, hello, kernel-test, known-phone-test, onboard, ota-test, pairing-test, radio-start, signature-test, start-test,
 storage-test, stress-test, supervisor-test, trial-test, update-test
 
 THE OTHER EMULATOR TESTS of the changed programs: pairing-stack ok, main uses 11,756 bytes of stack. async-test ok, seal-test 23 passed
+
+THE REPAIRS AFTER A REVIEW are in these numbers. Alone they cost, against e3654ec: connect 1,784 bytes of program, and 56 bytes less RAM. bluetooth
+68, pairing-stack 68, async-test 52 bytes of program, and no RAM. All other programs have the same bytes as before the repairs

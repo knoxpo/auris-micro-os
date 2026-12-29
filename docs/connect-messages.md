@@ -318,6 +318,6 @@ Over Bluetooth, the `connect` example is 8,736 bytes larger than the same progra
 without reading them, and takes 2,880 bytes more RAM, half of it for each phone. That is
 [also from the build](../benchmarks/connect-over-bluetooth-b8613d3fbd10.txt). That was before the proofs.
 
-With both proofs, stored phones and sealing, the example has 503,752 bytes of program. That is 81,644 more than right before, and 24,752 bytes more RAM. 16,384 of
+With both proofs, stored phones and sealing, the example has 505,536 bytes of program. That is 83,428 more than right before, and 24,696 bytes more RAM. 16,384 of
 these are the stack of the thread for the door, and 4,096 that of the thread for the button. [All numbers](../benchmarks/connect-secured-esp32.txt)
 are from the build and the emulator.
