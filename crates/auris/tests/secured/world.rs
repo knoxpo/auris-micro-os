@@ -8,6 +8,9 @@ pub mod aes;
 pub mod air;
 #[path = "device.rs"]
 pub mod device;
+#[path = "fan.rs"]
+#[allow(dead_code, reason = "only `reconnect.rs` has a product")]
+pub mod fan;
 #[path = "../../../storage/tests/sim/mod.rs"]
 pub mod flash;
 #[path = "../../../pairing/tests/common/kept.rs"]

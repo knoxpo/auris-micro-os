@@ -17,6 +17,7 @@ use auris_seal::{Characteristic, Keys, SEALED_MAX, Sealing, Side};
 use super::{
     air::{Air, VALUES},
     device::{DEVICE_ID, World, messages},
+    fan,
     kept::{App as Known, Kept, from_label},
     label::Knows,
     person::Person,
@@ -86,7 +87,7 @@ impl User {
         work: impl AsyncFnOnce(&App<'_>) -> R,
     ) -> R {
         let work = async |connection: &super::person::PhoneConnection<'_>| {
-            let app = App::new(world.air, side, self);
+            let app = App::new(world, side, self);
             // This radio takes no time. A real one needs at least 7.5 milliseconds for each answer, and meanwhile the
             // host tells the controller which addresses it knows. While it does that, it has room for three messages of
             // a pairing, and refuses the phone at the fourth.
@@ -123,6 +124,8 @@ type Change = Box<dyn FnMut(u8, &mut Vec<u8>)>;
 pub struct App<'a> {
     pub air: &'a Air,
     pub side: usize,
+    /// The version of the messages of the product that it was made for.
+    schema: [u8; 2],
     user: &'a User,
     pub is_secure: Cell<bool>,
     got: RefCell<VecDeque<Vec<u8>>>,
@@ -132,6 +135,7 @@ pub struct App<'a> {
     number: Cell<u16>,
     /// Frames whose answer from the host the app did not wait for.
     thrown: Cell<usize>,
+    pub last_thrown: RefCell<Vec<u8>>,
     pub knows: RefCell<Knows>,
     /// What Welcome said.
     pub remembered: Cell<u8>,
@@ -149,9 +153,15 @@ pub struct App<'a> {
 }
 
 impl<'a> App<'a> {
-    fn new(air: &'a Air, side: usize, user: &'a User) -> Self {
+    pub fn new(world: &World<'_, '_>, side: usize, user: &'a User) -> Self {
+        let is_fan = world.fan.is_some();
         Self {
-            air,
+            air: world.air,
+            schema: if is_fan {
+                fan::messages::VERSION
+            } else {
+                messages::VERSION
+            },
             side,
             user,
             is_secure: Cell::new(false),
@@ -161,6 +171,7 @@ impl<'a> App<'a> {
             sealing: RefCell::new(None),
             number: Cell::new(0),
             thrown: Cell::new(0),
+            last_thrown: RefCell::default(),
             knows: RefCell::default(),
             remembered: Cell::new(0),
             relay: RefCell::new(None),
@@ -187,7 +198,7 @@ impl<'a> App<'a> {
     }
 
     /// Sends a message about values, whatever it is.
-    fn say(&self, message: &[u8]) -> Result<(), No> {
+    pub fn say(&self, message: &[u8]) -> Result<(), No> {
         if !self.is_connected() {
             return Err(No::Silent);
         }
@@ -200,7 +211,7 @@ impl<'a> App<'a> {
     }
 
     /// The next message about values.
-    async fn hear(&self) -> Result<Vec<u8>, No> {
+    pub async fn hear(&self) -> Result<Vec<u8>, No> {
         let start = Instant::now();
         loop {
             if let Some(message) = self.got.borrow_mut().pop_front() {
@@ -268,7 +279,7 @@ impl<'a> App<'a> {
             return Err(No::Silent);
         }
         self.subscribe(REPLY, true).await?;
-        let [major, minor] = messages::VERSION;
+        let [major, minor] = self.schema;
         let hello = [0, 1, 1, 0, 1, 0, major, minor, 0, 2];
         self.number.set(1);
         self.send(&hello).await?;
@@ -331,9 +342,15 @@ impl<'a> App<'a> {
         let mut frame = [0; MAX_FRAME];
         let mut frames = Frames::sealed(sealed.map_err(|_| No::Wrong)?, 244).unwrap();
         let frame = frames.next(&mut frame).unwrap();
+        self.last_thrown.replace(frame.into());
         self.thrown.update(|n| n + 1);
         self.say(&[&[0x12, REQUEST, 0], frame].concat())?;
         Ok(self.number.get())
+    }
+
+    /// The host has confirmed every request. A phone may send the next one only then.
+    pub fn may_throw(&self) -> bool {
+        self.thrown.get() == 0
     }
 
     /// The next whole reply. After the proof, it has to be sealed, and the next one in the order.

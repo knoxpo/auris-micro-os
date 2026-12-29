@@ -23,7 +23,7 @@ host() {
     cargo test --locked -p auris --features async --target-dir target/host &&
     cargo clippy --locked -p auris --all-targets --features connect --target-dir target/host -- -D warnings &&
     cargo clippy --locked -p auris --all-targets --features bluetooth --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features connect --test bluetooth --test connect --test secured --test secured_breaks --target-dir target/host &&
+    cargo test --locked -p auris --features connect --test bluetooth --test connect --test secured --test secured_breaks --test reconnect --target-dir target/host &&
     cargo test --locked -p auris --features bluetooth --test bluetooth --test stored_keys --test stuck_phones --test phone_shares --target-dir target/host &&
     cargo clippy --locked -p auris --all-targets --features bluetooth-signal --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features bluetooth-signal --test lost_phones --target-dir target/host &&

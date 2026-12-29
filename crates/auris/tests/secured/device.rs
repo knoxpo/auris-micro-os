@@ -14,7 +14,7 @@ use auris::{
         protocol::auris::{Device as About, Reason, Request, Role},
     },
     embassy_futures::{
-        join::join3,
+        join::join4,
         select::{Either, Either4, select, select4},
     },
     embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
@@ -27,7 +27,8 @@ use auris_storage::{Error, Layout, Owner, Storage};
 
 use super::{
     air::{Air, Controller},
-    flash::{PowerCut, Sim},
+    fan::Fan,
+    flash::{Damage, PowerCut, Sim},
     label, sim,
 };
 
@@ -63,6 +64,12 @@ impl Disk {
         Self { sim, last: 0 }
     }
 
+    fn begin(&mut self) {
+        if let Some(cut) = CUT_AFTER.lock().unwrap().take() {
+            self.sim.left = Some(cut);
+        }
+    }
+
     fn done(&mut self, result: Result<(), PowerCut>) -> Result<(), PowerCut> {
         sim::busy(FLASH_US.load(SeqCst));
         if result.is_err() && self.sim.left.is_some() {
@@ -95,10 +102,12 @@ impl Flash for Disk {
         self.sim.read(offset, buf)
     }
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
+        self.begin();
         let result = self.sim.program(offset, data);
         self.done(result)
     }
     fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
+        self.begin();
         let result = self.sim.erase_sector(offset);
         self.done(result)
     }
@@ -124,6 +133,8 @@ static NEWS: std::sync::Mutex<Vec<News>> = std::sync::Mutex::new(Vec::new());
 pub static FLASH_US: AtomicU64 = AtomicU64::new(0);
 /// The door gets no time for so long after its next step, once. For example because a thread between works.
 pub static LATE_US: AtomicU64 = AtomicU64::new(0);
+/// The power goes after so many writes and erases from now on.
+pub static CUT_AFTER: std::sync::Mutex<Option<(usize, Damage)>> = std::sync::Mutex::new(None);
 static RANDOM: AtomicU64 = AtomicU64::new(1);
 
 /// The same numbers each time, but none twice.
@@ -210,7 +221,7 @@ pub struct Secured {
     connect: Connect,
 }
 
-type SecuredDevice<'d> = Device<'d, Secured, Controller<'static>>;
+pub type SecuredDevice<'d> = Device<'d, Secured, Controller<'static>>;
 
 /// What the program did for a phone, and the role that the phone had.
 pub type Did = (Role, &'static str);
@@ -219,6 +230,9 @@ pub struct World<'w, 'd> {
     pub air: &'static Air,
     device: &'w SecuredDevice<'d>,
     desk: &'static Desk,
+    /// The product, if it has state and leases. Otherwise [`World::serve`] answers for one that has nothing.
+    pub fan: Option<&'static Fan>,
+    presses: Cell<bool>,
     pub did: RefCell<Vec<Did>>,
     ended: RefCell<Vec<Ended>>,
     /// The program sends a reading every 20 milliseconds.
@@ -235,8 +249,12 @@ pub struct World<'w, 'd> {
 impl World<'_, '_> {
     /// Somebody presses the button at the device.
     pub async fn button(&self) {
+        while self.presses.replace(true) {
+            Timer::after_millis(1).await;
+        }
         BUTTON.signal(());
         PRESSED.wait().await;
+        self.presses.set(false);
         // Bluetooth hears of it a moment later.
         Timer::after_millis(1).await;
     }
@@ -265,6 +283,10 @@ impl World<'_, '_> {
     }
 
     async fn serve(&self) {
+        if let Some(fan) = self.fan {
+            fan.serve(self.device, &self.device.connect, self.desk)
+                .await;
+        }
         loop {
             let phone = self.device.advertise().await.unwrap();
             let device = self.device;
@@ -346,6 +368,16 @@ pub async fn device(
     air: &'static Air,
     work: impl AsyncFnOnce(&World<'_, '_>),
 ) -> (Disk, bool) {
+    device_with(disk, air, None, work).await
+}
+
+/// The same with a product.
+pub async fn device_with(
+    disk: Disk,
+    air: &'static Air,
+    fan: Option<&'static Fan>,
+    work: impl AsyncFnOnce(&World<'_, '_>),
+) -> (Disk, bool) {
     let desk: &'static Desk = Box::leak(Box::new(Desk::new()));
     for wake in [&CUT, &STOP, &BUTTON, &PRESSED, &RESET, &RESET_DONE] {
         wake.reset();
@@ -358,6 +390,8 @@ pub async fn device(
             air,
             device,
             desk,
+            fan,
+            presses: Cell::new(false),
             did: RefCell::default(),
             ended: RefCell::default(),
             reads: Cell::new(false),
@@ -367,7 +401,13 @@ pub async fn device(
         };
         let run = async {
             desk.ready(device).await;
-            join3(world.serve(), world.serve(), desk.keep(device)).await;
+            let ends = async {
+                match fan {
+                    Some(fan) => fan.stops_without_a_lease().await,
+                    None => pending().await,
+                }
+            };
+            join4(world.serve(), world.serve(), desk.keep(device), ends).await;
         };
         let work = async {
             work(&world).await;

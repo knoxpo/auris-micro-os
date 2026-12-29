@@ -73,6 +73,10 @@ name = "secured_breaks"
 required-features = ["connect"]
 
 [[test]]
+name = "reconnect"
+required-features = ["connect"]
+
+[[test]]
 name = "stuck_phones"
 required-features = ["bluetooth"]
 
