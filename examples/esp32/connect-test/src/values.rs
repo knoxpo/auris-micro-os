@@ -1,6 +1,8 @@
 //! The fixed messages of the phone, and the random numbers of the device. They were calculated on a computer, and are
 //! those of the last case for a known phone, which is about the first case for the label code.
 
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 const CASES: &str = include_str!("../../../../crates/pairing/tests/label_code.txt");
 const KNOWN: &str = include_str!("../../../../crates/pairing/tests/known_phone.txt");
 
@@ -65,6 +67,7 @@ pub static FIRST: [u8; 49] = known("first_prove");
 pub static CONTINUE: [u8; 65] = known("continue");
 pub static SECOND: [u8; 33] = known("second_prove");
 static Y: [u8; 32] = value("y");
+static TURN: AtomicU32 = AtomicU32::new(0);
 static NUMBER: [u8; 32] = known("device_number");
 
 /// The first half of a key of the connection, with which AES works.
@@ -84,6 +87,11 @@ pub fn random(to: &mut [u8]) -> bool {
         (first, []) => first.copy_from_slice(&Y),
         (first, rest) => {
             first.copy_from_slice(&NUMBER);
+            // The device takes none twice in a row. The first is the fixed one.
+            let turn = TURN.fetch_add(1, Relaxed);
+            for (byte, turn) in first.iter_mut().zip(turn.to_le_bytes()) {
+                *byte ^= turn;
+            }
             rest.fill(1);
         }
     }

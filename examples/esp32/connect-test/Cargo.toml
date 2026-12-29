@@ -22,4 +22,5 @@ auris-storage.workspace = true
 bt-hci.workspace = true
 critical-section.workspace = true
 heapless.workspace = true
+sha2.workspace = true
 trouble-host.workspace = true
