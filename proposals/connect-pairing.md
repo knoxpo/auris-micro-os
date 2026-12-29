@@ -532,6 +532,8 @@ the owner's phone. It always failed. Nobody has tried it over Bluetooth, and **n
 - The device ID is in the context, but the app only learns it [together with the share of the device](#a-first-pairing-that-breaks-off). Is
   that right, or should the ID be the name of the verifier, or be covered in another way? We have not checked what RFC 9383 says about when both
   sides have to know the context.
+- On the ESP32 the calculation ends [close to a multiple of 0.5 seconds](#a-first-pairing-that-breaks-off), at which the answer leaves. Can somebody
+  learn something from which multiple it is?
 - Is it right that an app keeps every key until the person removes the device, and that a share that is none also gets the ID?
 
 ## Stored Bluetooth keys
@@ -866,7 +868,7 @@ What the app has to do:
 6. **Compare the ID** with that in the answer to `GetDevice`. They have to be the same. If not, the app stops.
 
 **After every break, the phone got in without a reset.** Measured on a computer, with the real Bluetooth host, a simulated radio and
-simulated phones, in `crates/auris/tests/secured_breaks.rs`:
+simulated phones, in `crates/auris/tests/secured_breaks.rs`. [All numbers](../benchmarks/pairing-id-first.txt):
 
 | First pairing of a new device | Tried | The app had heard `Proved` | The key alone got it in | The key was not stored on the device yet, so button and label | The app had no key yet, so button and label | Only a reset helped |
 |---|---|---|---|---|---|---|
@@ -887,6 +889,11 @@ in its place with one of four refusals or with a `Proved` that is not sealed. Th
   pairing is open and he pairs over Bluetooth in a way that the device can store. Any `Prove` that begins with `01` is enough, also with a share that is none.
   It costs one counted try. Somebody in the middle of a pairing sees it too. The ID is random and says nothing about the code, but it stays the same
   after a factory reset. So who has it can recognise the device later, if he can connect and pairing is open.
+- **On the ESP32 the answer leaves 0.5 seconds later**, after 1.5 in place of 1. The answer waits for the next multiple of 0.5 seconds, and
+  the calculation is now a little longer than 1 second in this test. Its longest step takes 355 ms in place of 348, although the emulator counts the same instructions.
+  We have not found out why. Being so close to that line has a second side: small differences in time could then decide between two answers half a
+  second apart. That is a question for the review.
+- 708 bytes of program in the example `connect`, 96 bytes of RAM, and 848 bytes more of the stack of the door.
 - An app of before cannot pair with a device of now, and the other way round. There is no released app or device.
 
 **What still needs a factory reset:** the app of the owner has lost its key, or has never stored it. The app has to be sure that the key
@@ -1011,17 +1018,17 @@ measures the stack and the times, and looks for secrets in the whole memory. [Th
 
 | In the emulator, not on a board | |
 |---|---|
-| Stack of the Bluetooth thread | 12,348 bytes |
-| Stack of the thread of the door | 10,812 bytes |
-| `Desk` and `Door` in memory | 960 and 1,488 bytes |
+| Stack of the Bluetooth thread | 12,444 bytes |
+| Stack of the thread of the door | 11,660 bytes |
+| `Desk` and `Door` in memory | 992 and 1,520 bytes |
 | The longest that the door works without a stop | 58 ms |
 | Longest wait of a thread between the two, during the calculation | 0.2 ms |
 | Answer to another question of the same phone, during the calculation | 0.2 ms at most |
-| Example `connect` | 505,536 bytes of program, 83,428 more than before step 7 |
+| Example `connect` | 506,796 bytes of program. Step 7 cost 83,428 when it was built, and [the device ID one message earlier](#a-first-pairing-that-breaks-off) 708 |
 
-**On the ESP32**, the same test [passes](../benchmarks/connect-test-esp32.txt) too. There, the longest step of the door takes 348 ms, another question is answered
-within 9.3 ms, and the answer to the share leaves after 1 second and not after half a second. A thread between the two once waited
-18.6 ms. Nobody has looked yet at why.
+**On the ESP32**, the same test [passes](../benchmarks/connect-test-esp32.txt) too. There, the longest step of the door takes 355 ms, another question is
+answered within 9.7 ms, and the answer to the share leaves after 1.5 seconds and not after half a second. Before the device ID was in that answer, it left
+after 1 second. A thread between the two once waited 19.1 ms. Nobody has looked yet at why.
 
 Nothing secret was left after a phone was gone in the calculation, before `Proved`, after pairing, and after it came back. While
 it is connected, only its keys inside AES are there.
