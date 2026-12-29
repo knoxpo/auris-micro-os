@@ -406,7 +406,7 @@ that this is rare. Whether the key store of a phone keeps it when an app is remo
 app could not use its key, and somebody near could cause that on purpose. [That is closed](#a-first-pairing-that-breaks-off): the app
 has the device ID and its key before the device stores it. If a relay dropped `Proved`, the next try with the label can make the person a user,
 because the device knows the Bluetooth keys of the relay and not those of the phone. So the app tries its keys first. If that has
-happened all the same, it still has the key of the owner, and can remove the user with `ForgetOthers`.
+happened all the same, it still has the key of the owner, tries it [again at every start](#a-first-pairing-that-breaks-off), and can then remove the user with `ForgetOthers`.
 
 A phone with the label code and the Bluetooth keys of the owner gets **`OwnersPlace`**, a refusal of its own. It does not
 get the place of a user, for these reasons:
@@ -507,7 +507,8 @@ somebody may press the button.
 | A user | The same | He can take the place of that user, and stays a user. The real user is erased, and has to pair again |
 
 **He can also drop `Proved` at the first pairing.** Until 29 December 2026 the device had an owner then that no app could use. Now the
-app [comes back with its key](#a-first-pairing-that-breaks-off). He sees the device ID in the message before, and cannot change it unseen.
+app [comes back with its key](#a-first-pairing-that-breaks-off). He sees the device ID in the message before, and cannot change it unseen. While he is
+there, he can refuse that key, and make the person a user with the label. When he is gone, the app finds the key of the owner.
 
 **The first line was a weakness until 28 December 2026.** An app that was installed again kept the role of the owner, so
 the relay could become the owner and erase the real one. [That is closed](#only-the-phone-key-keeps-the-owner), at a price
@@ -865,18 +866,21 @@ What the app has to do:
 4. **Never delete a key by itself.** Silence and refusals prove nothing, because anybody in the middle can make them. Only the person
    removes the device from the app.
 5. **Try the keys in this order:** first the one that was last marked as `sure`, then those marked `maybe`, the newest first, then the
-   older ones. Each needs a connection of its own. If the device refuses them all, the app asks for the label.
-6. **Try the keys once more after the label**, if the device then says `OwnersPlace` or `Closed`, or if the phone becomes a user although
-   the app has older keys. A relay can hold confirmP back until the app has tried its key, and pass it on after that. Then the
-   phone is the owner, and the app does not know it. One more round is enough, so nobody can keep the app in a circle.
-7. **Compare the ID** with that in the answer to `GetDevice`. They have to be the same. If not, the app stops.
+   older ones. Each needs a connection of its own. **Only the role of the owner ends the round.** With a key of a user, the phone is in, and
+   the app tries its other keys all the same, each once at every start. If none works, the app asks for the label.
+6. **Try the keys once more after the label**, whatever the device says, unless the phone is the owner then. `NotAllowed`, `OwnersPlace` and `Closed` can all mean
+   that the device has stored one of the keys. A relay can hold confirmP back until the app has tried its key, and pass it on after
+   that. It is one round each time, so nobody can keep the app in a circle.
+7. **Speak of a factory reset only after both rounds**, and say that it may not be needed: while the app has a key that is not `sure`, a later try, with
+   nobody near, may help. A relay can refuse every key as long as he is there.
+8. **Compare the ID** with that in the answer to `GetDevice`. They have to be the same. If not, the app stops.
 
 **After every break, the phone got in without a reset.** Measured on a computer, with the real Bluetooth host, a simulated radio and
 simulated phones, in `crates/auris/tests/secured_breaks.rs`. [All numbers](../benchmarks/pairing-id-first.txt):
 
 | First pairing of a new device | Tried | The app had heard `Proved` | The key alone got it in | The key was not stored on the device yet, so button and label | The app had no key yet, so button and label | Only a reset helped |
 |---|---|---|---|---|---|---|
-| The connection breaks after one of the packets | 20 | 4 | 1 | 2 | 13 | **0**, before 4 |
+| The connection breaks after one of the packets | 19 | 3 | 1 | 2 | 13 | **0**, before 4 |
 | The power goes at one of the writes to flash | 45 | 0 | 11 | 16 | 18 | **0**, before 11 |
 
 After a power cut, the test also reads the flash: the key got the phone in exactly when its record was there. No phone was left over that
@@ -884,10 +888,22 @@ nobody uses. A person may have to press the button again, and to remove the devi
 
 **With a relay**, in `crates/auris/tests/secured/relay.rs`: he changes a bit of the ID, drops the last message of the app, drops `Proved`, or answers
 in its place with one of four refusals or with a `Proved` that is not sealed. The first phone always got in as the owner afterwards. In `crates/pairing/tests/relay.rs` he also holds the last message of the app back until the
-app has tried its key. The second try with the key gets the owner in. That one was tested without Bluetooth.
+app has tried its key. The second try with the key gets the phone in, the first one and also a later one that hears `NotAllowed`. That was tested without Bluetooth.
 
-**Eight faults were made on purpose**, one at a time, and each time a test failed: the ID is not in the context, the device sends another ID or
-none, the two proofs use different IDs in two ways, and the app stores its key too late, before it has checked confirmV, or deletes it after a refusal.
+**A relay can push the owner down to a user, but only while he is there.** He drops `Proved`, refuses the key in place of the device, and passes the label
+on in another Bluetooth pairing. He needs no label code for that, but the person has to press the button and type the label again. Then the app has a
+`sure` key of a user. Until a check of our own on 29 December 2026, rule 5 stopped at that key, so the app never tried the key of the owner again. Now it does, and in the test the phone is the
+owner at the first start without him, and removes the user with `ForgetOthers`. The person had to press the button for that, because the device did not
+know the Bluetooth keys of the phone.
+
+**What the rules cost:** a phone that is only a user and has other keys makes one more connection for each of them at every start. A phone that paired
+once has only one key.
+
+`relay.rs` also tests a refused label for three reasons, two broken pairings in a row, the order of the keys, and a phone of which only an older key works.
+
+**Fifteen faults were made on purpose**, one at a time, and each time a test failed. Eight are about the ID and when the app stores its key: the ID is not in the context, the device sends another ID or
+none, the two proofs use different IDs in two ways, and the app stores its key too late, before it has checked confirmV, or deletes it after a refusal. Seven are
+about rules 5 and 6: any key that works ends the round, no round after the label, that round only for some answers, and four wrong orders or missing keys.
 
 **What it costs:**
 
@@ -1005,11 +1021,13 @@ side themselves, for the label code with the package `spake2plus`.
 
 | Story | Breaks after a packet | Power cuts | Only a reset helped |
 |---|---|---|---|
-| The first phone | 20 | 45 | 0. [Before 29 December 2026](#a-first-pairing-that-breaks-off) 4 and 11 |
-| The second phone | 20 | 27 | 0 |
-| A phone pairs again in Bluetooth, and proves its key | 20 | 57 | 0 |
-| A phone comes back | 14 | 39 | 0 |
-| The owner removes the others | 17 | 30 | 0 |
+| The first phone | 19 | 45 | 0. [Before 29 December 2026](#a-first-pairing-that-breaks-off) 4 and 11 |
+| The second phone | 19 | 27 | 0 |
+| A phone whose app was installed again pairs with the label | 19 | 57 | 0 |
+| A phone comes back with its key, and new Bluetooth keys | 13 | 39 | 0 |
+| The owner removes the others | 16 | 30 | 0 |
+
+  Until 29 December 2026 this page had one break more in each story. That was the last run, in which nothing broke.
 
 - **After a check of our own**, which is not the outside review, these were added, and each fails without its repair: the time of a phone ends while flash stores it; a
   stranger asks without a pause while another phone pairs; a share that comes after the time of the one before it; several requests at once over a
@@ -1074,6 +1092,7 @@ Beside those in the steps, for C-03 and C-04:
 | Right code without the button, or after 60 seconds | `Closed` |
 | Restart during a wait | The whole wait again |
 | The connection breaks before `Proved` at the first pairing | The app comes back with its key, as the owner. The label code still gives `OwnersPlace`. [What was measured](#a-first-pairing-that-breaks-off) |
+| A relay drops `Proved`, refuses the key and passes the label on | The phone is a user. At the first start without him, the app finds the key of the owner |
 | The device ID in `Continue` 01 is changed | confirmV is wrong. The app stores nothing and sends no confirmP |
 | Welcome says owner to an app without a key | The app gives no plain advice to reset |
 

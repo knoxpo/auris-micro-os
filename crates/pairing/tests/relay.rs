@@ -457,33 +457,58 @@ fn a_relay_who_drops_the_answer_does_not_lock_the_owner_out() {
     }
 }
 
-/// A relay holds the last message of the app back. The app tries its key too early, and he passes the message on after that.
-/// So the first phone is the owner without knowing it, and the label says that the place is taken. Then the app has to
-/// try its key once more.
+/// The relay passes everything on with his own Bluetooth keys, but he holds the last message of the app back until the app
+/// has tried its key.
+fn pairs_with_the_last_message_held(d: &mut Device, n: u8) -> Role {
+    d.now += LONGEST_WAIT_MS;
+    d.pairing.button(d.now);
+    d.start_as(n.into(), None, n).unwrap();
+    let (answer, now) = app::answer(&mut d.pairing, n.into(), d.now).unwrap();
+    let (held, _) = app::Knows::default().confirm(n, &answer).unwrap();
+    assert_eq!(comes_back_as_paired(d, n), None);
+    // While he waits, nobody else can use the label.
+    let other = d.start_as(30, None, 30);
+    assert!(matches!(other, Err(Refusal::Busy { .. })));
+
+    let place = (&mut d.storage, &mut d.flash);
+    let stored = app::last(&mut d.pairing, place, n.into(), (n, &held), &RELAY, now);
+    // Pairing is closed after that.
+    assert_eq!(d.start_as(30, None, 30), Err(Refusal::Closed));
+    stored.unwrap().role()
+}
+
+/// So the first phone is the owner without knowing it, and with the button it would be a user. The app has to try its key
+/// once more.
 #[test]
 fn a_relay_who_holds_the_last_message_back_does_not_lock_the_owner_out() {
     for mut d in devices() {
-        d.now += LONGEST_WAIT_MS;
-        d.pairing.button(d.now);
-        d.start_as(1, None, 1).unwrap();
-        let (answer, now) = app::answer(&mut d.pairing, 1, d.now).unwrap();
-        let (held, _) = app::Knows::default().confirm(1, &answer).unwrap();
-        assert_eq!(comes_back_as_paired(&mut d, 1), None);
-        // While he waits, nobody else can use the label.
-        let other = d.start_as(2, None, 2);
-        assert!(matches!(other, Err(Refusal::Busy { .. })));
-
-        let (storage, flash) = (&mut d.storage, &mut d.flash);
-        let stored = d
-            .pairing
-            .finish(storage, flash, 1, &held, &RELAY, &mut None, now);
-        let stored = stored.unwrap();
-        assert_eq!(stored.role(), Role::Owner);
-        // Pairing is closed after that, and with the button the phone would be a user.
-        assert_eq!(d.start_as(2, None, 2), Err(Refusal::Closed));
+        assert_eq!(pairs_with_the_last_message_held(&mut d, 1), Role::Owner);
         assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
         assert_eq!(replace(&mut d, 1, &OWNER), Ok(()));
         assert_eq!(all(&mut d), [(id(1), Role::Owner)]);
+    }
+}
+
+/// The same with a later phone. The label says `NotAllowed`, because the list is full now, or because he claimed the address
+/// of the phone. The key gets it in all the same.
+#[test]
+fn a_relay_who_holds_the_last_message_back_does_not_lock_a_user_out() {
+    for users_before in 0..=2 {
+        for mut d in devices() {
+            assert_eq!(pair(&mut d, None, 1, &OWNER), Ok(Role::Owner));
+            for n in 2..2 + users_before {
+                assert_eq!(pair(&mut d, None, n, &[n; 40]), Ok(Role::User));
+            }
+            let n = 2 + users_before;
+            assert_eq!(pairs_with_the_last_message_held(&mut d, n), Role::User);
+            d.pairing.button(d.now);
+            let own_address = Some(usize::from(n) - 1);
+            assert_eq!(d.check_at(own_address), Err(Refusal::NotAllowed));
+            let is_full = users_before == 2;
+            assert_eq!(d.check().is_err(), is_full);
+            assert_eq!(comes_back_as_paired(&mut d, n), Some(Role::User));
+            assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
+        }
     }
 }
 

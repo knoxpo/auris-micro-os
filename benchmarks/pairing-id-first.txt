@@ -6,10 +6,10 @@ Simulated phones only, no radio. No outside expert has reviewed this code
 A FIRST PAIRING THAT BREAKS OFF, on a computer with the real Bluetooth host: cargo test -p auris --features connect --test secured_breaks
                                     tried   had heard   key    button and label   button and label,   only a reset
                                             `Proved`    alone  after the key      the app had no key  helped    before
-the connection breaks               20      4           1      2                  13                  0         4
+the connection breaks               19      3           1      2                  13                  0         4
 the power goes at a write           45      0           11     16                 18                  0         11
-For the second phone 20 and 27, for a phone that pairs again in Bluetooth 20 and 57, for one that comes back 14 and 39, and for removing the
-others 17 and 30: also no reset. If the app stores its key only after its last message, the same test finds the old gap again
+For the second phone 19 and 27, for a phone whose app was installed again 19 and 57, for one that comes back 13 and 39, and for removing the
+others 16 and 30: also no reset. This file first had one break more in each story, because the last run was counted, in which nothing broke. If the app stores its key only after its last message, the same test finds the old gap again
 
 THE SAME TEST ON THE ESP32            before      after      scripts/run.sh connect-test 300 "connect-test: "
 the answer to the share came after    1,046 ms    1,549 ms

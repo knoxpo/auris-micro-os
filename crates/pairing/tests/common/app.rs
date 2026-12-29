@@ -210,7 +210,26 @@ pub fn finish<F: Flash>(
         .entry((number, answer.to_vec()))
         .or_insert_with(|| Knows::default().confirm(number, &answer).unwrap().0)
         .clone();
-    let paired = pairing.finish(storage, flash, connection, &confirm, bond, &mut None, now)?;
+    last(
+        pairing,
+        (storage, flash),
+        connection,
+        (number, &confirm),
+        bond,
+        now,
+    )
+}
+
+/// The confirmation of this phone comes to the device.
+pub fn last<F: Flash>(
+    pairing: &mut Pairing,
+    (storage, flash): (&mut Storage, &mut F),
+    connection: u32,
+    (number, confirm): (u8, &[u8]),
+    bond: &[u8; 40],
+    now: u64,
+) -> Result<Paired, Refusal> {
+    let paired = pairing.finish(storage, flash, connection, confirm, bond, &mut None, now)?;
     IDS.lock().unwrap()[usize::from(number)] = Some(paired.id());
     Ok(paired)
 }

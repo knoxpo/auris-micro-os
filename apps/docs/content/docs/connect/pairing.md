@@ -28,7 +28,7 @@ A device knows up to four phones, and talks with two at once.
 
 **Removing the owner needs a factory reset.** The code on the label makes an owner only if there is none. If the app of the owner loses its key, only a reset helps.
 
-**If the first pairing breaks off,** the phone gets in all the same. The app stores its key before the last message, so it can come back with that key, or the person presses the button and types the code again. We broke it off at 65 points on a computer, with simulated phones, and no reset was needed. [What was tested](../../../../../proposals/connect-pairing.md#a-first-pairing-that-breaks-off).
+**If the first pairing breaks off,** the phone gets in all the same. The app stores its key before the last message, so it can come back with that key, or the person presses the button and types the code again. We broke it off at 64 points on a computer, with simulated phones, and no reset was needed. [What was tested](../../../../../proposals/connect-pairing.md#a-first-pairing-that-breaks-off).
 
 ## What happens inside
 

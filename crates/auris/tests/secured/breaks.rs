@@ -117,6 +117,7 @@ async fn afterwards(
         How::Label(_) if knew => panic!("the device does not know a phone that is paired"),
         How::Label(0) => count.label += 1,
         How::Label(_) => count.label_after_key += 1,
+        How::KeyAfterLabel => panic!("nobody lies here, so the first round is enough"),
     }
     if let (Some(stored), [maybe]) = (stored, &maybe[..]) {
         // The label is no way around a key that the device has.
@@ -189,12 +190,16 @@ async fn connection_breaks(way: Way, disk: &Disk, owner: &User, user: &User) -> 
                 .await;
             // The door may still be at work for it.
             pause(400).await;
-            afterwards(world, way, &owner, &user, None, &mut count).await;
+            // The last run did not break, so it does not count.
+            let mut whole = Count::default();
+            let count = if is_whole { &mut whole } else { &mut count };
+            afterwards(world, way, &owner, &user, None, count).await;
         };
         let (after, is_done) = device(disk.clone(), air(), run).await;
         assert!(is_done);
         nobody_is_left_over(&after, way, doer);
         if is_whole {
+            assert_eq!(count.all, packets - 1);
             assert!(packets > 10);
             return count;
         }

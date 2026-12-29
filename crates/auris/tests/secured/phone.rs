@@ -48,7 +48,12 @@ pub enum How {
     Key,
     /// With the label code, after so many keys that the device does not know.
     Label(usize),
+    /// With a key all the same, in the round after the label.
+    KeyAfterLabel,
 }
+
+/// Makes somebody who sits between the phone and the device, for each new connection.
+pub type Between = Box<dyn Fn() -> Change>;
 
 /// A person with a phone, and what the app has kept. The app deletes none of its keys by itself, because anybody between
 /// the two can say that a key is wrong.
@@ -62,6 +67,9 @@ pub struct User {
     pub maybe: RefCell<Vec<Kept>>,
     /// Those that were in `kept` before.
     pub older: RefCell<Vec<Kept>>,
+    /// The phone IDs that the app has tried, in this order.
+    pub tried: RefCell<Vec<[u8; 16]>>,
+    pub between: RefCell<Option<Between>>,
 }
 
 impl User {
@@ -72,6 +80,8 @@ impl User {
             kept: RefCell::default(),
             maybe: RefCell::default(),
             older: RefCell::default(),
+            tried: RefCell::default(),
+            between: RefCell::default(),
         }
     }
 
@@ -120,6 +130,8 @@ impl User {
     ) -> R {
         let work = async |connection: &super::person::PhoneConnection<'_>| {
             let app = App::new(world.air, side, self);
+            app.relay
+                .replace(self.between.borrow().as_ref().map(|new| new()));
             // This radio takes no time. A real one needs at least 7.5 milliseconds for each answer, and meanwhile the
             // host tells the controller which addresses it knows. While it does that, it has room for three messages of
             // a pairing, and refuses the phone at the fourth.
@@ -155,6 +167,7 @@ impl User {
         side: usize,
         kept: &Kept,
     ) -> Result<Role, No> {
+        self.tried.borrow_mut().push(kept.id);
         self.meet(world, side, async |app| {
             app.start().await?;
             app.phone_key_of(kept).await
@@ -162,10 +175,27 @@ impl User {
         .await
     }
 
-    /// What the app does if it does not know whether it is paired: first every key, and then the label. The person helps
-    /// with the button, and with the Bluetooth settings if the device does not know the Bluetooth keys of the phone.
+    /// What the app does at each start: every key, and the label if none works. The person helps with the button, and with
+    /// the Bluetooth settings if the device does not know the Bluetooth keys of the phone.
     pub async fn get_in(&self, world: &World<'_, '_>, side: usize) -> (Result<Role, No>, How) {
-        let keys = self.keys();
+        match self.with_keys(world, side, None).await {
+            Some(role) => (Ok(role), How::Key),
+            None => self.with_label(world, side).await,
+        }
+    }
+
+    /// Tries each key once. One of the owner ends that. One of a user does not, because somebody between the two may have
+    /// refused the key of the owner before. `is` is the role that the app has already, with the key in `kept`.
+    pub async fn with_keys(
+        &self,
+        world: &World<'_, '_>,
+        side: usize,
+        mut is: Option<Role>,
+    ) -> Option<Role> {
+        let mut keys = self.keys();
+        if is.is_some() {
+            keys.remove(0);
+        }
         for kept in &keys {
             let mut got = self.come_back_with(world, side, kept).await;
             if got == Err(No::Silent) {
@@ -173,10 +203,18 @@ impl User {
                 world.button().await;
                 got = self.come_back_with(world, side, kept).await;
             }
-            if got != no(Reason::NotProved) {
-                return (got, How::Key);
+            is = got.ok().or(is);
+            if is == Some(Role::Owner) {
+                break;
             }
         }
+        is
+    }
+
+    /// The label, and then the keys once more, unless the phone is the owner. The device may have stored one of them since,
+    /// and any refusal may come from somebody else.
+    pub async fn with_label(&self, world: &World<'_, '_>, side: usize) -> (Result<Role, No>, How) {
+        let keys = self.keys().len();
         world.button().await;
         let mut got = self.pair(world, side).await;
         if got == Err(No::Silent) {
@@ -185,12 +223,18 @@ impl User {
             world.button().await;
             got = self.pair(world, side).await;
         }
-        (got, How::Label(keys.len()))
+        if got != Ok(Role::Owner) {
+            let is = self.with_keys(world, side, got.ok()).await;
+            if is != got.ok() {
+                return (is.ok_or(No::Silent), How::KeyAfterLabel);
+            }
+        }
+        (got, How::Label(keys))
     }
 }
 
 /// Changes what the phone sends or gets: the value, and the bytes. An empty frame is lost.
-type Change = Box<dyn FnMut(u8, &mut Vec<u8>)>;
+pub type Change = Box<dyn FnMut(u8, &mut Vec<u8>)>;
 
 /// One connection of the app.
 pub struct App<'a> {
