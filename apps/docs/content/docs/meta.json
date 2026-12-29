@@ -101,7 +101,8 @@
           "title": "The chip below",
           "pages": [
             "kernel/ports",
-            "kernel/flash-windows"
+            "kernel/flash-windows",
+            "kernel/second-core"
           ]
         },
         {

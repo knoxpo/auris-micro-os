@@ -26,6 +26,7 @@ code:
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
 | `scripts/emulator.sh pairing-stack 60 "pairing-stack: ok"` | Measures that stack, with two Bluetooth hosts and no radio |
 | `scripts/emulator.sh seal-test 120 "seal tests done"` | Looks for keys and texts that sealing leaves in the memory, and counts its instructions |
+| `scripts/emulator.sh second-core-test 180 "second core tests done"` | Runs a function on [the second core](../kernel/second-core.md), and lets each core fail and restart |
 | `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
@@ -59,6 +60,7 @@ code:
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
+| `scripts/run.sh second-core-test 180 "second core tests done"` | [The second core](../kernel/second-core.md), with nothing wired to the board. Restarts 33 times. **It has not run on a board yet** |
 | `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
@@ -70,7 +72,7 @@ code:
 | `scripts/benchmark.sh` | [Measures the kernel](../kernel/performance.md) and stores the result |
 | `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
 
-The test commands fail if the board reports a failure, or skips a test. They also fail if the program panics or restarts when it did not plan to, even if all tests pass after that. `crash-test` and `start-test` crash on purpose, and check each crash themselves.
+The test commands fail if the board reports a failure, or skips a test. They also fail if the program panics or restarts when it did not plan to, even if all tests pass after that. `crash-test`, `start-test` and `second-core-test` crash on purpose, and check each crash themselves.
 
 Some tests also erase flash behind slot A. In `micro`:
 
@@ -79,6 +81,7 @@ Some tests also erase flash behind slot A. In `micro`:
 | `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
 | `kernel-test`, `bus-test`, `chip-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |
+| `second-core-test` | Both of these |
 | `flash-test` | All of slot B |
 | `ota-test` | All of slot B. Below 1 MiB, it also writes slot A, the slot choice, the progress of updates and the reserved 4 KiB at `0x019000` |
 | `trial-test` | The same without the reserved 4 KiB, and all settings |
@@ -98,6 +101,7 @@ AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
 |---|---|---|
 | `kernel-test`, `bus-test`, `chip-test` | The first 4 KiB of the settings | The same, but `run.sh` has emptied all of them already |
 | `crash-test` | The crash records | The same |
+| `second-core-test` | Both of these. It was only built for `micro` so far | The same |
 | `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
 | `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |
 | `ota-test` | Both slots, the slot choice, the progress of updates, and the first 4 KiB of the settings | Does not build, because there is one slot |

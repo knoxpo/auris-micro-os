@@ -1,7 +1,7 @@
 # Proposal: the second core
 
-Status: proposed on 29 December 2026. Not agreed yet, and nothing is built. The [questions](#to-decide)
-are at the end. Auris uses one core of the ESP32 today.
+Status: proposed on 29 December 2026. Step 1 [is built](#step-1-as-it-is-built) without its repair of fault 3.15, and passes in the emulator.
+**It never ran on a board.** Step 2 is not built, and none of the [questions](#to-decide) at the end is agreed yet.
 
 The plan (PRD, section 6.6) brings the second core up in three gated steps:
 
@@ -120,6 +120,35 @@ and the board has to show that a reset by the watchdog, which cannot do that, is
 
 RTC fast memory can be reached only by core 0. [IDF] We do not use it. Crash records are in the slow half.
 
+## Step 1 as it is built
+
+Core 1 runs one function of the program. [The page for programs](../apps/docs/content/docs/kernel/second-core.md) says how to ask for it.
+It is in the ESP32 port, behind the feature `second-core`. The `auris` package gets it with step 2.
+
+| Part | What was chosen, and why |
+|---|---|
+| What may run there | `fn(SecondCoreCx) -> !`. Calls that wait or send want a `ThreadCx` or `IsrCx`, so they do not compile there. The few that want none, and all drivers that mask interrupts, end in a panic on core 1 |
+| Shared data | Atomics only. Neither the kernel's lock nor the chip's is needed yet, so neither is built |
+| Fault 3.16 | Only core 0 touches `3FF00000` to `3FF1EFFF`. Core 1 answers through RAM. It uses these registers only after it has stopped core 0 for good |
+| Vectors | **The same table for both cores.** The code for register windows works on any core. Level 4 is used on core 1 only, for the stop. A fault asks which core it is on. So 1 KiB is saved, and the usual interrupts of core 0 do not get slower |
+| Stack | From the program, with its own type and the guard register. There is no interrupt stack: the handler for the stop uses none |
+| Stack for a fault | Below `3FFE7DC0`, the old stack of the ROM for core 1. To check on the board |
+| Stop for flash | By an interrupt of level 4 and three counters: asked, answered, go on. Numbers instead of flags, so an old answer never counts for a new question |
+| Panic or fault | The first core puts its mark into one word with a compare and store, and the other waits for ever. Core 0 stops core 1 by reset. Core 1 stops core 0 with the pattern `86` |
+| Restart | The same, then one write that resets core 0, ends its stall and resets the chip |
+| Crash record | The old form. The thread is called `core 1`, and the message ends with the thread that core 0 ran. So `auris inspect crashes` of any version can read it |
+| Clock | Read without masking: upper half, lower half, upper half again |
+
+**Step 2 has to change two of these.** A stop at level 4 can come in the middle of a kernel section, so it must become level 3, which every
+lock masks. Then core 1 also needs an interrupt stack, for thread switches.
+
+**What the emulator showed on the way.** It does not hold a core in reset, so a stop by reset also needs the simple stall there. After a restart, core
+1 stands in the middle of the old program, so the start resets it once more. Neither should matter on the chip. Clearing the first address
+after the start stopped core 1, so it stays as it is.
+
+**What was left out:** the repair of fault 3.15 (question 4), the supervisor's signal to core 1, the comparison with the reference
+manual, and everything on the board.
+
 ## Two ways for step 2
 
 ### A: one scheduler, fixed cores
@@ -235,8 +264,8 @@ send the request to core 0. Until one is built, such a driver refuses core 1. Ne
 
 The section with the chip's lock calls no kernel function.
 
-Any other `unsafe impl Sync` whose reason is "only one core runs" has to be found as well. A search for these reasons is
-the first task of step 1, and the list goes into the code review.
+Any other `unsafe impl Sync` whose reason is "only one core runs" has to be found as well. That list is the first task of step 2, and goes into
+the code review. In step 1, the kernel's sections, `cpu::masked` and the routes of interrupts refuse core 1 as a whole.
 
 ## Priorities and mutexes
 
@@ -289,8 +318,8 @@ only when the core has left them. Step 3 needs the same rule for every thread.
 
 Core 1 needs its own interrupt stack and its own answer to a fault. All of this is new code only for programs that ask:
 
-- **Its own copy of the vectors**, 1 KiB of instruction RAM. The alternative is to ask in each vector which core this is.
-  That costs time in every interrupt and every window overflow. The size and the time of both decide in step 1.
+- **The vectors:** step 1 shares one table. Once core 1 has interrupts of level 1 to 3, their code has to ask which core it is on, or core 1
+  gets its own copy, 1 KiB of instruction RAM. The size and the time of both decide in step 2.
 - **Interrupt stack:** 4,096 bytes, the same as core 0.
 - **Idle thread:** 2,048 bytes, the same as core 0.
 - **Fault stack:** core 0 uses 11 KiB of the ROM's old stack. Core 1 can use its own part of that RAM.
@@ -436,7 +465,8 @@ fn filter(cx: ThreadCx) -> ! {
 **Without the feature: nothing.** All of it is behind the feature. `scripts/same_bytes.py` compares programs with those of the
 commit before.
 
-**With it.** These are estimates, except where marked. Step 1 replaces them with measurements.
+**With it.** These are estimates, except where marked. Step 1 alone made `kernel-test` larger by 2,088 bytes of instruction RAM and 1,056 bytes of other
+code, without starting core 1. Its times can only be measured on the board.
 
 | | Estimate |
 |---|---|
@@ -460,9 +490,10 @@ the results of step 2.
 
 **Step 1: start and stop.** No threads on core 1, just one test function.
 
-1. Compare all registers with the reference manual. List every place that relies on one core.
-2. Start, park, stall and restart. The chip's lock, the clock without a lock, the timer against fault 3.15.
-3. Flash windows with core 1 parked. Panic, crash record, supervisor and watchdog with both cores.
+1. Compare all registers with the reference manual. **Open.**
+2. Start, park, stall and restart, and the clock without a lock. **Built.** The timer against fault 3.15: open. The chip's lock moved to
+   step 2, because nothing needs it before.
+3. Flash windows with core 1 parked. Panic and crash record with both cores. **Built.** The supervisor: open.
 4. **Gate:** all rows for step 1 below pass on the board, and programs without the feature are the same to the byte.
 
 **Step 2: threads with a fixed core.**
@@ -477,6 +508,11 @@ the results of step 2.
 The one-core kernel has not finished its own 24-hour run (K-02). That comes first, or a fault could belong to either.
 
 ## Tests
+
+For step 1, `second-core-test` has passed in the emulator for: the start, right sums with atomics, the clock, a stop for each flash window, two
+threads with windows, a core that does not park, panics and faults on each core, panics on both at once, and restarts by each core. It ran 17 starts in a row.
+A program changed on purpose, which asks core 1 to park before it holds back thread switches, failed there. **Nothing of it has run on the board**, and the
+other rows of step 1 have no test yet: the pattern test of the ROM's old RAM, lost signals, and fault 3.15.
 
 "Emulator" means that a test can run there. It does not mean that it proves the rule on the chip.
 
@@ -554,7 +590,7 @@ Not for v0.1, and not planned here. It would need:
 | RISC-V | The port functions of the kernel. The lock and the number of cores have to stay optional there |
 
 New drivers should give the reason next to each masked section: "against interrupts" or "against others". That
-makes the search in step 1 short.
+makes that search short.
 
 ## To decide
 
