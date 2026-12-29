@@ -2,28 +2,62 @@ use super::*;
 use auris_actuator_core::{Reversible, Speed, Stepper, capabilities};
 
 #[derive(Default)]
-struct Pwm {
+struct Pwm<const RESET: bool = false> {
     running: bool,
     speed: u8,
 }
-impl Drive for Pwm {
+impl<const RESET: bool> Drive for Pwm<RESET> {
     capabilities!(Speed);
+    const RESETS_SPEED_ON_STOP: bool = RESET;
     fn start(&mut self) -> Result<()> {
         self.running = true;
         Ok(())
     }
     fn stop(&mut self) -> Result<()> {
         self.running = false;
+        if RESET {
+            self.speed = 0;
+        }
         Ok(())
     }
 }
-impl Speed for Pwm {
+impl<const RESET: bool> Speed for Pwm<RESET> {
     fn set_speed(&mut self, p: u8) -> Result<()> {
         self.speed = p;
         Ok(())
     }
 }
-impl Variable for Pwm {}
+impl<const RESET: bool> Variable for Pwm<RESET> {}
+
+#[test]
+fn esc_stop_clears_target_and_requires_a_fresh_command_to_dispense() {
+    let mut pump = Pump::with_calibration(
+        Pwm::<true>::default(),
+        Calibration {
+            full_flow_ml_min: 120,
+            ..Default::default()
+        },
+    );
+    pump.set_flow_ml_min(60).unwrap();
+    pump.run_for_ms(1000).unwrap();
+    pump.update(0).unwrap();
+    pump.update(1_000_000).unwrap();
+    assert_eq!(pump.status().estimated_volume_ul, Some(1000));
+    assert_eq!(pump.status().speed_percent, Some(0));
+    assert_eq!(pump.status().target_flow_ml_min, None);
+    assert_eq!(pump.dispense_ml(1), Err(Error::InvalidValue));
+    assert!(!pump.controller().running);
+    pump.set_flow_ml_min(60).unwrap();
+    pump.dispense_ml(1).unwrap();
+    assert_eq!(pump.controller().speed, 50);
+    pump.stop().unwrap();
+    assert_eq!(pump.dispense_ml(1), Err(Error::InvalidValue));
+    pump.set_speed(10).unwrap();
+    pump.start().unwrap();
+    assert_eq!(pump.fail(Error::Fault), Err(Error::Fault));
+    pump.clear_fault().unwrap();
+    assert_eq!(pump.dispense_ml(1), Err(Error::InvalidValue));
+}
 
 #[derive(Default)]
 struct Axis(u32);

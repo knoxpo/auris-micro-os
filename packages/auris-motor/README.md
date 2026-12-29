@@ -29,6 +29,8 @@ before relying on it.
 - All devices expose `start`, `stop`, `run_for_ms`, `status` and `clear_fault`. PWM devices
   start with zero commanded speed until `set_speed(0..=100)` is requested.
 - Reversible and braking drives expose `reverse` and `brake`. A moving stepper refuses reversal.
+  While a bridge is actively braking, `status.braking` remains true. Continue manual updates
+  for fault monitoring and call `stop` to release the brake.
   Servo controllers expose `set_angle` in degrees. Controller-specific configuration is
   available through `controller_mut` on a stopped, manually owned motor.
 - `feedback` records the cumulative encoder count. In manual mode a pair of samples can

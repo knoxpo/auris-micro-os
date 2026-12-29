@@ -8,10 +8,24 @@ pub use background::{Channel, Handle};
 mod motion;
 pub use motion::Motion;
 
-/// Latched faults require explicit clearance before restart. Bad commands do not
-/// start a device and do not count as hardware faults.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
+// The background mailbox stores a deferred error in one atomic byte. Keep
+// decoding in sync with the enum without casting bytes into Rust enums.
+macro_rules! actuator_errors {
+    ($($variant:ident),+ $(,)?) => {
+        /// Latched faults require explicit clearance before restart. Bad commands do not
+        /// start a device and do not count as hardware faults.
+        #[repr(u8)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Error { $($variant),+ }
+
+        #[cfg(feature = "background")]
+        impl Error {
+            const ALL: &[Self] = &[$(Self::$variant),+];
+        }
+    };
+}
+
+actuator_errors! {
     Io,
     InvalidValue,
     Unsupported,
@@ -72,6 +86,8 @@ pub enum Signal {
 
 /// All drivers start de-energized and provide an idempotent stop.
 pub trait Drive {
+    /// A stop discards the commanded speed. Reapply speed before the next run.
+    const RESETS_SPEED_ON_STOP: bool = false;
     fn start(&mut self) -> Result<()>;
     fn stop(&mut self) -> Result<()>;
     fn check_fault(&mut self) -> Result<()> {
@@ -155,6 +171,8 @@ pub enum Command {
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Status {
     pub running: bool,
+    /// The bridge is actively braking and is still monitored for faults.
+    pub braking: bool,
     pub fault: Option<Error>,
     /// Last command rejected by the service. Separate from a latched fault.
     pub last_error: Option<Error>,

@@ -28,6 +28,7 @@ run with `start`, or a finite run with `dispense_ml` or `run_for_ms`.
 - `steps_per_ml` converts a dose to a step count. For a switched or variable-speed pump,
   `full_flow_ml_min` calibrates the time-based estimate at full output. For PWM the estimate
   assumes flow proportional to duty. Set a nonzero speed or target flow before dispensing.
+  The ESC resets speed to zero on stop. Reapply the command before the next dose.
 - Add `flow` to `bind` and set `pulses_per_litre` to use a physical meter. A dose ends at
   the measured volume threshold. `status().estimated_volume_ul` is a model estimate.
   `measured_volume_ul` and `measured_flow_ml_min` come only from a configured meter.

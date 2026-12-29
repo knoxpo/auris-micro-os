@@ -45,7 +45,7 @@ impl<D: Drive> Motion<D> {
         &self.drive
     }
     pub fn controller_mut(&mut self) -> Result<&mut D> {
-        if self.status.running {
+        if self.status.running || self.status.braking {
             return Err(Error::Busy);
         }
         Ok(&mut self.drive)
@@ -56,6 +56,10 @@ impl<D: Drive> Motion<D> {
 
     fn disable(&mut self) -> Result<()> {
         self.status.running = false;
+        self.status.braking = false;
+        if D::RESETS_SPEED_ON_STOP && self.status.speed_percent.is_some() {
+            self.status.speed_percent = Some(0);
+        }
         self.duration = None;
         self.remaining = None;
         self.due = None;
@@ -109,6 +113,7 @@ impl<D: Drive> Motion<D> {
             self.cruise
         };
         self.status.running = true;
+        self.status.braking = false;
         Ok(())
     }
     pub fn execute(&mut self, command: Command) -> Result<()> {
@@ -149,6 +154,7 @@ impl<D: Drive> Motion<D> {
                 self.signal(Signal::Brake)?;
                 self.duration = None;
                 self.status.running = false;
+                self.status.braking = true;
                 Ok(())
             }
             MoveSteps(steps) => self.start(Some(steps), None),
@@ -167,7 +173,11 @@ impl<D: Drive> Motion<D> {
                 }
                 Ok(())
             }
-            SetAngle(degrees) => self.signal(Signal::Servo(degrees)),
+            SetAngle(degrees) => {
+                self.signal(Signal::Servo(degrees))?;
+                self.status.speed_percent = None;
+                Ok(())
+            }
             RunForMs(ms) => self.start(None, Some(u64::from(ms) * 1000)),
             _ => Err(Error::Unsupported),
         }
@@ -182,11 +192,13 @@ impl<D: Drive> Motion<D> {
         if let Some(e) = self.status.fault {
             return Err(e);
         }
+        if self.status.running || self.status.braking {
+            let result = self.drive.check_fault();
+            self.checked(result)?;
+        }
         if !self.status.running {
             return Ok(());
         }
-        let result = self.drive.check_fault();
-        self.checked(result)?;
         let Some(elapsed) = now_us.checked_sub(self.last.replace(now_us).unwrap_or(now_us)) else {
             return self.fail(Error::Timing);
         };

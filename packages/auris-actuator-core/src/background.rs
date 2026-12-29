@@ -4,10 +4,12 @@ use crate::{Command, Drive, Error, Result, Servo, Status, Variable};
 use core::{
     cell::UnsafeCell,
     marker::PhantomData,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
 const CAPACITY: usize = 8;
+const NO_ERROR: u8 = u8::MAX;
+const _: () = assert!(Error::ALL.len() <= NO_ERROR as usize);
 
 struct State {
     commands: [Command; CAPACITY],
@@ -19,6 +21,7 @@ struct State {
 pub struct Channel {
     locked: AtomicBool,
     halt: AtomicBool,
+    deferred_error: AtomicU8,
     state: UnsafeCell<State>,
 }
 
@@ -37,6 +40,7 @@ impl Channel {
         Self {
             locked: AtomicBool::new(false),
             halt: AtomicBool::new(false),
+            deferred_error: AtomicU8::new(NO_ERROR),
             state: UnsafeCell::new(State {
                 commands: [Command::Stop; CAPACITY],
                 start: 0,
@@ -109,21 +113,29 @@ impl Channel {
         .flatten()
     }
     /// Consume at most one command and tick the device. Never hold the lock
-    /// over hardware I/O. A busy mailbox may delay publication by one tick.
+    /// over hardware I/O. Retain the most recent error until the mailbox can
+    /// publish it, even when later ticks succeed.
     pub fn service(
         &self,
         tick: impl FnOnce(Option<Command>) -> (Status, Result<()>),
     ) -> Result<()> {
         let (mut status, result) = tick(self.take());
-        let _ = self.with(|state| {
+        let published = self.with(|state| {
             if status.fault.is_some() && state.status.is_none_or(|old| old.fault.is_none()) {
                 state.len = 0;
             }
+            let deferred = self.deferred_error.swap(NO_ERROR, Ordering::AcqRel);
             status.last_error = result
                 .err()
+                .or_else(|| Error::ALL.get(usize::from(deferred)).copied())
                 .or_else(|| state.status.and_then(|s| s.last_error));
             state.status = Some(status);
         });
+        if published.is_err()
+            && let Err(error) = result
+        {
+            self.deferred_error.store(error as u8, Ordering::Release);
+        }
         result
     }
     fn snapshot(&self) -> Result<Status> {
@@ -135,6 +147,32 @@ impl Channel {
             status
         })
     }
+}
+
+#[test]
+fn contention_after_dequeue_retains_the_error_until_read() {
+    let channel = Channel::new();
+    channel.submit(Command::Start).unwrap();
+    let result = channel.service(|cmd| {
+        assert_eq!(cmd, Some(Command::Start));
+        // A status reader acquires the lock while the worker is in the driver.
+        assert!(!channel.locked.swap(true, Ordering::Acquire));
+        (Status::default(), Err(Error::Calibration))
+    });
+    assert_eq!(result, Err(Error::Calibration));
+    channel.service(|_| (Status::default(), Ok(()))).unwrap();
+    channel.locked.store(false, Ordering::Release);
+    channel
+        .service(|cmd| {
+            assert_eq!(cmd, None);
+            (Status::default(), Ok(()))
+        })
+        .unwrap();
+    assert_eq!(
+        channel.snapshot().unwrap().last_error,
+        Some(Error::Calibration)
+    );
+    assert_eq!(channel.snapshot().unwrap().last_error, None);
 }
 
 /// Accepted commands are queued. Read status to check the worker's result.

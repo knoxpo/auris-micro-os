@@ -47,7 +47,8 @@ pub struct Pump<D: Drive> {
     estimate: Option<u64>,
     fraction: u64,
     start_steps: i64,
-    last: Option<u64>,
+    // Keep the speed for the elapsed interval even if the next tick stops the drive.
+    last: Option<(u64, u8)>,
     #[cfg(feature = "feedback")]
     sample: Option<Sample>,
     #[cfg(feature = "feedback")]
@@ -93,10 +94,18 @@ impl<D: Drive> Pump<D> {
         self.dose_ul = None;
         self.motion.fail(cause)
     }
+    fn target_flow(&self) -> Option<u32> {
+        // An ESC must not resume its previous flow via feedback after a stop.
+        if D::RESETS_SPEED_ON_STOP && self.motion.status().speed_percent == Some(0) {
+            None
+        } else {
+            self.target
+        }
+    }
     pub fn status(&self) -> Status {
         let status = Status {
             estimated_volume_ul: self.estimate,
-            target_flow_ml_min: self.target,
+            target_flow_ml_min: self.target_flow(),
             ..self.motion.status()
         };
         #[cfg(feature = "feedback")]
@@ -289,9 +298,6 @@ impl<D: Drive> Pump<D> {
     }
 
     fn update_estimate(&mut self, now_us: u64) -> Result<()> {
-        let dt = now_us
-            .checked_sub(self.last.replace(now_us).unwrap_or(now_us))
-            .ok_or(Error::Timing)?;
         if D::CAPABILITIES.supports_steps() {
             if self.cal.steps_per_ml > 0 {
                 let steps = self
@@ -305,11 +311,16 @@ impl<D: Drive> Pump<D> {
                 );
             }
         } else if self.cal.full_flow_ml_min > 0 {
-            let speed = if D::CAPABILITIES.supports_speed() {
+            let next_speed = if D::CAPABILITIES.supports_speed() {
                 self.motion.status().speed_percent.unwrap_or(0)
             } else {
                 100
             };
+            let (previous, speed) = self
+                .last
+                .replace((now_us, next_speed))
+                .unwrap_or((now_us, next_speed));
+            let dt = now_us.checked_sub(previous).ok_or(Error::Timing)?;
             let scaled = u64::from(self.cal.full_flow_ml_min) * u64::from(speed);
             let n = scaled
                 .checked_mul(dt)
@@ -342,7 +353,7 @@ impl<D: Drive> Pump<D> {
         if now.saturating_sub(reading.last_progress_us) >= u64::from(self.cal.no_flow_ms) * 1000 {
             return Err(Error::NoFlow);
         }
-        let (Some(target), Some(actual)) = (self.target, reading.ml_min) else {
+        let (Some(target), Some(actual)) = (self.target_flow(), reading.ml_min) else {
             return Ok(());
         };
         if now.saturating_sub(self.correction_at) < 100_000 || actual == target {

@@ -24,6 +24,8 @@ One-way, positive RC pulses for a separate electronic speed controller. No pulse
 
 Check the ESC's protocol, endpoints and arming sequence first. The application must meet any arming delay before raising speed. `stop()` returns to minimum after a start and dropping the controller disconnects the pulse train. Verify the ESC's independent signal loss behavior.
 
+Stopping resets the requested speed to zero. Set speed or target flow again before dispensing another dose.
+
 In background mode a successful command enters the queue. Inspect `status()?.last_error` and `status()?.fault` for the execution result. In manual mode call `board.update_drive(&cx)?` regularly. Missing updates can delay shutdown.
 
 ## Verification

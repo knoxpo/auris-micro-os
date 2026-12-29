@@ -31,10 +31,11 @@ impl<P: SetDutyCycle> Controller<P> {
 }
 impl<P: SetDutyCycle> Drive for Controller<P> {
     capabilities!(Speed);
+    const RESETS_SPEED_ON_STOP: bool = true;
     fn start(&mut self) -> Result<()> {
-        self.pulse.apply(i16::from(self.speed), 100, true)?;
+        // A failed write may have reached the output. Allow stop to restore minimum.
         self.running = true;
-        Ok(())
+        self.pulse.apply(i16::from(self.speed), 100, true)
     }
     fn stop(&mut self) -> Result<()> {
         if self.running {
@@ -78,6 +79,35 @@ mod tests {
             Ok(())
         }
     }
+    #[test]
+    fn failed_start_restores_minimum_and_clears_the_speed_command() {
+        use auris_actuator_core::{Command, Motion};
+        struct Fallible(Cell<u16>);
+        impl embedded_hal::pwm::ErrorType for &Fallible {
+            type Error = embedded_hal::pwm::ErrorKind;
+        }
+        impl SetDutyCycle for &Fallible {
+            fn max_duty_cycle(&self) -> u16 {
+                20_000
+            }
+            fn set_duty_cycle(&mut self, value: u16) -> core::result::Result<(), Self::Error> {
+                self.0.set(value);
+                if value > 1000 {
+                    Err(Self::Error::Other)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+        let pin = Fallible(Cell::new(0));
+        let mut motion = Motion::new(Controller::new(&pin, 50));
+        motion.execute(Command::SetSpeed(50)).unwrap();
+        assert_eq!(motion.execute(Command::Start), Err(Error::Io));
+        assert_eq!(pin.0.get(), 1000);
+        assert_eq!(motion.status().speed_percent, Some(0));
+        assert_eq!(motion.status().fault, Some(Error::Io));
+    }
+
     #[test]
     fn esc_uses_minimum_at_stop_and_suppresses_pulses_before_first_start() {
         let pin = Pin::default();

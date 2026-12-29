@@ -44,10 +44,11 @@ impl<P: SetDutyCycle> Controller<P> {
 }
 impl<P: SetDutyCycle> Drive for Controller<P> {
     capabilities!(Servo, Speed, Reversible);
+    const RESETS_SPEED_ON_STOP: bool = true;
     fn start(&mut self) -> Result<()> {
-        self.apply()?;
+        // A failed write may have reached the output. Allow stop to restore neutral.
         self.running = true;
-        Ok(())
+        self.apply()
     }
     fn stop(&mut self) -> Result<()> {
         if self.running {
@@ -120,6 +121,23 @@ mod tests {
             Ok(())
         }
     }
+    #[test]
+    fn sdk_clears_continuous_speed_after_stop_or_position_selection() {
+        use auris_actuator_core::{Command, Motion};
+        let pin = Pin::default();
+        let mut motion = Motion::new(Controller::new(&pin, 50));
+        motion.execute(Command::SetSpeed(50)).unwrap();
+        motion.execute(Command::Start).unwrap();
+        motion.stop().unwrap();
+        assert_eq!(motion.status().speed_percent, Some(0));
+        motion.execute(Command::Start).unwrap();
+        assert_eq!(pin.0.get(), 1500);
+        motion.execute(Command::SetSpeed(50)).unwrap();
+        motion.execute(Command::SetAngle(45)).unwrap();
+        assert_eq!(motion.status().speed_percent, None);
+        assert_eq!(pin.0.get(), 1250);
+    }
+
     #[test]
     fn positional_and_continuous_commands() {
         let pin = Pin::default();

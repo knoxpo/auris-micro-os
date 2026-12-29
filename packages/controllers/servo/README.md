@@ -22,7 +22,7 @@ board.drive.start()?;
 
 Set `frequency_hz` for the servo, default 50. Positive pulse widths default to 1000, 1500 and 2000 microseconds. Use `calibrate(low_us, center_us, high_us)` on a stopped, manually owned controller to match the device.
 
-`set_angle(0..=180)` selects positional control. Stop disables the pulse train. `set_speed(0..=100)` selects continuous rotation. `reverse()` changes direction only in continuous mode and stop commands neutral. Select the operation appropriate to the physical servo. There is no automatic identification or position measurement.
+`set_angle(0..=180)` selects positional control. Stop disables the pulse train. `set_speed(0..=100)` selects continuous rotation. `reverse()` changes direction only in continuous mode and stop resets the speed to neutral. Select the operation appropriate to the physical servo. There is no automatic identification or position measurement.
 
 In background mode a successful command enters the queue. Inspect `status()?.last_error` and `status()?.fault` for the execution result. In manual mode call `board.update_drive(&cx)?` regularly. Missing updates can delay shutdown.
 

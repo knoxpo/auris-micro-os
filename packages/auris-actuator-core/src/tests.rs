@@ -1,5 +1,62 @@
 use crate::*;
 
+#[test]
+fn active_brake_is_monitored_until_disabled() {
+    struct Bridge {
+        active: bool,
+        fault: core::cell::Cell<bool>,
+    }
+    impl Drive for Bridge {
+        capabilities!(Brake);
+        fn start(&mut self) -> Result<()> {
+            self.active = true;
+            Ok(())
+        }
+        fn stop(&mut self) -> Result<()> {
+            self.active = false;
+            Ok(())
+        }
+        fn check_fault(&mut self) -> Result<()> {
+            if self.fault.get() {
+                Err(Error::Fault)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl Brake for Bridge {
+        fn brake(&mut self) -> Result<()> {
+            self.active = true;
+            Ok(())
+        }
+    }
+    let mut motor = Motion::new(Bridge {
+        active: false,
+        fault: false.into(),
+    });
+    motor.execute(Command::Start).unwrap();
+    motor.execute(Command::Brake).unwrap();
+    assert!(motor.status().braking);
+    assert!(!motor.status().running);
+    assert!(matches!(motor.controller_mut(), Err(Error::Busy)));
+    motor.update(10).unwrap();
+    assert!(motor.controller().active);
+    motor.controller().fault.set(true);
+    assert_eq!(motor.update(20), Err(Error::Fault));
+    assert!(!motor.controller().active);
+    assert!(!motor.status().braking);
+    assert_eq!(motor.execute(Command::Start), Err(Error::Fault));
+    motor.controller().fault.set(false);
+    motor.execute(Command::ClearFault).unwrap();
+    motor.execute(Command::Brake).unwrap();
+    motor.execute(Command::Start).unwrap();
+    assert!(!motor.status().braking);
+    motor.execute(Command::Brake).unwrap();
+    motor.stop().unwrap();
+    assert!(!motor.status().braking);
+    assert!(!motor.controller().active);
+}
+
 #[derive(Default)]
 struct Axis {
     enabled: bool,
