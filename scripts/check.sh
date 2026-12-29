@@ -73,7 +73,17 @@ esp32() {
     short target/flash/micro-start-test/boot.bin &&
     small &&
     refuses_unoptimised &&
-    scripts/own_code.sh && signed_start
+    scripts/own_code.sh && signed_start && for_the_emulator
+}
+# The tests of sleep with the features that their scripts turn on. This only compiles them. Last, because it takes
+# the place of the programs without these features.
+for_the_emulator() {
+  local test features=example-esp32-schedule-test/night packages=()
+  for test in sleep-test light-sleep-test clock-test schedule-test; do
+    packages+=(-p "example-esp32-$test")
+    features+=,example-esp32-$test/pretended-sleep
+  done
+  build_esp32 "${packages[@]}" --features "$features"
 }
 # The bootloader with signed start, for every layout, with a key that nobody has. It needs a little
 # more than 32 KiB, and only Nano has no room for that.

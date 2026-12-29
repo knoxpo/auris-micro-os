@@ -184,7 +184,11 @@ fn test(cx: ThreadCx) -> ! {
             high: 0,
             low: 0,
             keep: 0,
+            buttons_high: 0,
+            buttons_low: 0,
             light: true,
+            light_when_off: true,
+            after: 0,
         };
         auris_start_esp32::sleep::set_up(&LIGHT);
     }
