@@ -1,5 +1,5 @@
-//! The same phone disconnects and comes back again and again, at every stage. After each time the state is right, the light is
-//! off, and neither memory nor stack has grown.
+//! The same phone disconnects again and again, at every stage. After each time it comes back once completely: it gets its role,
+//! and the state is right. The light is off, and neither memory nor stack has grown.
 
 use core::sync::atomic::Ordering::Relaxed;
 
@@ -45,6 +45,8 @@ enum At {
     InACommand,
     AfterTheLease,
     AnOldCommand,
+    /// Not one of the breaks: the phone has come back, and has its role and the state.
+    Back,
 }
 const ALL: [At; 9] = [
     At::BeforeHello,
@@ -70,6 +72,8 @@ pub struct Kept {
     pub is_whole: bool,
     /// A command as it went over the air.
     old: Option<Vec<u8, 64>>,
+    /// How often it had its role, and compared the whole state after that.
+    compared: u32,
 }
 
 /// The program gives the state another value.
@@ -109,8 +113,9 @@ impl Phone {
         let mut kept = Kept::default();
         let mut of_each = [0; ALL.len()];
         let mut first = None;
+        let mut returns = 0;
         let begin = Instant::now();
-        println!("{BREAKS} disconnects, seed {SEED}");
+        println!("{BREAKS} disconnects at all stages, and a whole return after each, seed {SEED}");
         println!("disconnects  seconds  heap in use  heap reached  stack of main, door, phone");
         for n in 1..=BREAKS {
             // In each block of nine, every stage comes once. Then the order changes.
@@ -125,6 +130,9 @@ impl Phone {
                 "the light is on after {:?}",
                 ALL[at]
             );
+            let before = kept.compared;
+            self.quietly(At::Back, &mut kept, &mut rng).await;
+            returns += u32::from(kept.compared == before + 1);
             let now = memory();
             // Every stage has been there twice.
             if n as usize == 2 * ALL.len() {
@@ -139,7 +147,14 @@ impl Phone {
         for (at, n) in ALL.iter().zip(of_each) {
             println!("{at:?}: {n}");
         }
-        check("the phone came back each time, and knew the state", true);
+        println!(
+            "{returns} whole returns, {} times the state was compared",
+            kept.compared
+        );
+        check(
+            "after each disconnect, the phone got its role and the right state",
+            returns == BREAKS,
+        );
         let first = first.expect("AURIS_BREAKS is at least 18");
         let last = memory();
         println!("after 18 {first:?}, after {BREAKS} {last:?}");
@@ -193,9 +208,13 @@ impl Phone {
                 app.hears(kept).await;
             }
             assert_eq!(kept.light, state(), "the state after coming back");
+            kept.compared += 1;
             // The lease of the last connection is worth nothing.
             app.ask([0x40, 1], &[50, 0, 0]).await;
             assert_eq!(app.message().await[4], Reason::NeedsLease as u8);
+            if at == At::Back {
+                return;
+            }
             if at == At::AnOldCommand
                 && let Some(old) = &kept.old
             {
