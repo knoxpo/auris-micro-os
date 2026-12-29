@@ -42,17 +42,23 @@ it first. Where a point is marked "to check", there is no source yet.
 ### Start
 
 1. Only core 0 runs after a reset. Core 1 is held in reset, with its clock off. [IDF], [PAC]
-2. Core 0 switches the flash cache of core 1 off, clears it, copies the 2,048 entries of its own page table
-   to that of core 1, and switches that cache on. [IDF] The tables start at `3FF10000` and `3FF12000`.
-   [IDF], [EMU]
-3. Core 0 writes the first address into `APPCPU_CTRL_D` (`3FF00038`). It turns the clock on in
-   `APPCPU_CTRL_B` (`3FF00030`), clears the stall in `APPCPU_CTRL_C` (`3FF00034`), and then sets and clears the
+2. Core 0 switches the flash cache of core 1 off, copies the 2,048 entries of its own page table to that of core 1,
+   clears that cache, and switches it on. [IDF] The tables start at `3FF10000` and `3FF12000`. [IDF], [EMU]
+   The bootloader before us filled only the entries that the program needs, and the probe copied only 256. All 2,048
+   are copied, so that nothing old is left in the table.
+3. Core 0 lets core 1 use the same kinds of addresses as itself. `APP_CACHE_CTRL1` (`3FF0005C`) has one bit for each kind that
+   blocks it. After a reset its value is `08FF`, so all are blocked. [PAC] Bit 0 blocks code (`400D0000`), and bit 4
+   constants (`3F400000`). [IDF] Without this step, core 1 cannot run from flash. In the emulator, nothing is blocked. [EMU]
+4. Core 0 ends a stall by force that is still there from before a restart, see [below](#stop). ESP-IDF does that at this place
+   too (`start_other_core`, `esp_cpu_unstall(1)`). [IDF] esp-hal does it a few steps later (`internal_park_core`). [HAL]
+5. Core 0 writes the first address into `APPCPU_CTRL_D` (`3FF00038`). It turns the clock on in
+   `APPCPU_CTRL_B` (`3FF00030`), clears the simple stall in `APPCPU_CTRL_C` (`3FF00034`), and then sets and clears the
    reset in `APPCPU_CTRL_A` (`3FF0002C`). [IDF], [PAC], [EMU]
-4. Core 1 runs the ROM, and the ROM jumps to that address. This code has to be in RAM. [IDF]
-5. Core 1 sets up what belongs to each core alone: the register windows, the vector base, the
+6. Core 1 runs the ROM, and the ROM jumps to that address. This code has to be in RAM. [IDF]
+7. Core 1 sets up what belongs to each core alone: the register windows, the vector base, the
    floating-point unit, its interrupt mask, the guard of its stack, and the rule against empty addresses. [AUR]
-   It clears its interrupt routes and the first address. [IDF]
-6. Core 1 says that it runs. If that does not happen within 1 second, the program ends in a panic with that reason.
+   Its interrupt routes were cleared by core 0 before the start, because of [fault 3.16](#faults-of-this-chip).
+8. Core 1 says that it runs. If that does not happen within 1 second, the program ends in a panic with that reason.
 
 Core 0 does not wait for it. The time to start is not known: the emulator does not show the real one.
 
@@ -61,12 +67,23 @@ Core 0 does not wait for it. The time to start is not known: the emulator does n
 There are two ways, and they differ a lot.
 
 - **Ask (park).** Core 0 raises an interrupt on core 1. Its handler says "I am parked" and stays in a loop in RAM
-  with interrupts masked. Core 1 can only get there when it holds no lock, because every lock masks that interrupt.
+  with interrupts masked. In step 2, core 1 can only get there when it holds no lock, because every lock masks that interrupt.
 - **Force (stall).** Core 0 writes the pattern `86` in two RTC registers, `21` in `SW_CPU_STALL` (`3FF480AC`) and `2` in
   `OPTIONS0` (`3FF48000`). [HAL], [PAC] Core 1 stands still at any instruction, also inside a lock. The lock then
   never opens. [EMU]
 
-So only a panic and a restart may force. Everything else asks. A program cannot stop core 1 for good in step 2.
+**This pattern stays through a restart by software.** In the emulator, `3FF480AC` was still `02100000` and `3FF48000` still
+`2` after one. [EMU] `APPCPU_CTRL_C` is another switch and does not end it. So the start has to clear both registers, or core 1
+never runs again until the power is off.
+
+**If core 1 makes the restart, core 0 is the one that stands still.** Core 0 must be reset and let go again, or the
+device never starts. ESP-IDF resets core 0, ends its stall, and resets core 1 last (`esp_restart_noos`). [IDF]
+
+**A third way is reset.** Core 0 can hold core 1 in reset with `APPCPU_CTRL_A`. That leaves nothing behind for the next start.
+There is no such switch for core 0. ESP-IDF also resets the other core before it stalls it, because a core that is
+stalled in the middle of `s32c1i` could block a part of the RAM. [IDF]
+
+So only a panic and a restart may force, and core 0 does it by reset. Everything else asks. A program cannot stop core 1 for good in step 2.
 Nobody needs that yet.
 
 ### What each core has, and what both share
@@ -76,7 +93,7 @@ Nobody needs that yet.
 | Registers, vector base, interrupt mask | Own | Masking stops nobody on the other core |
 | Vectors | The base can be the same | The code behind them has one stack and one table today, see below |
 | Interrupt routes | Own table: core 0 from `3FF00104`, core 1 from `3FF00218`. [PAC], [EMU] | Core 1 gets only two: the signal from core 0, and the timer against [fault 3.15](#faults-of-this-chip) |
-| Requests by software | Four, for either core. [AUR], [PAC] | The first is for core 0, the second for core 1 |
+| Requests by software | Four, for either core. [AUR], [PAC] | The first is for core 0, the second for core 1. All four share registers with the rest of [fault 3.16](#faults-of-this-chip) |
 | Requests that a core sends itself | Lines 7 and 29. [HAL] | Core 1 can switch threads with its line 7. The radio has that line on core 0 only |
 | Flash cache and page table | Own | Both have to be off for a flash write, and both cleared after it |
 | Cycle counter | Own | Never compare two of them |
@@ -149,23 +166,46 @@ Entering a critical section now does two things: it masks level 1 to 3 as today,
 lock is one word in RAM, changed with the instruction `s32c1i`, which compares and stores in one step. The compiler
 already uses that instruction for atomics, and it worked between the cores in the emulator. [EMU]
 
-- **It is fair.** The cores take turns if both want it. So a core waits for **at most one section** of the other,
-  however often the other comes back. A plain lock does not promise that.
-- **It can be nested.** The radio and the async tasks enter a section inside another. The lock remembers its core,
-  and only the outermost exit opens it.
-- **A thread that finds it taken** waits with interrupts allowed, if they were allowed before. So its own handlers do not
-  wait longer because of that. Interrupts are masked again before each try.
+- **The exact steps.** The lock has an owner, a "want" of each core, and whose turn is next.
+  1. Mask level 1 to 3, and set the own "want".
+  2. Take the lock if it is free, and the other core does not want it or the turn is ours. Then clear the own "want".
+  3. Otherwise look at the interrupts that wait for this core. If there is one, and interrupts were allowed before the call,
+     **clear "want" first**, allow interrupts, let them run, and begin again at step 1.
+  4. Otherwise go to step 2.
+  5. On the way out: give the turn to the other core, free the lock, then allow interrupts.
+- **Why "want" is cleared first.** Without that, two cases stop the device for ever. A waiting core is parked or runs a long
+  handler while the turn is its own, so the other core cannot take a free lock. Or a handler on the same core wants
+  the lock too, and stands behind the thread that it has interrupted. Both cases belong into the search over
+  all orders of steps.
+- **It is fair only for a core that waits masked.** Such a core waits for at most one section of the other. A thread that lets its
+  interrupts run begins again, and loses its place. Its limit is one section for each time that an interrupt comes, and the
+  time of its own handlers.
+- **It can be nested.** The lock remembers its core, and only the outermost exit opens it.
 - **Nobody waits for anything else inside it.** Above all, no core asks the other to park while it holds the lock:
   the other may be waiting for that lock.
+- **`critical-section` gets a lock of its own.** Async tasks and packages use it, and what they do inside is the code of the program:
+  it runs from flash, and nobody has measured it. With the kernel's lock, it would delay every thread on the other core for as long
+  as it likes. Kernel calls inside `critical_section::with` stay possible, because the order of the locks is fixed:
+  first that of `critical-section`, then the kernel's, then the chip's.
 
 ### How long a core can wait
 
-`kernel-test` fails on the board if a section or the inner part of a thread switch takes longer than 10 µs. [AUR] So a core waits for up to 10 µs more, and an interrupt
-handler that calls the kernel can start its work up to 20 µs late instead of 10. The gate for "interrupt to waiting thread" is
-20 µs for 99 of 100 samples, and 5.2 µs were measured on one core. That leaves room, but the longest case will grow.
+`kernel-test` fails on the board if a section or the inner part of a thread switch takes longer than 10 µs. [AUR] This limit is for
+**the kernel's own sections**. They lie in RAM. It is not a promise about the code of a program, about drivers, or about
+`critical-section`.
+
+- **An interrupt handler that calls the kernel** can start its work up to 20 µs late instead of 10: the rest of a
+  section on its own core, and one of the other core.
+- **A thread switch would be worse.** Today it enters four sections: `act`, `stack_check`, `on_switch` and
+  `current_index`. The last three run with interrupts masked all the time, so each could wait 10 µs: up to 30 µs.
+  That is more than the gate for "interrupt to waiting thread", 20 µs for 99 of 100 samples.
+- **So the switch becomes one section first**, for one core too, and before any lock is built. Then it waits once. That changes programs
+  without the second core, so it is a commit of its own, with its own measurement.
+
+5.2 µs were measured on one core from the interrupt to the thread. The longest case will grow by up to 10 µs with one section.
 
 The lock also joins what was separate. **A thread with a low priority on core 1 can now delay the most urgent
-thread on core 0**, for one section. More does not add up, because the lock is fair.
+thread on core 0**, for one section.
 
 ### What masking no longer does
 
@@ -175,20 +215,25 @@ each has to be changed or kept to core 0:
 | Place | With two cores |
 |---|---|
 | All kernel data, `thread.rs` and `sync.rs` | Behind the kernel lock |
-| `critical-section` in `crates/async` | Goes through the same port functions, so it gets the lock too |
-| Calls that take several sections, the flag `busy` | [Its own rule](#calls-with-several-sections) |
+| `critical-section` in `crates/async` | Uses the port functions of the kernel today. Gets [its own lock](#how-it-works) |
+| Calls that take several sections, the flag `busy` | [One section](#calls-with-several-sections) |
 | Clock: copy the counter, read two halves | Reads the upper half again and repeats if it changed. No lock |
-| Second timer, random numbers, clock set-up | Core 0 only |
+| Second timer, random numbers, clock set-up | Core 0 only. The clock is set before core 1 starts |
 | Pins: registers that several pins share | A second small lock for the chip |
-| I2C, ADC | A driver may be called on either core. Its interrupt comes to core 0, and its shared data goes behind the chip's lock |
+| ADC | A driver may be called on either core. Its interrupt comes to core 0, and its shared data goes behind the chip's lock |
+| I2C | **Core 0 only** in step 2, see below |
 | Serial output of whole lines | Behind the chip's lock, except in a crash |
 | Serial input and [fault 3.21](#faults-of-this-chip) | Core 0 only, all levels masked, as now |
 | Interrupt set-up: routes, handler table | Core 0 only |
 | Flash windows | Core 0 only, with core 1 parked |
 | Radio: packets, services, calibration | Core 0 only |
 
-The order is fixed: first the kernel's lock, then the chip's, never the other way round. The section with
-the chip's lock calls no kernel function.
+**The first transfer over I2C sets up its interrupt.** `connect` writes the route of core 0, and enables the line on the core that
+runs it. On core 1, the route and the line would belong to different cores, and the transfer would wait until its time limit. Every
+driver that calls `connect` on first use has this fault. Two ways out: connect all of them at the start on core 0, or
+send the request to core 0. Until one is built, such a driver refuses core 1. New drivers have to be checked for the same pattern.
+
+The section with the chip's lock calls no kernel function.
 
 Any other `unsafe impl Sync` whose reason is "only one core runs" has to be found as well. A search for these reasons is
 the first task of step 1, and the list goes into the code review.
@@ -211,13 +256,20 @@ the first task of step 1, and the list goes into the code review.
 
 ### Calls with several sections
 
-Some calls take several short sections, so that interrupts can come in between. Meanwhile a flag keeps other
+Some calls take several short sections, so that interrupts can come in between. Meanwhile a flag, `busy`, keeps other
 threads from running. An example: a mutex is given to its first waiter, then the other waiters are told their new holder. On two cores,
 the new holder could already run on core 1 and give the mutex away again, before the first call has finished. The waiters would then
 point at the wrong thread.
 
-The rule: whatever an interrupt handler may do between the sections today, the other core may do too. Whatever only a
-thread can do waits until the call has ended, with interrupts allowed. The length of that wait goes into the measurements.
+"The other core waits until `busy` is clear" is not enough. A program may call the kernel inside a section, for example unlock a
+mutex or set flags. It holds the lock then and waits for `busy`, and the core that has set `busy` needs the lock to finish. Both wait
+for ever.
+
+**The rule: with two cores, such a call is one section from its begin to its end.** Then there is no `busy` between cores, and nothing to
+wait for inside a section. The price is a longer section when many threads wait. How long is measured with 31 waiters, before
+the rest of step 2 is built. If it does not fit into 10 µs, the other core has to finish the work it finds ("helping"), which is
+harder to get right. Refusing such calls inside a section is not an option: async tasks wake threads there today.
+The search over all orders gets this case, with the caller inside a section already.
 
 ### A thread that ends
 
@@ -243,6 +295,9 @@ Core 1 needs its own interrupt stack and its own answer to a fault. All of this 
 - **Idle thread:** 2,048 bytes, the same as core 0.
 - **Fault stack:** core 0 uses 11 KiB of the ROM's old stack. Core 1 can use its own part of that RAM.
 
+**The second idle thread takes one of the 32 places for threads.** The `auris` package counts on two of its own, and lets a program have 30
+(`MAX_APP_THREADS`). So a program with the second core has 29. The build has to count that, or a full program would fail at its start.
+
 All three stacks take about 14 KiB, and could lie in the 15,072 bytes at `3FFE4350`. Then they cost nothing in main RAM. That needs the
 memory test of `bare-start` on the board first. Until then the first two are in main data RAM.
 
@@ -251,35 +306,44 @@ memory test of `bare-start` on the board first. Until then the first two are in 
 A flash write needs both caches off. A core that fetches from flash meanwhile gets wrong instructions or a cache
 fault. `chip/src/flash.rs` already demands in its safety rule that the second core is stopped.
 
-1. The thread on core 0 asks core 1 to park, with interrupts allowed and without any lock.
-2. Core 1 parks in RAM. If it does not answer within 10 ms, the program ends in a panic that names this.
-3. Core 0 holds back its handlers in flash, as now, and waits until the cache of core 1 is idle. Then it switches off both. [IDF]
-4. It writes one page or erases one sector, clears both caches, and switches them on.
-5. Core 1 goes on. Between two sectors both cores run, as threads do today.
+1. The thread on core 0 **first holds back thread switches** and its handlers in flash, as now. From here on, the stop belongs to this thread.
+2. It asks core 1 to park, without any lock. Handlers in RAM go on.
+3. Core 1 parks in RAM. If it does not answer within 10 ms, the program ends in a panic that names this. No other thread can run
+   on core 0 in that time, so the limit counts only core 1 and the handlers in RAM of core 0.
+4. Core 0 waits until the cache of core 1 is idle. Then it switches off both. [IDF]
+5. It writes one page or erases one sector, clears both caches, and switches them on.
+6. Core 1 goes on, and then core 0 lets its own threads switch again. Between two sectors both cores run, as threads do today.
 
-ESP-IDF does the same: a mutex, a call to the other core, a loop in RAM there, then both caches off. [IDF]
+**The order of 1 and 2 matters.** The other way round, a thread could ask, and be interrupted by a more urgent one before it uses flash. That one opens its
+own window, and lets core 1 go on at its end. The first thread then writes flash while core 1 runs from it. A restart by the
+program needs the same: first keep every other thread away, then stop core 1.
+
+ESP-IDF does the same: a mutex, no thread switches, a call to the other core, a loop in RAM there, then both caches off. [IDF]
 
 - **Core 1 stands still for the whole window.** An erase took up to 23.8 ms on the board, and one page up to
   0.6 ms. [AUR] The supervisor counts on up to 0.4 s for an erase. [AUR]
 - **Some reads count too.** Our driver also reads flash directly with the cache off. Settings do that. So reading a setting parks core 1 as well,
   for a much shorter time.
-- **Only core 0 may write.** On core 1, the call returns an error. A thread there sends the data to a thread
-  on core 0. Two cores that may both open a window could wait for each other, and the handlers in RAM of core 0
-  would have to go on while it is parked.
+- **Only core 0 uses flash directly**, for reads as well as writes, because a read of this kind switches the caches off too. On core 1,
+  `read`, `program` and `erase_sector` of a windowed flash return the error `WrongCore`. `flash_window` runs a function of the program and has
+  no error to return, so it ends in a panic there. A thread on core 1 sends its request to a thread on core 0. Constants
+  in flash are not concerned: core 1 reads them through its cache. Two cores that may both open a window could wait for each other, and the
+  handlers in RAM of core 0 would have to go on while it is parked.
 - **Later:** core 1 could go on in RAM during a write. That needs a check that a whole thread is in RAM. Not in v0.1.
 
 ## When something goes wrong
 
 | Event | What happens with the other core |
 |---|---|
-| **Panic or fault on either core** | It first marks the report as its own. Then it stalls the other core by force, switches outputs off, starts the watchdog, and reports as now. It takes no lock, because the stalled core may hold it |
+| **Panic or fault on either core** | It first marks the report as its own. Then it starts the watchdog, stops the other core by force, switches outputs off, and reports as now. It takes no lock, because the other core may hold it. ESP-IDF has the watchdog first too [IDF] |
 | **Both fail at once** | The first one reports. The other waits, and is stalled. A second failure on the same core still counts as a failure of the report |
 | **Crash record** | It gets the number of the core, and the thread that each core was running. A record in the old form must still be readable after an update |
-| **Stack overflow** | The guard is a register of each core, so core 1 sets its own at each switch |
+| **Stack overflow** | Two checks. The guard is a register of each core. It is set once at the start, and watches the main stack or the interrupt stack. The stacks of threads are checked at each switch: `stack_check` reads the last 32 bytes. Core 1 needs both |
 | **Supervisor** | It stays on core 0, and threads on core 1 check in as before: that uses only atomics. New: each second it sends core 1 a signal, and the handler there has to answer. If there is no answer within the time limit, it leaves the record "core 1 does not answer" and resets |
 | **Core 0 hangs** | The RTC watchdog resets the chip, as now |
-| **Restart by the program** | Park core 1, switch its cache off, then reset the chip as now. If core 1 does not park within 10 ms, restart anyway |
-| **Restart after a crash** | ESP-IDF resets the other core before it stalls it, because a core that is stalled in the middle of `s32c1i` could block a part of the RAM. [IDF] After a panic, we stall it first, to keep the time short. The board has to show whether that is safe. If not, we reset it too |
+| **Restart by the program, on core 0** | Mask everything, put core 1 into reset, switch its cache off, then reset the chip as now |
+| **Restart by the program, on core 1** | Stop core 0 by force. Then reset core 0, end its stall and reset the chip, all in one write |
+| **The next start** | Clears a stall that is left from before. The board has to show a panic on core 0, a panic on core 1 and a restart from each, always followed by a normal start |
 | **Update** | Writes flash through the same windows, so core 1 stops again and again. The program's use of core 1 has to stand that |
 | **Trial of a new version** | It counts as good only after core 1 has started and answered. Otherwise the device goes back |
 | **Sleep** | Core 1 is idle or parked before any sleep. In light sleep it goes on afterwards. Deep sleep ends in a reset, so the start brings it up. ESP-IDF also stops it first. [IDF] The sleep that is being built now needs one place where this fits: "all cores idle", asked under the kernel lock |
@@ -306,8 +370,8 @@ From [ERR] unless marked. Auris runs on revision 3.0 and newer, and the board ha
 | Fault | Chips | What we do |
 |---|---|---|
 | **3.10** One core reads `3FF00000` to `3FF1EFFF` while the other reads `3FF40000` to `3FF7FFFF`: a wrong value | Before 3.0 | Nothing. Older chips are refused at the start |
-| **3.16** Both cores use `3FF00000` to `3FF1EFFF` at once: an access can get lost | All, no repair | The signal between cores, interrupt routes and cache control are there. Every access goes behind a lock, or happens while core 1 is parked, with a memory barrier before it. A lost signal would be a lost wake-up, so this gets its own test |
-| **3.15** Both cores ask the same place of a cache at once, and both miss: both lock up | 3.0 and 3.1, no repair | See below |
+| **3.16** Both cores use `3FF00000` to `3FF1EFFF` at once: an access can get lost | All, no repair | The signal between cores, interrupt routes and cache control are there. In step 1, only core 0 uses them. In step 2, every access goes behind a lock, or happens while core 1 is parked, with a memory barrier before it. A lost signal would be a lost wake-up, so this gets its own test |
+| **3.15** Both cores use their caches. Of their four buses, one for code and one for data on each core, three ask for the same cache set at the same time, and all three miss: both cores lock up | 3.0 and 3.1, no repair | See below |
 | **3.21** An interrupt during a read of a serial FIFO stops the bus for all cores | All | Already done: that read masks all levels. It stays on core 0. With two cores, a fault here stops both |
 | **3.17** The FIFO's own counter can be wrong | All | Already done |
 
@@ -319,14 +383,17 @@ stages.
 
 - ESP-IDF turns it on only if the program uses external RAM on two cores, every 20 ms. [IDF] esp-hal also has it only
   for external RAM. [HAL] The description of the fault itself does not name that limit.
-- We have no external RAM. The kernel's code and data are in internal RAM, so its sections do not use the cache.
-- But sections elsewhere run from flash, such as those for pins. And outside of sections, Auris has no regular
+- We have no external RAM. The kernel's own sections have their code and data in internal RAM, so they do not use the cache.
+- But other sections run from flash: those of `critical-section`, with the code of async tasks and of the program, and those of drivers, such as
+  for pins. And outside of sections, Auris has no regular
   interrupt: with nothing to do for a second, two cores could stand for a second.
 
 **Recommended: build the repair in, from step 1.** It needs a timer of group 1, line 24 or another of level 4 on each core, a handler in RAM
 without a stack, and `cpu::masked` with level 3 instead of 5 wherever code from flash can run. The PRD keeps level 4 and 5
 free for this. The cost is about 50 µs of every 20 ms at most, 0.25 %, from the waiting times in esp-hal. [HAL] A test
-on the board tries to provoke the fault without the repair. If it never appears, that is no proof that it cannot.
+on the board tries to provoke the fault without the repair. For that, both cores need code **and** constants in flash whose addresses fall into
+the same cache set, and more of them than the set can hold, so that all of them miss again and again. Two cores that only run code are not
+enough: that is two buses, and the fault needs three. If it never appears, that is no proof that it cannot.
 
 ## How a program asks
 
@@ -378,10 +445,11 @@ commit before.
 | Main data RAM | About 6.5 KiB for two stacks and the data of core 1, or below 1 KiB with the ROM's old RAM |
 | Fault stack of core 1 | In the ROM's old RAM, or up to 1.5 KiB in main data RAM until that is tested |
 | Cache of core 1 | 32 KiB at `40078000`. Known from [IDF], and unused today |
+| Threads | One place of 32 for the second idle thread |
 | Kernel data | About 100 bytes. The kernel now has 3,396 of its limit of 4,096 bytes (measured) |
 | Each critical section | 0.1 to 0.3 µs if the lock is free, up to 10 µs if not |
-| Thread switch | 0.2 to 0.6 µs more. Now 4.0 µs, and the limit is 5 (measured). **This is tight** |
-| Waking a thread on the other core | 5 to 10 µs |
+| Thread switch | 0.4 to 1.2 µs more with its four sections of today, so 4.4 to 5.2 µs. The limit is 5, and 4.0 were measured. **It can miss the limit.** As one section, 0.1 to 0.3 µs more |
+| Waking a thread on the other core | 5 to 10 µs. The request goes through registers of [fault 3.16](#faults-of-this-chip), so it needs the chip's lock as well: 0.1 to 0.3 µs of that |
 | Core 1 during a flash window | Stands still, up to 23.8 ms for an erase (measured on core 0) |
 | Repair of fault 3.15 | At most 0.25 % of both cores |
 
@@ -399,10 +467,11 @@ the results of step 2.
 
 **Step 2: threads with a fixed core.**
 
-1. The kernel lock and the lists for each core, first on the computer with a simulated chip of two cores.
-2. The port, signals, the idle thread and the end of a thread.
-3. The feature, the attribute, `auris build`, an example and the reference pages.
-4. **Gate:** all rows for step 2 pass on the board, the limits of K-03 are still met, `stress-test` runs 24 hours with
+1. The thread switch in one section, and calls with several sections in one, both measured on one core.
+2. The kernel lock and the lists for each core, first on the computer with a simulated chip of two cores.
+3. The port, signals, the idle thread and the end of a thread.
+4. The feature, the attribute, `auris build`, an example and the reference pages.
+5. **Gate:** all rows for step 2 pass on the board, the limits of K-03 are still met, `stress-test` runs 24 hours with
    both cores, and the radio keeps a connection for an hour.
 
 The one-core kernel has not finished its own 24-hour run (K-02). That comes first, or a fault could belong to either.
@@ -417,15 +486,20 @@ The one-core kernel has not finished its own 24-hour run (K-02). That comes firs
 | 1 | The bootloader starts well while core 1 was running from flash before the reset | | No, it does not show this cache | Yes |
 | 1 | The ROM's old RAM of core 1 is free | | Yes | Yes, with the pattern test of `bare-start` |
 | 1 | Two cores count to the right sum with atomics, and with a lock | | Yes | Yes |
-| 1 | The lock is fair: nobody waits for two sections | Every order of steps, by a small search of our own | No | Yes, longest wait measured |
+| 1 | A panic on core 0, a panic on core 1, and a restart by each: a normal start with core 1 after every one | | Yes, but its cores do not stop in the way of the chip | Yes |
+| 1 | Two threads of different priority open flash windows at once, and core 1 stands still in each | Every order of the steps of one stop | Yes | Yes |
+| 2 | The lock is fair for a core that waits masked: it never waits for two sections | Every order of steps, by a small search of our own | No | Yes, longest wait measured |
+| 2 | Nobody waits for ever: a waiting core is parked while the turn is its own, a handler wants the lock that its thread waits for, and a kernel call with several steps from inside a section | Every order of steps | No | `stress-test` |
 | 1 | The clock never jumps while both read it, also where the lower half wraps | Simulated registers | Yes | Yes, 10 million reads |
 | 1 | No signal between cores gets lost (fault 3.16) | | No | Yes, 10 million, with other traffic on the same registers |
-| 1 | Fault 3.15: try to provoke it, then with the repair | | No | Yes |
+| 1 | Fault 3.15: try to provoke it, with code and constants of both cores in the same cache set, then with the repair | | No | Yes |
 | 1 | Flash written while core 1 runs from flash. The contents and the program stay right | | Only the order of steps | Yes, 1,000 erases |
 | 1 | A core that does not park ends in a panic with that reason | | Yes | Yes |
 | 1 | Panic on core 1, on core 0 while core 1 holds each lock, and on both at once: one readable record each | | Yes | Yes |
 | 1 | Core 1 hangs with interrupts masked: a record, then a reset | | Partly | Yes |
 | 1 | A chip with one core: a clear reason | The decision | Yes, with changed fuses in the emulator only | No such chip here |
+| 2 | A driver whose first use sets up an interrupt refuses core 1, or works there | | Yes | Yes |
+| 2 | Direct flash access on core 1 gives its error, and `flash_window` its panic | | Yes | Yes |
 | 2 | Every rule of the kernel tests, with threads on both cores | Two simulated cores | Yes | Yes |
 | 2 | Inheritance across cores, over a chain of two mutexes, seen in a trace | Yes | Yes | Yes |
 | 2 | A mutex handed over while its new holder already runs on the other core | Every order of steps | No | `stress-test` |
@@ -489,5 +563,6 @@ makes the search in step 1 short.
 3. **The feature `second-core` and `core = 1` at the thread**, and an error instead of a silent change on a chip with one core?
 4. **The repair of fault 3.15 from the start**, although Espressif has it only for external RAM?
 5. **The 24-hour run of K-02 on one core before step 2**?
-6. **How much may the thread switch grow** for programs with the second core? The limit is 5 µs, and 4.4 to 4.6 µs are expected.
+6. **How much may the thread switch grow** for programs with the second core? The limit is 5 µs. With the four sections of today, 4.4 to 5.2 µs are expected, so it can miss
+   it. Recommended: first join them into one section, which should give 4.1 to 4.3 µs, and then decide with the measured number.
 7. Is step 2 part of v0.1, or only step 1? The PRD calls both candidates.
