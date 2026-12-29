@@ -232,6 +232,28 @@ async fn test(air: &'static Air) {
     let found = left("after a known phone has gone");
     check("nothing is left after a known phone", found == NOTHING);
 
+    // The device knows its Bluetooth key until somebody removes it. The desk only passes it on.
+    let key = phone.bluetooth_key();
+    let all = key.places(secrets::RAM);
+    check("the search finds the Bluetooth key of the phone", all > 0);
+    let desk = &raw const DESK as usize;
+    let desk = desk..desk + size_of::<Desk>();
+    check(
+        "the desk has passed on the Bluetooth key and does not keep it",
+        key.places(desk.clone()) == 0,
+    );
+    RESET.signal(());
+    Timer::after_millis(500).await;
+    check(
+        "nor has it the key of a removed phone",
+        key.places(desk) == 0,
+    );
+    // The host, the stacks and the simulated phone itself. Nothing clears those.
+    println!(
+        "the whole RAM has that key in {all} places, and in {} after the removal",
+        key.places(secrets::RAM)
+    );
+
     for thread in (0..MAX_THREADS).filter_map(info) {
         let name = thread.name;
         println!("stack of {name}: {} bytes used", thread.stack_used);

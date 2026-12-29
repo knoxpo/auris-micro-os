@@ -54,6 +54,12 @@ impl Phone {
         Self { air, key: None }
     }
 
+    /// The key that encrypts its connections.
+    pub fn bluetooth_key(&self) -> secrets::BluetoothKey {
+        let key = self.key.as_ref().expect("it has paired in Bluetooth");
+        secrets::BluetoothKey::new(key.ltk.to_le_bytes())
+    }
+
     /// Connects, encrypts, does `work`, and disconnects. Without a key, the person has removed the device in the Bluetooth
     /// settings.
     async fn meet(&mut self, work: impl AsyncFnOnce(&mut App<'_, '_>)) {

@@ -1,5 +1,6 @@
 //! Looks for the secrets of both proofs in the whole data RAM. The Bluetooth keys are not among them: the host needs
-//! them for as long as it knows the phone.
+//! them for as long as it knows the phone, and the simulated phone has them too. [`BluetoothKey`] looks for one in a part
+//! of the memory.
 
 use core::{hint::black_box, ops::Range, ptr};
 
@@ -146,8 +147,34 @@ pub fn prepare() {
     }
 }
 
+/// The key that encrypts the connections of the phone, masked like the others.
+pub struct BluetoothKey([u8; 16]);
+
+impl BluetoothKey {
+    pub fn new(mut key: [u8; 16]) -> Self {
+        for (byte, mask) in key.iter_mut().zip(MASK.to_le_bytes().iter().cycle()) {
+            *byte ^= mask;
+        }
+        Self(key)
+    }
+
+    /// How often it is in this part of the data RAM.
+    #[inline(never)]
+    pub fn places(&self, part: Range<usize>) -> usize {
+        let mask = MASK.to_le_bytes();
+        let is_at = |at: usize| {
+            self.0.iter().enumerate().all(|(n, masked)| {
+                // SAFETY: inside `part`, which is data RAM.
+                let byte = unsafe { ptr::read_volatile((at + n) as *const u8) };
+                byte == masked ^ mask[n % 4]
+            })
+        };
+        (part.start..part.end - 15).filter(|&at| is_at(at)).count()
+    }
+}
+
 /// All data RAM of the ESP32, with the memory of all threads, of interrupts and of the ROM.
-const RAM: Range<usize> = 0x3FFA_E000..0x4000_0000;
+pub const RAM: Range<usize> = 0x3FFA_E000..0x4000_0000;
 
 /// What the search has found.
 #[derive(PartialEq)]
