@@ -741,7 +741,9 @@ const CROWD: usize = MAX_THREADS - 8;
 static CROWD_FLAGS: EventFlags = EventFlags::new();
 static CROWD_MUTEX: Mutex<u32> = Mutex::new(0);
 static CROWD_DONE: Semaphore = Semaphore::new(0);
-static PLACE: AtomicU32 = AtomicU32::new(0);
+static CROWD_ROW: Semaphore = Semaphore::new(0);
+/// How many have come out of the flags, and out of the semaphore.
+static PLACES: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static QUEUED: AtomicU32 = AtomicU32::new(0);
 static OUT_OF_ORDER: AtomicU32 = AtomicU32::new(0);
 
@@ -754,9 +756,15 @@ extern "C" fn one_of_many(number: usize) -> ! {
     CROWD_FLAGS
         .wait(&cx, Wait::Any(1), Deadline::NEVER)
         .unwrap();
-    if u64::from(PLACE.fetch_add(1, Relaxed)) != turn {
-        OUT_OF_ORDER.fetch_add(1, Relaxed);
-    }
+    let next = |place: &AtomicU32| {
+        if u64::from(place.fetch_add(1, Relaxed)) != turn {
+            OUT_OF_ORDER.fetch_add(1, Relaxed);
+        }
+    };
+    next(&PLACES[0]);
+    // They come here in the opposite order of their places in the kernel.
+    CROWD_ROW.acquire(&cx, Deadline::NEVER).unwrap();
+    next(&PLACES[1]);
     // Then all of them wake at the same moment.
     let now = cx.now().as_micros();
     cx.sleep_until(Instant::from_micros((now / 20_000 + 2) * 20_000));
@@ -804,6 +812,10 @@ fn crowd(cx: &ThreadCx) -> Longest {
     let value = CROWD_MUTEX.lock(cx, Deadline::NEVER).unwrap();
     CROWD_FLAGS.set(cx, 1);
     step("a crowd: setting flags");
+    cx.sleep(ms(5));
+    for _ in 0..CROWD {
+        CROWD_ROW.release(cx);
+    }
     // All of them expire and then wait for the mutex, before this one lets go of it.
     cx.sleep(ms(60));
     step("a crowd: expiring");
