@@ -750,7 +750,7 @@ fn a_group_that_was_not_chosen_is_not_there() {
     let request = sign_in(&to_sign(9, 2, &random, None), &key(7));
     assert_eq!(device.ask(&request), [SignedIn(7)]);
     let mut names = Vec::new();
-    for command in 0..6 {
+    for command in 0..7 {
         match &device.ask(&frame(3, Request::List { command }))[..] {
             [Named(name)] => names.push(name.clone()),
             other => panic!("{other:?}"),
