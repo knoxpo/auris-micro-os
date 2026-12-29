@@ -24,8 +24,10 @@
 //! stops both, and leaves one crash record. For one on core 1, its thread is `"core 1"`.
 //!
 //! Not there yet: nothing notices if core 1 hangs in a loop. It still stands still for flash writes then. Only a core 1
-//! that masks all interrupts is noticed, at the next flash write. Keep it out of a product until
-//! the board has shown what `proposals/second-core.md` lists, above all fault 3.15 of the chip.
+//! that masks all interrupts is noticed, at the next flash write. So keep it out of a product for now.
+//!
+//! While core 1 runs, a timer interrupts both cores every 20 ms, against fault 3.15 of the chip. It is timer 0 of
+//! timer group 1, so nothing else can have that one. `proposals/second-core.md` says what the board has shown.
 
 use core::{
     cell::UnsafeCell,

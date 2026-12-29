@@ -57,12 +57,12 @@ trap 'rm -f "$map"' EXIT
 build=(--locked --release --target $target -Zbuild-std=core,alloc)
 # Sealing turns on a feature of `aes`. In one build with the programs with Bluetooth, they would get it too.
 seals="example-esp32-connect example-esp32-connect-test example-esp32-seal-test"
-# The test of core 1 turns on `second-core` of the packages that every program has.
-second_core=example-esp32-second-core-test
+# These turn on `second-core` of the packages that every program has.
+second_core="example-esp32-second-core-test example-esp32-second-core-bench"
 cargo +esp build "${build[@]}" --target-dir target/esp32 \
   $(printf '%s\n' $programs | grep -vxF "$(printf '%s\n' $seals $second_core)" | sed 's/^/-p /')
 cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $seals)
-cargo +esp build "${build[@]}" --target-dir target/esp32 -p $second_core
+cargo +esp build "${build[@]}" --target-dir target/esp32 $(printf ' -p %s' $second_core)
 
 for package in $programs; do
   packages=$(tree -p "$package")

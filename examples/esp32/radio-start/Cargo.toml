@@ -11,6 +11,10 @@ name = "example-esp32-radio-start"
 test = false
 bench = false
 
+[features]
+# Starts core 1 as well, which calculates all the time from code and constants in flash.
+second-core = ["auris-kernel-esp32/second-core"]
+
 [dependencies]
 auris = { workspace = true, features = ["esp32"] }
 auris-chip-esp32.workspace = true

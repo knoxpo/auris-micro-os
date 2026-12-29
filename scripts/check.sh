@@ -72,13 +72,18 @@ esp32() {
   local seals="auris-seal auris-protocol auris-connect example-esp32-connect example-esp32-connect-test example-esp32-seal-test"
   # Every crate in the workspace, except the tools for this computer. What seals messages is built alone, because it
   # turns on a feature of `aes`, and Cargo would give that to the other programs with Bluetooth in the same build too.
-  # So is the test of core 1, because it turns on `second-core` of the packages that every program has.
+  # So are the programs for core 1, because they turn on `second-core` of the packages that every program has. The radio
+  # beside core 1 is one of them only with a feature.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-schema \
-    $(printf ' --exclude %s' $seals) --exclude example-esp32-second-core-test \
+    $(printf ' --exclude %s' $seals) --exclude example-esp32-second-core-test --exclude example-esp32-second-core-bench \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     cargo +esp build --locked --release $(printf ' -p %s' $seals) \
       --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     cargo +esp build --locked --release -p example-esp32-second-core-test \
+      --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+    cargo +esp build --locked --release -p example-esp32-second-core-bench --features starts \
+      --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
+    cargo +esp build --locked --release -p example-esp32-radio-start --features second-core \
       --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     second_core_mistakes &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
