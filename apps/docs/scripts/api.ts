@@ -64,7 +64,9 @@ function commentAbove(lines: string[], at: number) {
   for (let i = at - 1; i >= 0; i--) {
     const line = lines[i].trim();
     if (line === '#[doc(hidden)]') return undefined;
-    if (line.startsWith('///')) comment.unshift(line.slice(3).replace(/^ /, ''));
+    // An attribute over several lines.
+    if (line === ')]') while (!lines[i].trim().startsWith('#[')) i--;
+    else if (line.startsWith('///')) comment.unshift(line.slice(3).replace(/^ /, ''));
     else if (!line.startsWith('#[')) break;
   }
   return clean(comment);
@@ -91,6 +93,21 @@ function declaration(lines: string[], at: number, kind: string) {
       }
     }
     return open.length ? [first, ...open, '}'].join('\n') : `${first} /* private */ }`;
+  }
+  if (kind === 'trait') {
+    // All methods with their comments, without what a method does by default.
+    const end = lines.indexOf(`${indent}}`, at);
+    let inBody = false;
+    const body = lines.slice(at + 1, end).flatMap((line) => {
+      const text = cut(line);
+      if (inBody) {
+        inBody = text !== '    }';
+        return [];
+      }
+      inBody = text.endsWith(' {');
+      return [text.replace(/ \{$/, ';')];
+    });
+    return [first, ...body, '}'].join('\n');
   }
   const end = lines.findIndex((line, i) => i >= at && /[{;]$/.test(line));
   return lines
@@ -219,6 +236,20 @@ export const expandIndex = (body: string, path: string, known: Known[], idOf: (p
 /** Everything that the `auris` package and the kernel hand out has to be on a reference page. */
 export function checkCoverage(known: Known[], texts: string) {
   const wiring = ['one_wire', 'pulse', 'pwm', 'spi', 'uart'].map((name) => `crates/auris/src/wiring/${name}.rs`);
+  // The kinds of devices are explained with their module, such as `light::v1::Light`.
+  const classes = {
+    'lib.rs': 'device',
+    'light/v1.rs': 'light::v1',
+    'light_sensor/v1.rs': 'light_sensor::v1',
+    'simulated.rs': 'simulated',
+    'check.rs': 'check',
+  };
+  for (const [file, module] of Object.entries(classes))
+    for (const line of linesOf(`crates/device/src/${file}`)) {
+      const name = /^pub/.test(line) && publicItem.exec(line)?.[2];
+      if (name && !known.some((entry) => entry.name === `${module}::${name}`))
+        throw new Error(`No reference page explains ${module}::${name} of crates/device/src/${file}`);
+    }
   for (const file of ['crates/auris/src/lib.rs', 'crates/auris/src/wiring.rs', ...wiring, 'crates/kernel/src/lib.rs']) {
     const code = linesOf(file).join('\n').replace(/#\[doc\(hidden\)\]\npub use[^;]+;/g, '');
     const names = [

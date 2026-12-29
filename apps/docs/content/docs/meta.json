@@ -138,7 +138,8 @@
           "title": "In a program",
           "pages": [
             "sdk/devices",
-            "drivers/serial-lines"
+            "drivers/serial-lines",
+            "drivers/device-classes"
           ]
         },
         {
@@ -152,6 +153,7 @@
           "pages": [
             "drivers/reference/index",
             "drivers/reference/devices",
+            "drivers/reference/device-classes",
             "drivers/reference/packages"
           ]
         }

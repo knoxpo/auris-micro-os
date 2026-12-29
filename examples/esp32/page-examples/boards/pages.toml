@@ -1,4 +1,4 @@
-# The devices that the pages about devices and serial lines use. Nobody has wired this board.
+# The devices that the pages about devices, serial lines and kinds of devices use. Nobody has wired this board.
 schema = 1
 
 [board]
@@ -69,3 +69,12 @@ bind = { bus = "onewire0" }
 driver = "auris-spi-device"
 bind = { bus = "spi2", cs = 33 }
 frequency_hz = 8000000
+
+[devices.light]
+driver = "auris-gpio-led"
+bind = { output = 14 }
+
+[devices.lamp]
+driver = "auris-pwm"
+bind = { output = 13 }
+frequency_hz = 1000

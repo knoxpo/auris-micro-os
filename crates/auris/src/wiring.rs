@@ -20,7 +20,7 @@ pub use auris_start_esp32::wiring::{
 pub use auris_start_esp32::wiring::{i2c_bus as __i2c_bus, pin as __pin};
 pub use auris_vl53l0x::{Distance, Reason as NoDistance};
 
-use crate::{Deadline, Duration, Instant, ThreadCx, TimedOut};
+use crate::{Deadline, Duration, Instant, ThreadCx, TimedOut, device::light};
 
 /// What a sensor measured, and when it was done. How old it may be is for the program to say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +124,21 @@ impl Light {
     pub fn is_on(&self) -> bool {
         self.0.is_on()
     }
+
+    /// For a program that takes any light, with the trait `Light` of `auris::device`.
+    pub fn in_thread(&mut self, _cx: &ThreadCx) -> impl light::v1::Light {
+        self
+    }
+}
+
+impl light::v1::Light for Light {
+    async fn turn(&mut self, on: bool) -> Result<(), crate::device::Error> {
+        self.0.turn(on).await
+    }
+
+    fn is_on(&self) -> Option<bool> {
+        light::v1::Light::is_on(&self.0)
+    }
 }
 
 /// A light that stands for a pump or a valve. Only for a light: nothing here makes it safe to
@@ -144,6 +159,21 @@ impl Indicator {
 
     pub fn is_on(&self) -> bool {
         self.0.is_on()
+    }
+
+    /// For a program that takes any light, with the trait `Light` of `auris::device`.
+    pub fn in_thread(&mut self, _cx: &ThreadCx) -> impl light::v1::Light {
+        self
+    }
+}
+
+impl light::v1::Light for Indicator {
+    async fn turn(&mut self, on: bool) -> Result<(), crate::device::Error> {
+        self.0.turn(on).await
+    }
+
+    fn is_on(&self) -> Option<bool> {
+        light::v1::Light::is_on(&self.0)
     }
 }
 

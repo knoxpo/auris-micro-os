@@ -2,10 +2,11 @@
 //! makes it safe to connect a motor, a pump or a valve. Uses no heap and no buffer.
 //!
 //! Unlike a status light, it goes off when the program drops it. A thread that ends with
-//! `ThreadCx::exit` drops nothing, so switch it off before that.
+//! `ThreadCx::exit` drops nothing, so switch it off before that. It provides `light.v1`.
 #![no_std]
 #![forbid(unsafe_code)]
 
+use auris_device::{Error, light::v1::Light};
 use auris_gpio_led::Led;
 use embedded_hal::digital::OutputPin;
 
@@ -28,6 +29,16 @@ impl<P: OutputPin> Indicator<P> {
     }
 }
 
+impl<P: OutputPin> Light for Indicator<P> {
+    async fn turn(&mut self, on: bool) -> Result<(), Error> {
+        self.0.turn(on).await
+    }
+
+    fn is_on(&self) -> Option<bool> {
+        Light::is_on(&self.0)
+    }
+}
+
 impl<P: OutputPin> Drop for Indicator<P> {
     fn drop(&mut self) {
         // Nobody is left to hear about an error.
@@ -37,37 +48,57 @@ impl<P: OutputPin> Drop for Indicator<P> {
 
 #[cfg(test)]
 mod tests {
-    use core::{cell::Cell, convert::Infallible};
+    use core::cell::Cell;
 
-    use embedded_hal::digital::ErrorType;
+    use auris_device::check;
+    use embedded_hal::digital::{ErrorKind, ErrorType};
 
     use super::*;
 
-    struct Pin<'a>(&'a Cell<bool>);
+    /// Its level, and whether it fails.
+    struct Pin<'a>(&'a Cell<bool>, &'a Cell<bool>);
     impl ErrorType for Pin<'_> {
-        type Error = Infallible;
+        type Error = ErrorKind;
     }
-    impl OutputPin for Pin<'_> {
-        fn set_low(&mut self) -> Result<(), Infallible> {
-            self.0.set(false);
+    impl Pin<'_> {
+        fn drive(&self, high: bool) -> Result<(), ErrorKind> {
+            if self.1.get() {
+                return Err(ErrorKind::Other);
+            }
+            self.0.set(high);
             Ok(())
         }
-        fn set_high(&mut self) -> Result<(), Infallible> {
-            self.0.set(true);
-            Ok(())
+    }
+    impl OutputPin for Pin<'_> {
+        fn set_low(&mut self) -> Result<(), ErrorKind> {
+            self.drive(false)
+        }
+        fn set_high(&mut self) -> Result<(), ErrorKind> {
+            self.drive(true)
         }
     }
 
     #[test]
     fn off_at_first_and_when_dropped() {
+        let works = Cell::new(false);
         for active_low in [false, true] {
             let level = Cell::new(!active_low);
-            let Ok(mut pump) = Indicator::new(Pin(&level), active_low);
+            let mut pump = Indicator::new(Pin(&level, &works), active_low).unwrap();
             assert!(!pump.is_on() && level.get() == active_low);
-            let Ok(()) = pump.set(true);
+            pump.set(true).unwrap();
             assert!(pump.is_on() && level.get() != active_low);
             drop(pump);
             assert_eq!(level.get(), active_low);
         }
+    }
+
+    #[test]
+    fn it_passes_the_checks_of_its_class() {
+        let (level, fails) = (Cell::new(false), Cell::new(false));
+        let new = || {
+            fails.set(false);
+            Indicator::new(Pin(&level, &fails), false).unwrap()
+        };
+        check::light(new, |_, broken| fails.set(broken), |_| level.get().into());
     }
 }

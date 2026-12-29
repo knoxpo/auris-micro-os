@@ -29,6 +29,7 @@ dependencies = [
  "auris-adc-voltage",
  "auris-async",
  "auris-crash",
+ "auris-device",
  "auris-ds18b20",
  "auris-gpio-button",
  "auris-gpio-led",
@@ -38,6 +39,7 @@ dependencies = [
  "auris-mock-indicator",
  "auris-one-wire",
  "auris-power",
+ "auris-pwm-led",
  "auris-start-esp32",
  "auris-supervisor",
  "auris-vl53l0x",
@@ -158,6 +160,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-device"
+version = "0.1.0-preview.1"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "auris-ds18b20"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -176,6 +186,7 @@ dependencies = [
 name = "auris-gpio-led"
 version = "0.1.0-preview.1"
 dependencies = [
+ "auris-device",
  "embedded-hal 1.0.0",
 ]
 
@@ -222,6 +233,7 @@ dependencies = [
 name = "auris-mock-indicator"
 version = "0.1.0-preview.1"
 dependencies = [
+ "auris-device",
  "auris-gpio-led",
  "embedded-hal 1.0.0",
 ]
@@ -272,6 +284,14 @@ dependencies = [
 [[package]]
 name = "auris-power"
 version = "0.1.0-preview.1"
+
+[[package]]
+name = "auris-pwm-led"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
+]
 
 [[package]]
 name = "auris-radio-esp32"
@@ -1062,6 +1082,7 @@ name = "example-esp32-page-examples"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
+ "auris-pwm-led",
 ]
 
 [[package]]

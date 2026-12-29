@@ -332,3 +332,21 @@ pub use embedded_io;
 // same to the byte.
 #[cfg(feature = "log")]
 pub mod log;
+
+/// One interface for each kind of device, such as a light, whatever part is behind it. A program that uses
+/// it stays the same with another part.
+///
+/// ```
+/// # fn main() {}
+/// use auris::device::{Error, light::v1::Light, wait};
+///
+/// /// Works with every light: on a pin, or on a PWM output.
+/// fn blink(lamp: &mut impl Light, times: u32) -> Result<(), Error> {
+///     for _ in 0..times {
+///         wait(lamp.turn(true))?;
+///         wait(lamp.turn(false))?;
+///     }
+///     Ok(())
+/// }
+/// ```
+pub use auris_device as device;

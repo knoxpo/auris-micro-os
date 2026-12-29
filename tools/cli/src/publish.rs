@@ -64,10 +64,10 @@ static STOP: AtomicBool = AtomicBool::new(false);
 #[rustfmt::skip]
 const AURIS: &[&str] = &[
     "auris", "auris-adc-voltage", "auris-async", "auris-bluetooth", "auris-board", "auris-boot",
-    "auris-bootloader-esp32", "auris-c", "auris-chip-esp32", "auris-cli", "auris-crash", "auris-ds18b20",
-    "auris-gpio-button", "auris-gpio-led", "auris-kernel", "auris-kernel-esp32", "auris-link", "auris-log",
-    "auris-macros", "auris-mock-indicator", "auris-one-wire", "auris-ota", "auris-ota-link", "auris-pack",
-    "auris-power", "auris-radio-esp32", "auris-runtime-esp32", "auris-shell", "auris-sht3x",
+    "auris-bootloader-esp32", "auris-c", "auris-chip-esp32", "auris-cli", "auris-crash", "auris-device",
+    "auris-ds18b20", "auris-gpio-button", "auris-gpio-led", "auris-kernel", "auris-kernel-esp32", "auris-link",
+    "auris-log", "auris-macros", "auris-mock-indicator", "auris-one-wire", "auris-ota", "auris-ota-link", "auris-pack",
+    "auris-power", "auris-pwm-led", "auris-radio-esp32", "auris-runtime-esp32", "auris-shell", "auris-sht3x",
     "auris-signature", "auris-start-esp32", "auris-storage", "auris-supervisor", "auris-vl53l0x",
     "example-esp32-async-test", "example-esp32-bare-start", "example-esp32-bench",
     "example-esp32-benchmark", "example-esp32-bluetooth", "example-esp32-board-test",

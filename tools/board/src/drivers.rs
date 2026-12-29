@@ -212,13 +212,23 @@ mod tests {
         "auris-pulse-input",
     ];
 
+    /// Made for version 2 of the driver interface, which nothing here knows yet. So it has no metadata, and
+    /// no board file can name it.
+    const NOT_YET: &str = "pwm-led";
+
     #[test]
     fn the_metadata_of_each_driver_package_agrees() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../drivers");
         let mut found = BTreeSet::from(WITHOUT_PACKAGE.map(str::to_owned));
         for package in fs::read_dir(folder).unwrap() {
-            let file = package.unwrap().path().join("Cargo.toml");
+            let package = package.unwrap();
+            let file = package.path().join("Cargo.toml");
             let text = fs::read_to_string(&file).unwrap();
+            if package.file_name() == NOT_YET {
+                assert!(!text.contains("\n[package.metadata.auris]"));
+                assert!(!DRIVERS.iter().any(|d| d.name.ends_with(NOT_YET)));
+                continue;
+            }
             let name = file.display().to_string();
             let package = Package::read(&name, text).unwrap_or_else(|p| panic!("{p}"));
             let Kind::Driver { bind, .. } = package.kind else {

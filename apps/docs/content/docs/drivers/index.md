@@ -1,10 +1,11 @@
 ---
-description: What a driver is in Auris, the six that come with it, and how far each was tested.
+description: What a driver is in Auris, the seven that come with it, and how far each was tested.
 branch: main
 code:
   - drivers/gpio-button/src/lib.rs
   - drivers/gpio-led/src/lib.rs
   - drivers/mock-indicator/src/lib.rs
+  - drivers/pwm-led/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
   - drivers/ds18b20/src/lib.rs
@@ -33,6 +34,7 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 | `auris-gpio-button` | A button | A pin |
 | `auris-gpio-led` | A light, on or off | A pin |
 | `auris-mock-indicator` | A light that stands for a pump or a valve on a test bench | A pin |
+| `auris-pwm-led` | A light with a brightness. The board file cannot name it yet, so [the program makes it](device-classes.md#a-light-with-a-brightness) | A PWM output |
 | `auris-vl53l0x` | The distance sensor VL53L0X | I2C |
 | `auris-adc-voltage` | A voltage, also behind two resistors | Readings of the ADC |
 | `auris-ds18b20` | The temperature sensor DS18B20 | 1-Wire |
@@ -41,11 +43,11 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 
 [PWM](../sdk/devices.md#pwm) and [pulse inputs](../sdk/devices.md#pulses) are pins with a setting, so they are part of the system and no packages.
 
-[Devices](../sdk/devices.md) shows how to use each of them.
+[Devices](../sdk/devices.md) shows how to use each of them. With [kinds of devices](device-classes.md), a program for a light works with every light.
 
 ## A part without a driver here
 
-The board file accepts only the drivers in this list, `auris-pwm`, `auris-pulse-input`, `auris-i2c-device` and `auris-spi-device`. The last two stand for any other part on a bus:
+The board file accepts only the drivers in this list without `auris-pwm-led`, and `auris-pwm`, `auris-pulse-input`, `auris-i2c-device` and `auris-spi-device`. The last two stand for any other part on a bus:
 
 - `auris-i2c-device` gives your program the I2C bus and the address. A driver that takes the `I2c` trait of `embedded-hal` 1.0 can use it. See [any other device on a bus](../sdk/devices.md#any-other-device-on-a-bus).
 - `auris-spi-device` does the same for a part on SPI, with the `SpiDevice` trait. See [a device on SPI](../sdk/devices.md#a-device-on-spi). No real part was tried yet.

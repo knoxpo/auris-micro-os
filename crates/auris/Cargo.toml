@@ -21,6 +21,9 @@ update = ["auris-start-esp32?/update"]
 shell = ["auris-start-esp32?/shell"]
 # The module `log`, whose messages are short on the cable, because their texts stay on the computer.
 log = ["dep:auris-log", "auris-start-esp32?/log"]
+# Pretended devices in `auris::device`, and the tests that every driver has to pass. Only for tests on the
+# computer.
+simulated = ["auris-device/simulated"]
 # Async tasks inside a thread, an async main, and the packages of the Embassy project that they need.
 async = [
     "auris-macros/async",
@@ -47,6 +50,7 @@ required-features = ["async"]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
 auris-crash.workspace = true
+auris-device.workspace = true
 auris-ds18b20.workspace = true
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true
@@ -67,4 +71,5 @@ embedded-hal.workspace = true
 embedded-io.workspace = true
 
 [dev-dependencies]
+auris-pwm-led.workspace = true
 critical-section.workspace = true

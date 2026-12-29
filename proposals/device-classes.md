@@ -1,8 +1,8 @@
 # Proposal: one interface for each kind of device
 
 Status: **agreed on 29 December 2026**, with the recommendation in each of the [twelve decisions](#open-decisions) at the
-end. Nothing of it is built yet. The main points were [tried in code](#what-was-tried) outside this
-repository, only on the computer and in the emulator. **No real sensor and no real light was used.**
+end. [Step 1](#step-1-as-built) is built, the others are not. Before that, the main points were [tried in
+code](#what-was-tried) outside this repository, only on the computer and in the emulator. **No real sensor and no real light was used.**
 
 ## What it is for
 
@@ -506,6 +506,45 @@ The number of the wrong model, and `signal` and `ambient` of the distance, are o
 | 7 | Temperature, humidity and distance | `auris-ds18b20` and `auris-vl53l0x` have their class, and all programs of today build without a change |
 
 Version 1.0 of the crate is published only after step 6. Until then it can change, and so can the drivers.
+
+### Step 1 as built
+
+`crates/device`, the feature `simulated`, `auris::device`, the traits on `Light` and `Indicator` with `in_thread`, and the
+driver `drivers/pwm-led`. The test `crates/auris/tests/devices.rs` runs one program with an LED on a pin, the indicator
+and an LED on PWM. `hello` and `buttons` are the same to the byte as before. One
+program for each kind of light also ran in the emulator, where every order was accepted. **All of it is only simulated.**
+
+The common tests were tried with drivers that break one rule on purpose, 16 kinds of faults for a light, 4 for a row of
+lights and 12 for a light sensor. They found every one.
+
+Flash on the ESP32, from programs that turn one light on and off, or also change its brightness. "Direct" and "class"
+differ only in the calls. No program reserves more RAM through the class.
+
+| | Micro, direct | Class | Nano, direct | Class |
+|---|---|---|---|---|
+| `Light` of today, through its trait | 42,564 | +0 | 38,268 | +0 |
+| The same with `in_thread` | 42,564 | +16 | 38,268 | +16 |
+| `auris-pwm-led`, on and off | 42,596 | +72 | 38,308 | +72 |
+| `auris-pwm-led` with `Dim` | 42,648 | +92 | 38,360 | +80 |
+
+These cannot be compared with the table [above](#what-it-costs): there the direct calls stood in `main`, and here they are
+in a function of their own, as the ones through the class are.
+
+Building showed some details that this page did not have, or had wrong. No decision changes with them:
+
+- A part on I2C that answers to its address and then refuses a byte is `Bus`. Only a part that does not answer to its
+  address is `NoAnswer`.
+- `in_thread` takes `&mut self`, so the program lends the device and has it again afterwards.
+- Before the first `turn`, `set_brightness` and `set_color` are only kept and send nothing. Otherwise they would have to
+  guess whether the light is on.
+- `is_on` of today's `Light` still says what was set last, also after an error. Only `is_on` of the trait is `None` then.
+  Both have the same name, and the one of the type wins in `board.light.is_on()`.
+- `Lights::write` refuses lights that are not there with `Unsupported`, and then changes nothing.
+- A check takes three functions about the simulated part: one makes a new driver, one makes the part fail, and one says
+  what comes out of it or what falls on it.
+- `Wanted` holds what the program wanted and what was accepted, so that not every driver does it by itself.
+- `auris-pwm-led` has no `[package.metadata.auris]` yet, because the tools of today refuse `adi = 2`. So no board file can
+  name it before step 2, and a program makes it itself.
 
 ## Open decisions
 

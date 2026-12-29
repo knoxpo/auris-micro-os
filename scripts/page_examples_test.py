@@ -1,4 +1,4 @@
-"""Checks that every Rust example of two pages of the documentation is in the program page-examples, word
+"""Checks that every Rust example of three pages of the documentation is in the program page-examples, word
 for word. That program is built for the ESP32 with the others, so the examples on these pages compile."""
 import re, sys
 
@@ -6,6 +6,7 @@ PROGRAM = "examples/esp32/page-examples/src/"
 PAGES = {
     "apps/docs/content/docs/sdk/devices.md": "main.rs",
     "apps/docs/content/docs/drivers/serial-lines.md": "serial_lines.rs",
+    "apps/docs/content/docs/drivers/device-classes.md": "device_classes.rs",
 }
 
 

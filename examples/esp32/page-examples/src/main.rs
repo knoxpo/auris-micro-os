@@ -1,5 +1,5 @@
-//! The Rust examples of two pages of the documentation, so that they compile: `sdk/devices.md` and
-//! `drivers/serial-lines.md`. `scripts/page_examples_test.py` checks that every one of them is here, word
+//! The Rust examples of three pages of the documentation, so that they compile: `sdk/devices.md`,
+//! `drivers/serial-lines.md` and `drivers/device-classes.md`. `scripts/page_examples_test.py` checks that every one of them is here, word
 //! for word. Nothing here is meant to run.
 #![no_std]
 #![no_main]
@@ -13,6 +13,7 @@ use auris::{
     wiring::{I2cError, OneWireError, PulseError, SpiError},
 };
 
+mod device_classes;
 mod serial_lines;
 
 auris::board!();
@@ -31,6 +32,8 @@ fn pages(cx: ThreadCx) -> ! {
     println!("{:?}", spi(&cx, &mut board));
     println!("{:?}", serial_lines::ask(&cx, &mut board.uart1));
     println!("{:?}", serial_lines::first_four(&cx, &mut board.uart1));
+    println!("{:?}", device_classes::pin(&cx, &mut board));
+    println!("{:?}", device_classes::pwm(&cx, board.lamp));
     cx.exit()
 }
 

@@ -11,6 +11,7 @@ publish.workspace = true
 schema = 1
 kind = "driver"
 adi = 1
+provides = ["light.v1"]
 stack_bytes = 32
 heap = false
 
@@ -21,5 +22,9 @@ type = "gpio-output"
 doctest = false
 
 [dependencies]
+auris-device.workspace = true
 auris-gpio-led.workspace = true
 embedded-hal.workspace = true
+
+[dev-dependencies]
+auris-device = { workspace = true, features = ["simulated"] }

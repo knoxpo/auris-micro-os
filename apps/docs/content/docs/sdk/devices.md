@@ -42,7 +42,9 @@ if board.bell.next(&cx, Deadline::NEVER) == Ok(ButtonEvent::Pressed) {
 
 ## Lights
 
-`set(true)` and `set(false)` switch it, and `is_on()` says what was set last. There is no brightness. For that, use [PWM](#pwm).
+`set(true)` and `set(false)` switch it, and `is_on()` says what was set last. There is no brightness. For that, use [PWM](#pwm), or [a light on a PWM output](../drivers/device-classes.md#a-light-with-a-brightness).
+
+A program that should work with any light uses [`in_thread`](../drivers/device-classes.md) instead.
 
 `Indicator` works the same and stands for a pump or a valve on a test bench. **It is only for a light.** Nothing here makes it safe to connect a real pump, valve or motor.
 

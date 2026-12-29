@@ -46,6 +46,7 @@ auris::app!(PUMP);
 | Module | What is in it |
 |---|---|
 | `auris::wiring` | The types of [devices and buses](../../drivers/reference/devices.md) |
+| `auris::device` | [One interface for each kind of device](../../drivers/reference/device-classes.md) of the package `auris-device` |
 | `auris::embedded_hal` | The common traits for pins and buses of the package `embedded-hal` 1.0. A driver that you bring takes these |
 | `auris::embedded_io` | The common traits for [serial lines](../../drivers/serial-lines.md#with-other-packages) of the package `embedded-io` 0.7 |
 | `auris::log` | [Log messages](log.md) whose texts stay on the computer |

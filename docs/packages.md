@@ -80,7 +80,9 @@ those that a package has, and `uses` those that it calls. If a package uses `clo
 has only `clock.v1`, the build stops. If no package provides it at all, the build goes on, because the
 program itself may do that.
 
-Auris has no such interface of its own yet, so its packages list none.
+Auris has the first ones for lights and light sensors, in `crates/device`. A light on a pin,
+`auris-gpio-led`, provides `light.v1`. [Kinds of devices](../apps/docs/content/docs/drivers/device-classes.md)
+lists them all. A board file cannot ask for an interface yet.
 
 ## Checks
 

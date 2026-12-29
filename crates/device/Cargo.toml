@@ -1,0 +1,20 @@
+[package]
+name = "auris-device"
+description = "What every light sensor, light and other kind of device has in common, for programs and for drivers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Not the MPL of the system, because everybody who writes a driver depends on it.
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[features]
+# Pretended devices, and the tests that every driver has to pass. Only for tests on the computer.
+simulated = []
+
+[lib]
+doctest = false
+
+[dependencies]
+embedded-hal.workspace = true
+embedded-hal-async.workspace = true

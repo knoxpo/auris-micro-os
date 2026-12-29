@@ -27,6 +27,7 @@ along.
 | Files | Licence |
 |---|---|
 | `examples/`, `boards/`, `tools/cli/template/`, what `auris new` writes, and the code shown in the documentation | [MIT](examples/LICENSE-MIT) or [Apache-2.0](examples/LICENSE-APACHE), as you like. They are there to start your own work from |
+| `crates/device/`, the interfaces for each kind of device | [MIT](examples/LICENSE-MIT) or [Apache-2.0](examples/LICENSE-APACHE), as you like, so that every driver can use them, also a closed one |
 | `ports/esp32/radio/` | MIT or Apache-2.0, as in [the packages it comes from](ports/esp32/radio/ORIGIN.md). The closed libraries of Espressif have their own terms |
 | `spikes/radio-size/` | MIT, as in [the examples it comes from](spikes/radio-size/LICENSES.md) |
 | The parts of `apps/docs/` that come from [Joinbud](https://github.com/knoxpo/joinbud) | MIT or Apache-2.0 |
