@@ -15,8 +15,8 @@ use common::{
 };
 
 /// The Bluetooth keys of the phone in this connection. Each has its own address.
-fn result_bond(connection: u32) -> [u8; 40] {
-    let mut bond = [7; 40];
+fn result_bond(connection: u32) -> [u8; 47] {
+    let mut bond = [7; 47];
     bond[2] = connection as u8;
     bond
 }

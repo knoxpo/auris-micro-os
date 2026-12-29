@@ -88,8 +88,8 @@ static SECOND_MESSAGE: [u8; SECOND_PROVE] = known("second_prove");
 static NUMBER: [u8; 32] = known("device_number");
 static KNOWN_TO_APP: [u8; 32] = known("to_app");
 /// No two words are the same, so that the search knows them.
-const fn numbers(mix: u8) -> [u8; 40] {
-    let mut bond = [0; 40];
+const fn numbers(mix: u8) -> [u8; 47] {
+    let mut bond = [0; 47];
     let mut n = 0;
     while n < 40 {
         bond[n] = (n as u8).wrapping_mul(73) ^ mix;
@@ -97,8 +97,8 @@ const fn numbers(mix: u8) -> [u8; 40] {
     }
     bond
 }
-const BOND: [u8; 40] = numbers(0xB6);
-const NEW_BOND: [u8; 40] = numbers(0x3D);
+const BOND: [u8; 47] = numbers(0xB6);
+const NEW_BOND: [u8; 47] = numbers(0x3D);
 
 /// The phone key as HMAC takes it.
 const fn padded(pad: u8) -> [u8; 32] {

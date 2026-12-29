@@ -138,7 +138,7 @@ impl Proved {
         storage: &mut Storage,
         flash: &mut F,
         taken: Option<usize>,
-        bond: &[u8; 40],
+        bond: &[u8; 47],
     ) -> Result<(), Refusal> {
         apart(|| {
             let mut phones = NOBODY;

@@ -138,6 +138,9 @@ impl Packets {
     }
 }
 
+/// The phone has got what the device told it, and says so. The host keeps this to itself.
+pub(crate) const CONFIRMS: u8 = 0x1E;
+
 /// Whether the host passes a message about values of this kind on to the program, and whether it wants an
 /// answer. It answers all others by itself.
 pub(crate) fn wants_answer(kind: u8) -> Option<bool> {

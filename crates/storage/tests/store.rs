@@ -701,20 +701,20 @@ fn a_full_program_leaves_the_system_its_room_in_each_profile() {
                 .count() as u16;
             for n in 0..60 {
                 for id in 0..4 {
-                    s.set(&mut f, &key(system, id), &[n; 89]).unwrap();
+                    s.set(&mut f, &key(system, id), &[n; 96]).unwrap();
                 }
                 s.set(&mut f, &key(APP, 0), &[n; 256][..length]).unwrap();
             }
             // Not more than its own part.
             assert_eq!(
-                s.set(&mut f, &key(system, 9), &[0; 89]),
+                s.set(&mut f, &key(system, 9), &[0; 96]),
                 Err(Error::Full),
                 "{} {kind:?}",
                 profile.name
             );
             let s = Storage::open(&mut f, &layout).unwrap();
             for id in 0..4 {
-                assert_eq!(get(&s, &mut f, &key(system, id)), Ok(Some(vec![59; 89])));
+                assert_eq!(get(&s, &mut f, &key(system, id)), Ok(Some(vec![59; 96])));
             }
             for id in 1..full {
                 assert_eq!(get(&s, &mut f, &key(APP, id)), Ok(Some(vec![7; length])));

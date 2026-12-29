@@ -526,8 +526,13 @@ fn phone_with<F: Flash>(
 ) -> Result<Option<PhoneId>, Refusal> {
     let mut known = NOBODY;
     auris_pairing::read_known(storage, flash, &mut known).map_err(|_| Refusal::Failed)?;
-    let phone = known.iter().flatten().find(|phone| phone.bond == *bond);
-    Ok(phone.map(|phone| phone.id))
+    let Some(key) = Key::from_bytes(bond) else {
+        return Ok(None);
+    };
+    let is_it = |phone: &&Known| {
+        Key::from_bytes(&phone.bond).is_some_and(|stored| stored.is_same_phone(&key))
+    };
+    Ok(known.iter().flatten().find(is_it).map(|phone| phone.id))
 }
 
 fn now_ms() -> u64 {

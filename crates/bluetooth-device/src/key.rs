@@ -1,12 +1,14 @@
 //! The key of a phone, as a program stores it.
 
-use core::fmt;
+use core::{fmt, ops::Range};
 
 use trouble_host::prelude::*;
 use zeroize::Zeroize;
 
 /// What a device keeps of a phone, so that the phone can come back without pairing: its real address, the
 /// key that tells its changing addresses, and the key that encrypts a connection. The two keys are secret.
+/// Also which layout of the values it knows, so that a device can tell it about a new one.
+///
 /// Store them where nothing else reads them, and never print them.
 ///
 /// It fits into `bond` of the package `auris-pairing`.
@@ -15,10 +17,16 @@ pub struct Key([u8; Key::SIZE]);
 
 /// The first byte, so that a later version can have another format, and empty bytes are no key.
 const FORMAT: u8 = 1;
+const SECRET: Range<usize> = 24..40;
+const LAYOUT: Range<usize> = SECRET.end..Key::SIZE;
+
+/// The first bytes of the hash of a layout. With one more, the record of a phone would take 16 bytes more in flash.
+/// All zero stands for a phone that does not want to hear of a change.
+pub(crate) type Layout = [u8; 7];
 
 impl Key {
     /// How many bytes a stored key has.
-    pub const SIZE: usize = 40;
+    pub const SIZE: usize = 47;
 
     /// `None` if a device could not recognise the phone, because it has not told its real address.
     pub(crate) fn new(identity: &Identity, secret: [u8; 16]) -> Option<Self> {
@@ -29,8 +37,20 @@ impl Key {
         bytes[2..8].copy_from_slice(identity.addr.addr.raw());
         let resolving_key = identity.irk.map(IdentityResolvingKey::to_le_bytes);
         bytes[8..24].copy_from_slice(&resolving_key.unwrap_or_default());
-        bytes[24..].copy_from_slice(&secret);
+        bytes[SECRET].copy_from_slice(&secret);
         Self::from_bytes(&bytes)
+    }
+
+    /// The layout that the phone knew when this was stored.
+    pub(crate) fn layout(&self) -> Layout {
+        let mut layout = Layout::default();
+        layout.copy_from_slice(&self.0[LAYOUT]);
+        layout
+    }
+
+    pub(crate) fn with_layout(mut self, layout: Layout) -> Self {
+        self.0[LAYOUT].copy_from_slice(&layout);
+        self
     }
 
     /// `None` if this is no key, for example because all bytes are zero.
@@ -44,6 +64,11 @@ impl Key {
     /// The bytes to store. They are secret: who has them can come in as this phone.
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         self.0
+    }
+
+    /// Whether both are the same keys of the same phone. The layout that it knows may differ.
+    pub fn is_same_phone(&self, other: &Self) -> bool {
+        self.0[..LAYOUT.start] == other.0[..LAYOUT.start]
     }
 
     pub(crate) fn identity(&self) -> Identity {

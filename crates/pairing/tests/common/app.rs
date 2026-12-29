@@ -116,7 +116,7 @@ pub fn finish<F: Flash>(
     (storage, flash): (&mut Storage, &mut F),
     connection: u32,
     number: u8,
-    bond: &[u8; 40],
+    bond: &[u8; 47],
     now: u64,
 ) -> Result<Paired, Refusal> {
     static CONFIRMS: LazyLock<Mutex<Confirms>> = LazyLock::new(Mutex::default);

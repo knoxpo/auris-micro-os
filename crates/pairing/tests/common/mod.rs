@@ -43,8 +43,8 @@ pub fn id(n: u8) -> PhoneId {
 }
 
 /// The Bluetooth keys of a phone.
-pub fn bond(n: u8) -> [u8; 40] {
-    [n ^ 0xAA; 40]
+pub fn bond(n: u8) -> [u8; 47] {
+    [n ^ 0xAA; 47]
 }
 
 /// The key that this phone has. It is that of its first proof, and the same after each other one.

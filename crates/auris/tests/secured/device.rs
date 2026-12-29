@@ -8,7 +8,7 @@ use std::{
 };
 
 use auris::{
-    bluetooth::{self, Bluetooth, Device},
+    bluetooth::{self, __private::Services, Bluetooth, Device},
     connect::{
         Asked, Connect, Desk, DeviceId, Door, Ended, News, Next,
         protocol::auris::{Device as About, Reason, Request, Role},
@@ -210,14 +210,26 @@ pub struct Secured {
     connect: Connect,
 }
 
-type SecuredDevice<'d> = Device<'d, Secured, Controller<'static>>;
+/// The same after an update of the program, which has one more service.
+#[bluetooth::device(name = "Secured", connections = 2, remember)]
+struct Updated {
+    connect: Connect,
+    #[allow(dead_code, reason = "phones only see that it is there")]
+    battery: Battery,
+}
+
+#[bluetooth::service(uuid = 0x180F)]
+struct Battery {
+    #[value(uuid = 0x2A19, read, initial = 42)]
+    level: u8,
+}
 
 /// What the program did for a phone, and the role that the phone had.
 pub type Did = (Role, &'static str);
 
-pub struct World<'w, 'd> {
+pub struct World<'w> {
     pub air: &'static Air,
-    device: &'w SecuredDevice<'d>,
+    connect: &'w Connect,
     desk: &'static Desk,
     pub did: RefCell<Vec<Did>>,
     ended: RefCell<Vec<Ended>>,
@@ -232,7 +244,7 @@ pub struct World<'w, 'd> {
     pub sleeps_for_users: Cell<bool>,
 }
 
-impl World<'_, '_> {
+impl World<'_> {
     /// Somebody presses the button at the device.
     pub async fn button(&self) {
         BUTTON.signal(());
@@ -264,11 +276,10 @@ impl World<'_, '_> {
         self.desk.name().as_str().into()
     }
 
-    async fn serve(&self) {
+    async fn serve<S: Services>(&self, device: &Device<'_, S, Controller<'static>>) {
         loop {
-            let phone = self.device.advertise().await.unwrap();
-            let device = self.device;
-            let mut session = device.connect.session(phone, messages::VERSION, self.desk);
+            let phone = device.advertise().await.unwrap();
+            let mut session = self.connect.session(phone, messages::VERSION, self.desk);
             let ended = loop {
                 while self.sleeps.get()
                     || self.sleeps_for_users.get() && session.connection().role() == Role::User
@@ -344,47 +355,79 @@ pub const READING: u8 = 0x5C;
 pub async fn device(
     disk: Disk,
     air: &'static Air,
-    work: impl AsyncFnOnce(&World<'_, '_>),
+    work: impl AsyncFnOnce(&World<'_>),
 ) -> (Disk, bool) {
+    let desk = start(disk);
+    let bluetooth = Bluetooth::new(air.controller(0));
+    let all =
+        async |device: &Device<'_, Secured, _>| all(device, &device.connect, desk, air, work).await;
+    let is_done = Box::pin(Secured::run(bluetooth, all)).await;
+    stop(is_done.expect("the host of the device has ended")).await
+}
+
+/// The same with [`Updated`].
+pub async fn updated(
+    disk: Disk,
+    air: &'static Air,
+    work: impl AsyncFnOnce(&World<'_>),
+) -> (Disk, bool) {
+    let desk = start(disk);
+    let bluetooth = Bluetooth::new(air.controller(0));
+    let all =
+        async |device: &Device<'_, Updated, _>| all(device, &device.connect, desk, air, work).await;
+    let is_done = Box::pin(Updated::run(bluetooth, all)).await;
+    stop(is_done.expect("the host of the device has ended")).await
+}
+
+fn start(disk: Disk) -> &'static Desk {
     let desk: &'static Desk = Box::leak(Box::new(Desk::new()));
     for wake in [&CUT, &STOP, &BUTTON, &PRESSED, &RESET, &RESET_DONE] {
         wake.reset();
     }
     NEWS.lock().unwrap().clear();
     JOB.signal(Job { desk, disk });
-    let mut is_done = false;
-    let all = async |device: &SecuredDevice<'_>| {
-        let world = World {
-            air,
-            device,
-            desk,
-            did: RefCell::default(),
-            ended: RefCell::default(),
-            reads: Cell::new(false),
-            only_waits: Cell::new(false),
-            sleeps: Cell::new(false),
-            sleeps_for_users: Cell::new(false),
-        };
-        let run = async {
-            desk.ready(device).await;
-            join3(world.serve(), world.serve(), desk.keep(device)).await;
-        };
-        let work = async {
-            work(&world).await;
-            is_done = true;
-        };
-        select(Box::pin(run), select(CUT.wait(), Box::pin(work))).await;
-    };
-    Box::pin(Secured::run(Bluetooth::new(air.controller(0)), all))
-        .await
-        .expect("the host of the device has ended");
+    desk
+}
+
+async fn stop(is_done: bool) -> (Disk, bool) {
     STOP.signal(());
     let disk = BACK.wait().await;
     (Disk::on(disk.sim), is_done)
 }
 
+async fn all<S: Services>(
+    device: &Device<'_, S, Controller<'static>>,
+    connect: &Connect,
+    desk: &'static Desk,
+    air: &'static Air,
+    work: impl AsyncFnOnce(&World<'_>),
+) -> bool {
+    let world = World {
+        air,
+        connect,
+        desk,
+        did: RefCell::default(),
+        ended: RefCell::default(),
+        reads: Cell::new(false),
+        only_waits: Cell::new(false),
+        sleeps: Cell::new(false),
+        sleeps_for_users: Cell::new(false),
+    };
+    let run = async {
+        desk.ready(device).await;
+        join3(world.serve(device), world.serve(device), desk.keep(device)).await;
+    };
+    let mut is_done = false;
+    let work = async {
+        work(&world).await;
+        is_done = true;
+    };
+    select(Box::pin(run), select(CUT.wait(), Box::pin(work))).await;
+    is_done
+}
+
 /// A device that nobody has used, with this controller.
-pub async fn fresh(work: impl AsyncFnOnce(&World<'_, '_>)) -> Disk {
+pub async fn fresh(work: impl AsyncFnOnce(&World<'_>)) -> Disk {
     let (disk, is_done) = device(Disk::new(), air(), work).await;
     assert!(is_done);
     disk
