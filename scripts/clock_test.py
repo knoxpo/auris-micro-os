@@ -97,6 +97,8 @@ class Watch:
     def __init__(self, device):
         self.device, self.rest, self.between = device, b"", None
         self.lines, self.answers, self.last = [], [], None
+        # The last time before the latest start.
+        self.before = None
 
     def read(self, seconds):
         for byte in self.device.read(seconds):
@@ -123,6 +125,8 @@ class Watch:
             self.last = (time.time(), int(match[1]), int(match[2]), int(match[3]), match[4])
         elif line:
             print(line, flush=True)
+        if line.startswith("clock test, the time is"):
+            self.before = self.last
         self.lines.append(line)
 
     def until(self, what, done, seconds):
@@ -238,8 +242,10 @@ def with_shell():
         check(after[4] == "Network", "after a restart it knows who set it", after)
         agree("the time goes on through a restart", before, after)
         watch.line("clock test, the time is known", 60)
+        before, set_to = after, watch.before
         after = watch.next_time()
-        agree("the time goes on through a crash", before, after)
+        check(3_590_000 < set_to[1] - before[1] < 3_660_000, "the network has set it an hour ahead", (before, set_to))
+        agree("that goes on through a crash", set_to, after)
 
         by_auris(device, watch)
         watch.check_end("with the shell", crashes=1)
@@ -317,6 +323,9 @@ def asleep():
         watch.line("clock test, the time is known", 90)
         light = [int(ms) for line in watch.lines for ms in re.findall(r"slept (\d+) ms", line)]
         check(light and light[-1] >= 5_000, "it was in light sleep before", light[-3:])
+        # The slow clock may be 5 % off, and the crystal hardly at all. So the device has to be less sure now.
+        grown = watch.before[3] - before[3]
+        check(grown > 0.04 * light[-1], "it knows that the time got worse in light sleep", (grown, light[-1]))
         agree("the time goes on through light and deep sleep", before, watch.next_time())
         end = time.monotonic() + seconds
         while time.monotonic() < end:

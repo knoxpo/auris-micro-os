@@ -240,8 +240,17 @@ fn test(cx: ThreadCx) -> ! {
         #[cfg(feature = "shell")]
         {
             turns += 1;
-            if was_known && turns == 3 && auris::crash_record(&cx, 0).is_none() {
-                panic!("made for this test");
+            if was_known && auris::crash_record(&cx, 0).is_none() {
+                match turns {
+                    // The next start has to know this, although nobody said goodbye.
+                    2 => {
+                        let now = clock::now().expect("it was known");
+                        connect(&cx, true, moved(now, HOUR_MS as i64));
+                        disconnect(&cx);
+                    }
+                    3 => panic!("made for this test"),
+                    _ => {}
+                }
             }
         }
         // Without the shell, it sleeps as soon as nothing came over the cable for a while.
