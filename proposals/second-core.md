@@ -511,7 +511,8 @@ The one-core kernel has not finished its own 24-hour run (K-02). That comes firs
 
 For step 1, `second-core-test` has passed in the emulator for: the start, right sums with atomics, the clock, a stop for each flash window, two
 threads with windows, a core that does not park, panics and faults on each core, panics on both at once, and restarts by each core. It ran 17 starts in a row.
-A program changed on purpose, which asks core 1 to park before it holds back thread switches, failed there. **Nothing of it has run on the board**, and the
+Two versions changed on purpose failed there: one that asks core 1 to park before it holds back thread switches, and one that never asks.
+**Nothing of it has run on the board**, and the
 other rows of step 1 have no test yet: the pattern test of the ROM's old RAM, lost signals, and fault 3.15.
 
 "Emulator" means that a test can run there. It does not mean that it proves the rule on the chip.

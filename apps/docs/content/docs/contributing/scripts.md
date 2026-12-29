@@ -26,7 +26,7 @@ code:
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
 | `scripts/emulator.sh pairing-stack 60 "pairing-stack: ok"` | Measures that stack, with two Bluetooth hosts and no radio |
 | `scripts/emulator.sh seal-test 120 "seal tests done"` | Looks for keys and texts that sealing leaves in the memory, and counts its instructions |
-| `scripts/emulator.sh second-core-test 180 "second core tests done"` | Runs a function on [the second core](../kernel/second-core.md), and lets each core fail and restart |
+| `scripts/emulator.sh second-core-test 300 "second core tests done"` | Runs a function on [the second core](../kernel/second-core.md), and lets each core fail and restart |
 | `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
@@ -60,7 +60,7 @@ code:
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
-| `scripts/run.sh second-core-test 180 "second core tests done"` | [The second core](../kernel/second-core.md), with nothing wired to the board. Restarts 33 times. **It has not run on a board yet** |
+| `scripts/run.sh second-core-test 300 "second core tests done"` | [The second core](../kernel/second-core.md), with nothing wired to the board. Restarts 33 times. **It has not run on a board yet** |
 | `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |

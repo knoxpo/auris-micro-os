@@ -3,8 +3,8 @@
 //! the flash layout and all crash records:
 //!
 //! ```text
-//! scripts/emulator.sh second-core-test 180 "second core tests done"
-//! scripts/run.sh second-core-test 180 "second core tests done"
+//! scripts/emulator.sh second-core-test 300 "second core tests done"
+//! scripts/run.sh second-core-test 300 "second core tests done"
 //! ```
 //!
 //! The emulator runs the cores in turns, and it does not mind a core that reads flash while it is written. So
@@ -406,8 +406,7 @@ fn survive(cx: &ThreadCx) {
     );
 
     // The handler that parks core 1 comes at any of its instructions, so this is many times.
-    // Each takes 100 ms in the emulator, because there core 1 waits until its turn is over.
-    let windows = if reset::emulated() { 50 } else { 5000 };
+    let windows = if reset::emulated() { 10 } else { 5000 };
     let still = (0..windows).filter(|_| stands_still(cx)).count();
     println!("     core 1 stood still in {still} of {windows} flash windows");
     check("core 1 stands still in a flash window", still == windows);
@@ -470,12 +469,14 @@ fn urgent(cx: ThreadCx) -> ! {
     }
 }
 
-/// Opens a flash window, and looks whether core 1 goes on in there.
+/// Opens a flash window, and looks whether core 1 goes on in there. In the emulator, each core has turns of 100 ms, so
+/// it has to look for longer than one.
 fn stands_still(cx: &ThreadCx) -> bool {
     flash_window(cx, || {
         let before = BEAT.load(SeqCst);
-        let start = cpu::cycles();
-        while cpu::cycles().wrapping_sub(start) < 240 * 50 {}
+        let us = if reset::emulated() { 120_000 } else { 50 };
+        let start = timer::now();
+        while timer::now() - start < us {}
         BEAT.load(SeqCst) == before
     })
 }
