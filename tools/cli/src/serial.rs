@@ -26,6 +26,10 @@ use crate::output::Failure;
 
 /// The first thing that the ROM of the ESP32 prints at each start.
 const BANNER: &[u8] = b"ets ";
+/// What the ROM prints before the number of the reason.
+const REASON: &[u8] = b"rst:0x";
+/// The reason after the reset line was used, and after the power came.
+const RESET_LINE: &[u8] = b"rst:0x1 ";
 
 pub struct Serial {
     port: Port,
@@ -88,24 +92,45 @@ impl Serial {
     }
 
     /// macOS can deliver old bytes many times over, also after the reset, until the chip sends
-    /// new ones. So only what follows the banner of the new start counts. A chip that prints no
-    /// banner is shown as it is.
+    /// new ones. So only what follows the reset counts. A chip that prints no banner is shown as
+    /// it is.
     fn wait_for_start(&mut self) -> io::Result<()> {
         let start = Instant::now();
         let mut seen = Vec::new();
         let mut bytes = [0; 4096];
         while start.elapsed() < Duration::from_millis(250)
-            || find_last(&seen, BANNER).is_none() && start.elapsed() < Duration::from_secs(1)
+            || reason(&seen).is_none() && start.elapsed() < Duration::from_secs(1)
         {
             match self.port.read(&mut bytes)? {
                 0 => sleep(Duration::from_millis(10)),
                 count => seen.extend(&bytes[..count]),
             }
         }
-        seen.drain(..find_last(&seen, BANNER).unwrap_or(0));
+        seen.drain(..from_reset(&seen));
         self.first = seen;
         Ok(())
     }
+}
+
+/// Where the output since the reset begins: at the last banner. If the program has restarted by itself
+/// since then, it is the banner of the reset, because its first crash has to show.
+fn from_reset(seen: &[u8]) -> usize {
+    let last = find_last(seen, BANNER).unwrap_or(0);
+    if reason(seen).is_none_or(|reason| reason.starts_with(RESET_LINE)) {
+        return last;
+    }
+    find_last(seen, RESET_LINE)
+        .and_then(|at| find_last(&seen[..at], BANNER))
+        .unwrap_or(last)
+}
+
+/// The reason that follows the last banner, once all of it has arrived.
+fn reason(seen: &[u8]) -> Option<&[u8]> {
+    let start = &seen[find_last(seen, BANNER)?..];
+    let reason = &start[start
+        .windows(REASON.len())
+        .position(|part| part == REASON)?..];
+    reason.contains(&b' ').then_some(reason)
 }
 
 fn find_last(bytes: &[u8], text: &[u8]) -> Option<usize> {
@@ -119,9 +144,31 @@ mod tests {
     #[test]
     fn the_last_banner_is_the_new_start() {
         let seen = b"hello, 2 s\nhello, 2 s\nrst:ets Jul 29\nrst:ets Jul 29 2019\nslot A";
-        let at = find_last(seen, BANNER).unwrap();
-        assert_eq!(&seen[at..], b"ets Jul 29 2019\nslot A");
+        assert_eq!(&seen[from_reset(seen)..], b"ets Jul 29 2019\nslot A");
         assert_eq!(find_last(b"hello, 2 s", BANNER), None);
         assert_eq!(find_last(b"et", BANNER), None);
+        assert_eq!(from_reset(b"hello, 2 s"), 0);
+        // An older start by the reset line does not count.
+        let seen = b"ets 1\n\nrst:0x1 (POWERON_RESET)\nold\nets 2\n\nrst:0x1 (POWERON_RESET)\nnew";
+        assert_eq!(
+            &seen[from_reset(seen)..],
+            &seen[find_last(seen, BANNER).unwrap()..]
+        );
+    }
+
+    #[test]
+    fn a_program_that_restarts_at_once_shows_its_first_crash() {
+        let seen = b"old\nets 1\n\nrst:0x1 (POWERON_RESET)\npanic one\nets 1\n\nrst:0x3 (SW_RESET)\npanic two\nets 1\n\nrst:0x3 (SW_RESET)\n";
+        assert_eq!(&seen[from_reset(seen)..], &seen[4..]);
+        // The reset itself was not seen, so nothing better is known than the last start.
+        let seen = b"panic one\nets 1\n\nrst:0x3 (SW_RESET)\n";
+        assert_eq!(from_reset(seen), 10);
+    }
+
+    #[test]
+    fn a_reason_counts_once_it_is_there() {
+        assert_eq!(reason(b"ets 1\n\nrst:0x"), None);
+        assert_eq!(reason(b"rst:0x1 (POWERON_RESET)\nets 1\n\nrst:0x1"), None);
+        assert_eq!(reason(b"ets 1\n\nrst:0x1 (P"), Some(&b"rst:0x1 (P"[..]));
     }
 }

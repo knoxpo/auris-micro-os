@@ -16,6 +16,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - `auris build` refuses a package from crates.io, or from another registry, that has a name of your private registry. It does so before anything is compiled or a build script runs. Without a checkout of the registry on the computer, it cannot compare the names. `AURIS_CHECKOUT` names the checkout if it is not `~/auris-packages`. See [auris build](apps/docs/content/docs/cli/build.md#packages-that-it-refuses).
 - `auris build` refuses a package from Git that has a name of your private registry or of Auris, if another package brings it and the project does not name its address.
 - `build_scripts = "refuse"` in `auris.toml` lets no package run code on your computer when `auris` builds the project, except for the project itself and what Auris brings. It counts only packages that this build compiles. `cargo build` and editors do not know this setting.
+- `auris monitor` and `auris flash --monitor` show the first crash of a program that crashes right at its start. Before, they threw it away, because the program had restarted by then.
 - `auris build` writes the texts of log messages to `target/auris/log`, one file for each build. `auris monitor` and `auris flash --monitor` find them by the build ID, or with `--log-texts`. They never take the texts of another build, and a changed text gives a new build ID.
 - The build report lists the packages with C code. `auris build` refuses a package whose metadata does not say that it contains C, and says so if the C compiler is missing.
 
