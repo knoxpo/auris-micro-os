@@ -1,5 +1,5 @@
 {
-  "commit": "a7407a7",
+  "commit": "7f7693f",
   "version": "auris 0.1.0-preview.1 (built from source, not a release)",
   "overview": "The command line of Auris Micro OS. Alone, in a terminal, it shows a list to choose from.\n\nusage: auris <command> [options]\n\n  new              Create a project\n  build            Compile and check the program, without a board\n  flash            Build, write it to the board, and restart the board\n  monitor          Restart the board and show its output\n  shell            Type commands to the program that runs on the board\n  board check      Check what is wired to which pin\n  board init       Start a new board file\n  inspect pins     Show which pins are used and which are free\n  inspect memory   Show what takes the memory\n  inspect crashes  Show the crash records of the board\n  ota key          Make the key that signs updates\n  ota sign         Build and sign an update\n  ota install      Send a signed update to a device that runs\n  ota recover      Send a program to a device that has none it can start\n  start-key        Make the key for signed start\n  explain          Say why something is in the program, or what a code means\n  add              Add a package to the project, after showing what it brings\n  publish          Put a package into a private registry\n  setup            Install the compiler and tools for the ESP32\n  doctor           Check this computer and this project\n  completion       Print the script that completes with the Tab key\n  help             Show every command, or explain one\n\nAll commands:\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help      explain a command. Also -h\n  --version   print the version. Also -V\n\n`auris <command> --help` explains one command.\n\nexit codes: 0 success, 1 failed, 2 wrong usage, 3 the board was not found or does not answer,\n4 a budget is exceeded, 130 a question was cancelled",
   "start": [
@@ -201,6 +201,7 @@
     "ota sign",
     "ota install",
     "ota recover",
+    "start-key",
     "explain",
     "add",
     "publish",
