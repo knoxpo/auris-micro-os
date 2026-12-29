@@ -47,7 +47,11 @@ class Emulator:
 
 class Board:
     def __init__(self, image):
-        subprocess.run(["scripts/flash.sh", "0", image], check=True)
+        # One start, not two: the bootloader takes the second one for a failed trial.
+        subprocess.run(["scripts/flash.sh", "0", image], check=True, env={**os.environ, "AFTER": "no-reset"})
+        self.start()
+
+    def start(self):
         self.fd = serial_port.open_port(sys.argv[3])
         serial_port.start(self.fd, True)
 
@@ -65,9 +69,9 @@ Device = Emulator if sys.argv[1] == "emulator" else Board
 real = sys.argv[1] == "board"
 
 
-def watch(name, seconds, done, ask=None):
+def watch(name, seconds, done, ask=None, then=None):
     """The lines with the time at which each began to arrive, until `done(line)` says so. `ask` is a text
-    after which it sends a request of an update."""
+    after which it sends a request of an update. `then(device)` comes after the last line."""
     print(f"\n== {name}", flush=True)
     device = Device(f"{sys.argv[2]}/{name}/all.img")
     lines, rest, began, end = [], b"", None, time.monotonic() + seconds
@@ -89,6 +93,8 @@ def watch(name, seconds, done, ask=None):
                 if ask and ask in line:
                     device.write(encode(HELLO, 1))
                 if done(line):
+                    if then:
+                        then(device)
                     return lines
         check(False, f"{name}: the last line came within {seconds} seconds")
         return lines
@@ -195,8 +201,30 @@ def other():
     check([match[2] for _, match in wake_ups(lines)][1:] == ["Some(Time)", "None"], "for that one it is no wake-up")
 
 
+def off():
+    """Nothing but the reset line brings it back, also not wake_every."""
+    def silence(device):
+        quiet, end = b"", time.monotonic() + 4 * EVERY
+        while time.monotonic() < end:
+            quiet += device.read(0.5)
+        check(not quiet, f"it stays off for {4 * EVERY} s, {quiet[:80]}" if quiet else f"it stays off for {4 * EVERY} s")
+        device.end()
+        device.start()
+        text, end = b"", time.monotonic() + 5
+        while time.monotonic() < end and b"off now" not in text:
+            text += device.read(0.5)
+        print(text.decode(errors="replace"))
+        check(b"start for off, PowerOn, by None, something is kept: false" in text, "the reset line brings it back, as after power on")
+
+    without_crashes("off", watch("off", 30, lambda line: "off now" in line, then=silence))
+
+
 tests()
 damaged()
+if real:
+    off()
+if os.path.exists(f"{sys.argv[2]}/large"):
+    without_crashes("large", watch("large", 120, lambda line: "sleep tests done" in line))
 if os.path.exists(f"{sys.argv[2]}/trial"):
     other()
     trial()
@@ -204,6 +232,8 @@ if os.path.exists(f"{sys.argv[2]}/trial"):
 if not real:
     lines = watch("real", 60, lambda line: "still awake" in line)
     check("still awake: Emulator" in lines[-1][1], "without pretending, it says that the emulator cannot sleep")
+    # The steps that need sleep fail here. Only a crash counts.
+    check(not test_log.crashes("\n".join(line for _, line in lines).encode()), "real: no crash and no other restart")
 what = "on the ESP32" if real else "pretended sleep in the emulator, not hardware"
 print(f"\nsleep, {what}: " + ("FAILED: " + "; ".join(failed) if failed else "all passed"))
 sys.exit(1 if failed else 0)

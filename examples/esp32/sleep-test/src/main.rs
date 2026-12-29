@@ -53,6 +53,19 @@ const PRETENDED: bool = cfg!(feature = "pretended-sleep");
 /// GPIO4 and GPIO25 of the board file.
 const BUTTON: Pin = Pin::new(4).unwrap();
 const STAYS: Pin = Pin::new(25).unwrap();
+/// GPIO32, the other button.
+const OTHER: Pin = Pin::new(32).unwrap();
+/// The levels of these two, and the pins that wake the chip when they are high, and when they are low. In each, the
+/// first pin wakes it, and the second does not. The last one takes both ways of the chip to wake by a low pin.
+const BY_PINS: [(Pull, Pull, u64, u64); 3] = [
+    (Pull::Up, Pull::Down, 1 << 4 | 1 << 32, 0),
+    (Pull::Down, Pull::Up, 0, 1 << 4),
+    (Pull::Down, Pull::Up, 0, 1 << 4 | 1 << 32),
+];
+/// Bytes that only make the program almost as large as Micro allows, because the bootloader reads all of it after each wake-up.
+#[cfg(feature = "large")]
+#[used]
+static FILLING: [u8; 650_000] = [0x5A; 650_000];
 /// Of the slow clock, about. The computer measures it better.
 const TICKS_PER_SECOND: u64 = 150_000;
 
@@ -68,6 +81,8 @@ fn last_crash(cx: &ThreadCx) -> u32 {
 struct Test<'a> {
     cx: &'a ThreadCx,
     progress: Progress,
+    /// The slow clock when the program began.
+    began: u64,
 }
 
 impl Test<'_> {
@@ -155,15 +170,26 @@ impl Test<'_> {
                     LARGE.get(self.cx) == Some(large(2)),
                     "new data takes its place",
                 );
-                self.by_pin();
+                self.by_pin(0);
             }
-            4 => {
+            4..=6 if !PRETENDED => {
+                let named = matches!(woken, Some(Wake::Buttons(which))
+                    if which.has(&board.button) && !which.has(&board.other_button));
+                println!("     {woken:?}");
+                self.check(named, "the pin woke it, and has its name");
+                self.slept(0, 3000);
+                match self.progress.step {
+                    6 => self.by_time(),
+                    step => self.by_pin(usize::from(step) - 3),
+                }
+            }
+            4 | 7 => {
                 if !PRETENDED {
-                    let named = matches!(woken, Some(Wake::Buttons(which))
-                        if which.has(&board.button) && !which.has(&board.other_button));
-                    println!("     {woken:?}");
-                    self.check(named, "the pin woke it, and has its name");
-                    self.slept(0, 3000);
+                    self.check(woken == Some(Wake::Time), "the alarm woke it");
+                    let ticks = self.began.saturating_sub(self.progress.ticks);
+                    let cycles = chip::count(1024).expect("the slow clock runs");
+                    let us = ticks * u64::from(cycles) / 1024 / u64::from(chip::CRYSTAL_MHZ);
+                    println!("     the program began {us} us after the alarm");
                 }
                 println!(
                     "sleep tests done, {}",
@@ -176,7 +202,7 @@ impl Test<'_> {
                 self.sleeps();
             }
             _ => {
-                self.progress.step = 5;
+                self.progress.step = 8;
                 self.progress.wake_ups += 1;
                 if PLAIN && self.progress.wake_ups == 1 {
                     LARGE.set(self.cx, &large(2));
@@ -245,7 +271,7 @@ impl Test<'_> {
 
     /// A pin that already has the level that wakes the chip. `sleep::now` refuses that, so this goes around
     /// it.
-    fn by_pin(&mut self) {
+    fn by_pin(&mut self, case: usize) {
         if PRETENDED {
             println!("skip waking up by a pin: a restart takes the place of sleep");
             sleep::wake_in(Duration::from_millis(100));
@@ -254,17 +280,55 @@ impl Test<'_> {
         self.next_step();
         println!("     restarting");
         Console::flush();
-        BUTTON.set_pull(Pull::Up);
+        let (button, other, high, low) = BY_PINS[case];
+        BUTTON.set_pull(button);
+        OTHER.set_pull(other);
         self.cx.sleep(Duration::from_millis(5));
         let sleep = chip::Sleep {
             slot: running_slot().expect("this program runs from a slot"),
             // If the pin does not do it.
             alarm: Some(chip::ticks() + 5 * TICKS_PER_SECOND),
-            ways: chip::Ways::new(1 << BUTTON.number(), 0).expect("one pin"),
+            ways: chip::Ways::new(high, low).expect("the chip can wake by these"),
             keep: 0,
         };
         // SAFETY: interrupts are masked, the writer has ended, and this program has no radio.
         cpu::masked(|| unsafe { chip::enter(sleep) })
+    }
+
+    /// With an alarm that this program knows, so that the next start can tell how long it took to come back.
+    fn by_time(&mut self) {
+        println!("     restarting");
+        Console::flush();
+        let alarm = chip::ticks() + TICKS_PER_SECOND;
+        self.progress.step += 1;
+        self.progress.ticks = alarm;
+        PROGRESS.set(self.cx, &self.progress);
+        let sleep = chip::Sleep {
+            slot: running_slot().expect("this program runs from a slot"),
+            alarm: Some(alarm),
+            ways: chip::Ways::default(),
+            keep: 0,
+        };
+        // SAFETY: as in `by_pin`.
+        cpu::masked(|| unsafe { chip::enter(sleep) })
+    }
+}
+
+/// Nothing but the reset line or the power brings it back, also not `wake_every`.
+fn off(cx: &ThreadCx) -> ! {
+    let _board = board::Board::take().expect("only this thread takes the board");
+    println!(
+        "     start for off, {:?}, by {:?}, something is kept: {}",
+        reset::reason(),
+        sleep::woken(),
+        LARGE.get(cx).is_some()
+    );
+    LARGE.set(cx, &large(1));
+    println!("     off now");
+    loop {
+        let Err(why) = sleep::off(cx);
+        println!("FAIL still awake: {why:?}");
+        cx.sleep(Duration::from_millis(1000));
     }
 }
 
@@ -349,13 +413,17 @@ fn updates(cx: ThreadCx) -> ! {
 
 #[cfg_attr(
     feature = "update",
-    auris::main(priority = 5, stack = 8192, threads = [writer, updates])
+    auris::main(priority = 5, stack = 12288, threads = [writer, updates])
 )]
 #[cfg_attr(
     not(feature = "update"),
-    auris::main(priority = 5, stack = 8192, threads = [writer])
+    auris::main(priority = 5, stack = 12288, threads = [writer])
 )]
 fn test(cx: ThreadCx) -> ! {
+    let began = chip::ticks();
+    if cfg!(feature = "off") {
+        off(&cx);
+    }
     let progress = PROGRESS.get(&cx);
     // Held since the sleep, until the board is taken.
     let stayed = STAYS.read();
@@ -378,7 +446,7 @@ fn test(cx: ThreadCx) -> ! {
     }
     let mut board = board::Board::take().expect("only this thread takes the board");
     let fresh = Progress {
-        step: if PLAIN { 5 } else { 0 },
+        step: if PLAIN { 8 } else { 0 },
         failed: false,
         ticks: 0,
         wake_ups: 0,
@@ -397,7 +465,11 @@ fn test(cx: ThreadCx) -> ! {
         println!("     ask for an update now");
         cx.sleep(Duration::from_millis(3000));
     }
-    let mut test = Test { cx: &cx, progress };
+    let mut test = Test {
+        cx: &cx,
+        progress,
+        began,
+    };
     loop {
         test.step(&mut board);
     }

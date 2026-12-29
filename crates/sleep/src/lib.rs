@@ -328,6 +328,18 @@ mod tests {
         assert_eq!((next.next, next.missed), (2, 1));
     }
 
+    /// The program woke for step 1, and restarted before it slept. The start after that is no wake-up.
+    #[test]
+    fn a_step_that_ends_in_a_restart_counts_as_missed() {
+        let every = Some(MINUTE);
+        let (wake, keep) = plan(None, at(0, 0, false), every, None);
+        let ticks = wake.unwrap() + RATE.ticks(1_000_000);
+        let (_, keep) = plan(Some(keep), at(ticks, 500_000, false), every, None);
+        assert_eq!((keep.next, keep.missed), (2, 1));
+        let (_, keep) = plan(Some(keep), at(keep.ticks, 0, true), every, None);
+        assert_eq!((keep.next, keep.missed), (3, 0));
+    }
+
     #[test]
     fn the_earlier_time_counts() {
         let every = Some(10 * MINUTE);

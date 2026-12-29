@@ -39,21 +39,26 @@ if [ "$layout" != nano ]; then
   mkdir "$work/trial"
   /usr/bin/python3 -I scripts/on_trial.py "$work/plain/all.img" "$(of_layout slot_choice)" "$work/trial/all.img"
   make update update "$pretended"
-  # The same program in both slots. The one in slot A gets damaged.
+  # The same program in both slots. The one in slot A gets damaged. And that one without anything in slot B, where
+  # the board can still have a program that would start in its place.
   mkdir "$work/other"
   /usr/bin/python3 -I - "$work/damaged/all.img" "$(of_layout slot_a)" "$(of_layout slot_b)" "$work/other/all.img" <<'END'
 import sys
 flash, a, b = open(sys.argv[1], "rb").read(), int(sys.argv[2], 0), int(sys.argv[3], 0)
 assert a < len(flash) <= b
 open(sys.argv[4], "wb").write(flash.ljust(b, b"\xff") + flash[a:])
+open(sys.argv[1], "wb").write(flash.ljust(b + 4096, b"\xff"))
 END
 fi
 if [ "$1" = emulator ]; then
-  # An ordinary program has to notice that the emulator cannot sleep.
-  make real plain ""
+  # An ordinary program has to notice that the emulator cannot sleep. The one for the board also shows here that its
+  # stacks are large enough.
+  make real "" ""
   exec /usr/bin/python3 -I scripts/sleep_test.py emulator "$work" \
     "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$(of_layout size)"
 fi
+make off off ""
+[ "$layout" != micro ] || make large large ""
 find_port
 # Nobody else gets the board while it sleeps.
 exec scripts/board.sh /usr/bin/python3 -I scripts/sleep_test.py board "$work" "$port" "${2:-short}"

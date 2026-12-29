@@ -15,6 +15,10 @@ plain = []
 damaged = []
 # As `plain`, and takes updates over the cable, and only shows that one keeps the device awake.
 update = ["auris/update"]
+# Switches the device off at its first line. Only the reset line brings it back.
+off = []
+# The tests in a program with 650,000 bytes more, almost all that Micro allows, to see how long that takes at a wake-up.
+large = []
 
 [[bin]]
 name = "example-esp32-sleep-test"

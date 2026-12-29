@@ -126,6 +126,14 @@ fn pins_of(numbers: u32) -> u64 {
     those.fold(0, |pins, p| pins | 1 << p.pin)
 }
 
+/// Which numbers ended a sleep by the way for several pins. The chip only names those that were high, seen on
+/// revision 3.1. If all of them had to be low, it was all that were chosen.
+#[cfg_attr(not(all(target_arch = "xtensa", feature = "sleep")), allow(dead_code))]
+fn several_woke(named: u32, chosen: u32, any_high: bool) -> u32 {
+    let which = if any_high { named } else { chosen };
+    which & 0x3_FFFF
+}
+
 /// Stands in a register that nothing but power off clears. It says that the program in this slot sleeps.
 const NOTE: u32 = 0x5EE9_0000;
 /// Not really: it restarted instead.
@@ -280,6 +288,7 @@ mod falling {
     const WAKE_UP: usize = CONTROL + 0x38;
     const INTERRUPTS_CLEAR: usize = CONTROL + 0x48;
     const PIN_LEVELS: usize = CONTROL + 0x60;
+    const ANY_HIGH: u32 = 1 << 31;
     const REJECT: usize = CONTROL + 0x64;
     const CLOCKS: usize = CONTROL + 0x70;
     const FLASH_POWER: usize = CONTROL + 0x74;
@@ -348,7 +357,8 @@ mod falling {
                 numbers |= 1 << (reg::read(ONE) >> 27);
             }
             if cause & BY_SEVERAL != 0 {
-                numbers |= reg::read(SEVERAL_WOKE);
+                let any_high = reg::read(PIN_LEVELS) & ANY_HIGH != 0;
+                numbers |= several_woke(reg::read(SEVERAL_WOKE), reg::read(SEVERAL), any_high);
             }
             (cause & BY_TIME != 0, pins_of(numbers))
         }
@@ -483,7 +493,7 @@ mod falling {
             }
             if ways.several != 0 {
                 wake |= BY_SEVERAL;
-                levels |= u32::from(ways.any_high) << 31;
+                levels |= if ways.any_high { ANY_HIGH } else { 0 };
             }
             // These pins now belong to the low-power part, as inputs. Their pulls are there already.
             for low in LOW_POWER.iter().filter(|p| numbers >> p.number & 1 != 0) {
@@ -747,6 +757,22 @@ mod tests {
             i += 1;
         }
         bits
+    }
+
+    /// The registers of an ESP32 with buttons to ground on GPIO32 and GPIO4, after GPIO4 was pressed, and with
+    /// buttons to 3.3 V there.
+    #[test]
+    fn a_pin_that_wakes_with_the_low_level_has_its_name() {
+        let low = Ways::new(0, bits([32, 4])).unwrap();
+        assert_eq!(
+            pins_of(several_woke(0, low.several, low.any_high)),
+            bits([4])
+        );
+        let high = Ways::new(bits([32, 4]), 0).unwrap();
+        assert_eq!(
+            pins_of(several_woke(0x400, high.several, high.any_high)),
+            bits([4])
+        );
     }
 
     #[test]

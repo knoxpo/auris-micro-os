@@ -281,6 +281,8 @@ fn keep_steps(steps: &Steps) {
 
 /// How many steps of `wake_every` passed before the last sleep, because the device was still awake, and how many
 /// times of `wake_at` ran together with another one.
+///
+/// A step also counts if the program restarted in it, before the device slept again.
 pub fn missed() -> u32 {
     let steps = last_steps().map_or(0, |steps| steps.missed);
     #[cfg(feature = "schedule")]

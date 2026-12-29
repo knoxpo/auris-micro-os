@@ -63,7 +63,7 @@ Threads do not get a warning. Whatever they are doing ends. If one of them must 
 | At a time of day | [`wake_at`](sleep-schedules.md) in `auris.toml` |
 | A button | `wake = true` in [the board file](../boards/board-files.md) |
 
-**The work does not push the steps away.** With 15 minutes and 2 minutes of work, the device sleeps 13. A step that comes while it still works is left out. `sleep::missed()` counts those.
+**The work does not push the steps away.** With 15 minutes and 2 minutes of work, the device sleeps 13. A step that comes while it still works is left out. `sleep::missed()` counts those. It also counts a step in which the program restarted before the device slept again.
 
 A button has to be on one of these pins: 4, 13, 14, 25 to 27, 32 to 36 or 39. **Wire buttons to 3.3 V if you have several.** Any number of those can wake the chip, but only two to ground, or one to ground beside others to 3.3 V. `auris build` checks this.
 
