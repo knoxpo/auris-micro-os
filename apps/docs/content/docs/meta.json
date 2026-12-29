@@ -24,6 +24,7 @@
             "sdk/power",
             "sdk/light-sleep",
             "sdk/sleep",
+            "sdk/sleep-schedules",
             "sdk/clock",
             "sdk/shell",
             "sdk/board-module"

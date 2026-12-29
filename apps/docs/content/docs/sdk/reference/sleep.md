@@ -1,12 +1,12 @@
 ---
-description: Every call for deep sleep and wake locks, the reasons to wake and to stay awake, and data that is kept.
+description: Every call for sleep, schedules and wake locks, the reasons to wake and to stay awake, and data that is kept.
 branch: phase/5-packages-and-power
-code: [crates/auris/src/sleep/mod.rs, crates/auris/src/sleep/device.rs, crates/sleep/src/place.rs, ports/esp32/start/src/sleep.rs]
+code: [crates/auris/src/sleep/mod.rs, crates/auris/src/sleep/device.rs, crates/sleep/src/place.rs, crates/sleep/src/unused.rs, ports/esp32/start/src/sleep.rs]
 ---
 
 # Sleep
 
-These are in `auris::sleep`. They exist in a program for the ESP32 when `auris.toml` has `[services.sleep]`. If you build with Cargo alone, turn on the feature `sleep` of the `auris` package. For light sleep, that is the feature `light-sleep`, which brings `sleep` too. [Light sleep](../light-sleep.md) and [Deep sleep](../sleep.md) show how to use them.
+These are in `auris::sleep`. They exist in a program for the ESP32 when `auris.toml` has `[services.sleep]`. If you build with Cargo alone, turn on the feature `sleep` of the `auris` package. For light sleep, that is the feature `light-sleep`, which brings `sleep` too. Times of day need the feature `schedule`. [Light sleep](../light-sleep.md), [Deep sleep](../sleep.md) and [Sleep by itself](../sleep-schedules.md) show how to use them.
 
 Light sleep itself needs no call.
 
@@ -25,6 +25,18 @@ Light sleep itself needs no call.
 ::api crates/auris/src/sleep/device.rs woken
 
 ::api ports/esp32/start/src/sleep.rs missed
+
+::api crates/auris/src/sleep/device.rs used
+
+::api crates/auris/src/sleep/device.rs before
+
+::api crates/auris/src/sleep/device.rs set_after
+
+::api crates/auris/src/sleep/device.rs set_wake_at
+
+::api crates/auris/src/sleep/device.rs set_off
+
+::api crates/sleep/src/unused.rs WrongSetting
 
 ::api crates/auris/src/sleep/device.rs Wake
 

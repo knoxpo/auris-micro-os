@@ -1,7 +1,7 @@
 # Proposal: sleep, schedules and the time of day
 
 Status: written on 29 December 2026. **Deep sleep, off, light sleep in the idle time, wake locks,
-`auris inspect power` and the time of day are built, and have not run on a real chip yet.** The rest is not built. That Auris gets it was agreed the same day:
+`auris inspect power`, the time of day, schedules and sleep after a time without use are built, and have not run on a real chip yet.** What Bluetooth, a clock part and a meter bring is not built. That Auris gets it was agreed the same day:
 light and deep sleep, waking by time and by a button, schedules, sleep after a time without use, all of it
 configurable, and a clock that is set by whatever connects. What is still open is [at the
 end](#decisions-for-the-owner).
@@ -12,7 +12,9 @@ Nothing here says how much current a device needs or how long a battery lasts, b
 `woken`, `missed` and `Kept`. Then `mode = "light"`, `stay_awake` and `auris inspect power`. Then
 `[services.clock]`, everything in `auris::clock`, `auris time set` and `auris time zone`. The pages [Deep
 sleep](../apps/docs/content/docs/sdk/sleep.md), [Light sleep](../apps/docs/content/docs/sdk/light-sleep.md) and [The
-time of day](../apps/docs/content/docs/sdk/clock.md) describe them as they are. Every other name in this document does not exist yet, neither in a program nor in a file. [What building it
+time of day](../apps/docs/content/docs/sdk/clock.md) describe them as they are. Then `after`, `wake_at`, `off_at`, `on_at`, `off_mode`,
+`used`, `before`, `set_after`, `set_wake_at` and `set_off`, on the page [Sleep by
+itself](../apps/docs/content/docs/sdk/sleep-schedules.md). Every other name in this document does not exist yet, neither in a program nor in a file. [What building it
 changed](#what-building-it-changed) has the places where the first design was wrong.
 
 | Part | In short |
@@ -93,8 +95,8 @@ pull = "up"
 wake = true
 ```
 
-**Without `after`, this is built:** the device sleeps in each pause, however short. What `after` adds is that the
-device also stops the waits of its threads after some time, and sleeps through. That is not built.
+Without `after`, the device sleeps in each pause, however short. What `after` adds is that the
+device also stops the waits of its threads after some time, and sleeps through.
 
 **The program needs no line for it.** Every button of the board counts as use by itself. After light sleep the
 program goes on where it was. The press that wakes the device is an ordinary press for the program too. After
@@ -112,7 +114,6 @@ time_zone = "CET-1CEST,M3.5.0,M10.5.0/3"   # with its summer time
 mode = "deep"
 off_at = "22:00"
 on_at = "07:00"
-after = "10min"       # if somebody wakes it at night
 ```
 
 ```rust
@@ -125,6 +126,9 @@ if let Some(now) = clock::local() {
 }
 sleep::before(save);            // `save` runs before each sleep, for at most a second
 ```
+
+If somebody wakes it at night, it goes off again after a minute without use. The first design had `after = "10min"`
+here for that. But `after` counts by day too, so the device would have gone off then as well.
 
 As long as the device does not know the time, it stays on and works. It learns the time as soon as a connection
 that it trusts brings it, such as the cable with `auris`.
@@ -216,8 +220,8 @@ match sleep::woken() {
 }
 ```
 
-- It is for deep sleep, and says the last reason until the next sleep. In light sleep, the thread that waited goes
-  on, and that says it.
+- It says the last reason until the next sleep, also after a long light sleep. The short ones of the idle time do
+  not count: there, the thread that waited goes on, and that says it.
 - If several come at once, all buttons are named, and buttons come before the time.
 - For two buttons in deep sleep the chip says which one it was. That needs no reading of the pin, so a short
   press is named too.
@@ -271,7 +275,7 @@ of the 15 minutes, the device sleeps 13. If it took longer than a step, that ste
 (`sleep::missed()`). Setting the time of day changes nothing here.
 
 **`off_at` happens once a day.** Whoever wakes the device at night with a button can use it. It goes off again
-after the time in `after`, which `auris build` asks for if a board has a wake-up button and a schedule. At
+after the time in `after`, or after a minute without use if that is not set. At
 `on_at` it stays on. A device can sleep light during the day and deep at night, with `off_mode`.
 
 ### How exact the clock is in sleep
@@ -397,11 +401,12 @@ the new time and the source, and `auris inspect power` shows the last one.
 
 | Case | What happens |
 |---|---|
-| Forward over a `wake_at` | It runs once, at once, and `sleep::missed()` says how many were passed |
+| Forward over a `wake_at` | It runs once, at the next sleep, which then ends at once, and `sleep::missed()` says how many were passed |
 | Back before a `wake_at` that already ran today | It does not run again. Each entry remembers its last day |
 | Into the time between `off_at` and `on_at` | The device goes off after `after`, or after a minute if that is not set, and not at once |
 | Out of that time, while it is off | It cannot notice. A device in deep sleep has no connection |
-| The first setting after an empty battery | Only what lies ahead counts. Nothing is caught up |
+| The first setting after an empty battery | Only what lies ahead counts. Nothing is caught up. If it is night, the device goes off after `after` or a minute |
+| Back by less than an hour, after it came on at `on_at` | It stays on, and does not come on twice |
 | Summer time begins, and 02:30 does not exist | It runs at 03:00 |
 | Summer time ends, and 02:30 comes twice | It runs the first time only |
 
@@ -467,6 +472,8 @@ serial terminal, the question shows as a few odd characters.
 
 ## Sleep after a time without use
 
+**This is built.** A thread of the system with the lowest priority does it.
+
 With `after = "5min"`, the device sleeps when nothing was used for that long. There is no default for it, and
 `mode` has to be written: light and deep differ too much for a guess.
 
@@ -485,8 +492,9 @@ Sleep begins like this:
 
 1. No lock is held, and no wake-up button is pressed.
 2. The function given to `sleep::before` runs, for at most 1 second. It can store data and switch off parts.
-3. Auris takes the flash, the I2C buses and the ADC for itself, so no transfer is cut in the middle. If one of
-   them is not free within 100 ms, it lets go and tries again a second later.
+3. Auris does not cut a transfer: flash writes and I2C hold a lock, and a long light sleep begins only while no
+   other thread wants to run. Otherwise it tries again a second later. The first design took the flash, the buses
+   and the ADC one by one, which this makes needless.
 4. It looks at locks and buttons once more. Then the outputs are switched, and the device sleeps.
 
 After light sleep, all other threads go on where they were. During this long sleep, their own waits do not wake
@@ -530,7 +538,7 @@ time        2026-12-29 14:02:11 UTC, set by a computer 3 h ago, within 2 s
 zone        CET-1CEST,M3.5.0,M10.5.0/3
 ```
 
-All values here are made up. **Built are `sleep`, `awake for` and `woken by`,** and two lines more for light sleep: how
+All values here are made up. **Built are all but `power` and `zone`,** in slightly other words, and two lines more for light sleep: how
 long it slept, and how late a deadline was at most. The [page](../apps/docs/content/docs/cli/power.md) shows them. The
 others come with what they show. Without an answer, it says that the device may be asleep, how to wake it, and ends
 with exit code 3. It is in development builds. In a release it follows the rules of [the
@@ -570,14 +578,13 @@ boards/lamp/board.toml:14: power_button cannot wake the chip from deep sleep on 
 boards/lamp/board.toml:22: bell is one too many: only two buttons to ground can wake the chip from deep sleep. Wire it to 3.3 V, with active_low = false. There is no limit for those
 ```
 
-All but the second and the third are built. A setting of this table that is planned is refused, and the message
-says that it is planned. A device that only ever uses `wake_in` or `off` needs `wake_every` or a button too, or the
+All of them are built. A device that only ever uses `wake_in` or `off` needs `wake_every` or a button too, or the
 build refuses it.
 
-A program may change `after`, `mode`, the schedules and the zone while it runs, such as
-`sleep::set_after(Duration::from_secs(600))`. The same limits hold, and a wrong value is an error. The change
-survives deep sleep and is gone after an empty battery or an update. A program that lets people choose stores
-the choice in its settings and sets it at each start. Pins and outputs cannot be changed: they are wiring.
+A program may change `after`, the schedules and the zone while it runs, such as
+`sleep::set_after(Some(Duration::from_millis(600_000)))`. The same limits hold, and a wrong value is an error. The
+change lasts until the next start, also after deep sleep. A program that lets people choose stores
+the choice in its settings and sets it at each start. `mode` cannot be changed, because the build checks the pins for it. Pins and outputs cannot be changed: they are wiring.
 
 ## What sleep touches
 
@@ -638,7 +645,7 @@ seconds, and sleep again, with `wake_every`.
 | 2, **written, but not run on the ESP32** | The time of day: `crates/clock`, `[services.clock]`, the cable, `auris time` | Tests on the computer have every line of [the jumps](#when-the-time-jumps), a year with both changes of summer time, and two sources that disagree. On the ESP32, the time is set by `auris monitor` alone, is right after a restart, and is unknown after power was off. No thread that waits notices the setting |
 | 3, **written, but not run on the ESP32** | `sleep::now`, `light`, `deep` and `off`, `Kept`, the reason, `wake_every`, locks, the supervisor and the trial | The first of the [four devices](#four-devices) runs for a night on the ESP32 in both modes, and every wake-up is counted. An update to a version that wants to sleep at once is confirmed, and does not go back. Every damaged byte of a `Kept` value is noticed |
 | 4, **written, but not run on the ESP32** | Buttons, outputs in sleep, the rules in `auris build` | The second and the fourth device work on the ESP32. Each line of the table of pins has an example that builds and one that is refused with file, line and reason |
-| 5 | `after`, `wake_at`, `off_at`, `on_at`, and the rest of `auris inspect power` | The third device goes off and comes on over three nights. The clock is moved forward and back meanwhile, and nothing runs twice |
+| 5, **written, but not run on the ESP32** | `after`, `wake_at`, `off_at`, `on_at`, and the rest of `auris inspect power` | The third device goes off and comes on over three nights. The clock is moved forward and back meanwhile, and nothing runs twice |
 | 6 | In phase 6: `SetTime`, `SetZone`, the lock `bluetooth` | A phone that connects sets the time without a tap, and a phone without the proof cannot. The device sleeps after it has gone |
 | 7 | A driver for a clock part on I2C | After power was off, the device knows the time without a connection |
 | 8 | Current | [A person with a meter](#with-a-meter) has measured it |
@@ -684,7 +691,7 @@ cable as a way to wake, or how long waking takes. `scripts/light_sleep_test.sh e
 
 ### On the ESP32, without wires
 
-Two programs do it, `sleep-test` for deep and `light-sleep-test` for light sleep, each with a script. The modes with a board are written, and nobody has run them yet:
+Four programs do it, `sleep-test`, `light-sleep-test`, `clock-test` and `schedule-test`, each with a script. The modes with a board are written, and nobody has run them yet:
 
 ```bash
 scripts/sleep_test.sh emulator       # pretended sleep
@@ -696,6 +703,9 @@ scripts/light_sleep_test.sh board night    # one night
 scripts/clock_test.sh emulator       # the time of day
 scripts/clock_test.sh board          # about 5 minutes
 scripts/clock_test.sh board night    # one night
+scripts/schedule_test.sh emulator       # after, wake_at, and three nights of a minute
+scripts/schedule_test.sh board          # about 12 minutes
+scripts/schedule_test.sh board night    # the same, and one night
 ```
 
 - **By time:** the computer writes down when each line arrives, and compares that with the time the device
@@ -800,6 +810,24 @@ registers for going to sleep. That order is taken as a fact from ESP-IDF v5.5
 (`components/esp_hw_support/port/esp32/rtc_sleep.c` and `sleep_modes.c`), named in our source, and no code is
 copied. No permanent fuse of the chip is written.
 
+### What sleep by itself takes
+
+Small programs in Micro, which differ only in the settings, by the build report:
+
+| More bytes | `after`, beside light sleep | `after`, beside deep sleep | `wake_at`, beside deep sleep and the clock | `off_at`, beside deep sleep and the clock |
+|---|---|---|---|---|
+| Program in flash | 14,240 | 1,760 | 6,704 | 9,344 |
+| Of that, copied to instruction memory | 3,452 | 0 | 0 | 0 |
+| Main data RAM | 4,160 | 4,100 | 192 | 4,304 |
+| Memory that survives | 96 | 0 | 168 | 168 |
+
+**That is above the goals.** 4,096 bytes of the RAM are the stack of the thread, on which `sleep::before` runs too. The
+first number is large because it brings most of deep sleep along. With everything, 424 bytes of the system survive,
+and not 256.
+
+`hello`, `buttons`, `power` and every bootloader are the same to the byte. Programs that slept before get 404 to
+1,036 bytes more.
+
 ## What building it changed
 
 | The first design | Now | Why |
@@ -821,15 +849,22 @@ copied. No permanent fuse of the chip is written.
 | `auris ota install` brings the time | It does not | It sends releases, and a release takes no time from the cable |
 | A correction above 1 % is no drift | No such rule | A reading that disagrees teaches nothing in any case |
 | The computer sends the time when it connects | The device asks for it | A program that does not know the frame would never see it, but a program of somebody else on this line could |
+| `after = "10min"` in the third device | It is not there. At night, a minute without use is enough | `after` counts by day too |
+| `auris build` asks for `after` if there is a button and a schedule | It does not | The same |
+| `wake_every` and `wake_at` in light sleep | Only together with `after` | In the short sleeps, a thread that waits does the same |
+| A change by the program survives deep sleep | It lasts until the next start | Otherwise two places say what counts, and a program that sets it at each start needs only one |
+| `sleep::before(save)` runs once | It can run again before the next try | A button can be pressed while it runs, and then the device does not sleep |
+| Auris takes the flash, the buses and the ADC before a long light sleep | It sleeps only while no other thread wants to run | One rule for everything that can be in the middle of something |
+| The supervisor counts the time slept | Not in the long light sleep. All threads get their whole limit again, and its watchdog stands still | No thread runs in it |
 | `auris inspect power` shows the time zone | It shows the local time with its distance from UTC | The line of a zone says little to a person |
 
 ## Not in the first version
 
-- Longer light sleep beside a supervisor, which wakes each second
+- Longer light sleep in the idle time beside a supervisor, which wakes each second. The sleep of `after` is long
 - Light sleep with a Bluetooth connection, and waking by radio, touch or ULP. Waking from deep sleep by the cable
 - Weekdays and dates in schedules. A program can do it with `clock::local()`
 - A slower processor clock while awake
-- Sleep by itself when the battery is low. It fits well after step 5, with the levels of the power service
+- Sleep by itself when the battery is low. It fits well now, with the levels of the power service
 - Sleeping with a stuck button
 - A 32 kHz crystal, and time from Wi-Fi
 
@@ -849,3 +884,7 @@ copied. No permanent fuse of the chip is written.
 | 10 | How long does the device stay awake after something came over the cable? | **30 seconds, as after an update.** Built this way | Shorter, and somebody who types slowly loses the first letters again. It is one number in `ports/esp32/start/src/sleep.rs` |
 | 11 | The clock takes more flash than its goal. Is that all right? | **Yes, for now** | It is only in programs that ask for it. Without the rules for drift it would be smaller, and worse after a week without a connection |
 | 12 | From which difference on is a change of the time a jump? | **More than 2 seconds.** Built this way | A smaller number reports corrections that nobody notices. It is one number in `crates/clock/src/rules.rs` |
+| 13 | Does `after` count by day in a device that goes off at night? | **Yes, `after` always counts.** Built this way. Without `after`, a minute is enough at night | A setting of its own for the night, such as `off_after`, would be one more name. A program can call `sleep::set_after` by the time of day |
+| 14 | How long does the device stay on at night without use, if `after` is not set? | **1 minute.** Built this way | It is one number in `crates/sleep/src/unused.rs` |
+| 15 | Is a wake-up by time use? | **Yes.** After it, the device is awake for the whole `after`. Built this way | Work in a thread can then finish without a lock. The price: a device with `wake_every` and a long `after` is awake long each time |
+| 16 | Sleep by itself takes more flash than its goal. Is that all right? | **Yes, for now** | It is only in programs that ask for it. The way to deep sleep could be left out of a program that never uses it |

@@ -29,7 +29,7 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `crash_record`, `CrashRecord` | Reads the [crash records](../kernel/crash-records.md) |
 | `update` | [Signed updates over the cable](../ota/cable.md#add-it-to-a-program), with the feature `update` |
 | `shell` | [Commands on the running device](shell.md), for development, with the feature `shell` |
-| `sleep`, `#[auris::kept]` | [Light sleep](light-sleep.md) and wake locks, [deep sleep](sleep.md), and data that survives it, with `[services.sleep]` in `auris.toml` |
+| `sleep`, `#[auris::kept]` | [Light sleep](light-sleep.md) and wake locks, [deep sleep](sleep.md), [sleep by itself](sleep-schedules.md), and data that survives it, with `[services.sleep]` in `auris.toml` |
 | `clock` | [The time of day](clock.md), set by whatever connects, and time zones, with `[services.clock]` in `auris.toml` |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |

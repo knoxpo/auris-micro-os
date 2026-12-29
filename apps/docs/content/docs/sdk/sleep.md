@@ -60,6 +60,7 @@ Threads do not get a warning. Whatever they are doing ends. If one of them must 
 |---|---|
 | Every so often | `wake_every` in `auris.toml` |
 | Once, after some time | `sleep::wake_in(...)` before `sleep::now` |
+| At a time of day | [`wake_at`](sleep-schedules.md) in `auris.toml` |
 | A button | `wake = true` in [the board file](../boards/board-files.md) |
 
 **The work does not push the steps away.** With 15 minutes and 2 minutes of work, the device sleeps 13. A step that comes while it still works is left out. `sleep::missed()` counts those.
@@ -76,6 +77,7 @@ A button has to be on one of these pins: 4, 13, 14, 25 to 27, 32 to 36 or 39. **
 | `Pressed` | A button that wakes the device is pressed. It would wake again at once |
 | `Radio` | The radio is on |
 | `NoWakeUp` | Nothing would ever wake it |
+| `NoTime` | Only [a time of day](sleep-schedules.md#if-the-time-is-not-known) would wake it, and the device does not know the time |
 | `Lock` | A [wake lock](light-sleep.md#wake-locks) is held, and this is its name. `cable` means that something came over the cable in the last 30 seconds, and `i2c` that a transfer goes on |
 | `Emulator` | The emulator cannot sleep |
 
@@ -133,4 +135,4 @@ The bootloader runs its clock faster after a wake-up and prints nothing. It leav
 | **Real sleep, a wake-up by a pin, pins that hold their level, the speed of the clock in sleep, the time of the start** | **Not tested.** `scripts/sleep_test.sh board` is written for it |
 | Current | Not measured. It needs a meter |
 
-Times of day and sleep after a time without use [are planned](../../../../../proposals/sleep.md). The [reference](reference/sleep.md) has every call.
+A device can also sleep [by itself](sleep-schedules.md), after a time without use or at a time of day. The [reference](reference/sleep.md) has every call.

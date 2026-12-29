@@ -45,7 +45,7 @@ fn wall_clock(cx: ThreadCx) -> ! {
 }
 ```
 
-`clock::now()` gives the time in UTC, and `clock::local()` what a clock on the wall shows. **Both give `None` while nobody has set the time.** An old time that looks right never comes back.
+A device can [wake, go off and come on](sleep-schedules.md) by this clock. `clock::now()` gives the time in UTC, and `clock::local()` what a clock on the wall shows. **Both give `None` while nobody has set the time.** An old time that looks right never comes back.
 
 The thread that takes the board has to do that at the start, because the board brings the time zone.
 

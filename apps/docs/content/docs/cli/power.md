@@ -1,7 +1,7 @@
 ---
 description: Ask a running device how it sleeps, how late its deadlines were, what keeps it awake, and its time.
 branch: phase/5-packages-and-power
-code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/src/shell.rs]
+code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/src/shell.rs, crates/shell/src/sleep.rs]
 ---
 
 # auris inspect power
@@ -34,6 +34,18 @@ The numbers of this example are from the emulator, where nothing takes time to w
 
 **The question itself is something on the cable,** so it keeps the device awake for 30 seconds, and the line `cable` shows that.
 
+A program that sleeps shows the last use too, and what is [set for sleep by itself](../sdk/sleep-schedules.md):
+
+```text
+by itself  light, after 10 s without use
+last use   0 s ago, the cable
+off        from 22:00 to 22:01, and sleeps deep then
+wakes at   12:00
+next       2026-12-29 22:00:00, to go off
+```
+
+The last use is a button with its GPIO, the cable, the program, a new time, or the start or a wake-up. `next` is in local time, and only for times of day.
+
 With [deep sleep](../sdk/sleep.md), the first lines are these:
 
 ```text
@@ -63,6 +75,6 @@ In deep sleep and off, a device hears nothing. The command then says so and ends
 
 `--port` chooses the board, and `--json` prints the text in the field `output`. In any terminal with the shell, the command `power` prints the same.
 
-It does not show the battery or the last use yet.
+It does not show the battery yet.
 
 It works in the emulator. Nobody has run it with a real board yet.

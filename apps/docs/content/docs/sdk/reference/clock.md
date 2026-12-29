@@ -1,7 +1,7 @@
 ---
 description: Every call for the time of day, its sources, jumps and time zones.
 branch: phase/5-packages-and-power
-code: [crates/auris/src/clock/mod.rs, crates/auris/src/clock/device.rs, crates/clock/src/rules.rs, crates/clock/src/utc.rs, crates/clock/src/zone.rs, ports/esp32/start/src/clock.rs]
+code: [crates/auris/src/clock/mod.rs, crates/auris/src/clock/device.rs, crates/clock/src/rules.rs, crates/clock/src/schedule.rs, crates/clock/src/utc.rs, crates/clock/src/zone.rs, ports/esp32/start/src/clock.rs]
 ---
 
 # Time of day
@@ -25,6 +25,12 @@ These are in `auris::clock`. They exist in a program for the ESP32 when `auris.t
 ::api crates/clock/src/utc.rs Local
 
 ::api crates/clock/src/utc.rs Weekday
+
+::api crates/clock/src/schedule.rs TimeOfDay
+- new: A wrong time does not compile in a constant, and panics anywhere else.
+- parse: Takes `06:30`, and gives `None` for anything else.
+- hour: From 0 to 23.
+- minute: From 0 to 59.
 
 ::api crates/auris/src/clock/mod.rs State as clock::State
 

@@ -204,7 +204,8 @@ are first used.
 
 `wake` and `in_sleep` belong to [deep sleep](../apps/docs/content/docs/sdk/sleep.md), and only some pins can do
 it: 4, 13, 14, 25 to 27, 32 and 33 for both, and 34, 35, 36 and 39 for `wake` alone. `auris build` refuses any
-other, and too many buttons to ground. Without `[services.sleep]` in `auris.toml`, they do nothing. In
+other, and too many buttons to ground. Without `[services.sleep]` in `auris.toml`, they do nothing. A device can also
+[sleep by itself](../apps/docs/content/docs/sdk/sleep-schedules.md), which is set in `auris.toml` alone. In
 [light sleep](../apps/docs/content/docs/sdk/light-sleep.md) every button wakes the device, and outputs stay as they are.
 
 ## Checks

@@ -702,7 +702,7 @@ sleeps 'mode = "deep"'
 refuses 1 "auris.toml:7: nothing wakes this device: add wake_every, or wake = true to a button in boards/device.toml"
 sleeps 'mode = "light"
 wake_every = "15min"'
-refuses 1 "auris.toml:9: wake_every is only for the mode deep"
+refuses 1 "auris.toml:9: wake_every needs after in the mode light"
 sleeps 'mode = "deep"'
 sed -i.bak 's/^pull = "up"/&\nwake = true/; s/input = 33/input = 23/' boards/device.toml
 refuses 1 "stop cannot wake the chip from deep sleep on pin 23. Use one of 4, 13, 14, 25 to 27, 32 to 36 or 39"
@@ -745,6 +745,37 @@ cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
 auris build >/dev/null
 /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
 cmp "$result/flash.bin" "$work/buttons.bin" || fail "the clock left something behind"
+
+# Sleep by itself: the four examples, as projects. `auris build` alone turns on what each of them needs.
+sleeper() {
+  cp "$repo/examples/esp32/$1/src/main.rs" src/main.rs
+  sed 's/^board = .*/board = "boards\/device.toml"/' "$repo/examples/esp32/$1/auris.toml" >auris.toml
+  cp "$repo/examples/esp32/$1/boards/"*.toml boards/device.toml
+}
+for name in sleep-every sleep-after stay-awake sleep-night; do
+  sleeper $name
+  auris build >/dev/null
+  # The thread for it has a stack of its own. A program that calls `sleep::now` needs none.
+  found=yes
+  grep -qF '"auris_start_esp32::itself::start::THREAD"' "$result/report.json" || found=no
+  expected=yes
+  [ $name != sleep-every ] || expected=no
+  [ $found = $expected ] || fail "$name: is the thread for sleep there? $found, instead of $expected"
+done
+sed -i.bak '/^on_at/d' auris.toml
+# Wrong settings stop everything before the build, so the last program would stay.
+rm -f "$result/flash.bin"
+refuses 1 "off_at needs on_at, or the device never comes back by itself"
+sleeper sleep-night
+sed -i.bak '/^time_zone/d' auris.toml
+refuses 1 "off_at needs a time zone. Add time_zone to [services.clock], or \"UTC0\""
+rm auris.toml.bak
+cp "$work/auris.toml" auris.toml
+cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+cmp "$result/flash.bin" "$work/buttons.bin" || fail "sleep by itself left something behind"
 
 # Then such code gets in through another package.
 mkdir -p "$work/helper/src"

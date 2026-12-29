@@ -17,7 +17,7 @@ It is on when `auris.toml` has this table:
 mode = "light"
 ```
 
-For a device that has nothing to do for minutes or hours, there is [deep sleep](sleep.md). After that, the program starts from its top.
+For a device that has nothing to do for minutes or hours, there is [deep sleep](sleep.md). After that, the program starts from its top. Or let it sleep light through its waits [after a time without use](sleep-schedules.md).
 
 ## A program
 
