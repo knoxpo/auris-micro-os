@@ -48,7 +48,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Signing](cli/ota.md) | Works. Missing: a key that is kept in hardware |
 | [Update](ota/updates.md), also [over the cable](ota/cable.md) | Works on the ESP32, also after [real power cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) |
 | [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. The `auris` package does not offer them to programs yet, and only the security epoch uses them |
-| Diagnostics | [Crash records](kernel/crash-records.md) work on the ESP32. Missing: the compact log |
+| Diagnostics | Done. [Crash records](kernel/crash-records.md) and the [compact log](sdk/log.md) work on the ESP32 |
 | Power cuts at 11 points | Simulated on the computer. On the ESP32, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed. A [test for each point by itself](contributing/scripts.md#a-stop-at-each-of-the-11-points) is there. Missing: its runs on the ESP32, without and with real cuts |
 | Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. A program that also asks the [power service](sdk/power.md) works in the emulator. Missing: its run on the ESP32 |
 | [Signed start](ota/signed-start.md), a switch in our bootloader | Works on the ESP32 in Micro. Missing there: updates and recovery with it on, Lite and Nano |
