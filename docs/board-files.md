@@ -3,6 +3,8 @@
 A board file says what is wired to which pin. The build checks it, and turns it into a Rust
 module, so that a program names a device and never a pin number.
 
+For the `auris-pump` and `auris-motor` devices see [pump and motor controllers](actuators.md).
+
 Each fact has one place:
 
 | File | Holds |
@@ -269,7 +271,7 @@ start with two underscores. The macro needs them, and programs must not use them
 
 ## Drivers
 
-Each driver is a package in [drivers/](../drivers) that knows no chip, no pin and no kernel, only the
+Each built-in driver is a package in [drivers/](../drivers) that knows no chip, no pin and no kernel, only the
 traits of `embedded-hal` 1.0 and, for 1-Wire, of [auris-one-wire](../crates/one-wire). `auris-i2c-device`,
 `auris-spi-device`, `auris-pwm` and `auris-pulse-input` are part of the system instead. `auris::wiring`
 connects them. Every program compiles all of them, and the linker keeps those that the board file names. The
@@ -341,8 +343,7 @@ standard, for a bus with 50 pF. Longer wires need lower values than the check as
 ## Not checked yet
 
 - Whether a driver really uses an edge interrupt. HW-006 believes the setting `edge_interrupt`.
-- A driver from another package, because a board file cannot name one yet. The list above is part of
-  Auris. What a package says about itself is [checked](packages.md).
+- Arbitrary external driver wiring. [Actuator controllers](actuators.md) can use a known wiring profile. Other external packages use the generic bus devices.
 - Whether the resistors are really there, and how long the wires are.
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to
   this board.

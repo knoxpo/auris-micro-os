@@ -125,7 +125,9 @@ impl Extra {
         }
         // There is no service for radio and updates in auris.toml yet, so only Cargo.toml can ask for them.
         if self.name == "ADC" {
-            let devices = board.devices.iter().filter(|d| d.kind == "VoltageInput");
+            let devices = board.devices.iter().filter(|d| {
+                d.kind == "VoltageInput" || d.actuator.as_ref().is_some_and(|a| a.pressure)
+            });
             asked_by.extend(devices.map(|d| format!("the device {}", d.name)));
         }
         // On mains, the same service has nothing to measure and needs none of it.
@@ -161,6 +163,7 @@ mod tests {
             name: "level".into(),
             line: None,
             driver: "",
+            actuator: None,
             kind,
             place: String::new(),
             pins: Vec::new(),
@@ -170,6 +173,7 @@ mod tests {
             buses: Vec::new(),
             devices: kinds.iter().map(device).collect(),
             power: None,
+            background: false,
         }
     }
 

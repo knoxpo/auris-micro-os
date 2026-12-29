@@ -29,6 +29,7 @@ pub mod wiring {
     use auris_chip_esp32::i2c::{Bus, Config};
     pub use auris_chip_esp32::{
         i2c::Error as I2cError,
+        pcnt::{CounterError, PulseCounter},
         pin::{Input, Output, Pin, Pull},
         wiring::pin,
     };

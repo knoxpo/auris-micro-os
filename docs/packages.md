@@ -34,6 +34,8 @@ optional = true                 # optional
 A crate without this table is just a crate. Nothing here is checked for it, so any crate from
 elsewhere still works.
 
+See [pump and motor packages](actuators.md) for board-selected controllers and generated dependencies.
+
 ## Settings
 
 | Setting | For | Holds |
@@ -60,6 +62,7 @@ Each table `[package.metadata.auris.bind.<name>]` is one pin or bus. The name is
 |---|---|
 | `"gpio-input"` | A pin that is read |
 | `"gpio-output"` | A pin that is driven |
+| `"pwm"` | A PWM output for an actuator controller |
 | `"analog-input"` | A pin whose voltage is measured |
 | `"i2c"` | An I2C bus |
 | `"one-wire"` | A 1-Wire bus |
@@ -122,8 +125,7 @@ Another program can differ a little, because the compiler puts functions togethe
 
 - What a driver says about its stack, buffers and heap. The [build report](build-report.md) measures
   the stacks and memory of the finished program.
-- `interrupt` and `exclusive`. A board file cannot name such a driver yet, so there is nothing to
-  compare them with.
+- General enforcement of `interrupt` and `exclusive` for external packages. Actuator controllers reject interrupt bindings and reserve a dedicated UART.
 - Whether a package really has the interfaces that it names.
 - Anything, with plain `cargo build`. Only `auris build` reads the metadata.
 
@@ -153,5 +155,5 @@ name its address.
 temperature and humidity sensor. **C code shares the memory of the firmware and can corrupt it.** The
 [page about C](c-drivers.md) says how such a package has to look.
 
-A board file can only name the drivers of Auris so far. A program uses any other driver through
+A board file can name built-in drivers and [pump and motor controllers](actuators.md). A program can use another I2C driver through
 `auris-i2c-device`, as [board files](board-files.md#any-other-device-on-a-bus) show.

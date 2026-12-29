@@ -1,5 +1,7 @@
 //! Writes the board module.
 
+mod actuator;
+
 use std::fmt::Write;
 
 use crate::{
@@ -11,12 +13,27 @@ use crate::{
 
 /// `file` is the path of the board file, for comments. The code only names the `auris` package.
 pub fn code(board: &Board, file: &str) -> String {
+    let mut actuators = actuator::Actuators::default();
     let mut fields = String::new();
     let mut buses = String::new();
     let mut values = String::new();
     let line = |line: Option<usize>| line.map(|n| format!(" (line {n})")).unwrap_or_default();
     for bus in &board.buses {
         let name = &bus.name;
+        if let Some(device) = board
+            .devices
+            .iter()
+            .find(|d| d.actuator.as_ref().and_then(|a| a.uart.as_ref()) == Some(name))
+        {
+            let _ = write!(
+                fields,
+                "\n    /// Dedicated driver UART on {name}.\n    pub {}_uart: ::auris::wiring::Uart,",
+                device.name
+            );
+            buses += &new_bus(bus);
+            let _ = write!(values, "\n            {}_uart: {name},", device.name);
+            continue;
+        }
         let kind = match bus.kind {
             I2C => "I2cBus",
             UART => "Uart",
@@ -48,6 +65,10 @@ pub fn code(board: &Board, file: &str) -> String {
         .iter()
         .partition(|device| Some(&device.name) != taken);
     for device in free {
+        if let Some(actuator) = &device.actuator {
+            actuators.add(device, actuator, board.background, &mut fields, &mut values);
+            continue;
+        }
         let (name, kind) = (&device.name, device.kind);
         let _ = write!(
             fields,
@@ -60,7 +81,7 @@ pub fn code(board: &Board, file: &str) -> String {
         );
         let _ = write!(values, "\n            {name}: {},", new(device, 16));
     }
-    let mut answer = String::new();
+    let mut answer = actuators.finish();
     if let Some(source) = source {
         let place = match taken[..] {
             [device] => format!(

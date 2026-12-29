@@ -635,7 +635,7 @@ pub fn origin(package: &Value, address: Option<&str>) -> String {
 }
 
 /// Cargo writes `registry+` before the address of a registry with a Git index.
-fn is_from(source: &str, address: Option<&str>) -> bool {
+pub(crate) fn is_from(source: &str, address: Option<&str>) -> bool {
     address.is_some_and(|address| {
         source == address || source.strip_prefix("registry+") == Some(address)
     })
@@ -862,6 +862,7 @@ fn describe(package: &Value, project: &Project) -> Result<String, Failure> {
                 let part = match part {
                     Part::Input => "an input pin",
                     Part::Output => "an output pin",
+                    Part::Pwm => "a PWM output",
                     Part::Analog => "an analog input",
                     Part::I2c => "an I2C bus",
                     Part::Uart => "a UART",

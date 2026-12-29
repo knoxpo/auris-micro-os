@@ -791,6 +791,11 @@ fn index_line(packed: &Value, address: &str, sha256: &str) -> String {
         "yanked": false,
         "links": packed["links"],
     });
+    if list(&packed["metadata"]["auris"], "provides")
+        .any(|s| s.as_str().is_some_and(|i| i.starts_with("actuator.")))
+    {
+        line["auris"] = packed["metadata"]["auris"].clone();
+    }
     if !new.is_empty() {
         line["features2"] = new.into();
         line["v"] = json!(2);
@@ -1045,7 +1050,7 @@ impl Checkout {
     }
 
     /// What the index says about a package. Empty if it does not have it.
-    fn lines(&self, name: &str) -> Result<String, Failure> {
+    pub(crate) fn lines(&self, name: &str) -> Result<String, Failure> {
         let file = self.index_file(name)?;
         match fs::read_to_string(&file) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
@@ -1184,10 +1189,21 @@ mod tests {
             } else if file == "Cargo.toml" {
                 let manifest = fs::read_to_string(&path).unwrap();
                 let manifest: toml_edit::DocumentMut = manifest.parse().unwrap();
-                let name = manifest
-                    .get("package")
-                    .and_then(|p| p.get("name")?.as_str());
-                names.extend(name.map(str::to_owned));
+                let Some(package) = manifest.get("package") else {
+                    continue;
+                };
+                let name = package["name"].as_str().unwrap();
+                if package
+                    .get("publish")
+                    .and_then(|p| p.as_array())
+                    .is_some_and(|a| {
+                        a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some(REGISTRY)
+                    })
+                {
+                    assert!(check_name(name, "auris-").is_empty(), "{name}");
+                } else {
+                    names.push(name.to_owned());
+                }
             }
         }
     }

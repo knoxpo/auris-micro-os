@@ -79,3 +79,19 @@ fn module() -> Result<String, String> {
         project.module()
     ))
 }
+
+/// Includes one worker in the application's normal thread list when its board
+/// needs a background service. Manual and actuator-free builds have no worker.
+#[doc(hidden)]
+#[proc_macro]
+pub fn __app_threads(input: TokenStream) -> TokenStream {
+    let threads = proc_macro2::TokenStream::from(input);
+    let background = env::var_os("CARGO_MANIFEST_DIR")
+        .and_then(|dir| auris_board::read(Path::new(&dir)).ok())
+        .is_some_and(|project| project.board.background);
+    if background {
+        quote::quote!(&[crate::board::__actuators::THREAD, #threads]).into()
+    } else {
+        quote::quote!(&[#threads]).into()
+    }
+}

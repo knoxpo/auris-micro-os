@@ -149,7 +149,12 @@ fn compile(
 
     ui::step(1, 3, "the program");
     let mut arguments = feature("auris", layout);
-    let metadata = toolchain.metadata(&project.folder, locked, &arguments)?;
+    let mut edits = crate::drivers::prepare(project, &toolchain, locked)?;
+    let metadata = edits.metadata(project, &toolchain, locked, &arguments)?;
+    let wiring = crate::drivers::fingerprint(project, &metadata)?;
+    if edits.managed {
+        crate::drivers::validate(project, &metadata)?;
+    }
     let packages = Packages::new(&metadata);
     let out = packages.target_folder().join("auris");
     let flash_file = out.join(FLASH_FILE);
@@ -159,7 +164,7 @@ fn compile(
     remove(&report_file)?;
     fs::create_dir_all(&out)
         .map_err(|e| Failure::failed(format!("cannot create {}: {e}", out.display())))?;
-    arguments.extend(locked.then(|| LOCKED.into()));
+    arguments.extend((locked || edits.managed).then(|| LOCKED.into()));
     // The report reads names and source files from the program. They never reach the board.
     for setting in ["debug=2", "strip='none'"] {
         arguments.extend(["--config".into(), format!("profile.release.{setting}")]);
@@ -173,6 +178,7 @@ fn compile(
     let manifests = packages.with_metadata(root);
     check_packages(&manifests, project)?;
     toolchain.check_c_compiler(&packages.marked_c(&manifests))?;
+    edits.accept();
     let start_key = match start_key::of(name) {
         Err(failure) if signed_start == Some(false) => {
             output::print_error(&format!(
@@ -249,6 +255,12 @@ fn compile(
     let mut note = built_for(project, &system, name, version)
         .map(|(key, value)| (key, string(&value)))
         .to_vec();
+    if wiring != crate::drivers::fingerprint(project, &metadata)? {
+        return Err(Failure::failed(
+            "board or driver configuration changed during the build. Run auris build again",
+        ));
+    }
+    note.push(("wiring", string(&wiring)));
     note.push(("crc32", crc32(&flash).to_string()));
     write(&out.join(BUILT_FOR), object(&note).as_bytes())?;
     write(&flash_file, &flash)?;
@@ -336,8 +348,18 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
     let layout = layout_of(&project);
-    let metadata =
-        Toolchain::find()?.metadata(&project.folder, locked, &feature("auris", layout))?;
+    let toolchain = Toolchain::find()?;
+    let edits = crate::drivers::prepare(&project, &toolchain, true)?;
+    let metadata = toolchain.metadata(
+        &project.folder,
+        locked || edits.managed,
+        &feature("auris", layout),
+    )?;
+    let managed = edits.managed;
+    if managed {
+        crate::drivers::validate(&project, &metadata)?;
+    }
+    edits.accept();
     let packages = Packages::new(&metadata);
     let system = packages.system()?;
     let root = packages.root()?;
@@ -360,6 +382,14 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
                 file.display()
             )));
         }
+    }
+    // Older Phase 5 build notes predate actuator packages and have no wiring key.
+    if (managed || note.get("wiring").is_some())
+        && note["wiring"] != crate::drivers::fingerprint(&project, &metadata)?
+    {
+        return Err(Failure::failed(format!(
+            "the board configuration or its driver versions changed. {AGAIN}"
+        )));
     }
     if note["crc32"] != crc32(&flash) {
         return Err(Failure::failed(format!(
