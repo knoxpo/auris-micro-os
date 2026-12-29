@@ -1,0 +1,29 @@
+The drivers for UART, SPI, PWM, pulse capture and 1-Wire, and the shell of steps 1 to 4, in one version. 30 December 2026.
+settings profile micro, release build, commit cdb7daa
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it
+No outside expert has reviewed the code for signing in, for updates or for signed releases.
+
+ON THE ESP32, each once, and each passed at its first run
+scripts/shell_test.sh board                             171 pass
+scripts/run.sh io-test 120 "io tests done"               10 pass
+scripts/run.sh kernel-test 90 "kernel tests done"        29 pass, 0 skipped. 1,019,999 switches after 1,020,000 interrupts
+scripts/run.sh chip-test 30 "chip tests done"            36 pass. Without HOST=chip_test.py, so without serial input
+scripts/update_test.sh board                             20 pass
+The first and the last one cannot see whether something behind the profile was written. Only the emulator shows that.
+
+IN ESPRESSIF'S EMULATOR, which is not hardware, each once, and each passed at its first run
+scripts/shell_test.sh emulator                          183 pass
+scripts/update_test.sh emulator                          21 pass
+scripts/update_test.sh emulator shell                    55 pass
+scripts/log_test.sh emulator                             39 ok
+
+NUMBERS FROM THE ESP32
+io-test           no round was wrong in any part. 41 % of the processor were left with all at once, as before
+shell_test.sh     100 sessions had 100 different random numbers, while another thread read 2,927 voltages and lost none
+kernel-test       interrupts were masked for 8.9 us at most in a thread, 8.2 in an interrupt, 2.9 in a switch. 10 are allowed
+The five builds of shell-test, from without a shell to signed with Look and Control, have the same sizes as in
+shell-joined-esp32.txt. So the drivers cost this program nothing, because it does not use them.
+
+Not tested with this version: a program that has the drivers and the shell at once, `bluetooth`, `radio-start` and
+`bench` on the ESP32, spi-test, uart-test, pulse-test and board-test on the ESP32, update_test.sh board shell, Lite and
+Nano on the ESP32, and any real device.
