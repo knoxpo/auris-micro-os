@@ -8,7 +8,7 @@ code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src
 
 Each device gets a label with a code of 8 characters. Who has the label can pair a phone. This page shows it from outside, and what your program does for it.
 
-**Do not rely on it yet.** No outside expert has reviewed it. It was tested on a computer and in the emulator, with simulated phones. It has not run on a board or with a real phone, and there is no app for it.
+**Do not rely on it yet.** No outside expert has reviewed it. It was tested on a computer, in the emulator and [on the ESP32](../../../../../benchmarks/connect-test-esp32.txt), always with simulated phones. On the ESP32, that was without the radio. No real phone has tried it, and there is no app for it.
 
 ## What a person does
 

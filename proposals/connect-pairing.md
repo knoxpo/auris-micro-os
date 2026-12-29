@@ -4,8 +4,8 @@ Status: **agreed on 28 December 2026**, all eight recommendations at the [end](#
 questions on the same day. Built are step
 1, the start of step 2, step 3 in `auris::bluetooth`, [step 4](#step-4-the-check-of-the-label-code), the check of the
 label code, [step 5](#the-proof-of-a-known-phone), the proof of a known phone, step 6, [sealing](connect-sealing.md), and
-[step 7](#step-7-all-parts-together), which joins them with the messages and with Bluetooth. **It ran on a computer and in the
-emulator only**, not on an ESP32 and not with a phone. **No
+[step 7](#step-7-all-parts-together), which joins them with the messages and with Bluetooth. **It ran on a computer, in the emulator
+and, with a simulated phone and without the radio, [on the ESP32](../benchmarks/connect-test-esp32.txt)**. Not with a real phone. **No
 outside expert has reviewed any of this, so do not rely on it.** It follows the [protocol of Auris Connect](connect-protocol.md).
 
 ## The test of the library
@@ -321,7 +321,7 @@ The new code goes into `crates/pairing`. It knows neither Bluetooth nor a chip, 
 | 4 | SPAKE2+, device side | The values of the RFC, 200 random cases against Python, all bad points and shares, and both sides against `spake2plus`. In the emulator, no secret is left on the stack. Size, stack and instructions are written down | **Built**, and tested like that. [What it does](#step-4-the-check-of-the-label-code). Not on the ESP32, not with a phone, and not reviewed |
 | 5 | Proof with the phone key | Fixed test values from a second version. A replay, a changed byte and a swapped direction are refused | **Built**, and tested like that. [What it does](#the-proof-of-a-known-phone). Not on the ESP32, not with a phone, and not reviewed |
 | 6 | Sealing | Published test values of AES-CCM. Every changed bit, repeated or missing message is refused. No request without a seal passes after the proof | **Built**, and tested like that. [What it does](connect-sealing.md). Not on the ESP32, not with a phone, and not reviewed |
-| 7 | Joined with `crates/protocol` and Bluetooth | Two hosts on a computer: pair, become the owner, second phone, reconnect, reset. The place in `NoKey::Taken` goes to `check` and `start`, so an owner without the phone key hears `OwnersPlace` also with a full list. The connection of a phone [whose place another one took](#when-a-phone-takes-the-place-of-another-one) ends. A phone with the address of another known one is refused. A relay in the middle cannot read or change anything | **Built**, and tested like that. [What it does](#step-7-all-parts-together). Not on the ESP32, not with a phone, and not reviewed |
+| 7 | Joined with `crates/protocol` and Bluetooth | Two hosts on a computer: pair, become the owner, second phone, reconnect, reset. The place in `NoKey::Taken` goes to `check` and `start`, so an owner without the phone key hears `OwnersPlace` also with a full list. The connection of a phone [whose place another one took](#when-a-phone-takes-the-place-of-another-one) ends. A phone with the address of another known one is refused. A relay in the middle cannot read or change anything | **Built**, and tested like that. [What it does](#step-7-all-parts-together). On the ESP32 only [without the radio](../benchmarks/connect-test-esp32.txt), not with a real phone, and not reviewed |
 | 8 | The app side | The same test values in the app. The hash takes less than 2 s on the oldest phone that we support | Looking for libraries: **now**. Building: after 4 to 6 |
 | 9 | On the ESP32, with iPhone and Android | C-03 and C-04, and the measured size and time | After 7 and 8 |
 | 10 | Outside review | Its findings are fixed. Until then, the documentation says that pairing is not reviewed | After 7, and before the format is frozen |
@@ -872,7 +872,7 @@ At every other point, and at every point of the second phone, of a phone that co
 
 `crates/connect` joins Bluetooth, the messages, both proofs and sealing. In a program it is `auris::connect`, with the feature
 `connect`. [How to use it](../docs/connect-messages.md#over-bluetooth). **No outside expert has reviewed it.** It ran on a
-computer and in the emulator, not on an ESP32 and not with a phone.
+computer, in the emulator, and [on the ESP32](../benchmarks/connect-test-esp32.txt) with a simulated phone and without the radio. Not with a real phone.
 
 ### Three parts in two threads
 
@@ -993,6 +993,10 @@ measures the stack and the times, and looks for secrets in the whole memory. [Th
 | Longest wait of a thread between the two, during the calculation | 0.2 ms |
 | Answer to another question of the same phone, during the calculation | 0.2 ms at most |
 | Example `connect` | 505,536 bytes of program, 83,428 more than before step 7 |
+
+**On the ESP32**, the same test [passes](../benchmarks/connect-test-esp32.txt) too. There, the longest step of the door takes 348 ms, another question is answered
+within 9.3 ms, and the answer to the share leaves after 1 second and not after half a second. A thread between the two once waited
+18.6 ms. Nobody has looked yet at why.
 
 Nothing secret was left after a phone was gone in the calculation, before `Proved`, after pairing, and after it came back. While
 it is connected, only its keys inside AES are there.
