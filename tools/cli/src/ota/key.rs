@@ -149,13 +149,19 @@ pub fn check_rights_of(file: &Path) -> Result<(), Failure> {
     check_rights(file, &open)
 }
 
+/// The longest name of a key. That of a product has up to 32 characters, and `-shell` and more can follow it.
+const MAX_NAME: usize = 64;
+
 /// A name is also that of two files.
 pub fn check_name(name: &str) -> Result<(), Failure> {
     let good = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
-    if name.is_empty() || name.len() > 32 || name.starts_with(['.', '-']) || !name.chars().all(good)
+    if name.is_empty()
+        || name.len() > MAX_NAME
+        || name.starts_with(['.', '-'])
+        || !name.chars().all(good)
     {
         return Err(Failure::usage(format!(
-            "{name:?} is no name for a key. Use up to 32 letters, digits, dots, - and _"
+            "{name:?} is no name for a key. Use up to {MAX_NAME} letters, digits, dots, - and _"
         )));
     }
     Ok(())
@@ -330,7 +336,7 @@ mod tests {
 
     #[test]
     fn names_stay_in_their_folder() {
-        for good in ["lamp", "lamp-2.0_x"] {
+        for good in ["lamp", "lamp-2.0_x", &"a".repeat(64)] {
             assert!(check_name(good).is_ok());
         }
         for bad in [
@@ -341,7 +347,7 @@ mod tests {
             ".lamp",
             "-lamp",
             "lämp",
-            &"a".repeat(33),
+            &"a".repeat(65),
         ] {
             assert!(check_name(bad).is_err(), "{bad}");
         }

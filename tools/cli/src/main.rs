@@ -26,6 +26,7 @@ mod project;
 mod prompt;
 mod publish;
 mod recover;
+mod release_shell;
 mod report;
 mod serial;
 mod setup;

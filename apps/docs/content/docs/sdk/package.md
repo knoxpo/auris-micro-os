@@ -1,6 +1,6 @@
 ---
 description: The one package that a program needs, what is in it, and what it does for you.
-branch: main
+branch: phase/5-packages-and-power
 code: [crates/auris/src/lib.rs, ports/esp32/start/src/lib.rs]
 ---
 
@@ -28,7 +28,7 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `Supervisor`, `CheckIn` | The [supervisor](supervisor.md) of the threads, and the self-test after an update |
 | `crash_record`, `CrashRecord` | Reads the [crash records](../kernel/crash-records.md) |
 | `update` | [Signed updates over the cable](../ota/cable.md#add-it-to-a-program), with the feature `update` |
-| `shell` | [Commands on the running device](shell.md), for development, with the feature `shell` |
+| `shell` | [Commands on the running device](shell.md), in a release only for the owner of a key, with the feature `shell` |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](../kernel/time.md) |

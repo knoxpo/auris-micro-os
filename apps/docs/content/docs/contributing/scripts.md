@@ -1,6 +1,6 @@
 ---
 description: The scripts for checks, board tests, benchmarks and the emulator.
-branch: main
+branch: phase/5-packages-and-power
 code:
   - README.md
   - scripts/check.sh
@@ -32,8 +32,8 @@ code:
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
 | `scripts/update_test.sh emulator signed-start` | [Sends updates](#updates-over-the-cable) to a program behind a bootloader with signed start on, in the emulator. The last one is not signed for the start and is refused there |
-| `scripts/update_test.sh emulator shell` | The same updates, but the first version has a [shell](../sdk/shell.md) in the thread of the updates. Before that, `auris ota sign` has to refuse it |
-| `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. It restarts the device, also while a version is on trial. It also prints what the shell takes |
+| `scripts/update_test.sh emulator shell` | The same updates, with a [shell](../sdk/shell.md) in the thread of the updates. The first version has an open one, and `auris ota sign` has to refuse it. The releases run only what is signed |
+| `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. Some of them belong to the program, and one takes longer than 15 seconds. It restarts the device, also while a version is on trial. Then the same with `apps`, where two apps have a `level`, and with `--app`. Then with a [release](../sdk/shell.md#in-a-release): signatures that are changed, recorded, repeated, foreign or made for an update run nothing. The emulator has no ADC, so the program only pretends to have random numbers there. And with a release without a shell. It also prints what the shell takes |
 | `scripts/shell_test.sh size` | Only builds, and prints what the shell takes |
 | `scripts/log_test.sh emulator` | Compares what [`auris monitor`](../cli/monitor.md#log-messages) shows of the [log](../sdk/log.md) with what `log-test` has written: from threads and an interrupt handler, too many at once, and with wrong or missing texts. Three panics are made on purpose: before anything ran, right after messages, and with a damaged log |
 | `scripts/log_test.sh size` | Only builds, and compares 20 messages as a log, as text, and without them |
@@ -63,7 +63,7 @@ code:
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
 | `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
 | `scripts/update_test.sh board cuts` | [Cuts the real power](#real-power-cuts), with a person who pulls the cable |
-| `scripts/shell_test.sh board`, `scripts/update_test.sh board shell` | The [shell](../sdk/shell.md), alone and beside updates. They need nobody at the board, and the last line says if all passed. The first one ends after at most 15 minutes. Both write the bootloader and slot A, and the second one also erases slot B and all settings. Nobody has run these on a board yet |
+| `scripts/shell_test.sh board`, `scripts/update_test.sh board shell` | The [shell](../sdk/shell.md), alone and beside updates. They need nobody at the board, and the last line says if all passed. The first one ends after at most 30 minutes, writes four programs one after the other, and leaves `apps` on the board. Both write the bootloader and slot A, and the second one also erases slot B and all settings. Both [passed on the ESP32](../../../../../benchmarks/shell-esp32.txt) before a program could have its own commands. With them and with signing in, nobody has run these on a board yet. Only there can the first one show that a program can read voltages while the shell takes random numbers from the ADC |
 | `scripts/log_test.sh board` | The [log](../sdk/log.md) on the ESP32, with the cycles that a message takes. It needs nobody at the board, and ends after at most 3 minutes. It writes the bootloader and slot A, and leaves crash records. It [passed](../../../../../benchmarks/log-and-update-points-esp32.txt) in `micro` |
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |

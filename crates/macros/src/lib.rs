@@ -1,5 +1,6 @@
-//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]` and `auris::log`.
+//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]`, `#[auris::command]` and `auris::log`.
 
+mod command;
 mod entry;
 mod log;
 
@@ -61,6 +62,12 @@ pub fn log_info(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn log_debug(input: TokenStream) -> TokenStream {
     log::expand("Debug", input.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `shell`.
+#[proc_macro_attribute]
+pub fn command(settings: TokenStream, item: TokenStream) -> TokenStream {
+    command::expand(settings.into(), item.into()).into()
 }
 
 fn module() -> Result<String, String> {

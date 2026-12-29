@@ -16,9 +16,13 @@ esp32 = ["dep:auris-start-esp32"]
 panic-handler = ["auris-start-esp32?/panic-handler"]
 # The module `update`, which takes signed updates over the serial line.
 update = ["auris-start-esp32?/update"]
-# The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, so
-# `auris ota sign` refuses a program that uses it.
-shell = ["auris-start-esp32?/shell"]
+# The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, unless
+# this is a release.
+shell = ["dep:auris-shell", "auris-start-esp32?/shell"]
+# What a release makes of `shell`. `auris` chooses these from `auris.toml`, so a project does not name them.
+shell-signed = ["shell", "auris-start-esp32?/shell-signed"]
+shell-control = ["shell", "auris-start-esp32?/shell-control"]
+shell-off = ["shell", "auris-start-esp32?/shell-off"]
 # The module `log`, whose messages are short on the cable, because their texts stay on the computer.
 log = ["dep:auris-log", "auris-start-esp32?/log"]
 # Async tasks inside a thread, an async main, and the packages of the Embassy project that they need.
@@ -43,6 +47,10 @@ test = false
 name = "decorators_async"
 required-features = ["async"]
 
+[[test]]
+name = "decorators_shell"
+required-features = ["shell"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
@@ -54,6 +62,7 @@ auris-log = { workspace = true, optional = true }
 auris-macros.workspace = true
 auris-mock-indicator.workspace = true
 auris-power.workspace = true
+auris-shell = { workspace = true, optional = true }
 auris-start-esp32 = { workspace = true, optional = true }
 auris-supervisor.workspace = true
 auris-vl53l0x.workspace = true
@@ -64,4 +73,5 @@ embassy-time = { workspace = true, optional = true }
 embedded-hal.workspace = true
 
 [dev-dependencies]
+auris-link.workspace = true
 critical-section.workspace = true
