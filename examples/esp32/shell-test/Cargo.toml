@@ -19,6 +19,8 @@ commands = ["shell"]
 key = ["shell", "auris-chip-esp32/pretend-noise"]
 # A thread that reads the ADC all the time. The random numbers of a session need the ADC too.
 adc = []
+# Messages of the log beside the shell. They have a thread of their own.
+log = ["shell", "auris/log"]
 
 [[bin]]
 name = "example-esp32-shell-test"

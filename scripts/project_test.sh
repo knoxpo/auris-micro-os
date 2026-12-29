@@ -945,6 +945,7 @@ command cp -f "$work/auris.toml" auris.toml
 # A development build is open again.
 CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
 grep -qxF "$says_open" "$work/text" || { cat "$work/text"; fail "a development build is not open"; }
+command cp -f device-shell.pub "$work/device-shell.pub"
 rm device.pub device-shell.pub
 command cp -f "$work/kept" "$work/board"
 # The texts of log messages go into a file with the build ID, and never into the image.
@@ -989,6 +990,43 @@ cp "$work/other.rs" src/main.rs
 CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
 grep -qF "no thread that sends" "$work/other" || { cat "$work/other"; fail "no warning of a log that nobody sends"; }
 [ "$(ls "$result/log" | wc -l)" -eq 3 ] || fail "the log texts of the older build are gone"
+# With a shell beside the log, as a development build and as a release. Neither image has a text of the log.
+sed 's/"esp32"/"esp32", "log", "shell"/' "$work/Cargo.toml" >Cargo.toml
+cp "$work/device-shell.pub" .
+printf '\n[services.shell]\nrelease = "signed"\n' >>auris.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+use auris::{Duration, ThreadCx, log, shell::{self, Access}};
+const ACCESS: Access = Access::new("device", &[(2, include_bytes!("../device-shell.pub"))]);
+#[auris::thread(priority = 2, stack = log::STACK)]
+fn logs(cx: ThreadCx) -> ! {
+    log::over_cable(cx)
+}
+#[auris::thread(priority = 3, stack = shell::STACK)]
+fn console(cx: ThreadCx) -> ! {
+    shell::over_cable(cx, &ACCESS, shell::commands![])
+}
+#[auris::main(priority = 5, stack = 4096, threads = [logs, console])]
+fn main(cx: ThreadCx) -> ! {
+    loop {
+        log::warn!("tank {} is at {} C", cx.now().as_micros() as u32, -61);
+        cx.sleep(Duration::from_millis(500));
+    }
+}
+END
+for option in "" --release; do
+  CARGO_NET_OFFLINE=true auris build $option >"$work/text" 2>"$work/other"
+  if grep -qF "no thread that sends" "$work/other"; then fail "it does not see the thread of the log beside a shell"; fi
+  expected=$says_open
+  [ -z "$option" ] || expected=$says_signed
+  grep -qxF "$expected" "$work/text" || { cat "$work/text"; fail "the wrong shell beside a log: $option"; }
+  id=$(sed -n 's/^  build ID    //p' "$work/text")
+  grep -qF "is at {} C" "$result/log/$id.txt" || fail "no log texts beside a shell: $option"
+  if LC_ALL=C grep -qaF "is at {} C" "$result/flash.bin"; then fail "a log text is in the image with a shell: $option"; fi
+done
+rm device-shell.pub
+command cp -f "$work/auris.toml" auris.toml
 cp "$work/Cargo.lock" Cargo.lock
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs

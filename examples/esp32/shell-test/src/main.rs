@@ -39,6 +39,12 @@ mod with_shell {
         cx.sleep(Duration::from_millis(700));
         shell::over_cable(cx, &ACCESS, COMMANDS)
     }
+
+    #[cfg(feature = "log")]
+    #[auris::thread(priority = 4, stack = auris::log::STACK)]
+    pub fn logs(cx: ThreadCx) -> ! {
+        auris::log::over_cable(cx)
+    }
 }
 
 /// Commands of the program, which is a single app here. `examples/esp32/apps` has two.
@@ -138,8 +144,10 @@ fn pretend_noise() {
 }
 
 /// Less urgent than the shell, so it gets what that leaves. It never sleeps.
-#[cfg_attr(all(feature = "shell", feature = "adc"), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second, voltages::voltage]))]
-#[cfg_attr(all(feature = "shell", not(feature = "adc")), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second]))]
+#[cfg_attr(all(feature = "log", feature = "adc"), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second, with_shell::logs, voltages::voltage]))]
+#[cfg_attr(all(feature = "log", not(feature = "adc")), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second, with_shell::logs]))]
+#[cfg_attr(all(feature = "shell", feature = "adc", not(feature = "log")), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second, voltages::voltage]))]
+#[cfg_attr(all(feature = "shell", not(any(feature = "adc", feature = "log"))), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second]))]
 #[cfg_attr(not(feature = "shell"), auris::main(priority = 1, stack = 4096))]
 fn text(cx: ThreadCx) -> ! {
     let mut next = cx.now();
@@ -156,6 +164,8 @@ fn text(cx: ThreadCx) -> ! {
             continue;
         }
         println!("shell test: running for {} ms", next.as_micros() / 1000);
+        #[cfg(feature = "log")]
+        auris::log::info!("beside the shell for {} ms", next.as_micros() / 1000);
         if reset::emulated() {
             // It loses an alarm whose time has just passed, which happens if two threads want to wake at
             // nearly the same time. This early one makes the kernel set the right one again. A chip has

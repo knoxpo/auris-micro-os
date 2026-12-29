@@ -548,6 +548,46 @@ def without_shell():
     ends("", "version", 3, "has no shell")
 
 
+def with_log(is_release):
+    """The shell and the log have a thread each, and share the cable."""
+    global everything
+    everything = b""
+    name = "a release with a log" if is_release else "a log"
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) > 0)
+    check(f"{name}: the program runs", ms(start) > 0, start)
+    if is_release and isinstance(device, Emulator):
+        pretends(1)
+    answer = ask(OPEN, 1, SESSION)
+    check(f"{name}: the shell {'wants a signature' if is_release else 'is open'}",
+          [m[0] for m in answer] == [LOCKED if is_release else OPENED], answer)
+    out = ends(f"{name} beside it", "version", 0, "shell-test 0.0.1, confirmed\n")
+    check(f"{name}: nothing of it is in the output of a command", out == "shell-test 0.0.1, confirmed\n", out)
+
+    command, env = auris_command()
+    command[1] = "monitor"
+    done = subprocess.run([*command, "--no-reset", "--json", "--seconds", "20", "--log-texts", f"{work}/texts"], env=env,
+                          capture_output=True, text=True, errors="replace", timeout=400, stdin=subprocess.DEVNULL)
+    device.is_lent = False
+    lines = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
+    texts = [line["log"]["text"] for line in lines if "text" in line.get("log", {})]
+    times = [int(m[1]) for text in texts if (m := re.fullmatch(r"beside the shell for (\d+) ms", text))]
+    check(f"{name}: auris monitor shows {len(times)} messages with their texts, in order",
+          len(times) == len(texts) >= 3 and times == sorted(set(times)), done.stdout[-2000:] + done.stderr)
+    check(f"{name}: and what the program prints", any("running for" in line.get("line", "") for line in lines), lines[:9])
+
+    person = Person()
+    good = person.types(b"", b"shell-test 0.0.1, confirmed.") and person.types(b"vers\t\r", b"0.0.1, confirmed\r\n")
+    good = good and person.types(b"", b"running for") and person.types(b"", b"running for")
+    check(f"{name}: a person types as always, and sees no frame of it",
+          good and b"\0" not in person.seen and b"\xef\xbf\xbd" not in person.seen, person.seen)
+    check("Ctrl-D ends it", person.end() == 0, person.seen)
+    text = ends("", "threads", 0, "logs")
+    used_stack(name, text, "console")
+    panics = re.findall(rb"\n((?:panic in thread|exception: )[^\n]*)", everything)
+    check(f"{name}: nothing crashed", not panics, panics)
+
+
 def two_apps():
     """The program `apps`."""
     global everything
@@ -756,7 +796,8 @@ try:
     check("nothing else crashed or restarted", good, (starts, panics))
 finally:
     ended()
-for image, test in [("release", signed_release), ("off", without_shell), ("apps", two_apps)]:
+for image, test in [("release", signed_release), ("off", without_shell), ("apps", two_apps),
+                    ("log", lambda: with_log(False)), ("log-release", lambda: with_log(True))]:
     device = start_with(f"{work}/{image}/all.img")
     try:
         test()

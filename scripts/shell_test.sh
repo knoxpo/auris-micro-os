@@ -2,7 +2,8 @@
 # Runs examples/esp32/shell-test, sends commands to its shell with the real `auris` command, in frames, and
 # as somebody types them, and measures what the shell costs. Then the same with examples/esp32/apps, which
 # has two apps with a command of the same name. Then with releases of shell-test: one whose shell runs only
-# what is signed, beside a thread that reads the ADC all the time, and one without a shell. Usage:
+# what is signed, beside a thread that reads the ADC all the time, and one without a shell. At last, the shell
+# beside a log, in a development build and in a release. Usage:
 #   shell_test.sh emulator      in Espressif's emulator. Needs no board
 #   shell_test.sh board         on the board. PORT chooses it if there are several. It needs nobody, and ends
 #                               by itself after at most 30 minutes, once the program is built and no other
@@ -10,7 +11,7 @@
 #   shell_test.sh size          only builds, and compares with the same program without a shell
 # AURIS_PROFILE chooses the profile, as in run.sh.
 # On the board, it writes the bootloader, the program and an empty slot choice, as run.sh does, once for each
-# program. `apps` stays there. The keys are made for this run, and stay in the folder for builds.
+# program. The last one stays there. The keys are made for this run, and stay in the folder for builds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -89,6 +90,17 @@ programs() {
   # With a signature that this key made for an update, and not for the shell.
   [ "$layout" = nano ] || "$auris" ota sign --product shell-test --file "$work/release/all.img" --epoch 0 --out "$work/release.ota" \
     --key "$AURIS_HOME/keys/shell-test-shell.key"
+  mkdir "$work/texts"
+  make log --features example-esp32-shell-test/log
+  make log-release --features "$key,example-esp32-shell-test/log,auris/shell-signed"
+  for name in log log-release; do
+    pack log "$work/$name.elf" "$work/$name/app.bin" "$work/texts"
+    LC_ALL=C grep -qaF "beside the shell for {}" "$work/$name.elf" || { echo "FAILED: $name has no log texts" >&2; exit 1; }
+    if LC_ALL=C grep -qaF "beside the shell" "$work/$name/all.img"; then
+      echo "FAILED: the image of $name has a text of the log" >&2
+      exit 1
+    fi
+  done
 }
 case $1 in
   emulator)

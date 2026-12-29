@@ -90,6 +90,6 @@ So a small program with a few messages is better off with `println!`. The sizes 
 
 On the ESP32, a message with two numbers takes 3.8 µs. `println!` takes 8.5 µs for the same text, if the cable is not behind.
 
-A program with the [shell](shell.md) or [updates](../ota/cable.md) can have the log too, each with its own thread. While `auris shell` or `auris ota install` has the cable, nobody sees the log messages.
+A program with the [shell](shell.md) or [updates](../ota/cable.md) can have the log too, each with its own thread, also in a [release](shell.md#in-a-release). While `auris shell` or `auris ota install` has the cable, nobody sees the log messages.
 
 [Log reference](reference/log.md) has every call.
