@@ -55,7 +55,7 @@ const data = {
   commands,
   groups,
   /** Every command as the overview lists it. */
-  names: [...ask('--help').split('\n\n')[2].matchAll(/^  ([a-z]+(?: [a-z]+)?) {2,}/gm)].map(([, name]) => name),
+  names: [...ask('--help').split('\n\n')[2].matchAll(/^  ([a-z-]+(?: [a-z-]+)?) {2,}/gm)].map(([, name]) => name),
   help,
   options,
   values: Object.fromEntries(

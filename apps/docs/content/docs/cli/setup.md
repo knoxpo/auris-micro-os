@@ -31,7 +31,6 @@ Auris needs these on this computer:
   Rust 1.100.1               already there
   ESP32 compiler 1.100.0.0   already there
   espflash 4.7.0             already there
-
 This was only the plan. Nothing was installed
 ```
 
