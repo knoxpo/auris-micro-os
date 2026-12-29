@@ -103,7 +103,10 @@ async fn no_light_without_a_lease(now: &Now) {
         let end = now.lease_ended().await;
         // A real lamp switches its light off here, before anything else.
         now.set(&OFF).expect("it is within the limits");
-        println!("the light is off, because the lease has ended: {:?}", end.by);
+        println!(
+            "the light is off, because the lease has ended: {:?}",
+            end.by
+        );
     }
 }
 

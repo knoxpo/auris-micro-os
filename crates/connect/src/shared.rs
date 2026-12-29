@@ -209,7 +209,10 @@ where
                 let now_ms = now_ms();
                 let end = now.leases.next_end(now_ms);
                 if let Some(end) = end.filter(|end| end.by == EndedBy::Time) {
-                    let seat = now.seats.iter_mut().position(|s| s.connection == end.connection);
+                    let seat = now
+                        .seats
+                        .iter_mut()
+                        .position(|s| s.connection == end.connection);
                     if let Some(at) = seat {
                         let seat = &mut now.seats[at];
                         seat.has_again(end.scope);
