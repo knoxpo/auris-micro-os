@@ -971,7 +971,7 @@ side themselves, for the label code with the package `spake2plus`.
 | A phone comes back | 14 | 39 | 0 |
 | The owner removes the others | 17 | 30 | 0 |
 
-- **After a review of the joining**, these were added, and each fails without its repair: the time of a phone ends while flash stores it; a
+- **After a check of our own**, which is not the outside review, these were added, and each fails without its repair: the time of a phone ends while flash stores it; a
   stranger asks without a pause while another phone pairs; a share that comes after the time of the one before it; several requests at once over a
   slow radio; and the session of a removed phone, which waits for the radio. `crates/connect/src/tests.rs` has the turns at the desk, a wake-up that
   a new phone took from the other one, and Bluetooth keys that stayed on the desk. The last one can only fail in an optimised build, so
