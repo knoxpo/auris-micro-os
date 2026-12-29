@@ -19,7 +19,7 @@ Asks the program on the board while it runs: which threads there are, how deep t
 
 The program needs [a thread for the shell](../sdk/shell.md), and can have [commands of its own](../sdk/shell.md#a-command-of-your-own). In a development build, whoever has the cable can use it. A [release](#a-release) wants a signature, or has none.
 
-It works in the emulator and [on the ESP32](../../../../../benchmarks/shell-esp32.txt). Commands of a program, `--app`, `--timeout` and signing in are newer, and ran only in the emulator and with a simulated board. It compiles for Windows and Linux, and has not run there.
+It works in the emulator and [on the ESP32](../../../../../benchmarks/shell-joined-esp32.txt), also with commands of a program, `--app`, `--timeout` and signing in. It compiles for Windows and Linux, and has not run there.
 
 ```
 lamp 0.3.0, confirmed. Tab shows the commands, Ctrl-D ends

@@ -18,7 +18,7 @@ code:
 
 # The shell
 
-A program can answer commands over the USB cable while it runs. A few commands are built in, and it can have its own. These are the first four steps of [a larger plan](../../../../../proposals/device-shell.md). The built-in commands work in the emulator and [on the ESP32](../../../../../benchmarks/shell-esp32.txt). **Commands of a program, and the [shell of a release](#in-a-release), work in the emulator, and have not run on the ESP32 yet.**
+A program can answer commands over the USB cable while it runs. A few commands are built in, and it can have its own. These are the first four steps of [a larger plan](../../../../../proposals/device-shell.md). The built-in commands, commands of a program, and the [shell of a release](#in-a-release) work in the emulator, and in `micro` [on the ESP32](../../../../../benchmarks/shell-joined-esp32.txt).
 
 **In a development build, it is open to whoever has the cable.** [In a release](#in-a-release), it is left out, or it runs only what the owner of a key has signed. **No outside expert has reviewed the code for signing in.**
 
@@ -263,7 +263,7 @@ This is without a command of your own, and in a signed release with `look` only,
 
 ### Stack
 
-In the emulator, the built-in commands used 3,056 of the 6,144 bytes of the stack, and 6,416 of the 16,384 in a signed release. A command of yours has room for about 1.5 KiB, for its arrays and everything that it calls. That leaves a quarter of the stack free. With an array of 1,536 bytes in a command that prints, the test went to 3,168. `threads` shows how much was used.
+In the emulator and on the ESP32, the built-in commands used 3,056 of the 6,144 bytes of the stack, and 6,416 of the 16,384 in a signed release. A command of yours has room for about 1.5 KiB, for its arrays and everything that it calls. That leaves a quarter of the stack free. With an array of 1,536 bytes in a command that prints, the test went to 3,168. `threads` shows how much was used.
 
 If it needs more, add to `shell::STACK`:
 

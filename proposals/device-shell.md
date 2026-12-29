@@ -1,13 +1,11 @@
 # Proposal: a shell on the device
 
 Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-28-december-2026).
-**[Steps 1 and 2](#built-so-far) are built, and work in the emulator and [on the ESP32](../benchmarks/shell-esp32.txt).** So a
-program can have all commands of the groups Look and Control, with `auris shell` and at the plain prompt.
-**[Step 3](#step-3-as-built) is built too, and works in the emulator. It has not run on the ESP32 yet, so it is
-not done.** A program can have commands of its own, and several apps.
-**[Step 4](#step-4-as-built) is built, and works in the emulator. It has not run on the ESP32 yet, so it is not
-done.** No release has an open shell, and a signed one runs only what the owner of a key has signed. Nothing else of
-this page exists yet: no pins, no settings and no files.
+**[Steps 1 to 4](#built-so-far) are done. They work in the emulator, and in Micro [on the ESP32](../benchmarks/shell-joined-esp32.txt).** So a
+program can have all commands of the groups Look and Control, with `auris shell` and at the plain prompt. It can also
+have [commands of its own, and several apps](#step-3-as-built). [No release has an open shell](#step-4-as-built), and
+a signed one runs only what the owner of a key has signed. Nothing else of this page exists yet: no pins, no settings
+and no files.
 
 **No outside expert has reviewed the shell, and that includes [signing in](#signing-in).**
 
@@ -76,7 +74,7 @@ Where this differs from the plan below:
 To run it on the ESP32: `scripts/shell_test.sh board`, and
 `scripts/update_test.sh board shell` for the shell beside updates. Both write the bootloader and slot A,
 and the second one also erases slot B and all settings. The first one also tests the steps 3 and 4, needs nobody at
-the board, and leaves the example `apps` on it.
+the board, and leaves a release of `shell-test` with a log on it.
 
 ### Step 3 as built
 
@@ -134,19 +132,20 @@ Where it differs from the plan in [Signing in](#signing-in) and [Messages](#mess
 
 **Random numbers and the ADC.** Without the radio, the random bytes come from the noise of the ADC. A thread that reads
 voltages through Auris shares the ADC with that: both wait for each other, and neither fails. `shell-test` has a
-thread that reads a voltage every millisecond, while the test opens 100 sessions. **Only the ESP32 can show this,**
-because the emulator has neither ADC nor noise. There, the program pretends to have noise after 10 seconds. Before that,
+thread that reads a voltage every millisecond, while the test opens 100 sessions. **On the ESP32, that works:** the
+sessions had [100 different random numbers, and no voltage was lost](../benchmarks/shell-joined-esp32.txt). The emulator cannot
+show it, because it has neither ADC nor noise. There, the program pretends to have noise after 10 seconds. Before that,
 the device refuses every session, and the test looks for that too.
 
-**On the ESP32,** these two commands test steps 3 and 4. They need nobody at the board, and the last line says if all
-passed:
+**On the ESP32,** these two commands test steps 3 and 4. Both passed there on 29 December 2026. They need nobody at the
+board, and the last line says if all passed:
 
 ```bash
 scripts/shell_test.sh board
 scripts/update_test.sh board shell
 ```
 
-Then the same by hand, with a project of your own that has the shell:
+Nobody has tried the same by hand on the ESP32 yet, with a project that has the shell:
 
 ```bash
 auris ota key lamp-shell --id 2     # and put the line that it prints for `shell::Access` there
@@ -292,7 +291,7 @@ shell feels the same: `auris shell` finds the key and signs by itself.
 - **A session ends** at a restart, or one minute after it was opened. *Changed after a review:* it was five minutes
   without a command.
 - **Random bytes need a noise source** on this chip, the radio or the ADC. Without one, the device refuses the
-  session. [Step 4](#step-4-as-built) shares the ADC with a program that uses it. That was not tried on the ESP32 yet.
+  session. [Step 4](#step-4-as-built) shares the ADC with a program that uses it.
 
 What this does **not** do:
 
@@ -520,8 +519,9 @@ Whoever needs more uses `auris shell`.
 
 ## Size
 
-Measured in the build and in the emulator, in the profile `micro`. On the ESP32, only
-[step 2 was measured](../benchmarks/shell-esp32.txt), and its stack was as deep as in the emulator.
+Measured in the build and in the emulator, in the profile `micro`. On the ESP32, the stacks of
+[step 2](../benchmarks/shell-esp32.txt) and of [steps 3 and 4](../benchmarks/shell-joined-esp32.txt) were as deep as in the
+emulator, and beside updates up to 256 bytes less deep.
 
 | | Step 1: `help`, `version`, `threads` | Step 2: all of Look and Control | Step 3, without a command of the program |
 |---|---|---|---|
@@ -566,10 +566,10 @@ the shell does not need them.
 
 | Step | Work | Done when |
 |---|---|---|
-| 1, built | `crates/link`, the one reader, and `help`, `version` and `threads` | Size and stack are measured on the ESP32. `scripts/update_test.sh` still passes in the emulator and on the ESP32. Without the feature, `hello` is the same to the byte |
-| 2, built | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
-| 3, built, not run on the ESP32 | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
-| 4, built, not run on the ESP32 | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
+| 1, done | `crates/link`, the one reader, and `help`, `version` and `threads` | Size and stack are measured on the ESP32. `scripts/update_test.sh` still passes in the emulator and on the ESP32. Without the feature, `hello` is the same to the byte |
+| 2, done | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
+| 3, done | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
+| 4, done | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
 | 5 | Pins | A test tries every pin of a board file, and none can be changed |
 | 6 | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
 | 7 | Files | Each command works on a volume in RAM and one in flash |
