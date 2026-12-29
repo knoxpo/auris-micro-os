@@ -44,15 +44,99 @@ pub fn check(
         }
     }
     let mut problems = check_names(project, owner.as_ref(), metadata, json)?;
-    if project.files.refuses_build_scripts {
+    let managed = project
+        .files
+        .board
+        .devices
+        .iter()
+        .any(|d| d.actuator.is_some());
+    if project.files.refuses_build_scripts || managed {
         let program = build::program_of(Packages::new(metadata).root()?)?;
         let units = toolchain.units(&project.folder, program, |cargo| {
             cargo.args(&*arguments);
         })?;
-        problems.extend(check_code(&compiled(&units, metadata)));
+        if managed {
+            problems.extend(check_driver_code(&units, metadata).err());
+        }
+        if project.files.refuses_build_scripts {
+            problems.extend(check_code(&compiled(&units, metadata)));
+        }
     }
     build::refuse(problems)
         .map_err(|failure| failure.with_hint("Nothing was compiled, and no build script ran"))
+}
+
+/// Cargo's target-filtered metadata can omit dependencies enabled by the build flags. Follow
+/// the actual units of the generated package, even when the application allows build scripts.
+/// Keep distinct units of the same package separate, as they can have different features.
+fn check_driver_code(graph: &Value, metadata: &Value) -> Result<(), Problem> {
+    let invalid = || {
+        publish::problem(
+            SETTINGS,
+            "cannot verify the generated driver package in Cargo's build graph".into(),
+        )
+    };
+    let resolve = &metadata["resolve"];
+    let nodes: BTreeMap<_, _> = list(resolve, "nodes").map(|n| (text(n, "id"), n)).collect();
+    let root = nodes.get(text(resolve, "root")).ok_or_else(invalid)?;
+    let mut helpers = list(root, "deps").filter(|d| d["name"] == "auris_drivers");
+    let (Some(helper), None) = (helpers.next(), helpers.next()) else {
+        return Err(invalid());
+    };
+    let helper = helper["pkg"].as_str().ok_or_else(invalid)?;
+    let units = graph["units"].as_array().ok_or_else(invalid)?;
+    let mut pending: Vec<_> = units
+        .iter()
+        .enumerate()
+        .filter(|(_, unit)| unit["pkg_id"] == helper)
+        .map(|(i, _)| (i, None::<&Value>))
+        .collect();
+    if pending.is_empty() {
+        return Err(invalid());
+    }
+    let mut seen = HashSet::new();
+    while let Some((i, parent)) = pending.pop() {
+        let unit = units.get(i).ok_or_else(invalid)?;
+        if unit["is_std"] == true {
+            continue;
+        }
+        let id = unit["pkg_id"].as_str().ok_or_else(invalid)?;
+        let kinds = unit["target"]["kind"].as_array().ok_or_else(invalid)?;
+        let script =
+            unit["mode"] == "run-custom-build" || kinds.iter().any(|k| k == "custom-build");
+        if script || kinds.iter().any(|k| k == "proc-macro") {
+            let what = if script { "a build script" } else { "macros" };
+            return Err(publish::problem(
+                SETTINGS,
+                format!(
+                    "automatic driver installation refuses {what} in {}",
+                    visible(id)
+                ),
+            ));
+        }
+        // Only packages reached through these metadata edges were checked by drivers::validate.
+        if parent.is_some_and(|p| !list(p, "dependencies").any(|dep| dep == id)) {
+            return Err(publish::problem(
+                SETTINGS,
+                format!(
+                    "automatic driver installation refuses an unverified dependency {}",
+                    visible(id)
+                ),
+            ));
+        }
+        if !seen.insert(i) {
+            continue;
+        }
+        let node = nodes.get(id).ok_or_else(invalid)?;
+        for dep in unit["dependencies"].as_array().ok_or_else(invalid)? {
+            let index = dep["index"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(invalid)?;
+            pending.push((index, Some(node)));
+        }
+    }
+    Ok(())
 }
 
 fn check_code(metadata: &Value) -> Vec<Problem> {
@@ -262,7 +346,7 @@ fn is_other_registry(source: &str) -> bool {
 
 /// The address of the registry in the person's own settings. Those of the project do not count. This is
 /// only the address. A project can keep it and replace the source behind it, which nothing here sees.
-fn own_address() -> Result<String, Failure> {
+pub(crate) fn own_address() -> Result<String, Failure> {
     let work = publish::work_folder("build")?;
     let address = publish::address(&work, &work);
     let _ = std::fs::remove_dir_all(&work);
@@ -402,12 +486,68 @@ mod tests {
         assert_eq!(text(&package, "manifest_path"), "/home/device/Cargo.toml");
     }
 
+    fn unit(id: &str, kind: &str, uses: &[usize]) -> Value {
+        let uses: Vec<_> = uses.iter().map(|i| json!({"index": i})).collect();
+        json!({"pkg_id": id, "target": {"kind": [kind]}, "dependencies": uses})
+    }
+
+    fn driver_graph() -> (Value, Value) {
+        let metadata = json!({"resolve":{"root":"device","nodes":[
+            {"id":"device","deps":[{"name":"auris_drivers","pkg":"helper"}]},
+            {"id":"helper","dependencies":["driver"]},
+            {"id":"driver","dependencies":["shared"]},
+            {"id":"shared","dependencies":[]}
+        ]}});
+        let mut std = unit("core", "custom-build", &[]);
+        std["is_std"] = json!(true);
+        let graph = json!({"units":[
+            unit("device", "bin", &[1, 4]),
+            unit("helper", "lib", &[2]),
+            unit("driver", "lib", &[3]),
+            unit("shared", "lib", &[6]),
+            unit("shared", "lib", &[5]),
+            unit("unrelated", "custom-build", &[]),
+            std
+        ]});
+        (graph, metadata)
+    }
+
+    #[test]
+    fn automatic_drivers_allow_unrelated_build_scripts_and_rust_itself() {
+        let (graph, metadata) = driver_graph();
+        check_driver_code(&graph, &metadata).unwrap();
+    }
+
+    #[test]
+    fn automatic_drivers_refuse_host_code_even_when_missing_from_metadata() {
+        let (mut graph, metadata) = driver_graph();
+        graph["units"][3]["dependencies"] = json!([{"index":5}]);
+        for (kind, what) in [
+            ("custom-build", "build script"),
+            ("proc-macro", "macros"),
+            ("lib", "unverified"),
+        ] {
+            graph["units"][5] = unit("conditional", kind, &[]);
+            let problem = check_driver_code(&graph, &metadata).unwrap_err();
+            assert!(problem.text.contains(what) && problem.text.contains("conditional"));
+        }
+    }
+
+    #[test]
+    fn automatic_drivers_require_a_complete_build_graph() {
+        let (mut graph, metadata) = driver_graph();
+        // The shared package was checked via the driver, but the helper did not declare it.
+        graph["units"][1]["dependencies"] = json!([{"index":3},{"index":2}]);
+        assert!(check_driver_code(&graph, &metadata).is_err());
+        graph["units"][1]["dependencies"] = json!([{"index":2}]);
+        graph["units"][2]["dependencies"] = json!([{"index":100}]);
+        assert!(check_driver_code(&graph, &metadata).is_err());
+        graph["units"] = json!([]);
+        assert!(check_driver_code(&graph, &metadata).is_err());
+    }
+
     #[test]
     fn units_become_packages_without_the_library_of_rust() {
-        let unit = |id: &str, kind: &str, uses: &[usize]| {
-            let uses: Vec<_> = uses.iter().map(|i| json!({"index": i})).collect();
-            json!({"pkg_id": id, "target": {"kind": [kind]}, "dependencies": uses})
-        };
         let mut std = unit("path+file:///rust/core#1.0.0", "custom-build", &[]);
         std["is_std"] = json!(true);
         // Another `auris`, which only a build script uses, comes before the right one.

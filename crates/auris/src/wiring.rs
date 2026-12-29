@@ -12,7 +12,8 @@ use embedded_hal::delay::DelayNs;
 pub use auris_adc_voltage::Voltage;
 pub use auris_gpio_button::Event as ButtonEvent;
 pub use auris_start_esp32::wiring::{
-    AnalogError, AnalogPin, I2cBus, I2cError, Input, Output, Pull, ThreadBus,
+    AnalogError, AnalogPin, CounterError, I2cBus, I2cError, Input, Output, Pull, PulseCounter,
+    ThreadBus,
 };
 /// Only for the code that `board!` makes. They take any pin by its number, unchecked against the
 /// board file.

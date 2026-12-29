@@ -20,6 +20,8 @@ pub enum Peripheral {
     Spi3,
     /// PWM. All outputs share it, so [`share`] is the way to it.
     Ledc,
+    /// Independent units share the pulse counter clock.
+    Pcnt,
     /// Pulse capture and 1-Wire share it, so [`share`] is the way to it.
     Rmt,
 }
@@ -50,7 +52,7 @@ pub const TABLE: [(&str, u32, Owner); 23] = [
     ("I2C_EXT0", 7, Owner::Module("i2c")),
     ("UHCI0", 8, Owner::Nobody),
     ("RMT", 9, Owner::Shared(Peripheral::Rmt)),
-    ("PCNT", 10, Owner::Nobody),
+    ("PCNT", 10, Owner::Shared(Peripheral::Pcnt)),
     ("LEDC", 11, Owner::Shared(Peripheral::Ledc)),
     ("UHCI1", 12, Owner::Nobody),
     ("TIMERGROUP", 13, Owner::System),
@@ -76,6 +78,7 @@ impl Peripheral {
             Self::Uart1 => 5,
             Self::Spi2 => 6,
             Self::Rmt => 9,
+            Self::Pcnt => 10,
             Self::Ledc => 11,
             Self::Spi3 => 16,
             Self::Uart2 => 23,
@@ -90,7 +93,7 @@ impl Peripheral {
             Self::Spi2 => Some(Source::SPI[0]),
             Self::Spi3 => Some(Source::SPI[1]),
             Self::Rmt => Some(Source::RMT),
-            Self::Ledc => None,
+            Self::Ledc | Self::Pcnt => None,
         }
     }
 
@@ -202,12 +205,13 @@ pub use registers::{Claim, share};
 mod tests {
     use super::*;
 
-    const ALL: [Peripheral; 6] = [
+    const ALL: [Peripheral; 7] = [
         Peripheral::Uart1,
         Peripheral::Uart2,
         Peripheral::Spi2,
         Peripheral::Spi3,
         Peripheral::Ledc,
+        Peripheral::Pcnt,
         Peripheral::Rmt,
     ];
 

@@ -8,6 +8,7 @@ mod compiler;
 mod completion;
 mod crashes;
 mod doctor;
+mod drivers;
 mod explain;
 mod extras;
 mod flash;

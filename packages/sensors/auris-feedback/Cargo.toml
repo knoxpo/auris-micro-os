@@ -1,0 +1,15 @@
+[package]
+name = "auris-feedback"
+version = "0.1.0-preview.1"
+description = "Timestamped actuator feedback and continuous flow metering for Auris"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+readme = "README.md"
+include = ["/src/**", "/README.md", "/LICENSE"]
+publish = ["auris-private"]
+
+[package.metadata.auris]
+schema = 1
+kind = "library"

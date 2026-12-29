@@ -1,5 +1,8 @@
 //! The checks of a board file against its target. The codes are those of the product plan.
 
+mod actuator;
+pub use actuator::Actuator;
+
 use crate::{
     Problem,
     drivers::{
@@ -18,6 +21,8 @@ pub struct Board {
     pub devices: Vec<Device>,
     /// `None` if the service is off.
     pub power: Option<Power>,
+    /// A single shared control thread, only for projects with actuators.
+    pub background: bool,
 }
 
 #[derive(Debug)]
@@ -36,6 +41,7 @@ pub struct Bus {
 
 #[derive(Debug)]
 pub struct Device {
+    pub actuator: Option<Actuator>,
     pub name: String,
     pub line: Option<usize>,
     pub driver: &'static str,
@@ -164,10 +170,24 @@ pub fn board(
             Err(problem) => keep(problem),
         }
     }
+    for device in &devices {
+        if device.actuator.as_ref().is_some_and(|a| a.uart.is_some()) {
+            let reserved = format!("{}_uart", device.name);
+            if let Some(other) = device_sections.iter().find(|s| short_name(s) == reserved) {
+                keep(other.problem(
+                    "",
+                    None,
+                    format!("{reserved} is reserved for the controller UART"),
+                ));
+            }
+        }
+    }
     if later.adc {
         checker.warnings.append(&mut later.glitches);
     }
+    let background = devices.iter().any(|d| d.actuator.is_some());
     Some(Board {
+        background,
         buses,
         devices,
         power: None,
@@ -186,6 +206,8 @@ struct Later {
     pwm: Vec<u32>,
     pwm_frequencies: Vec<u32>,
     pulse_inputs: usize,
+    counters: u8,
+    actuator_uarts: Vec<String>,
     /// Warnings that count only if something uses the ADC.
     glitches: Vec<Problem>,
 }
@@ -389,6 +411,9 @@ impl Checker<'_> {
     ) -> Result<Device, Problem> {
         let name = short_name(section);
         check_name(section, &name, buses)?;
+        if matches!(section.word("driver"), Some("auris-pump" | "auris-motor")) {
+            return self.actuator(section, buses, later);
+        }
         let driver = self.driver(section)?;
         let mut known = vec!["driver", "bind"];
         known.extend(driver.settings.iter().map(|(name, _)| *name));
@@ -517,6 +542,7 @@ impl Checker<'_> {
         self.edge(section, &bind, names[0], &name, later)?;
         address(section, &place, &name, later)?;
         Ok(Device {
+            actuator: None,
             name,
             line: section.line,
             driver: driver.name,

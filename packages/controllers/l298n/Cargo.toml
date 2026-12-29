@@ -1,0 +1,38 @@
+[package]
+name = "auris-l298n"
+description = "Speed, direction and braking for one L298N channel"
+version = "0.1.0-preview.1"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+publish = ["auris-private"]
+include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+provides = ["actuator.bridge.v1"]
+stack_bytes = 256
+heap = false
+
+[package.metadata.auris.bind.in1]
+type = "gpio-output"
+
+[package.metadata.auris.bind.in2]
+type = "gpio-output"
+
+[package.metadata.auris.bind.enable]
+type = "pwm"
+
+[package.metadata.auris.bind.standby]
+type = "gpio-output"
+optional = true
+
+[package.metadata.auris.bind.fault]
+type = "gpio-input"
+optional = true
+
+[dependencies]
+auris-controller-io = { path = "../io", version = "=0.1.0-preview.1", registry = "auris-private", features = ["bridge"] }

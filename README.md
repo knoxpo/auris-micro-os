@@ -18,6 +18,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, the C compiler for packages, and the image packer |
 | `drivers/` | Drivers for buttons, lights, a distance sensor, a temperature sensor and a voltage. They work on any chip |
+| `packages/` | Independently versioned [pump and motor SDKs and controller drivers](docs/actuators.md) |
 | `examples/` | Example and test programs that run on a board, and an example of a package with a [driver in C](docs/c-drivers.md) |
 | `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
 | `npm/` | The npm package that starts `auris` |

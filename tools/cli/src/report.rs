@@ -35,6 +35,7 @@ pub struct Report {
     /// With the devices in the board file that use them.
     pub drivers: Vec<(&'static str, Vec<String>)>,
     pub extras: Vec<Found>,
+    actuators: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -179,6 +180,31 @@ impl Report {
             }
         }
 
+        let actuators = board
+            .devices
+            .iter()
+            .filter_map(|d| {
+                let a = d.actuator.as_ref()?;
+                let name = format!("auris-{}", a.controller);
+                let package = packages.iter().find(|p| p.name == name)?;
+                let bindings: Vec<_> = a.bindings.iter().map(|(k, _)| k).collect();
+                let mode = if board.background {
+                    "background"
+                } else {
+                    "manual"
+                };
+                Some(serde_json::json!({
+                    "device": d.name,
+                    "sdk": d.driver,
+                    "controller": name,
+                    "version": package.version,
+                    "wiring": a.profile,
+                    "features": a.features,
+                    "bindings": bindings,
+                    "mode": mode
+                }))
+            })
+            .collect();
         let (packages, unnamed) = usage(program, packages);
         Self {
             budgets,
@@ -191,6 +217,7 @@ impl Report {
             packages,
             unnamed,
             drivers,
+            actuators,
             extras,
         }
     }
@@ -253,6 +280,10 @@ impl Report {
             ("packages", array(packages)),
             ("unnamed_flash_bytes", self.unnamed.to_string()),
             ("drivers", array(drivers)),
+            (
+                "actuators",
+                array(self.actuators.iter().map(ToString::to_string)),
+            ),
             ("optional_code", array(extras)),
         ]
     }
@@ -369,6 +400,18 @@ impl Report {
         out += "\nDrivers in the board file\n";
         for (name, devices) in &self.drivers {
             let _ = writeln!(out, "  {name}: for {}", devices.join(", "));
+        }
+        for entry in &self.actuators {
+            let key = |name: &str| entry[name].as_str().unwrap_or("");
+            let _ = writeln!(
+                out,
+                "  {}: {} {} ({}, {})",
+                key("device"),
+                key("controller"),
+                key("version"),
+                key("wiring"),
+                key("mode")
+            );
         }
         if self.drivers.is_empty() {
             out += "  none, because the board file has no devices\n";
@@ -623,6 +666,7 @@ mod tests {
             buses: Vec::new(),
             devices: Vec::new(),
             power: None,
+            background: false,
         };
         let sizes = vec![Budget {
             name: "program".into(),
@@ -701,7 +745,7 @@ mod tests {
         for (value, expected) in [
             (
                 &json,
-                "budgets drivers largest_in_flash largest_in_memory main_stack_bytes memory optional_code packages padding_bytes schema stacks unnamed_flash_bytes",
+                "actuators budgets drivers largest_in_flash largest_in_memory main_stack_bytes memory optional_code packages padding_bytes schema stacks unnamed_flash_bytes",
             ),
             (&json["budgets"][0], "bytes limit_bytes name ok"),
             (

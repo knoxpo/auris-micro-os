@@ -23,6 +23,8 @@ pub mod layout;
 #[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
 pub mod one_wire;
 #[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod pcnt;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
 pub mod peripheral;
 pub mod pin;
 #[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]

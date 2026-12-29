@@ -83,6 +83,7 @@ time. Names for people, such as those of regions, stay the same too. All sizes a
 | `packages` | Everything compiled for the chip, largest first: `name`, `version`, `flash_bytes`, `data_ram_bytes`, `instruction_ram_bytes`, `in_image`, `c_code`, `files`, `features`, and `used_by` with the `features` that each user asks for |
 | `unnamed_flash_bytes` | Flash that belongs to no package: text, numbers beside code, assembly and closed libraries |
 | `drivers` | `name` of each driver in the board file, and the `devices` that ask for it. |
+| `actuators` | Each pump and motor with its `device`, `sdk`, `controller`, resolved `version`, `wiring` profile, enabled `features`, `bindings` and execution `mode`. Use `packages` for memory and flash per controller. |
 | `optional_code` | For radio, ADC, update and battery: `name`, `compiled` for this program, what was `found`, and `asked_by`. The linker may still have dropped it, see `in_image` in `packages` |
 
 `c_code` is `true` if the package contains [C code](c-drivers.md) or a finished library: its build script

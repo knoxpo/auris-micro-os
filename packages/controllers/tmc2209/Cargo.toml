@@ -1,0 +1,44 @@
+[package]
+name = "auris-tmc2209"
+description = "TMC2209 STEP/DIR with optional UART tuning and status"
+version = "0.1.0-preview.1"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+publish = ["auris-private"]
+include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+provides = ["actuator.step_dir.v1"]
+stack_bytes = 768
+buffer_bytes = 16
+heap = false
+
+[package.metadata.auris.bind.step]
+type = "gpio-output"
+
+[package.metadata.auris.bind.direction]
+type = "gpio-output"
+
+[package.metadata.auris.bind.enable]
+type = "gpio-output"
+optional = true
+
+[package.metadata.auris.bind.fault]
+type = "gpio-input"
+optional = true
+
+[package.metadata.auris.bind.uart]
+type = "uart"
+optional = true
+exclusive = true
+
+[dependencies]
+auris-actuator-core = { path = "../../auris-actuator-core", version = "=0.1.0-preview.1", registry = "auris-private" }
+auris-controller-io = { path = "../io", version = "=0.1.0-preview.1", registry = "auris-private", features = ["step"] }
+embedded-hal = "=1.0.0"
+embedded-io = "=0.7.1"

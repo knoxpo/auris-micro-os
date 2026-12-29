@@ -18,6 +18,7 @@ const PARTS: &[(&str, Part)] = &[
     ("i2c", Part::I2c),
     ("uart", Part::Uart),
     ("one-wire", Part::OneWire),
+    ("pwm", Part::Pwm),
 ];
 /// The version of the rules between Auris and a driver.
 const ADI: u32 = 1;
@@ -77,6 +78,14 @@ pub enum Part {
     I2c,
     Uart,
     OneWire,
+    Pwm,
+}
+
+impl Part {
+    /// Spelling in the manifest and the discovery entry in the registry.
+    pub fn as_str(self) -> &'static str {
+        PARTS.iter().find(|(_, part)| *part == self).unwrap().0
+    }
 }
 
 /// Such as `motor.telemetry.v1`. Two versions of one interface do not fit together.
@@ -219,7 +228,7 @@ fn binding(name: &str, section: &Section) -> Result<Binding, Problem> {
     section.only(match part {
         Part::Input => &["type", "optional", "interrupt"],
         Part::I2c | Part::Uart | Part::OneWire => &["type", "optional", "exclusive"],
-        Part::Output | Part::Analog => &["type", "optional"],
+        Part::Pwm | Part::Output | Part::Analog => &["type", "optional"],
     })?;
     let flag = |key| Ok(section.has(key) && section.flag(key)?);
     Ok(Binding {
@@ -360,6 +369,7 @@ fn fits<'a>(
                 Part::Uart => (has_bus("uart"), "a UART"),
                 Part::OneWire => (has_bus("one-wire"), "a 1-Wire bus"),
                 Part::Analog => (!target.pins.adc1.is_empty(), "an analog input"),
+                Part::Pwm => (target.shared.pwm_outputs > 0, "a PWM output"),
                 Part::Input | Part::Output => return None,
             };
             (!there).then_some((&b.name, what))

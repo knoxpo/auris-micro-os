@@ -294,7 +294,7 @@ macro_rules! app {
 macro_rules! __app {
     ($supervisor:expr; $($thread:expr),+) => {
         const _: () = {
-            const THREADS: &[&$crate::Thread] = &[$(&$thread),+];
+            const THREADS: &[&$crate::Thread] = $crate::__app_threads!($(&$thread),+);
             ::core::assert!(
                 THREADS.len() <= $crate::MAX_APP_THREADS,
                 "the program has more threads than auris::MAX_APP_THREADS"
@@ -332,3 +332,6 @@ pub use embedded_io;
 // same to the byte.
 #[cfg(feature = "log")]
 pub mod log;
+
+#[doc(hidden)]
+pub use auris_macros::__app_threads;

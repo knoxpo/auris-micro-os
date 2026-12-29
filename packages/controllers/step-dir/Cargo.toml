@@ -1,0 +1,35 @@
+[package]
+name = "auris-step-dir"
+description = "STEP and DIR actuator control"
+version = "0.1.0-preview.1"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+publish = ["auris-private"]
+include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+provides = ["actuator.step_dir.v1"]
+stack_bytes = 256
+heap = false
+
+[package.metadata.auris.bind.step]
+type = "gpio-output"
+
+[package.metadata.auris.bind.direction]
+type = "gpio-output"
+
+[package.metadata.auris.bind.enable]
+type = "gpio-output"
+optional = true
+
+[package.metadata.auris.bind.fault]
+type = "gpio-input"
+optional = true
+
+[dependencies]
+auris-controller-io = { path = "../io", version = "=0.1.0-preview.1", registry = "auris-private", features = ["step"] }

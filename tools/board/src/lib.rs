@@ -15,7 +15,7 @@ mod toml;
 
 use std::{cell::RefCell, fmt, fs, path::Path};
 
-pub use check::{Board, Device};
+pub use check::{Actuator, Board, Device};
 pub use package::{Binding, Interface, Kind, Package, Part, check_c_code, check_packages};
 pub use power::Power;
 pub use profile::{FlashSize, PROFILES, Profile, profile};
@@ -49,8 +49,15 @@ pub fn is_driver(package: &str) -> bool {
     drivers::DRIVERS.iter().any(|d| d.name == package)
 }
 
-/// Only `power` works. The others are planned, and their names are known so that the message can say it.
-const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power"];
+/// A planned service is still a known name, so we can explain why it does not work.
+const SERVICES: &[&str] = &[
+    "ble",
+    "update",
+    "storage",
+    "diagnostics",
+    "power",
+    "actuators",
+];
 
 /// What is wrong, or only worth a warning, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,6 +169,7 @@ pub fn read_with(
 
     let mut problems = Vec::new();
     let mut power = None;
+    let (mut background, mut runtime) = (true, false);
     if root.has("services") {
         let services = root.table("services").map_err(one)?;
         services.only(SERVICES).map_err(one)?;
@@ -172,10 +180,36 @@ pub fn read_with(
                 Err(problem) => problems.push(problem),
             }
         }
-        problems.extend(services.keys().filter(|name| *name != "power").map(|name| {
-            let text = format!("the service {name} is planned and does not work yet. Remove it");
-            services.problem(name, None, text)
-        }));
+        if services.has("actuators") {
+            let section = services.table("actuators").map_err(one)?;
+            section.only(&["mode", "runtime"]).map_err(one)?;
+            if section.has("mode") {
+                background = match section.text("mode").map_err(one)? {
+                    "background" => true,
+                    "manual" => false,
+                    _ => {
+                        return Err(one(section.problem(
+                            "mode",
+                            None,
+                            "actuator mode must be background or manual".into(),
+                        )));
+                    }
+                };
+            }
+            if section.has("runtime") {
+                runtime = section.flag("runtime").map_err(one)?;
+            }
+        }
+        problems.extend(
+            services
+                .keys()
+                .filter(|name| !matches!(*name, "power" | "actuators"))
+                .map(|name| {
+                    let text =
+                        format!("the service {name} is planned and does not work yet. Remove it");
+                    services.problem(name, None, text)
+                }),
+        );
     }
 
     let board_file = app.text("board").map_err(one)?;
@@ -194,6 +228,17 @@ pub fn read_with(
 
     let mut warnings = Vec::new();
     let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    if let Some(board) = &mut board {
+        board.background &= background;
+        for actuator in board.devices.iter_mut().filter_map(|d| d.actuator.as_mut()) {
+            if board.background {
+                actuator.features.push("background");
+            }
+            if runtime {
+                actuator.features.push("runtime");
+            }
+        }
+    }
     // A device that was refused is not in the board, and would look like a missing one.
     if let (Some(board), Some((section, power)), true) = (&mut board, power, problems.is_empty()) {
         problems.extend(power.check(&section, board, &mut warnings).err());
