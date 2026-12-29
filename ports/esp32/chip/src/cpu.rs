@@ -21,10 +21,31 @@ pub fn number() -> usize {
     (id >> 13 & 1) as usize
 }
 
+/// Runs `work` with every interrupt of level 1 to 3 masked. Keep it to a few instructions. Level 4 stays open
+/// for the repair of fault 3.15, whose handler uses nothing of a program.
+#[cfg(feature = "second-core")]
+#[inline(always)]
+#[track_caller]
+pub fn masked<R>(work: impl FnOnce() -> R) -> R {
+    let state = mask();
+    let result = work();
+    // SAFETY: from `mask` above.
+    unsafe { restore(state) };
+    result
+}
+
 /// Runs `work` with every interrupt of level 1 to 5 masked. Keep it to a few instructions.
+#[cfg(not(feature = "second-core"))]
+#[inline(always)]
+pub fn masked<R>(work: impl FnOnce() -> R) -> R {
+    masked_whole(work)
+}
+
+/// Runs `work` with every interrupt of level 1 to 5 masked. With two cores, only for what no interrupt at all
+/// may come into, because it also holds up the repair of fault 3.15.
 #[inline(always)]
 #[cfg_attr(feature = "second-core", track_caller)]
-pub fn masked<R>(work: impl FnOnce() -> R) -> R {
+pub(crate) fn masked_whole<R>(work: impl FnOnce() -> R) -> R {
     #[cfg(feature = "second-core")]
     crate::second_core::only_core_0();
     let state: u32;

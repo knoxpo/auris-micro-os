@@ -59,6 +59,30 @@ const PARK_SOURCE: Source = Source::SOFTWARE[1];
 const PARK_ROUTE: usize = 4 * 25;
 const PARK_REQUEST: usize = 0x3FF0_00E0;
 
+/// The interrupt line for the repair of fault 3.15, on both cores. Level 4, so that a critical section does not
+/// hold it up.
+pub const REPAIR_LINE: u32 = 24;
+/// Timer 0 of timer group 1 raises it. [PAC] No other part of Auris uses that group.
+pub const REPAIR_TIMER: usize = 0x3FF6_0000;
+const REPAIR_ROUTE: usize = 4 * 18;
+const REPAIR_LOAD_LOW: usize = REPAIR_TIMER + 0x18;
+const REPAIR_LOAD_HIGH: usize = REPAIR_TIMER + 0x1C;
+const REPAIR_ALARM_HIGH: usize = REPAIR_TIMER + 0x14;
+const REPAIR_ENABLE: usize = REPAIR_TIMER + 0x98;
+/// These are in reach of one instruction in the handler.
+pub const REPAIR_ALARM_LOW: usize = 0x10;
+pub const REPAIR_LOAD: usize = 0x20;
+pub const REPAIR_RAW: usize = 0x9C;
+pub const REPAIR_CLEAR: usize = 0xA4;
+/// Enabled, counts up in microseconds, and the alarm interrupts by level. The second one sets an alarm too.
+pub const REPAIR_IDLE: u32 = 1 << 31 | 1 << 30 | (clock::PERIPHERAL_HZ / 1_000_000) << 13 | 1 << 11;
+pub const REPAIR_ARMED: u32 = REPAIR_IDLE | 1 << 10;
+/// The repair comes this often, as in [IDF].
+pub const REPAIR_US: u32 = 20_000;
+const PERIPHERAL_CLOCKS: usize = 0x3FF0_00C0;
+const PERIPHERAL_RESETS: usize = 0x3FF0_00C4;
+const TIMER_GROUP_1: u32 = 1 << 15;
+
 /// Core 1 has 1 second to start, and 10 ms to park.
 pub const START_US: u64 = 1_000_000;
 const PARK_US: u64 = 10_000;
@@ -80,6 +104,72 @@ pub static PARK: Park = Park {
     go: AtomicU32::new(0),
     kept: [const { AtomicU32::new(0) }; 2],
 };
+
+/// How the cores take turns in the repair of fault 3.15. Three of the four paths from the cores to their caches
+/// can miss in the same set at the same moment, and then both cores stand still. An interrupt takes a core away
+/// from its access, but both would try again together. So one after the other gets time alone:
+///
+/// 1. The timer brings both cores to a handler in RAM, and they wait there until nothing is on its way to flash.
+/// 2. Core 1 goes on with its program, and core 0 waits in its handler.
+/// 3. The timer brings core 1 back. Now core 0 goes on, and core 1 waits.
+///
+/// That is the repair in Espressif's list of faults. The handlers are in `auris-runtime-esp32`, and know this layout.
+#[repr(C)]
+pub struct Repair {
+    /// Core 0 raises it by one for stage 1, to an even number, and for stage 3, to an odd one.
+    visit: AtomicU32,
+    /// Core 1 is in its handler because of this visit.
+    arrived: AtomicU32,
+    /// Core 1 may go on after this visit.
+    go: AtomicU32,
+    done: AtomicU32,
+    /// Core 1 did not come in time. It does so while it still starts, and in the emulator.
+    missed: AtomicU32,
+    /// The handler of core 0 keeps four registers here.
+    kept: [AtomicU32; 4],
+}
+pub static REPAIR: Repair = Repair {
+    visit: AtomicU32::new(1),
+    arrived: AtomicU32::new(1),
+    go: AtomicU32::new(1),
+    done: AtomicU32::new(0),
+    missed: AtomicU32::new(0),
+    kept: [const { AtomicU32::new(0) }; 4],
+};
+
+/// How often the repair of fault 3.15 ran, and how often core 1 did not come to it.
+pub fn repairs() -> [u32; 2] {
+    [&REPAIR.done, &REPAIR.missed].map(|count| count.load(SeqCst))
+}
+
+/// Starts the timer of the repair, or stops it for a test without the repair.
+///
+/// # Safety
+/// On core 0. Without the repair, both cores can stand still for ever.
+pub unsafe fn set_repair(on: bool) {
+    // SAFETY: only this module and its handler use the timer. The registers for clock and reset keep their other
+    // bits.
+    cpu::masked_whole(|| unsafe {
+        reg::write(
+            PERIPHERAL_CLOCKS,
+            reg::read(PERIPHERAL_CLOCKS) | TIMER_GROUP_1,
+        );
+        reg::write(
+            PERIPHERAL_RESETS,
+            reg::read(PERIPHERAL_RESETS) & !TIMER_GROUP_1,
+        );
+        reg::write(REPAIR_TIMER, 0);
+        reg::write(REPAIR_LOAD_LOW, 0);
+        reg::write(REPAIR_LOAD_HIGH, 0);
+        reg::write(REPAIR_TIMER + REPAIR_LOAD, 1);
+        reg::write(REPAIR_ALARM_HIGH, 0);
+        reg::write(REPAIR_TIMER + REPAIR_ALARM_LOW, REPAIR_US);
+        reg::write(REPAIR_TIMER + REPAIR_CLEAR, 1);
+        reg::write(REPAIR_ENABLE, reg::read(REPAIR_ENABLE) & !1 | u32::from(on));
+        reg::write(REPAIR_TIMER, if on { REPAIR_ARMED } else { 0 });
+        reg::read(REPAIR_TIMER);
+    });
+}
 
 /// Core 1 is out of reset, so it may be running anything.
 static RELEASED: AtomicBool = AtomicBool::new(false);
@@ -146,6 +236,8 @@ pub unsafe fn release(entry: usize) {
         }
         reg::write(PARK_REQUEST, 0);
         reg::write(ROUTES + PARK_ROUTE, PARK_LINE);
+        reg::write(ROUTES + REPAIR_ROUTE, REPAIR_LINE);
+        reg::write(ROUTES_0 + REPAIR_ROUTE, REPAIR_LINE);
     }
     // SAFETY: as above. Nothing gets in between, so a flash window finds core 1 either in reset or on its
     // way to an answer.
@@ -167,6 +259,9 @@ pub unsafe fn release(entry: usize) {
         RELEASED.store(true, SeqCst);
         reset();
     });
+    // The emulator does not have the fault. It runs one core at a time, so the cores would only wait for each other.
+    // SAFETY: this is core 0, and the runtime has handlers for the line on both cores.
+    unsafe { set_repair(!reset::emulated()) };
 }
 
 /// Stops core 1 in RAM and switches its cache off, for as long as flash is written. Does nothing if
@@ -220,9 +315,16 @@ pub fn unpark() {
     PARK.go.store(PARK.request.load(SeqCst), SeqCst);
 }
 
-/// Marks the crash or restart as that of this core. False if the other core was first. Then this core must do
-/// nothing more. [`take_over`] calls it. Alone, it is only for a test of what the second one does.
+/// Marks the crash or restart as that of this core, and masks all its interrupts for good. False if the other core
+/// was first. Then this core must do nothing more. [`take_over`] calls it. Alone, it is only for a test of what
+/// the second one does.
 pub fn claim() -> bool {
+    // Masking is not enough: `cpu::mask` sets level 3, also if it was 5 before. Then core 1 would come to the repair of
+    // fault 3.15 and wait there for a core 0 that is gone.
+    // SAFETY: masks everything, for good.
+    unsafe {
+        core::arch::asm!("rsil {0}, 5", "wsr.intenable {1}", "rsync", out(reg) _, in(reg) 0);
+    }
     two_cores::claim(&ENDING, cpu::number())
 }
 
@@ -231,8 +333,6 @@ pub fn claim() -> bool {
 ///
 /// It takes no lock and does not wait, because the other core may be anywhere.
 pub fn take_over() {
-    // SAFETY: masks everything, for good.
-    unsafe { core::arch::asm!("rsil {0}, 5", out(reg) _) };
     if !claim() {
         loop {
             core::hint::spin_loop();

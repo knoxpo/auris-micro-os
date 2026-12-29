@@ -751,6 +751,22 @@ fn survive(cx: &ThreadCx) {
         ok,
     );
 
+    let [done, missed] = chip::repairs();
+    let since = cx.now();
+    cx.sleep(Duration::from_millis(1_000));
+    let took = (cx.now() - since).as_micros() as u32;
+    let [more, late] = [0, 1].map(|i| chip::repairs()[i] - [done, missed][i]);
+    println!(
+        "     the repair of fault 3.15 ran {done} times and missed core 1 {missed} times before"
+    );
+    println!("     in {took} us more it ran {more} times and missed core 1 {late} times");
+    if reset::emulated() {
+        println!("skip the repair of fault 3.15: it is off in the emulator");
+    } else {
+        let ok = late == 0 && (45..=51).contains(&more);
+        check("the repair of fault 3.15 comes every 20 ms", ok);
+    }
+
     let stack = second_core::stack_use();
     println!("     core 1 used {} of {} bytes", stack.used, stack.size);
     let ok = (100..3000).contains(&stack.used) && stack.size == 4096;
@@ -932,7 +948,7 @@ fn finish(starts: u32) -> ! {
         "second core tests done, {}",
         match (failed, reset::emulated()) {
             (true, _) => "FAILED",
-            (false, true) => "2 skipped, the others passed",
+            (false, true) => "3 skipped, the others passed",
             (false, false) => "all passed",
         }
     );

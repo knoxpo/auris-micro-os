@@ -167,5 +167,5 @@ fn waiting() -> u32 {
 #[inline(always)]
 fn take_from_fifo() -> u8 {
     // SAFETY: only this module takes bytes, and it checked that there is one.
-    cpu::masked(|| unsafe { reg::read(FIFO) } as u8)
+    cpu::masked_whole(|| unsafe { reg::read(FIFO) } as u8)
 }

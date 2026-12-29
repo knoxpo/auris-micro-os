@@ -262,9 +262,9 @@ auris_vectors:
     wsr.excsave3 a0
     j       auris_interrupt_3
     .org 0x200
-    .if     {second_core}       // only core 1 has an interrupt of this level
+    .if     {second_core}
     wsr.excsave4 a0
-    j       auris_park
+    j       auris_level_4
     .else
     auris_report_vector epc4, 4
     .endif
