@@ -102,10 +102,19 @@ small() {
           "target/flash/$AURIS_PROFILE-$test" &&
         short "target/flash/$AURIS_PROFILE-$test/boot.bin" || return
     done
+    counts_only_for_tests || return
   done
   stops_for_nano ota-test "a program there cannot update itself" &&
     stops_for_nano update-test "a program there cannot update itself" &&
     stops_for_nano trial-test "this layout has one slot, so there is no trial"
+}
+# The code that counts switches and times critical sections is only for `kernel-test`. This needs programs
+# that were built one by one, because Cargo gives all programs of one call the same features.
+counts_only_for_tests() {
+  local built=target/esp32/xtensa-esp32-none-elf/release/example-esp32 code=auris_kernel_esp327measure
+  LC_ALL=C grep -qF "$code" "$built-kernel-test" || { echo "kernel-test does not count switches"; return 1; }
+  [ -f "$built-start-test" ] && ! LC_ALL=C grep -qF "$code" "$built-start-test" ||
+    { echo "start-test has the code that counts switches"; return 1; }
 }
 # Nano has only 32 KiB for the bootloader. The other layouts have more room, but stay below that too.
 # Usage: short <bootloader> [KiB]
