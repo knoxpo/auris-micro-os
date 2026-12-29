@@ -1,5 +1,5 @@
-//! The app of a phone that knows the label code. Its side of SPAKE2+ is the package `spake2plus`, so that not both
-//! sides are from us. **For tests only:** its random numbers, and those of the device, are always the same here.
+//! A phone that knows the label code, and what it does with the rules of a device. Its proof is in `tools/phone`.
+//! **For tests only:** its random numbers, and those of the device, are always the same here.
 //! So a phone with the same number always gets the same ID and key.
 
 use std::{
@@ -9,11 +9,8 @@ use std::{
 
 use auris_boot::Flash;
 use auris_pairing::*;
+pub use auris_phone::label::Knows;
 use auris_storage::Storage;
-use spake2plus::{
-    ConfirmV, Context, P256Sha256, Prover, ProverSecret, ShareV,
-    rand_core::{Infallible, TryCryptoRng, TryRng},
-};
 
 /// A value of the first case that `label_code.py` has calculated.
 fn value(name: &str) -> Vec<u8> {
@@ -35,79 +32,13 @@ pub fn record() -> CodeRecord<'static> {
 pub static HELLO: LazyLock<Vec<u8>> = LazyLock::new(|| value("hello"));
 pub static WELCOME: LazyLock<Vec<u8>> = LazyLock::new(|| value("welcome"));
 
-/// Always the same number.
-struct Number(u8);
-impl TryRng for Number {
-    type Error = Infallible;
-    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
-        unreachable!()
-    }
-    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
-        unreachable!()
-    }
-    fn try_fill_bytes(&mut self, to: &mut [u8]) -> Result<(), Infallible> {
-        to.fill(self.0);
-        Ok(())
-    }
-}
-impl TryCryptoRng for Number {}
-
-/// Everything that both sides have to agree on.
-#[derive(Clone)]
-pub struct Knows {
-    pub w0: Vec<u8>,
-    pub w1: Vec<u8>,
-    pub hello: Vec<u8>,
-    pub welcome: Vec<u8>,
-    pub cost_and_salt: Vec<u8>,
-}
-
-impl Default for Knows {
-    fn default() -> Self {
-        Self {
-            w0: value("w0"),
-            w1: value("w1"),
-            hello: HELLO.clone(),
-            welcome: WELCOME.clone(),
-            cost_and_salt: value("continue_1")[1..].to_vec(),
-        }
-    }
-}
-
-impl Knows {
-    fn begin<R>(&self, number: u8, with: impl FnOnce(Prover<P256Sha256>, Vec<u8>) -> R) -> R {
-        let code = [&[0; 8][..], &self.w0, &[0; 8], &self.w1].concat();
-        let secret = ProverSecret::from_pbkdf_output(&code).unwrap();
-        let mut context = b"auris label code 1: context\0".to_vec();
-        for message in [&self.hello, &self.welcome] {
-            context.extend((message.len() as u32).to_le_bytes());
-            context.extend(message);
-        }
-        context.extend(&self.cost_and_salt);
-        let context = Context {
-            context: &context,
-            prover_id: b"auris app",
-            verifier_id: b"auris device",
-        };
-        let (prover, share) = Prover::start(&secret, &context, &mut Number(number));
-        with(prover, [&[CODE_SHARE], &share.as_bytes()[..]].concat())
-    }
-
-    /// The proof with the share.
-    pub fn share(&self, number: u8) -> Vec<u8> {
-        self.begin(number, |_, share| share)
-    }
-
-    /// The last proof, and the shared key. `None` if the answer of the device shows that it does not know the code.
-    pub fn confirm(&self, number: u8, answer: &[u8]) -> Option<(Vec<u8>, [u8; 32])> {
-        assert_eq!((answer.len(), answer[0]), (CODE_ANSWER, CODE_SHARE));
-        let share = ShareV::from_bytes(&answer[1..66]).ok()?;
-        let confirm = ConfirmV::from_bytes(&answer[66..]).unwrap();
-        self.begin(number, |prover, _| {
-            let (confirm, shared) = prover.receive(&share).ok()?.finish(&confirm).ok()?;
-            let shared = shared.as_bytes()[..].try_into().unwrap();
-            Some(([&[CODE_CONFIRM], &confirm.as_bytes()[..]].concat(), shared))
-        })
+/// The app that knows this label code.
+pub fn knows() -> Knows {
+    Knows {
+        hello: HELLO.clone(),
+        welcome: WELCOME.clone(),
+        cost_and_salt: value("continue_1")[1..].to_vec(),
+        ..Knows::new(value("w0"), value("w1"))
     }
 }
 
@@ -139,7 +70,7 @@ pub fn start_at<F: Flash>(
     now: u64,
 ) -> Result<(), Refusal> {
     static SHARES: LazyLock<Vec<Vec<u8>>> = LazyLock::new(|| {
-        let app = Knows::default();
+        let app = knows();
         (0..32).map(|number| app.share(number.max(1))).collect()
     });
     let phone = Candidate {
@@ -194,7 +125,7 @@ pub fn finish<F: Flash>(
         .lock()
         .unwrap()
         .entry((number, answer.to_vec()))
-        .or_insert_with(|| Knows::default().confirm(number, &answer).unwrap().0)
+        .or_insert_with(|| knows().confirm(number, &answer).unwrap().0)
         .clone();
     let paired = pairing.finish(storage, flash, connection, &confirm, bond, &mut None, now)?;
     IDS.lock().unwrap()[usize::from(number)] = Some(paired.id());

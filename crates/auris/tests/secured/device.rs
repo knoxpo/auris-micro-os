@@ -41,7 +41,7 @@ pub const DEVICE_ID: [u8; 16] = *b"0123456789abcdef";
 /// A piece of the long calculation, at the most that was estimated for the ESP32.
 pub const PIECE_US: u64 = 90_000;
 const SECTOR: u32 = LITE_512K.boot.sector_size;
-const LAYOUT: Layout = Layout::new(LITE_512K.settings, SECTOR);
+pub const LAYOUT: Layout = Layout::new(LITE_512K.settings, SECTOR);
 /// A setting of the product, which a factory reset removes.
 const SETTING: auris_storage::Key = auris_storage::Key::setting(Owner::new(2, 1), 0, 1);
 

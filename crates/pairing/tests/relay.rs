@@ -203,7 +203,7 @@ fn keys_that_the_owner_gets_during_the_proof_do_not_give_his_place() {
             replace(&mut d, 1, &RELAY).unwrap();
             let (answer, now) =
                 answer.unwrap_or_else(|| app::answer(&mut d.pairing, 2, d.now).unwrap());
-            let (confirm, _) = app::Knows::default().confirm(2, &answer).unwrap();
+            let (confirm, _) = app::knows().confirm(2, &answer).unwrap();
             let mut keys = None;
             let (storage, flash) = (&mut d.storage, &mut d.flash);
             let pairing = &mut d.pairing;

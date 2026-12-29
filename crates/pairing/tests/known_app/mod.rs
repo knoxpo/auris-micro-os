@@ -1,13 +1,10 @@
-//! The phone side of the proof of a known phone, for the tests. It follows proposals/connect-pairing.md and
-//! shares no code with the device side. Also puts phones into the flash of a device, without the label code.
+//! Puts phones into the flash of a device, without the label code. Their side of the proof is in `tools/phone`.
 #![allow(dead_code, reason = "each test file uses a part")]
 
 use auris_pairing::*;
 use auris_storage::{Key, Owner, SYSTEM_OWNERS};
 
-#[path = "../common/kept.rs"]
-mod kept;
-pub use kept::*;
+pub use auris_phone::known::*;
 
 use crate::common::{Device, phones, sim::Rng};
 

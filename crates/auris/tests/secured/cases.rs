@@ -16,6 +16,8 @@ use auris::{
 
 use std::{cell::Cell, sync::atomic::Ordering::SeqCst};
 
+use auris_phone::{Link, Value};
+
 use super::{
     device::{FLASH_US, LATE_US, PIECE_US, READING, World, device, fresh, pause},
     person::Person,
@@ -729,7 +731,7 @@ async fn only_one_proof_at_a_time() {
             assert_eq!(proof.len(), 20);
             let knows = super::label::Knows {
                 cost_and_salt: proof[1..].into(),
-                ..Default::default()
+                ..super::label::knows()
             };
             let answer = first.prove(&knows.share(9)).await.unwrap();
             assert_eq!(answer.len(), 98);
@@ -755,7 +757,7 @@ async fn only_one_proof_at_a_time() {
             app.start().await.unwrap();
             let knows = super::label::Knows {
                 cost_and_salt: app.prove(&[0]).await.unwrap()[1..].into(),
-                ..Default::default()
+                ..super::label::knows()
             };
             app.breaks_after.set(Some(app.packets.get() + 1));
             assert_eq!(app.prove(&knows.share(9)).await, Err(No::Silent));
@@ -777,7 +779,7 @@ async fn readings_are_sealed_too() {
             assert_eq!(app.phone_key().await, Ok(Owner));
             for round in 0..5 {
                 for _ in 0..3 {
-                    let reading = app.message_on(TELEMETRY).await;
+                    let reading = app.message_on(Value::Telemetry).await;
                     assert_eq!(reading.unwrap()[4], READING, "{round}");
                 }
                 // The person looks at something else. No reading is lost for the count.
@@ -826,7 +828,7 @@ async fn what_is_not_sealed_ends_the_connection() {
                 app.get_device().await.unwrap();
                 world.did();
                 // An empty one is written by hand, because the app takes it for a lost one.
-                let sent = app.write(frame.into()).await;
+                let sent = app.write(frame).await;
                 if !frame.is_empty() {
                     assert_eq!(sent, Err(No::Silent), "{frame:?}");
                 }
@@ -846,7 +848,7 @@ async fn what_is_not_sealed_ends_the_connection() {
             let kept = owner.kept.borrow().clone().unwrap();
             let knows = app.knows.borrow().clone();
             let known =
-                crate::world::kept::App::new(&kept, &knows.hello, &knows.welcome, [0x77; 32]);
+                auris_phone::known::App::new(&kept, &knows.hello, &knows.welcome, [0x77; 32]);
             let answer = app.prove(&known.first_prove()).await.unwrap();
             let sure = known.second_prove(&answer).unwrap();
             app.send(&[&[1, 1, 70, 0, 33, 0], &sure.second_prove[..]].concat())

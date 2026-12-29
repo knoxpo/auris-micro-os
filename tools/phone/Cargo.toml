@@ -1,0 +1,20 @@
+[package]
+name = "auris-phone"
+description = "The phone side of Auris Connect, for tests only. Runs on the host, and never on a device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "auris-phone"
+path = "src/main.rs"
+
+# Other packages may name this one only under [dev-dependencies]. scripts/check.sh looks for that.
+[dependencies]
+auris-protocol.workspace = true
+auris-seal.workspace = true
+sha2.workspace = true
+# So that not both sides of the label code are from us.
+spake2plus.workspace = true

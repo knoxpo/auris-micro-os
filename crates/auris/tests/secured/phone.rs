@@ -1,24 +1,26 @@
-//! The app on a phone. Its proofs share no code with the device. It writes its frames by hand, so it can also be wrong.
+//! The app on a phone, over the simulated radio. Its messages and proofs are in `tools/phone`.
 
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
+    ops::Deref,
 };
 
 use auris::{
-    connect::protocol::{
-        Frames, Joiner, MAX_FRAME,
-        auris::{Reason, Role},
-    },
+    connect::protocol::auris::{Reason, Role},
     embassy_time::{Instant, Timer},
 };
-use auris_seal::{Characteristic, Keys, SEALED_MAX, Sealing, Side};
+pub use auris_phone::No;
+use auris_phone::{
+    Link, Talk, Value,
+    known::{Kept, ProofKeys},
+    label::Knows,
+};
 
 use super::{
     air::{Air, VALUES},
     device::{DEVICE_ID, World, messages},
-    kept::{App as Known, Kept, from_label},
-    label::Knows,
+    label,
     person::Person,
 };
 
@@ -26,17 +28,6 @@ use super::{
 const REQUEST: u8 = 16;
 pub const REPLY: u8 = 18;
 pub const TELEMETRY: u8 = 21;
-
-/// Why the app does not go on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum No {
-    /// The device said so.
-    Refused(u8, u32),
-    /// The connection has gone, or nothing comes any more.
-    Silent,
-    /// The app has seen something that is not from the device, and ends the connection.
-    Wrong,
-}
 
 pub const fn no(reason: Reason) -> Result<Role, No> {
     Err(No::Refused(reason as u8, 0))
@@ -121,20 +112,27 @@ type Change = Box<dyn FnMut(u8, &mut Vec<u8>)>;
 
 /// One connection of the app.
 pub struct App<'a> {
-    pub air: &'a Air,
-    pub side: usize,
+    talk: Talk<Radio<'a>>,
     user: &'a User,
-    pub is_secure: Cell<bool>,
-    got: RefCell<VecDeque<Vec<u8>>>,
-    replies: RefCell<Joiner<512>>,
-    readings: RefCell<Joiner<512>>,
-    pub sealing: RefCell<Option<Sealing>>,
-    number: Cell<u16>,
-    /// Frames whose answer from the host the app did not wait for.
-    thrown: Cell<usize>,
-    pub knows: RefCell<Knows>,
     /// What Welcome said.
     pub remembered: Cell<u8>,
+}
+
+impl<'a> Deref for App<'a> {
+    type Target = Talk<Radio<'a>>;
+    fn deref(&self) -> &Self::Target {
+        &self.talk
+    }
+}
+
+/// What carries the frames of a connection.
+pub struct Radio<'a> {
+    pub air: &'a Air,
+    pub side: usize,
+    pub is_secure: Cell<bool>,
+    got: RefCell<VecDeque<Vec<u8>>>,
+    /// Frames whose answer from the host the app did not wait for.
+    thrown: Cell<usize>,
     /// Somebody between the phone and the device.
     pub relay: RefCell<Option<Change>>,
     /// After so many packets, the connection breaks.
@@ -148,21 +146,14 @@ pub struct App<'a> {
     pub patience_ms: Cell<u64>,
 }
 
-impl<'a> App<'a> {
-    fn new(air: &'a Air, side: usize, user: &'a User) -> Self {
+impl<'a> Radio<'a> {
+    pub fn new(air: &'a Air, side: usize) -> Self {
         Self {
             air,
             side,
-            user,
             is_secure: Cell::new(false),
             got: RefCell::default(),
-            replies: RefCell::new(Joiner::new()),
-            readings: RefCell::new(Joiner::new()),
-            sealing: RefCell::new(None),
-            number: Cell::new(0),
             thrown: Cell::new(0),
-            knows: RefCell::default(),
-            remembered: Cell::new(0),
             relay: RefCell::new(None),
             breaks_after: Cell::new(None),
             packets: Cell::new(0),
@@ -256,35 +247,16 @@ impl<'a> App<'a> {
         Ok(())
     }
 
-    /// Everything up to Welcome.
-    pub async fn start(&self) -> Result<(), No> {
-        self.start_with(247).await
-    }
-
-    pub async fn start_with(&self, mtu: u8) -> Result<(), No> {
+    pub async fn mtu(&self, mtu: u8) -> Result<(), No> {
         self.say(&[2, mtu, 0])?;
         assert_eq!(self.answer().await?[0], 3);
-        if !self.is_secure.get() {
-            return Err(No::Silent);
-        }
-        self.subscribe(REPLY, true).await?;
-        let [major, minor] = messages::VERSION;
-        let hello = [0, 1, 1, 0, 1, 0, major, minor, 0, 2];
-        self.number.set(1);
-        self.send(&hello).await?;
-        let welcome = self.message().await?;
-        if welcome.len() != 11 || welcome[..4] != [0, 0x81, 1, 0] {
-            return Err(No::Wrong);
-        }
-        self.remembered.set(welcome[10]);
-        let mut knows = self.knows.borrow_mut();
-        knows.hello = hello.into();
-        knows.welcome = welcome;
         Ok(())
     }
+}
 
-    /// Sends one frame.
-    pub async fn write(&self, mut frame: Vec<u8>) -> Result<(), No> {
+impl Link for Radio<'_> {
+    async fn write(&self, frame: &[u8]) -> Result<(), No> {
+        let mut frame = frame.to_vec();
         if let Some(relay) = &mut *self.relay.borrow_mut() {
             relay(REQUEST, &mut frame);
         }
@@ -298,50 +270,7 @@ impl<'a> App<'a> {
         Ok(())
     }
 
-    /// Sends a message, sealed if the proof is over.
-    pub async fn send(&self, message: &[u8]) -> Result<(), No> {
-        let mut out = [0; SEALED_MAX];
-        let sealed = match &mut *self.sealing.borrow_mut() {
-            None => None,
-            Some(sealing) => {
-                let sealed = sealing.seal(Characteristic::Request, message, &mut out);
-                Some(sealed.map_err(|_| No::Wrong)?.to_vec())
-            }
-        };
-        let frames = match &sealed {
-            None => Frames::new(message, 244),
-            Some(sealed) => Frames::sealed(sealed, 244),
-        };
-        let mut frames = frames.unwrap();
-        while let Some(frame) = frames.next(&mut [0; MAX_FRAME]) {
-            self.write(frame.to_vec()).await?;
-        }
-        Ok(())
-    }
-
-    /// Sends a sealed request that fits into one frame, and waits for nothing. Gives its number.
-    pub fn throw(&self, group: u8, kind: u8, fields: &[u8]) -> Result<u16, No> {
-        self.number.update(|n| n + 1);
-        let [low, high] = self.number.get().to_le_bytes();
-        let message = [&[group, kind, low, high], fields].concat();
-        let mut sealing = self.sealing.borrow_mut();
-        let sealing = sealing.as_mut().expect("it has proved nothing");
-        let mut out = [0; SEALED_MAX];
-        let sealed = sealing.seal(Characteristic::Request, &message, &mut out);
-        let mut frame = [0; MAX_FRAME];
-        let mut frames = Frames::sealed(sealed.map_err(|_| No::Wrong)?, 244).unwrap();
-        let frame = frames.next(&mut frame).unwrap();
-        self.thrown.update(|n| n + 1);
-        self.say(&[&[0x12, REQUEST, 0], frame].concat())?;
-        Ok(self.number.get())
-    }
-
-    /// The next whole reply. After the proof, it has to be sealed, and the next one in the order.
-    pub async fn message(&self) -> Result<Vec<u8>, No> {
-        self.message_on(REPLY).await
-    }
-
-    pub async fn message_on(&self, value: u8) -> Result<Vec<u8>, No> {
+    async fn frame(&self) -> Result<(Value, Vec<u8>), No> {
         loop {
             let message = self.hear().await?;
             if message == [0x13] && self.thrown.get() > 0 {
@@ -351,110 +280,51 @@ impl<'a> App<'a> {
             let [0x1B, from, 0, frame @ ..] = &message[..] else {
                 panic!("not a notification: {message:?}");
             };
-            let (joiner, on) = match *from {
-                REPLY => (&self.replies, Characteristic::Reply),
-                TELEMETRY => (&self.readings, Characteristic::Telemetry),
+            let from = match *from {
+                REPLY => Value::Reply,
+                TELEMETRY => Value::Telemetry,
                 other => panic!("{other}"),
             };
-            let mut joiner = joiner.borrow_mut();
-            let mut sealing = self.sealing.borrow_mut();
-            match (joiner.put(frame, 0), &mut *sealing) {
-                (Ok(None), _) => {}
-                (Ok(Some(_)), _) if *from != value => {
-                    let sealed = joiner.message_mut().unwrap();
-                    let opened = sealing.as_mut().unwrap().open(on, sealed);
-                    opened.map_err(|_| No::Wrong)?;
-                }
-                (Ok(Some(message)), None) => return Ok(message.into()),
-                (Ok(Some(_)), Some(sealing)) => {
-                    let sealed = joiner.message_mut().unwrap();
-                    return match sealing.open(on, sealed) {
-                        Ok(message) => Ok(message.into()),
-                        Err(_) => Err(No::Wrong),
-                    };
-                }
-                (Err(_), _) => return Err(No::Wrong),
-            }
+            return Ok((from, frame.into()));
+        }
+    }
+}
+
+impl<'a> App<'a> {
+    fn new(air: &'a Air, side: usize, user: &'a User) -> Self {
+        Self {
+            talk: Talk::new(Radio::new(air, side), label::knows()),
+            user,
+            remembered: Cell::new(0),
         }
     }
 
-    /// Sends a request, and gives the fields of its reply.
-    pub async fn ask(&self, group: u8, kind: u8, fields: &[u8]) -> Result<Vec<u8>, No> {
-        self.number.update(|n| n + 1);
-        let [low, high] = self.number.get().to_le_bytes();
-        self.send(&[&[group, kind, low, high], fields].concat())
-            .await?;
-        let reply = self.message().await?;
-        if reply.len() < 4 || reply[0] != group || reply[2..4] != [low, high] {
-            return Err(No::Wrong);
-        }
-        match reply[1] {
-            255 if reply.len() == 9 => {
-                let wait = u32::from_le_bytes(reply[5..9].try_into().unwrap());
-                Err(No::Refused(reply[4], wait))
-            }
-            _ => Ok(reply[4..].into()),
-        }
+    /// Everything up to Welcome.
+    pub async fn start(&self) -> Result<(), No> {
+        self.start_with(247).await
     }
 
-    /// Says what the device refused with, as if that were the answer.
-    pub async fn asks(&self, group: u8, kind: u8, fields: &[u8]) -> Result<u8, No> {
-        match self.ask(group, kind, fields).await {
-            Ok(_) => Ok(0),
-            Err(No::Refused(reason, _)) => Ok(reason),
-            Err(no) => Err(no),
+    pub async fn start_with(&self, mtu: u8) -> Result<(), No> {
+        self.mtu(mtu).await?;
+        if !self.is_secure.get() {
+            return Err(No::Silent);
         }
+        self.subscribe(REPLY, true).await?;
+        let welcome = self.hello(messages::VERSION).await?;
+        self.remembered.set(welcome[10]);
+        Ok(())
     }
 
-    /// Sends a part of a proof, and gives the next part of the device.
-    pub async fn prove(&self, proof: &[u8]) -> Result<Vec<u8>, No> {
-        let length = (proof.len() as u16).to_le_bytes();
-        let answer = self.ask(1, 1, &[&length, proof].concat()).await?;
-        let Some((length, answer)) = answer.split_first_chunk() else {
-            return Err(No::Wrong);
+    /// Sends a sealed request that fits into one frame, and waits for nothing. Gives its number.
+    pub fn throw(&self, group: u8, kind: u8, fields: &[u8]) -> Result<u16, No> {
+        assert!(self.sealing.borrow().is_some(), "it has proved nothing");
+        let (number, frames) = self.request(group, kind, fields)?;
+        let [frame] = &frames[..] else {
+            panic!("more than one frame");
         };
-        let is_whole = answer.len() == usize::from(u16::from_le_bytes(*length));
-        is_whole.then(|| answer.into()).ok_or(No::Wrong)
-    }
-
-    /// The last part of a proof. What comes back is sealed with these keys, and has the role.
-    pub async fn last_part(
-        &self,
-        proof: &[u8],
-        to_app: [u8; 32],
-        to_device: [u8; 32],
-    ) -> Result<u8, No> {
-        let length = (proof.len() as u16).to_le_bytes();
-        self.number.update(|n| n + 1);
-        let [low, high] = self.number.get().to_le_bytes();
-        self.send(&[&[1, 1, low, high], &length[..], proof].concat())
-            .await?;
-        // A refusal is not sealed, because the device has no keys then.
-        let first = self.hear().await?;
-        let is_sealed = first[3] == 0xC0;
-        self.got.borrow_mut().push_front(first);
-        if is_sealed {
-            let mut sealing = Sealing::new();
-            let half = |key: [u8; 32]| *key.first_chunk::<16>().unwrap();
-            let keys = Keys {
-                from_app: &mut half(to_device),
-                from_device: &mut half(to_app),
-            };
-            sealing.start(Side::App, keys).unwrap();
-            self.sealing.replace(Some(sealing));
-            self.replies.borrow_mut().only_sealed();
-            self.readings.borrow_mut().only_sealed();
-        }
-        let answer = self.message().await?;
-        match answer[..] {
-            // The app takes the role only from a sealed message.
-            [1, 0x82, a, b, role] if is_sealed && [a, b] == [low, high] => Ok(role),
-            [1, 255, a, b, reason, ..] if !is_sealed && [a, b] == [low, high] => {
-                let wait = u32::from_le_bytes(answer[5..9].try_into().unwrap());
-                Err(No::Refused(reason, wait))
-            }
-            _ => Err(No::Wrong),
-        }
+        self.thrown.update(|n| n + 1);
+        self.say(&[&[0x12, REQUEST, 0], &frame[..]].concat())?;
+        Ok(number)
     }
 
     /// The whole proof of the label code.
@@ -463,20 +333,13 @@ impl<'a> App<'a> {
     }
 
     pub async fn label_code_with(&self, change: impl FnOnce(&mut Knows)) -> Result<Role, No> {
-        let first = self.prove(&[0]).await?;
-        assert_eq!((first.len(), first[0]), (20, 0));
         let number = self.user.next_number();
-        let mut knows = self.knows.borrow().clone();
-        knows.cost_and_salt = first[1..].into();
-        change(&mut knows);
-        let answer = self.prove(&knows.share(number)).await?;
-        let (confirm, shared) = knows.confirm(number, &answer).ok_or(No::Wrong)?;
+        let (confirm, shared) = self.label_share(number, change).await?;
         let kept = Kept::from_label(&shared, DEVICE_ID);
         // The app keeps it before it sends the last message.
         self.user.half.replace(Some(kept.clone()));
-        let keys =
-            ["device", "app"].map(|from| from_label(&shared, &format!("key from auris {from}")));
-        let role = self.last_part(&confirm, keys[0], keys[1]).await?;
+        let keys = ProofKeys::from_label(&shared);
+        let role = self.last_part(&confirm, &keys).await?;
         self.get_device().await?;
         self.user.kept.replace(Some(kept));
         Ok(role_of(role))
@@ -496,19 +359,15 @@ impl<'a> App<'a> {
     }
 
     pub async fn phone_key_of(&self, kept: &Kept) -> Result<Role, No> {
-        let knows = self.knows.borrow().clone();
         let number = [self.user.next_number(); 32];
-        let known = Known::new(kept, &knows.hello, &knows.welcome, number);
-        let answer = self.prove(&known.first_prove()).await?;
         // An attacker goes on, and hears the same as an app with a wrong key.
-        let Some(sure) = known.second_prove(&answer) else {
+        let Some(sure) = self.phone_key_share(kept, number).await? else {
             return match self.prove(&[0x11; 33]).await {
                 Ok(_) => panic!("a phone without the key is in"),
                 Err(no) => Err(no),
             };
         };
-        let last = self.last_part(&sure.second_prove, sure.to_app, sure.to_device);
-        let role = last.await?;
+        let role = self.last_part(&sure.second_prove, &sure.keys()).await?;
         assert_eq!(role, sure.role);
         Ok(role_of(role))
     }
