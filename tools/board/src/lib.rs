@@ -184,7 +184,7 @@ pub fn read_with(
         }
         if services.has("sleep") {
             let section = services.table("sleep").map_err(one)?;
-            match Sleep::read(&section) {
+            match Sleep::read(&section, clock.as_ref()) {
                 Ok(found) => sleep = Some((section, found)),
                 Err(problem) => problems.push(problem),
             }
@@ -220,7 +220,14 @@ pub fn read_with(
             board.power = Some(power);
         }
         if let Some((section, mut sleep)) = sleep {
-            problems.extend(sleep.check(&section, &file, board_file, board, &target));
+            problems.extend(sleep.check(
+                &section,
+                &file,
+                board_file,
+                board,
+                &target,
+                &mut warnings,
+            ));
             board.sleep = Some(sleep);
         }
     }

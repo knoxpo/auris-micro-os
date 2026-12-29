@@ -28,7 +28,15 @@ pub fn run(cx: ThreadCx, supervisor: &'static Supervisor) -> ! {
     });
     watchdog::start(LIMIT_SECONDS);
     let mut watch = Watch::new(supervisor, on_trial, cx.now());
+    #[cfg(feature = "light-sleep")]
+    let mut sleeps = crate::light::long_sleeps();
     loop {
+        // After a long sleep, this thread runs before those that have to check in.
+        #[cfg(feature = "light-sleep")]
+        if sleeps != crate::light::long_sleeps() {
+            sleeps = crate::light::long_sleeps();
+            watch.slept(cx.now());
+        }
         match watch.step(cx.now()) {
             Step::Wait(time) => {
                 watchdog::feed();

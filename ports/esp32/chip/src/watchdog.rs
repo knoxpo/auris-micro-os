@@ -89,3 +89,23 @@ pub(crate) fn reset_now() -> ! {
         core::hint::spin_loop();
     }
 }
+
+/// Stops it for a long light sleep, because it runs on the slow clock. [`go_on`] takes the result.
+#[cfg(feature = "light-sleep")]
+pub fn pause() -> Option<u32> {
+    // SAFETY: reading changes nothing.
+    let (config, limit) = unsafe { (reg::read(CONFIG0), reg::read(STAGE0_TIMEOUT)) };
+    let is_on = config & 1 << 31 != 0;
+    is_on.then(|| {
+        stop();
+        limit / TICKS_PER_SECOND
+    })
+}
+
+/// Starts it again with its whole time, if it ran before [`pause`].
+#[cfg(feature = "light-sleep")]
+pub fn go_on(seconds: Option<u32>) {
+    if let Some(seconds) = seconds {
+        start(seconds);
+    }
+}

@@ -89,7 +89,13 @@ impl Button {
     /// call it every [`POLL`](Self::POLL). It cannot see a press that comes and goes between two
     /// calls.
     pub fn poll(&mut self, cx: &ThreadCx) -> Option<ButtonEvent> {
-        sure(self.driver.poll(cx.now().as_micros()))
+        let event = sure(self.driver.poll(cx.now().as_micros()));
+        // Pressed or held, it is in use.
+        #[cfg(feature = "sleep")]
+        if !self.driver.is_at_rest() {
+            crate::sleep::used_by(self.pin);
+        }
+        event
     }
 
     /// Sleeps until something happens, and looks at the button every [`POLL`](Self::POLL). With light sleep,

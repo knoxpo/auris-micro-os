@@ -1,0 +1,9 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "boards/button.toml"
+
+[services.sleep]
+mode = "light"
+after = "10s"

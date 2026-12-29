@@ -26,12 +26,19 @@ pub struct Cable<const N: usize> {
     last_input: Instant,
 }
 
+static TAKEN: AtomicBool = AtomicBool::new(false);
+
+/// Whether a thread reads it.
+#[cfg(feature = "light-sleep")]
+pub(crate) fn is_read() -> bool {
+    TAKEN.load(Relaxed)
+}
+
 impl<const N: usize> Cable<N> {
     /// Starts receiving. Only the first thread that asks gets the cable. A second one prints why it does
     /// not, and should end.
     #[inline(never)]
     pub fn take(cx: &ThreadCx) -> Option<Self> {
-        static TAKEN: AtomicBool = AtomicBool::new(false);
         if TAKEN.swap(true, Relaxed) {
             println!("another thread reads the cable already, so this one ends");
             return None;

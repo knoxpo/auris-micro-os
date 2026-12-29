@@ -88,6 +88,7 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-chip-esp32",
  "auris-clock",
+ "auris-sleep",
  "toml_edit",
 ]
 
@@ -1068,6 +1069,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-schedule-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-start-esp32",
+]
+
+[[package]]
 name = "example-esp32-shell-test"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -1081,6 +1091,27 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris",
  "auris-signature",
+]
+
+[[package]]
+name = "example-esp32-sleep-after"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
+name = "example-esp32-sleep-every"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
+name = "example-esp32-sleep-night"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
 ]
 
 [[package]]
@@ -1100,6 +1131,13 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-stay-awake"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
 ]
 
 [[package]]

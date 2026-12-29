@@ -31,6 +31,8 @@ use auris_sleep::{
     locks::Lock,
 };
 
+use crate::itself;
+
 /// From `auris.toml` and the board file. Pins have one bit each.
 #[derive(Debug)]
 pub struct Settings {
@@ -42,8 +44,15 @@ pub struct Settings {
     pub low: u64,
     /// Outputs that keep their level.
     pub keep: u64,
+    /// All buttons, by the level that a pressed one has. They end a long light sleep.
+    pub buttons_high: u64,
+    pub buttons_low: u64,
     /// Whether it sleeps in the idle time by itself.
     pub light: bool,
+    /// How it sleeps while it should be off.
+    pub light_when_off: bool,
+    /// How long after the last use it sleeps, in milliseconds, or 0.
+    pub after: u32,
 }
 
 static NONE: Settings = Settings {
@@ -51,13 +60,18 @@ static NONE: Settings = Settings {
     high: 0,
     low: 0,
     keep: 0,
+    buttons_high: 0,
+    buttons_low: 0,
     light: false,
+    light_when_off: false,
+    after: 0,
 };
 static SETTINGS: AtomicPtr<Settings> = AtomicPtr::new(null_mut());
 
 /// The board module calls this before the program gets the board.
 pub fn set_up(settings: &'static Settings) {
     SETTINGS.store(core::ptr::from_ref(settings).cast_mut(), Relaxed);
+    itself::set_up(settings.after);
     #[cfg(feature = "light-sleep")]
     if settings.light {
         crate::light::set_up();
@@ -93,6 +107,7 @@ const AFTER_CABLE_SECONDS: u32 = 30;
 #[cfg(any(feature = "shell", feature = "update", feature = "clock"))]
 pub(crate) fn note_cable() {
     CABLE_UNTIL.store(seconds() + AFTER_CABLE_SECONDS, Relaxed);
+    itself::used(itself::By::Cable);
 }
 
 /// Whether a lock holds the device awake.
@@ -159,12 +174,15 @@ fn seconds() -> u32 {
 #[cfg(feature = "update")]
 pub(crate) fn note_update() {
     UPDATE_UNTIL.store(seconds() + AFTER_UPDATE_SECONDS, Relaxed);
+    itself::used(itself::By::Cable);
 }
 
 /// Why the device does not sleep now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     NoWakeUp,
+    /// Only a time of day would wake it, and it does not know the time.
+    NoTime,
     Trial,
     Update,
     Flash,
@@ -174,6 +192,21 @@ pub enum Refusal {
     Emulator,
     /// A wake lock, or something on the cable.
     Lock(&'static str),
+    /// Another thread or an interrupt wants to run. Only for light sleep.
+    Busy,
+    /// The chip did not fall asleep once.
+    Broken,
+}
+
+/// The kinds of sleep that somebody asks for. The short ones of the idle time are not among them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// Until a time or a button wakes the device. Then the program starts anew.
+    Deep,
+    /// Only the reset pin or power brings it back.
+    Off,
+    /// Through the waits of all threads. Then the program goes on.
+    Light,
 }
 
 /// What the next start has to know. The crash records are before it, and what the program keeps after it.
@@ -197,14 +230,51 @@ fn keep_steps(steps: &Steps) {
     kept::write([&STATE[0], &STATE[1]], &crash::build(), &steps.to_bytes());
 }
 
-/// How many steps of `wake_every` passed before the last sleep, because the device was still awake.
+/// How many steps of `wake_every` passed before the last sleep, because the device was still awake, and how many
+/// times of `wake_at` ran together with another one.
 pub fn missed() -> u32 {
-    last_steps().map_or(0, |steps| steps.missed)
+    let steps = last_steps().map_or(0, |steps| steps.missed);
+    #[cfg(feature = "schedule")]
+    let steps = steps.saturating_add(crate::schedule::missed());
+    steps
 }
 
-/// Whether the time woke the device, and a bit for each pin that did. `None` if this start is no wake-up.
-pub fn woken() -> Option<(bool, u64)> {
+/// Whether the time ended the last deep sleep, and a bit for each pin that did. `None` if this start is no wake-up.
+pub(crate) fn woken_from_deep() -> Option<(bool, u64)> {
     chip::woken().map(|_| chip::cause())
+}
+
+/// What ended the last sleep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Woken {
+    Time,
+    /// `on_at`.
+    OnTime,
+    /// A bit for each of them.
+    Pins(u64),
+    /// Only from light sleep.
+    Cable,
+}
+
+/// `None` if this start is no wake-up, and there was no long light sleep since then.
+pub fn woken() -> Option<Woken> {
+    #[cfg(feature = "light-sleep")]
+    let last = light_woken();
+    #[cfg(not(feature = "light-sleep"))]
+    let last = None;
+    last.or_else(|| woken_from_deep().map(|(_, pins)| by(pins)))
+}
+
+/// Buttons come before the time.
+fn by(pins: u64) -> Woken {
+    #[cfg(feature = "schedule")]
+    if pins == 0 && crate::schedule::came_on() {
+        return Woken::OnTime;
+    }
+    match pins {
+        0 => Woken::Time,
+        pins => Woken::Pins(pins),
+    }
 }
 
 /// The start of the hash of this program, for data that survives.
@@ -224,37 +294,155 @@ pub fn count() -> Option<Rate> {
     rate.filter(|_| COUNTS.load(Relaxed) == own)
 }
 
-/// Sends the chip to deep sleep. With `off`, only the reset pin or power brings it back. It never waits for
-/// something that keeps the device awake, because a thread that waits in here could not check in with the
-/// supervisor.
-pub fn sleep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
-    // Only one thread can count the slow clock.
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let _one = ONE_AT_A_TIME.lock(cx, Deadline::NEVER);
+/// What a program wants to do right before each sleep.
+static BEFORE: AtomicPtr<()> = AtomicPtr::new(null_mut());
+/// It may take this long, in milliseconds.
+const BEFORE_LIMIT: u32 = 1000;
 
-    let settings = if off { &NONE } else { settings() };
-    let every = Some(settings.wake_every).filter(|&every| every != 0);
+pub fn before(work: fn(&ThreadCx)) {
+    BEFORE.store(work as *mut (), Relaxed);
+}
+
+/// Sends the chip to sleep. It never waits for something that keeps the device awake, because a thread that waits
+/// in here could not check in with the supervisor. Only light sleep comes back without an error.
+pub fn sleep(cx: &ThreadCx, how: How) -> Result<(), Refusal> {
+    let work = BEFORE.load(Relaxed);
+    if !work.is_null() {
+        // Not for nothing. While it runs, somebody can still press a button, so it is all looked at again.
+        may_sleep(how)?;
+        on_trial(cx)?;
+        let awake = awake::Awake::for_system("before", BEFORE_LIMIT);
+        // SAFETY: only `before` writes it, with a function of this type.
+        unsafe { core::mem::transmute::<*mut (), fn(&ThreadCx)>(work)(cx) };
+        warn();
+        drop(awake);
+    }
+    fall_asleep(cx, how)
+}
+
+/// Every thread that sleeps comes back only if it did not.
+pub fn deep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
+    sleep(cx, if off { How::Off } else { How::Deep })?;
+    // A new start took the place of this one.
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+/// How long it sleeps without the time of day. Zero is no time.
+fn relative() -> (Option<u64>, Option<u64>) {
+    let every = Some(settings().wake_every).filter(|&every| every != 0);
     let wake_in = match WAKE_IN.load(Relaxed) {
-        ms if ms == 0 || off => None,
+        0 => None,
         ms => Some(u64::from(ms) * 1000),
     };
-    let ways = Ways::new(settings.high, settings.low);
-    let ways = ways.expect("`auris build` checks these pins");
-    if !off && every.is_none() && wake_in.is_none() && ways == Ways::default() {
-        return Err(Refusal::NoWakeUp);
+    (every, wake_in)
+}
+
+/// Whether something could wake it.
+fn wakes(how: How) -> Result<(), Refusal> {
+    let Settings {
+        high,
+        low,
+        buttons_high,
+        buttons_low,
+        ..
+    } = *settings();
+    let has_pins = match how {
+        How::Off => return Ok(()),
+        How::Deep => high | low != 0,
+        How::Light => buttons_high | buttons_low != 0 || cable_is_read(),
+    };
+    let has_time = relative() != (None, None);
+    #[cfg(feature = "schedule")]
+    let has_time = {
+        let needs = crate::schedule::needs();
+        if needs.time && !has_time && (needs.to_wake || needs.to_come_on && !has_pins) {
+            return Err(Refusal::NoTime);
+        }
+        has_time || needs.to_wake || needs.to_come_on
+    };
+    match has_pins || has_time {
+        true => Ok(()),
+        false => Err(Refusal::NoWakeUp),
     }
+}
+
+fn cable_is_read() -> bool {
+    #[cfg(all(
+        feature = "light-sleep",
+        any(feature = "shell", feature = "update", feature = "clock")
+    ))]
+    return crate::cable::is_read();
+    #[cfg(not(all(
+        feature = "light-sleep",
+        any(feature = "shell", feature = "update", feature = "clock")
+    )))]
+    false
+}
+
+/// Everything that can be told without the flash. Other threads can change it at any time, unless the interrupts
+/// are masked.
+fn may_sleep(how: How) -> Result<(), Refusal> {
+    wakes(how)?;
     if reset::emulated() && !cfg!(feature = "pretended-sleep") {
         return Err(Refusal::Emulator);
     }
     if radio::is_on() {
         return Err(Refusal::Radio);
     }
-    // The bootloader takes any start before the confirmation for a failed one, and goes back.
+    if is_writing() {
+        return Err(Refusal::Flash);
+    }
+    if seconds() < UPDATE_UNTIL.load(Relaxed) {
+        return Err(Refusal::Update);
+    }
+    if seconds() < CABLE_UNTIL.load(Relaxed) {
+        return Err(Refusal::Lock("cable"));
+    }
+    if let Some(name) = awake::with(|locks| match locks.is_free() {
+        true => None,
+        false => Some(locks.iter().next().map_or(NAMELESS, |lock| lock.name)),
+    }) {
+        return Err(Refusal::Lock(name));
+    }
+    let settings = settings();
+    let (high, low) = match how {
+        How::Off => (0, 0),
+        How::Deep => (settings.high, settings.low),
+        How::Light => (settings.buttons_high, settings.buttons_low),
+    };
+    match held(high, true) | held(low, false) {
+        0 => Ok(()),
+        pins => Err(Refusal::Held(pins)),
+    }
+}
+
+/// The bootloader takes any start before the confirmation for a failed one, and goes back. Light sleep needs no new
+/// start, but a long one leaves the self-test no time.
+fn on_trial(cx: &ThreadCx) -> Result<Slot, Refusal> {
     let slot = running_slot().unwrap_or(Slot::A);
     // SAFETY: every other user of flash goes through a `WindowedFlash` too.
     let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
-    if auris_boot::on_trial(&mut flash, &LAYOUT, slot).unwrap_or(true) {
-        return Err(Refusal::Trial);
+    match auris_boot::on_trial(&mut flash, &LAYOUT, slot).unwrap_or(true) {
+        true => Err(Refusal::Trial),
+        false => Ok(slot),
+    }
+}
+
+fn fall_asleep(cx: &ThreadCx, how: How) -> Result<(), Refusal> {
+    // Only one thread can count the slow clock.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock(cx, Deadline::NEVER);
+
+    let settings = if how == How::Off { &NONE } else { settings() };
+    let ways = Ways::new(settings.high, settings.low);
+    let ways = ways.expect("`auris build` checks these pins");
+    may_sleep(how)?;
+    let slot = on_trial(cx)?;
+    #[cfg(feature = "light-sleep")]
+    if how == How::Light && crate::light::is_broken() {
+        return Err(Refusal::Broken);
     }
 
     warn();
@@ -263,29 +451,24 @@ pub fn sleep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
     #[cfg(feature = "clock")]
     crate::clock::begin();
     let last = last_steps();
-    let woke_by_time = woken().is_some_and(|(time, _)| time);
+    #[cfg(feature = "light-sleep")]
+    let after_light = light_woken().map(|woken| matches!(woken, Woken::Time | Woken::OnTime));
+    #[cfg(not(feature = "light-sleep"))]
+    let after_light: Option<bool> = None;
+    let woke_by_time = after_light.unwrap_or_else(|| woken_from_deep().is_some_and(|w| w.0));
     // What other threads have printed. Little can come after it.
     Console::flush();
     cpu::masked(|| {
         // From here on, no other thread can begin anything.
-        if is_writing() {
-            return Err(Refusal::Flash);
-        }
-        if seconds() < UPDATE_UNTIL.load(Relaxed) {
-            return Err(Refusal::Update);
-        }
-        if seconds() < CABLE_UNTIL.load(Relaxed) {
-            return Err(Refusal::Lock("cable"));
-        }
-        if let Some(name) = awake::with(|locks| match locks.is_free() {
-            true => None,
-            false => Some(locks.iter().next().map_or(NAMELESS, |lock| lock.name)),
-        }) {
-            return Err(Refusal::Lock(name));
-        }
-        match held(settings.high, true) | held(settings.low, false) {
-            0 => {}
-            pins => return Err(Refusal::Held(pins)),
+        may_sleep(how)?;
+        #[cfg(feature = "light-sleep")]
+        if how == How::Light
+            && (!auris_kernel::is_alone()
+                || cpu::interrupt_waits()
+                || !Console::is_done()
+                || auris_chip_esp32::pin::any_edges())
+        {
+            return Err(Refusal::Busy);
         }
         let now = Moment {
             ticks: chip::ticks(),
@@ -294,12 +477,25 @@ pub fn sleep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
             woke_by_time,
         };
         let mut alarm = None;
-        if !off {
-            let (wake, steps) = auris_sleep::plan(last, now, every, wake_in);
+        if how != How::Off {
+            let (every, wake_in) = relative();
+            #[cfg(feature = "schedule")]
+            let by_clock = |wait| {
+                let goes_off = how == How::Light && !settings.light_when_off;
+                crate::schedule::plan(wait, goes_off)
+            };
+            #[cfg(not(feature = "schedule"))]
+            let by_clock = |wait| wait;
+            let (wake, steps) = auris_sleep::plan(last, now, every, wake_in, by_clock);
             alarm = wake;
             keep_steps(&steps);
             #[cfg(feature = "clock")]
             crate::clock::last_save(Some(rate));
+        }
+        #[cfg(feature = "light-sleep")]
+        if how == How::Light {
+            // SAFETY: all of this was checked above, and interrupts are masked.
+            return unsafe { sleep_light(alarm, rate) };
         }
         Console::flush();
         // SAFETY: all of this was checked above, and interrupts are masked.
@@ -315,9 +511,72 @@ pub fn sleep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
 }
 
 /// Which of these pins have this level now.
-fn held(pins: u64, high: bool) -> u64 {
+pub(crate) fn held(pins: u64, high: bool) -> u64 {
     let has_it = |number: &u8| {
         pins >> number & 1 != 0 && Pin::new(*number).is_some_and(|pin| pin.read() == high)
     };
     (0..40).filter(has_it).fold(0, |all, pin| all | 1 << pin)
+}
+
+/// What ended the last long light sleep: nothing yet, the time, `on_at`, pins, or the cable. And those pins.
+#[cfg(feature = "light-sleep")]
+static LIGHT_WOKEN: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+
+#[cfg(feature = "light-sleep")]
+fn light_woken() -> Option<Woken> {
+    let [kind, low, high] = LIGHT_WOKEN.each_ref().map(|word| word.load(Relaxed));
+    match kind {
+        0 => None,
+        1 => Some(Woken::Time),
+        2 => Some(Woken::OnTime),
+        3 => Some(Woken::Pins(u64::from(high) << 32 | u64::from(low))),
+        _ => Some(Woken::Cable),
+    }
+}
+
+/// The end of [`fall_asleep`] for light sleep, and what comes after it.
+///
+/// # Safety
+/// As for `chip::light`.
+#[cfg(feature = "light-sleep")]
+unsafe fn sleep_light(alarm: Option<u64>, rate: Rate) -> Result<(), Refusal> {
+    use crate::light::End;
+
+    let settings = settings();
+    let alarm = alarm.unwrap_or(chip::ticks() + rate.ticks(auris_sleep::LONGEST_US));
+    // SAFETY: promised by the caller.
+    let end =
+        unsafe { crate::light::long(alarm, rate, settings.buttons_high, settings.buttons_low) };
+    WAKE_IN.store(0, Relaxed);
+    #[cfg(feature = "schedule")]
+    let goes_off = crate::schedule::woke_light(end == End::Time);
+    #[cfg(not(feature = "schedule"))]
+    let goes_off = false;
+    let woken = match end {
+        End::Never => return Err(Refusal::Broken),
+        End::Time => by(0),
+        End::Pins(pins) => by(pins),
+        End::Cable => Woken::Cable,
+    };
+    let (kind, pins) = match woken {
+        Woken::Time => (1, 0),
+        Woken::OnTime => (2, 0),
+        Woken::Pins(pins) => (3, pins),
+        Woken::Cable => (4, 0),
+    };
+    LIGHT_WOKEN[1].store(pins as u32, Relaxed);
+    LIGHT_WOKEN[2].store((pins >> 32) as u32, Relaxed);
+    LIGHT_WOKEN[0].store(kind, Relaxed);
+    match woken {
+        // Somebody who types goes on.
+        Woken::Cable => {
+            CABLE_UNTIL.store(seconds() + AFTER_CABLE_SECONDS, Relaxed);
+            itself::used(itself::By::Cable);
+        }
+        Woken::Pins(pins) => itself::used(itself::By::Pin(pins.trailing_zeros() as u8)),
+        // It sleeps on at once, in another way.
+        _ if goes_off => {}
+        _ => itself::used(itself::By::Start),
+    }
+    Ok(())
 }

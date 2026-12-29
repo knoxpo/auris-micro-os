@@ -1,0 +1,10 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "boards/sensor.toml"
+
+# Every full step of 15 minutes, counted from the first start. How long the work takes changes nothing.
+[services.sleep]
+mode = "deep"
+wake_every = "15min"

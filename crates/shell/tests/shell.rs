@@ -3,8 +3,8 @@
 use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
-    Activity, BUFFER, Device, MAX_FRAME, MAX_LINE, NotChanged, Refusal, Reply, Request, Shell,
-    Sleep, State, Thread,
+    Activity, BUFFER, Device, LastUse, MAX_FRAME, MAX_LINE, NotChanged, Refusal, Reply, Request,
+    Shell, Sleep, State, Thread,
 };
 
 struct Chip {
@@ -904,4 +904,28 @@ fn a_mark_is_found() {
     // Also at both ends, and with a kind that does not exist yet.
     assert!(image(&[mark]) && image(&[b"code", &mark[..12]]));
     assert!(!image(&[b"code", &mark[..11], b"more"]) && !image(&[]));
+}
+
+#[test]
+fn power_says_when_the_device_sleeps_by_itself() {
+    let mut text = String::new();
+    auris_shell::unused(&mut text, None, true, 0, LastUse::Other("the cable")).unwrap();
+    auris_shell::unused(&mut text, Some(300_000), true, 130_900, LastUse::Pin(32)).unwrap();
+    auris_shell::unused(
+        &mut text,
+        Some(86_400_000),
+        false,
+        90_061_000,
+        LastUse::Other("the program"),
+    )
+    .unwrap();
+    assert_eq!(
+        text,
+        "last use   0 s ago, the cable
+by itself  light, after 5 min 0 s without use
+last use   2 min 10 s ago, GPIO 32
+by itself  deep, after 1 d 0 h 0 min 0 s without use
+last use   1 d 1 h 1 min 1 s ago, the program
+"
+    );
 }

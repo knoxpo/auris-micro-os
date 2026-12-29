@@ -1,77 +1,122 @@
 //! Sleep: `[services.sleep]` in the settings, checked against the buttons and outputs of the board.
 
+use auris_clock::{MOST_TIMES, TimeOfDay, Times};
+use auris_sleep::unused::{LEAST_MS, MOST_MS, WrongSetting};
+
 use crate::{
-    Board, Device, Problem,
+    Board, Clock, Device, Problem,
     drivers::{ACTIVE_LOW, IN_SLEEP, WAKE},
     target::Target,
     toml::{File, Section},
 };
 
 const MODE: &str = "mode";
+const AFTER: &str = "after";
 const WAKE_EVERY: &str = "wake_every";
-/// Agreed, but not built yet.
-const PLANNED: [&str; 5] = ["after", "wake_at", "off_at", "on_at", "off_mode"];
+const WAKE_AT: &str = "wake_at";
+const OFF_AT: &str = "off_at";
+const ON_AT: &str = "on_at";
+const OFF_MODE: &str = "off_mode";
 /// In seconds.
 const UNITS: [(&str, u64); 4] = [("min", 60), ("s", 1), ("h", 3600), ("d", 86400)];
-const SHORTEST: u64 = 1;
-const LONGEST: u64 = 30 * 86400;
+/// In seconds, and as text.
+type Limits = (u64, u64, &'static str);
+const EVERY_LIMITS: Limits = (1, 30 * 86400, "1s to 30d");
+const AFTER_LIMITS: Limits = (LEAST_MS as u64 / 1000, MOST_MS as u64 / 1000, "10s to 24h");
 /// The chip has two ways for low levels, with one pin each. Any number of pins with a high level takes one
 /// of them.
 const LOW_AT_MOST: usize = 2;
 
 /// How the device sleeps, and what wakes it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sleep {
     /// Light sleep in the idle time. Otherwise deep sleep, when the program asks for it.
     pub light: bool,
+    /// How it sleeps between `off_at` and `on_at`.
+    pub light_when_off: bool,
+    /// Sleeps by itself after this time without use.
+    pub after_seconds: Option<u32>,
     pub wake_every_seconds: Option<u32>,
-    /// Pins of buttons to 3.3 V that wake the device.
+    pub times: Times,
+    /// Pins of buttons to 3.3 V that wake the device from deep sleep.
     pub high: Vec<u8>,
     /// Pins of buttons to ground that do.
     pub low: Vec<u8>,
     /// Pins of outputs that keep their level.
     pub keep: Vec<u8>,
+    /// Pins of all buttons to 3.3 V, and of all to ground. They end a long light sleep.
+    pub buttons: [Vec<u8>; 2],
 }
 
 impl Sleep {
-    pub fn read(section: &Section) -> Result<Self, Problem> {
+    /// `clock` is `None` if there is no `[services.clock]`.
+    pub fn read(section: &Section, clock: Option<&Clock>) -> Result<Self, Problem> {
         let refuse = |key, text| Err(section.problem(key, None, text));
-        if let Some(key) = section.keys().find(|key| PLANNED.contains(key)) {
-            let text = format!("{key} is planned and does not work yet. Remove it");
-            return refuse(key, text);
-        }
-        section.only(&[MODE, WAKE_EVERY])?;
+        section.only(&[MODE, AFTER, WAKE_EVERY, WAKE_AT, OFF_AT, ON_AT, OFF_MODE])?;
         if !section.has(MODE) {
             let text = "[services.sleep] needs mode, which is \"light\" or \"deep\". After light sleep the program goes on, and after deep sleep it starts from its top";
             return refuse(MODE, text.into());
         }
-        let light = match section.text(MODE)? {
-            "deep" => false,
-            "light" => true,
-            other => return refuse(MODE, format!("there is no mode {other}. Use light or deep")),
-        };
-        let mut wake_every_seconds = None;
-        if section.has(WAKE_EVERY) {
-            if light {
-                let text = format!(
-                    "{WAKE_EVERY} is only for the mode deep. In light sleep, a thread that waits wakes the device itself. Remove it"
-                );
-                return refuse(WAKE_EVERY, text);
+        let light = is_light(section, MODE)?;
+        let after_seconds = duration(section, AFTER, AFTER_LIMITS, "5min")?;
+        let wake_every_seconds = duration(section, WAKE_EVERY, EVERY_LIMITS, "15min")?;
+        for (key, other, why) in [
+            (OFF_AT, ON_AT, "or the device never comes back by itself"),
+            (ON_AT, OFF_AT, "or there is nothing to come back from"),
+        ] {
+            if section.has(key) && !section.has(other) {
+                return refuse(key, format!("{key} needs {other}, {why}"));
             }
-            let text = section.text(WAKE_EVERY)?;
-            wake_every_seconds = seconds(text);
-            if wake_every_seconds.is_none() {
+        }
+        if section.has(OFF_MODE) && !section.has(OFF_AT) {
+            let text = format!("{OFF_MODE} is only for the time between {OFF_AT} and {ON_AT}");
+            return refuse(OFF_MODE, text);
+        }
+        for key in [WAKE_EVERY, WAKE_AT] {
+            if light && section.has(key) && after_seconds.is_none() {
                 let text = format!(
-                    "{WAKE_EVERY} is {text}. Write a time from 1s to 30d, as a whole number with s, min, h or d, such as 15min"
+                    "{key} needs {AFTER} in the mode light. Without it the device sleeps only while all threads wait, and a thread that waits wakes it itself"
                 );
-                return refuse(WAKE_EVERY, text);
+                return refuse(key, text);
+            }
+        }
+        for key in [WAKE_AT, OFF_AT] {
+            if section.has(key) && clock.is_none_or(|clock| clock.time_zone.is_none()) {
+                let text = format!(
+                    "{key} needs a time zone. Add time_zone to [services.clock], or \"UTC0\""
+                );
+                return refuse(key, text);
             }
         }
         Ok(Self {
             light,
+            light_when_off: match section.has(OFF_MODE) {
+                true => is_light(section, OFF_MODE)?,
+                false => light,
+            },
+            after_seconds,
             wake_every_seconds,
-            ..Self::default()
+            times: times(section)?,
+            high: Vec::new(),
+            low: Vec::new(),
+            keep: Vec::new(),
+            buttons: Default::default(),
         })
+    }
+
+    /// Whether it ever sleeps deep because of a setting.
+    fn is_deep(&self) -> bool {
+        !self.light || self.times.off_on.is_some() && !self.light_when_off
+    }
+
+    /// Whether it needs the code for light sleep.
+    pub fn uses_light(&self) -> bool {
+        self.light || self.times.off_on.is_some() && self.light_when_off
+    }
+
+    /// Whether it sleeps by itself, without a call of the program.
+    pub fn is_by_itself(&self) -> bool {
+        self.after_seconds.is_some() || self.times.off_on.is_some()
     }
 
     /// Adds the pins of the board, and refuses those that cannot do it. `file` is the board file.
@@ -82,6 +127,7 @@ impl Sleep {
         board_file: &str,
         board: &Board,
         target: &Target,
+        warnings: &mut Vec<Problem>,
     ) -> Vec<Problem> {
         let mut problems = Vec::new();
         let mut refuse = |device: &Device, key, text| {
@@ -99,11 +145,15 @@ impl Sleep {
             }
             false => "",
         };
+        let is_deep = self.is_deep();
         let mut wake = 0;
         for device in &board.devices {
             let Some(pin) = device.pin() else { continue };
             // In light sleep every pin can, and any number of them.
-            if is(device, WAKE) && !self.light {
+            if device.kind == "Button" {
+                self.buttons[usize::from(is(device, ACTIVE_LOW))].push(pin);
+            }
+            if is(device, WAKE) && is_deep {
                 wake += 1;
                 if !target.pins.deep_sleep_wake.contains(&pin) {
                     let text = format!(
@@ -143,11 +193,28 @@ impl Sleep {
                 refuse(device, WAKE, too_many(&device.name, 1));
             }
         }
-        if !self.light && wake == 0 && self.wake_every_seconds.is_none() {
-            let text = format!(
+        let by_time = self.wake_every_seconds.is_some() || !self.times.is_empty();
+        let text = match (self.light, by_time) {
+            (false, false) if wake == 0 => format!(
                 "nothing wakes this device: add {WAKE_EVERY}, or {WAKE} = true to a button in {board_file}"
-            );
+            ),
+            (true, false)
+                if self.after_seconds.is_some() && self.buttons.iter().all(Vec::is_empty) =>
+            {
+                format!(
+                    "nothing wakes this device {AFTER} that time: add {WAKE_EVERY}, or a button to {board_file}"
+                )
+            }
+            _ => String::new(),
+        };
+        if !text.is_empty() {
             problems.push(section.problem("", None, text));
+        }
+        if section.has(WAKE_AT) && self.wake_every_seconds.is_none() {
+            let text = format!(
+                "with {WAKE_AT} alone, the device stays awake until something has told it the time, also after an empty battery. {WAKE_EVERY} beside it works without the time"
+            );
+            warnings.push(section.problem(WAKE_AT, None, text));
         }
         problems
     }
@@ -168,8 +235,41 @@ fn too_many(name: &str, before: usize) -> String {
     )
 }
 
+fn is_light(section: &Section, key: &str) -> Result<bool, Problem> {
+    match section.text(key)? {
+        "deep" => Ok(false),
+        "light" => Ok(true),
+        other => {
+            let text = format!("there is no {key} {other}. Use light or deep");
+            Err(section.problem(key, None, text))
+        }
+    }
+}
+
+/// In seconds. `None` if it is not there.
+fn duration(
+    section: &Section,
+    key: &str,
+    (least, most, limits): Limits,
+    example: &str,
+) -> Result<Option<u32>, Problem> {
+    if !section.has(key) {
+        return Ok(None);
+    }
+    let text = section.text(key)?;
+    match seconds(text).filter(|seconds| (least..=most).contains(seconds)) {
+        Some(seconds) => Ok(Some(seconds as u32)),
+        None => {
+            let text = format!(
+                "{key} is {text}. Write a time from {limits}, as a whole number with s, min, h or d, such as {example}"
+            );
+            Err(section.problem(key, None, text))
+        }
+    }
+}
+
 /// Such as 15min.
-fn seconds(text: &str) -> Option<u32> {
+fn seconds(text: &str) -> Option<u64> {
     let digits = text.trim_end_matches(|c: char| c.is_ascii_lowercase());
     let unit = UNITS
         .iter()
@@ -177,9 +277,40 @@ fn seconds(text: &str) -> Option<u32> {
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let seconds = digits.parse::<u64>().ok()?.checked_mul(unit?.1)?;
-    let fits = (SHORTEST..=LONGEST).contains(&seconds);
-    fits.then(|| u32::try_from(seconds).ok())?
+    digits.parse::<u64>().ok()?.checked_mul(unit?.1)
+}
+
+fn times(section: &Section) -> Result<Times, Problem> {
+    let time = |key: &str, text: &str| {
+        TimeOfDay::parse(text).ok_or_else(|| {
+            let text = format!("{key} has {text:?}. Write a time of day such as \"06:30\"");
+            section.problem(key, None, text)
+        })
+    };
+    let mut times = Times::NONE;
+    if section.has(OFF_AT) {
+        let [off, on] = [OFF_AT, ON_AT].map(|key| time(key, section.text(key)?));
+        times = times.with_off_on(Some((off?, on?))).map_err(|_| {
+            let text = format!("{ON_AT} is the same as {OFF_AT}");
+            section.problem(ON_AT, None, text)
+        })?;
+    }
+    if section.has(WAKE_AT) {
+        let texts = section.texts(WAKE_AT)?;
+        let wake = texts.into_iter().map(|text| time(WAKE_AT, text));
+        let wake = wake.collect::<Result<Vec<_>, _>>()?;
+        times = times.with_wake_at(&wake).map_err(|wrong| {
+            let text = match wrong {
+                WrongSetting::TooMany => format!("{WAKE_AT} has more than {MOST_TIMES} times"),
+                WrongSetting::Twice => format!("{WAKE_AT} has the same time twice"),
+                _ => format!(
+                    "{WAKE_AT} has a time between {OFF_AT} and {ON_AT}, and then only {ON_AT} and a button wake the device"
+                ),
+            };
+            section.problem(WAKE_AT, None, text)
+        })?;
+    }
+    Ok(times)
 }
 
 /// Such as 4, 13, 14, 25 to 27 or 39.

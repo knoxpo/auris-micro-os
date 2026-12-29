@@ -174,8 +174,12 @@ pub fn crash_record(cx: &ThreadCx, newer: u32) -> Option<Record> {
 mod cable;
 #[cfg(feature = "clock")]
 pub mod clock;
+#[cfg(feature = "sleep")]
+pub mod itself;
 #[cfg(feature = "light-sleep")]
 pub mod light;
+#[cfg(feature = "schedule")]
+pub mod schedule;
 #[cfg(feature = "shell")]
 pub mod shell;
 #[cfg(feature = "sleep")]

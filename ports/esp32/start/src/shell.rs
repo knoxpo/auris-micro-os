@@ -132,6 +132,9 @@ impl Device for Chip<'_> {
     fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
         let uptime = self.uptime();
         auris_shell::power(out, how_it_sleeps(), uptime, crate::sleep::locks)?;
+        last_use(out)?;
+        #[cfg(feature = "schedule")]
+        crate::schedule::show(out)?;
         #[cfg(feature = "clock")]
         crate::clock::show(out)?;
         Ok(())
@@ -186,6 +189,23 @@ fn how_it_sleeps() -> auris_shell::Sleep {
     }
     Sleep::Deep {
         every: crate::sleep::settings().wake_every,
-        woken: crate::sleep::woken(),
+        woken: crate::sleep::woken_from_deep(),
     }
+}
+
+#[cfg(feature = "sleep")]
+fn last_use(out: &mut dyn core::fmt::Write) -> core::fmt::Result {
+    use auris_shell::LastUse;
+
+    use crate::itself::{self, By};
+    let (ago, by) = itself::last_use();
+    let by = match by {
+        By::Start => LastUse::Other("the start or a wake-up"),
+        By::Cable => LastUse::Other("the cable"),
+        By::Program => LastUse::Other("the program"),
+        By::Time => LastUse::Other("the time was set"),
+        By::Pin(pin) => LastUse::Pin(pin),
+    };
+    let light = crate::sleep::settings().light;
+    auris_shell::unused(out, itself::after(), light, ago, by)
 }

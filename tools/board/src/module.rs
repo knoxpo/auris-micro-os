@@ -2,6 +2,8 @@
 
 use std::fmt::Write;
 
+use auris_clock::{TimeOfDay, Times};
+
 use crate::{Board, Device, Power, Sleep, power::FIELD};
 
 /// `file` is the path of the board file, for comments. The code only names the `auris` package.
@@ -111,11 +113,18 @@ pub fn enough_power() -> bool {{
 "
         );
     }
-    let mut sleep = String::new();
+    let (mut sleep, mut schedule) = (String::new(), String::new());
     if let Some(found) = &board.sleep {
         let every = u64::from(found.wake_every_seconds.unwrap_or(0)) * 1_000_000;
-        let [high, low, keep] =
-            [&found.high, &found.low, &found.keep].map(|pins| Sleep::bits(pins));
+        let [buttons_high, buttons_low] = &found.buttons;
+        let all = [
+            &found.high,
+            &found.low,
+            &found.keep,
+            buttons_high,
+            buttons_low,
+        ];
+        let [high, low, keep, buttons_high, buttons_low] = all.map(|pins| Sleep::bits(pins));
         let _ = write!(
             sleep,
             "
@@ -125,11 +134,25 @@ pub fn enough_power() -> bool {{
             high: {high:#x},
             low: {low:#x},
             keep: {keep:#x},
+            buttons_high: {buttons_high:#x},
+            buttons_low: {buttons_low:#x},
             light: {},
+            light_when_off: {},
+            // In milliseconds, or 0.
+            after: {},
         }};
         ::auris::sleep::__set_up(&SLEEP);",
-            found.light
+            found.light,
+            found.light_when_off,
+            found.after_seconds.unwrap_or(0) * 1000
         );
+        if !found.times.is_empty() {
+            schedule = times(&found.times);
+        }
+        if found.is_by_itself() {
+            // After the clock, because it asks for the time.
+            schedule += "\n        ::auris::sleep::__by_itself();";
+        }
     }
     let mut clock = String::new();
     if let Some(found) = &board.clock {
@@ -157,12 +180,30 @@ impl Board {{
             ::core::sync::atomic::AtomicBool::new(false);
         if TAKEN.swap(true, ::core::sync::atomic::Ordering::AcqRel) {{
             return ::core::option::Option::None;
-        }}{sleep}{clock}{buses}
+        }}{sleep}{clock}{schedule}{buses}
         ::core::option::Option::Some(Self {{{values}
         }})
     }}
 }}
 {answer}"
+    )
+}
+
+/// Hands the times of day over.
+fn times(times: &Times) -> String {
+    let new = |time: TimeOfDay| {
+        let (hour, minute) = (time.hour(), time.minute());
+        format!("::auris::clock::TimeOfDay::new({hour}, {minute})")
+    };
+    let wake_at: Vec<_> = times.wake_at.into_iter().flatten().map(new).collect();
+    let off_on = match times.off_on {
+        Some((off, on)) => format!("::core::option::Option::Some(({}, {}))", new(off), new(on)),
+        None => "::core::option::Option::None".to_owned(),
+    };
+    format!(
+        "
+        ::auris::sleep::__set_times(&[{}], {off_on});",
+        wake_at.join(", ")
     )
 }
 

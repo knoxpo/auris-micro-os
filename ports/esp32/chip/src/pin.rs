@@ -410,6 +410,13 @@ mod registers {
                 });
             }
 
+            /// Whether somebody waits for a level of this pin.
+            pub fn is_awaited(self) -> bool {
+                // SAFETY: reading changes nothing.
+                let set_up = unsafe { reg::read(INTERRUPT + 4 * usize::from(self.0)) };
+                set_up & WAKES != 0
+            }
+
             /// Ends [`await_level`](Self::await_level).
             pub fn ignore(self) {
                 self.watch(None);

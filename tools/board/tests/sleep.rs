@@ -2,6 +2,7 @@
 //! each setting that does not pass, and the code that the board module gets for it.
 
 use auris_board::{Project, Refused, SETTINGS, Sleep, TARGETS, lines, read_with};
+use auris_clock::TimeOfDay;
 
 const APP: &str =
     "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n[services.sleep]\n";
@@ -199,11 +200,11 @@ fn wrong_settings_are_refused() {
         ("wake_every = \"1s\"\n", ":5: [services.sleep] needs mode"),
         (
             "mode = \"light\"\nwake_every = \"15min\"\n",
-            ":7: wake_every is only for the mode deep",
+            ":7: wake_every needs after in the mode light. Without it the device sleeps only while all threads wait, and a thread that waits wakes it itself",
         ),
         (
             "mode = \"light\"\nafter = \"5min\"\n",
-            ":7: after is planned and does not work yet. Remove it",
+            ":5: nothing wakes this device after that time: add wake_every, or a button to board.toml",
         ),
         (
             "mode = \"off\"\n",
@@ -211,19 +212,15 @@ fn wrong_settings_are_refused() {
         ),
         (
             "mode = \"deep\"\nafter = \"5min\"\n",
-            ":7: after is planned and does not work yet. Remove it",
+            ":5: nothing wakes this device: add wake_every, or wake = true to a button in board.toml",
         ),
         (
-            "mode = \"deep\"\nwake_at = [\"06:00\"]\n",
-            ":7: wake_at is planned",
-        ),
-        (
-            "mode = \"deep\"\noff_at = \"22:00\"\n",
-            ":7: off_at is planned",
+            "mode = \"light\"\nafter = \"5min\"\noff_mode = \"deep\"\n",
+            ":8: off_mode is only for the time between off_at and on_at",
         ),
         (
             "mode = \"deep\"\nwake = \"1s\"\n",
-            ":7: unknown setting wake in [services.sleep]. The settings there are: mode, wake_every",
+            ":7: unknown setting wake in [services.sleep]. The settings there are: mode, after, wake_every, wake_at, off_at, on_at, off_mode",
         ),
         (
             "mode = \"deep\"\nwake_every = 15\n",
@@ -277,10 +274,173 @@ fn the_module_sets_the_sleep_up_before_anything_else() {
             high: 0x8100000000,
             low: 0x10,
             keep: 0x200000000,
+            buttons_high: 0x8100000000,
+            buttons_low: 0x10,
             light: false,
+            light_when_off: false,
+            // In milliseconds, or 0.
+            after: 0,
         };
         ::auris::sleep::__set_up(&SLEEP);
         ::core::option::Option::Some(Self {
 ";
     assert!(module.contains(expected), "{expected}\nis not in\n{module}");
+}
+
+/// Line 5 of `auris.toml` is `[services.clock]`, 6 its zone, 7 `[services.sleep]`, and 8 the first line of `service`.
+fn read_with_clock(service: &str, devices: &str) -> Result<Project, Refused> {
+    let app = APP.replace(
+        "[services.sleep]\n",
+        "[services.clock]\ntime_zone = \"UTC0\"\n[services.sleep]\n",
+    );
+    let open = |file: &str| match file {
+        SETTINGS => Ok(format!("{app}{service}")),
+        _ => Ok(format!("{BOARD}{devices}")),
+    };
+    read_with(open, TARGETS)
+}
+
+const NIGHT: &str = "off_at = \"22:00\"\non_at = \"07:00\"\n";
+
+#[test]
+fn the_time_without_use_has_limits_of_its_own() {
+    let after = |time: &str| format!("mode = \"light\"\nafter = \"{time}\"\n");
+    for (time, seconds) in [("10s", 10), ("5min", 300), ("24h", 86_400), ("1d", 86_400)] {
+        let sleep = accepted(&after(time), &button(4, true));
+        assert_eq!(sleep.after_seconds, Some(seconds), "{time}");
+        assert!(sleep.is_by_itself());
+    }
+    for time in ["9s", "0s", "25h", "2d", "86401s", "5", "5 min"] {
+        assert_eq!(
+            refused(&after(time), &button(4, true)),
+            format!(
+                "auris.toml:7: after is {time}. Write a time from 10s to 24h, as a whole number with s, min, h or d, such as 5min"
+            )
+        );
+    }
+    // A step wakes it too, and then it needs no button.
+    let sleep = accepted(&(after("5min") + "wake_every = \"1h\"\n"), "");
+    assert_eq!(sleep.wake_every_seconds, Some(3600));
+}
+
+#[test]
+fn times_of_day_are_checked() {
+    const MANY: &str = "wake_at = [\"01:00\", \"02:00\", \"03:00\", \"04:00\", \"05:00\", \"06:00\", \"07:00\", \"08:00\", \"09:00\"]\n";
+    let night = |more: &str| format!("{DEEP}{NIGHT}{more}");
+    for (service, message) in [
+        (
+            format!("{DEEP}off_at = \"22:00\"\n"),
+            "9: off_at needs on_at, or the device never comes back by itself",
+        ),
+        (
+            format!("{DEEP}on_at = \"22:00\"\n"),
+            "9: on_at needs off_at, or there is nothing to come back from",
+        ),
+        (
+            format!("{DEEP}off_at = \"22:00\"\non_at = \"22:00\"\n"),
+            "10: on_at is the same as off_at",
+        ),
+        (
+            format!("{DEEP}off_at = \"24:00\"\non_at = \"07:00\"\n"),
+            "9: off_at has \"24:00\". Write a time of day such as \"06:30\"",
+        ),
+        (
+            format!("{DEEP}wake_at = [\"6:30\"]\n"),
+            "9: wake_at has \"6:30\". Write a time of day such as \"06:30\"",
+        ),
+        (format!("{DEEP}{MANY}"), "9: wake_at has more than 8 times"),
+        (
+            format!("{DEEP}wake_at = [\"08:00\", \"08:00\"]\n"),
+            "9: wake_at has the same time twice",
+        ),
+        (
+            night("wake_at = [\"23:00\"]\n"),
+            "11: wake_at has a time between off_at and on_at, and then only on_at and a button wake the device",
+        ),
+        (
+            night("off_mode = \"off\"\n"),
+            "11: there is no off_mode off. Use light or deep",
+        ),
+        (
+            "mode = \"light\"\nwake_at = [\"08:00\"]\n".to_owned(),
+            "9: wake_at needs after in the mode light. Without it the device sleeps only while all threads wait, and a thread that waits wakes it itself",
+        ),
+    ] {
+        match read_with_clock(&service, "") {
+            Ok(_) => panic!("accepted:\n{service}"),
+            Err(refused) => {
+                assert_eq!(lines(&refused.problems), format!("auris.toml:{message}"));
+            }
+        }
+    }
+    // Without a zone, no one knows when 22:00 is.
+    for (service, key) in [
+        (night(""), "off_at"),
+        (format!("{DEEP}wake_at = [\"08:00\"]\n"), "wake_at"),
+    ] {
+        assert_eq!(
+            refused(&service, ""),
+            format!(
+                "auris.toml:7: {key} needs a time zone. Add time_zone to [services.clock], or \"UTC0\""
+            )
+        );
+    }
+}
+
+#[test]
+fn off_mode_is_the_mode_unless_it_says_something_else() {
+    for (mode, off_mode, light, light_when_off, uses_light) in [
+        ("deep", "", false, false, false),
+        ("light", "", true, true, true),
+        ("light", "off_mode = \"deep\"\n", true, false, true),
+        ("deep", "off_mode = \"light\"\n", false, true, true),
+    ] {
+        let service = format!("mode = \"{mode}\"\n{NIGHT}{off_mode}");
+        let sleep = read_with_clock(&service, "").unwrap_or_else(|r| panic!("{r:?}"));
+        let sleep = sleep.board.sleep.unwrap();
+        assert_eq!((sleep.light, sleep.light_when_off), (light, light_when_off));
+        assert_eq!(sleep.uses_light(), uses_light);
+        assert!(sleep.is_by_itself());
+        // Whenever it can sleep deep, the pins for that count.
+        let is_deep = !light || !light_when_off;
+        let result = read_with_clock(&service, &button(5, true));
+        assert_eq!(result.is_err(), is_deep, "{service}");
+    }
+}
+
+#[test]
+fn a_device_that_only_wakes_by_the_clock_gets_a_warning() {
+    let warnings = |service: &str| {
+        let project = read_with_clock(service, "").unwrap_or_else(|r| panic!("{r:?}"));
+        lines(&project.warnings)
+    };
+    let only = format!("{DEEP}wake_at = [\"08:00\"]\n");
+    let text = warnings(&only);
+    assert!(
+        text.starts_with("auris.toml:9: with wake_at alone, the device stays awake until"),
+        "{text}"
+    );
+    assert_eq!(warnings(&(only + "wake_every = \"6h\"\n")), "");
+}
+
+/// That this compiles is tested by examples/esp32/schedule-test.
+#[test]
+fn the_module_hands_the_times_over_after_the_clock() {
+    let service = format!("{DEEP}after = \"5min\"\n{NIGHT}wake_at = [\"08:05\", \"18:00\"]\n");
+    let project = read_with_clock(&service, "").unwrap_or_else(|r| panic!("{r:?}"));
+    let times = project.board.sleep.as_ref().unwrap().times;
+    let new = TimeOfDay::new;
+    assert_eq!(times.off_on, Some((new(22, 0), new(7, 0))));
+    let module = project.module();
+    let expected = "
+        ::auris::sleep::__set_times(&[::auris::clock::TimeOfDay::new(8, 5), ::auris::clock::TimeOfDay::new(18, 0)], ::core::option::Option::Some((::auris::clock::TimeOfDay::new(22, 0), ::auris::clock::TimeOfDay::new(7, 0))));
+        ::auris::sleep::__by_itself();
+";
+    let at = module.find(expected);
+    let at = at.unwrap_or_else(|| panic!("{expected}\nis not in\n{module}"));
+    assert!(module.contains("            after: 300000,\n"), "{module}");
+    assert!(
+        module.find("::auris::clock::__set_up").unwrap() < at,
+        "{module}"
+    );
 }

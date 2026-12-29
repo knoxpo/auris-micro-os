@@ -96,6 +96,36 @@ pub fn power(
     Ok(())
 }
 
+/// Says when the device sleeps by itself, and what the last use was. `after` and `ago` are in milliseconds, and
+/// `light` is how it sleeps then.
+pub fn unused(
+    out: &mut dyn Write,
+    after: Option<u32>,
+    light: bool,
+    ago: u64,
+    by: LastUse,
+) -> Result {
+    if let Some(after) = after {
+        let how = if light { "light" } else { "deep" };
+        write!(out, "by itself  {how}, after ")?;
+        time(out, u64::from(after) * 1000)?;
+        out.write_str(" without use\n")?;
+    }
+    out.write_str("last use   ")?;
+    time(out, ago * 1000)?;
+    match by {
+        LastUse::Pin(pin) => writeln!(out, " ago, GPIO {pin}"),
+        LastUse::Other(name) => writeln!(out, " ago, {name}"),
+    }
+}
+
+/// What the last use was.
+#[derive(Clone, Copy, Debug)]
+pub enum LastUse {
+    Pin(u8),
+    Other(&'static str),
+}
+
 fn lock(out: &mut dyn Write, name: &str, held: u32, limit: u32) -> Result {
     out.write_str("awake for  ")?;
     visible(out, name)?;

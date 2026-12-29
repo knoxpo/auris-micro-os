@@ -169,6 +169,13 @@ pub fn offer(reading: RawReading) -> Result<Change, Refused> {
     let result = change(|clock, now| clock.offer(reading, now));
     if result.is_ok() {
         save();
+        #[cfg(feature = "schedule")]
+        crate::schedule::follow();
+    }
+    // It can be night now, and nobody should lose the device in the middle of its use.
+    #[cfg(feature = "sleep")]
+    if matches!(result, Ok(Change::First | Change::Jumped(_))) {
+        crate::itself::used(crate::itself::By::Time);
     }
     say(reading, before, result);
     result

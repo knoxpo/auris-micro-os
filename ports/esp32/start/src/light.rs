@@ -1,13 +1,18 @@
 //! Light sleep in the idle time: when no thread has anything to do, the chip sleeps until the next deadline,
 //! a level on a pin, or something on the cable. No thread notices it, except by the time that waking takes.
 
-use core::cell::UnsafeCell;
+use core::{
+    cell::UnsafeCell,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
 
 use auris_chip_esp32::{
     console::Console,
-    cpu, pin, radio, reset,
+    cpu,
+    pin::{self, CABLE, Pin},
+    radio, reset,
     sleep::{self as chip, Woke},
-    timer,
+    timer, watchdog,
 };
 pub use auris_kernel_esp32::levels::wait as wait_for_level;
 use auris_kernel_esp32::{flash::is_writing, idle};
@@ -142,15 +147,8 @@ fn sleep_now(state: &mut State) -> bool {
         return false;
     };
     let deadline = timer::alarm();
-    // The manual names no time for the crystal. ESP-IDF gives it 1 ms.
-    let crystal_wait = rate.ticks(1_000) as u16;
     // SAFETY: interrupts are masked, and all the rest was looked at above.
-    let woke = unsafe { chip::light(wake, crystal_wait) };
-    let ticks = chip::ticks();
-    let now = clock_after(before, ticks_before, ticks, rate);
-    // SAFETY: it is the time, and it did not go back. The alarm is set again right after it.
-    unsafe { timer::set(now) };
-    timer::set_alarm(deadline.unwrap_or(u64::MAX));
+    let (woke, ticks, now) = unsafe { sleep_until(wake, (before, ticks_before), rate) };
 
     let asleep = &mut state.asleep;
     match woke {
@@ -168,4 +166,98 @@ fn sleep_now(state: &mut State) -> bool {
     let late = deadline.map_or(0, |deadline| now.saturating_sub(deadline));
     asleep.latest = asleep.latest.max(u32::try_from(late).unwrap_or(u32::MAX));
     true
+}
+
+/// Returns what ended the sleep, and the time on both clocks. `begin` is the moment before it on both of them.
+///
+/// # Safety
+/// As for [`chip::light`].
+#[inline(always)]
+unsafe fn sleep_until(wake: u64, begin: (u64, u64), rate: Rate) -> (Woke, u64, u64) {
+    let deadline = timer::alarm();
+    // The manual names no time for the crystal. ESP-IDF gives it 1 ms.
+    let crystal_wait = rate.ticks(1_000) as u16;
+    // SAFETY: promised by the caller.
+    let woke = unsafe { chip::light(wake, crystal_wait) };
+    let ticks = chip::ticks();
+    let now = clock_after(begin.0, begin.1, ticks, rate);
+    // SAFETY: it is the time, and it did not go back. The alarm is set again right after it.
+    unsafe { timer::set(now) };
+    timer::set_alarm(deadline.unwrap_or(u64::MAX));
+    (woke, ticks, now)
+}
+
+static LONG_SLEEPS: AtomicU32 = AtomicU32::new(0);
+
+/// How often the device slept through the waits of its threads.
+pub(crate) fn long_sleeps() -> u32 {
+    LONG_SLEEPS.load(Relaxed)
+}
+
+/// What ended a long sleep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum End {
+    Time,
+    /// One bit for each button, as far as it is still pressed.
+    Pins(u64),
+    Cable,
+    /// The chip did not fall asleep.
+    Never,
+}
+
+/// Whether the chip could not sleep before.
+pub(crate) fn is_broken() -> bool {
+    with(|state| state.asleep.broken)
+}
+
+/// Sleeps until `alarm`, a button, or something on the cable. The waits of the threads do not end it. They are
+/// over afterwards, all at once.
+///
+/// # Safety
+/// As for [`chip::light`].
+pub(crate) unsafe fn long(alarm: u64, rate: Rate, high: u64, low: u64) -> End {
+    let watched = watchdog::pause();
+    // A thread that waits for one of them has set it up already.
+    let mut own = 0;
+    let mut arm = |pin: Pin, level: bool| {
+        if !pin.is_awaited() {
+            pin.await_level(level);
+            own |= 1u64 << pin.number();
+        }
+    };
+    for (pins, level) in [(high, true), (low, false)] {
+        for pin in (0..40).filter(|pin| pins >> pin & 1 != 0) {
+            arm(Pin::new(pin).expect("`auris build` knows it"), level);
+        }
+    }
+    // Without a computer, the line can be low all the time.
+    #[cfg(any(feature = "shell", feature = "update", feature = "clock"))]
+    if crate::cable::is_read() && CABLE.read() {
+        arm(CABLE, false);
+    }
+    let begin = (timer::now(), chip::ticks());
+    // SAFETY: promised by the caller.
+    let (woke, _, now) = unsafe { sleep_until(alarm, begin, rate) };
+    let pins = sleep::held(high, true) | sleep::held(low, false);
+    for pin in (0..40).filter(|pin| own >> pin & 1 != 0) {
+        match pin == CABLE.number() {
+            true => CABLE.ignore(),
+            false => Pin::new(pin).expect("it was one before").ignore(),
+        }
+    }
+    watchdog::go_on(watched);
+    LONG_SLEEPS.fetch_add(1, Relaxed);
+    with(|state| {
+        let asleep = &mut state.asleep;
+        asleep.broken = woke == Woke::Never;
+        asleep.times += 1;
+        asleep.by_pins += u32::from(woke == Woke::Pins);
+        asleep.slept += now - begin.0;
+    });
+    match woke {
+        Woke::Never => End::Never,
+        Woke::Time => End::Time,
+        Woke::Pins if pins != 0 => End::Pins(pins),
+        Woke::Pins => End::Cable,
+    }
 }

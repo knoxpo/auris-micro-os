@@ -24,6 +24,9 @@ host() {
     # And with the time of day.
     cargo clippy --locked -p auris --all-targets --features clock --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features clock --target-dir target/host &&
+    # And with both, for schedules.
+    cargo clippy --locked -p auris --all-targets --features light-sleep,schedule --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features light-sleep,schedule --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
@@ -96,7 +99,7 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test sleep-test light-sleep-test clock-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test sleep-test light-sleep-test clock-test schedule-test"
     [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&

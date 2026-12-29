@@ -5,15 +5,25 @@ use core::convert::Infallible;
 use auris_kernel::{Deadline, Mutex};
 use auris_start_esp32::sleep::awake;
 pub use auris_start_esp32::sleep::missed;
-use auris_start_esp32::sleep::{self, Refusal};
+use auris_start_esp32::{
+    itself::{self, By},
+    sleep::{self, Refusal, Woken},
+};
 /// Keeps the device awake as long as it exists. [`stay_awake`] makes it.
 #[derive(Debug)]
 #[must_use = "it ends as soon as nobody has it any more, so give it a name such as _awake"]
 pub struct Awake(#[expect(dead_code, reason = "only its end matters")] awake::Awake);
 
+pub use auris_sleep::unused::WrongSetting;
+#[cfg(feature = "schedule")]
+#[doc(hidden)]
+pub use auris_start_esp32::schedule::set_up as __set_times;
 /// Only for the code that `board!` makes.
 #[doc(hidden)]
-pub use auris_start_esp32::sleep::{Settings as __Settings, set_up as __set_up};
+pub use auris_start_esp32::{
+    itself::start as __by_itself,
+    sleep::{Settings as __Settings, set_up as __set_up},
+};
 
 use super::{Keep, Kept};
 use crate::{Duration, ThreadCx, wiring::Button};
@@ -22,10 +32,14 @@ use crate::{Duration, ThreadCx, wiring::Button};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Wake {
-    /// `wake_every` or [`wake_in`].
+    /// `wake_every`, `wake_at` or [`wake_in`].
     Time,
+    /// `on_at`: the device was off, and comes on again.
+    OnTime,
     /// One or several buttons, also if the time came with them.
     Buttons(Buttons),
+    /// Something came over the cable. Only from light sleep.
+    Cable,
 }
 
 /// Some of the buttons that can wake the device.
@@ -51,8 +65,11 @@ impl core::fmt::Debug for Buttons {
 #[non_exhaustive]
 pub enum StaysAwake {
     /// Nothing would ever wake it: no `wake_every`, no button with `wake = true`, and no [`wake_in`]. For
-    /// that on purpose, there is [`off`]. With `mode = "light"`, only [`wake_in`] counts here.
+    /// that on purpose, there is [`off`]. With `mode = "light"`, no button counts here, unless `off_mode` is
+    /// `"deep"`.
     NoWakeUp,
+    /// Only a time of day would wake it, and nobody has told the device the time yet.
+    NoTime,
     /// A new version has not shown yet that it works. The bootloader would take the wake-up for a failed
     /// start, and go back to the old version.
     Trial,
@@ -86,18 +103,19 @@ pub fn now(cx: &ThreadCx) -> Result<Infallible, StaysAwake> {
 /// board file. They keep that level until the program takes the board again. After an error, nothing has
 /// changed.
 pub fn deep(cx: &ThreadCx) -> Result<Infallible, StaysAwake> {
-    sleep::sleep(cx, false).map_err(why)
+    sleep::deep(cx, false).map_err(why)
 }
 
 /// Switches the device off, for storage and transport. **No time and no button brings it back,** only the
 /// reset pin, or the power off and on.
 pub fn off(cx: &ThreadCx) -> Result<Infallible, StaysAwake> {
-    sleep::sleep(cx, true).map_err(why)
+    sleep::deep(cx, true).map_err(why)
 }
 
 fn why(refusal: Refusal) -> StaysAwake {
     match refusal {
         Refusal::NoWakeUp => StaysAwake::NoWakeUp,
+        Refusal::NoTime => StaysAwake::NoTime,
         Refusal::Trial => StaysAwake::Trial,
         Refusal::Update => StaysAwake::Update,
         Refusal::Flash => StaysAwake::Flash,
@@ -105,6 +123,8 @@ fn why(refusal: Refusal) -> StaysAwake {
         Refusal::Radio => StaysAwake::Radio,
         Refusal::Emulator => StaysAwake::Emulator,
         Refusal::Lock(name) => StaysAwake::Lock(name),
+        // Only light sleep has these.
+        Refusal::Busy | Refusal::Broken => StaysAwake::Lock("light sleep"),
     }
 }
 
@@ -136,11 +156,72 @@ pub(crate) fn is_light() -> bool {
 }
 
 /// Why this start of the program is a wake-up. `None` after power on, a restart, an update or a crash.
+///
+/// Light sleep needs no new start. If the device slept light after a time without use, or while it was off, this
+/// says from then on what ended the last of those sleeps. The short ones in the idle time do not count.
 pub fn woken() -> Option<Wake> {
-    sleep::woken().map(|(_, pins)| match pins {
-        0 => Wake::Time,
-        pins => Wake::Buttons(Buttons(pins)),
+    sleep::woken().map(|woken| match woken {
+        Woken::Time => Wake::Time,
+        Woken::OnTime => Wake::OnTime,
+        Woken::Pins(pins) => Wake::Buttons(Buttons(pins)),
+        Woken::Cable => Wake::Cable,
     })
+}
+
+/// Somebody uses the device, so the time of `after` begins anew. Buttons of the board file, the cable and updates
+/// say so by themselves, as soon as a thread looks at the button. This is for everything else, such as a sensor that
+/// sees movement.
+pub fn used() {
+    itself::used(By::Program);
+}
+
+/// A button, by its pin.
+pub(crate) fn used_by(pin: u8) {
+    itself::used(By::Pin(pin));
+}
+
+/// Calls `work` before each deep sleep, before [`off`], and before the long light sleep after a time without use. It
+/// can store data and switch parts off. Before the short sleeps in the idle time, it does not run.
+///
+/// **It may take one second.** After that, the device says so, and still waits for it. It runs on the thread that
+/// asked for the sleep, or on one of the system with 4 KiB of stack. If something else keeps the device awake at the
+/// last moment, the device does not sleep, and `work` runs again before the next try.
+///
+/// ```ignore
+/// sleep::before(|cx| COUNT.set(cx, &TURNS.load(Relaxed)));
+/// ```
+pub fn before(work: fn(&ThreadCx)) {
+    sleep::before(work);
+}
+
+/// Changes `after`: the device sleeps by itself when nothing used it for this long, from 10 seconds to 24 hours.
+/// `None` is never. It lasts until the next start, also after deep sleep, and then `auris.toml` counts again. A program
+/// that lets people choose keeps the value in its storage, and calls this at each start after `Board::take`.
+///
+/// It sleeps as `mode` says.
+pub fn set_after(time: Option<Duration>) -> Result<(), WrongSetting> {
+    itself::set_after(time.map(|time| time.as_micros() / 1000))
+}
+
+/// Changes `wake_at`, until the next start, as [`set_after`] does. There can be 8. For a time that is new, only
+/// what lies ahead counts. Needs the feature `schedule`, which `auris build` turns on for a project with `wake_at` or
+/// `off_at`.
+#[cfg(feature = "schedule")]
+pub fn set_wake_at(times: &[crate::clock::TimeOfDay]) -> Result<(), WrongSetting> {
+    auris_start_esp32::schedule::set_wake_at(times)
+}
+
+/// Changes `off_at` and `on_at`, until the next start, as [`set_after`] does. `None` is never off. Needs the feature
+/// `schedule` too.
+#[cfg(feature = "schedule")]
+pub fn set_off(
+    off_on: Option<(crate::clock::TimeOfDay, crate::clock::TimeOfDay)>,
+) -> Result<(), WrongSetting> {
+    auris_start_esp32::schedule::set_off_on(off_on)?;
+    if off_on.is_some() {
+        itself::start();
+    }
+    Ok(())
 }
 
 /// The other threads wait while one reads or writes.

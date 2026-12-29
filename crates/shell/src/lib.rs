@@ -26,4 +26,4 @@ pub use message::{
 };
 pub use records::latest_before;
 pub use shell::Shell;
-pub use sleep::{Sleep, power};
+pub use sleep::{LastUse, Sleep, power, unused};

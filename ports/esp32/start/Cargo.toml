@@ -17,6 +17,8 @@ clock = ["dep:auris-clock", "dep:auris-link", "dep:auris-sleep"]
 sleep = ["dep:auris-sleep", "auris-chip-esp32/sleep", "auris-kernel-esp32/sleep"]
 # Light sleep in the idle time, if the settings of the program say so.
 light-sleep = ["sleep", "auris-chip-esp32/light-sleep", "auris-kernel-esp32/light-sleep"]
+# Wakes, goes off and comes on by the time of day.
+schedule = ["clock", "sleep"]
 pretended-sleep = ["sleep", "auris-chip-esp32/pretended-sleep"]
 # Takes signed updates over the serial line.
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]

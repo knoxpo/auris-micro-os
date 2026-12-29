@@ -26,6 +26,8 @@ clock = ["dep:auris-clock", "auris-start-esp32?/clock"]
 sleep = ["dep:auris-sleep", "auris-start-esp32?/sleep"]
 # Light sleep in the idle time, for a project with `mode = "light"`.
 light-sleep = ["sleep", "auris-start-esp32?/light-sleep"]
+# Waking, going off and coming on by the time of day, for a project with `wake_at` or `off_at`.
+schedule = ["clock", "sleep", "auris-start-esp32?/schedule"]
 # Only for tests in the emulator, which cannot sleep: a restart takes the place of deep sleep, and waiting that
 # of light sleep.
 pretended-sleep = ["sleep", "auris-start-esp32?/pretended-sleep"]

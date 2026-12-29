@@ -32,7 +32,9 @@
 //! all. **It may do so only after the other side has proved who it is,** because a wrong time can switch a device
 //! off.
 
-pub use auris_clock::{BadZone, Change, Jump, Local, Refused, Source, Utc, Weekday, Zone};
+pub use auris_clock::{
+    BadZone, Change, Jump, Local, Refused, Source, TimeOfDay, Utc, Weekday, Zone,
+};
 
 use crate::{Duration, Instant};
 

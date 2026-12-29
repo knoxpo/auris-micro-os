@@ -383,8 +383,15 @@ fn feature(package: &str, layout: &FlashLayout) -> Vec<String> {
 fn features(project: &Project, layout: &FlashLayout) -> Vec<String> {
     let mut features = feature("auris", layout);
     if let Some(sleep) = &project.files.board.sleep {
-        let feature = if sleep.light { "light-sleep" } else { "sleep" };
+        let feature = if sleep.uses_light() {
+            "light-sleep"
+        } else {
+            "sleep"
+        };
         features.extend(["--features".into(), format!("auris/{feature}")]);
+        if !sleep.times.is_empty() {
+            features.extend(["--features".into(), "auris/schedule".into()]);
+        }
     }
     if project.files.board.clock.is_some() {
         features.extend(["--features".into(), "auris/clock".into()]);
