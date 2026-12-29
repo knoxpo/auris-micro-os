@@ -64,6 +64,6 @@ Without a place, it takes the time zone of this computer. The line comes from th
 | Tokyo | `JST-9` |
 | Sydney | `AEST-10AEDT,M10.1.0,M4.1.0/3` |
 
-The number in it counts to the west, so Berlin has a minus. A line cannot say every rule. If it goes wrong for a place, the command warns, and says from when on.
+The number in it counts to the west, so Berlin has a minus, and `UTC+2` is two hours behind UTC. `auris build` says in words what it has understood. A line cannot say every rule. If it goes wrong for a place, the command warns, and says from when on.
 
 All of this works in the emulator and with a stand-in for the device, except `auris flash`. Nobody has run it with a real board yet.

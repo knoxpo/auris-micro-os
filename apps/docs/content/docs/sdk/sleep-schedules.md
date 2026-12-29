@@ -6,7 +6,7 @@ code: [crates/auris/src/sleep/device.rs, crates/sleep/src/unused.rs, crates/cloc
 
 # Sleep by itself
 
-A device can go to sleep without a line in the program: when nobody used it for some time, or because it is night. `auris.toml` says when. The [light](light-sleep.md) and [deep](sleep.md) sleep behind it are the same as on the other pages.
+A device can go to sleep by itself: when nobody used it for some time, or because it is night. For that the program needs no line. `auris.toml` says when. The [light](light-sleep.md) and [deep](sleep.md) sleep behind it are the same as on the other pages.
 
 > **It has not run on a real chip yet.** The emulator cannot sleep. There, waiting and a restart took the place of sleep. [What is tested](#what-is-tested) has the details.
 
@@ -14,10 +14,12 @@ A device can go to sleep without a line in the program: when nobody used it for 
 
 | | `[services.sleep]` | Example |
 |---|---|---|
-| Measures every 15 minutes | `mode = "deep"`, `wake_every = "15min"` | `sleep-every` |
+| Measures every 15 minutes | `mode = "deep"`, `wake_every = "15min"`, and the program calls `sleep::now` after its work | `sleep-every` |
 | Sleeps after 5 minutes without use | `mode = "light"`, `after = "5min"` | `sleep-after` |
-| Goes off at 22:00 and comes on at 7:00 | `mode = "deep"`, `off_at = "22:00"`, `on_at = "07:00"` | `sleep-night` |
+| Goes off at 22:00 and comes on at 7:00 | `mode = "deep"`, `off_at = "22:00"`, `on_at = "07:00"`, and [something that sets the clock](#what-sets-the-clock) | `sleep-night` |
 | Must not sleep while it works | A [wake lock](light-sleep.md#wake-locks) in the program | `stay-awake` |
+
+**`wake_every` only wakes the device.** It does not send it to sleep. With `mode = "deep"`, that takes a call of [`sleep::now`](sleep.md#a-program), `after`, or `off_at`. Without all three the device stays awake for ever, and `auris build` warns.
 
 The examples are in [`examples/esp32`](../../../../../examples/esp32).
 
@@ -26,13 +28,13 @@ The examples are in [`examples/esp32`](../../../../../examples/esp32).
 | Setting | Values | |
 |---|---|---|
 | `mode` | `"light"`, `"deep"` | How it sleeps. It has to be there |
-| `after` | `"10s"` to `"24h"` | Sleeps after this time without use |
+| `after` | `"10s"` to `"24h"` | Sleeps after this time without use. It also stays awake for this long after each wake-up |
 | `wake_every` | `"1s"` to `"30d"` | Wakes every so often |
 | `wake_at` | Up to 8 times, such as `["06:00", "18:00"]` | Wakes at these times of day |
 | `off_at`, `on_at` | A time of day each, always both | Goes off, and comes on |
 | `off_mode` | `"light"`, `"deep"` | How it sleeps between those two. Without it, as `mode` says |
 
-`wake_at` and `off_at` need [the time of day](clock.md) and a time zone:
+`wake_at` and `off_at` need [the time of day](clock.md), a time zone, and [something that sets the clock](#what-sets-the-clock):
 
 ```toml
 [services.clock]
@@ -46,9 +48,24 @@ on_at = "07:00"
 off_mode = "deep"
 ```
 
+The number in a time zone counts to the west, so `UTC+2` is two hours **behind** UTC. Take the line that [`auris time zone`](../cli/time.md) prints.
+
 In the mode `light`, `wake_every` and `wake_at` need `after`. Without it, the device sleeps only while all threads wait, and a thread that waits wakes it itself.
 
-`auris build` refuses settings that cannot work, with the line and the reason: a device that nothing would wake, a time to wake while it should be off, or `off_at` without `on_at`.
+`auris build` refuses settings that cannot work, with the line and the reason: a device that nothing would wake, a time to wake while it should be off, or `off_at` without `on_at`. It warns of settings that work, but maybe not as you think.
+
+### What sets the clock
+
+**The settings alone do not tell the device the time.** Something in the program has to, or it never goes off and never wakes at a time of day:
+
+- For development, the cable: a thread with [`clock::over_cable`](clock.md#a-program), as in `sleep-night`, or [the shell](shell.md).
+- In a release, **there is no built-in source yet.** `auris ota sign` refuses a program that takes the time from the cable, and Bluetooth and Wi-Fi are not built. So your program brings the time, for example from a clock part on the board, and [calls `clock::offer`](clock.md#bring-the-time-with-your-own-connection).
+
+`auris build` warns if nothing in the program can set the clock. At each start without the time, the device says so too:
+
+```text
+nobody has told the device the time yet. Until then, no time of day wakes it or switches it off
+```
 
 ## After a time without use
 
@@ -60,9 +77,11 @@ In the mode `light`, `wake_every` and `wake_at` need `after`. Without it, the de
 | The time was set for the first time, or jumped | By itself |
 | Anything else, such as a sensor that sees movement | When the program calls `sleep::used()` |
 
+**So each step of `wake_every` keeps the device awake for the whole `after`.** With `after = "5min"` and `wake_every = "15min"`, it is awake for at least 5 of every 15 minutes. If `after` is more than half of `wake_every`, `auris build` warns. A program that is done with its work can call `sleep::now()` instead, which does not wait, and always sleeps deep.
+
 A [wake lock](light-sleep.md#wake-locks) is not use, but it holds the device awake. If the time runs out meanwhile, the device sleeps soon after the lock ends.
 
-If something keeps the device awake, it says so once and tries again every second:
+If something keeps the device awake, it says so once for each reason, and tries again every second:
 
 ```text
 it is time to sleep, but the button on GPIO 32 is pressed
@@ -70,7 +89,7 @@ it is time to sleep, but the button on GPIO 32 is pressed
 
 **After light sleep, the program goes on where it was.** During this sleep the waits of the threads do not wake the device. A `cx.sleep` of 10 seconds then ends when something else wakes it. What has to run in time belongs into `wake_every`, or under a wake lock. In the short sleeps of the idle time, every wait still ends in time.
 
-These wake it: any button on any pin, `wake_every`, `wake_at`, `on_at`, `sleep::wake_in`, and something on the cable if the program reads it. A version on trial does not begin this sleep.
+These wake it: any button on any pin, `wake_every`, `wake_at`, `on_at`, `sleep::wake_in`, and something on the cable if the program reads it. A very short press, or a few characters on the cable, can be over before the chip is awake. If both could have been it, `sleep::woken()` says `Wake::Unknown`. A version on trial does not begin this sleep.
 
 **After deep sleep, the program starts from its top.** There only buttons with `wake = true` wake it.
 
@@ -90,7 +109,7 @@ Outputs stay as they are in light sleep. **A light that is on stays on for hours
 
 ## Off at night
 
-Between `off_at` and `on_at` the device is off. Only `on_at` and a button wake it. A `wake_every` or `wake_in` that ends meanwhile is left out.
+Between `off_at` and `on_at` the device is off. Only `on_at` and a button wake it. **If it sleeps deep then, the button needs `wake = true`** in the board file, also with `mode = "light"` and `off_mode = "deep"`. `auris build` warns if no button has it. If it sleeps light then, any button does, and so does the cable if the program reads it. A `wake_every` or `wake_in` that ends meanwhile is left out.
 
 - Somebody can use it at night. After the time in `after`, or after a minute if that is not set, it goes off again.
 - If somebody uses it at `off_at`, it waits in the same way.
@@ -103,8 +122,11 @@ Between `off_at` and `on_at` the device is off. Only `on_at` and a button wake i
 | | |
 |---|---|
 | `after`, `wake_every` | Work as always |
-| `off_at` | The device stays on. It never goes off on a guess |
-| Only `wake_at` | The device stays awake, and `sleep::now` says `NoTime`. `auris build` warns. `wake_every` beside it solves that |
+| `off_at` | The device stays on at night. It never goes off on a guess. `after` still works |
+| `wake_at`, `on_at` | They do not wake the device. If a button or `wake_every` does, it sleeps all the same, and `after` works |
+| Nothing but `wake_at` or `on_at` could wake it | The device stays awake, because it would never come back. `sleep::now` says `NoTime`. `auris build` warns. `wake_every` beside it solves that |
+
+**This is also how it is after each empty battery,** until something sets the clock again.
 
 ## If the time changes
 
@@ -153,7 +175,7 @@ Small programs in Micro that differ only in the settings, by the build report:
 | The rules for times of day, the time without use, the settings and their messages | Tests on the computer, with made-up times. One compares each minute with a slow and simple second version, and one moves the clock at random |
 | All settings together, three nights with the clock moved forward and back, a lock, a jump over two times to wake, a supervisor, and `auris inspect power` | In the emulator, with waiting and a restart in place of sleep |
 | That its watchdog pauses in a long light sleep | **Not tested.** The emulator has no such watchdog. On the board, a mistake there would restart the device in the middle of the test |
-| **Real sleep, and waking by a button or the cable** | **Not tested.** `scripts/schedule_test.sh board` is written for the sleep, the nights and the cable. A resistor inside the chip plays a button that is held. That a press ends the long light sleep needs a finger |
+| **Real sleep, and waking by a button or the cable** | **Not tested.** `scripts/schedule_test.sh board` is written for the sleep, the nights and the cable. A resistor inside the chip plays a button that is held. That a press ends the long light sleep, and what a contact that bounces does then, needs a finger |
 | Current | Not measured. It needs a meter |
 
 The [reference](reference/sleep.md) has every call.

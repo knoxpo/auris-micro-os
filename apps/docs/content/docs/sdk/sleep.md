@@ -77,8 +77,8 @@ A button has to be on one of these pins: 4, 13, 14, 25 to 27, 32 to 36 or 39. **
 | `Pressed` | A button that wakes the device is pressed. It would wake again at once |
 | `Radio` | The radio is on |
 | `NoWakeUp` | Nothing would ever wake it |
-| `NoTime` | Only [a time of day](sleep-schedules.md#if-the-time-is-not-known) would wake it, and the device does not know the time |
-| `Lock` | A [wake lock](light-sleep.md#wake-locks) is held, and this is its name. `cable` means that something came over the cable in the last 30 seconds, and `i2c` that a transfer goes on |
+| `NoTime` | [Nothing but a time of day](sleep-schedules.md#if-the-time-is-not-known) would wake it, and the device does not know the time. With a button that wakes it, or with `wake_every`, it sleeps |
+| `Lock` | A [wake lock](light-sleep.md#wake-locks) is held, and this is its name. `cable` means that something came over the cable in the last 30 seconds, and `i2c` that a transfer goes on. If a lock is held for longer than its time, the device also prints a warning, once |
 | `Emulator` | The emulator cannot sleep |
 
 So a sensor that is awake for 2 seconds stays awake a little longer once, after an update. The supervisor goes on watching all threads meanwhile.
@@ -120,7 +120,7 @@ That works on pins 4, 13, 14, 25 to 27, 32 and 33. **What needs a level to be of
 
 ## Off
 
-`sleep::off(&cx)` is for storage and transport. No time and no button brings the device back, only the reset pin or the power. The same things keep it awake, except for `NoWakeUp` and `Pressed`.
+`sleep::off(&cx)` is for storage and transport. No time and no button brings the device back, only the reset pin or the power. An output goes off, also one with `in_sleep = "keep"`. If the program has not taken the board since a wake-up, the device lets go of such a pin, and a resistor on the board decides its level. The same things keep it awake, except for `NoWakeUp` and `Pressed`.
 
 ## How fast it starts
 

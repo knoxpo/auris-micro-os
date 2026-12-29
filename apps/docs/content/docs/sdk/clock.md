@@ -19,6 +19,8 @@ time_zone = "CET-1CEST,M3.5.0,M10.5.0/3"
 
 `auris time zone Europe/Berlin` prints it for any place. The zone can be left out, and then the device knows only UTC.
 
+**The number counts to the west.** So Berlin, one hour ahead of UTC, has `-1`, and `UTC+2` is two hours *behind* UTC. `auris build` says in words what it has understood, such as `1 hour ahead of UTC, and 2 hours in summer`, and warns of names such as `UTC+2`.
+
 ## A program
 
 ```rust
@@ -59,7 +61,9 @@ The thread that takes the board has to do that at the start, because the board b
 
 A program with [the shell](shell.md) needs no thread for the cable. The shell takes the time beside its commands.
 
-**The cable is for development.** Whoever has it can set the time, and a wrong time can do harm. So `auris ota sign` refuses a program that takes the time from the cable.
+**The table alone sets no clock.** Without one of these the device never knows the time, and `auris build` warns.
+
+**The cable is for development.** Whoever has it can set the time, and a wrong time can do harm. So `auris ota sign` refuses a program that takes the time from the cable. Until Bluetooth or Wi-Fi is built, a release needs a source of its own that calls `clock::offer`.
 
 A computer counts as right within 1 second. That number is chosen, not measured.
 

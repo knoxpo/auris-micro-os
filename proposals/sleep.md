@@ -304,10 +304,10 @@ This table is only arithmetic. Which line is ours comes from step 1.
 |---|---|
 | `wake_every`, `after` | Work as always |
 | `off_at`, `on_at` | The device stays on. It never goes off on a guess |
-| `wake_at` | `now` does not sleep, and returns the error `NoTime`. If `wake_every` is set too, that is used until the time is known |
+| `wake_at`, `on_at` | They wake nothing. If a button or `wake_every` can wake the device, it sleeps until then. If nothing else can, `now` does not sleep, and returns the error `NoTime` |
 
 The last line matters on a battery: a sensor with only `wake_at` would stay awake until somebody connects. So
-`auris build` warns, and proposes `wake_every` beside it.
+`auris build` warns, and proposes `wake_every` beside it. It also warns if nothing in the program sets the clock.
 
 ## The time of day
 
@@ -856,6 +856,8 @@ and not 256.
 | A change by the program survives deep sleep | It lasts until the next start | Otherwise two places say what counts, and a program that sets it at each start needs only one |
 | `sleep::before(save)` runs once | It can run again before the next try | A button can be pressed while it runs, and then the device does not sleep |
 | Auris takes the flash, the buses and the ADC before a long light sleep | It sleeps only while no other thread wants to run | One rule for everything that can be in the middle of something |
+| Whatever is no button was the cable | The device says that it does not know, if both can have been it | A contact bounces, and a short press is over before the chip is awake. The cable then kept the device awake for 30 seconds, also in a program that never reads it |
+| With `wake_at` and no time, `now` always returns `NoTime` | Only if no button and no `wake_every` can wake it | After an empty battery, a device with a button and `after` would otherwise stay awake for ever |
 | The supervisor counts the time slept | Not in the long light sleep. All threads get their whole limit again, and its watchdog stands still | No thread runs in it |
 | `auris inspect power` shows the time zone | It shows the local time with its distance from UTC | The line of a zone says little to a person |
 

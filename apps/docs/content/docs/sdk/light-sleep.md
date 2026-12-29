@@ -93,7 +93,7 @@ calibrate(&cx);
 
 It ends when the variable goes away, also if the function returns early. Give it a name such as `_awake`: with a plain `_`, it would end at once. Several can be held at the same time.
 
-The second value is the time that the work should not exceed. **After it, the lock still holds,** because sleep would cut into the work. The device prints a warning once, with the name:
+The second value is the time that the work should not exceed. **After it, the lock still holds,** because sleep would cut into the work. The device prints a warning once, with the name. It does that in each mode. With `mode = "deep"`, that is when the device or the program next tries to sleep:
 
 ```text
 the wake lock calibration is held for more than its 120000 ms, and the device cannot sleep

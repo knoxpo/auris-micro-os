@@ -30,6 +30,8 @@ The build ID is the start of the hash of the program. [Crash records](crashes.md
 
 After this, it prints the [build report](build-report.md): what takes flash and memory, and why it is there.
 
+If the project has a [time zone](../sdk/clock.md), a line `time zone` says in words what `auris` has understood, such as `1 hour ahead of UTC, and 2 hours in summer`.
+
 If the program has the [shell](../sdk/shell.md), a line `shell` says that it is open to whoever has the cable. If the program is also signed for [signed start](../ota/signed-start.md), there is a warning.
 
 | Option | Meaning |

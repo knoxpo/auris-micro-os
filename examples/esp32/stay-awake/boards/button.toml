@@ -6,7 +6,8 @@ name = "Stay awake for work"
 target = "esp32-wroom-32"
 usb_serial = "CP2102"
 
-# In light sleep every button wakes the device. `wake` is for deep sleep, with mode = "deep".
+# In light sleep every button wakes the device. In deep sleep only one with `wake = true` does: with mode = "deep", and
+# at night with off_mode = "deep".
 [devices.button]
 driver = "auris-gpio-button"
 bind = { input = 32 }
