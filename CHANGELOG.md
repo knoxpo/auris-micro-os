@@ -16,6 +16,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - `auris build` refuses a package from crates.io, or from another registry, that has a name of your private registry. It does so before anything is compiled or a build script runs. Without a checkout of the registry on the computer, it cannot compare the names. `AURIS_CHECKOUT` names the checkout if it is not `~/auris-packages`. See [auris build](apps/docs/content/docs/cli/build.md#packages-that-it-refuses).
 - `auris build` refuses a package from Git that has a name of your private registry or of Auris, if another package brings it and the project does not name its address.
 - `build_scripts = "refuse"` in `auris.toml` lets no package run code on your computer when `auris` builds the project, except for the project itself and what Auris brings. It counts only packages that this build compiles. `cargo build` and editors do not know this setting.
+- `auris build` writes the texts of log messages to `target/auris/log`, one file for each build. `auris monitor` and `auris flash --monitor` find them by the build ID, or with `--log-texts`. They never take the texts of another build, and a changed text gives a new build ID.
 - The build report lists the packages with C code. `auris build` refuses a package whose metadata does not say that it contains C, and says so if the C compiler is missing.
 
 ### Boards and drivers
@@ -29,6 +30,8 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - Async tasks with the feature `async` of the `auris` package: `#[auris::task]`, an async `#[auris::main]`, `run_tasks`, and the packages of Embassy in tested versions. `async-test`, which uses the decorators, passed on the ESP32 too. See [async tasks](apps/docs/content/docs/kernel/async-tasks.md).
 
 - A shell on the device, with the feature `shell`: `help`, `version`, `uptime`, `threads`, `crashes`, `restart` and `priority` answer over the cable while the program runs. It is open to whoever has the cable, so `auris ota sign` refuses a program that has it. `auris build` and `auris flash` name it, and warn if the program is signed for signed start. It works in the emulator and was not tried on the ESP32. A program cannot add commands of its own yet. See [the shell](apps/docs/content/docs/sdk/shell.md).
+
+- A compact log, with the feature `log`: `auris::log::error!`, `warn!`, `info!` and `debug!` send a number and the values, and `auris monitor` shows the text, with the time, the level, the file and the line. Logging never waits. A message that has no room is dropped, and `auris monitor` shows how many. An array, or a text that was made while the program runs, does not compile as a value. This is a first version of a [proposal](proposals/compact-log.md), so names can change. It works in the emulator and was not tried on the ESP32. See [the log](apps/docs/content/docs/sdk/log.md).
 
 ### System
 

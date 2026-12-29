@@ -11,6 +11,7 @@ pub use auris_chip_esp32::{
 };
 use sha2::{Digest, Sha256};
 
+pub mod log;
 pub mod signing;
 
 /// The record that goes with a program. `name` is what messages call the program.

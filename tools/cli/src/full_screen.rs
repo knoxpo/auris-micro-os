@@ -44,6 +44,7 @@ use crossterm::{
 };
 
 use crate::{
+    log::{Decoder, Part},
     monitor::{End, STOP, Until, lost},
     output::Failure,
     port, prompt,
@@ -71,12 +72,13 @@ pub fn fits() -> bool {
 pub fn run(
     port: &Path,
     serial: Serial,
+    decoder: Decoder,
     until: &mut Until,
     end: Option<Instant>,
     recorder: Option<Recorder>,
 ) -> Result<End, Failure> {
     signals::catch();
-    let result = show(port, serial, until, end, recorder);
+    let result = show(port, serial, decoder, until, end, recorder);
     signals::release();
     result
 }
@@ -84,6 +86,7 @@ pub fn run(
 fn show(
     port: &Path,
     serial: Serial,
+    decoder: Decoder,
     until: &mut Until,
     end: Option<Instant>,
     mut recorder: Option<Recorder>,
@@ -91,7 +94,7 @@ fn show(
     let start = Instant::now();
     let mut view = View::new(port.display().to_string());
     view.recording = recorder.as_ref().map(|r| r.path.display().to_string());
-    let mut board = Board::new(port, serial);
+    let mut board = Board::new(port, serial, decoder);
     let mut cannot_save = None;
     let watched = watch(
         &mut view,
@@ -102,6 +105,7 @@ fn show(
         &mut cannot_save,
     );
     // What has arrived is worth keeping, also after an error.
+    board.finish(&mut view, until);
     if let Some(recorder) = recorder {
         recorder.finish(&view.log)?;
     }
@@ -202,6 +206,7 @@ fn save_all(view: &mut View) {
 struct Board<'a> {
     port: &'a Path,
     serial: Option<Serial>,
+    decoder: Decoder,
     next_try: Instant,
     /// Whether anything ever arrived.
     heard: bool,
@@ -210,10 +215,11 @@ struct Board<'a> {
 }
 
 impl<'a> Board<'a> {
-    fn new(port: &'a Path, serial: Serial) -> Self {
+    fn new(port: &'a Path, serial: Serial, decoder: Decoder) -> Self {
         Self {
             port,
             serial: Some(serial),
+            decoder,
             next_try: Instant::now(),
             heard: false,
             problem: None,
@@ -229,15 +235,25 @@ impl<'a> Board<'a> {
                 return self.try_again(view);
             };
             match serial.read(&mut bytes) {
-                Ok(0) => return,
                 Ok(count) => {
-                    self.heard = true;
-                    until.look(&bytes[..count]);
-                    view.log.add(&bytes[..count]);
+                    self.heard |= count > 0;
+                    let parts = self.decoder.take(&bytes[..count], Instant::now());
+                    add(parts, view, until);
+                    if count == 0 {
+                        return;
+                    }
                 }
-                Err(e) => self.lose(view, &e),
+                Err(e) => {
+                    self.finish(view, until);
+                    self.lose(view, &e);
+                }
             }
         }
+    }
+
+    /// Shows what was waiting for more.
+    fn finish(&mut self, view: &mut View, until: &mut Until) {
+        add(self.decoder.finish(), view, until);
     }
 
     fn lose(&mut self, view: &mut View, e: &io::Error) {
@@ -285,6 +301,14 @@ impl<'a> Board<'a> {
             }
             Err(e) => self.lose(view, &e),
         }
+    }
+}
+
+fn add(parts: Vec<Part>, view: &mut View, until: &mut Until) {
+    for part in parts {
+        let bytes = part.into_bytes();
+        until.look(&bytes);
+        view.log.add(&bytes);
     }
 }
 

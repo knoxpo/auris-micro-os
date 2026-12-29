@@ -65,7 +65,7 @@ static STOP: AtomicBool = AtomicBool::new(false);
 const AURIS: &[&str] = &[
     "auris", "auris-adc-voltage", "auris-async", "auris-bluetooth", "auris-board", "auris-boot",
     "auris-bootloader-esp32", "auris-c", "auris-chip-esp32", "auris-cli", "auris-crash",
-    "auris-gpio-button", "auris-gpio-led", "auris-kernel", "auris-kernel-esp32", "auris-link",
+    "auris-gpio-button", "auris-gpio-led", "auris-kernel", "auris-kernel-esp32", "auris-link", "auris-log",
     "auris-macros", "auris-mock-indicator", "auris-ota", "auris-ota-link", "auris-pack",
     "auris-power", "auris-radio-esp32", "auris-runtime-esp32", "auris-shell", "auris-sht3x",
     "auris-signature", "auris-start-esp32", "auris-storage", "auris-supervisor", "auris-vl53l0x",
@@ -73,11 +73,11 @@ const AURIS: &[&str] = &[
     "example-esp32-benchmark", "example-esp32-bluetooth", "example-esp32-board-test",
     "example-esp32-bus-test", "example-esp32-buttons", "example-esp32-c-driver-test",
     "example-esp32-callback-test", "example-esp32-chip-test", "example-esp32-crash-test",
-    "example-esp32-flash-test", "example-esp32-hello", "example-esp32-kernel-test",
+    "example-esp32-flash-test", "example-esp32-hello", "example-esp32-kernel-test", "example-esp32-log-test",
     "example-esp32-onboard", "example-esp32-ota-test", "example-esp32-power",
     "example-esp32-radio-start", "example-esp32-shell-test", "example-esp32-signature-test",
     "example-esp32-start-test", "example-esp32-storage-test", "example-esp32-stress-test",
-    "example-esp32-supervisor-test", "example-esp32-trial-test", "example-esp32-update-test",
+    "example-esp32-supervisor-test", "example-esp32-trial-test", "example-esp32-update-power", "example-esp32-update-power-mains", "example-esp32-update-test",
     "radio-size-spike",
 ];
 

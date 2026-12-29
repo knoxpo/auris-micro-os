@@ -43,12 +43,12 @@ pub fn run(cx: ThreadCx, supervisor: &'static Supervisor) -> ! {
                     Err(_) => cx.sleep(time),
                 }
             }
-            Step::Late { thread, limit } => crash::give_up(
+            Step::Late { thread, limit } => give_up(
                 Kind::Deadline,
                 thread,
                 format_args!("no check-in for {} ms", limit.as_micros() / 1000),
             ),
-            Step::Failed(name) => crash::give_up(
+            Step::Failed(name) => give_up(
                 Kind::SelfTest,
                 name,
                 format_args!(
@@ -58,4 +58,13 @@ pub fn run(cx: ThreadCx, supervisor: &'static Supervisor) -> ! {
             ),
         }
     }
+}
+
+/// What the log still holds is sent before the report.
+#[inline(always)]
+fn give_up(kind: Kind, thread: &str, message: core::fmt::Arguments) -> ! {
+    #[cfg(feature = "log")]
+    crash::give_up_after(kind, thread, message, crate::log::send_the_rest);
+    #[cfg(not(feature = "log"))]
+    crash::give_up(kind, thread, message)
 }

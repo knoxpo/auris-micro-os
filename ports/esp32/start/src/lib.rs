@@ -72,7 +72,7 @@ unsafe extern "Rust" {
 #[cfg(feature = "panic-handler")]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
-    crash::on_panic(info)
+    on_panic(info)
 }
 
 fn main() -> ! {
@@ -174,3 +174,16 @@ pub fn crash_record(cx: &ThreadCx, newer: u32) -> Option<Record> {
 mod cable;
 #[cfg(feature = "shell")]
 pub mod shell;
+
+#[cfg(feature = "log")]
+pub mod log;
+
+/// What the log still holds is sent before the report. It often says what led to it.
+#[cfg(feature = "panic-handler")]
+#[inline(always)]
+fn on_panic(info: &core::panic::PanicInfo) -> ! {
+    #[cfg(feature = "log")]
+    crash::on_panic_after(info, log::send_the_rest);
+    #[cfg(not(feature = "log"))]
+    crash::on_panic(info)
+}

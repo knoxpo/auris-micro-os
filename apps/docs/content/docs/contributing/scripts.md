@@ -10,6 +10,7 @@ code:
   - scripts/update_test.sh
   - scripts/update_line.py
   - scripts/shell_test.sh
+  - scripts/log_test.sh
   - scripts/power_cuts.py
   - scripts/cut_points.py
   - scripts/update_power.py
@@ -34,6 +35,8 @@ code:
 | `scripts/update_test.sh emulator shell` | The same updates, but the first version has a [shell](../sdk/shell.md) in the thread of the updates. Before that, `auris ota sign` has to refuse it |
 | `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. It restarts the device, also while a version is on trial. It also prints what the shell takes |
 | `scripts/shell_test.sh size` | Only builds, and prints what the shell takes |
+| `scripts/log_test.sh emulator` | Compares what [`auris monitor`](../cli/monitor.md#log-messages) shows of the [log](../sdk/log.md) with what `log-test` has written: from threads and an interrupt handler, too many at once, and with wrong or missing texts. Three panics are made on purpose: before anything ran, right after messages, and with a damaged log |
+| `scripts/log_test.sh size` | Only builds, and compares 20 messages as a log, as text, and without them |
 
 ## On the board
 
@@ -61,6 +64,7 @@ code:
 | `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
 | `scripts/update_test.sh board cuts` | [Cuts the real power](#real-power-cuts), with a person who pulls the cable |
 | `scripts/shell_test.sh board`, `scripts/update_test.sh board shell` | The [shell](../sdk/shell.md), alone and beside updates. They need nobody at the board, and the last line says if all passed. The first one ends after at most 15 minutes. Both write the bootloader and slot A, and the second one also erases slot B and all settings. Nobody has run these on a board yet |
+| `scripts/log_test.sh board` | The [log](../sdk/log.md) on the ESP32, with the cycles that a message takes. It needs nobody at the board, and ends after at most 3 minutes. It writes the bootloader and slot A, and leaves crash records. Nobody has run this on a board yet |
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |

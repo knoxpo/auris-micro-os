@@ -19,6 +19,8 @@ update = ["auris-start-esp32?/update"]
 # The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, so
 # `auris ota sign` refuses a program that uses it.
 shell = ["auris-start-esp32?/shell"]
+# The module `log`, whose messages are short on the cable, because their texts stay on the computer.
+log = ["dep:auris-log", "auris-start-esp32?/log"]
 # Async tasks inside a thread, an async main, and the packages of the Embassy project that they need.
 async = [
     "auris-macros/async",
@@ -48,6 +50,7 @@ auris-crash.workspace = true
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true
 auris-kernel.workspace = true
+auris-log = { workspace = true, optional = true }
 auris-macros.workspace = true
 auris-mock-indicator.workspace = true
 auris-power.workspace = true

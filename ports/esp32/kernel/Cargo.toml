@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+# What a program with a log needs after a crash.
+log = []
 # Records how long critical sections last. Costs time in each one.
 measure = []
 

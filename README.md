@@ -65,6 +65,7 @@ scripts/signed_start_test.sh                          # signed start and the chi
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 scripts/update_test.sh emulator                       # the updates over the cable, there
 scripts/shell_test.sh emulator                        # the shell on the device, with auris shell, there
+scripts/log_test.sh emulator                          # the compact log, with auris monitor, there
 scripts/recovery_test.sh emulator                     # the recovery over the cable, there, also after an end in the middle
 ```
 

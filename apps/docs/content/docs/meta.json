@@ -23,6 +23,7 @@
             "sdk/supervisor",
             "sdk/power",
             "sdk/shell",
+            "sdk/log",
             "sdk/board-module"
           ]
         },
@@ -62,7 +63,8 @@
             "sdk/reference/macros",
             "sdk/reference/device-health",
             "sdk/reference/power",
-            "sdk/reference/shell"
+            "sdk/reference/shell",
+            "sdk/reference/log"
           ]
         }
       ]
