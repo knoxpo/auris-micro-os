@@ -210,11 +210,37 @@ impl Sleep {
         if !text.is_empty() {
             problems.push(section.problem("", None, text));
         }
-        if section.has(WAKE_AT) && self.wake_every_seconds.is_none() {
+        let mut warn = |key, text| warnings.push(section.problem(key, None, text));
+        let buttons = self.buttons.iter().any(|pins| !pins.is_empty());
+        let has_pin = if self.light { buttons } else { wake != 0 };
+        let by_clock = [WAKE_AT, ON_AT].into_iter().find(|key| section.has(key));
+        if let (Some(key), None) = (by_clock, self.wake_every_seconds) {
+            // Without the time, `off_at` alone keeps it on by day and by night, with a button or without.
+            if !has_pin {
+                let text = format!(
+                    "only a time of day wakes this device. So it stays awake until something has told it the time, also after an empty battery. {WAKE_EVERY} beside {key} works without the time"
+                );
+                warn(key, text);
+            } else if key == WAKE_AT {
+                let text = format!(
+                    "until something has told this device the time, also after an empty battery, only a button wakes it. {WAKE_EVERY} beside {key} works without the time"
+                );
+                warn(key, text);
+            }
+        }
+        if self.times.off_on.is_some() && !self.light_when_off && buttons && wake == 0 {
             let text = format!(
-                "with {WAKE_AT} alone, the device stays awake until something has told it the time, also after an empty battery. {WAKE_EVERY} beside it works without the time"
+                "no button wakes this device between {OFF_AT} and {ON_AT}, because it sleeps deep then. Add {WAKE} = true to one in {board_file}, if one should"
             );
-            warnings.push(section.problem(WAKE_AT, None, text));
+            warn(OFF_AT, text);
+        }
+        if let (Some(after), Some(every)) = (self.after_seconds, self.wake_every_seconds)
+            && u64::from(after) * 2 > u64::from(every)
+        {
+            let text = format!(
+                "this device is awake most of the time: after each step of {WAKE_EVERY}, it stays awake for the time in {AFTER}. Make {AFTER} much shorter, or call sleep::now when the work is done"
+            );
+            warn(AFTER, text);
         }
         problems
     }

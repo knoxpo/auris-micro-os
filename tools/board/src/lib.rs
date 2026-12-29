@@ -122,6 +122,32 @@ impl Project {
         self.profile.with_size(self.flash_size)
     }
 
+    /// What only the finished program can show: it lacks something without which a setting does nothing.
+    /// `sleeps` and `sets_time` say whether any code in it does that.
+    pub fn missing(&self, sleeps: bool, sets_time: bool) -> Vec<Problem> {
+        let mut texts = Vec::new();
+        if let Some(sleep) = &self.board.sleep
+            && !sleep.light
+            && !sleep.is_by_itself()
+            && !sleeps
+        {
+            texts.push("this device never sleeps. With mode = \"deep\", and neither after nor off_at, the program has to call sleep::now, and it does not");
+        }
+        if self.board.clock.is_some() && !sets_time {
+            texts.push(match self.board.sleep.as_ref().is_some_and(|sleep| !sleep.times.is_empty()) {
+                true => "this device never knows the time, so it never wakes, goes off or comes on at a time of day. Nothing in the program sets the clock. Add a thread with clock::over_cable, the shell, or a call of clock::offer",
+                false => "this device never knows the time, because nothing in the program sets the clock. Add a thread with clock::over_cable, the shell, or a call of clock::offer",
+            });
+        }
+        let problem = |text: &str| Problem {
+            file: SETTINGS.to_owned(),
+            line: None,
+            code: None,
+            text: text.to_owned(),
+        };
+        texts.into_iter().map(problem).collect()
+    }
+
     /// The board module as Rust code.
     pub fn module(&self) -> String {
         module::code(&self.board, &self.board_file)
@@ -171,7 +197,7 @@ pub fn read_with(
         if services.has("clock") {
             let section = services.table("clock").map_err(one)?;
             match Clock::read(&section) {
-                Ok(found) => clock = Some(found),
+                Ok(found) => clock = Some((section, found)),
                 Err(problem) => problems.push(problem),
             }
         }
@@ -184,7 +210,7 @@ pub fn read_with(
         }
         if services.has("sleep") {
             let section = services.table("sleep").map_err(one)?;
-            match Sleep::read(&section, clock.as_ref()) {
+            match Sleep::read(&section, clock.as_ref().map(|(_, clock)| clock)) {
                 Ok(found) => sleep = Some((section, found)),
                 Err(problem) => problems.push(problem),
             }
@@ -214,7 +240,10 @@ pub fn read_with(
     let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
     // A device that was refused is not in the board, and would look like a missing one.
     if let (Some(board), true) = (&mut board, problems.is_empty()) {
-        board.clock = clock;
+        if let Some((section, clock)) = clock {
+            clock.check(&section, &mut warnings);
+            board.clock = Some(clock);
+        }
         if let Some((section, power)) = power {
             problems.extend(power.check(&section, board, &mut warnings).err());
             board.power = Some(power);

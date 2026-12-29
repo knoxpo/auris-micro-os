@@ -410,17 +410,120 @@ fn off_mode_is_the_mode_unless_it_says_something_else() {
 
 #[test]
 fn a_device_that_only_wakes_by_the_clock_gets_a_warning() {
-    let warnings = |service: &str| {
-        let project = read_with_clock(service, "").unwrap_or_else(|r| panic!("{r:?}"));
-        lines(&project.warnings)
-    };
+    let warnings = |service: &str| lines(&with_clock(service, "").warnings);
+    const START: &str = "only a time of day wakes this device. So it stays awake until something has told it the time";
     let only = format!("{DEEP}wake_at = [\"08:00\"]\n");
     let text = warnings(&only);
     assert!(
-        text.starts_with("auris.toml:9: with wake_at alone, the device stays awake until"),
+        text.starts_with(&format!("auris.toml:9: {START}")),
         "{text}"
     );
-    assert_eq!(warnings(&(only + "wake_every = \"6h\"\n")), "");
+    assert_eq!(warnings(&(only.clone() + "wake_every = \"6h\"\n")), "");
+    // The same for coming on.
+    let night = format!("{DEEP}after = \"5min\"\n{NIGHT}");
+    let text = warnings(&night);
+    assert!(
+        text.starts_with(&format!("auris.toml:11: {START}")),
+        "{text}"
+    );
+    let button = button(4, true);
+    assert_eq!(lines(&with_clock(&night, &button).warnings), "");
+    // With a button it sleeps, but the time to wake does not come.
+    let text = lines(&with_clock(&only, &button).warnings);
+    let start = "auris.toml:9: until something has told this device the time, also after an empty battery, only a button wakes it";
+    assert!(text.starts_with(start), "{text}");
+}
+
+fn with_clock(service: &str, devices: &str) -> Project {
+    read_with_clock(service, devices).unwrap_or_else(|r| panic!("{service}{devices}: {r:?}"))
+}
+
+#[test]
+fn a_button_that_does_not_wake_it_at_night_gets_a_warning() {
+    let wakes = button(4, true);
+    let quiet = button(4, true).replace("wake = true", "wake = false");
+    for (service, devices, warned) in [
+        (
+            format!("mode = \"light\"\n{NIGHT}off_mode = \"deep\"\n"),
+            &quiet,
+            true,
+        ),
+        (format!("{DEEP}{NIGHT}wake_every = \"1h\"\n"), &quiet, true),
+        (
+            format!("mode = \"light\"\n{NIGHT}off_mode = \"deep\"\n"),
+            &wakes,
+            false,
+        ),
+        // Every button ends light sleep.
+        (format!("mode = \"light\"\n{NIGHT}"), &quiet, false),
+        (
+            format!("{DEEP}{NIGHT}wake_every = \"1h\"\noff_mode = \"light\"\n"),
+            &quiet,
+            false,
+        ),
+        // No button, so nobody expects one to do it.
+        (
+            format!("{DEEP}{NIGHT}wake_every = \"1h\"\n"),
+            &String::new(),
+            false,
+        ),
+    ] {
+        let text = lines(&with_clock(&service, devices).warnings);
+        let expected = "auris.toml:9: no button wakes this device between off_at and on_at, because it sleeps deep then. Add wake = true to one in board.toml, if one should";
+        assert_eq!(text, if warned { expected } else { "" }, "{service}");
+    }
+}
+
+#[test]
+fn a_device_that_is_awake_most_of_the_time_gets_a_warning() {
+    for (after, every, warned) in [
+        ("5min", "1min", true),
+        ("5min", "5min", true),
+        ("5min", "599s", true),
+        ("5min", "10min", false),
+        ("10s", "15min", false),
+    ] {
+        for mode in ["light", "deep"] {
+            let service =
+                format!("mode = \"{mode}\"\nafter = \"{after}\"\nwake_every = \"{every}\"\n");
+            let text = lines(&read(&service, "").unwrap().warnings);
+            let start = "auris.toml:7: this device is awake most of the time";
+            assert_eq!(text.starts_with(start), warned, "{service}{text}");
+            assert_eq!(text.is_empty(), !warned, "{service}{text}");
+        }
+    }
+}
+
+/// Whether such code is in it is something that only scripts/project_test.sh can test.
+#[test]
+fn a_program_that_lacks_what_a_setting_needs_gets_a_warning() {
+    let night = with_clock(&format!("{DEEP}{NIGHT}"), "");
+    let every = read(EVERY, "").unwrap();
+    let after = read(&format!("{EVERY}after = \"1min\"\n"), "").unwrap();
+    let light = read("mode = \"light\"\n", "").unwrap();
+    let clock = with_clock("mode = \"light\"\n", "");
+    let never_sleeps = "auris.toml: this device never sleeps.";
+    let never_knows = "auris.toml: this device never knows the time, ";
+    for (project, sleeps, sets_time, start) in [
+        (&every, true, false, ""),
+        (&every, false, false, never_sleeps),
+        // These sleep without a call.
+        (&after, false, false, ""),
+        (&light, false, false, ""),
+        (&night, true, true, ""),
+        (&night, true, false, never_knows),
+        (&clock, true, false, never_knows),
+        (&clock, true, true, ""),
+    ] {
+        let text = lines(&project.missing(sleeps, sets_time));
+        assert!(text.starts_with(start) && !text.contains('\n'), "{text}");
+        assert_eq!(text.is_empty(), start.is_empty(), "{text}");
+    }
+    let text = lines(&night.missing(true, false));
+    assert!(
+        text.contains("so it never wakes, goes off or comes on at a time of day"),
+        "{text}"
+    );
 }
 
 /// That this compiles is tested by examples/esp32/schedule-test.

@@ -224,6 +224,17 @@ fn compile(
     if program.kept != 0 {
         sizes.push(budget(KEPT, program.kept, KEPT_LIMIT));
     }
+    // The names of two functions that every way to sleep and to set the time goes through, and that the compiler
+    // leaves whole. scripts/project_test.sh would notice other names.
+    let has = |part| program.symbols.iter().any(|s| s.name.contains(part));
+    let missing = project.files.missing(
+        has("auris_start_esp32::sleep::fall_asleep"),
+        has("auris_start_esp32::clock::say"),
+    );
+    if !json {
+        project::show_warnings(&missing);
+    }
+    let warnings = [&project.files.warnings[..], &missing].concat();
     let report = Report::new(&program, compiled, name, &project.files.board, sizes);
     write(&report_file, report.json().as_bytes())?;
     if let Err(failure) = check_report(&report) {
@@ -266,14 +277,16 @@ fn compile(
             ("signed_start", signed_start.to_string()),
             ("open_shell", image.has_shell().to_string()),
             ("flash_file", string(&flash_file.display().to_string())),
-            ("warnings", problems_json(&project.files.warnings)),
+            ("warnings", problems_json(&warnings)),
             ("report", report.json()),
         ]);
         return Ok((report, Ok((image, text))));
     }
+    let clock = project.files.board.clock.as_ref();
+    let zone = clock.and_then(|clock| clock.zone_in_words());
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
-        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}{}  for flash   {}",
+        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}{}{}  for flash   {}",
         project.files.profile_name(),
         project.target(),
         app.len().div_ceil(1024),
@@ -288,6 +301,7 @@ fn compile(
             true => "  shell       open to whoever has the cable\n",
             false => "",
         },
+        zone.map_or(String::new(), |zone| format!("  time zone   {zone}\n")),
         shown.display()
     );
     Ok((report, Ok((image, text))))

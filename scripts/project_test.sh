@@ -762,6 +762,30 @@ for name in sleep-every sleep-after stay-awake sleep-night; do
   [ $name != sleep-every ] || expected=no
   [ $found = $expected ] || fail "$name: is the thread for sleep there? $found, instead of $expected"
 done
+# What only the finished program shows, and only with the right names of functions in it.
+warns() {
+  local out
+  out=$(auris build "${@:2}" 2>&1) || { echo "$out"; fail "the build failed"; }
+  if [ -n "$1" ]; then
+    grep -qF -- "warning: $1" <<<"$out" || { echo "$out"; fail "no warning: $1"; }
+  elif grep "^warning: auris.toml" <<<"$out"; then
+    fail "a warning too many"
+  fi
+}
+warns ""
+sleeper sleep-every
+warns ""
+sed -i.bak 's/sleep::now(&cx)/Err::<core::convert::Infallible, _>(0)/' src/main.rs
+warns 'auris.toml: this device never sleeps. With mode = "deep"'
+warns '' --json | grep -q . && fail "a warning in JSON is printed too"
+auris build --json 2>/dev/null | grep -qF '"line":null,"code":null,"text":"this device never sleeps' ||
+  fail "the warning is not in the JSON"
+rm src/main.rs.bak
+# The program of sleep-after with the settings of sleep-night: nothing sets its clock.
+sleeper sleep-night
+cp "$repo/examples/esp32/sleep-after/src/main.rs" src/main.rs
+warns "auris.toml: this device never knows the time, so it never wakes, goes off or comes on at a time of day"
+sleeper sleep-night
 sed -i.bak '/^on_at/d' auris.toml
 # Wrong settings stop everything before the build, so the last program would stay.
 rm -f "$result/flash.bin"
