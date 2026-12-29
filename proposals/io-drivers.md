@@ -404,7 +404,7 @@ bind = { bus = "onewire0" }
 **Two threads with a bus each disturbed each other.** `io-test` had one thread for both buses, so they took turns,
 and nobody noticed. With two threads, bus 0 was wrong in 4 of 3920 rounds. The reason is
 in the memory of the RMT. If a receiver stores the end of its signal at the moment at which a sender takes a word, the word
-turns to 0, which means the end. The manual and the list of chip faults do not have this.
+turns to 0, which means the end. The chapter of the manual about the RMT does not say so.
 
 It depends on the numbers of the channels. Each pair was tried 24,000 times, with the end of the received signal at each moment around the
 start of the other:
