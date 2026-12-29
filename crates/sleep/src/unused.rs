@@ -21,6 +21,35 @@ pub const fn is_sensible(after_ms: u64) -> bool {
     after_ms >= LEAST_MS as u64 && after_ms <= MOST_MS as u64
 }
 
+/// Whether a time of day wakes the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ByClock {
+    /// None is set.
+    Never,
+    Yes,
+    /// One is set, but nobody has told the device the time.
+    WithoutTime,
+}
+
+/// Why the device must not sleep: nothing would wake it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nothing {
+    Ever,
+    /// Before somebody has told it the time.
+    WithoutTime,
+}
+
+/// Whether a device can sleep, because something wakes it again. `other` says that a button or a wait does. That is
+/// enough while the time is not known: with an empty battery before it, that can be for ever.
+pub fn can_wake(other: bool, by_clock: ByClock) -> Result<(), Nothing> {
+    match by_clock {
+        _ if other => Ok(()),
+        ByClock::Yes => Ok(()),
+        ByClock::WithoutTime => Err(Nothing::WithoutTime),
+        ByClock::Never => Err(Nothing::Ever),
+    }
+}
+
 /// Why a setting of sleep was not taken. The old one stays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WrongSetting {
@@ -68,6 +97,19 @@ mod tests {
         // The setting counts at night too, whether it is shorter or longer.
         assert_eq!(left(0, Some(10_000), true), Some(10_000));
         assert_eq!(left(60_000, Some(300_000), true), Some(240_000));
+    }
+
+    #[test]
+    fn a_button_is_enough_without_the_time() {
+        for by_clock in [ByClock::Never, ByClock::Yes, ByClock::WithoutTime] {
+            assert_eq!(can_wake(true, by_clock), Ok(()));
+        }
+        assert_eq!(can_wake(false, ByClock::Yes), Ok(()));
+        assert_eq!(
+            can_wake(false, ByClock::WithoutTime),
+            Err(Nothing::WithoutTime)
+        );
+        assert_eq!(can_wake(false, ByClock::Never), Err(Nothing::Ever));
     }
 
     #[test]

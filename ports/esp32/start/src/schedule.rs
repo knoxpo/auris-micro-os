@@ -10,9 +10,10 @@ use auris_chip_esp32::{cpu, reset};
 pub use auris_clock::TimeOfDay;
 use auris_clock::{Due, SCHEDULE_LEN, Schedule, Times, Utc, Zone};
 use auris_kernel_esp32::crash;
+use auris_runtime_esp32::println;
 use auris_sleep::{
     kept::{self, HEAD},
-    unused::WrongSetting,
+    unused::{ByClock, WrongSetting},
 };
 
 use crate::{clock, sleep};
@@ -109,6 +110,12 @@ pub fn set_up(wake_at: &[TimeOfDay], off_on: Option<(TimeOfDay, TimeOfDay)>) {
     let times = Times::NONE.with_off_on(off_on);
     let times = times.and_then(|times| times.with_wake_at(wake_at));
     set(times.expect("`auris build` checks these times"));
+    // After deep sleep, the start before has said it.
+    if now().is_none() && sleep::woken_from_deep().is_none() {
+        println!(
+            "nobody has told the device the time yet. Until then, no time of day wakes it or switches it off"
+        );
+    }
 }
 
 fn set(times: Times) {
@@ -163,20 +170,12 @@ pub(crate) fn follow() {
     }
 }
 
-/// What this program needs the time of day for, and does not know it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Needs {
-    pub time: bool,
-    pub to_wake: bool,
-    pub to_come_on: bool,
-}
-
-pub(crate) fn needs() -> Needs {
-    let times = times();
-    Needs {
-        time: now().is_none(),
-        to_wake: times.wake_at.iter().any(Option::is_some),
-        to_come_on: times.off_on.is_some(),
+/// Whether a time of day can wake it.
+pub(crate) fn wakes() -> ByClock {
+    match times().is_empty() {
+        true => ByClock::Never,
+        false if now().is_some() => ByClock::Yes,
+        false => ByClock::WithoutTime,
     }
 }
 

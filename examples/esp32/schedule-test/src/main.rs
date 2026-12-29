@@ -16,6 +16,9 @@ use auris::{
     sleep::{self, Kept, StaysAwake, Wake, WrongSetting},
 };
 use auris_chip_esp32::{
+    console::Console,
+    cpu,
+    flash::running_slot,
     pin::{Pin, Pull},
     sleep as chip, timer,
 };
@@ -55,6 +58,8 @@ fn console(cx: ThreadCx) -> ! {
 struct Progress {
     /// How many nights are over.
     nights: u32,
+    /// After them, a pin has woken it from deep sleep.
+    by_pin: bool,
     failed: bool,
 }
 #[auris::kept]
@@ -207,11 +212,18 @@ impl Test<'_> {
             "it does not sleep while it is used",
         );
         let awake = sleep::stay_awake("calibration", Duration::from_millis(60_000));
+        let other = sleep::stay_awake("another", Duration::from_millis(60_000));
         self.check(
             self.sleeps_within(12_000).is_none(),
             "nor while a lock is held",
         );
+        // The script looks for a line with each name.
         drop(awake);
+        self.check(
+            self.sleeps_within(3_000).is_none(),
+            "nor while the second one is still held",
+        );
+        drop(other);
         self.check(
             self.sleeps_within(EVERY_MS).is_some(),
             "it sleeps after the lock",
@@ -333,6 +345,42 @@ impl Test<'_> {
         );
     }
 
+    /// Deep sleep that a pin ends. The pin has its level already, and Auris refuses to sleep then, so this goes
+    /// around it.
+    fn by_pin(&mut self) {
+        println!("     restarting");
+        self.progress.by_pin = true;
+        PROGRESS.set(self.cx, &self.progress);
+        Console::flush();
+        BUTTON.set_pull(Pull::Up);
+        self.cx.sleep(Duration::from_millis(5));
+        let sleep = chip::Sleep {
+            slot: running_slot().expect("this program runs from a slot"),
+            // If the pin does not do it. In the emulator, no time means that a pin did.
+            alarm: (!cfg!(feature = "pretended-sleep"))
+                .then(|| chip::ticks() + 5_000 * TICKS_PER_MS),
+            ways: chip::Ways::new(1 << BUTTON.number(), 0).expect("one pin"),
+            keep: 0,
+        };
+        // SAFETY: interrupts are masked, and this program writes no flash and has no radio.
+        cpu::masked(|| unsafe { chip::enter(sleep) })
+    }
+
+    /// The chip has one register for the cause, and each light sleep writes a new one there.
+    fn still_knows(&mut self) {
+        let (woken, times) = (sleep::woken(), asleep().times);
+        self.check(
+            matches!(woken, Some(Wake::Buttons(_))),
+            "a pin woke it from deep sleep",
+        );
+        self.cx.sleep(Duration::from_millis(3_000));
+        println!("     {woken:?}, then {:?}", sleep::woken());
+        self.check(
+            asleep().times > times && sleep::woken() == woken,
+            "and it still knows that after some light sleeps",
+        );
+    }
+
     fn run(&mut self) {
         match self.progress.nights {
             0 if sleep::woken().is_none() => {
@@ -360,6 +408,12 @@ impl Test<'_> {
             }
             2 => {
                 self.morning();
+                self.by_pin();
+            }
+            3 if self.progress.by_pin => {
+                self.still_knows();
+                self.progress.by_pin = false;
+                PROGRESS.set(self.cx, &self.progress);
                 println!(
                     "schedule tests done, {}",
                     if self.progress.failed {
@@ -388,6 +442,7 @@ impl Test<'_> {
 fn test(cx: ThreadCx) -> ! {
     let progress = PROGRESS.get(&cx).unwrap_or(Progress {
         nights: 0,
+        by_pin: false,
         failed: false,
     });
     let _board = board::Board::take().expect("only this thread takes the board");

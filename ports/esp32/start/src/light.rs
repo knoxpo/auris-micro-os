@@ -18,7 +18,7 @@ pub use auris_kernel_esp32::levels::wait as wait_for_level;
 use auris_kernel_esp32::{flash::is_writing, idle};
 use auris_sleep::{
     Rate,
-    light::{Margin, RECOUNT_US, clock_after, wake_at},
+    light::{Margin, RECOUNT_US, Signal, clock_after, wake_at},
 };
 
 use crate::sleep;
@@ -198,9 +198,8 @@ pub(crate) fn long_sleeps() -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum End {
     Time,
-    /// One bit for each button, as far as it is still pressed.
-    Pins(u64),
-    Cable,
+    /// A button or the cable.
+    Pins(Signal),
     /// The chip did not fall asleep.
     Never,
 }
@@ -235,10 +234,12 @@ pub(crate) unsafe fn long(alarm: u64, rate: Rate, high: u64, low: u64) -> End {
     if crate::cable::is_read() && CABLE.read() {
         arm(CABLE, false);
     }
+    let cable = u64::from(CABLE.is_awaited()) << CABLE.number();
     let begin = (timer::now(), chip::ticks());
     // SAFETY: promised by the caller.
     let (woke, _, now) = unsafe { sleep_until(alarm, begin, rate) };
-    let pins = sleep::held(high, true) | sleep::held(low, false);
+    // The contact of a button can be open again right now, because it bounces.
+    let seen = pin::seen_levels() | sleep::held(high, true) | sleep::held(low, false);
     for pin in (0..40).filter(|pin| own >> pin & 1 != 0) {
         match pin == CABLE.number() {
             true => CABLE.ignore(),
@@ -257,7 +258,6 @@ pub(crate) unsafe fn long(alarm: u64, rate: Rate, high: u64, low: u64) -> End {
     match woke {
         Woke::Never => End::Never,
         Woke::Time => End::Time,
-        Woke::Pins if pins != 0 => End::Pins(pins),
-        Woke::Pins => End::Cable,
+        Woke::Pins => End::Pins(Signal::of(seen, high | low, cable)),
     }
 }

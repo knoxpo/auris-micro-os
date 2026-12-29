@@ -122,7 +122,9 @@ def tests():
     without_crashes("tests", lines)
     text = "\n".join(line for _, line in lines)
     check("sleep tests done, all passed" in text, "every step passed")
-    check(real or text.count("skip ") == 2, "only the two steps with a pin were skipped")
+    check(real or text.count("skip ") == 3, "only the three steps with a pin were skipped")
+    warning = "the wake lock forgotten is held for more than its 10 ms"
+    check(text.count(warning) == 1, "it warns once of a wake lock that somebody forgot")
     # After a wake-up, the bootloader has nothing to say. It speaks after power on and one restart.
     check(text.count("Auris bootloader ") == 2, "the bootloader is quiet after a wake-up")
     ups = wake_ups(lines)

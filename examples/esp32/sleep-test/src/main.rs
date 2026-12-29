@@ -200,6 +200,16 @@ impl Test<'_> {
 
     /// Everything here has to come back at once, and leave the device as it was.
     fn refusals(&mut self, board: &board::Board) {
+        // The script looks for the warning. No other part of deep sleep would say that somebody forgot this one.
+        let forgotten = sleep::stay_awake("forgotten", Duration::from_millis(10));
+        self.cx.sleep(Duration::from_millis(20));
+        let refused = [sleep::now(self.cx), sleep::now(self.cx)].map(|r| r.unwrap_err());
+        self.check(
+            refused == [StaysAwake::Lock("forgotten"); 2],
+            "a wake lock keeps it awake, also after its time",
+        );
+        drop(forgotten);
+
         WRITE.store(1, Relaxed);
         let mut waited = 0;
         while !is_writing() && waited < 5000 {
@@ -256,6 +266,29 @@ impl Test<'_> {
         // SAFETY: interrupts are masked, the writer has ended, and this program has no radio.
         cpu::masked(|| unsafe { chip::enter(sleep) })
     }
+}
+
+/// `sleep::off` right after a wake-up, before the board is taken, with GPIO25 still held high. Without a board file
+/// nobody knows that pin, and all the same it must not stay on for good. This only sets the pins and does not switch
+/// the device off, because nothing would bring it back.
+fn off_lets_go() -> bool {
+    STAYS.input(Pull::Down);
+    let is_held = STAYS.read();
+    let off = chip::Sleep {
+        slot: running_slot().expect("this program runs from a slot"),
+        alarm: None,
+        ways: chip::Ways::default(),
+        keep: 0,
+    };
+    // SAFETY: interrupts are masked. Only the board module sets pins, and that does it anew.
+    cpu::masked(|| unsafe { chip::set_outputs(&off) });
+    let start = timer::now();
+    while timer::now() - start < 100 {}
+    println!(
+        "     GPIO25 was held: {is_held}, and is high now: {}",
+        STAYS.read()
+    );
+    is_held && !STAYS.read()
 }
 
 /// Changes 4 bytes of the program in flash, that nothing uses.
@@ -332,6 +365,16 @@ fn test(cx: ThreadCx) -> ! {
             "{} without anything that wakes it, it does not sleep",
             if nothing { "pass" } else { "FAIL" }
         );
+    }
+    if progress.is_some_and(|progress| progress.step == 1) {
+        if PRETENDED {
+            println!("skip the pins of off: the emulator holds none");
+        } else {
+            println!(
+                "{} off lets go of an output that was held before it",
+                if off_lets_go() { "pass" } else { "FAIL" }
+            );
+        }
     }
     let mut board = board::Board::take().expect("only this thread takes the board");
     let fresh = Progress {

@@ -40,6 +40,9 @@ pub enum Wake {
     Buttons(Buttons),
     /// Something came over the cable. Only from light sleep.
     Cable,
+    /// A button or the cable, and the device cannot tell which. Only from light sleep. The signal was over before the
+    /// chip was awake: a very short press, or a few characters. If only one of them could wake it, it says that one.
+    Unknown,
 }
 
 /// Some of the buttons that can wake the device.
@@ -165,6 +168,7 @@ pub fn woken() -> Option<Wake> {
         Woken::OnTime => Wake::OnTime,
         Woken::Pins(pins) => Wake::Buttons(Buttons(pins)),
         Woken::Cable => Wake::Cable,
+        Woken::Unknown => Wake::Unknown,
     })
 }
 

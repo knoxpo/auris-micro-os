@@ -4,7 +4,7 @@
 use core::{
     convert::Infallible,
     ptr::null_mut,
-    sync::atomic::{AtomicPtr, AtomicU32, Ordering::Relaxed},
+    sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::Relaxed},
 };
 
 use auris_boot::Slot;
@@ -25,10 +25,13 @@ use auris_kernel_esp32::{
     flash::{WindowedFlash, is_writing},
 };
 use auris_runtime_esp32::println;
+#[cfg(not(feature = "schedule"))]
+use auris_sleep::unused::ByClock;
 use auris_sleep::{
     Moment, Rate, Steps,
     kept::{self, HEAD},
     locks::Lock,
+    unused::{self, Nothing},
 };
 
 use crate::itself;
@@ -70,6 +73,8 @@ static SETTINGS: AtomicPtr<Settings> = AtomicPtr::new(null_mut());
 
 /// The board module calls this before the program gets the board.
 pub fn set_up(settings: &'static Settings) {
+    // Before the first light sleep, which writes over it.
+    woken_from_deep();
     SETTINGS.store(core::ptr::from_ref(settings).cast_mut(), Relaxed);
     itself::set_up(settings.after);
     #[cfg(feature = "light-sleep")]
@@ -240,8 +245,24 @@ pub fn missed() -> u32 {
 }
 
 /// Whether the time ended the last deep sleep, and a bit for each pin that did. `None` if this start is no wake-up.
+///
+/// Each light sleep writes a new cause into the same register, so only the first call reads it.
 pub(crate) fn woken_from_deep() -> Option<(bool, u64)> {
-    chip::woken().map(|_| chip::cause())
+    /// The two halves of the pins, and whether it was the time.
+    static CAUSE: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+    static IS_READ: AtomicBool = AtomicBool::new(false);
+    chip::woken()?;
+    cpu::masked(|| {
+        if !IS_READ.swap(true, Relaxed) {
+            let (by_time, pins) = chip::cause();
+            let words = [pins as u32, (pins >> 32) as u32, by_time.into()];
+            for (place, word) in CAUSE.iter().zip(words) {
+                place.store(word, Relaxed);
+            }
+        }
+    });
+    let [low, high, by_time] = CAUSE.each_ref().map(|word| word.load(Relaxed));
+    Some((by_time != 0, u64::from(high) << 32 | u64::from(low)))
 }
 
 /// What ended the last sleep.
@@ -254,6 +275,8 @@ pub enum Woken {
     Pins(u64),
     /// Only from light sleep.
     Cable,
+    /// A button or the cable, also only from light sleep. The signal was over before the chip could look.
+    Unknown,
 }
 
 /// `None` if this start is no wake-up, and there was no long light sleep since then.
@@ -306,6 +329,8 @@ pub fn before(work: fn(&ThreadCx)) {
 /// Sends the chip to sleep. It never waits for something that keeps the device awake, because a thread that waits
 /// in here could not check in with the supervisor. Only light sleep comes back without an error.
 pub fn sleep(cx: &ThreadCx, how: How) -> Result<(), Refusal> {
+    // Before a lock refuses it. In deep sleep, nothing else looks for one that somebody has forgotten.
+    warn();
     let work = BEFORE.load(Relaxed);
     if !work.is_null() {
         // Not for nothing. While it runs, somebody can still press a button, so it is all looked at again.
@@ -353,19 +378,15 @@ fn wakes(how: How) -> Result<(), Refusal> {
         How::Deep => high | low != 0,
         How::Light => buttons_high | buttons_low != 0 || cable_is_read(),
     };
-    let has_time = relative() != (None, None);
+    let has_wait = relative() != (None, None);
     #[cfg(feature = "schedule")]
-    let has_time = {
-        let needs = crate::schedule::needs();
-        if needs.time && !has_time && (needs.to_wake || needs.to_come_on && !has_pins) {
-            return Err(Refusal::NoTime);
-        }
-        has_time || needs.to_wake || needs.to_come_on
-    };
-    match has_pins || has_time {
-        true => Ok(()),
-        false => Err(Refusal::NoWakeUp),
-    }
+    let by_clock = crate::schedule::wakes();
+    #[cfg(not(feature = "schedule"))]
+    let by_clock = ByClock::Never;
+    unused::can_wake(has_pins || has_wait, by_clock).map_err(|nothing| match nothing {
+        Nothing::Ever => Refusal::NoWakeUp,
+        Nothing::WithoutTime => Refusal::NoTime,
+    })
 }
 
 fn cable_is_read() -> bool {
@@ -445,7 +466,6 @@ fn fall_asleep(cx: &ThreadCx, how: How) -> Result<(), Refusal> {
         return Err(Refusal::Broken);
     }
 
-    warn();
     let rate = count().unwrap_or(Rate::nominal(150_000));
     // Not below, because the first use of the clock can take 7 ms.
     #[cfg(feature = "clock")]
@@ -518,7 +538,8 @@ pub(crate) fn held(pins: u64, high: bool) -> u64 {
     (0..40).filter(has_it).fold(0, |all, pin| all | 1 << pin)
 }
 
-/// What ended the last long light sleep: nothing yet, the time, `on_at`, pins, or the cable. And those pins.
+/// What ended the last long light sleep: nothing yet, the time, `on_at`, pins, the cable, or one of these two. And
+/// those pins.
 #[cfg(feature = "light-sleep")]
 static LIGHT_WOKEN: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 
@@ -530,7 +551,8 @@ fn light_woken() -> Option<Woken> {
         1 => Some(Woken::Time),
         2 => Some(Woken::OnTime),
         3 => Some(Woken::Pins(u64::from(high) << 32 | u64::from(low))),
-        _ => Some(Woken::Cable),
+        4 => Some(Woken::Cable),
+        _ => Some(Woken::Unknown),
     }
 }
 
@@ -540,6 +562,8 @@ fn light_woken() -> Option<Woken> {
 /// As for `chip::light`.
 #[cfg(feature = "light-sleep")]
 unsafe fn sleep_light(alarm: Option<u64>, rate: Rate) -> Result<(), Refusal> {
+    use auris_sleep::light::Signal;
+
     use crate::light::End;
 
     let settings = settings();
@@ -555,14 +579,16 @@ unsafe fn sleep_light(alarm: Option<u64>, rate: Rate) -> Result<(), Refusal> {
     let woken = match end {
         End::Never => return Err(Refusal::Broken),
         End::Time => by(0),
-        End::Pins(pins) => by(pins),
-        End::Cable => Woken::Cable,
+        End::Pins(Signal::Buttons(pins)) => Woken::Pins(pins),
+        End::Pins(Signal::Cable) => Woken::Cable,
+        End::Pins(Signal::Unknown) => Woken::Unknown,
     };
     let (kind, pins) = match woken {
         Woken::Time => (1, 0),
         Woken::OnTime => (2, 0),
         Woken::Pins(pins) => (3, pins),
         Woken::Cable => (4, 0),
+        Woken::Unknown => (5, 0),
     };
     LIGHT_WOKEN[1].store(pins as u32, Relaxed);
     LIGHT_WOKEN[2].store((pins >> 32) as u32, Relaxed);

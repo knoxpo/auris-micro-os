@@ -201,17 +201,29 @@ mod registers {
         unsafe { reg::write(NOTE_REGISTER, 0) };
     }
 
-    /// Lets every pin go, and gives them back to the digital part of the chip, as after power on. This start
-    /// is no wake-up any more. For the bootloader, if the program that starts is not the one that slept.
-    pub fn forget() {
-        // SAFETY: nothing else uses these pins yet.
-        cpu::masked(|| unsafe {
+    /// Lets every pin go, and gives them back to the digital part of the chip, as after power on.
+    ///
+    /// # Safety
+    /// Nothing else may use these pins, and interrupts must be masked.
+    #[inline(always)]
+    pub(super) unsafe fn let_all_go() {
+        // SAFETY: promised by the caller.
+        unsafe {
             for low in &LOW_POWER {
                 let bits = 1 << low.select | 1 << low.input;
                 change(PINS + usize::from(low.register), bits, 0);
             }
             reg::write(HOLD, 0);
             reg::write(DIGITAL_HOLD, 0);
+        }
+    }
+
+    /// Lets every pin go. This start is no wake-up any more. For the bootloader, if the program that starts is
+    /// not the one that slept.
+    pub fn forget() {
+        // SAFETY: nothing else uses these pins yet.
+        cpu::masked(|| unsafe {
+            let_all_go();
             reg::write(NOTE_REGISTER, 0);
         });
     }
@@ -241,7 +253,7 @@ mod falling {
     use crate::{
         clock, cpu,
         pin::{Pin, outputs_for_sleep},
-        reg, watchdog,
+        reg, timer, watchdog,
     };
 
     const OPTIONS: usize = CONTROL;
@@ -282,6 +294,10 @@ mod falling {
     const BY_ONE: u32 = 1 << 0;
     const BY_SEVERAL: u32 = 1 << 1;
     const BY_TIME: u32 = 1 << 3;
+    /// What ended the last pretended sleep: these bits, and from [`PRETENDED_PINS`] on one for each number.
+    /// Like the real cause, it survives the restart, and each sleep writes it anew.
+    const PRETENDED_CAUSE: usize = CONTROL + 0x58;
+    const PRETENDED_PINS: u32 = 4;
 
     /// Timer group 0 counts the slow clock against the crystal.
     const COUNT: usize = 0x3FF5_F068;
@@ -296,6 +312,11 @@ mod falling {
         unsafe {
             reg::write(COUNT, config);
             reg::write(COUNT, config | 1 << 31);
+            // The bit for a finished count needs a moment to go away. If it is still that of the count before,
+            // the result is too. So nobody looks at it for most of the time that this one takes: 6.7 us for
+            // each tick at 150 kHz. ESP-IDF waits before its first look too.
+            let start = timer::now();
+            while timer::now() - start < u64::from(ticks) * 5 {}
             let start = cpu::cycles();
             while reg::read(COUNT) & 1 << 15 == 0 {
                 // 40 us for each tick, at 240 MHz.
@@ -311,7 +332,9 @@ mod falling {
     /// the next sleep.
     pub fn cause() -> (bool, u64) {
         if cfg!(feature = "pretended-sleep") {
-            return (true, 0);
+            // SAFETY: reading changes nothing.
+            let cause = unsafe { reg::read(PRETENDED_CAUSE) };
+            return (cause & BY_TIME != 0, pins_of(cause >> PRETENDED_PINS));
         }
         // SAFETY: reading changes nothing.
         unsafe {
@@ -375,7 +398,8 @@ mod falling {
     /// Interrupts must be masked up to level 5, no flash operation may be under way, and the radio must be
     /// off.
     pub unsafe fn enter(sleep: Sleep) -> ! {
-        outputs_for_sleep(sleep.keep, hold);
+        // SAFETY: promised by the caller.
+        unsafe { set_outputs(&sleep) };
         if cfg!(feature = "pretended-sleep") {
             pretend(sleep);
         }
@@ -389,7 +413,22 @@ mod falling {
         }
     }
 
-    /// Waits until it is time, and restarts. No pin ends it.
+    /// Gives each pin the level that it has during this sleep. [`enter`] does it.
+    ///
+    /// # Safety
+    /// Interrupts must be masked, and nothing may set a pin after this.
+    pub unsafe fn set_outputs(sleep: &Sleep) {
+        let is_off = sleep.alarm.is_none() && sleep.ways == Ways::default();
+        if is_off {
+            // An output that was held in the sleep before, and that this start has not set up yet, would keep
+            // its level for good. A resistor on the board decides then, as after power on.
+            // SAFETY: promised by the caller.
+            unsafe { let_all_go() };
+        }
+        outputs_for_sleep(sleep.keep, hold);
+    }
+
+    /// Waits until it is time, and restarts. No pin ends it, but without a time a pin counts as pressed at once.
     fn pretend(sleep: Sleep) -> ! {
         while sleep.alarm.is_some_and(|alarm| ticks() < alarm) {
             watchdog::start(2);
@@ -398,8 +437,16 @@ mod falling {
                 core::hint::black_box(i);
             }
         }
-        // SAFETY: nothing else uses this register.
-        unsafe { reg::write(NOTE_REGISTER, note(sleep.slot, true)) };
+        let numbers = sleep.ways.several | sleep.ways.one.map_or(0, |(number, _)| 1 << number);
+        let cause = match sleep.alarm {
+            Some(_) => BY_TIME,
+            None => BY_SEVERAL | numbers << PRETENDED_PINS,
+        };
+        // SAFETY: nothing else uses these registers.
+        unsafe {
+            reg::write(PRETENDED_CAUSE, cause);
+            reg::write(NOTE_REGISTER, note(sleep.slot, true));
+        }
         watchdog::reset_now()
     }
 
@@ -667,8 +714,12 @@ mod falling {
                     core::hint::black_box(i);
                 }
             };
-            // SAFETY: the caller moves it right after this.
-            unsafe { crate::timer::set(before) };
+            let cause = if woke == Woke::Time { BY_TIME } else { BY_PINS };
+            // SAFETY: the caller moves the clock right after this, and nothing else uses the register.
+            unsafe {
+                reg::write(PRETENDED_CAUSE, cause);
+                crate::timer::set(before);
+            }
             woke
         }
     }
@@ -679,7 +730,7 @@ pub(crate) use falling::let_go;
 #[cfg(all(target_arch = "xtensa", feature = "light-sleep"))]
 pub use falling::light::{Woke, light};
 #[cfg(all(target_arch = "xtensa", feature = "sleep"))]
-pub use falling::{CRYSTAL_MHZ, Sleep, cause, count, enter};
+pub use falling::{CRYSTAL_MHZ, Sleep, cause, count, enter, set_outputs};
 
 #[cfg(test)]
 mod tests {

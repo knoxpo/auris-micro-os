@@ -157,9 +157,12 @@ without_crashes("tests", lines)
 text = text_of(lines)
 check("schedule tests done, all passed" in text, "every step passed")
 check(text.count("skip ") == (0 if real else 1), "only the step with a pin was skipped, if this is no chip")
-# Three times out of deep sleep, and never again for the same night.
+for name in ["calibration", "another"]:
+    line = f'it is time to sleep, but the device stays awake: Lock("{name}")'
+    check(text.count(line) == 1, f"it says once that the lock {name} keeps it awake")
+# Three times out of deep sleep, and never again for the same night. The last one is by a pin.
 starts = [match[1] for _, line in lines if (match := START.fullmatch(line))]
-check(starts == ["0", "0", "1", "2"], f"it started once for each night: {', '.join(starts)}")
+check(starts == ["0", "0", "1", "2", "3"], f"it started once for each night: {', '.join(starts)}")
 check(text.count("Auris bootloader ") == 1, "the bootloader is quiet after a wake-up")
 compare_nights(lines)
 if long_night:

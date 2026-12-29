@@ -433,6 +433,13 @@ mod registers {
             pins
         }
 
+        /// The pins that had the level somebody waits for, one bit each, also if they have lost it since then. Ends
+        /// nothing. The chip notes that only while its clock runs, so a signal that was over before it woke is
+        /// not in it.
+        pub fn seen_levels() -> u64 {
+            waiting_edges(u64::MAX)
+        }
+
         /// Whether a pin watches for edges. Light sleep would miss them.
         pub fn any_edges() -> bool {
             // SAFETY: reading changes nothing.
@@ -442,7 +449,7 @@ mod registers {
     }
 
     #[cfg(feature = "light-sleep")]
-    pub use levels::{CABLE, any_edges, take_levels};
+    pub use levels::{CABLE, any_edges, seen_levels, take_levels};
 
     /// The pins that saw an edge since the last call, one bit each. The handler of
     /// `Source::PINS` must call this, or it comes again at once.
@@ -463,7 +470,7 @@ pub(crate) use registers::outputs_for_sleep;
 #[cfg(target_arch = "xtensa")]
 pub use registers::take_edges;
 #[cfg(all(target_arch = "xtensa", feature = "light-sleep"))]
-pub use registers::{CABLE, any_edges, take_levels};
+pub use registers::{CABLE, any_edges, seen_levels, take_levels};
 #[cfg(target_arch = "xtensa")]
 pub(crate) use registers::{forget_edges, waiting_edges};
 

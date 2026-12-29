@@ -68,6 +68,17 @@ fn micros(ticks: u64) -> u64 {
     count().expect("the slow clock runs").micros(ticks)
 }
 
+/// A count that is over leaves its number and its ready bit behind. The next one must not take those for its own.
+fn counts() {
+    let [whole, half, again] = [1024, 512, 1024].map(|ticks| chip::count(ticks).unwrap_or(0));
+    println!("     1024 ticks are {whole} and {again} cycles of the crystal, and 512 are {half}");
+    let agree = |a: u32, b: u32| a != 0 && a.abs_diff(b) < a / 50;
+    check(
+        agree(whole, half * 2) && agree(again, half * 2),
+        "half as many ticks take half as long, so each count is a new one",
+    );
+}
+
 /// Many waits of different lengths. None may end early, none late, and the clock has to agree with the one
 /// that goes on in sleep.
 fn deadlines(cx: &ThreadCx) {
@@ -215,6 +226,7 @@ fn test(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only this thread takes the board");
     board.stays.set(true);
     println!("     light sleep test, {} us after the start", timer::now());
+    counts();
     deadlines(&cx);
     locks(&cx);
     interrupts(&cx);

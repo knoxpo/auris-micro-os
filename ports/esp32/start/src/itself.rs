@@ -114,8 +114,11 @@ const TRY_AGAIN: Duration = Duration::from_millis(1000);
 extern "C" fn run(_: usize) -> ! {
     // SAFETY: the entry function of a thread.
     let cx = unsafe { ThreadCx::new() };
-    let mut has_said = false;
+    // The reason that it has said last. Another one is worth a line too.
+    let mut said = None;
     loop {
+        // Also long before it is time to sleep.
+        sleep::warn();
         let (is_off, off_in) = by_clock();
         let settings = sleep::settings();
         match unused::left(last_use().0, after(), is_off) {
@@ -125,10 +128,10 @@ extern "C" fn run(_: usize) -> ! {
                     false => settings.light,
                 };
                 match sleep::sleep(&cx, if light { How::Light } else { How::Deep }) {
-                    Ok(()) => has_said = false,
+                    Ok(()) => said = None,
                     Err(why) => {
-                        if !has_said {
-                            has_said = true;
+                        if said != Some(why) {
+                            said = Some(why);
                             match why {
                                 Refusal::Held(pins) => println!(
                                     "it is time to sleep, but the button on GPIO {} is pressed",
@@ -144,7 +147,7 @@ extern "C" fn run(_: usize) -> ! {
                 }
             }
             left => {
-                has_said = false;
+                said = None;
                 let next = left.into_iter().chain(off_in).min();
                 let ms = next.unwrap_or(u64::MAX).clamp(1, LOOK_AGAIN_MS);
                 cx.sleep(Duration::from_millis(ms));

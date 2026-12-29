@@ -35,6 +35,32 @@ pub fn clock_after(before: u64, ticks_before: u64, ticks: u64, rate: Rate) -> u6
     before + high * rate + ((low * rate + (1 << (Rate::BITS - 1))) >> Rate::BITS)
 }
 
+/// What on the pins ended a light sleep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    /// One bit for each button.
+    Buttons(u64),
+    Cable,
+    /// It was over before the chip could look, and more than one of them can have been it.
+    Unknown,
+}
+
+impl Signal {
+    /// `seen` has the pins on which the chip still saw a signal when it was awake. A button bounces, and a short
+    /// press or the bits on the cable can be over by then. `buttons` and `cable` have the pins that could wake it.
+    pub fn of(seen: u64, buttons: u64, cable: u64) -> Self {
+        if seen & buttons != 0 {
+            Self::Buttons(seen & buttons)
+        } else if seen & cable != 0 || buttons == 0 && cable != 0 {
+            Self::Cable
+        } else if cable == 0 && buttons.count_ones() == 1 {
+            Self::Buttons(buttons)
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
 /// How long before a deadline the chip has to wake. It learns that from how long the way back took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Margin(u32);
@@ -81,6 +107,32 @@ mod tests {
         let slept = RATE.micros(wake - 500);
         assert!(slept <= 1_000_000 - margin.micros());
         assert!(slept + 10 > 1_000_000 - margin.micros());
+    }
+
+    #[test]
+    fn a_signal_that_is_over_is_never_taken_for_another_one() {
+        const CABLE: u64 = 1 << 3;
+        let (one, two) = (1 << 32, 1 << 32 | 1 << 4);
+        for (seen, buttons, cable, signal) in [
+            // Still pressed.
+            (one, two, CABLE, Signal::Buttons(one)),
+            (two, two, 0, Signal::Buttons(two)),
+            (one | CABLE, two, CABLE, Signal::Buttons(one)),
+            (CABLE, two, CABLE, Signal::Cable),
+            // Over already. Only one thing can have been it.
+            (0, one, 0, Signal::Buttons(one)),
+            (0, 0, CABLE, Signal::Cable),
+            // Or not.
+            (0, two, 0, Signal::Unknown),
+            (0, one, CABLE, Signal::Unknown),
+            // A pin that could not wake it.
+            (1 << 5, two, 0, Signal::Unknown),
+            (CABLE, two, 0, Signal::Unknown),
+            (0, 0, 0, Signal::Unknown),
+        ] {
+            let found = Signal::of(seen, buttons, cable);
+            assert_eq!(found, signal, "{seen:#x}, {buttons:#x}, {cable:#x}");
+        }
     }
 
     #[test]
