@@ -21,6 +21,20 @@ const SLOW_CLOCK_TRIM: u32 = 0xFF << 14;
 /// Slow clock with that trim, about 150 kHz. It varies between chips, so timeouts are approximate.
 const TICKS_PER_SECOND: u32 = 150_000;
 
+/// Every change begins with this. Core 1 must not: it could lock the registers again in the middle of a change by core 0,
+/// and its own feed would hide that core 0 hangs.
+///
+/// # Safety
+/// Only in here, and `PROTECT` has to be 0 again in the end.
+#[inline(always)]
+#[cfg_attr(feature = "second-core", track_caller)]
+unsafe fn unlock() {
+    #[cfg(feature = "second-core")]
+    crate::second_core::only_core_0();
+    // SAFETY: only lets this module change the watchdog.
+    unsafe { reg::write(PROTECT, KEY) };
+}
+
 /// Resets the whole chip unless [`stop`] or another `start` comes in time.
 pub fn start(seconds: u32) {
     // Enabled, stage 0 resets everything, longest reset pulses, no other stage.
@@ -28,7 +42,7 @@ pub fn start(seconds: u32) {
     // SAFETY: unlocking, setting and locking the watchdog affects nothing else. The trim shares
     // its register only with settings that `clock::set` makes at start.
     unsafe {
-        reg::write(PROTECT, KEY);
+        unlock();
         reg::write(CONFIG0, 0);
         reg::write(REGULATOR, reg::read(REGULATOR) | SLOW_CLOCK_TRIM);
         reg::write(STAGE0_TIMEOUT, seconds * TICKS_PER_SECOND);
@@ -44,7 +58,7 @@ pub fn start(seconds: u32) {
 pub fn feed() {
     // SAFETY: as in `start`.
     unsafe {
-        reg::write(PROTECT, KEY);
+        unlock();
         reg::write(FEED, 1 << 31);
         reg::write(PROTECT, 0);
     }
@@ -53,7 +67,7 @@ pub fn feed() {
 pub fn stop() {
     // SAFETY: as in `start`.
     unsafe {
-        reg::write(PROTECT, KEY);
+        unlock();
         reg::write(FEED, 1 << 31);
         reg::write(CONFIG0, 0);
         reg::write(PROTECT, 0);

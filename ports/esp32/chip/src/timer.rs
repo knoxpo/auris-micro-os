@@ -56,26 +56,27 @@ pub unsafe fn set(us: u64) {
     });
 }
 
-/// Microseconds since the start. Both cores may call it at the same time, without a lock: the other core can
-/// copy the counter again in between, but never to an earlier time. So the halves belong together if the upper
-/// one is the same before and after.
+/// Microseconds since the start. Both cores may call it at the same time, without a lock.
 #[cfg(feature = "second-core")]
 #[inline(always)]
 pub fn now() -> u64 {
+    // Not closures, because nothing would promise that those are inlined.
+    #[inline(always)]
+    fn high() -> u32 {
+        // SAFETY: reading changes nothing.
+        unsafe { reg::read(HIGH) }
+    }
+    #[inline(always)]
+    fn low() -> u32 {
+        // SAFETY: as above.
+        unsafe { reg::read(LOW) }
+    }
     // SAFETY: only this module uses the timer.
     unsafe {
         reg::write(UPDATE, 1 << 31);
         while reg::read(UPDATE) & 1 << 31 != 0 {}
-        let mut high = reg::read(HIGH);
-        loop {
-            let low = reg::read(LOW);
-            let after = reg::read(HIGH);
-            if after == high {
-                return u64::from(high) << 32 | u64::from(low);
-            }
-            high = after;
-        }
     }
+    crate::two_cores::whole_time(high, low)
 }
 
 /// Microseconds since the start.

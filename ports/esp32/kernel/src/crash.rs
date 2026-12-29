@@ -154,7 +154,12 @@ pub fn on_panic(info: &PanicInfo) -> ! {
     record.add(format_args!("{}", info.message()));
     #[cfg(feature = "second-core")]
     if cpu::number() == 1 {
-        record.add(format_args!(" (core 0 ran {:?})", running()));
+        let mut note = Text::<48>::EMPTY;
+        let _ = write!(note, " (core 0 ran {:?})", running());
+        // All of it or nothing. An address at the end of the message is worth more.
+        if record.message.as_str().len() + note.as_str().len() <= record.message.bytes().len() {
+            record.add(format_args!("{}", note.as_str()));
+        }
     }
     leave(&mut record, "panic in thread")
 }

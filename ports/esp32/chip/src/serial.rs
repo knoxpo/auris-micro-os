@@ -60,6 +60,8 @@ pub struct Lost {
 /// Throws away old input and starts receiving. `Source::SERIAL` must already lead to
 /// [`on_interrupt`].
 pub fn start() {
+    #[cfg(feature = "second-core")]
+    crate::second_core::only_core_0();
     // SAFETY: only this module uses the receiver of UART0.
     unsafe {
         reg::write(INT_ENABLE, 0);
@@ -79,6 +81,8 @@ pub fn start() {
 /// Takes a byte straight from the hardware, if there is one. Only for a program that never calls
 /// [`start`], such as the bootloader.
 pub fn poll() -> Option<u8> {
+    #[cfg(feature = "second-core")]
+    crate::second_core::only_core_0();
     (waiting() != 0).then(take_from_fifo)
 }
 

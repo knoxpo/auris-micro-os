@@ -42,6 +42,8 @@ pub mod serial;
 pub mod signed_start;
 #[cfg(target_arch = "xtensa")]
 pub mod timer;
+#[cfg(any(test, all(target_arch = "xtensa", feature = "second-core")))]
+mod two_cores;
 #[cfg(target_arch = "xtensa")]
 pub mod watchdog;
 #[cfg(target_arch = "xtensa")]
@@ -81,7 +83,10 @@ pub mod reg {
     /// # Safety
     /// `address` must be a register that may be read now.
     #[inline(always)]
+    #[cfg_attr(feature = "second-core", track_caller)]
     pub unsafe fn read(address: usize) -> u32 {
+        #[cfg(feature = "second-core")]
+        crate::second_core::check_register(address);
         // SAFETY: promised by the caller.
         unsafe { (address as *const u32).read_volatile() }
     }
@@ -89,7 +94,10 @@ pub mod reg {
     /// # Safety
     /// `address` must be a register, and `value` must be valid for it now.
     #[inline(always)]
+    #[cfg_attr(feature = "second-core", track_caller)]
     pub unsafe fn write(address: usize, value: u32) {
+        #[cfg(feature = "second-core")]
+        crate::second_core::check_register(address);
         // SAFETY: promised by the caller.
         unsafe { (address as *mut u32).write_volatile(value) }
     }

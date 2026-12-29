@@ -4,7 +4,7 @@
 //! static STACK: SecondCoreStack<4096> = SecondCoreStack::new();
 //! static SUM: AtomicU32 = AtomicU32::new(0);
 //!
-//! fn work(cx: SecondCoreCx) -> ! {
+//! fn work(_cx: SecondCoreCx) -> ! {
 //!     loop { SUM.fetch_add(1, Relaxed); }
 //! }
 //!
@@ -23,7 +23,8 @@
 //! Core 1 stands still while flash is written, up to about 24 ms for each erase. A panic or a fault on either core
 //! stops both, and leaves one crash record. For one on core 1, its thread is `"core 1"`.
 //!
-//! Not there yet: nothing notices if core 1 hangs, except the next flash window. Keep it out of a product until
+//! Not there yet: nothing notices if core 1 hangs in a loop. It still stands still for flash writes then. Only a core 1
+//! that masks all interrupts is noticed, at the next flash write. Keep it out of a product until
 //! the board has shown what `proposals/second-core.md` lists, above all fault 3.15 of the chip.
 
 use core::{
@@ -72,14 +73,16 @@ impl SecondCoreCx {
 }
 
 static WORK: AtomicUsize = AtomicUsize::new(0);
-static STACK: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+/// Address and size of the stack. Not called a stack, because `auris build` would count it as one.
+static STACK_PLACE: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 
 /// Starts core 1 with `work`, and returns once it runs. Other threads go on meanwhile. `work` is a function and
 /// not a closure, so it can take nothing with it that belongs to a thread. It cannot be stopped, except by a crash
 /// or a restart.
 ///
 /// # Panics
-/// If it was called before, if this chip has only one core, or if core 1 does not run after 1 second.
+/// If it was called before, if this chip has only one core, if core 1 does not run after 1 second, inside a flash
+/// window, or if the program has connected `Source::SOFTWARE[1]`, which core 1 needs from here on.
 pub fn start<const N: usize>(
     cx: &ThreadCx,
     stack: &'static SecondCoreStack<N>,
@@ -93,8 +96,8 @@ pub fn start<const N: usize>(
     assert!(efuse::has_second_core(), "this chip has only one core");
     let bottom = stack.0.get().cast::<u8>();
     WORK.store(work as usize, Relaxed);
-    STACK[0].store(bottom as usize, Relaxed);
-    STACK[1].store(N, Relaxed);
+    STACK_PLACE[0].store(bottom as usize, Relaxed);
+    STACK_PLACE[1].store(N, Relaxed);
     // SAFETY: only the first call gets here, in a thread. The type of the stack has the alignment, and nothing
     // else can use its content.
     unsafe {
@@ -119,7 +122,7 @@ fn on_core_1() -> ! {
 
 /// The most that core 1 has ever used of its stack. Both are 0 before [`start`].
 pub fn stack_use() -> StackUse {
-    let [bottom, size] = [0, 1].map(|i| STACK[i].load(Relaxed));
+    let [bottom, size] = [0, 1].map(|i| STACK_PLACE[i].load(Relaxed));
     let untouched = (0..size)
         // SAFETY: inside the stack. Racing with core 1 can only give a stale count.
         .take_while(|&i| unsafe { ((bottom + i) as *const u8).read_volatile() } == FILL)

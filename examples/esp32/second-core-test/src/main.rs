@@ -7,14 +7,16 @@
 //! scripts/run.sh second-core-test 300 "second core tests done"
 //! ```
 //!
-//! The emulator runs the cores in turns, and it does not mind a core that reads flash while it is written. So
-//! there it shows that the steps are right, and not that the chip works with them.
+//! The emulator runs the cores in turns of 100 ms, and it does not mind a core that reads flash while it is written.
+//! So there it shows that the steps are right, and not that the chip works with them. The cores never fail at the
+//! same moment there, so two tests hold the first one up until the second has failed too.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
 
 use core::{
     arch::asm,
+    fmt,
     hint::black_box,
     panic::PanicInfo,
     sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst},
@@ -25,9 +27,11 @@ use auris_chip_esp32::{
     TEST_SECTOR,
     console::Console,
     cpu,
-    flash::RomFlash,
+    flash::{RomFlash, running_slot},
+    interrupt::Source,
+    random,
     reset::{self, Reset},
-    timer, watchdog,
+    second_core as chip, timer, watchdog,
 };
 use auris_crash::{Kind, Record};
 use auris_kernel::*;
@@ -36,7 +40,7 @@ use auris_kernel_esp32::{
     flash::WindowedFlash,
     second_core::{self, SecondCoreCx, SecondCoreStack},
 };
-use auris_runtime_esp32::println;
+use auris_runtime_esp32::{interrupt, println};
 
 mod mistakes;
 
@@ -55,19 +59,34 @@ enum Order {
     Beat,
     Count,
     ReadClock,
+    /// Reads the clock until [`WRAPPED`], while core 0 sets it to just before its lower half wraps.
+    ReadWraps,
+    /// Adds up what is at [`PAGE`], through the cache.
+    ReadPage,
     Panic,
     ReadNull,
     CallKernel,
     CallDriver,
+    CallRandom,
+    CallSlot,
+    CallWatchdog,
     Overflow,
     MaskAll,
     Restart,
     PanicAt,
+    ClaimAndPanic,
+    PanicSecond,
 }
 static ORDER: AtomicU32 = AtomicU32::new(Order::Beat as u32);
 /// Counts what core 1 has done of an order that ends.
 static DONE: AtomicU32 = AtomicU32::new(0);
 static BEAT: AtomicU32 = AtomicU32::new(0);
+/// The same for core 0, while it waits for core 1 to fail.
+static BEAT_0: AtomicU32 = AtomicU32::new(0);
+static WRAPPED: AtomicBool = AtomicBool::new(false);
+static PAGE_SUM: AtomicU32 = AtomicU32::new(0);
+/// The first core to fail has said so, and still lets the other one run.
+static CLAIMED: AtomicBool = AtomicBool::new(false);
 static WRONG: AtomicU32 = AtomicU32::new(0);
 static WHO: AtomicU32 = AtomicU32::new(0);
 static SUM: AtomicU32 = AtomicU32::new(0);
@@ -108,8 +127,18 @@ fn work(cx: SecondCoreCx) -> ! {
                 last = now;
             }
             done();
+        } else if is(Order::ReadWraps) {
+            while !WRAPPED.load(SeqCst) {
+                if !near_wrap(timer::now()) {
+                    WRONG.fetch_add(1, SeqCst);
+                }
+            }
+            done();
+        } else if is(Order::ReadPage) {
+            PAGE_SUM.store(page_sum(), SeqCst);
+            done();
         } else if is(Order::Panic) {
-            panic!("core 1 on purpose, {}", black_box(2));
+            panic!("core 1 on purpose, {}", OtherCore(&BEAT_0));
         } else if is(Order::ReadNull) {
             // SAFETY: nothing is at this address, so the processor reports the read.
             let nothing = unsafe { black_box(4 as *const u32).read_volatile() };
@@ -120,6 +149,15 @@ fn work(cx: SecondCoreCx) -> ! {
         } else if is(Order::CallDriver) {
             Console::send_together(b"x");
             unreachable!("a driver took a call from core 1");
+        } else if is(Order::CallRandom) {
+            let _ = black_box(random::word());
+            unreachable!("core 1 got a random number");
+        } else if is(Order::CallSlot) {
+            black_box(running_slot());
+            unreachable!("core 1 has read the page table of core 0");
+        } else if is(Order::CallWatchdog) {
+            watchdog::feed();
+            unreachable!("core 1 has fed the watchdog");
         } else if is(Order::Overflow) {
             deeper(0);
             unreachable!("the overflow was not noticed");
@@ -133,7 +171,12 @@ fn work(cx: SecondCoreCx) -> ! {
         } else if is(Order::Restart) {
             watchdog::reset();
         } else if is(Order::PanicAt) {
-            panic_at("core 1");
+            panic_at("core 1", 0);
+        } else if is(Order::ClaimAndPanic) {
+            claim_and_panic("core 1");
+        } else if is(Order::PanicSecond) {
+            while !CLAIMED.load(SeqCst) {}
+            panic!("core 1 did not wait");
         }
     }
 }
@@ -169,10 +212,72 @@ fn deeper(depth: u32) -> u32 {
     deeper(depth + 1) + here[3]
 }
 
-fn panic_at(who: &str) -> ! {
-    while (timer::now() as u32).wrapping_sub(PANIC_AT.load(SeqCst)) as i32 >= 0 {}
-    while ((timer::now() as u32).wrapping_sub(PANIC_AT.load(SeqCst)) as i32) < 0 {}
+/// Panics at [`PANIC_AT`], or a few microseconds later or earlier.
+fn panic_at(who: &str, offset: i32) -> ! {
+    let left = || (timer::now() as u32).wrapping_sub(PANIC_AT.load(SeqCst)) as i32 - offset;
+    while left() >= 0 {}
+    while left() < 0 {}
     panic!("both at once, {who} was first");
+}
+
+/// Is the first to fail, but stops the other core only after a while. That one fails too in this time, and has to
+/// wait then instead of leaving a record of its own.
+fn claim_and_panic(who: &str) -> ! {
+    let first = chip::claim();
+    CLAIMED.store(true, SeqCst);
+    wait(LONG_US);
+    panic!("{who} failed first: {first}");
+}
+
+/// Longer than two turns of a core in the emulator. The watchdog gives a crash 2 seconds.
+const LONG_US: u64 = 250_000;
+
+fn wait(us: u64) {
+    let start = timer::now();
+    while timer::now() - start < us {}
+}
+
+/// Says in the message of a panic whether the other core, which counts here, really stands still. The message is put
+/// together after that core was stopped.
+struct OtherCore(&'static AtomicU32);
+impl fmt::Display for OtherCore {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let before = self.0.load(SeqCst);
+        wait(LONG_US);
+        let still = before != 0 && self.0.load(SeqCst) == before;
+        f.write_str(if still {
+            "and the other core stands still"
+        } else {
+            "BUT THE OTHER CORE RUNS"
+        })
+    }
+}
+
+/// Where the lower half of the clock begins again.
+const WRAP: u64 = 1 << 32;
+/// A time from two halves that do not belong together is wrong by 71 minutes.
+fn near_wrap(now: u64) -> bool {
+    now.abs_diff(WRAP) < 60_000_000
+}
+
+/// Core 1 sees the sector for tests here, through its cache. No program is large enough to use this page.
+const PAGE: usize = 0x3F40_0000 + 63 * 0x1_0000 + TEST_SECTOR.start as usize % 0x1_0000;
+const PAGE_WORDS: usize = 64;
+/// The entry for it in the page table of core 1.
+const PAGE_ENTRY: *mut u32 = (0x3FF1_2000 + 4 * 63) as *mut u32;
+/// Bit 3 of this register says whether the cache of core 1 is on.
+const CACHE_1: *const u32 = 0x3FF0_0058 as *const u32;
+
+fn cache_1_is_on() -> bool {
+    // SAFETY: reading the register changes nothing, and only core 0 calls this.
+    unsafe { CACHE_1.read_volatile() & 1 << 3 != 0 }
+}
+
+fn page_sum() -> u32 {
+    (0..PAGE_WORDS)
+        // SAFETY: core 0 has mapped the page, and any content is valid.
+        .map(|i| unsafe { (PAGE as *const u32).add(i).read_volatile() })
+        .fold(0, |sum: u32, word| sum.rotate_left(1).wrapping_add(word))
 }
 
 /// Gives core 1 an order, and waits until it has done it.
@@ -220,14 +325,16 @@ struct Step {
     record: Option<(&'static str, &'static str)>,
 }
 enum End {
+    /// The thread `tests` calls this before it starts core 1.
+    Before(fn(&ThreadCx) -> !),
     /// Core 1 does this.
     Core1(Order),
     /// The thread `tests` calls this, while core 1 runs from flash.
     Core0(fn(&ThreadCx) -> !),
 }
-use End::{Core0, Core1};
+use End::{Before, Core0, Core1};
 
-static STEPS: [Step; 13] = [
+static STEPS: [Step; 20] = [
     // This one runs the tests that survive before it ends.
     Step {
         name: "a restart by core 0",
@@ -242,17 +349,23 @@ static STEPS: [Step; 13] = [
     Step {
         name: "a panic on core 1",
         end: Core1(Order::Panic),
-        record: Some(("core 1", "core 1 on purpose, 2 (core 0 ran \"")),
+        record: Some((
+            "core 1",
+            "core 1 on purpose, and the other core stands still (core 0 ran \"",
+        )),
     },
     Step {
         name: "a panic on core 0 while core 1 runs",
-        end: Core0(|_| panic!("core 0 on purpose, {}", black_box(3))),
-        record: Some(("tests", "core 0 on purpose, 3")),
+        end: Core0(|_| panic!("core 0 on purpose, {}", OtherCore(&BEAT))),
+        record: Some((
+            "tests",
+            "core 0 on purpose, and the other core stands still",
+        )),
     },
     Step {
         name: "a fault on core 1",
         end: Core1(Order::ReadNull),
-        record: Some(("core 1", "address 0x00000004")),
+        record: Some(("core 1", "address 0x00000004, at 0x4")),
     },
     Step {
         name: "a fault on core 0 while core 1 runs",
@@ -271,7 +384,55 @@ static STEPS: [Step; 13] = [
     Step {
         name: "core 1 calls a driver",
         end: Core1(Order::CallDriver),
-        record: Some(("core 1", "core 1 cannot use the kernel, a driver")),
+        // The line is that of the driver, not of the check.
+        record: Some(("core 1", "console.rs:")),
+    },
+    Step {
+        name: "core 1 asks for a random number",
+        end: Core1(Order::CallRandom),
+        record: Some(("core 1", "random.rs:")),
+    },
+    Step {
+        name: "core 1 asks for the slot",
+        end: Core1(Order::CallSlot),
+        record: Some(("core 1", "flash.rs:")),
+    },
+    Step {
+        name: "core 1 feeds the watchdog",
+        end: Core1(Order::CallWatchdog),
+        record: Some(("core 1", "watchdog.rs:")),
+    },
+    Step {
+        name: "the program raises the interrupt of core 1",
+        end: Core0(|_| {
+            Source::SOFTWARE[1].raise();
+            unreachable!("core 1 lost its interrupt");
+        }),
+        record: Some(("tests", "core 1 has Source::SOFTWARE[1] for itself")),
+    },
+    Step {
+        name: "the program has the interrupt of core 1 before it starts",
+        end: Before(|cx| {
+            // Works as long as core 1 has not started.
+            static CAME: AtomicBool = AtomicBool::new(false);
+            interrupt::connect(Source::SOFTWARE[1], interrupt::Level::One, || {
+                Source::SOFTWARE[1].clear();
+                CAME.store(true, SeqCst);
+            });
+            Source::SOFTWARE[1].raise();
+            while !CAME.load(SeqCst) {}
+            second_core::start(cx, &STACK_1, work);
+            unreachable!("core 1 took an interrupt of the program");
+        }),
+        record: Some(("tests", "core 1 needs Source::SOFTWARE[1]")),
+    },
+    Step {
+        name: "core 1 is started inside a flash window",
+        end: Before(|cx| {
+            flash_window(cx, || second_core::start(cx, &STACK_1, work));
+            unreachable!("core 1 started while flash was in use");
+        }),
+        record: Some(("tests", "core 1 cannot start inside a flash window")),
     },
     Step {
         name: "core 1 does not park for a flash window",
@@ -291,14 +452,21 @@ static STEPS: [Step; 13] = [
         record: Some(("tests", "core 1 has already started")),
     },
     Step {
-        name: "both cores panic at once",
+        name: "core 0 fails while core 1 reports",
         end: Core0(|_| {
-            // Reads the clock twice, so that core 1 sees the time before the order.
-            PANIC_AT.store(timer::now() as u32 + 20_000, SeqCst);
-            ORDER.store(Order::PanicAt as u32, SeqCst);
-            panic_at("core 0")
+            ORDER.store(Order::ClaimAndPanic as u32, SeqCst);
+            while !CLAIMED.load(SeqCst) {}
+            panic!("core 0 did not wait");
         }),
-        record: Some(("", "both at once, core")),
+        record: Some(("core 1", "core 1 failed first: true")),
+    },
+    Step {
+        name: "core 1 fails while core 0 reports",
+        end: Core0(|_| {
+            ORDER.store(Order::PanicSecond as u32, SeqCst);
+            claim_and_panic("core 0")
+        }),
+        record: Some(("tests", "core 0 failed first: true")),
     },
     // The last two need parts of the chip that the emulator does not have.
     Step {
@@ -319,9 +487,17 @@ static STEPS: [Step; 13] = [
         record: Some(("tests", "no sign of life")),
     },
 ];
-/// After the steps, core 1 starts this many times more. The cores take turns to restart the chip.
+/// The last two need parts of the chip that the emulator does not have.
+const OVERRUN: usize = STEPS.len() - 2;
+const HANG: usize = STEPS.len() - 1;
+
+/// After the steps, core 1 starts this many times more. In turn, core 0 restarts the chip, core 1 does, and both
+/// panic at once, each time a little further apart.
 fn restarts() -> u32 {
-    if reset::emulated() { 4 } else { 20 }
+    if reset::emulated() { 6 } else { 60 }
+}
+fn panics_at_once(step: u32) -> bool {
+    step as usize >= STEPS.len() && (step - STEPS.len() as u32) % 3 == 2
 }
 
 static TESTS: Thread = {
@@ -335,6 +511,16 @@ static URGENT: Thread = {
 };
 
 fn tests(cx: ThreadCx) -> ! {
+    if let Some(Step {
+        name,
+        end: Before(end),
+        ..
+    }) = STEPS.get(step() as usize)
+    {
+        println!("     next: {name}");
+        Console::flush();
+        end(&cx);
+    }
     // SAFETY: only for tests on this chip, and core 1 has not started.
     let blocked = unsafe { (0x3FF0_005C as *const u32).read_volatile() };
     let begin = cx.now();
@@ -349,7 +535,15 @@ fn tests(cx: ThreadCx) -> ! {
         if !runs {
             check("core 1 starts again and again", false);
         }
-        if step % 2 == 0 {
+        if panics_at_once(step) {
+            // Reads the clock twice, so that core 1 sees the time before the order.
+            PANIC_AT.store(timer::now() as u32 + 20_000, SeqCst);
+            ORDER.store(Order::PanicAt as u32, SeqCst);
+            // Otherwise the urgent thread often runs at that moment.
+            cpu::mask();
+            panic_at("core 0", (step / 3 % 7) as i32 - 3);
+        }
+        if (step - STEPS.len() as u32) % 3 == 0 {
             watchdog::reset();
         }
         ORDER.store(Order::Restart as u32, SeqCst);
@@ -367,17 +561,63 @@ fn tests(cx: ThreadCx) -> ! {
     // Everything is out before something fails.
     Console::flush();
     match step.end {
-        Core0(end) => end(&cx),
+        Core0(end) | Before(end) => end(&cx),
         Core1(order) => {
+            BEAT_0.store(1, SeqCst);
             ORDER.store(order as u32, SeqCst);
+            // Not asleep, so that it shows whether core 1 stops it.
             loop {
-                cx.sleep(Duration::from_millis(100));
+                BEAT_0.fetch_add(1, SeqCst);
             }
         }
     }
 }
 
+/// Both cores read the clock while its lower half wraps, again and again. Returns how often core 0 read a wrong time.
+fn wrap_again_and_again() -> u32 {
+    // The other core has to copy the clock between two reads of this one, with the wrap in between. In the emulator,
+    // that needs a change of turns there, and on the board a chance of less than a microsecond.
+    let (rounds, around) = if reset::emulated() {
+        (12, 60_000)
+    } else {
+        (50_000, 20)
+    };
+    let mut wrong = 0;
+    // The kernel must not see the clock go back. So nothing else runs on this core until the last wrap is over.
+    let held = cpu::mask();
+    for _ in 0..rounds {
+        // SAFETY: only for this test.
+        unsafe { timer::set(WRAP - around) };
+        loop {
+            let now = timer::now();
+            if !near_wrap(now) {
+                wrong += 1;
+            } else if now >= WRAP + around {
+                break;
+            }
+        }
+    }
+    // The emulator loses an alarm that the clock jumps over, and the kernel waits for one.
+    timer::set_alarm(0);
+    // SAFETY: from `mask` above.
+    unsafe { cpu::restore(held) };
+    wrong
+}
+
 fn survive(cx: &ThreadCx) {
+    // First, because `main` has set the clock to shortly before the wrap, and the kernel has not seen a later time.
+    let wrong = WRONG.load(SeqCst);
+    let mut wrong_0 = u32::from(cx.now().as_micros() >= WRAP);
+    let read = order_and_wait(cx, Order::ReadWraps, || {
+        wrong_0 += wrap_again_and_again();
+        WRAPPED.store(true, SeqCst);
+    });
+    let wrong_1 = WRONG.load(SeqCst) - wrong;
+    println!("     {wrong_0} wrong times on core 0, {wrong_1} on core 1");
+    let ok = read && wrong_0 == 0 && wrong_1 == 0;
+    check("both read the clock while its lower half wraps", ok);
+    WRONG.store(wrong, SeqCst);
+
     let counted = order_and_wait(cx, Order::Count, add);
     let sum = SUM.load(SeqCst);
     check("both cores add to one number", counted && sum == 2 * ADDS);
@@ -396,20 +636,32 @@ fn survive(cx: &ThreadCx) {
     });
     let ok = read && back == 0 && WRONG.load(SeqCst) == wrong;
     check("the clock never goes back while both read it", ok);
-    // `main` has set the clock to just before this.
-    while cx.now().as_micros() >> 32 == 0 {
-        cx.sleep(Duration::from_millis(1));
-    }
-    check(
-        "both read the clock past 32 bits",
-        order_and_wait(cx, Order::ReadClock, || ()) && WRONG.load(SeqCst) == wrong,
-    );
 
     // The handler that parks core 1 comes at any of its instructions, so this is many times.
     let windows = if reset::emulated() { 10 } else { 5000 };
     let still = (0..windows).filter(|_| stands_still(cx)).count();
     println!("     core 1 stood still in {still} of {windows} flash windows");
     check("core 1 stands still in a flash window", still == windows);
+
+    // As far as a program can see it from outside: whether the steps in `park` and `unpark` are done at all.
+    let on = cache_1_is_on();
+    let on_inside = flash_window(cx, cache_1_is_on);
+    check(
+        "the cache of core 1 is off in a flash window, and on after it",
+        on && !on_inside && cache_1_is_on(),
+    );
+
+    let ok = flash_window(cx, || {
+        let ok = flash_window(cx, beat_stands_still);
+        // The end of the inner one must not let core 1 go on.
+        ok && beat_stands_still() && !cache_1_is_on()
+    });
+    let beat = BEAT.load(SeqCst);
+    cx.sleep(Duration::from_millis(5));
+    check(
+        "core 1 stands still to the end of the outer one of two windows",
+        ok && cache_1_is_on() && BEAT.load(SeqCst) != beat,
+    );
 
     // SAFETY: every other user of flash goes through a `WindowedFlash` too.
     let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
@@ -424,6 +676,10 @@ fn survive(cx: &ThreadCx) {
         same &= read == data;
     }
     check("flash holds what was written while core 1 ran", same);
+    check(
+        "core 1 reads through its cache what was just written",
+        cache_is_fresh(cx, &mut flash),
+    );
     let ok = BEAT.load(SeqCst) != before && WRONG.load(SeqCst) == wrong;
     check("core 1 went on between, and calculated right", ok);
 
@@ -469,16 +725,47 @@ fn urgent(cx: ThreadCx) -> ! {
     }
 }
 
-/// Opens a flash window, and looks whether core 1 goes on in there. In the emulator, each core has turns of 100 ms, so
-/// it has to look for longer than one.
+/// Writes a sector that core 1 sees through its cache, again and again with other content. What the cache still holds
+/// from the time before would be wrong.
+#[inline(never)]
+fn cache_is_fresh(cx: &ThreadCx, flash: &mut WindowedFlash) -> bool {
+    // SAFETY: nobody uses this page of the address space, and core 1 stands still with its cache off.
+    let map = |page: u32| {
+        flash_window(cx, || unsafe {
+            let before = PAGE_ENTRY.read_volatile();
+            PAGE_ENTRY.write_volatile(page);
+            before
+        })
+    };
+    let before = map(TEST_SECTOR.start / 0x1_0000);
+    let mut fresh = true;
+    for round in 0..4u32 {
+        let words: [u32; PAGE_WORDS] = core::array::from_fn(|i| mix(i as u32 + round * 256));
+        let mut data = [0; 4 * PAGE_WORDS];
+        for (bytes, word) in data.chunks_mut(4).zip(words) {
+            bytes.copy_from_slice(&word.to_le_bytes());
+        }
+        flash.erase_sector(TEST_SECTOR.start).unwrap();
+        flash.program(TEST_SECTOR.start, &data).unwrap();
+        let sum = words
+            .iter()
+            .fold(0, |sum: u32, &word| sum.rotate_left(1).wrapping_add(word));
+        fresh &= order_and_wait(cx, Order::ReadPage, || ()) && PAGE_SUM.load(SeqCst) == sum;
+    }
+    map(before);
+    fresh
+}
+
+/// Opens a flash window, and looks whether core 1 goes on in there.
 fn stands_still(cx: &ThreadCx) -> bool {
-    flash_window(cx, || {
-        let before = BEAT.load(SeqCst);
-        let us = if reset::emulated() { 120_000 } else { 50 };
-        let start = timer::now();
-        while timer::now() - start < us {}
-        BEAT.load(SeqCst) == before
-    })
+    flash_window(cx, beat_stands_still)
+}
+
+/// In the emulator, each core has turns of 100 ms, so it has to look for longer than one.
+fn beat_stands_still() -> bool {
+    let before = BEAT.load(SeqCst);
+    wait(if reset::emulated() { 120_000 } else { 50 });
+    BEAT.load(SeqCst) == before
 }
 
 fn main() -> ! {
@@ -509,13 +796,11 @@ fn main() -> ! {
         look_back(ended, new);
     }
     let next = step();
-    let hang = STEPS.len() as u32 - 1;
-    if next == hang - 1 && reset::emulated() {
-        println!(
-            "skip {}: the emulator does not watch addresses",
-            STEPS[11].name
-        );
-        println!("skip {}: the emulator has no RTC watchdog", STEPS[12].name);
+    let hang = HANG as u32;
+    if next == OVERRUN as u32 && reset::emulated() {
+        let [overrun, hangs] = [OVERRUN, HANG].map(|step| STEPS[step].name);
+        println!("skip {overrun}: the emulator does not watch addresses");
+        println!("skip {hangs}: the emulator has no RTC watchdog");
         // SAFETY: as above.
         unsafe { (&raw mut KEPT.step).write_volatile(hang + 1) };
     }
@@ -523,8 +808,8 @@ fn main() -> ! {
         finish(next);
     }
     if next == 0 {
-        // SAFETY: only for this test, and the kernel has not started. The upper half changes after about 3 s.
-        unsafe { timer::set((1 << 32) - 3_000_000) };
+        // SAFETY: only for this test, and the kernel has not started.
+        unsafe { timer::set(WRAP - 10_000_000) };
     }
     static THREADS: [&Thread; 2] = [&TESTS, &URGENT];
     // Long enough for the tests that survive, and short enough for the step that hangs.
@@ -535,7 +820,12 @@ fn main() -> ! {
 /// Checks what the last step has left behind.
 fn look_back(ended: u32, new: Option<Record>) {
     let (name, wanted, hang) = match STEPS.get(ended as usize) {
-        Some(step) => (step.name, step.record, ended as usize == STEPS.len() - 1),
+        Some(step) => (step.name, step.record, ended as usize == HANG),
+        None if panics_at_once(ended) => (
+            "both cores panic at once",
+            Some(("", "both at once, core")),
+            false,
+        ),
         None => ("a restart", None, false),
     };
     let reason = if hang {
@@ -547,14 +837,21 @@ fn look_back(ended: u32, new: Option<Record>) {
         && match (&new, wanted) {
             (None, None) => true,
             (Some(r), Some((thread, message))) => {
-                // The message ends with that, unless a long one leaves no room.
-                let on_1 = r.thread.as_str() == "core 1";
+                // For core 1, the message ends with the thread of core 0, unless there is no room for all of that.
+                let (on_1, text) = (r.thread.as_str() == "core 1", r.message.as_str());
+                let note = " (core 0 ran \"";
+                let whole = text.contains(note) && text.ends_with("\")");
+                let no_room =
+                    !text.contains(" (core") && text.len() + note.len() + "urgent\")".len() > 120;
                 r.kind == if hang { Kind::Watchdog } else { Kind::Panic }
                     && (thread.is_empty() || r.thread.as_str() == thread)
-                    && r.message.as_str().contains(message)
+                    && text.contains(message)
                     && (hang || r.stack.size == 4096 && (1..=4096).contains(&r.stack.used))
-                    && (r.message.as_str().contains("(core 0 ran") == on_1
-                        || r.message.as_str().len() > 100)
+                    && if on_1 {
+                        whole || no_room
+                    } else {
+                        !text.contains(note)
+                    }
             }
             _ => false,
         };

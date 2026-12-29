@@ -23,6 +23,7 @@ pub fn number() -> usize {
 
 /// Runs `work` with every interrupt of level 1 to 5 masked. Keep it to a few instructions.
 #[inline(always)]
+#[cfg_attr(feature = "second-core", track_caller)]
 pub fn masked<R>(work: impl FnOnce() -> R) -> R {
     #[cfg(feature = "second-core")]
     crate::second_core::only_core_0();
@@ -39,6 +40,7 @@ pub fn masked<R>(work: impl FnOnce() -> R) -> R {
 /// Masks level 1 to 3, as the kernel's critical sections do, for code that cannot pass a closure.
 /// Returns the state for [`restore`].
 #[inline(always)]
+#[cfg_attr(feature = "second-core", track_caller)]
 pub fn mask() -> u32 {
     #[cfg(feature = "second-core")]
     crate::second_core::only_core_0();

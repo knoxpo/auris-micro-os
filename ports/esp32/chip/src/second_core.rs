@@ -4,13 +4,14 @@
 //! **Only core 0 uses the registers from 3FF00000 to 3FF1EFFF.** If both cores do at the same time,
 //! an access can get lost, which is fault 3.16 in Espressif's list. So core 0 does all the work here,
 //! and core 1 answers through RAM. Core 1 only touches them once it has stopped core 0 for good.
+//! `reg::read` and `reg::write` check that for every register of this chip that Auris uses.
 //!
 //! Where the facts are from: `[IDF]` is the source of ESP-IDF v5.4, `[PAC]` the register list `esp32`
 //! 0.43.0, `[HAL]` the source of esp-hal 1.3.0. They were not compared with the reference manual yet.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 
-use crate::{clock, cpu, interrupt::Source, reg, reset, timer, watchdog};
+use crate::{clock, cpu, interrupt::Source, reg, reset, timer, two_cores, watchdog};
 
 /// Bit 0 holds core 1 in reset, and is set after a reset of the chip. [IDF], [PAC]
 const RESET: usize = 0x3FF0_002C;
@@ -32,7 +33,8 @@ const CACHE_MASK_0: usize = 0x3FF0_0044;
 /// The flash pages of core 0 and core 1, and how many entries each table has. [IDF]
 const PAGE_TABLES: [usize; 2] = [0x3FF1_0000, 0x3FF1_2000];
 const PAGES: usize = 2048;
-/// The interrupt routes of core 1, one for each source. [PAC]
+/// The interrupt routes of core 0 and core 1, one for each source. [PAC]
+const ROUTES_0: usize = 0x3FF0_0104;
 const ROUTES: usize = 0x3FF0_0218;
 const SOURCES: usize = 69;
 /// The line that stands for no interrupt, because the timer inside the core has it. [IDF]
@@ -51,7 +53,11 @@ const ROM_CACHE_FLUSH: usize = 0x4000_9A14;
 
 /// The interrupt line that parks core 1. It has level 4, so `cpu::mask` on core 1 does not hold it up.
 pub const PARK_LINE: u32 = 25;
-const PARK_REQUEST: Source = Source::SOFTWARE[1];
+/// The request that raises it, with its place in the table of routes and its register. [PAC] Programs know it as this
+/// source, and [`check_source`] keeps them away from it.
+const PARK_SOURCE: Source = Source::SOFTWARE[1];
+const PARK_ROUTE: usize = 4 * 25;
+const PARK_REQUEST: usize = 0x3FF0_00E0;
 
 /// Core 1 has 1 second to start, and 10 ms to park.
 pub const START_US: u64 = 1_000_000;
@@ -79,10 +85,10 @@ pub static PARK: Park = Park {
 static RELEASED: AtomicBool = AtomicBool::new(false);
 /// Core 1 takes the interrupt that parks it.
 static UP: AtomicBool = AtomicBool::new(false);
-/// Which core crashes or restarts the chip, as one of [`MARKS`]. Not a small number, because the crash may
-/// have come from overwritten memory.
+/// Which core crashes or restarts the chip, as one of `two_cores::MARKS`.
 static ENDING: AtomicU32 = AtomicU32::new(0);
-const MARKS: [u32; 2] = [0xE4D0_C0E0, 0xE4D1_C0E1];
+/// How many flash windows are open, one inside another. Only the thread that has opened them changes it.
+static WINDOWS: AtomicU32 = AtomicU32::new(0);
 
 /// Whether core 1 was let go. It stays so until a crash or a restart.
 pub fn is_released() -> bool {
@@ -103,7 +109,24 @@ pub fn set_up() {
 ///
 /// # Safety
 /// Once, on core 0, in a thread. `entry` must be in RAM, and need no stack.
+///
+/// # Panics
+/// Inside a flash window, or if the program already uses the interrupt that core 1 needs.
 pub unsafe fn release(entry: usize) {
+    assert!(
+        WINDOWS.load(SeqCst) == 0,
+        "core 1 cannot start inside a flash window"
+    );
+    let lines: u32;
+    // SAFETY: reading both changes nothing.
+    let line = unsafe {
+        core::arch::asm!("rsr.intenable {0}", out(reg) lines);
+        reg::read(ROUTES_0 + PARK_ROUTE) & 31
+    };
+    assert!(
+        lines >> line & 1 == 0,
+        "core 1 needs Source::SOFTWARE[1], but the program has connected it"
+    );
     // SAFETY: core 1 is still in reset, so nobody else uses its cache, tables and routes. The page
     // table of core 0 never changes after the bootloader.
     unsafe {
@@ -121,8 +144,8 @@ pub unsafe fn release(entry: usize) {
         for source in 0..SOURCES {
             reg::write(ROUTES + 4 * source, NO_LINE);
         }
-        PARK_REQUEST.clear();
-        reg::write(ROUTES + 4 * PARK_REQUEST.number(), PARK_LINE);
+        reg::write(PARK_REQUEST, 0);
+        reg::write(ROUTES + PARK_ROUTE, PARK_LINE);
     }
     // SAFETY: as above. Nothing gets in between, so a flash window finds core 1 either in reset or on its
     // way to an answer.
@@ -147,20 +170,23 @@ pub unsafe fn release(entry: usize) {
 }
 
 /// Stops core 1 in RAM and switches its cache off, for as long as flash is written. Does nothing if
-/// core 1 was never let go. Core 0 calls it, with thread switches held back: that way only one thread at a
-/// time can be between this and [`unpark`].
+/// core 1 was never let go, or inside another window. Core 0 calls it, with thread switches held back: that way
+/// only one thread at a time can be between this and [`unpark`].
 ///
 /// # Panics
 /// If core 1 does not answer within 10 ms. It gets 1 second while it still starts, and in the emulator. Only
 /// code that masks every interrupt can cause that.
 pub fn park() {
-    if !is_released() {
+    let around = WINDOWS.load(SeqCst);
+    WINDOWS.store(around + 1, SeqCst);
+    if around != 0 || !is_released() {
         return;
     }
     let ticket = PARK.request.load(SeqCst).wrapping_add(1);
     let start = timer::now();
     PARK.request.store(ticket, SeqCst);
-    PARK_REQUEST.raise();
+    // SAFETY: only this module uses the request.
+    unsafe { reg::write(PARK_REQUEST, 1) };
     // SAFETY: reading the state changes nothing. 1 means that no fetch is on its way.
     while PARK.answer.load(SeqCst) != ticket || unsafe { state() } != 1 {
         let took = timer::now() - start;
@@ -171,14 +197,19 @@ pub fn park() {
             "core 1 did not park in time, so flash cannot be used"
         );
     }
-    PARK_REQUEST.clear();
-    // SAFETY: core 1 stays in RAM until `unpark`.
-    unsafe { reg::write(CACHE_CONTROL, reg::read(CACHE_CONTROL) & !CACHE_ENABLE) };
+    // SAFETY: as above, and core 1 stays in RAM until `unpark`.
+    unsafe {
+        reg::write(PARK_REQUEST, 0);
+        reg::write(CACHE_CONTROL, reg::read(CACHE_CONTROL) & !CACHE_ENABLE);
+    }
 }
 
-/// Lets core 1 go on after [`park`]. Its cache starts empty, because flash may have changed.
+/// Lets core 1 go on after [`park`], at the end of the outermost window. Its cache starts empty, because flash
+/// may have changed.
 pub fn unpark() {
-    if !is_released() {
+    let around = WINDOWS.load(SeqCst) - 1;
+    WINDOWS.store(around, SeqCst);
+    if around != 0 || !is_released() {
         return;
     }
     // SAFETY: core 1 is still in RAM.
@@ -189,9 +220,10 @@ pub fn unpark() {
     PARK.go.store(PARK.request.load(SeqCst), SeqCst);
 }
 
-/// Whether one core crashes or restarts the chip, and has stopped the other one.
-pub fn is_ending() -> bool {
-    ENDING.load(SeqCst) != 0
+/// Marks the crash or restart as that of this core. False if the other core was first. Then this core must do
+/// nothing more. [`take_over`] calls it. Alone, it is only for a test of what the second one does.
+pub fn claim() -> bool {
+    two_cores::claim(&ENDING, cpu::number())
 }
 
 /// Stops the other core for good, for a crash or a restart, and gives the rest 2 seconds. If both cores
@@ -201,16 +233,14 @@ pub fn is_ending() -> bool {
 pub fn take_over() {
     // SAFETY: masks everything, for good.
     unsafe { core::arch::asm!("rsil {0}, 5", out(reg) _) };
-    let me = cpu::number();
-    let before = ENDING.compare_exchange(0, MARKS[me], SeqCst, SeqCst);
-    if before == Err(MARKS[1 - me]) {
+    if !claim() {
         loop {
             core::hint::spin_loop();
         }
     }
     // First, in case anything below fails. [IDF] has the same order.
     watchdog::start(2);
-    if me == 0 {
+    if cpu::number() == 0 {
         if is_released() {
             // Better than the pattern: it leaves nothing behind for the next start, and a core that is
             // stopped inside `s32c1i` could keep a part of the RAM locked. [IDF]
@@ -234,6 +264,9 @@ pub fn take_over() {
             reg::read(STALL_LOW);
         }
     }
+    // Again, now that this core is alone. Until just now, the other one could feed the watchdog, and lock its registers
+    // in the middle of the first start.
+    watchdog::start(2);
 }
 
 /// Resets the chip. Core 1 is in reset or runs this, and core 0 must run again in the end.
@@ -270,18 +303,50 @@ unsafe extern "C" fn last_step() -> ! {
 }
 
 /// Ends the program if core 1 uses what is made for core 0. Masking interrupts keeps nobody away there: the
-/// other core goes on. After a crash the other core stands still, so then it is allowed.
+/// other core goes on. Once core 1 has failed or restarts the chip, it stops core 0, so then it is allowed.
 #[inline(always)]
+#[track_caller]
 pub fn only_core_0() {
-    if cpu::number() == 1 && !is_ending() {
-        refuse();
+    if cpu::number() == 1 {
+        refuse_core_1();
+    }
+}
+
+/// [`only_core_0`] for the registers of fault 3.16.
+#[inline(always)]
+#[track_caller]
+pub(crate) fn check_register(address: usize) {
+    if (0x3FF0_0000..0x3FF1_F000).contains(&address) {
+        only_core_0();
+    }
+}
+
+/// Ends the program if it uses the request that stops core 1. Raised by anybody else, core 1 would stand still, or a
+/// flash write would lose its stop.
+#[inline(always)]
+#[track_caller]
+pub(crate) fn check_source(source: Source) {
+    if source == PARK_SOURCE && is_released() {
+        refuse_source();
     }
 }
 
 #[cold]
 #[inline(never)]
-fn refuse() -> ! {
-    panic!("core 1 cannot use the kernel, a driver or flash");
+#[track_caller]
+fn refuse_source() -> ! {
+    panic!("core 1 has Source::SOFTWARE[1] for itself");
+}
+
+/// Apart, so that each check is only three instructions. In RAM, because `last_step` gets here with the cache off.
+#[cold]
+#[inline(never)]
+#[track_caller]
+#[unsafe(link_section = ".rwtext.auris.refuse_core_1")]
+fn refuse_core_1() {
+    if two_cores::is_refused(ENDING.load(SeqCst)) {
+        panic!("core 1 cannot use the kernel, a driver or flash");
+    }
 }
 
 /// # Safety
