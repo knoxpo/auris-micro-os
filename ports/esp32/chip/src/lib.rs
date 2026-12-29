@@ -76,6 +76,8 @@ compile_error!(
 pub use cut_points::hooked::{flash, serial, watchdog};
 #[cfg(all(feature = "cut-points", feature = "signed-start"))]
 compile_error!("the tests with cut-points have no signed start");
+#[cfg(all(feature = "cut-points", feature = "sleep"))]
+compile_error!("the tests with cut-points have no sleep");
 
 /// The layout that this bootloader or program is built for.
 pub const FLASH: FlashLayout = if cfg!(feature = "nano") {

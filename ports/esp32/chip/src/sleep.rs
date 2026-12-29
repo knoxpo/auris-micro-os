@@ -186,6 +186,10 @@ mod registers {
 
     /// The slot of the program that slept, if this start is a wake-up.
     pub fn woken() -> Option<Slot> {
+        // The bootloader of these tests has no room for a fast start, and no program in them sleeps.
+        if cfg!(feature = "cut-points") {
+            return None;
+        }
         // SAFETY: reading changes nothing.
         let note = unsafe { reg::read(NOTE_REGISTER) };
         match reset::reason() {
