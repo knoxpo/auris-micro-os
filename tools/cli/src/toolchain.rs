@@ -15,6 +15,7 @@ use std::{
 };
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
     choice::{self, By, Choice, PREFIX, Tool, Wanted},
@@ -158,7 +159,8 @@ impl Toolchain {
     }
 
     /// What Cargo does not look at: it compiles again for another Rust compiler, but not for another
-    /// GCC. The files of the GCC are here too, because one can be replaced in its place.
+    /// GCC. The files of the GCC count too, because one can be replaced in its place. It is a digest,
+    /// because the path can have the name of a person in it.
     pub fn identity(&self) -> String {
         let mut text = format!(
             "{}\n{}\n",
@@ -176,7 +178,8 @@ impl Toolchain {
                 changed.map_or(0, |t| t.as_nanos())
             );
         }
-        text
+        let digest = Sha256::digest(text.as_bytes());
+        digest.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     fn cargo(&self, folder: &Path) -> Command {

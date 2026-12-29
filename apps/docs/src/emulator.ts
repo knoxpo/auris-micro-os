@@ -411,14 +411,15 @@ function auris(args: string[], shell: Shell): Answer {
       const lines = [
         check('rustup'),
         check('Rust', '1.100.1'),
-        check('ESP32 compiler', '1.100.0.0'),
-        check('ESP32 linker'),
-        check('espflash', '4.7.0'),
+        check('ESP32 compiler', '1.100.0.0, from the Auris release'),
+        check('ESP32 linker', 'GCC 16.1.0_20260609'),
+        check('espflash', '4.7.0, from the Auris release'),
         check('C linker'),
       ];
       if (shell.inside)
         lines.push(
           check('project settings', `profile micro, target ${TARGET}`),
+          check('plain Cargo', 'uses the same compiler'),
           check('Auris source'),
           check('Auris release', 'local copy in ~/auris-micro-os'),
         );

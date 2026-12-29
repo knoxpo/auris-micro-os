@@ -430,7 +430,8 @@ fn show_makers(made: &Value, toolchain: &Toolchain) {
 fn drop_what_others_made(toolchain: &Toolchain, target: &Path, out: &Path) -> Result<(), Failure> {
     let file = out.join(MADE_WITH);
     let now = toolchain.identity();
-    if fs::read_to_string(&file).is_ok_and(|before| before == now) {
+    let before = fs::read_to_string(&file);
+    if before.as_ref().is_ok_and(|before| *before == now) {
         return Ok(());
     }
     let folders = [
@@ -439,9 +440,14 @@ fn drop_what_others_made(toolchain: &Toolchain, target: &Path, out: &Path) -> Re
     ];
     let old: Vec<_> = folders.iter().filter(|folder| folder.exists()).collect();
     if !old.is_empty() {
-        output::print_error(
-            "The compiler or its GCC is not the one of the last build, so everything for the chip is built again",
-        );
+        output::print_error(match before {
+            Ok(_) => {
+                "The compiler or its GCC is not the one of the last build, so everything for the chip is built again"
+            }
+            Err(_) => {
+                "Nothing says which compiler made the last build, so everything for the chip is built again"
+            }
+        });
     }
     for folder in old {
         fs::remove_dir_all(folder)

@@ -55,6 +55,10 @@ If the program has [log messages](../sdk/log.md), a line `log texts` names the f
 # * Writes flash.bin | The start of flash with both, checked with the bootloader's own code
 ```
 
+## Which compiler
+
+The project, or this computer, can name another version of the ESP32 compiler or of espflash than the Auris release. Each build then shows the version and who chose it. If the compiler or its GCC is not the one of the last build, everything for the chip is built again. [Versions of the tools](tools.md) has the rest.
+
 ## Packages that it refuses
 
 These stop the build with exit code 1, before anything is compiled and before a build script runs:

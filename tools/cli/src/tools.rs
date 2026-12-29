@@ -45,7 +45,7 @@ pub fn list(_: &Options, json: bool) -> Result<String, Failure> {
     let used: Vec<_> = TOOLS.into_iter().map(used).collect::<Result<_, _>>()?;
     let sized: Vec<_> = there
         .iter()
-        .map(|tool| (tool, size(&tool.folder)))
+        .map(|tool| (tool, size(&real(&tool.folder))))
         .collect();
     let is_used = |tool: &There| {
         let folder = used[tool.tool as usize].1.as_ref();

@@ -26,6 +26,7 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | [`auris add`](add.md) | Adds a package to the project, after showing what it brings |
 | [`auris publish`](publish.md) | Puts a package into a private registry |
 | [`auris doctor`](doctor.md) | Checks the tools, the project and, if you want, the board |
+| [`auris tools list`, `use`, `remove`](tools.md) | Shows, chooses and removes versions of the compiler and espflash |
 | `auris completion` | Prints the script for [the Tab key](#the-tab-key) |
 
 ```states From an idea to a running board. Choose a state to see the commands

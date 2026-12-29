@@ -172,6 +172,7 @@
           "title": "Commands",
           "pages": [
             "cli/setup",
+            "cli/tools",
             "cli/new",
             "cli/build",
             "cli/flash",

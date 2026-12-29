@@ -26,9 +26,23 @@ esac
 full=$(git rev-parse --verify --quiet "$commit^{commit}") ||
   fail "this copy of the repository does not have the commit $commit. Get it with: git fetch origin $commit"
 commit=$full
+# Only the pinned versions count here, whatever this computer has chosen.
+unset AURIS_ESP32_COMPILER AURIS_ESPFLASH RUSTUP_TOOLCHAIN
+check_esp || exit 1
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/auris-same-image-XXXXXX")
 work=$(cd "$work" && pwd -P)
+
+# The compiler has both its names in a rustup of its own. An older commit asks for `esp`, and there that
+# can be another version on this computer.
+toolchains=${RUSTUP_HOME:-$HOME/.rustup}/toolchains
+compiler=$(cd "$toolchains/$ESP" && pwd -P)
+mkdir -p "$work/rustup/toolchains"
+for toolchain in "$toolchains/$RUST_VERSION"-*; do ln -s "$toolchain" "$work/rustup/toolchains"; done
+for name in esp "auris-esp32-$XTENSA_VERSION-gcc-$XTENSA_GCC_VERSION"; do
+  ln -s "$compiler" "$work/rustup/toolchains/$name"
+done
+export RUSTUP_HOME=$work/rustup AURIS_HOME=$work/auris-home
 
 # Makes a project for each example, builds it, and leaves the images in <folder>/images.
 # Usage: build <folder>
@@ -109,7 +123,7 @@ if [ "$mode" = record ]; then
     echo "scripts/same_image_test.sh check"
     echo "settings commit: $commit"
     echo "settings computer: $(uname -sm)"
-    echo "settings compiler: $(rustc +esp --version)"
+    echo "settings compiler: $(rustc "+$ESP" --version)"
     echo "settings $(espflash --version)"
     cat "$work/hashes"
   } >"$file"

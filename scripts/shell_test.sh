@@ -21,7 +21,7 @@ built=target/esp32/xtensa-esp32-none-elf/release
 work=$PWD/target/shell-test/$layout
 rm -rf "$work"
 mkdir -p "$work"
-size=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-size | head -1)
+size=$ESP_GCC/xtensa-esp32-elf-size
 # Usage: make <name> [option for Cargo]
 make() {
   build_esp32 -p auris-bootloader-esp32 -p example-esp32-shell-test $layout_args "${@:2}"

@@ -49,6 +49,7 @@ The parts of a program follow each other in flash without gaps, so every new byt
 | `unnamed_flash_bytes` | Flash that belongs to no package |
 | `drivers` | `name` of each driver in the board file, and the `devices` that ask for it |
 | `optional_code` | For radio, ADC, update and battery: `name`, `compiled`, `found` and `asked_by` |
+| `tools` | The compiler and espflash that made the image: `name`, `version`, `gcc`, `chosen_by`, `without_override`, `override` and `tested`. [Who decides](tools.md#who-decides) explains `chosen_by` |
 
 ## How it counts
 

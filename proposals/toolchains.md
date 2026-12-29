@@ -1,6 +1,7 @@
 # Proposal: several versions of the tools side by side
 
-Status: proposed on 29 December 2026, not agreed. Nothing of it is built.
+Status: proposed on 29 December 2026, and its open decisions are not agreed. Step 1 is built with the recommendations below.
+Steps 2 and 3 are not built.
 [What was tried](#what-was-tried) was done by hand, on one Mac.
 
 Today there is one ESP32 compiler on a computer, the toolchain `esp` of rustup. If its version is not the one

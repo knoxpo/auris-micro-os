@@ -18,7 +18,7 @@ export AURIS_HOME=$work/auris-home
 
 fail() { echo "FAILED: $*"; exit 1; }
 
-# `auris build` has to find the linker itself, so take away what export-esp.sh has set.
+# `auris build` has to find the linker itself, so take away what env.sh has set.
 plain_path=$(tr : '\n' <<<"$PATH" | grep -v xtensa-esp-elf | paste -sd : -)
 if PATH=$plain_path command -v xtensa-esp32-elf-gcc; then fail "the linker is still in PATH"; fi
 # In a home folder of its own, so that it does not find a private registry of this computer.
@@ -105,7 +105,7 @@ no_paths_in_report() {
   if grep -F -e "$HOME" -e "$repo" "$result/report.json"; then fail "the report has a path of this computer"; fi
 }
 no_paths_in_report
-cargo check --all-targets --locked
+cargo_esp check --all-targets --locked
 
 # The flash contents are what scripts/run.sh would write for this program.
 built=xtensa-esp32-none-elf/release
@@ -146,7 +146,7 @@ auris build
 no_paths "$result/flash.bin"
 no_paths "$CARGO_TARGET_DIR/$built/device"
 # Cargo notices that only the board file has changed.
-cargo check --locked
+cargo_esp check --locked
 sed -i.bak 's/light/lamp/' boards/device.toml
 refuses 1 "no field \`light\` on type"
 # A program cannot drive a pin that belongs to a driver.
@@ -155,7 +155,7 @@ refuses 1 "field \`pin\` of struct \`VoltageInput\` is private"
 sed -i.bak '$d' src/main.rs
 sed -i.bak 's/lamp/light/; s/23/34/' boards/device.toml
 refuses 1 "boards/device.toml:10: HW-001: output of light has to drive GPIO34"
-if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong board"; fi
+if out=$(cargo_esp check --locked 2>&1); then fail "Cargo accepted a wrong board"; fi
 grep -qF "boards/device.toml:10: HW-001: output of light has to drive GPIO34" <<<"$out" ||
   { echo "$out"; fail "wrong message from Cargo"; }
 rm boards/device.toml.bak src/main.rs.bak
@@ -216,9 +216,9 @@ used = {p["name"] for p in report["packages"] if p["in_image"]}
 assert len(drivers) == 4 and drivers <= used, (drivers, used)
 END
 # Cargo notices that only the calibration has changed.
-cargo check --locked
+cargo_esp check --locked
 sed -i.bak 's/^measured_mv = 4100/measured_mv = 0/' boards/calibration.toml
-if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong calibration"; fi
+if out=$(cargo_esp check --locked 2>&1); then fail "Cargo accepted a wrong calibration"; fi
 grep -qF "boards/calibration.toml:8: both voltages have to be higher" <<<"$out" ||
   { echo "$out"; fail "wrong message from Cargo"; }
 rm boards/calibration.toml boards/calibration.toml.bak
@@ -392,7 +392,7 @@ sensor 'c_code = true'
 mkdir -p "$work/bin" "$work/sysroot/xtensa-esp-elf/bin"
 cat >"$work/bin/rustup" <<END
 #!/bin/bash
-[ "\$*" != "run esp rustc --print=sysroot" ] || { echo "$work/sysroot"; exit; }
+[ "\$*" != "run $ESP rustc --print=sysroot" ] || { echo "$work/sysroot"; exit; }
 exec "$(PATH=$plain_path command -v rustup)" "\$@"
 END
 cat >"$work/sysroot/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc" <<END

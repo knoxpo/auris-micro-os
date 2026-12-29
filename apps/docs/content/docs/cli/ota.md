@@ -60,6 +60,8 @@ Builds the project and writes one file, `target/auris/<product>-<version>.ota`. 
 | `--sequence <N>` | The number of the release. No device checks it yet |
 | `--out <FILE>` | Where the release goes |
 
+Beside the release, it writes a file that ends in `.tools.json`, with the [versions of the tools](tools.md) that made the program. With `--file` nobody knows them, and it says so. The file is not signed, and no device reads it.
+
 A program that names no epoch takes no updates over the cable. Devices would install it, and could not be updated that way again. So without `--epoch` it is not signed. Give a number if you mean it, or if your program uses `auris-ota` directly.
 
 A program with the [shell](../sdk/shell.md) is refused, because whoever has the cable can use it. No option changes that.

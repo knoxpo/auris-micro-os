@@ -367,7 +367,25 @@ test_zsh() {
   # Uninstall leaves the files of others.
   mkdir -p "$folder/tools/espup-1" "$folder/tools/espflash-1" "$folder/tools/.download-1" "$folder/tools/cli"
   touch "$folder/tools/cli/mine" "$folder/export-esp.sh" "$folder/mine" "$folder/bin/mine" "$folder/shell.mine"
+  touch "$folder/tools.toml" "$folder/tools.lock"
+  # Compilers: two of Auris, one without its mark, and those of others in rustup.
+  local in_rustup=$home/.rustup/toolchains place
+  mkdir -p "$folder/toolchains/one" "$folder/toolchains/two" "$folder/toolchains/foreign" "$folder/toolchains/.download-1"
+  touch "$folder/toolchains/one/auris-tool.toml" "$folder/toolchains/two/auris-tool.toml"
+  mkdir -p "$in_rustup/esp" "$in_rustup/auris-esp32-folder" "$home/elsewhere"
+  touch "$in_rustup/esp/mine" "$in_rustup/auris-esp32-folder/mine" "$home/elsewhere/mine"
+  ln -s "$folder/toolchains/one" "$in_rustup/auris-esp32-1"
+  ln -s "$in_rustup/esp" "$in_rustup/auris-esp32-2"
+  ln -s "$home/elsewhere" "$in_rustup/auris-esp32-foreign"
+  ln -s "$home/elsewhere" "$in_rustup/auris-path-1"
   install 0 --uninstall
+  says "Removed the name auris-esp32-1 from rustup"
+  [ "$(ls "$in_rustup" | paste -sd ' ' -)" = "auris-esp32-folder auris-esp32-foreign esp" ] || fail "wrong toolchains left"
+  [ "$(ls -A "$folder/toolchains")" = foreign ] || fail "wrong compilers left"
+  for place in "$in_rustup/esp" "$in_rustup/auris-esp32-folder" "$home/elsewhere"; do
+    [ -f "$place/mine" ] || fail "$place of somebody else is not as it was"
+  done
+  rmdir "$folder/toolchains/foreign" "$folder/toolchains"
   says "rustup toolchain uninstall esp"
   says "holds other files"
   [ "$(cat "$home/.zshrc")" = mine=1 ] && [ -L "$home/.zshrc" ] || fail "wrong .zshrc"

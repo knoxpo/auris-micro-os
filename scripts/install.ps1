@@ -88,8 +88,37 @@
 
     if ($env:AURIS_UNINSTALL -eq '1') {
         Set-UserPath $bin $false
-        # What `auris setup` loaded into `tools`, and its settings in export-esp. All other files stay.
-        foreach ($path in 'bin\auris.exe', 'export-esp.sh', 'export-esp.ps1', 'shell.zsh', 'shell.bash') {
+        # The compilers that `auris setup` installed, and their names in rustup. A folder counts only with
+        # the mark of Auris in it, and a name only if it is a link that Auris made. All others stay.
+        $rustup = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
+        $names = Join-Path $rustup 'toolchains'
+        $compilers = Join-Path $auris 'toolchains'
+        if (Test-Path -LiteralPath $names) {
+            foreach ($link in @(Get-ChildItem -LiteralPath $names -Force | Where-Object { $_.Name -like 'auris-esp32-*' -or $_.Name -like 'auris-path-*' })) {
+                if (-not $link.LinkType) { continue }
+                $to = "$($link.Target)"
+                $own = $link.Name -like 'auris-path-*' -or $to -eq (Join-Path $names 'esp') -or
+                    $to.StartsWith("$compilers\", [StringComparison]::OrdinalIgnoreCase)
+                if (-not $own) { continue }
+                if (Get-Command rustup -ErrorAction SilentlyContinue) {
+                    foreach ($line in @(rustup override list)) {
+                        $path, $name = $line -split "`t", 2
+                        if ($name -and $name.Trim() -eq $link.Name) {
+                            rustup override unset --path ($path -replace ' \(not exist\)$', '') | Out-Null
+                        }
+                    }
+                }
+                # Only the link. Remove-Item in an old PowerShell can also empty the folder behind it.
+                [IO.Directory]::Delete($link.FullName, $false)
+            }
+        }
+        if (Test-Path -LiteralPath $compilers) {
+            Get-ChildItem -LiteralPath $compilers -Force |
+                Where-Object { $_.Name -like '.download-*' -or (Test-Path -LiteralPath (Join-Path $_.FullName 'auris-tool.toml')) } |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+        }
+        # What `auris setup` loaded into `tools`, and what this computer has chosen. All other files stay.
+        foreach ($path in 'bin\auris.exe', 'export-esp.sh', 'export-esp.ps1', 'tools.toml', 'tools.lock', 'shell.zsh', 'shell.bash') {
             $path = Join-Path $auris $path
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
         }
@@ -102,7 +131,7 @@
         if (Test-Path -LiteralPath $bin) {
             Get-ChildItem -LiteralPath $bin -Filter 'auris-old-*.exe' | Remove-Item -Force
         }
-        foreach ($folder in $bin, $tools, $auris) {
+        foreach ($folder in $bin, $tools, $compilers, $auris) {
             if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $folder -Force)) {
                 Remove-Item -LiteralPath $folder
             }
@@ -113,7 +142,8 @@
             Write-Host "Auris is removed from $auris"
         }
         Write-Host ''
-        Write-Host 'Rust and the ESP32 compiler stay, because other projects may use them. To remove the compiler:'
+        Write-Host 'Rust stays, and so does every toolchain that Auris did not install, because other projects may use them.'
+        Write-Host 'An older Auris installed its ESP32 compiler under the name esp. If nothing else uses that, remove it with:'
         Write-Host '  rustup toolchain uninstall esp'
         return
     }

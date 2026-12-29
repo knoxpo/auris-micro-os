@@ -62,4 +62,4 @@ If the cable comes off after the first of the two writes, the old bootloader may
 
 ## Without a new build
 
-`--no-build` writes the last build only if it still fits the project: the same name, version, profile and size, target and copy of Auris, and no change to `flash.bin`. It does not notice that you have changed the program since.
+`--no-build` writes the last build only if it still fits the project: the same name, version, profile and size, target and copy of Auris, and no change to `flash.bin`. It does not notice that you have changed the program since. It names the tools that made that build if the [choice](tools.md) is another one now.

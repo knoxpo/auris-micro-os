@@ -139,7 +139,8 @@ stand-in, such as the key that saves and an adapter that is unplugged.
 If something does not work, `auris doctor` checks the compilers, the linker, espflash and, inside
 a project, its settings and its Auris, and says how to fix what is wrong. With `--port` it also
 checks the board, which restarts it. It installs nothing, and works outside a project too.
-`auris setup` installs what is missing, and `auris setup --dry-run` only shows it.
+`auris setup` installs what is missing, and `auris setup --dry-run` only shows it. It never replaces a toolchain that is
+there. `auris tools list` shows [every version](apps/docs/content/docs/cli/tools.md) on the computer.
 
 macOS on Apple silicon is the only system where all this was tried. On Linux and on Windows x64,
 `setup`, `new`, `build` and `doctor` work on GitHub's computers. Nobody has used a board there yet, and on

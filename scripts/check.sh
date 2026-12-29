@@ -188,7 +188,7 @@ log_leaves_no_texts() {
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {
   local out
-  out=$(cargo +esp build --locked -p auris-chip-esp32 --target xtensa-esp32-none-elf \
+  out=$(cargo_esp build --locked -p auris-chip-esp32 --target xtensa-esp32-none-elf \
     -Zbuild-std=core --target-dir target/esp32 2>&1)
   if [ $? -eq 0 ] || ! grep -qF "Auris does not run without optimisation" <<<"$out"; then
     echo "$out"
@@ -201,7 +201,7 @@ refuses_unoptimised() {
 hosts() {
   local triple
   for triple in x86_64-pc-windows-msvc x86_64-unknown-linux-musl; do
-    RUSTFLAGS=-Dwarnings cargo +esp check --locked -p auris-cli --tests -Zbuild-std \
+    RUSTFLAGS=-Dwarnings cargo_esp check --locked -p auris-cli --tests -Zbuild-std \
       --target "$triple" --target-dir target/hosts || return
   done
 }

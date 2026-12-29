@@ -19,6 +19,11 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - `auris monitor` and `auris flash --monitor` show the first crash of a program that crashes right at its start. Before, they threw it away, because the program had restarted by then.
 - `auris build` writes the texts of log messages to `target/auris/log`, one file for each build. `auris monitor` and `auris flash --monitor` find them by the build ID, or with `--log-texts`. They never take the texts of another build, and a changed text gives a new build ID.
 - The build report lists the packages with C code. `auris build` refuses a package whose metadata does not say that it contains C, and says so if the C compiler is missing.
+- `auris setup` never replaces a toolchain that is there. Before, it replaced another version with the name `esp`. Now each version of the ESP32 compiler has its own folder and its own name in rustup, together with its GCC.
+- Several versions of the ESP32 compiler and of espflash work side by side. A project names its version, and one computer can choose another. `auris tools list`, `auris tools use` and `auris tools remove` show, choose and delete them. Each build and its report name what was used, and warn if this Auris was not tested with it. It was tried on one Mac, with copies of one compiler. See [versions of the tools](apps/docs/content/docs/cli/tools.md).
+- `auris build` builds everything for the chip again if the compiler or its GCC has changed.
+- `auris ota sign` writes a file `.tools.json` beside the release, which names the tools that made it.
+- The install scripts also remove the compilers that `auris setup` installed, and no others.
 
 ### Boards and drivers
 
