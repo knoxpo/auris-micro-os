@@ -2,14 +2,14 @@
 
 use core::fmt::{Result, Write};
 
-use crate::{Clock, Moment, Source, Utc, Zone};
+use crate::{Clock, Moment, Utc, Zone};
 
 /// Writes a line for the time, one for the place, and one for the last jump.
 pub fn show(out: &mut dyn Write, clock: &Clock, zone: Option<&Zone>, now: Moment) -> Result {
     let (Some(utc), Some(state)) = (clock.now(now), clock.state(now)) else {
         return out.write_str("time       unknown. Nothing has set it since the power came on\n");
     };
-    let by = name(state.source);
+    let by = state.source.name();
     write!(out, "time       {utc}, set by {by} ")?;
     span(out, state.ago_ms)?;
     out.write_str(" ago, within ")?;
@@ -19,7 +19,7 @@ pub fn show(out: &mut dyn Write, clock: &Clock, zone: Option<&Zone>, now: Moment
         local(out, zone, utc)?;
     }
     if let Some(jump) = clock.jump() {
-        let (from, to, by) = (jump.from, jump.to, name(jump.source));
+        let (from, to, by) = (jump.from, jump.to, jump.source.name());
         writeln!(out, "last jump  from {from} to {to}, by {by}")?;
     }
     Ok(())
@@ -34,17 +34,6 @@ fn local(out: &mut dyn Write, zone: &Zone, utc: Utc) -> Result {
     let (hours, minutes) = (minutes / 60, minutes % 60);
     let local = zone.local(utc);
     writeln!(out, "local      {local}, UTC{sign}{hours:02}:{minutes:02}")
-}
-
-/// As it goes into a sentence.
-pub(crate) fn name(source: Source) -> &'static str {
-    match source {
-        Source::Computer => "a computer",
-        Source::Phone => "a phone",
-        Source::ClockPart => "the clock part",
-        Source::Network => "a network",
-        Source::Program => "the program",
-    }
 }
 
 /// The two largest parts of it.

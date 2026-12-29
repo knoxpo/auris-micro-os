@@ -19,6 +19,8 @@ update = ["auris-start-esp32?/update"]
 # The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, so
 # `auris ota sign` refuses a program that uses it.
 shell = ["auris-start-esp32?/shell"]
+# The module `clock`, the time of day. `auris build` turns it on for a project with `[services.clock]`.
+clock = ["dep:auris-clock", "auris-start-esp32?/clock"]
 # The module `sleep`: deep sleep, waking by time and by buttons, data that survives, and wake locks. `auris build` turns
 # it on for a project with `[services.sleep]`.
 sleep = ["dep:auris-sleep", "auris-start-esp32?/sleep"]
@@ -56,6 +58,7 @@ required-features = ["sleep"]
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
+auris-clock = { workspace = true, optional = true }
 auris-crash.workspace = true
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true

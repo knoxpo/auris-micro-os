@@ -11,6 +11,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+auris-clock.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]

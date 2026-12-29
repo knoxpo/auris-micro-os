@@ -44,6 +44,7 @@ use crossterm::{
 };
 
 use crate::{
+    clock::Listener,
     monitor::{End, STOP, Until, lost},
     output::Failure,
     port, prompt,
@@ -202,6 +203,7 @@ fn save_all(view: &mut View) {
 struct Board<'a> {
     port: &'a Path,
     serial: Option<Serial>,
+    listener: Listener,
     next_try: Instant,
     /// Whether anything ever arrived.
     heard: bool,
@@ -214,6 +216,7 @@ impl<'a> Board<'a> {
         Self {
             port,
             serial: Some(serial),
+            listener: Listener::default(),
             next_try: Instant::now(),
             heard: false,
             problem: None,
@@ -228,12 +231,12 @@ impl<'a> Board<'a> {
             let Some(serial) = &mut self.serial else {
                 return self.try_again(view);
             };
-            match serial.read(&mut bytes) {
-                Ok(0) => return,
-                Ok(count) => {
+            match self.listener.read(serial, &mut bytes) {
+                Ok(None) => return,
+                Ok(Some(text)) => {
                     self.heard = true;
-                    until.look(&bytes[..count]);
-                    view.log.add(&bytes[..count]);
+                    until.look(&text);
+                    view.log.add(&text);
                 }
                 Err(e) => self.lose(view, &e),
             }
@@ -266,6 +269,7 @@ impl<'a> Board<'a> {
         match opened {
             Ok(serial) => {
                 (self.serial, self.problem) = (Some(serial), None);
+                self.listener = Listener::default();
                 view.connection = Connection::Connected;
                 view.log.note("connected again");
             }

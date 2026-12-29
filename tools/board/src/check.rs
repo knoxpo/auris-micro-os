@@ -2,6 +2,7 @@
 
 use crate::{
     Problem,
+    clock::Clock,
     drivers::{
         ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, IN_SLEEP, LOWER, PULL,
         Setting, UPPER,
@@ -17,6 +18,8 @@ use crate::{
 pub struct Board {
     pub buses: Vec<Bus>,
     pub devices: Vec<Device>,
+    /// `None` if the service is off.
+    pub clock: Option<Clock>,
     /// `None` if the service is off.
     pub power: Option<Power>,
     /// `None` if the service is off.
@@ -164,6 +167,7 @@ pub fn board(
     Some(Board {
         buses,
         devices,
+        clock: None,
         power: None,
         sleep: None,
     })

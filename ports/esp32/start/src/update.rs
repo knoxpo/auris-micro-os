@@ -73,17 +73,26 @@ pub fn with_shell(
     access: &crate::shell::Access,
 ) -> ! {
     let mut shell = auris_shell::Shell::new(access.product);
+    #[cfg(feature = "clock")]
+    let mut asks = crate::clock::Asks::new();
     run(cx, product, ready, |cx, input| {
+        let Some(input) = input else {
+            #[cfg(feature = "clock")]
+            asks.turn(cx);
+            return;
+        };
+        #[cfg(feature = "clock")]
+        asks.take(cx, input);
         crate::shell::take(&mut shell, cx, input);
     })
 }
 
-/// `beside` gets everything that arrives, also the requests of updates.
+/// `beside` gets everything that arrives, also the requests of updates. In between, it gets nothing.
 fn run(
     cx: ThreadCx,
     product: &Product,
     ready: fn() -> Result<(), NotReady>,
-    mut beside: impl FnMut(&ThreadCx, &Input),
+    mut beside: impl FnMut(&ThreadCx, Option<&Input>),
 ) -> ! {
     let Some(running) = running_slot() else {
         println!("this program runs from no slot, so it takes no updates");
@@ -119,9 +128,10 @@ fn run(
     let mut service = Service::new();
     let mut selected: Option<Instant> = None;
     loop {
+        beside(&cx, None);
         // After each request, the restart and less urgent threads get their turn.
         cable.read(&cx, |input| {
-            beside(&cx, &input);
+            beside(&cx, Some(&input));
             let Input::Frame(frame) = input else {
                 return true;
             };
@@ -149,6 +159,8 @@ fn run(
             selected = None;
         } else if cx.now() - *selected.get_or_insert(cx.now()) > BEFORE_RESTART && ready().is_ok() {
             println!("restarting with the new version");
+            #[cfg(feature = "clock")]
+            crate::clock::last_save(None);
             Console::flush();
             watchdog::reset()
         }

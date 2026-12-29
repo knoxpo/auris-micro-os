@@ -14,8 +14,7 @@ use auris_chip_esp32::{
     cpu,
     flash::{RomFlash, running_slot},
     pin::Pin,
-    radio,
-    reset::{self, Reset},
+    radio, reset,
     sleep::{self as chip, Ways},
     timer,
 };
@@ -91,7 +90,7 @@ static CABLE_UNTIL: AtomicU32 = AtomicU32::new(0);
 const AFTER_CABLE_SECONDS: u32 = 30;
 
 /// Something came over the cable.
-#[cfg(any(feature = "shell", feature = "update"))]
+#[cfg(any(feature = "shell", feature = "update", feature = "clock"))]
 pub(crate) fn note_cable() {
     CABLE_UNTIL.store(seconds() + AFTER_CABLE_SECONDS, Relaxed);
 }
@@ -184,7 +183,7 @@ static STATE: [[AtomicU32; HEAD + Steps::LEN.div_ceil(4)]; 2] =
 
 /// What the last start left, if the slow clock has gone on since then.
 fn last_steps() -> Option<Steps> {
-    if matches!(reset::reason(), Reset::PowerOn | Reset::BrownOut) {
+    if reset::slow_clock_restarted() {
         return None;
     }
     let mut bytes = [0; Steps::LEN];
@@ -260,6 +259,9 @@ pub fn sleep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
 
     warn();
     let rate = count().unwrap_or(Rate::nominal(150_000));
+    // Not below, because the first use of the clock can take 7 ms.
+    #[cfg(feature = "clock")]
+    crate::clock::begin();
     let last = last_steps();
     let woke_by_time = woken().is_some_and(|(time, _)| time);
     // What other threads have printed. Little can come after it.
@@ -296,6 +298,8 @@ pub fn sleep(cx: &ThreadCx, off: bool) -> Result<Infallible, Refusal> {
             let (wake, steps) = auris_sleep::plan(last, now, every, wake_in);
             alarm = wake;
             keep_steps(&steps);
+            #[cfg(feature = "clock")]
+            crate::clock::last_save(Some(rate));
         }
         Console::flush();
         // SAFETY: all of this was checked above, and interrupts are masked.

@@ -10,12 +10,12 @@ use auris_chip_esp32::{
     watchdog,
 };
 use auris_crash::Record;
-use auris_kernel::{Duration, MAX_THREADS, Priority, ThreadCx, current_index, find, info};
+use auris_kernel::{MAX_THREADS, Priority, ThreadCx, current_index, find, info};
 use auris_kernel_esp32::{crash, flash::WindowedFlash};
 use auris_link::Input;
 use auris_shell::{Activity, BUFFER, Device, NotChanged, Shell, State, Thread, latest_before};
 
-use crate::cable::Cable;
+use crate::cable::{Cable, send};
 
 /// The stack that the thread of [`over_cable`] needs.
 pub const STACK: usize = 4 * 1024;
@@ -26,9 +26,6 @@ pub struct Access {
     /// 1 to 32 visible ASCII characters. The prompt shows it.
     pub product: &'static str,
 }
-
-/// How long the send buffer needs for a quarter of its bytes.
-const PAUSE: Duration = Duration::from_millis(3);
 
 /// Answers commands that come over the cable, from a program on the computer or from a person at a
 /// serial terminal, who presses Enter first. Before that, it prints nothing.
@@ -42,8 +39,14 @@ pub fn over_cable(cx: ThreadCx, access: &Access) -> ! {
         cx.exit()
     };
     let mut shell = Shell::new(access.product);
+    #[cfg(feature = "clock")]
+    let mut asks = crate::clock::Asks::new();
     loop {
+        #[cfg(feature = "clock")]
+        asks.turn(&cx);
         cable.read(&cx, |input| {
+            #[cfg(feature = "clock")]
+            asks.take(&cx, &input);
             take(&mut shell, &cx, &input);
             true
         });
@@ -67,19 +70,6 @@ pub(crate) fn take(shell: &mut Shell, cx: &ThreadCx, input: &Input) {
             send(cx, bytes);
         }
     });
-}
-
-/// Nothing that another thread prints gets into the middle of these bytes.
-fn send(cx: &ThreadCx, bytes: &[u8]) {
-    // The buffer needs 11 ms to run empty. Less urgent threads can use that time.
-    for _ in 0..6 {
-        if Console::send_together(bytes) {
-            return;
-        }
-        cx.sleep(PAUSE);
-    }
-    // One of them prints without a pause, and fills the buffer again each time.
-    while !Console::send_together(bytes) {}
 }
 
 struct Chip<'a> {
@@ -132,6 +122,8 @@ impl Device for Chip<'_> {
     }
 
     fn restart(&mut self) {
+        #[cfg(feature = "clock")]
+        crate::clock::last_save(None);
         Console::flush();
         watchdog::reset()
     }
@@ -139,7 +131,16 @@ impl Device for Chip<'_> {
     #[cfg(feature = "sleep")]
     fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
         let uptime = self.uptime();
-        auris_shell::power(out, how_it_sleeps(), uptime, crate::sleep::locks)
+        auris_shell::power(out, how_it_sleeps(), uptime, crate::sleep::locks)?;
+        #[cfg(feature = "clock")]
+        crate::clock::show(out)?;
+        Ok(())
+    }
+
+    #[cfg(all(feature = "clock", not(feature = "sleep")))]
+    fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        out.write_str(auris_shell::NEVER_SLEEPS)?;
+        crate::clock::show(out)
     }
 
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {

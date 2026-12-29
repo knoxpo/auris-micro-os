@@ -1049,6 +1049,31 @@ fn a_program_with_a_shell_is_never_signed() {
     assert_ends(&run(&[&args[..], &more].concat()), 0, "Signed lamp 0.2.0");
 }
 
+/// Whoever has the cable could turn such a release back to a time that suits them.
+#[test]
+fn a_program_that_takes_the_time_from_the_cable_is_never_signed() {
+    let mark = b"\x01AurisClock\x01";
+    for (at, is_whole) in [
+        (1000, true),
+        (SIZE as usize - mark.len(), true),
+        (1000, false),
+    ] {
+        let mut program = device::image(2).to_vec();
+        program[at..at + mark.len()].copy_from_slice(mark);
+        program[at + 3] ^= u8::from(!is_whole);
+        write_program("clock.bin", &program);
+        let _making = MAKING.lock();
+        let args = ["ota", "sign", "--product", "lamp", "--file", "clock.bin"];
+        let more = ["--out", "takes-time.ota", "--epoch", "0"];
+        let output = in_folder(&[&args[..], &more].concat()).output().unwrap();
+        match is_whole {
+            true => assert_ends(&output, 1, "takes the time from whoever has the cable"),
+            false => assert_ends(&output, 0, "Signed lamp 0.2.0"),
+        }
+        assert_eq!(folder().join("takes-time.ota").exists(), !is_whole);
+    }
+}
+
 #[test]
 fn signing_is_exact_and_repeatable() {
     let release = |name: &str| fs::read(folder().join(name)).unwrap();

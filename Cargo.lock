@@ -28,6 +28,7 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-adc-voltage",
  "auris-async",
+ "auris-clock",
  "auris-crash",
  "auris-gpio-button",
  "auris-gpio-led",
@@ -86,6 +87,7 @@ name = "auris-board"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-chip-esp32",
+ "auris-clock",
  "toml_edit",
 ]
 
@@ -125,6 +127,7 @@ dependencies = [
  "auris-board",
  "auris-boot",
  "auris-chip-esp32",
+ "auris-clock",
  "auris-crash",
  "auris-link",
  "auris-ota",
@@ -313,6 +316,7 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
+ "auris-clock",
  "auris-crash",
  "auris-kernel",
  "auris-kernel-esp32",
@@ -961,6 +965,15 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-clock-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-start-esp32",
 ]
 
 [[package]]

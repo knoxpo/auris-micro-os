@@ -69,7 +69,7 @@ impl World {
             slept: 0,
         };
         self.clock = kept.map_or(Clock::UNKNOWN, |kept| {
-            Clock::resume(&kept, self.moment, self.ticks, RATE)
+            Clock::resume(&kept, self.moment, self.ticks, Some(RATE))
         });
     }
 
@@ -140,9 +140,9 @@ fn a_slow_clock_that_began_again_means_unknown() {
     world.offer(Source::Computer, 0, 1000).unwrap();
     let kept = world.clock.keep(world.moment, 1000, RATE).unwrap();
     let start = Moment::default();
-    assert!(!Clock::resume(&kept, start, 999, RATE).is_known());
-    assert!(Clock::resume(&kept, start, 1000, RATE).is_known());
-    assert!(!Clock::resume(&[0; LEN], start, 1000, RATE).is_known());
+    assert!(!Clock::resume(&kept, start, 999, Some(RATE)).is_known());
+    assert!(Clock::resume(&kept, start, 1000, Some(RATE)).is_known());
+    assert!(!Clock::resume(&[0; LEN], start, 1000, Some(RATE)).is_known());
 }
 
 #[test]
@@ -470,7 +470,7 @@ fn what_is_kept_comes_back() {
     world.offer(Source::Computer, 90_000, 700).unwrap();
     world.awake(DAY + 1);
     let kept = world.clock.keep(world.moment, 77, RATE).unwrap();
-    let mut back = Clock::resume(&kept, world.moment, 77, RATE);
+    let mut back = Clock::resume(&kept, world.moment, 77, Some(RATE));
     let again = back.keep(world.moment, 77, RATE).unwrap();
     // Only the allowance for the start is new.
     let differ: Vec<_> = (0..LEN).filter(|&at| kept[at] != again[at]).collect();

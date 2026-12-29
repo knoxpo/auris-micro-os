@@ -166,6 +166,8 @@ pub mod power;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
 
+#[cfg(feature = "clock")]
+pub mod clock;
 #[cfg(feature = "sleep")]
 pub mod sleep;
 /// Puts a static with the type [`sleep::Kept`] into the memory that deep sleep leaves on. Needs the feature

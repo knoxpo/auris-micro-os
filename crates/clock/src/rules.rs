@@ -29,6 +29,17 @@ impl Source {
         Self::Program,
     ];
 
+    /// As it goes into a sentence.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Computer => "a computer",
+            Self::Phone => "a phone",
+            Self::ClockPart => "the clock part",
+            Self::Network => "a network",
+            Self::Program => "the program",
+        }
+    }
+
     fn numbered(number: u8) -> Option<Self> {
         Self::ALL.into_iter().find(|s| *s as u8 == number)
     }
@@ -185,9 +196,14 @@ impl Clock {
 
     /// The time now. It can go back a little when it is corrected.
     pub fn now(&self, now: Moment) -> Option<Utc> {
+        Some(Utc::from_millis(self.set_at(now)?.utc_us / 1000))
+    }
+
+    #[inline(never)]
+    fn set_at(&self, now: Moment) -> Option<Set> {
         let mut then = *self;
         then.go_on(now);
-        then.set.map(|set| Utc::from_millis(set.utc_us / 1000))
+        then.set
     }
 
     /// The time at another moment of this start, in microseconds since the start.
@@ -201,9 +217,8 @@ impl Clock {
     }
 
     pub fn state(&self, now: Moment) -> Option<State> {
-        let mut then = *self;
-        then.go_on(now);
-        then.set.map(|set| State {
+        let set = self.set_at(now)?;
+        Some(State {
             source: set.source,
             ago_ms: (set.utc_us / 1000).saturating_sub(set.when),
             within_ms: set.within_us.div_ceil(1000),
@@ -236,7 +251,7 @@ impl Clock {
         let Some(set) = &mut self.set else { return };
         for (us, drift) in us.into_iter().zip(self.drift) {
             set.utc_us = (set.utc_us + us).saturating_add_signed(scaled(us as i64, drift.by));
-            set.within_us += (us * u64::from(drift.within)).div_ceil(MILLION);
+            set.within_us += part(us, drift.within);
         }
         if let Some(stretch) = &mut self.stretch {
             stretch.counted[AWAKE] += us[AWAKE];
@@ -255,8 +270,7 @@ impl Clock {
         let source = reading.source;
         let utc_us = reading.utc.as_millis() * 1000 + waited;
         // Nobody knows on which clock it waited.
-        let within_us = u64::from(reading.within_ms) * 1000
-            + (waited * u64::from(ASSUMED[SLOW].within)).div_ceil(MILLION);
+        let within_us = u64::from(reading.within_ms) * 1000 + part(waited, ASSUMED[SLOW].within);
         let new = Set {
             utc_us,
             within_us,
@@ -303,6 +317,7 @@ impl Clock {
         Ok(Change::Jumped(jump))
     }
 
+    #[inline(never)]
     fn begin_stretch(&mut self, new: &Set) {
         self.stretch = u16::try_from(new.within_us.div_ceil(1000))
             .ok()
@@ -339,9 +354,8 @@ impl Clock {
         let other = self.drift[1 - main];
         let by_clocks = (awake + slow) as i64 + scaled(rest as i64, other.by);
         let off = (passed_ms * 1000) as i64 - by_clocks;
-        let unknown = u64::from(stretch.within_ms) * 1000
-            + new.within_us
-            + (rest * u64::from(other.within)).div_ceil(MILLION);
+        let unknown =
+            u64::from(stretch.within_ms) * 1000 + new.within_us + part(rest, other.within);
         let found = Drift {
             by: (off * MILLION as i64 / counted as i64) as i32,
             within: (unknown * MILLION / counted) as u32 + CHANGES[main],
@@ -361,54 +375,44 @@ impl Clock {
     pub fn keep(&mut self, now: Moment, ticks: u64, rate: Rate) -> Option<[u8; LEN]> {
         self.go_on(now);
         let set = self.set?;
-        let seconds = |utc: Utc| (utc.as_millis() / 1000) as u32;
+        let seconds = |utc: Utc| utc.as_millis() / 1000;
         let jump = self.jump;
         let stretch = self.stretch.map(|s| (s, s.counted.map(|us| us / 1000)));
         let stretch = stretch.filter(|(_, ms)| ms.iter().all(|&ms| ms < u64::from(u32::MAX)));
 
         let mut bytes = [0; LEN];
         let mut at = 0;
-        let mut put = |part: &[u8]| {
-            bytes[at..at + part.len()].copy_from_slice(part);
-            at += part.len();
-        };
-        put(&ticks.to_le_bytes());
-        put(&set.utc_us.to_le_bytes());
-        put(&rate.to_bits().to_le_bytes());
-        put(&u32::try_from(set.within_us.div_ceil(1000))
-            .unwrap_or(u32::MAX)
-            .to_le_bytes());
-        put(&((set.when / 1000) as u32).to_le_bytes());
-        put(&[
-            set.source as u8 | jump.map_or(0, |jump| jump.source as u8) << 4,
-            u8::from(self.is_news),
-        ]);
-        put(&stretch.map_or(0, |(s, _)| s.within_ms).to_le_bytes());
+        let mut put = |length, value| put(&mut bytes, &mut at, length, value);
+        put(8, ticks);
+        put(8, set.utc_us);
+        put(4, rate.to_bits().into());
+        let within_ms = set.within_us.div_ceil(1000);
+        put(4, within_ms.min(u32::MAX.into()));
+        put(4, set.when / 1000);
+        let jumped = jump.map_or(0, |jump| jump.source as u8);
+        put(1, (set.source as u8 | jumped << 4).into());
+        put(1, self.is_news.into());
+        let (began, stretch_within, ms) =
+            stretch.map_or((0, 0, [0; 2]), |(s, ms)| (s.began, s.within_ms, ms));
+        put(2, stretch_within.into());
         for (drift, unit) in self.drift.into_iter().zip(UNIT) {
-            put(&((drift.by / unit) as i16).to_le_bytes());
-            put(&(drift.within.div_ceil(unit as u32) as u16).to_le_bytes());
+            put(2, (drift.by / unit) as u64);
+            put(2, drift.within.div_ceil(unit as u32).into());
         }
-        put(&stretch.map_or(0, |(s, _)| s.began).to_le_bytes());
-        for ms in stretch.map_or([0; 2], |(_, ms)| ms) {
-            put(&(ms as u32).to_le_bytes());
-        }
-        for utc in [jump.map(|j| j.from), jump.map(|j| j.to)] {
-            put(&utc.map_or(0, seconds).to_le_bytes());
-        }
+        put(8, began);
+        put(4, ms[0]);
+        put(4, ms[1]);
+        put(4, jump.map_or(0, |jump| seconds(jump.from)));
+        put(4, jump.map_or(0, |jump| seconds(jump.to)));
         Some(bytes)
     }
 
-    /// Goes on after a restart or deep sleep, with what [`keep`](Self::keep) wrote. `now`, `ticks` and `rate`
-    /// are of this start. Unknown if the slow clock has begun anew since then.
-    pub fn resume(bytes: &[u8; LEN], now: Moment, ticks: u64, rate: Rate) -> Self {
+    /// Goes on after a restart or deep sleep, with what [`keep`](Self::keep) wrote. `now` and `ticks` are
+    /// one moment of this start. `rate` is `None` if nobody has counted yet. The result is unknown if the slow clock
+    /// has begun anew since then.
+    pub fn resume(bytes: &[u8; LEN], now: Moment, ticks: u64, rate: Option<Rate>) -> Self {
         let mut at = 0;
-        let mut number = |length: usize| {
-            let part = &bytes[at..at + length];
-            at += length;
-            part.iter()
-                .rev()
-                .fold(0, |all, &byte| all << 8 | u64::from(byte))
-        };
+        let mut number = |length| number(bytes, &mut at, length);
         let before = number(8);
         let utc_us = number(8);
         let old_rate = Rate::from_bits(number(4) as u32);
@@ -452,7 +456,7 @@ impl Clock {
             is_news,
         };
         // The slow clock changes with the temperature, so the truth is between both.
-        let us = [old_rate, rate].map(|rate| rate.micros(passed));
+        let us = [old_rate, rate.unwrap_or(old_rate)].map(|rate| rate.micros(passed));
         clock.pass([0, us[0] / 2 + us[1] / 2]);
         clock
     }
@@ -462,6 +466,29 @@ impl Clock {
 const UNIT: [i32; 2] = [1, 4];
 const MILLION: u64 = 1_000_000;
 
+#[inline(never)]
 fn scaled(us: i64, millionths: i32) -> i64 {
     us * i64::from(millionths) / MILLION as i64
+}
+
+/// The same for how far off something can be, so rounded up.
+#[inline(never)]
+fn part(us: u64, millionths: u32) -> u64 {
+    (us * u64::from(millionths)).div_ceil(MILLION)
+}
+
+/// Writes the low bytes of a number at `at`, and moves that on. Both are kept out of their callers, or this and
+/// the next one would be in the program about twenty times.
+#[inline(never)]
+fn put(bytes: &mut [u8; LEN], at: &mut usize, length: usize, value: u64) {
+    bytes[*at..*at + length].copy_from_slice(&value.to_le_bytes()[..length]);
+    *at += length;
+}
+
+#[inline(never)]
+fn number(bytes: &[u8; LEN], at: &mut usize, length: usize) -> u64 {
+    let part = &bytes[*at..*at + length];
+    *at += length;
+    let add = |all, &byte| all << 8 | u64::from(byte);
+    part.iter().rev().fold(0, add)
 }

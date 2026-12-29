@@ -44,6 +44,7 @@ SECTIONS
   .rtc_slow (NOLOAD) : ALIGN(4)
   {
     *(.rtc_slow.auris)
+    *(.rtc_slow.clock)
     *(.rtc_slow.sleep)
     _kept_start = .;
     *(.rtc_slow.kept.*)

@@ -8,6 +8,7 @@ use auris_pack::Region;
 use crate::{
     board,
     build::{self, Image},
+    clock,
     commands::Options,
     monitor,
     output::{self, Failure, array, object, string},
@@ -73,6 +74,13 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             _ => "auris flash".into(),
         };
         write_all(&image, port, &again)?;
+    }
+    // With --monitor, the device asks for the time after its restart, and gets it.
+    if let (Ok(port), true) = (&port, image.takes_time())
+        && !dry_run
+        && !options.has("--monitor")
+    {
+        clock::after_flash(port);
     }
     let written = auris_pack::written(image.layout);
     let kept = auris_pack::kept(image.layout);

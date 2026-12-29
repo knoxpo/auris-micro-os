@@ -56,6 +56,11 @@ impl Image {
         auris_shell::is_in_image(&self.flash)
     }
 
+    /// Whether the program takes the time from the cable, by itself or beside its shell.
+    pub fn takes_time(&self) -> bool {
+        auris_clock::is_in_image(&self.flash)
+    }
+
     /// Whether the program is signed with a start key.
     fn is_signed(&self) -> bool {
         let boot = &self.layout.boot;
@@ -380,6 +385,9 @@ fn features(project: &Project, layout: &FlashLayout) -> Vec<String> {
     if let Some(sleep) = &project.files.board.sleep {
         let feature = if sleep.light { "light-sleep" } else { "sleep" };
         features.extend(["--features".into(), format!("auris/{feature}")]);
+    }
+    if project.files.board.clock.is_some() {
+        features.extend(["--features".into(), "auris/clock".into()]);
     }
     features
 }

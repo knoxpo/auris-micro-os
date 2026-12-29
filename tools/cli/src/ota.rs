@@ -140,6 +140,11 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
             "this program has a shell that is open to whoever has the cable, so it cannot be a release. Build it without the feature `shell` of `auris`, and without the thread that calls `shell::over_cable` or `update::with_shell`",
         ));
     }
+    if auris_clock::is_in_image(image) {
+        return Err(Failure::failed(
+            "this program takes the time from whoever has the cable, so it cannot be a release. Build it without the thread that calls `clock::over_cable`",
+        ));
+    }
     let epoch = epoch(given_epoch, image)?;
     let build: String = record.sha256[..8]
         .iter()

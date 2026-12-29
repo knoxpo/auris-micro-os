@@ -131,6 +131,18 @@ pub fn enough_power() -> bool {{
             found.light
         );
     }
+    let mut clock = String::new();
+    if let Some(found) = &board.clock {
+        let (some, none) = (
+            "::core::option::Option::Some",
+            "::core::option::Option::None",
+        );
+        let zone = match &found.time_zone {
+            Some(line) => format!("{some}(const {{ ::auris::clock::Zone::new({line:?}) }})"),
+            None => none.to_owned(),
+        };
+        let _ = write!(clock, "\n        ::auris::clock::__set_up({zone});");
+    }
     format!(
         "/// Everything that is connected to the chip. Made from {file:?}.
 #[allow(dead_code)]
@@ -145,7 +157,7 @@ impl Board {{
             ::core::sync::atomic::AtomicBool::new(false);
         if TAKEN.swap(true, ::core::sync::atomic::Ordering::AcqRel) {{
             return ::core::option::Option::None;
-        }}{sleep}{buses}
+        }}{sleep}{clock}{buses}
         ::core::option::Option::Some(Self {{{values}
         }})
     }}

@@ -71,6 +71,21 @@ pub fn reason() -> Reset {
     decode_reason((unsafe { reg::read(RESET_STATE) } & 0x3F) as u8)
 }
 
+/// Whether this start came with everything in the clock part set back, the slow clock too. So nothing that was
+/// kept with a time on that clock is right any more.
+#[cfg(target_arch = "xtensa")]
+pub fn slow_clock_restarted() -> bool {
+    // SAFETY: reading this register changes nothing.
+    resets_slow_clock((unsafe { reg::read(RESET_STATE) } & 0x3F) as u8)
+}
+
+/// Power or the reset pin, a low voltage, and the last stage of the RTC watchdog. The other two of its reasons
+/// leave the clock part as it is.
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+fn resets_slow_clock(code: u8) -> bool {
+    matches!(code, 0x01 | 0x0F | 0x10)
+}
+
 #[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
 fn decode_reason(code: u8) -> Reset {
     match code {
@@ -108,5 +123,13 @@ mod tests {
         assert_eq!(decode_reason(3), Reset::Software);
         assert_eq!(decode_reason(16), Reset::RtcWatchdog);
         assert_eq!(decode_reason(0), Reset::Unknown(0));
+    }
+
+    #[test]
+    fn knows_which_resets_stop_the_slow_clock() {
+        for code in 0..64 {
+            let expected = [0x01, 0x0F, 0x10].contains(&code);
+            assert_eq!(resets_slow_clock(code), expected, "{code}");
+        }
     }
 }

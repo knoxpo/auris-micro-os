@@ -2,8 +2,8 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, build, completion, crashes, doctor, explain, flash, inspect, monitor, new, ota,
-    output::Failure, recover, setup, shell, start_key, wiring,
+    IS_RELEASE, build, clock, completion, crashes, doctor, explain, flash, inspect, monitor, new,
+    ota, output::Failure, recover, setup, shell, start_key, wiring,
 };
 
 pub struct Command {
@@ -60,13 +60,17 @@ const SAVE: Flag = flag(
 );
 
 /// The first word of the commands that have two, and what they are about.
-pub const GROUPS: [(&str, &str); 3] = [
+pub const GROUPS: [(&str, &str); 4] = [
     ("board", "Check a board file, or start a new one"),
     (
         "inspect",
         "Show the pins, the memory, the crashes or the sleep of a project",
     ),
     ("ota", "Sign an update and send it, or recover a device"),
+    (
+        "time",
+        "Set the time of a device, or find the line of a time zone",
+    ),
 ];
 
 pub const COMMANDS: &[Command] = &[
@@ -192,6 +196,30 @@ if no shell answers or nobody knows if the command ran.",
         run: shell::run,
     },
     Command {
+        name: "time set",
+        about: "Give the device the time of this computer",
+        word: "",
+        details: "\
+Sends the time to the program that runs on the board, without a restart, and shows what the device
+did with it. `auris flash`, `auris monitor` and `auris shell` do this by themselves, so it is only
+for a device that runs already. The program needs `[services.clock]` in auris.toml, and the shell or
+a thread that calls `clock::over_cable`.",
+        options: &[PORT],
+        example: "auris time set",
+        run: clock::set,
+    },
+    Command {
+        name: "time zone",
+        about: "Print the time zone line for auris.toml",
+        word: "<place>",
+        details: "\
+Prints the line for a place such as Europe/Berlin, with its rule for summer time, from the database
+of this computer. Without <place>, it takes the time zone of this computer. It changes no file.",
+        options: &[],
+        example: "auris time zone Asia/Kolkata",
+        run: clock::zone,
+    },
+    Command {
         name: "board check",
         about: "Check what is wired to which pin",
         word: "<file>",
@@ -263,8 +291,9 @@ on trial, that ends the trial, and the old version comes back.",
         word: "",
         details: "\
 Asks the program that runs on the board: how it sleeps, how long it slept, what woke it, how
-late a deadline was at most, and which wake locks are held. It changes nothing. The program needs
-the feature `shell` of Auris. The question itself keeps the device awake for 30 seconds.
+late a deadline was at most, and which wake locks are held. With `[services.clock]` it also shows
+the time, and the device gets that of this computer. It changes nothing else. The program needs the
+feature `shell` of Auris. The question itself keeps the device awake for 30 seconds.
 
 A device in deep sleep does not answer. Then this command ends with exit code 3.",
         options: &[PORT],

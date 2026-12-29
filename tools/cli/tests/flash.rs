@@ -509,6 +509,27 @@ fn a_shell_is_named_and_a_signed_one_is_warned_of() {
     }
 }
 
+/// The port is an ordinary file here, so nobody answers. Only a program with the mark is asked.
+#[test]
+fn a_program_that_takes_the_time_gets_it() {
+    const WARNING: &str = "warning: the device does not have the time, because ";
+    let mut with_clock = program();
+    with_clock.extend(b"\x01AurisClock\x01\0\0\0\0");
+    let mut test = Test::new("takes-time");
+    for (app, args, is_asked) in [
+        (program(), &["--no-build"][..], false),
+        (with_clock.clone(), &["--no-build"], true),
+        (with_clock, &["--no-build", "--dry-run"], false),
+    ] {
+        put_build(&mut test, &MICRO, &[1; 64], &app);
+        let output = test.run(args);
+        // The board is written all the same.
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(errors.contains(WARNING), is_asked, "{errors}");
+    }
+}
+
 /// A write that was stopped must not turn signed start off, or leave it off, without a word.
 #[test]
 fn after_a_stopped_write_somebody_has_to_say_on_or_off() {

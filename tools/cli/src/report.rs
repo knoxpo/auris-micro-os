@@ -623,6 +623,7 @@ mod tests {
         let board = Board {
             buses: Vec::new(),
             devices: Vec::new(),
+            clock: None,
             power: None,
             sleep: None,
         };

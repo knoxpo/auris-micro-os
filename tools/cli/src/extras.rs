@@ -169,6 +169,7 @@ mod tests {
         Board {
             buses: Vec::new(),
             devices: kinds.iter().map(device).collect(),
+            clock: None,
             power: None,
             sleep: None,
         }

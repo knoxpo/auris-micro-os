@@ -2,6 +2,7 @@
 
 mod board;
 mod build;
+mod clock;
 mod commands;
 mod compiler;
 mod completion;
@@ -10,6 +11,7 @@ mod doctor;
 mod explain;
 mod extras;
 mod flash;
+mod frames;
 mod full_screen;
 mod inspect;
 mod menu;

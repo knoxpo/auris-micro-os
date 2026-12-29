@@ -33,9 +33,12 @@ pub trait Device {
     /// Says how it sleeps and what keeps it awake, with [`power`](crate::power). A program that never sleeps
     /// leaves this as it is, and does not hold the code for it.
     fn power(&mut self, out: &mut dyn Write) -> fmt::Result {
-        out.write_str("sleep      never. auris.toml has no [services.sleep]\n")
+        out.write_str(NEVER_SLEEPS)
     }
 }
+
+/// What `power` says without sleep.
+pub const NEVER_SLEEPS: &str = "sleep      never. auris.toml has no [services.sleep]\n";
 
 /// Why a thread keeps its priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

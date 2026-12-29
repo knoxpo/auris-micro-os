@@ -73,12 +73,33 @@ impl<const N: usize> Cable<N> {
 
     /// Sleeps for as long as the line allows. Less urgent threads get their turn.
     pub fn rest(&self, cx: &ThreadCx) {
+        #[cfg(feature = "clock")]
+        crate::clock::save_sometimes();
         #[cfg(feature = "light-sleep")]
         if self.is_quiet(cx) && self.wait_in_sleep(cx) {
             return;
         }
         cx.sleep(if self.is_quiet(cx) { IDLE } else { BUSY });
     }
+}
+
+/// How long the send buffer needs for a quarter of its bytes.
+#[cfg(any(feature = "shell", feature = "clock"))]
+const PAUSE: Duration = Duration::from_millis(3);
+
+/// Nothing that another thread prints gets into the middle of these bytes.
+#[cfg(any(feature = "shell", feature = "clock"))]
+pub fn send(cx: &ThreadCx, bytes: &[u8]) {
+    use auris_chip_esp32::console::Console;
+    // The buffer needs 11 ms to run empty. Less urgent threads can use that time.
+    for _ in 0..6 {
+        if Console::send_together(bytes) {
+            return;
+        }
+        cx.sleep(PAUSE);
+    }
+    // One of them prints without a pause, and fills the buffer again each time.
+    while !Console::send_together(bytes) {}
 }
 
 #[cfg(feature = "light-sleep")]

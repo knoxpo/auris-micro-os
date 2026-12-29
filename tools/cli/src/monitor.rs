@@ -10,6 +10,7 @@ use std::{
 };
 
 use crate::{
+    clock::Listener,
     commands::Options,
     full_screen::{self, Log, Recorder},
     output::{self, Failure, object, string},
@@ -147,10 +148,11 @@ fn show_plain(
     let mut screen = Screen::new(json);
     let mut log = Log::new(FOR_FILE);
     let mut silent = true;
+    let mut listener = Listener::default();
     let mut bytes = [0; 4096];
     while !STOP.load(Ordering::Relaxed) && end.is_none_or(|end| Instant::now() < end) {
-        let count = match serial.read(&mut bytes) {
-            Ok(count) => count,
+        let text = match listener.read(&mut serial, &mut bytes) {
+            Ok(text) => text,
             Err(e) => {
                 // What has arrived is worth keeping.
                 if let Some(recorder) = recorder {
@@ -159,18 +161,18 @@ fn show_plain(
                 return Err(lost(port, &e));
             }
         };
-        if count == 0 {
+        let Some(text) = text else {
             sleep(PAUSE);
             continue;
-        }
+        };
         silent = false;
         let found = until.found;
-        until.look(&bytes[..count]);
+        until.look(&text);
         if let Some(recorder) = &mut recorder {
-            log.add(&bytes[..count]);
+            log.add(&text);
             recorder.write(&log)?;
         }
-        if screen.show(&bytes[..count]).is_err() {
+        if screen.show(&text).is_err() {
             // Nobody reads it any more, as in `auris monitor | head`.
             break;
         }

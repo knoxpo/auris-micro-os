@@ -11,6 +11,8 @@ publish.workspace = true
 panic-handler = []
 # Answers commands over the serial line.
 shell = ["dep:auris-link", "dep:auris-shell"]
+# The time of day.
+clock = ["dep:auris-clock", "dep:auris-link", "dep:auris-sleep"]
 # Deep sleep.
 sleep = ["dep:auris-sleep", "auris-chip-esp32/sleep", "auris-kernel-esp32/sleep"]
 # Light sleep in the idle time, if the settings of the program say so.
@@ -29,6 +31,7 @@ doctest = false
 [dependencies]
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
+auris-clock = { workspace = true, optional = true }
 auris-crash.workspace = true
 auris-kernel.workspace = true
 auris-kernel-esp32.workspace = true

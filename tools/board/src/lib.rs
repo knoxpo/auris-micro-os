@@ -4,6 +4,7 @@
 //! docs/packages.md, and only `auris build` checks it.
 
 mod check;
+mod clock;
 mod drivers;
 mod module;
 mod package;
@@ -17,6 +18,7 @@ mod toml;
 use std::{cell::RefCell, fmt, fs, path::Path};
 
 pub use check::{Board, Device};
+pub use clock::Clock;
 pub use package::{Binding, Interface, Kind, Package, Part, check_c_code, check_packages};
 pub use power::Power;
 pub use profile::{FlashSize, PROFILES, Profile, profile};
@@ -49,8 +51,17 @@ pub fn is_driver(package: &str) -> bool {
     drivers::DRIVERS.iter().any(|d| d.name == package)
 }
 
-/// Only `power` works. The others are planned, and their names are known so that the message can say it.
-const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power", "sleep"];
+const SERVICES: &[&str] = &[
+    "ble",
+    "update",
+    "storage",
+    "diagnostics",
+    "clock",
+    "power",
+    "sleep",
+];
+/// The others are planned, and their names are known so that the message can say it.
+const BUILT: [&str; 3] = ["clock", "power", "sleep"];
 
 /// What is wrong, or only worth a warning, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,10 +164,17 @@ pub fn read_with(
     let flash_size = flash_size.map_err(|text| one(app.problem(key, None, text)))?;
 
     let mut problems = Vec::new();
-    let (mut power, mut sleep) = (None, None);
+    let (mut clock, mut power, mut sleep) = (None, None, None);
     if root.has("services") {
         let services = root.table("services").map_err(one)?;
         services.only(SERVICES).map_err(one)?;
+        if services.has("clock") {
+            let section = services.table("clock").map_err(one)?;
+            match Clock::read(&section) {
+                Ok(found) => clock = Some(found),
+                Err(problem) => problems.push(problem),
+            }
+        }
         if services.has("power") {
             let section = services.table("power").map_err(one)?;
             match Power::read(&section) {
@@ -171,9 +189,7 @@ pub fn read_with(
                 Err(problem) => problems.push(problem),
             }
         }
-        let planned = services
-            .keys()
-            .filter(|name| !["power", "sleep"].contains(name));
+        let planned = services.keys().filter(|name| !BUILT.contains(name));
         problems.extend(planned.map(|name| {
             let text = format!("the service {name} is planned and does not work yet. Remove it");
             services.problem(name, None, text)
@@ -198,6 +214,7 @@ pub fn read_with(
     let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
     // A device that was refused is not in the board, and would look like a missing one.
     if let (Some(board), true) = (&mut board, problems.is_empty()) {
+        board.clock = clock;
         if let Some((section, power)) = power {
             problems.extend(power.check(&section, board, &mut warnings).err());
             board.power = Some(power);
