@@ -60,7 +60,7 @@ code:
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
-| `scripts/run.sh second-core-test 300 "second core tests done"` | [The second core](../kernel/second-core.md), with nothing wired to the board. Restarts 33 times. **It has not run on a board yet** |
+| `scripts/run.sh second-core-test 300 "second core tests done"` | [The second core](../kernel/second-core.md), with nothing wired to the board. Restarts 79 times. **It has not run on a board yet** |
 | `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
@@ -101,7 +101,7 @@ AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
 |---|---|---|
 | `kernel-test`, `bus-test`, `chip-test` | The first 4 KiB of the settings | The same, but `run.sh` has emptied all of them already |
 | `crash-test` | The crash records | The same |
-| `second-core-test` | Both of these. It was only built for `micro` so far | The same |
+| `second-core-test` | Both of these. It passes in the emulator in all profiles, and never ran on a board | The same |
 | `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
 | `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |
 | `ota-test` | Both slots, the slot choice, the progress of updates, and the first 4 KiB of the settings | Does not build, because there is one slot |

@@ -327,7 +327,7 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Second core, steps 1 and 2. *Step 1 is built and passes in the emulator. It never ran on a board. Step 2 has no code yet.*
   The [proposal](../proposals/second-core.md) has the facts about the chip with their sources, two ways to compare, the costs, the tests and seven decisions. None of them is agreed yet.
   Step 1: core 1 runs [one function of the program](../apps/docs/content/docs/kernel/second-core.md), without the kernel. It stands still while flash is written, stops at a panic and a restart, and is named in the crash record. It needs the feature `second-core` of the ESP32 port. The `auris` package does not have it. A program without it stays the same to the byte.
-  Tests: `second-core-test` passes in the emulator, except its two cases that need the watchdog or the guard of the stack. `scripts/check.sh` builds six mistakes that must not compile, and a model on the computer tries all orders in which the cores can stop for flash.
+  Tests: `second-core-test` passes in the emulator, except its two cases that need the watchdog or the guard of the stack. `scripts/check.sh` builds six mistakes that must not compile, and a model on the computer tries all orders in which the cores can stop for flash. The emulator cannot let both cores fail at the same moment, so that waits for the board.
   Missing in step 1: all runs on the board, a comparison of the registers with the reference manual, the repair of the chip's fault 3.15 or a decision against it, and the supervisor for core 1.
   Step 2: threads with a fixed core, by the feature `second-core` and `core = 1` at the thread. Radio and flash writes stay on core 0.
   Step 3, free movement, waits for its own stress run after v0.1.

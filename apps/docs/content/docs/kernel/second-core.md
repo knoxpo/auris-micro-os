@@ -10,7 +10,17 @@ The ESP32 has two cores. The kernel, the drivers and all threads run on core 0. 
 
 **This is the first of three steps, and it only ran in Espressif's emulator.** It has not run on a board yet. Do not use it in a product before the [tests on the board](../../../../../proposals/second-core.md#tests) are done. Threads on core 1 are the second step, and are only planned.
 
-It is in the package `auris-kernel-esp32`, with the feature `second-core`. The `auris` package does not have it yet.
+It is in the package `auris-kernel-esp32`, with the feature `second-core`. The `auris` package does not have it yet, so a project names that package itself, in its `Cargo.toml`. It has to come from the same place as `auris`:
+
+```toml
+[dependencies]
+# With a copy of Auris on your computer, from `auris new --os-path`:
+auris-kernel-esp32 = { path = "../auris-micro-os/ports/esp32/kernel", features = ["second-core"] }
+# With a release, the same `git` and `tag` as in the line of `auris`:
+# auris-kernel-esp32 = { git = "...", tag = "...", features = ["second-core"] }
+```
+
+No release has this feature yet.
 
 ## Start it
 
@@ -22,7 +32,7 @@ use auris_kernel_esp32::second_core::{self, SecondCoreCx, SecondCoreStack};
 static STACK: SecondCoreStack<4096> = SecondCoreStack::new();
 static ROUNDS: AtomicU32 = AtomicU32::new(0);
 
-fn work(cx: SecondCoreCx) -> ! {
+fn work(_cx: SecondCoreCx) -> ! {
     loop {
         // Runs on core 1, from flash.
         ROUNDS.fetch_add(1, Relaxed);
@@ -33,7 +43,7 @@ fn work(cx: SecondCoreCx) -> ! {
 second_core::start(&cx, &STACK, work);
 ```
 
-The function never returns, and starts once. Only a crash or a restart ends it.
+The function never returns, and starts once. Only a crash or a restart ends it. Its stack has at least 2,048 bytes, and a multiple of 64. Any other size does not compile. `SecondCoreCx` gives the time, with `now`.
 
 ## What it may do
 
@@ -47,19 +57,43 @@ Core 1 calculates, reads constants and the clock, and shares data through atomic
 | The stack of a thread | It has another type |
 | A shared `Cell` | A static has to be `Sync`, as everywhere in Rust |
 
-**A few calls the compiler cannot see**, because they ask for no context: `Semaphore::try_acquire`, waking an async task, or setting up a pin. On core 1, they end in a panic that says so. `println!` works there, but its lines can mix with those of core 0.
+**Some calls the compiler cannot see**, because they ask for no context:
+
+| Call on core 1 | What happens |
+|---|---|
+| Anything of the kernel, such as `Semaphore::try_acquire` or waking an async task | A panic |
+| Setting up a pin, a driver or an interrupt, serial input, random numbers, the slot that runs, and the watchdog | A panic |
+| Setting or reading a pin that core 0 has set up, and `random::weak_word` | Works |
+| `println!` | Works, but its lines can mix with those of core 0 |
+
+The panic says `core 1 cannot use the kernel, a driver or flash`. Its file and line are inside Auris, not in your program: `random.rs` for a random number, for example, and `lib.rs` for the kernel. So it names the kind of call, and you have to look for it in your function.
+
+**Core 1 needs one interrupt for itself:** `Source::SOFTWARE[1]` of the chip package. A program that has connected it cannot start core 1, and once core 1 runs, using it ends in a panic.
 
 ## Flash, crashes and restarts
 
-- **While flash is written, core 1 stands still**, like the threads. An erase took up to 24 ms on the board. If core 1 does not stop within 10 ms, the program ends in a panic. Only code that masks all interrupts can cause that.
-- **A panic or a fault on either core stops both.** It leaves one [crash record](crash-records.md). If core 1 failed, the name of the thread is `core 1`, and the message ends with the thread that core 0 was running, if there is room.
+- **While flash is written, core 1 stands still**, like the threads. An erase took up to 24 ms on the board. If core 1 does not stop within 10 ms, the program ends in a panic. Only code that masks all interrupts can cause that. If a flash window is opened inside another one, core 1 waits for the end of the outer one.
+- **A panic or a fault on either core stops both.** It leaves one [crash record](crash-records.md). If core 1 failed, the name of the thread is `core 1`, and the message ends with the thread that core 0 was running. A long message has no room for that and leaves it out. After a bad read or write, that is usual.
 - **A restart stops core 1 first**, and it can start again afterwards.
 - **Its stack is watched**, and `stack_use` says how much of it was used.
-- **Nothing notices if core 1 hangs**, except the next flash write. The [supervisor](../sdk/supervisor.md) does not watch it yet.
+- **Nothing notices if core 1 hangs in a loop**, also no flash write: core 1 still stops for it. A flash write only notices a core 1 that has masked all interrupts. The [supervisor](../sdk/supervisor.md) does not watch core 1 yet.
+
+Until it does, let core 1 count, as `ROUNDS` does above, and look at the number in a thread:
+
+```rust
+let mut last = ROUNDS.load(Relaxed);
+loop {
+    // Longer than one round can take, with the longest flash write in it.
+    cx.sleep(Duration::from_millis(1_000));
+    let now = ROUNDS.load(Relaxed);
+    assert!(now != last, "core 1 hangs");
+    last = now;
+}
+```
 
 ## What it costs
 
-A program without the feature stays the same to the byte. With it, each critical section also asks which core it is on. `kernel-test` got 2,088 bytes of instruction RAM and 1,056 bytes of other code larger by that, without starting core 1. The time was not measured, because the emulator does not show it. The cache of core 1 takes 32 KiB that no program can use anyway.
+A program without the feature stays the same to the byte. With it, each critical section also asks which core it is on. `kernel-test` got 3,040 bytes of instruction RAM and 2,244 bytes of other code and constants larger by that, without starting core 1. The time was not measured, because the emulator does not show it. The cache of core 1 takes 32 KiB that no program can use anyway.
 
 ## Not solved yet
 
