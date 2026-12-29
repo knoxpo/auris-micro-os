@@ -490,7 +490,15 @@ fn no_release_with_an_open_shell_gets_to_a_board() {
                 app.extend(b"\x01AurisShell\x01");
                 app.extend([kind, 0, 0, 0]);
             }
-            let signed = key.sign_program(layout, "app", &app, "0.1.0").unwrap();
+            // Nothing signs an open shell any more, so that one gets the signature of a closed one. The message
+            // has to name the shell all the same.
+            let mut closed = app.clone();
+            if shell == "open" {
+                assert!(key.sign_program(layout, "app", &app, "0.1.0").is_err());
+                closed[app.len() - 4] = 2;
+            }
+            let signed = key.sign_program(layout, "app", &closed, "0.1.0").unwrap();
+            let signed = [&app[..], &signed[app.len()..]].concat();
             for app in [&app, &signed] {
                 put_build(&mut test, layout, &[1; 64], app);
                 let off = ["--no-build", "--signed-start", "off"];
