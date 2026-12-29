@@ -1,0 +1,11 @@
+# The resistor is there.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.onewire0]
+type = "one-wire"
+bind = { data = 4 }
+pull_up_ohms = 4700

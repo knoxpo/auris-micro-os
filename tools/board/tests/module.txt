@@ -3,7 +3,9 @@
 pub struct Board {
     /// SDA on GPIO21, SCL on GPIO22 (line 10).
     pub i2c0: ::auris::wiring::I2cBus,
-    /// SDA on GPIO19, SCL on GPIO18 (line 57).
+    /// DATA on GPIO16 (line 70).
+    pub onewire0: ::auris::wiring::OneWire,
+    /// SDA on GPIO19, SCL on GPIO18 (line 78).
     pub i2c1: ::auris::wiring::I2cBus,
     /// For auris-gpio-led, on GPIO23 (line 15).
     pub light: ::auris::wiring::Light,
@@ -19,13 +21,19 @@ pub struct Board {
     pub clock: ::auris::wiring::I2cDevice,
     /// For auris-adc-voltage, on GPIO34 (line 49).
     pub battery: ::auris::wiring::VoltageInput,
-    /// For auris-gpio-button, on GPIO35 (line 62).
+    /// For auris-pwm, on GPIO26 (line 57).
+    pub fan: ::auris::wiring::PwmOutput,
+    /// For auris-pulse-input, on GPIO27 (line 62).
+    pub remote: ::auris::wiring::PulseInput,
+    /// For auris-ds18b20, on onewire0 (line 74).
+    pub room: ::auris::wiring::TemperatureSensor,
+    /// For auris-gpio-button, on GPIO35 (line 83).
     pub door: ::auris::wiring::Button,
 }
 
 impl Board {
     /// Sets up the pins, with every output switched off, and hands out the board. Only the first
-    /// call gets it. The pins of buses and analog inputs are set up when they are first used.
+    /// call gets it. The pins of I2C, SPI, 1-Wire and analog inputs are set up at their first use.
     pub fn take() -> ::core::option::Option<Self> {
         static TAKEN: ::core::sync::atomic::AtomicBool =
             ::core::sync::atomic::AtomicBool::new(false);
@@ -36,12 +44,21 @@ impl Board {
             let (sda, scl) = (::auris::wiring::__pin(21), ::auris::wiring::__pin(22));
             ::auris::wiring::__i2c_bus(0, sda, scl, 100000)
         };
+        let onewire0 = const {
+            ::auris::wiring::__one_wire(
+                // number
+                0,
+                // data
+                ::auris::wiring::__pin(16),
+            )
+        };
         let i2c1 = const {
             let (sda, scl) = (::auris::wiring::__pin(19), ::auris::wiring::__pin(18));
             ::auris::wiring::__i2c_bus(1, sda, scl, 400000)
         };
         ::core::option::Option::Some(Self {
             i2c0,
+            onewire0,
             i2c1,
             light: ::auris::wiring::Light::new(
                 // output
@@ -104,6 +121,32 @@ impl Board {
                 47000,
                 // calibration
                 ::core::option::Option::Some([(1000, 1050), (4000, 4100)]),
+            ),
+            fan: ::auris::wiring::PwmOutput::new(
+                // output
+                const { ::auris::wiring::__pin(26) },
+                // number of the output
+                0,
+                // number of the frequency
+                0,
+                // frequency_hz
+                1000,
+                // active_low
+                false,
+            ),
+            remote: ::auris::wiring::PulseInput::new(
+                // input
+                const { ::auris::wiring::__pin(27) },
+                // pull
+                ::auris::wiring::Pull::Up,
+                // number of the input
+                0,
+                // longest_us
+                5000,
+            ),
+            room: ::auris::wiring::TemperatureSensor::new(
+                // bus
+                onewire0,
             ),
             door: ::auris::wiring::Button::new(
                 // input

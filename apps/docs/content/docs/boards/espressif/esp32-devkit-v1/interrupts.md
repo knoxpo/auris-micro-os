@@ -15,7 +15,7 @@ A handler has level 1, 2 or 3. A higher level can interrupt a lower one. Levels 
 | Level | Handlers that fit |
 |---|---|
 | 1 | 9, of which the kernel uses one |
-| 2 | 3 |
+| 2 | 3. [Serial lines](../../../drivers/serial-lines.md) take one for each port |
 | 3 | 2 |
 
 If all places of a level are taken, `connect` panics. Handlers of the same level run in the order in which they were connected.
@@ -29,7 +29,8 @@ Three more lines of level 1 are kept for the [radio](../../../connect/radio-copy
 | `Source::TIMER` | The alarm of the system clock. The kernel uses it |
 | `Source::SECOND_TIMER` | The alarm of the second timer |
 | `Source::PINS` | The edges that pins watch, for all pins together |
-| `Source::SERIAL` | Serial input |
+| `Source::SERIAL` | Serial input of the console |
+| `Source::UART`, two of them | UART1 and UART2 |
 | `Source::SOFTWARE`, four of them | `raise()` in a program. The runtime uses the first one |
 
 ## What a handler has to know

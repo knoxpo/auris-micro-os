@@ -96,7 +96,7 @@ When a light is off:
 | If the thread that owns it ends | Nothing for a status light. A stand-in for a pump or a valve goes off when it is dropped, but `cx.exit()` drops nothing. Switch it off first |
 | If the program hangs | Nothing. The pin stays as it is. The watchdog runs only for the first 5 seconds of a program, unless the program has a [supervisor](../apps/docs/content/docs/sdk/supervisor.md). Then it resets the chip |
 
-There is no brightness, because nothing needs it yet.
+There is no brightness. For that, use [PWM](#pwm).
 
 ### A distance
 
@@ -157,6 +157,49 @@ These numbers belong to one board, so another one needs its own file. `reading.v
 whether there was one. The result is a voltage and not how full a battery is. The
 [power service](power.md) can say whether it is enough.
 
+### PWM
+
+```rust
+use auris::embedded_hal::pwm::SetDutyCycle;
+
+board.fan.set_duty_cycle_percent(40)?;
+```
+
+`auris-pwm` switches a pin on for a part of each period, for a fan, a servo or the brightness of a light. It is
+off from `Board::take` on, once it is dropped, and after a panic. A new duty counts from the next period on, and
+0 at once. `frequency_millihertz()` says what the hardware really does, which is at most 0.2 % beside
+`frequency_hz`. **If the program hangs, the output goes on.** Nothing here makes it safe to connect a heater
+or a motor that can hurt somebody.
+
+### Pulses
+
+```rust
+let mut buffer = [Pulse::default(); 100];
+let pulses = board.remote.capture(&cx, &mut buffer, deadline)?;     // one whole signal
+let wave = board.speed.measure(&cx, deadline)?;                     // one that repeats
+```
+
+`auris-pulse-input` measures how long a pin is high and low. `capture` waits for a signal, which is over when the
+level has not changed for `longest_us`. `measure` is for a signal that repeats, and gives its average high and
+low time, period and frequency. The thread sleeps until then. Without a signal, or without its end, there is
+`TimedOut`. If levels were lost, there is `TooLong` and never a part of the signal. Between two calls
+nothing is measured, so check the start of a signal.
+
+### A temperature, and 1-Wire
+
+```rust
+match board.room.measure(&cx) {
+    Ok(reading) => println!("{} thousandths of a degree", reading.value.millicelsius),
+    Err(error) => println!("no temperature: {error:?}"),
+}
+```
+
+`auris-ds18b20` is for the sensor DS18B20 with its own power line. It takes up to 750 ms, and the thread sleeps. With
+several devices on a bus, use `measure_at` with the address of the sensor. `OneWireSearch` finds the addresses.
+
+`board.onewire0.in_thread(&cx)` gives a thread the whole bus for a device without a driver here, with `reset`, `write`
+and `read` of `OneWireTrait`. Other threads wait until it is dropped.
+
 ### Any other device on a bus
 
 ```rust
@@ -172,12 +215,49 @@ waits until those of other threads are done, and the thread sleeps meanwhile. Us
 `transaction` for steps that belong together, because another thread can come in between two calls.
 An error frees the bus for the next device, if whatever blocks it lets go.
 
+### A serial line
+
+```toml
+[buses.uart1]                   # uart1 or uart2
+type = "uart"
+bind = { tx = 17, rx = 16 }     # tx goes to the device, rx comes from it. One of them is enough
+baud = 9600                     # 300 to 921600
+parity = "none"                 # or "even" or "odd". "none" if it is not there
+stop_bits = 1                   # or 2. 1 if it is not there
+```
+
+```rust
+board.uart1.write(&cx, b"hello", deadline)?;
+let count = board.uart1.read(&cx, &mut buffer, deadline)?;      // at least one byte
+```
+
+A serial line has one device at the other end, so there is no `[devices]` for it: the module has the
+port itself. A byte has 8 bits. UART0 is the console, and no board file can name it.
+
+The port receives from `Board::take` on, also while flash is written, and up to 512 bytes wait for the
+program. `write` returns when the hardware has all bytes, and `flush` waits until the last bit has left.
+The thread sleeps meanwhile.
+
+If input was lost or damaged, `read` first returns the bytes before that place, then
+`UartError::Lost` once, and then the bytes behind it. The error says how much is missing: `buffer_full`,
+`fifo_full` and `damaged`, as in [the page about serial lines](../apps/docs/content/docs/drivers/serial-lines.md).
+For code that takes the traits of `embedded-io`, there is `board.uart1.in_thread(&cx, limit)`. The limit is
+for each single `read`, `write` and `flush`, and `read_exact` and `write_all` make several of them.
+
+**`uart-test` passes on the ESP32, with the two ports joined inside the chip. No real device was tried yet.**
+
 ### Not proven on the board yet
 
+- The [serial lines](#a-serial-line) with a real device.
 - The drivers with real parts. They pass tests on the host with simulated parts, and `board-test`
   passes on the ESP32 with nothing connected. [`bench`](../examples/esp32/bench) names every part
   as missing there.
 - I2C with any real device, and how exact a distance or a voltage is.
+- SPI with any real device. `spi-test` passes on the ESP32 with nothing connected.
+- PWM, pulse inputs and 1-Wire with real parts. `scripts/run.sh pulse-test 60 "pulse tests done"` passes on the
+  ESP32, with nothing connected.
+- All of these at once with real parts. `scripts/run.sh io-test 120 "io tests done"` passes on the ESP32, with nothing
+  connected. I2C only hears there that nobody answers.
 
 The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
 all of these devices.
@@ -190,9 +270,11 @@ start with two underscores. The macro needs them, and programs must not use them
 ## Drivers
 
 Each driver is a package in [drivers/](../drivers) that knows no chip, no pin and no kernel, only the
-traits of `embedded-hal` 1.0. `auris::wiring` connects them. Every program compiles all of them, and
-the linker keeps those that the board file names. The pins of a bus or a voltage are set up when they
-are first used.
+traits of `embedded-hal` 1.0 and, for 1-Wire, of [auris-one-wire](../crates/one-wire). `auris-i2c-device`,
+`auris-spi-device`, `auris-pwm` and `auris-pulse-input` are part of the system instead. `auris::wiring`
+connects them. Every program compiles all of them, and the linker keeps those that the board file names. The
+pins of I2C, SPI, 1-Wire and a voltage are set up when they are first used. The others are set up by
+`Board::take`.
 
 | Driver | `bind` | Settings | Type |
 |---|---|---|---|
@@ -201,7 +283,22 @@ are first used.
 | `auris-mock-indicator` | `output` | `active_low` | `Indicator` |
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | `DistanceSensor` |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | `VoltageInput` |
+| `auris-ds18b20` | `bus`, of the type `one-wire` | None | `TemperatureSensor` |
+| `auris-pwm` | `output` | `frequency_hz`, required, 10 to 40,000, `active_low` | `PwmOutput` |
+| `auris-pulse-input` | `input` | `pull`, `longest_us` (20,000), 10 to 98,000 | `PulseInput` |
 | `auris-i2c-device`, for any other, with a driver from the program | `bus` | `address`, required, `0x08` to `0x77` | `I2cDevice` |
+| `auris-spi-device`, for any other on SPI, with a driver from the program | `bus`, `cs` | `frequency_hz`, required, 100,000 to 10,000,000, and `mode` (0) | `SpiDevice` |
+
+A 1-Wire bus is a bus in the board file, `onewire0` or `onewire1`:
+
+```toml
+[buses.onewire0]
+type = "one-wire"
+bind = { data = 4 }
+pull_up_ohms = 4700             # the resistor from the line to 3.3 V
+```
+
+There can be 8 PWM outputs with 4 different frequencies, 2 pulse inputs and 2 1-Wire buses.
 
 ## Checks
 
@@ -225,6 +322,7 @@ another pin, such as GPIO4`.
 | HW-007 | A binding that is missing or of the wrong kind, or a pin that the module does not have |
 | HW-008 | A driver, bus or profile that does not fit the target, a [package](packages.md) that does not fit the target or the profile, or an address that the device cannot have |
 | HW-009 | Pull-up resistors that are too low or too high for the bus |
+| HW-010 | More PWM outputs, PWM frequencies or pulse inputs than the chip has |
 | HW-101 | Only warns: a pin that decides how the chip starts |
 | HW-102 | Only warns: an input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |
 | HW-103 | Only warns: a bus without `pull_up_ohms` |
@@ -237,7 +335,8 @@ program without the radio.
 For HW-009, `pull_up_ohms` is what all resistors on one line are together. Two of 10 kOhm side by
 side are 5 kOhm. The pull-ups inside the chip are about 45 kOhm, which is too weak for a bus. The
 limits are 1000 to 23,500 ohm up to 100 kHz, and 1000 to 7000 ohm above. They come from the I2C
-standard, for a bus with 50 pF. Longer wires need lower values than the check asks for.
+standard, for a bus with 50 pF. Longer wires need lower values than the check asks for. A 1-Wire bus needs
+1000 to 5100 ohm.
 
 ## Not checked yet
 

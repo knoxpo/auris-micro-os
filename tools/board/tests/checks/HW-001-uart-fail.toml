@@ -1,0 +1,11 @@
+# GPIO34 is only an input, so it cannot send.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart1]
+type = "uart"
+bind = { tx = 34, rx = 16 }  # refused: HW-001
+baud = 9600

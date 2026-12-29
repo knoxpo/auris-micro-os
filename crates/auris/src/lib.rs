@@ -325,6 +325,9 @@ macro_rules! println {
 #[doc(hidden)]
 pub use auris_start_esp32::print as __print;
 
+/// The traits of serial lines, so that a program needs no other package for them.
+pub use embedded_io;
+
 // Down here, because the messages of a panic hold line numbers. So a program without this feature stays the
 // same to the byte.
 #[cfg(feature = "log")]

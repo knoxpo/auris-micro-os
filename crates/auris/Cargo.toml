@@ -47,12 +47,14 @@ required-features = ["async"]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
 auris-crash.workspace = true
+auris-ds18b20.workspace = true
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true
 auris-kernel.workspace = true
 auris-log = { workspace = true, optional = true }
 auris-macros.workspace = true
 auris-mock-indicator.workspace = true
+auris-one-wire.workspace = true
 auris-power.workspace = true
 auris-start-esp32 = { workspace = true, optional = true }
 auris-supervisor.workspace = true
@@ -62,6 +64,7 @@ embassy-futures = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
 embassy-time = { workspace = true, optional = true }
 embedded-hal.workspace = true
+embedded-io.workspace = true
 
 [dev-dependencies]
 critical-section.workspace = true

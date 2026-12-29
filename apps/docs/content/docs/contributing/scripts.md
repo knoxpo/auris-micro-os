@@ -58,6 +58,9 @@ code:
 | `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
+| `scripts/run.sh uart-test 120 "uart tests done"` | Tests [serial lines](../drivers/serial-lines.md) on UART1 and UART2, with nothing wired to the board |
+| `scripts/run.sh pulse-test 60 "pulse tests done"` | Tests PWM, pulse capture and 1-Wire, with nothing wired to the board |
+| `scripts/run.sh io-test 120 "io tests done"` | Uses UART, SPI, PWM, pulse capture, 1-Wire and I2C at once, with nothing wired to the board, and prints how much stack each thread used |
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
@@ -70,6 +73,7 @@ code:
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
 | `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
+| `scripts/run.sh spi-test 30 "spi tests done"` | Tests [SPI](../sdk/devices.md#a-device-on-spi) with nothing wired to its pins |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
 | `scripts/run.sh callback-test 30 "callback-test: ok"` | Tests what the radio driver does for the closed library |
@@ -86,7 +90,7 @@ Some tests also erase flash behind slot A. In `micro`:
 | Test | Erases |
 |---|---|
 | `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
-| `kernel-test`, `bus-test`, `chip-test` | 4 KiB at `0x019000`, which is reserved |
+| `kernel-test`, `bus-test`, `chip-test`, `uart-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |
 | `flash-test` | All of slot B |
 | `ota-test` | All of slot B. Below 1 MiB, it also writes slot A, the slot choice, the progress of updates and the reserved 4 KiB at `0x019000` |
@@ -105,7 +109,7 @@ AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
 
 | Test | Erases in Lite | In Nano |
 |---|---|---|
-| `kernel-test`, `bus-test`, `chip-test` | The first 4 KiB of the settings | The same, but `run.sh` has emptied all of them already |
+| `kernel-test`, `bus-test`, `chip-test`, `uart-test` | The first 4 KiB of the settings | The same, but `run.sh` has emptied all of them already |
 | `crash-test` | The crash records | The same |
 | `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
 | `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |

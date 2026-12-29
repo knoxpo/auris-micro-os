@@ -1,0 +1,24 @@
+# For a bare development board: nothing has to be connected to these pins. The test joins outputs and
+# inputs inside the chip.
+schema = 1
+
+[board]
+name = "Unwired board for the serial lines"
+target = "esp32-wroom-32"
+test_only = true
+
+# Another setting than the default everywhere, so that a test notices if one is ignored.
+[buses.uart1]
+type = "uart"
+bind = { tx = 27, rx = 33 }
+baud = 38400
+parity = "odd"
+stop_bits = 2
+
+# It cannot send.
+[buses.uart2]
+type = "uart"
+bind = { rx = 32 }
+baud = 38400
+parity = "odd"
+stop_bits = 2

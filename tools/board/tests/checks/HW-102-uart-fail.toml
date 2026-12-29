@@ -1,0 +1,15 @@
+# A false pulse on GPIO39 looks like the start of a byte.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart2]
+type = "uart"
+bind = { rx = 39 }  # warned: HW-102
+baud = 9600
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }

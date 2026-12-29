@@ -245,7 +245,8 @@ pub fn read_board(
         warnings: Vec::new(),
     })?;
     let (mut problems, mut warnings) = (Vec::new(), Vec::new());
-    match check::board(&file, &open, &target, &mut problems, &mut warnings) {
+    let board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    match board {
         Some(board) if problems.is_empty() => Ok(Wiring {
             board,
             target,

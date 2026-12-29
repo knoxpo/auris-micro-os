@@ -17,7 +17,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, the C compiler for packages, and the image packer |
-| `drivers/` | Drivers for buttons, lights, a distance sensor and a voltage. They work on any chip |
+| `drivers/` | Drivers for buttons, lights, a distance sensor, a temperature sensor and a voltage. They work on any chip |
 | `examples/` | Example and test programs that run on a board, and an example of a package with a [driver in C](docs/c-drivers.md) |
 | `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
 | `npm/` | The npm package that starts `auris` |
@@ -34,6 +34,8 @@ scripts/run.sh hello 10                               # run an example; overwrit
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
+scripts/run.sh spi-test 30 "spi tests done"            # test SPI, with nothing wired to its pins
+scripts/run.sh io-test 120 "io tests done"              # test all peripherals at once, with nothing wired
 scripts/run.sh onboard 120 "onboard: button ok"        # the button and the light on the board; you press BOOT
 scripts/run.sh power 20 "power ready"                 # battery or mains, and whether there is enough
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage

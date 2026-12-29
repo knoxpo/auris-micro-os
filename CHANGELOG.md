@@ -22,8 +22,15 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Boards and drivers
 
+- PWM outputs, with `auris-pwm` in the board file: a frequency from 10 Hz to 40 kHz, and the duty through `SetDutyCycle` of `embedded-hal`. They are off at the start, after a drop and after a panic. See [devices](apps/docs/content/docs/sdk/devices.md#pwm).
+- Pulse inputs, with `auris-pulse-input`: `capture` measures each level of one signal, and `measure` the high time, low time and period of one that repeats. Lost levels are an error.
+- 1-Wire buses, with a search for the devices on them, and `auris-ds18b20` for the temperature sensor DS18B20.
+- PWM, pulse inputs and 1-Wire pass their tests on the computer, and on the ESP32 with nothing connected. No real part was tried.
 - A package can bring a driver in C, with a Rust adapter. See [drivers in C](docs/c-drivers.md), with an example for the temperature and humidity sensors SHT30, SHT31 and SHT35. It is tested only with a simulated sensor.
 - `[services.power]` in `auris.toml` turns on the power service, on a battery or on mains. `board.power` measures the voltage, and `board::enough_power()` says whether there is enough for something like an update. It never shows a percentage. It starts on the ESP32, but no real battery was measured yet. See [power](docs/power.md).
+- Serial lines: `[buses.uart1]` and `[buses.uart2]` in the board file, and `board.uart1.read`, `write` and `flush` in the program, each with a deadline. 300 to 921,600 baud, with or without parity, and one or two stop bits. Bytes that were lost or damaged are always reported, in their place. It is tested on the ESP32 with the two ports joined inside the chip, and not with a real device yet. See [serial lines](apps/docs/content/docs/drivers/serial-lines.md).
+- SPI: a bus `spi2` or `spi3` in the board file, and any number of devices with `auris-spi-device`, each with its own chip select, speed and mode. Threads can share a bus. The program gets the `SpiDevice` trait of `embedded-hal`. It [passes its test on the ESP32](benchmarks/spi-esp32.txt) with nothing connected, and no real device was tried. See [devices](apps/docs/content/docs/sdk/devices.md#a-device-on-spi).
+- Serial lines, SPI, PWM, pulse inputs, 1-Wire and I2C also work [all at once on the ESP32](benchmarks/io-drivers-esp32.txt), with nothing connected. No real device was ever connected to any of them.
 
 ### Writing programs
 

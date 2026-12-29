@@ -1,0 +1,70 @@
+# For a bare development board. Nothing may be connected to these pins: the test drives them.
+schema = 1
+
+[board]
+name = "Unwired board for SPI"
+target = "esp32-wroom-32"
+test_only = true
+
+[buses.spi2]
+type = "spi"
+bind = { sck = 18, mosi = 23, miso = 19 }
+
+[buses.spi3]
+type = "spi"
+bind = { sck = 26, mosi = 27, miso = 33 }
+
+[devices.slow0]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 4 }
+frequency_hz = 100000
+mode = 0
+
+[devices.slow1]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 13 }
+frequency_hz = 100000
+mode = 1
+
+[devices.slow2]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 14 }
+frequency_hz = 100000
+mode = 2
+
+[devices.slow3]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 16 }
+frequency_hz = 100000
+mode = 3
+
+[devices.fast0]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 17 }
+frequency_hz = 10000000
+mode = 0
+
+[devices.fast1]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 21 }
+frequency_hz = 10000000
+mode = 1
+
+[devices.fast2]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 22 }
+frequency_hz = 10000000
+mode = 2
+
+[devices.fast3]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 25 }
+frequency_hz = 10000000
+mode = 3
+
+# On the other controller.
+[devices.other]
+driver = "auris-spi-device"
+bind = { bus = "spi3", cs = 32 }
+frequency_hz = 1000000
+mode = 1

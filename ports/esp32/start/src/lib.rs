@@ -172,6 +172,7 @@ pub fn crash_record(cx: &ThreadCx, newer: u32) -> Option<Record> {
 // same to the byte.
 #[cfg(any(feature = "shell", feature = "update"))]
 mod cable;
+pub mod io;
 #[cfg(feature = "shell")]
 pub mod shell;
 

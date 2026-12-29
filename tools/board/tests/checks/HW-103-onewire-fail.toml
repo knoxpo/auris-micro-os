@@ -1,0 +1,10 @@
+# Nobody says whether there is a resistor.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.onewire0]  # warned: HW-103
+type = "one-wire"
+bind = { data = 4 }

@@ -218,12 +218,13 @@ export const expandIndex = (body: string, path: string, known: Known[], idOf: (p
 
 /** Everything that the `auris` package and the kernel hand out has to be on a reference page. */
 export function checkCoverage(known: Known[], texts: string) {
-  for (const file of ['crates/auris/src/lib.rs', 'crates/auris/src/wiring.rs', 'crates/kernel/src/lib.rs']) {
+  const wiring = ['one_wire', 'pulse', 'pwm', 'spi', 'uart'].map((name) => `crates/auris/src/wiring/${name}.rs`);
+  for (const file of ['crates/auris/src/lib.rs', 'crates/auris/src/wiring.rs', ...wiring, 'crates/kernel/src/lib.rs']) {
     const code = linesOf(file).join('\n').replace(/#\[doc\(hidden\)\]\npub use[^;]+;/g, '');
     const names = [
       ...Array.from(code.matchAll(/^pub use \w+::(?:\w+::)*\{([^}]+)\};/gm), ([, list]) => list.split(',')).flat(),
       ...Array.from(code.matchAll(/^pub use [\w:]+::(\w+(?: as \w+)?);/gm), ([, name]) => name),
-      ...Array.from(code.matchAll(/^pub (?:struct|enum|type|const) (\w+)/gm), ([, name]) => name),
+      ...Array.from(code.matchAll(/^pub (?:struct|enum|type|const) (?!fn )(\w+)/gm), ([, name]) => name),
       ...Array.from(code.matchAll(/^macro_rules! (\w+)/gm), ([, name]) => name),
     ].map((name) => name.trim().replace(/.* as /, '')).filter((name) => name && !name.startsWith('__'));
     for (const name of new Set(names))

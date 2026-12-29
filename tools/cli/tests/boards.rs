@@ -219,6 +219,12 @@ fn inspect_pins_shows_every_pin() {
     assert!(errors.starts_with("warning: boards/device.toml:7: HW-101: "));
     let folder = project("pins", &light(34));
     fails(&auris(&folder, "inspect pins"), 1, "HW-001");
+
+    // A serial line has no entry under [devices], so nothing is said about devices.
+    let uart = "[buses.uart1]\ntype = \"uart\"\nbind = { rx = 16 }\nbaud = 9600\n";
+    let folder = project("pins", &format!("{BOARD}{uart}"));
+    let text = passes(&auris(&folder, "inspect pins"));
+    assert!(text.ends_with("\n\nuart1 at 9600 baud\n"), "{text}");
 }
 
 #[test]

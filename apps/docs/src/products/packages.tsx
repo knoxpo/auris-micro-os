@@ -147,7 +147,7 @@ export default function Packages() {
       <Today
         works={[
           'One package, auris, with all that a program needs',
-          'Five drivers that come with it',
+          'Six drivers that come with it',
           'Rust libraries through Cargo',
           'The build report, and the check for code that nobody asked for',
         ]}
