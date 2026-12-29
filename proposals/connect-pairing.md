@@ -951,7 +951,7 @@ fit into 0.5 seconds.
 ### Tests
 
 **On a computer**, with the real Bluetooth host as the device and as every phone, and a simulated radio. The phones calculate their
-side themselves, for the label code with the package `spake2plus`.
+side themselves, for the label code with the package `spake2plus`. That code is in `tools/phone`, and only tests have it.
 
 - `crates/auris/tests/secured.rs`: pair and become the owner; a second phone as a user; come back with the stored key, also after a
   restart; reset; a user who tries what only the owner may; the wrong code, no button, and after 60 seconds; an app that was
@@ -1008,7 +1008,8 @@ restart, `ForgetOthers` does not.
 ### Missing
 
 - **The outside review.**
-- **A run on an ESP32, and with a phone.** The example `connect` is ready for it, with a label that is printed in the source.
+- **A run on an ESP32, and with a phone.** The example `connect` is ready for it, with a label that is printed in the source. A Mac can
+  play the phone [with a test tool](../docs/mac-as-phone.md), which has not run over Bluetooth yet.
 - **The app.** Only the phones of the tests know the other side.
 - **`scrypt` and the factory data.** A program has to bring the record of its label code itself.
 - **Flash beside the radio.** The emulator has no radio, so nobody has seen both at once with this code.
