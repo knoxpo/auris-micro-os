@@ -10,8 +10,7 @@ use auris_protocol::auris::{
     Given, Hello, Reason, Refused, Request, Role, SetName, Sync, Synced, Take, Welcome,
 };
 use auris_protocol::{
-    Answer, Changed, Connection, Frames, Header, Joiner, Message, Reading, Received, Verified,
-    write,
+    Answer, Changed, Connection, Frames, Header, Joiner, Message, Reading, Received, write,
 };
 
 const PROPOSAL: &str = include_str!("../../../../proposals/connect-protocol.md");
@@ -64,7 +63,7 @@ fn owner() -> Connection {
     let hello = message(&["hello"]);
     let welcome = Received::<Command>::Answer(answer(&["welcome"]));
     assert_eq!(phone.receive(&hello, |_| None), welcome);
-    phone.verify(Verified::without_proof_in_a_test(Role::Owner));
+    phone.verify_without_proof_in_a_test(Role::Owner);
     phone
 }
 

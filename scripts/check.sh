@@ -12,6 +12,8 @@ host() {
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
     cargo test --locked --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
+    # Optimised, because only then what was moved away stays in memory, and a test looks for that.
+    cargo test --locked --release -p auris-connect --target-dir target/host &&
     # The update core once more in both layouts of Lite. The first run has that of Micro.
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
@@ -21,7 +23,7 @@ host() {
     cargo test --locked -p auris --features async --target-dir target/host &&
     cargo clippy --locked -p auris --all-targets --features connect --target-dir target/host -- -D warnings &&
     cargo clippy --locked -p auris --all-targets --features bluetooth --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features connect --test bluetooth --test connect --target-dir target/host &&
+    cargo test --locked -p auris --features connect --test bluetooth --test connect --test secured --test secured_breaks --target-dir target/host &&
     cargo test --locked -p auris --features bluetooth --test bluetooth --test stored_keys --test stuck_phones --test phone_shares --target-dir target/host &&
     cargo clippy --locked -p auris --all-targets --features bluetooth-signal --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features bluetooth-signal --test lost_phones --target-dir target/host &&
@@ -67,13 +69,14 @@ riscv() {
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
-  # Every crate in the workspace, except the tools for this computer. Sealing is built alone, because it turns on
-  # a feature of `aes`, and Cargo would give that to the programs with Bluetooth in the same build too. So is the
-  # test of core 1, because it turns on `second-core` of the packages that every program has.
+  local seals="auris-seal auris-protocol auris-connect example-esp32-connect example-esp32-connect-test example-esp32-seal-test"
+  # Every crate in the workspace, except the tools for this computer. What seals messages is built alone, because it
+  # turns on a feature of `aes`, and Cargo would give that to the other programs with Bluetooth in the same build too.
+  # So is the test of core 1, because it turns on `second-core` of the packages that every program has.
   cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-schema \
-    --exclude auris-seal --exclude example-esp32-seal-test --exclude example-esp32-second-core-test \
+    $(printf ' --exclude %s' $seals) --exclude example-esp32-second-core-test \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
-    cargo +esp build --locked --release -p auris-seal -p example-esp32-seal-test \
+    cargo +esp build --locked --release $(printf ' -p %s' $seals) \
       --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     cargo +esp build --locked --release -p example-esp32-second-core-test \
       --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&

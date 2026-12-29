@@ -3,7 +3,7 @@
 use std::num::NonZeroU32;
 
 use auris_protocol::auris::{Reason, Role, Sync, Synced};
-use auris_protocol::{Answer, Connection, Header, Reader, Verified, Why};
+use auris_protocol::{Answer, Connection, Header, Reader, Why};
 
 use super::app::App;
 use super::fan::{Air, Blocked, Hours, Speed, State, Title};
@@ -371,7 +371,7 @@ fn a_phone_without_a_proof_or_version_gets_no_state() {
 
     // It has proved itself, but its app cannot read the records of this device.
     let mut other = stranger(2, [2, 0]);
-    other.verify(Verified::without_proof_in_a_test(Role::Owner));
+    other.verify_without_proof_in_a_test(Role::Owner);
     let refused = Answer::refused(2, 2, Reason::Version.into(), 0);
     assert_eq!(ask(&mut state, &mut other, 2, known), Some(refused));
     assert_eq!(state.next(&mut other, &mut [0; 512]), Ok(None));

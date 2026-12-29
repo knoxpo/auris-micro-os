@@ -12,6 +12,8 @@ mod cases;
 mod faults;
 #[path = "../../storage/tests/sim/mod.rs"]
 mod flash;
+#[path = "keys/person.rs"]
+mod person;
 #[allow(dead_code, reason = "shared with the tests of the kernel")]
 #[path = "../../kernel/tests/sim/mod.rs"]
 mod sim;

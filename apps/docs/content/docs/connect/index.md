@@ -1,7 +1,7 @@
 ---
 description: What Auris Connect will be, what already works over Bluetooth, and what does not.
 branch: phase/6-connect
-code: [docs/roadmap.md, docs/go-or-no-go.md, examples/esp32/bluetooth/src/main.rs, crates/auris/src/bluetooth.rs]
+code: [docs/roadmap.md, docs/go-or-no-go.md, examples/esp32/bluetooth/src/main.rs, crates/auris/src/bluetooth.rs, crates/connect/src/lib.rs]
 ---
 
 # Auris Connect
@@ -15,6 +15,7 @@ Auris Connect is the part of Auris for connections to phones and other devices, 
 | What | State |
 |---|---|
 | [Bluetooth in your program](device.md) | Services, values and connections. Tested without a radio |
+| [Pairing with the code on the label](pairing.md) | An owner, users and sealed messages. Tested without a radio and with simulated phones, and not reviewed by an outside expert |
 | [The `bluetooth` example](first-connection.md) | A phone can see it, connect, pair, and get a number every second |
 | [The Bluetooth host](host.md) | TrouBLE, connected to the radio driver by `auris-bluetooth` |
 | [The radio driver](radio-copy.md) | Starts the controller on the kernel and the hardware layer of Auris |
@@ -26,8 +27,9 @@ Auris Connect is the part of Auris for connections to phones and other devices, 
 ## What does not exist yet
 
 - **Stored keys on real devices.** A program can [keep them](device.md#let-a-phone-come-back), but that was tested on a computer only.
-- **A proof of who pairs,** and what a paired phone may do. A program can only choose [when pairing is possible](device.md#who-may-pair).
-- **Reconnecting.** The [messages between a device and an app](../../../../../docs/connect-messages.md) have a first version, but a phone can only say Hello.
+- **An app.** The device side of [pairing](pairing.md) and of the [messages](../../../../../docs/connect-messages.md) is there, but only simulated phones know the other side.
+- **Pairing on real devices.** It has not run on an ESP32, and nobody has printed a label.
+- **The outside review of pairing and sealing.** Do not rely on them before.
 - **Updates over Bluetooth.**
 - **Classic Bluetooth, Wi-Fi and other radios.**
 

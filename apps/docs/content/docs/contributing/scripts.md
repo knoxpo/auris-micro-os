@@ -27,6 +27,7 @@ code:
 | `scripts/emulator.sh pairing-stack 60 "pairing-stack: ok"` | Measures that stack, with two Bluetooth hosts and no radio |
 | `scripts/emulator.sh seal-test 120 "seal tests done"` | Looks for keys and texts that sealing leaves in the memory, and counts its instructions |
 | `scripts/emulator.sh second-core-test 300 "second core tests done"` | Runs a function on [the second core](../kernel/second-core.md), and lets each core fail and restart |
+| `scripts/emulator.sh connect-test 300 "connect-test: "` | Pairs a simulated phone with the [code on the label](../connect/pairing.md), looks for keys that stay in the memory, and measures the stack and the times |
 | `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
@@ -69,6 +70,7 @@ code:
 | `scripts/run.sh async-test 60 "async-test: ok"` | Tests [async tasks](../kernel/async-tasks.md), and the Bluetooth host without the radio |
 | `scripts/run.sh radio-start 60 "radio-start: ok"` | Starts the Bluetooth controller |
 | `scripts/run.sh bluetooth 7200 "bluetooth: ok"` | A device for [a phone](../connect/first-connection.md). Ends after an hour of one connection |
+| `scripts/run.sh connect 600` | A lamp that pairs with the code in its source, for an app that knows Auris Connect. There is none yet, and nobody has run this on a board |
 | `scripts/benchmark.sh` | [Measures the kernel](../kernel/performance.md) and stores the result |
 | `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
 

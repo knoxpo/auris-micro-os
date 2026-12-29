@@ -1,33 +1,47 @@
 //! Carries the messages of `auris-protocol` over Bluetooth. Programs use it as `auris::connect`.
 //!
-//! [`Connect`] is the Bluetooth service, for a device with `#[bluetooth::device]`. A [`Session`] is one
-//! connected phone. It joins and cuts frames, answers what needs no program, sends in the right order, and
-//! disconnects a phone that takes too long.
+//! - [`Connect`] is the Bluetooth service, for a device with `#[bluetooth::device]`.
+//! - A [`Session`] is one connected phone. It joins and cuts frames, answers what needs no program, seals and opens
+//!   messages, sends in the right order, and disconnects a phone that takes too long.
+//! - The [`Door`] checks who the phones are, and stores them. It runs in a less urgent thread, because that takes long.
+//! - The [`Desk`] is where the two meet.
 //!
-//! **No phone can do anything but say Hello yet.** Everything else needs a proof of the label code or of
-//! the key from it. `auris-pairing` can check both, but the messages do not reach it yet. So a phone gets Welcome and refusals, and after at most 95 seconds the device ends
-//! the connection. If the phone does not confirm that, it keeps its place for up to 32 seconds more.
+//! A phone that has proved nothing gets only Welcome, the parts of its proof and refusals. After at most 95 seconds, the
+//! device ends its connection. If the door works on a question of this phone just then, it ends with the answer. If the
+//! phone does not confirm the end, it keeps its place for up to 32 seconds more. After the proof of the label code, or of
+//! the key from it, the phone has its role, and every message is sealed both ways.
+//!
+//! **No outside expert has reviewed the proofs, the sealing or how they are joined here.** Do not rely on them before
+//! somebody has.
 //!
 //! This package is apart from `auris-protocol` because it needs Bluetooth and a clock, and that one needs
 //! neither.
 #![cfg_attr(not(test), no_std)]
-#![forbid(unsafe_code)]
+#![cfg_attr(not(test), forbid(unsafe_code))]
 
+mod desk;
+mod door;
 mod sending;
 
-use core::{cell::Cell, future::pending, mem, num::NonZeroU32, pin::pin};
+use core::{cell::Cell, convert::Infallible, future::pending, mem, num::NonZeroU32, pin::pin};
 
-use auris_bluetooth_device::{AsGatt, Builder, Event, Phone, Reason, Service, Uuid, Value, Write};
+use auris_bluetooth_device::Reason as Left;
+use auris_bluetooth_device::{AsGatt, Builder, Event, NoKey, Phone, Service, Uuid, Value, Write};
+pub use auris_pairing::{CodeRecord, DeviceId, Refusal};
 pub use auris_protocol as protocol;
 use auris_protocol::{
-    Answer, Connection, Header, Joiner, MAX_FRAME, Message, Received, Requests, Ticket,
-    auris::{Request, Role, Welcome},
+    Answer, Characteristic, Connection, Header, Joiner, MAX_FRAME, Message, Received, Requests,
+    SEAL_END, SEAL_START, Ticket, Verified,
+    auris::{Done, ForgetOthers, Reason, Request, Role, SetName, Welcome},
     limits,
 };
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
 
-use sending::{Line, Outbox, Sending, Stuck};
+pub use desk::Desk;
+use desk::{Ask, Bytes, Said, What};
+pub use door::{Door, News};
+use sending::{Failed, Line, Sending};
 
 type Frame = heapless::Vec<u8, MAX_FRAME>;
 
@@ -74,12 +88,22 @@ impl Service for Connect {
 
 impl Connect {
     /// Talks with a phone that has just connected. `schema` is the `VERSION` of the product's messages.
-    pub fn session<'p>(&self, phone: Phone<'p>, schema: [u8; 2]) -> Session<'_, 'p> {
-        self.connections.update(|n| n.wrapping_add(1));
+    pub fn session<'c, 'p>(
+        &'c self,
+        phone: Phone<'p>,
+        schema: [u8; 2],
+        desk: &'c Desk,
+    ) -> Session<'c, 'p> {
+        // 0 stands for nobody.
+        let next = |n: u32| n.checked_add(1).unwrap_or(1);
+        self.connections.update(next);
         Session {
             service: self,
+            desk,
+            seat: desk.sit(self.connections.get()),
+            asked: None,
             phone: Some(phone),
-            // Nobody is remembered, because no keys are stored yet.
+            // It may turn out to be a known one, when it encrypts the connection.
             connection: Connection::new(self.connections.get(), schema, Role::None),
             joiner: Joiner::new(),
             message_waits: false,
@@ -104,7 +128,7 @@ pub enum Stage {
     Encryption,
     /// It has not said Hello yet.
     Hello,
-    /// It has not proved the label code yet. No phone can, so every phone ends here.
+    /// It has not proved the label code, or the key that it got from it.
     Proof,
 }
 
@@ -139,7 +163,7 @@ impl Progress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     /// The phone has gone, or is out of reach.
-    Disconnected(Reason),
+    Disconnected(Left),
     /// The phone took too long in this stage, so the device has disconnected it.
     TooSlow(Stage),
     /// The phone took nothing for 4 seconds, or asked more and more without waiting for the answers. So the
@@ -149,6 +173,12 @@ pub enum Ended {
     /// It can also be a good phone: one that meets the device only every 2 seconds has no reserve in the 4 seconds, and
     /// goes if one packet is lost on the air.
     Stuck,
+    /// After the proof, something came that the phone has not sealed as the next message. Or it stopped to listen to
+    /// the replies in the middle of one. Somebody between the two may have changed something, or one side has a mistake.
+    Broken,
+    /// The device does not know this phone any more: the owner has removed it, another phone has taken its place with the
+    /// label code, or there was a factory reset.
+    Removed,
 }
 
 /// What has happened in a [`Session`].
@@ -175,6 +205,9 @@ pub enum Asked<'a, C> {
 
 /// One connected phone. Dropping it ends the connection.
 ///
+/// **Leave it in its place after the first [`next`](Self::next).** It holds the keys of the connection, and a move would
+/// leave a copy of them in memory.
+///
 /// The program calls [`next`](Self::next) again and again. Everything is sent in there, and there the time
 /// limits are measured.
 ///
@@ -184,6 +217,11 @@ pub enum Asked<'a, C> {
 /// at least 3 places for each phone.
 pub struct Session<'c, 'p> {
     service: &'c Connect,
+    desk: &'c Desk,
+    /// `None` if more phones are connected than the desk has places. Such a phone can prove nothing.
+    seat: Option<usize>,
+    /// The request that waits for the door.
+    asked: Option<Ticket>,
     /// `None` after the end.
     phone: Option<Phone<'p>>,
     connection: Connection,
@@ -209,9 +247,14 @@ impl<'p> Session<'_, 'p> {
     /// then the next call goes on. Nothing gets lost.
     pub async fn next(&mut self) -> Next<'p> {
         loop {
+            // First, because the phone may be in now.
+            self.hear_the_door();
             // Also for a phone that never stops writing.
             if self.deadline().is_some_and(|end| Instant::now() >= end) {
                 self.end(Ended::TooSlow(self.progress.stage));
+            }
+            if self.connection.has_ended() {
+                self.end(Ended::Broken);
             }
             if self.phone.is_none() {
                 return Next::Ended(self.ended);
@@ -233,9 +276,11 @@ impl<'p> Session<'_, 'p> {
                 self.event_was_last = self.event.is_some();
                 self.event_is_next = false;
                 match self.event.take() {
-                    Some(Event::Disconnected(Reason::STUCK)) => self.end(Ended::Stuck),
+                    Some(Event::Disconnected(Left::STUCK)) => self.end(Ended::Stuck),
                     Some(Event::Disconnected(reason)) => self.end(Ended::Disconnected(reason)),
                     Some(Event::Paired) => self.progress.reached(Stage::Hello),
+                    // Only what Welcome tells the app. It allows nothing.
+                    Some(Event::Known(place)) => self.connection.remember(self.desk.role(place)),
                     Some(Event::Write(write)) => {
                         if let Some(write) = self.take(write).await {
                             return Next::Write(write);
@@ -252,7 +297,7 @@ impl<'p> Session<'_, 'p> {
     }
 
     /// Looks at the message that has come. `None` if there is nothing to do for the program: the answer is
-    /// on its way. Today that is always so, because no phone has a role.
+    /// on its way, or the door works on it. That is so for both proofs, and for `SetName` and `ForgetOthers` of the owner.
     ///
     /// `holds` gives the number of the lease of a scope, if this phone holds it. A product without leases
     /// passes `|_| None`.
@@ -263,18 +308,112 @@ impl<'p> Session<'_, 'p> {
         if !mem::take(&mut self.message_waits) {
             return None;
         }
+        // The device may have forgotten this phone since the last `next`.
+        if self.seat.is_some_and(|seat| self.desk.must_end(seat)) {
+            return None;
+        }
         let message = self.joiner.message()?;
-        match self.connection.receive(message, holds) {
-            Received::Auris(ticket, request) => Some(Asked::Auris(ticket, request)),
-            Received::Product(ticket, command) => Some(Asked::Product(ticket, command)),
+        let message = match self.connection.is_sealed() {
+            true => &message[SEAL_START..message.len() - SEAL_END],
+            false => message,
+        };
+        let (ticket, what, bytes) = match self.connection.receive(message, holds) {
+            Received::Prove(ticket, proof) => {
+                // A longer one is no part of a proof. Nothing is, if it is empty.
+                (ticket, What::Prove, Bytes::new(proof))
+            }
+            Received::Auris(ticket, Request::SetName(SetName { name })) => {
+                (ticket, What::SetName, Bytes::new(name.as_bytes()))
+            }
+            Received::Auris(ticket, Request::ForgetOthers(ForgetOthers)) => {
+                (ticket, What::ForgetOthers, None)
+            }
+            Received::Auris(ticket, request) => return Some(Asked::Auris(ticket, request)),
+            Received::Product(ticket, command) => return Some(Asked::Product(ticket, command)),
             Received::Answer(answer) => {
                 let header = Header::split(&answer).map(|(h, _)| (h.group, h.kind));
-                self.sending.reply.put(&answer);
+                say(&mut self.connection, &mut self.sending, &answer);
                 if header == Some((Welcome::GROUP, Welcome::KIND)) {
                     self.progress.reached(Stage::Proof);
                 }
-                None
+                return None;
             }
+        };
+        let phone = self.phone.as_ref()?;
+        let start = self
+            .connection
+            .start()
+            .and_then(|(hello, welcome)| Some((Bytes::new(hello)?, Bytes::new(welcome)?)));
+        let (Some(seat), None, Some((hello, welcome))) = (self.seat, &self.asked, start) else {
+            let refusal = self
+                .connection
+                .refuse(ticket, Reason::Busy, limits::BUSY_MS);
+            if let Some(refusal) = refusal {
+                say(&mut self.connection, &mut self.sending, &refusal);
+            }
+            return None;
+        };
+        let (bond, taken) = match phone.key() {
+            Ok(key) => (Some(key), None),
+            Err(NoKey::Taken { place, key }) => (key, u8::try_from(place).ok()),
+            Err(_) => (None, None),
+        };
+        let ask = Ask {
+            what,
+            bytes: bytes.unwrap_or(Bytes::EMPTY),
+            has_bond: bond.is_some(),
+            taken,
+            hello,
+            welcome,
+        };
+        self.desk.ask(seat, ask, bond.as_ref());
+        self.asked = Some(ticket);
+        None
+    }
+
+    /// Whether the door has said something. **After a right proof, everything is sealed from here on.**
+    fn hear_the_door(&mut self) {
+        let Some(seat) = self.seat else { return };
+        if self.desk.must_end(seat) {
+            self.end(Ended::Removed);
+            return;
+        }
+        // The place for a reply belongs to the message that waits. The program answers it first.
+        if self.message_waits || !self.sending.reply.is_empty() || !self.desk.has_reply(seat) {
+            return;
+        }
+        let mut verified = Verified::nobody();
+        let reply = self.desk.reply(seat, &mut verified);
+        let (Some(reply), Some(ticket)) = (reply, self.asked.take()) else {
+            return;
+        };
+        let answer = match reply.what {
+            Said::Refused(reason) => self.connection.refuse(ticket, reason, reply.wait_ms),
+            Said::Proved => {
+                let proved = self.connection.proved(ticket, &mut verified).ok();
+                self.joiner.only_sealed();
+                // It would not hear that it is in, and could not count what follows.
+                let phone = self.phone.as_ref();
+                if !phone.is_some_and(|phone| phone.has_subscribed(&self.service.reply)) {
+                    self.connection.end();
+                }
+                proved
+            }
+            Said::Continue => {
+                let _ = self.write_reply(|connection, out| {
+                    Ok::<_, Infallible>(connection.go_on(ticket, &reply.proof, out).ok())
+                });
+                return;
+            }
+            Said::Done => {
+                let _ = self.write_reply(|connection, out| {
+                    Ok::<_, Infallible>(connection.reply(ticket, &Done, out).ok())
+                });
+                return;
+            }
+        };
+        if let Some(answer) = answer {
+            say(&mut self.connection, &mut self.sending, &answer);
         }
     }
 
@@ -299,12 +438,12 @@ impl<'p> Session<'_, 'p> {
         self.phone.is_some() && self.connection.is_proved()
     }
 
-    /// Sends a short answer, with the next call of [`next`](Self::next). Says whether there was room. If not,
-    /// try again after [`Next::Sent`].
+    /// Sends a short answer, with the next call of [`next`](Self::next). Says whether there was room. Right after
+    /// [`receive`](Self::receive) has given a request, there always is. At other times, try again after [`Next::Sent`].
     pub fn answer(&mut self, answer: &Answer) -> bool {
         let room = self.has_room();
         if room {
-            self.sending.reply.put(answer);
+            say(&mut self.connection, &mut self.sending, answer);
         }
         self.tell_when_sent = true;
         room
@@ -313,36 +452,78 @@ impl<'p> Session<'_, 'p> {
     /// Sends a reply, a record of the state or the end of a lease, with the next call of
     /// [`next`](Self::next). `write` gets the connection and room for the message, and gives the message.
     /// It is not called if there is no room, or if the phone has proved nothing. Says whether there is a
-    /// message. If there was no room, try again after [`Next::Sent`]. For a phone without a proof, that does
-    /// not come.
+    /// message. Right after [`receive`](Self::receive) has given a request, there always is room. At other times, try again
+    /// after [`Next::Sent`]. For a phone without a proof, that does not come.
     pub fn write<E>(
         &mut self,
         write: impl for<'b> FnOnce(&mut Connection, &'b mut [u8]) -> Result<Option<&'b [u8]>, E>,
     ) -> Result<bool, E> {
         let room = self.has_room();
-        let to = room.then_some(&mut self.sending.reply);
-        let written = write_to(to, &mut self.connection, write)?;
+        let written = room && self.connection.is_proved() && self.write_reply(write)?;
         self.tell_when_sent |= written || !room && self.will_have_room();
         Ok(written)
     }
 
+    fn write_reply<E>(
+        &mut self,
+        write: impl for<'b> FnOnce(&mut Connection, &'b mut [u8]) -> Result<Option<&'b [u8]>, E>,
+    ) -> Result<bool, E> {
+        let listens = self.listens(Line::Reply);
+        let (connection, reply) = (&mut self.connection, &mut self.sending.reply);
+        reply.write(connection, Characteristic::Reply, listens, write)
+    }
+
+    fn listens(&self, line: Line) -> bool {
+        self.phone.as_ref().is_some_and(|phone| match line {
+            Line::Reply => phone.has_subscribed(&self.service.reply),
+            Line::Telemetry => phone.has_subscribed(&self.service.telemetry),
+        })
+    }
+
     /// The same for telemetry, which has a place of its own. So a reply never waits behind it.
+    ///
+    /// If the phone stops to listen in the middle of a reading, that one waits, and nothing newer goes out before it. It
+    /// leaves with the first call after the phone listens again.
     pub fn telemetry<E>(
         &mut self,
         write: impl for<'b> FnOnce(&mut Connection, &'b mut [u8]) -> Result<Option<&'b [u8]>, E>,
     ) -> Result<bool, E> {
+        let listens = self.listens(Line::Telemetry);
+        let telemetry = &mut self.sending.telemetry;
+        if telemetry.is_held() {
+            if !listens {
+                return Ok(false);
+            }
+            telemetry.release();
+        }
         let room = self.takes_more() && self.sending.telemetry.is_empty();
-        let to = room.then_some(&mut self.sending.telemetry);
-        let written = write_to(to, &mut self.connection, write)?;
+        let (connection, telemetry) = (&mut self.connection, &mut self.sending.telemetry);
+        let written = room
+            && connection.is_proved()
+            && telemetry.write(connection, Characteristic::Telemetry, listens, write)?;
         self.tell_when_sent |= written || !room && self.will_have_room();
         Ok(written)
     }
 
+    /// `None` while the door works on a question. It may be storing this phone, and if the connection ended then, a first
+    /// phone would be an owner whose app does not know that. No phone can stay with that: the door ends a proof after 10
+    /// seconds, and after its answer the limit counts again.
     fn deadline(&self) -> Option<Instant> {
-        (!self.connection.is_proved()).then(|| self.progress.since + self.progress.stage.limit())
+        let is_open = !self.connection.is_proved() && self.asked.is_none();
+        is_open.then(|| self.progress.since + self.progress.stage.limit())
     }
 
+    /// **The one place where a connection ends**, whatever the reason was. Both directions of the sealing end with it, and
+    /// everything that was secret is cleared.
     fn end(&mut self, ended: Ended) {
+        self.connection.end();
+        self.joiner.clear();
+        self.message_waits = false;
+        self.sending.clear();
+        self.asked = None;
+        if let Some(seat) = self.seat.take() {
+            self.desk.leave(seat);
+        }
         // An event holds on to the connection too.
         self.event = None;
         if self.phone.take().is_some() {
@@ -361,8 +542,25 @@ impl<'p> Session<'_, 'p> {
         let listens = self.phone.as_ref()?.has_subscribed(&self.service.reply);
         if listens {
             match self.joiner.put(&frame, Instant::now().as_millis() as u32) {
-                Ok(message) => self.message_waits = message.is_some(),
-                Err(refusal) => self.sending.reply.put(&refusal.answer()),
+                Ok(None) => {}
+                Ok(Some(_)) => {
+                    if self.connection.is_sealed()
+                        && let Some(sealed) = self.joiner.message_mut()
+                        && self.connection.open(sealed).is_err()
+                    {
+                        self.end(Ended::Broken);
+                        return None;
+                    }
+                    self.message_waits = true;
+                }
+                // The rest of a sealed message is lost, and with it the count.
+                Err(_) if self.connection.is_sealed() => {
+                    self.end(Ended::Broken);
+                    return None;
+                }
+                Err(refusal) => {
+                    say(&mut self.connection, &mut self.sending, &refusal.answer());
+                }
             }
         }
         let tell = async {
@@ -371,9 +569,16 @@ impl<'p> Session<'_, 'p> {
                 false => write.refuse_without_subscription().await,
             }
         };
+        // The door waits for the end of a removed phone, so this may not wait for the phone then.
+        let must_end = async {
+            match self.seat {
+                Some(seat) => self.desk.wait_for_end(seat).await,
+                None => pending().await,
+            }
+        };
         let stuck = Instant::now() + sending::LIMIT;
         let end = self.deadline().map_or(stuck, |end| end.min(stuck));
-        if let Either::Second(()) = select(tell, Timer::at(end)).await
+        if let Either3::Second(()) = select3(tell, Timer::at(end), must_end).await
             && end == stuck
         {
             self.end(Ended::Stuck);
@@ -383,12 +588,14 @@ impl<'p> Session<'_, 'p> {
 
     /// Sends everything that waits to be sent, and waits for one event.
     async fn wait_for_event(&mut self) {
-        if self.wait().await.is_err() {
-            self.end(Ended::Stuck);
+        match self.wait().await {
+            Ok(()) => {}
+            Err(Failed::Stuck) => self.end(Ended::Stuck),
+            Err(Failed::Lost) => self.end(Ended::Broken),
         }
     }
 
-    async fn wait(&mut self) -> Result<(), Stuck> {
+    async fn wait(&mut self) -> Result<(), Failed> {
         let deadline = self.deadline();
         let Self {
             service,
@@ -396,17 +603,29 @@ impl<'p> Session<'_, 'p> {
             event,
             sending,
             tell_when_sent,
+            desk,
+            seat,
             ..
         } = self
         else {
             return Ok(());
         };
+        let seat = *seat;
         let has_event = event.is_some();
         let mut late = pin!(async {
             match deadline {
                 Some(end) => Timer::at(end).await,
                 None => pending().await,
             }
+        });
+        let mut late = pin!(async {
+            let door = async {
+                match seat {
+                    Some(seat) => desk.wait(seat).await,
+                    None => pending().await,
+                }
+            };
+            select(&mut late, door).await;
         });
         let mut next = pin!(async {
             // The event stays until its turn comes, and only the end is more urgent.
@@ -428,28 +647,45 @@ impl<'p> Session<'_, 'p> {
             Either3::Second(Ok(())) => {
                 if !has_event
                     && !*tell_when_sent
+                    && !seat.is_some_and(|seat| desk.has_reply(seat))
                     && let Either::First(new) = select(next, late).await
                 {
                     *event = Some(new);
                 }
             }
-            Either3::Second(stuck) => return stuck,
+            Either3::Second(failed) => return failed,
             Either3::Third(()) => {}
         }
         Ok(())
     }
 }
 
-/// **A phone without a proof gets nothing from the program**, whatever that would write.
-fn write_to<const N: usize, E>(
-    to: Option<&mut Outbox<N>>,
-    connection: &mut Connection,
-    write: impl for<'b> FnOnce(&mut Connection, &'b mut [u8]) -> Result<Option<&'b [u8]>, E>,
-) -> Result<bool, E> {
-    match to {
-        Some(to) if connection.is_proved() => to.write(|out| write(connection, out)),
-        _ => Ok(false),
+/// Dropping a session ends it like anything else.
+impl Drop for Session<'_, '_> {
+    fn drop(&mut self) {
+        self.end(Ended::Disconnected(Left::UNKNOWN));
     }
+}
+
+/// Sends an answer of the session itself. It is sealed after the proof, like everything.
+///
+/// It never replaces one that waits: that one is sealed and counted, so the app could not open the next one.
+fn say(connection: &mut Connection, sending: &mut Sending, answer: &Answer) {
+    let has_room = sending.reply.is_empty();
+    debug_assert!(has_room, "an answer waits already");
+    if !has_room {
+        return;
+    }
+    let on = Characteristic::Reply;
+    let _ = sending.reply.write(connection, on, true, |_, out| {
+        Ok::<_, Infallible>(copy(out, answer))
+    });
+}
+
+fn copy<'b>(out: &'b mut [u8], message: &[u8]) -> Option<&'b [u8]> {
+    let out = out.get_mut(..message.len())?;
+    out.copy_from_slice(message);
+    Some(out)
 }
 
 #[cfg(test)]

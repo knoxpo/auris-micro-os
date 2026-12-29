@@ -11,11 +11,10 @@
 //! - [`Readings`] is the queue of telemetry.
 //! - [`Leases`] says which phone may steer.
 //!
-//! **A device refuses everything but Hello, and sends no state and no telemetry.** All of that needs a
-//! phone that has proved the label code, or the key from that. `auris-pairing` can check both, but the
-//! messages do not pass a proof on to it yet, and no outside expert has reviewed it. So no program can
-//! make a [`Verified`]. Only the tests of this package can, and they are not part of a program. The
-//! same is true for sealed messages, which are refused.
+//! **A phone that has proved nothing gets nothing** but Welcome, the parts of its proof and refusals. The proof is
+//! that of the label code, or of the key that a phone got from it. `auris-pairing` checks both, and only that fills a
+//! [`Verified`]. With it, [`Connection::proved`] gives the phone its role, and from then on every message is sealed with
+//! `auris-seal`. **No outside expert has reviewed any of this**, so do not rely on it.
 //!
 //! Nothing here allocates, waits, or knows Bluetooth. docs/connect-messages.md describes the use, and
 //! proposals/connect-protocol.md the bytes.
@@ -32,18 +31,23 @@ mod connection;
 mod frame;
 mod lease;
 mod message;
+mod proof;
 mod state;
 mod telemetry;
 #[cfg(test)]
 mod tests;
 mod wire;
 
-pub use connection::{Answer, Connection, NotSent, Received, Ticket, Verified, Why};
+pub use auris_seal::Characteristic;
+pub use connection::{
+    Answer, Broken, Connection, NotSent, Received, SEAL_END, SEAL_START, Ticket, Why,
+};
 pub use frame::{Frames, Joiner, MAX_FRAME, Refusal};
 pub use lease::{End, EndedBy, Leases};
 pub use message::{
     Changed, HEADER, Header, Message, Reading, Record, Requests, Rule, Telemetry, write,
 };
+pub use proof::Verified;
 pub use state::{Records, State};
 pub use telemetry::Readings;
 pub use wire::{Decode, Encode, Reader, Writer, Wrong};
@@ -60,6 +64,8 @@ pub mod limits {
     pub const MESSAGE: usize = 512;
     /// What sealing a message may add to it. So no message is larger than `MESSAGE - SEAL`.
     pub const SEAL: usize = 24;
+    /// The largest Hello, with its header. Today it has 10 bytes, and a later minor version may add fields.
+    pub const HELLO: usize = 64;
     pub const COMMAND: usize = 128;
     pub const TELEMETRY: usize = 64;
     /// Readings of telemetry that wait.

@@ -4,7 +4,7 @@ use auris_protocol::auris::{Given, Hello, Reason, Release, Released, Role, Take}
 use auris_protocol::limits::LEASE_MS;
 use auris_protocol::{
     Answer, Connection, End, EndedBy, Leases, Message, Reader, Received, Requests, Rule, Ticket,
-    Verified, Wrong,
+    Wrong,
 };
 
 use super::fan::{Command, LEASE_LAMP, LEASE_MOTOR, LEASES, SetSpeed};
@@ -539,7 +539,7 @@ fn take_needs_a_proof_the_version_and_a_role_that_can_use_the_lease() {
         let hello = bytes(1, &hello);
         let _ = phone.receive::<everything::Command>(&hello, |_| None);
         if role != Role::None {
-            phone.verify(Verified::without_proof_in_a_test(role));
+            phone.verify_without_proof_in_a_test(role);
         }
         phone
     };
@@ -632,7 +632,7 @@ fn take_needs_the_lowest_role_of_all_commands_under_the_lease() {
                 assert_eq!(answer[4], Reason::NotAllowed as u8);
                 false
             }
-            Received::Product(..) => panic!("not a command"),
+            Received::Prove(..) | Received::Product(..) => panic!("not a command"),
         }
     }
     assert_eq!([1, 2, 3].map(taken::<Commands>), [false, true, false]);

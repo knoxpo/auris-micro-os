@@ -15,3 +15,7 @@ bench = false
 auris = { workspace = true, features = ["esp32", "connect"] }
 # The file that auris-schema makes from the messages of a product names this package.
 auris-protocol.workspace = true
+# The auris package has no storage and no random numbers for programs yet.
+auris-chip-esp32.workspace = true
+auris-kernel-esp32.workspace = true
+auris-storage.workspace = true

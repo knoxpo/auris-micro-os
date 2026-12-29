@@ -11,7 +11,8 @@ use auris::{
 use super::{
     air::{Air, PAIRING, VALUES},
     flash::Damage,
-    world::{Disk, Person, Saw::*, *},
+    person::{Person, PhoneConnection},
+    world::{Disk, Saw::*, *},
 };
 
 pub fn air(resolves: bool) -> &'static Air {
@@ -218,7 +219,16 @@ async fn a_stranger_with_the_address_of_a_known_phone(resolves: bool) {
         stranger
             .meet(air, 1, async |connection| {
                 assert!(stranger.secure(connection).await);
-                assert_eq!(world.saw(), [Paired, NoKey(Taken(0))]);
+                assert_eq!(
+                    world.saw(),
+                    [
+                        Paired,
+                        NoKey(Taken {
+                            place: 0,
+                            key: None
+                        })
+                    ]
+                );
                 assert!(
                     stranger.key.borrow().is_none(),
                     "it heard that its key is kept"
@@ -251,7 +261,16 @@ async fn the_phone_has_forgotten_the_device(resolves: bool) {
         assert_eq!(world.saw(), []);
         world.button();
         assert!(person.visit(world.air, 1).await);
-        assert_eq!(world.saw(), [Paired, NoKey(Taken(0))]);
+        assert_eq!(
+            world.saw(),
+            [
+                Paired,
+                NoKey(Taken {
+                    place: 0,
+                    key: None
+                })
+            ]
+        );
         // It starts once more, and goes in the middle of that. Others can still pair.
         person.key.take();
         stops_pairing(world.air, 1, 2);

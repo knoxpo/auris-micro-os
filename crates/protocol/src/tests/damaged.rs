@@ -8,7 +8,7 @@ use super::everything;
 use auris_protocol::auris::{self, Role};
 use auris_protocol::{
     Changed, Connection, Decode, Encode, HEADER, Joiner, Message, Reader, Reading, Received,
-    Verified, Writer, Wrong,
+    Writer, Wrong,
 };
 
 impl Random {
@@ -177,7 +177,7 @@ fn random_frames() {
         if proved {
             let hello = [0, 1, 1, 0, 1, 0, 2, 3, 0, 2];
             let _ = phone.receive::<everything::Command>(&hello, |_| Some(NonZeroU32::MIN));
-            phone.verify(Verified::without_proof_in_a_test(Role::Owner));
+            phone.verify_without_proof_in_a_test(Role::Owner);
         }
         let mut now = random.next();
         for _ in 0..20 {
@@ -228,6 +228,12 @@ fn random_frames() {
                         ticket
                     }
                     Received::Product(ticket, _) => ticket,
+                    Received::Prove(ticket, _) => {
+                        assert!(!proved, "a second proof");
+                        assert!(phone.refuse(ticket, 5, 0).is_some());
+                        answers += 1;
+                        continue;
+                    }
                 };
                 assert!(proved, "a phone without a proof got through");
                 taken += 1;

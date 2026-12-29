@@ -1,13 +1,14 @@
 # Sealed messages
 
-Status: **built on 28 December 2026 in `crates/seal`, and not used by any program.** This is step 6 of the
+Status: **built on 28 December 2026 in `crates/seal`, and used by `crates/protocol` for every message after the proof.** This is step 6 of the
 [proposal for pairing](connect-pairing.md#steps). **No outside expert has reviewed it**, so nobody should rely on it.
 The owner agreed to our own AES-CCM on the condition that the outside security review covers it. It was tested on a
-computer and in the ESP32 emulator, not on a real ESP32 and not with a phone.
+computer and in the ESP32 emulator, not on a real ESP32 and not with a phone. How it is joined with the rest is
+[step 7](connect-pairing.md#step-7-all-parts-together).
 
 After the proof, the device and the app have two new keys for this connection. From then on they seal each message:
-nobody between them can read it, change it, leave one out or send one again without being noticed. Where the keys come
-from is not part of this page.
+nobody between them can read it, change it, leave one out or send one again without being noticed. The keys come from the
+proof, which gives 32 bytes for each direction. [The first 16 are the key here](connect-pairing.md#the-keys-for-sealing).
 
 ## A sealed message
 
@@ -65,7 +66,7 @@ sends with the other. Both directions start together and end together.
    call, the registers and the stack of the same thread are cleared. **The stacks of other threads are not**, see
    [below](#what-it-does-not-do).
 
-For step 7, which joins this with the messages and Bluetooth:
+For whoever uses this. `crates/protocol` and `crates/connect` do all of it:
 
 - `Proved` is the first sealed message, so it has the counter 1 in the reply.
 - If sealing or opening says that the connection has ended, disconnect. The package has then ended both directions.
@@ -241,5 +242,4 @@ sealing, no program changes: all 26 examples from before have the same bytes.
 - A decision about the values that a switch can leave in the stack of another thread.
 - A run on an ESP32, with the real time and stack.
 - The app side in Dart, and a phone.
-- Joining it with the messages and Bluetooth, which is step 7. Until then no program can use it.
 - What stays on the stack of a RISC-V processor. It builds for one, but nobody has measured how much has to be cleared.

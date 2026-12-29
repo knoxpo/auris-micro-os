@@ -4,9 +4,10 @@ Status: **proposal of 28 December 2026. Its eight decisions were agreed on the s
 [at the end](#what-the-owner-decided). It is the base for C1 (the Bluetooth API) and C3 (the
 messages in Rust and Dart from one schema). The frames, messages, versions, roles, the schema, sync, leases
 and the queue of telemetry are built, and can still change. So is the way of the messages over Bluetooth, with
-the time limits, but no phone and no board has tried it. [This page](../docs/connect-messages.md) says how to
-use them. A device refuses everything but Hello, because the messages do not reach the check of the label code yet. That
-check is built in `crates/pairing`, and no outside expert has reviewed it. Sealing is not built.
+the time limits, both proofs and [sealing](connect-sealing.md), but no phone and no board has tried it.
+[This page](../docs/connect-messages.md) says how to
+use them, and [step 7 of pairing](connect-pairing.md#step-7-all-parts-together) how the parts are joined. **No outside expert has reviewed any of
+it.**
 Some answers were missing here, [for C4](#what-c4-had-to-decide) and
 [for the way over Bluetooth](#what-the-way-over-bluetooth-had-to-decide). They are at the end. The
 security review that the PRD asks for comes before the format and the pairing are frozen.
@@ -349,6 +350,7 @@ So commands should name a goal (“level 40”) and not a step (“10 more”).
 | 12 | LeaseTaken | Another phone holds it, or has asked for it. [The holder gets this too](#when-another-phone-asks) | After `wait` |
 | 13 | NotNow | The program says no in its present state | After a change |
 | 14 | Failed | The device tried, and it did not work | The person decides |
+| 15 | OwnersPlace | This phone, or its address, is that of the owner, and it came without the phone key. The label code does not give that place | [What the app says](connect-pairing.md#only-the-phone-key-keeps-the-owner) |
 | 128 to 255 | | Reasons of the product, named in its schema | |
 
 `wait` is in milliseconds. 0 means that time alone does not help. An app shows an unknown reason as
@@ -376,9 +378,7 @@ connection breaks at the first pairing [just before `Proved`](connect-pairing.md
 An app may be in that case when Welcome says owner and it has no key for this device. **It must not simply tell the person to
 reset**: somebody between phone and device can write that role into Welcome, and a reset erases the real owner. [What the app
 says](connect-pairing.md#only-the-phone-key-keeps-the-owner). Without the stored Bluetooth keys, Welcome says none, and the
-device refuses when the phone asks to prove the code, if Bluetooth knows the address. That refusal, `OwnersPlace` in
-`crates/pairing`, still needs a reason of its own in the table above. Step 7 of the
-[proposal for pairing](connect-pairing.md#steps) adds it.
+device refuses when the phone asks to prove the code, if Bluetooth knows the address. That refusal is `OwnersPlace`.
 
 ## State
 
@@ -517,6 +517,7 @@ those of the code, from a test. The others are calculated.
 |---|---|---|
 | Phones connected at once | 2 | |
 | Largest message, each way | 512 bytes | 2 × 1,024 bytes |
+| Hello, because both proofs cover it and the device keeps it until then | 64 bytes. That of today has 10 | 64 bytes for each phone |
 | Commands that wait | 4, of at most 128 bytes | 512 bytes |
 | Telemetry that waits | 8, of at most 64 bytes | 560 bytes |
 | State records | 16, together 256 bytes | 536 bytes: the records, their revisions and lengths, and the marks of two phones |
@@ -559,9 +560,10 @@ channel is needed for that.
 | Turn of the phone that waits for a lease | 2 s after the time that it was told | Every phone can get the lease |
 
 **The limits for encryption, Hello and the proof are built** in `crates/connect`, which disconnects the phone.
-No phone can end the last stage yet, so the device ends each connection after at most 95 seconds. The place is free
+A phone that proves nothing is disconnected after at most 95 seconds. If the device works on a part of its proof just then, the
+connection ends with the answer, because the device may be storing the phone. The place is free
 when the controller confirms that. A phone that does not answer can delay it by its supervision timeout, which it
-chooses and which Bluetooth limits to 32 seconds. The 10 seconds within the proof wait for the proof. Two limits were
+chooses and which Bluetooth limits to 32 seconds. The 10 seconds within the proof are built in `crates/pairing`. Two limits were
 added:
 
 | Time | Default | Then |
@@ -654,7 +656,7 @@ that, he can read and change every command. This breaks gate C-04: he gets acces
 
 An app cannot see the keys of the link, so it cannot tie the proof to them. The established answer
 is that the proof also gives both sides a key, and all later messages are sealed with it. The bit
-for that is in the first frame. Until sealing is built, `C0` is refused.
+for that is in the first frame. Before the proof `C0` is refused, and after it `80`.
 
 **Recommendation: seal every message after the proof**, with the key of the chosen method and an
 established cipher such as AES-CCM. TrouBLE already brings AES. From then on, each side refuses
@@ -735,12 +737,13 @@ sync, a lease and three commands, in each of the four ways.
 | A lease and its output are gone after each break | Checked in each step, also that each end comes once |
 | [No renewal while another phone waits](#when-another-phone-asks) | Compared at each `Take` with a count that the test keeps itself, from the waits that the phones were told. Also that the output is off before the next phone gets the lease |
 | A command is not sent again, unless it may be | Counted, also with lost replies |
-| A break leaves nothing behind | In a message and in a sync. **Not in a proof, which these messages do not reach yet** |
+| A break leaves nothing behind | In a message and in a sync. In a proof with the real Bluetooth host, [after each packet](connect-pairing.md#step-7-all-parts-together) |
 | Memory use is the same | Every size is fixed. A place that is not given back would stop the third connection |
 | An unpaired phone gets nothing | All 65,535 other groups and kinds are refused. No state and no telemetry go out |
 
-**So C-01 is not reached.** There was no Bluetooth, no chip, no real phone, no Dart and no proof. The tests
-gave the phones a role in a way that no program has.
+**So C-01 is not reached.** This simulation has no Bluetooth, no chip, no real phone, no Dart and no proof. It
+gives the phones a role in a way that no program has. The proofs have [tests of their own](connect-pairing.md#step-7-all-parts-together), with the real
+Bluetooth host, but not with 200 disconnects.
 
 ## Examples in bytes
 
@@ -922,6 +925,7 @@ The owner has not agreed to these answers yet:
 | 3 | What if the phone has not subscribed to the replies? | The device refuses the write, with the Bluetooth error 0xFD, and takes nothing. The app subscribes and can then say Hello |
 | 4 | When does the device take the next write? | When the answer before it is with the Bluetooth host |
 | 5 | What may a program send to a phone without a proof? | Nothing. Its code for writing a message is not even called |
+| 6 | How long may a Hello be? | 64 bytes. A longer one gets `TooLarge` |
 
 **A phone that takes no packets harms only itself.** Before, it stopped the one queue of the Bluetooth host for all
 phones, and the good phone could be the one that was disconnected. The package for Bluetooth now counts the packets of

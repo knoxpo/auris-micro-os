@@ -136,7 +136,7 @@ Everything as in run 2, with one change: nRF Connect is in the background, and a
 
 ### Run 4: the old place, with a video, up to 3 hours
 
-Everything as in run 3, with one change: put the phone where it was at the loss of 28 December, 23:30. Stop after the first loss.
+Everything as in run 3, with one change: put the phone where it was when the connection of 7a1b427 was lost. Stop after the first loss.
 
 - **A loss with a weak signal, and none in run 3:** the signal is very likely the cause.
 - **A loss with a strong signal:** go to run 5.

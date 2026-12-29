@@ -58,6 +58,7 @@
             "sdk/reference/index",
             "sdk/reference/decorators",
             "sdk/reference/bluetooth",
+            "sdk/reference/connect",
             "sdk/reference/macros",
             "sdk/reference/device-health"
           ]
@@ -187,14 +188,15 @@
     },
     {
       "title": "Auris Connect",
-      "description": "An example pairs with a phone. Not in the auris package yet",
+      "description": "Bluetooth for phones, and pairing with the code on the label",
       "sections": [
         {
           "title": "Getting started",
           "pages": [
             "connect/index",
             "connect/first-connection",
-            "connect/device"
+            "connect/device",
+            "connect/pairing"
           ]
         },
         {

@@ -22,3 +22,4 @@ embassy-futures.workspace = true
 embassy-sync.workspace = true
 embassy-time.workspace = true
 trouble-host.workspace = true
+zeroize.workspace = true
