@@ -72,17 +72,22 @@ The slow clock changes with the temperature. It is counted against the crystal e
 | | For how long |
 |---|---|
 | `sleep::stay_awake` | Until its result goes away |
-| The I2C bus | During a transfer |
+| I2C, SPI and 1-Wire | During a transfer |
+| Pulse capture | During a measurement |
+| A UART port of the board | As long as the program has it and it receives. What comes in light sleep would be lost. A port that only sends, until its last byte is out |
+| A PWM output | As long as its duty is above 0. Its clock stops in light sleep |
 | A write to flash | Until it is done |
-| Something that came over the cable | 30 seconds |
+| Something that came over the cable | 30 seconds. After a command of the shell, 30 seconds from its end |
 | An update | 30 seconds after its last message, and until its restart |
 | The radio | As long as it is on |
 
-These wake locks also keep the device from [deep sleep](sleep.md#what-keeps-it-awake). A version [on trial](../ota/trial.md) sleeps too: light sleep needs no new start, so it does not end the trial.
+These also keep the device from [deep sleep](sleep.md#what-keeps-it-awake), except a UART port that only waits, and PWM. A version [on trial](../ota/trial.md) sleeps too: light sleep needs no new start, so it does not end the trial.
 
-Text that is still being sent goes out before the device sleeps.
+**So a program with an open UART port that receives never sleeps light.** Drop the port when you do not need it, and make it again later. `auris inspect power` shows `uart` or `pwm` meanwhile.
 
-**Other hardware of the chip stands still in light sleep.** If you use a timer, a second serial line or another part of the chip with code of your own, hold a wake lock while it runs. A pin that watches for edges with such code keeps the device awake, because sleep would miss them.
+Text that is still being sent goes out before the device sleeps. With [the log](log.md), the device sleeps for at most 20 ms at a time, because the thread of the log looks for messages that often.
+
+**Other hardware of the chip stands still in light sleep.** If you use a timer or another part of the chip with code of your own, hold a wake lock while it runs. A pin that watches for edges with such code keeps the device awake, because sleep would miss them.
 
 ## Wake locks
 

@@ -1,7 +1,7 @@
 ---
 description: Ask a running device how it sleeps, how late its deadlines were, what keeps it awake, and its time.
 branch: phase/5-packages-and-power
-code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/src/shell.rs, crates/shell/src/sleep.rs]
+code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/src/shell/answers.rs, crates/shell/src/sleep.rs]
 ---
 
 # auris inspect power
@@ -10,7 +10,7 @@ code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/s
 auris inspect power
 ```
 
-Asks the program that runs on the board how it sleeps, and what keeps it awake. It does not restart the board, and changes nothing. The program needs [the shell](../sdk/shell.md), so this is for development.
+Asks the program that runs on the board how it sleeps, and what keeps it awake. It does not restart the board, and changes nothing. The program needs [the shell](../sdk/shell.md). A [release](../sdk/shell.md#in-a-release) with a signed shell answers only the owner of a key, and `--key` names another file for it.
 
 With [light sleep](../sdk/light-sleep.md):
 
@@ -30,7 +30,7 @@ The numbers of this example are from the emulator, where nothing takes time to w
 | `slept` | How long since the start, and how often |
 | `woken by` | How many sleeps a pin ended. All others ended by a deadline, or after 10 seconds to count the clock |
 | `deadlines` | The longest that a deadline had to wait for the chip to wake, and how early the chip wakes now |
-| `awake for` | One line for each wake lock, with how long it is held and how long it should be at most. `TOO LONG` is behind one that passed that. `nothing` means that the device sleeps in its next pause |
+| `awake for` | One line for each wake lock, with how long it is held and how long it should be at most. `TOO LONG` is behind one that passed that. `uart` and `pwm` are [drivers that light sleep would stop](../sdk/light-sleep.md#what-keeps-it-awake), and have no time. `nothing` means that the device sleeps in its next pause |
 
 **The question itself is something on the cable,** so it keeps the device awake for 30 seconds, and the line `cable` shows that.
 

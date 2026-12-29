@@ -48,10 +48,8 @@ fn heart(cx: ThreadCx) -> ! {
 
 #[auris::thread(priority = 2, stack = shell::STACK)]
 fn console(cx: ThreadCx) -> ! {
-    let access = Access {
-        product: "light-sleep-test",
-    };
-    shell::over_cable(cx, &access)
+    const ACCESS: Access = Access::new("light-sleep-test", &[]);
+    shell::over_cable(cx, &ACCESS, shell::commands![])
 }
 
 static FAILED: AtomicBool = AtomicBool::new(false);

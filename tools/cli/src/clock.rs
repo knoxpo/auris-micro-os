@@ -41,6 +41,11 @@ pub fn is_wanted(frame: &Frame) -> bool {
     Answer::read(frame).is_some_and(|answer| answer.what == What::Wants)
 }
 
+/// Whether this is about the time at all.
+pub fn is_answer(frame: &Frame) -> bool {
+    Answer::read(frame).is_some()
+}
+
 /// Sends the time of this computer once.
 pub fn send(serial: &mut Serial, number: u16) -> io::Result<()> {
     let mut buffer = [0; MAX_ANSWER];
@@ -54,38 +59,6 @@ fn answer(bytes: &[u8]) -> Option<(u16, Answer)> {
     bytes.iter().for_each(|&byte| _ = receiver.take(byte));
     let frame = receiver.take(0)?;
     Some((frame.number, Answer::read(&frame)?))
-}
-
-/// Reads the port for a command that shows what a program prints, and gives the device the time if it asks.
-#[derive(Default)]
-pub struct Listener {
-    splitter: Splitter,
-}
-
-impl Listener {
-    /// What the program printed, without the frames in it. `None` if nothing has arrived.
-    pub fn read(&mut self, serial: &mut Serial, buffer: &mut [u8]) -> io::Result<Option<Vec<u8>>> {
-        let count = serial.read(buffer)?;
-        let mut pieces = Vec::new();
-        self.splitter.take(&buffer[..count], &mut pieces);
-        if count == 0 && pieces.is_empty() {
-            return Ok(None);
-        }
-        let mut text = Vec::new();
-        for piece in pieces {
-            match piece {
-                Piece::Text(more) => text.extend(more),
-                Piece::Frame(frame) => {
-                    if let Some((number, answer)) = answer(&frame)
-                        && answer.what == What::Wants
-                    {
-                        send(serial, number)?;
-                    }
-                }
-            }
-        }
-        Ok(Some(text))
-    }
 }
 
 /// Sends the time until the device says what it did with it. `None` if it never does.

@@ -62,7 +62,8 @@ Each table `[package.metadata.auris.bind.<name>]` is one pin or bus. The name is
 | `"gpio-output"` | A pin that is driven |
 | `"analog-input"` | A pin whose voltage is measured |
 | `"i2c"` | An I2C bus |
-| `"uart"` | A serial line. Auris has no driver for one yet, so no target has it |
+| `"one-wire"` | A 1-Wire bus |
+| `"uart"` | A serial line, UART1 or UART2 |
 
 These are `false` if they are left out:
 
@@ -70,7 +71,7 @@ These are `false` if they are left out:
 |---|---|---|
 | `optional` | All | The driver also works without it |
 | `interrupt` | `gpio-input` | A change of the pin has to wake the driver |
-| `exclusive` | `i2c`, `uart` | No other device may use the bus |
+| `exclusive` | `i2c`, `uart`, `one-wire` | No other device may use the bus |
 
 ## Interfaces
 
@@ -108,14 +109,14 @@ All wrong packages are reported at once, one problem for each. With `--json` the
 
 ## The packages of Auris
 
-The five packages in [drivers/](../drivers) have this metadata. They name no chip and no profile,
+The six packages in [drivers/](../drivers) have this metadata. They name no chip and no profile,
 because their code knows none. `bind` has to be the same as in the
 [list of drivers](../tools/board/src/drivers.rs) that board files use, and a test compares the two.
 
-Their `stack_bytes` were measured on 28 December 2026 in one small program for the ESP32, built with
-the settings of a release, by adding up the stack of each function in the machine code. Pins, bus and
-delay were empty functions outside the count. Another program can differ a little, because the
-compiler puts functions together in other ways.
+Their `stack_bytes` were measured on 28 December 2026, and those of `auris-ds18b20` one day later,
+in one small program for the ESP32, built with the settings of a release, by adding up the stack of
+each function in the machine code. Pins, bus and delay were empty functions outside the count.
+Another program can differ a little, because the compiler puts functions together in other ways.
 
 ## Not checked yet
 
@@ -125,12 +126,30 @@ compiler puts functions together in other ways.
   compare them with.
 - Whether a package really has the interfaces that it names.
 - Anything, with plain `cargo build`. Only `auris build` reads the metadata.
-- Whether a package has a build script. Cargo runs it on your computer, so look at a package before
-  you use it.
+
+## Packages that run code on your computer
+
+A package can have a build script or macros. Cargo runs both on your computer, so look at a package
+before you use it. `auris add` shows which new packages have them, and asks before it adds them. A build
+never asks. But a project can refuse all of them, with one line in `auris.toml` above `[app]`:
+
+```toml
+schema = 1
+build_scripts = "refuse"
+```
+
+`auris build` then stops before it compiles anything, and names each such package that this build needs and
+who uses it. It says nothing about packages only for tests or for other programs. The
+project itself may still have a build script, and so may what Auris brings. Drivers in C need a build
+script, so they are refused too. **`cargo build`, `cargo test` and editors do not know this setting.**
+
+`auris build` also refuses a package from crates.io that has a name of your
+[private registry](../proposals/private-registry.md#auris-build), and one from Git if the project does not
+name its address.
 
 ## A package with C code
 
-[auris-sht3x](../examples/packages/sht3x) is an example outside of these five: a driver in C for a
+[auris-sht3x](../examples/packages/sht3x) is an example outside of these six: a driver in C for a
 temperature and humidity sensor. **C code shares the memory of the firmware and can corrupt it.** The
 [page about C](c-drivers.md) says how such a package has to look.
 

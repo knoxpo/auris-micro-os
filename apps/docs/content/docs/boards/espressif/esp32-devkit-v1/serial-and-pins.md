@@ -38,6 +38,8 @@ If something is lost, `serial::take_lost()` says so:
 | `fifo_full` | How often the hardware ran full, because the interrupt came too late |
 | `damaged` | How often a byte was damaged on the way, for example by the wrong speed |
 
+UART1 and UART2 are for devices. A program has them as [serial lines](../../../drivers/serial-lines.md).
+
 ## Pins
 
 ```rust

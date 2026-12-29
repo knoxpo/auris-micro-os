@@ -230,7 +230,11 @@ pub(crate) unsafe fn long(alarm: u64, rate: Rate, high: u64, low: u64) -> End {
         }
     }
     // Without a computer, the line can be low all the time.
-    #[cfg(any(feature = "shell", feature = "update", feature = "clock"))]
+    #[cfg(any(
+        all(feature = "shell", not(feature = "shell-off")),
+        feature = "update",
+        feature = "clock"
+    ))]
     if crate::cable::is_read() && CABLE.read() {
         arm(CABLE, false);
     }

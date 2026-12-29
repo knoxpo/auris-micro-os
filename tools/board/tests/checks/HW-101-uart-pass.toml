@@ -1,0 +1,11 @@
+# GPIO17 does not matter at a reset.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart1]
+type = "uart"
+bind = { tx = 17, rx = 16 }
+baud = 9600

@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::Value;
 
-use crate::{new::BUILT_FROM, output::Failure, toolchain::Built};
+use crate::{add::CRATES_IO, new::BUILT_FROM, output::Failure, toolchain::Built};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version before the first release.
@@ -95,6 +95,15 @@ impl<'a> Packages<'a> {
         text(self.metadata, "target_directory").into()
     }
 
+    /// Whether the program is built with this feature of this package.
+    pub fn has_feature(&self, package: &str, feature: &str) -> bool {
+        let package = self.by_name(package).map(|p| text(p, "id"));
+        let nodes = list(&self.metadata["resolve"], "nodes");
+        nodes
+            .filter(|node| Some(text(node, "id")) == package)
+            .any(|node| list(node, "features").any(|f| f == feature))
+    }
+
     /// Finds the source of Auris, and makes sure that this command belongs to it.
     pub fn system(&self) -> Result<System, Failure> {
         let mut found = self.all().filter(|p| text(p, "name") == "auris");
@@ -103,9 +112,7 @@ impl<'a> Packages<'a> {
                 "the project has to use the auris package, and only one version of it. Compare [dependencies] in Cargo.toml with a new project from `auris new`",
             ));
         };
-        // <system>/crates/auris/Cargo.toml
-        let folder = Path::new(text(auris, "manifest_path")).ancestors().nth(3);
-        let folder = folder.unwrap_or(Path::new("")).to_owned();
+        let folder = system_folder(auris).to_owned();
         let local = auris["source"].is_null();
         if local {
             same_folder(&folder, BUILT_FROM.map(Path::new))?;
@@ -121,6 +128,34 @@ impl<'a> Packages<'a> {
             local,
             source,
         })
+    }
+
+    /// The IDs of the packages of Auris, and of all that they need, also for their build scripts. A
+    /// [patch] can put any package in the place of one of those, so only what is from crates.io or the
+    /// repository of Auris counts.
+    pub fn brought_by_auris(&self) -> HashSet<&'a str> {
+        let Some(auris) = self.by_name("auris") else {
+            return HashSet::new();
+        };
+        let folder = system_folder(auris);
+        let is_part = |p: &&Value| is_auris(p, folder);
+        let mut found: HashSet<_> = self.all().filter(is_part).map(|p| text(p, "id")).collect();
+        let mut open: Vec<_> = found.iter().copied().collect();
+        while let Some(id) = open.pop() {
+            let node = list(&self.metadata["resolve"], "nodes").find(|n| text(n, "id") == id);
+            for id in node.into_iter().flat_map(|n| list(n, "deps")) {
+                let id = text(id, "pkg");
+                // The macros also use a package in `tools`.
+                let is_known = |p: &Value| {
+                    text(p, "source") == CRATES_IO
+                        || Path::new(text(p, "manifest_path")).starts_with(folder)
+                };
+                if self.by_id(id).is_some_and(is_known) && found.insert(id) {
+                    open.push(id);
+                }
+            }
+        }
+        found
     }
 
     /// The Cargo.toml of every package in the program that says what it needs from Auris, and of the
@@ -287,6 +322,12 @@ impl<'a> Packages<'a> {
     }
 }
 
+/// The repository of Auris, from <repository>/crates/auris/Cargo.toml.
+fn system_folder(auris: &Value) -> &Path {
+    let manifest = Path::new(text(auris, "manifest_path"));
+    manifest.ancestors().nth(3).unwrap_or(Path::new(""))
+}
+
 /// Whether its metadata has the mark for C code.
 fn says_c(package: &Value) -> bool {
     package["metadata"]["auris"]["c_code"] == true
@@ -365,6 +406,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::release_shell;
 
     fn package(name: &str, folder: &str, repository: Option<&str>) -> Value {
         json!({
@@ -592,5 +634,39 @@ mod tests {
         assert!(same_folder(&ours.canonicalize().unwrap(), Some(ours)).is_ok());
         assert!(same_folder(Path::new("/"), Some(ours)).is_err());
         assert!(same_folder(Path::new("/no/such"), Some(Path::new("/no/such"))).is_err());
+    }
+
+    /// Two packages can both have a feature with the same name.
+    #[test]
+    fn a_feature_belongs_to_one_package() {
+        let metadata = json!({
+            "packages": [package("auris", "/os", None), package("driver", "/home", None)],
+            "resolve": {"nodes": [
+                {"id": "auris", "features": ["esp32", "shell"]},
+                {"id": "driver", "features": ["shell-off"]},
+            ]},
+        });
+        let packages = Packages::new(&metadata);
+        assert!(
+            packages.has_feature("auris", "shell") && packages.has_feature("driver", "shell-off")
+        );
+        assert!(
+            !packages.has_feature("auris", "shell-off") && !packages.has_feature("none", "shell")
+        );
+        assert!(release_shell::check_features(&packages).is_ok());
+        for package in ["auris", "auris-start-esp32"] {
+            let mut metadata = metadata.clone();
+            metadata["packages"][1] = self::package(package, "/os", None);
+            metadata["resolve"]["nodes"][1]["id"] = package.into();
+            if package == "auris" {
+                metadata["resolve"]["nodes"][0]["features"] = json!([]);
+            }
+            let refused = release_shell::check_features(&Packages::new(&metadata)).unwrap_err();
+            assert!(
+                refused
+                    .message()
+                    .contains("asks for the feature shell-off of Auris")
+            );
+        }
     }
 }

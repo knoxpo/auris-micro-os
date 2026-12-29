@@ -8,6 +8,8 @@ use core::{
 };
 
 use auris_boot::Slot;
+#[cfg(feature = "light-sleep")]
+use auris_chip_esp32::pwm;
 use auris_chip_esp32::{
     LAYOUT,
     console::Console,
@@ -16,7 +18,7 @@ use auris_chip_esp32::{
     pin::Pin,
     radio, reset,
     sleep::{self as chip, Ways},
-    timer,
+    timer, uart,
 };
 use auris_kernel::{Deadline, Mutex, ThreadCx};
 pub use auris_kernel_esp32::awake;
@@ -109,10 +111,20 @@ static CABLE_UNTIL: AtomicU32 = AtomicU32::new(0);
 const AFTER_CABLE_SECONDS: u32 = 30;
 
 /// Something came over the cable.
-#[cfg(any(feature = "shell", feature = "update", feature = "clock"))]
+#[cfg(any(
+    all(feature = "shell", not(feature = "shell-off")),
+    feature = "update",
+    feature = "clock"
+))]
 pub(crate) fn note_cable() {
     CABLE_UNTIL.store(seconds() + AFTER_CABLE_SECONDS, Relaxed);
     itself::used(itself::By::Cable);
+}
+
+/// The shell runs a command now, and that can take longer than the time after an input. [`note_cable`] ends it.
+#[cfg(all(feature = "shell", not(feature = "shell-off")))]
+pub(crate) fn note_command() {
+    CABLE_UNTIL.store(u32::MAX, Relaxed);
 }
 
 /// Whether a lock holds the device awake.
@@ -122,6 +134,7 @@ pub(crate) fn stays_awake() -> bool {
     now < UPDATE_UNTIL.load(Relaxed)
         || now < CABLE_UNTIL.load(Relaxed)
         || awake::with(|locks| !locks.is_free())
+        || drivers(true) != [None; 2]
 }
 
 /// Says it once if a lock is held for longer than its time. It still holds.
@@ -149,7 +162,12 @@ pub fn locks(each: &mut dyn FnMut(&str, u32, u32)) {
         let Some(lock) = awake::with(|locks| locks.iter().nth(place)) else {
             break;
         };
-        each(lock.name, lock.held(now), lock.limit);
+        let limit = if lock.limit == awake::NO_LIMIT {
+            0
+        } else {
+            lock.limit
+        };
+        each(lock.name, lock.held(now), limit);
     }
     for _ in 0..awake::with(|locks| locks.nameless()) {
         each(NAMELESS, 0, 0);
@@ -158,14 +176,36 @@ pub fn locks(each: &mut dyn FnMut(&str, u32, u32)) {
         ("update", &UPDATE_UNTIL, 30_000),
         ("cable", &CABLE_UNTIL, AFTER_CABLE_SECONDS * 1000),
     ] {
-        let left = until.load(Relaxed).saturating_sub(seconds()) * 1000;
+        // The end of a command that runs is not known.
+        let left = until.load(Relaxed).saturating_sub(seconds());
+        let left = left.saturating_mul(1000);
         if left != 0 {
             each(name, after.max(left) - left, after);
         }
     }
+    for name in drivers(settings().light).into_iter().flatten() {
+        each(name, 0, 0);
+    }
     if radio::is_on() {
         each("radio", 0, 0);
     }
+}
+
+/// The drivers that work at this moment without a lock: UART, and for light sleep PWM. Deep sleep switches PWM off,
+/// and ends each driver with the program. Light sleep must not, because the program goes on.
+fn drivers(light: bool) -> [Option<&'static str>; 2] {
+    #[cfg(feature = "light-sleep")]
+    let stop = || [uart::any_receives(), pwm::any_on()];
+    #[cfg(not(feature = "light-sleep"))]
+    let stop = || [false; 2];
+    // A thread could end a port meanwhile.
+    cpu::masked(|| {
+        let [receives, has_pwm] = if light { stop() } else { [false; 2] };
+        [
+            (receives || uart::any_sends()).then_some("uart"),
+            has_pwm.then_some("pwm"),
+        ]
+    })
 }
 
 /// One of more locks than have a place for their name.
@@ -227,12 +267,16 @@ fn last_steps() -> Option<Steps> {
     let mut bytes = [0; Steps::LEN];
     // Without this, the compiler could count on the zeros above.
     let state = core::hint::black_box(&STATE);
-    kept::read([&state[0], &state[1]], &crash::build(), &mut bytes)
+    kept::read([&state[0], &state[1]], &crash::running_build(), &mut bytes)
         .then(|| Steps::from_bytes(&bytes))
 }
 
 fn keep_steps(steps: &Steps) {
-    kept::write([&STATE[0], &STATE[1]], &crash::build(), &steps.to_bytes());
+    kept::write(
+        [&STATE[0], &STATE[1]],
+        &crash::running_build(),
+        &steps.to_bytes(),
+    );
 }
 
 /// How many steps of `wake_every` passed before the last sleep, because the device was still awake, and how many
@@ -302,7 +346,7 @@ fn by(pins: u64) -> Woken {
 
 /// The start of the hash of this program, for data that survives.
 pub fn mark() -> kept::Mark {
-    crash::build()
+    crash::running_build()
 }
 
 /// 7 ms on the crystal.
@@ -392,12 +436,20 @@ fn wakes(how: How) -> Result<(), Refusal> {
 fn cable_is_read() -> bool {
     #[cfg(all(
         feature = "light-sleep",
-        any(feature = "shell", feature = "update", feature = "clock")
+        any(
+            all(feature = "shell", not(feature = "shell-off")),
+            feature = "update",
+            feature = "clock"
+        )
     ))]
     return crate::cable::is_read();
     #[cfg(not(all(
         feature = "light-sleep",
-        any(feature = "shell", feature = "update", feature = "clock")
+        any(
+            all(feature = "shell", not(feature = "shell-off")),
+            feature = "update",
+            feature = "clock"
+        )
     )))]
     false
 }
@@ -425,6 +477,9 @@ fn may_sleep(how: How) -> Result<(), Refusal> {
         true => None,
         false => Some(locks.iter().next().map_or(NAMELESS, |lock| lock.name)),
     }) {
+        return Err(Refusal::Lock(name));
+    }
+    if let Some(name) = drivers(how == How::Light).into_iter().flatten().next() {
         return Err(Refusal::Lock(name));
     }
     let settings = settings();
@@ -481,6 +536,11 @@ fn fall_asleep(cx: &ThreadCx, how: How) -> Result<(), Refusal> {
     cpu::masked(|| {
         // From here on, no other thread can begin anything.
         may_sleep(how)?;
+        // What the log still holds would be gone with the memory. Nothing comes back from here.
+        #[cfg(feature = "log")]
+        if how != How::Light {
+            crate::log::send_the_rest();
+        }
         #[cfg(feature = "light-sleep")]
         if how == How::Light
             && (!auris_kernel::is_alone()

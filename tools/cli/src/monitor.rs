@@ -10,9 +10,10 @@ use std::{
 };
 
 use crate::{
-    clock::Listener,
+    clock,
     commands::Options,
     full_screen::{self, Log, Recorder},
+    log::{Decoder, Part, Places},
     output::{self, Failure, object, string},
     port,
     serial::{self, Serial},
@@ -36,6 +37,15 @@ pub struct Settings {
     text: Option<String>,
     full_screen: bool,
     save: Option<PathBuf>,
+    log_texts: Places,
+}
+
+impl Settings {
+    /// Looks for the texts of log messages here first.
+    pub fn with_log_texts(mut self, folder: PathBuf) -> Self {
+        self.log_texts = self.log_texts.first(folder);
+        self
+    }
 }
 
 pub fn settings(options: &Options) -> Result<Settings, Failure> {
@@ -57,6 +67,7 @@ pub fn settings(options: &Options) -> Result<Settings, Failure> {
         text: options.value("--until").map(str::to_owned),
         full_screen: options.has("--screen"),
         save,
+        log_texts: Places::new(options.value("--log-texts"))?,
     })
 }
 
@@ -101,15 +112,16 @@ pub fn show(port: &Path, reset: bool, settings: &Settings, json: bool) -> Result
     }
     let recorder = settings.save.as_deref().map(Recorder::new).transpose()?;
     let mut until = Until::new(settings.text.as_deref());
+    let decoder = Decoder::new(settings.log_texts.clone());
     let end = settings.time.map(|time| Instant::now() + time);
     let End {
         interrupted,
         silent,
         text: shown,
     } = if full_screen {
-        full_screen::run(port, serial, &mut until, end, recorder)?
+        full_screen::run(port, serial, decoder, &mut until, end, recorder)?
     } else {
-        show_plain(port, serial, &mut until, end, recorder, json)?
+        show_plain(port, serial, decoder, &mut until, end, recorder, json)?
     };
 
     if reset && silent && !interrupted {
@@ -140,6 +152,7 @@ pub fn show(port: &Path, reset: bool, settings: &Settings, json: bool) -> Result
 fn show_plain(
     port: &Path,
     mut serial: Serial,
+    mut decoder: Decoder,
     until: &mut Until,
     mut end: Option<Instant>,
     mut recorder: Option<Recorder>,
@@ -148,41 +161,58 @@ fn show_plain(
     let mut screen = Screen::new(json);
     let mut log = Log::new(FOR_FILE);
     let mut silent = true;
-    let mut listener = Listener::default();
     let mut bytes = [0; 4096];
+    let mut show = |parts: Vec<Part>, until: &mut Until| -> Result<bool, Failure> {
+        for part in parts {
+            // If nobody reads it any more, as in `auris monitor | head`.
+            let is_shown = screen.show(&part).is_ok();
+            let bytes = part.into_bytes();
+            until.look(&bytes);
+            if let Some(recorder) = &mut recorder {
+                log.add(&bytes);
+                recorder.write(&log)?;
+            }
+            if !is_shown {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    let mut problem = None;
     while !STOP.load(Ordering::Relaxed) && end.is_none_or(|end| Instant::now() < end) {
-        let text = match listener.read(&mut serial, &mut bytes) {
-            Ok(text) => text,
+        let count = match serial.read(&mut bytes) {
+            Ok(count) => count,
             Err(e) => {
-                // What has arrived is worth keeping.
-                if let Some(recorder) = recorder {
-                    recorder.finish(&log)?;
-                }
-                return Err(lost(port, &e));
+                problem = Some(lost(port, &e));
+                break;
             }
         };
-        let Some(text) = text else {
-            sleep(PAUSE);
-            continue;
-        };
-        silent = false;
+        silent &= count == 0;
         let found = until.found;
-        until.look(&text);
-        if let Some(recorder) = &mut recorder {
-            log.add(&text);
-            recorder.write(&log)?;
+        if !show(decoder.take(&bytes[..count], Instant::now()), until)? {
+            break;
         }
-        if screen.show(&text).is_err() {
-            // Nobody reads it any more, as in `auris monitor | head`.
+        if let Some(number) = decoder.wants_time.take()
+            && let Err(e) = clock::send(&mut serial, number)
+        {
+            problem = Some(lost(port, &e));
             break;
         }
         if until.found && !found {
             end = until.end(end);
         }
+        if count == 0 {
+            sleep(PAUSE);
+        }
     }
+    // What has arrived is worth keeping, also if the connection is lost.
+    show(decoder.finish(), until)?;
     let _ = screen.finish();
     if let Some(recorder) = recorder {
         recorder.finish(&log)?;
+    }
+    if let Some(problem) = problem {
+        return Err(problem);
     }
     Ok(End {
         interrupted: STOP.load(Ordering::Relaxed),
@@ -268,7 +298,15 @@ impl Screen {
         }
     }
 
-    fn show(&mut self, bytes: &[u8]) -> io::Result<()> {
+    fn show(&mut self, part: &Part) -> io::Result<()> {
+        let bytes = match part {
+            Part::Bytes(bytes) => bytes,
+            Part::Line { text, json } if self.json => {
+                let line = object(&[("line", string(text)), ("log", json.clone())]);
+                return writeln!(io::stdout(), "{line}");
+            }
+            Part::Line { text, .. } => &[text.as_bytes(), b"\n"].concat(),
+        };
         let bytes: Vec<u8> = bytes.iter().copied().filter(|b| *b != b'\r').collect();
         if !self.json {
             // As it comes, because a character can arrive in two pieces.

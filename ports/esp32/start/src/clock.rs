@@ -214,7 +214,11 @@ pub(crate) fn save_sometimes() {
 
 /// Before a restart or deep sleep. Nothing may come after it, because it takes no turn with [`save`]. A write
 /// that this one interrupts does no harm: only one of the two copies is ever half written.
-#[cfg(any(feature = "shell", feature = "update", feature = "sleep"))]
+#[cfg(any(
+    all(feature = "shell", not(feature = "shell-off")),
+    feature = "update",
+    feature = "sleep"
+))]
 pub(crate) fn last_save(rate: Option<Rate>) {
     begin();
     cpu::masked(|| write(rate));
@@ -247,7 +251,7 @@ fn write(rate: Option<Rate>) {
 }
 
 /// What `auris inspect power` says about it.
-#[cfg_attr(not(feature = "shell"), expect(dead_code))]
+#[cfg_attr(any(not(feature = "shell"), feature = "shell-off"), expect(dead_code))]
 #[inline(never)]
 pub(crate) fn show(out: &mut dyn Write) -> fmt::Result {
     let zone = zone();

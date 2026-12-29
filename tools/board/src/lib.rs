@@ -11,6 +11,7 @@ mod package;
 mod power;
 mod profile;
 mod rules;
+mod shell;
 mod sleep;
 mod target;
 mod toml;
@@ -23,11 +24,14 @@ pub use package::{Binding, Interface, Kind, Package, Part, check_c_code, check_p
 pub use power::Power;
 pub use profile::{FlashSize, PROFILES, Profile, profile};
 pub use rules::{RULES, Rule};
+pub use shell::Shell;
 pub use sleep::Sleep;
 pub use target::{Target, flash_kib};
-use toml::File;
+use toml::{File, Section};
 
 pub const SETTINGS: &str = "auris.toml";
+/// The setting that lets no package run code on this computer.
+pub const BUILD_SCRIPTS: &str = "build_scripts";
 
 /// ID and file.
 pub const TARGETS: &[(&str, &str)] = &[(
@@ -58,10 +62,11 @@ const SERVICES: &[&str] = &[
     "diagnostics",
     "clock",
     "power",
+    "shell",
     "sleep",
 ];
 /// The others are planned, and their names are known so that the message can say it.
-const BUILT: [&str; 3] = ["clock", "power", "sleep"];
+const BUILT: [&str; 4] = ["clock", "power", "shell", "sleep"];
 
 /// What is wrong, or only worth a warning, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,12 +112,17 @@ pub struct Project {
     pub profile: &'static Profile,
     /// How much of the target's flash the profile may use.
     pub flash_size: &'static FlashSize,
+    /// Whether the settings say `build_scripts = "refuse"`. Only `auris add` and `auris build` can
+    /// follow that.
+    pub refuses_build_scripts: bool,
     /// The paths of all files that were read, as in the settings.
     pub files: Vec<String>,
     /// Path of the board file, as in the settings.
     pub board_file: String,
     pub board: Board,
     pub target: Target,
+    /// What a release makes of the shell. None if nobody has decided it.
+    pub shell: Option<Shell>,
     pub warnings: Vec<Problem>,
 }
 
@@ -135,8 +145,8 @@ impl Project {
         }
         if self.board.clock.is_some() && !sets_time {
             texts.push(match self.board.sleep.as_ref().is_some_and(|sleep| !sleep.times.is_empty()) {
-                true => "this device never knows the time, so it never wakes, goes off or comes on at a time of day. Nothing in the program sets the clock. Add a thread with clock::over_cable, the shell, or a call of clock::offer",
-                false => "this device never knows the time, because nothing in the program sets the clock. Add a thread with clock::over_cable, the shell, or a call of clock::offer",
+                true => "this device never knows the time, so it never wakes, goes off or comes on at a time of day. Nothing in the program sets the clock. Add a call of clock::offer. In a development build, a thread with clock::over_cable or the shell works too",
+                false => "this device never knows the time, because nothing in the program sets the clock. Add a call of clock::offer. In a development build, a thread with clock::over_cable or the shell works too",
             });
         }
         let problem = |text: &str| Problem {
@@ -176,7 +186,12 @@ pub fn read_with(
     };
     let settings = File::open(SETTINGS, open).map_err(one)?;
     let root = settings.root();
-    root.only(&["schema", "app", "services"]).map_err(one)?;
+    root.only(&["schema", BUILD_SCRIPTS, "app", "services"])
+        .map_err(one)?;
+    let refuses_build_scripts = root.has(BUILD_SCRIPTS);
+    if refuses_build_scripts {
+        check_build_scripts(&root).map_err(one)?;
+    }
     let app = root.table("app").map_err(one)?;
     app.only(&["profile", "flash_size", "board"]).map_err(one)?;
     let id = app.text("profile").map_err(one)?;
@@ -190,7 +205,7 @@ pub fn read_with(
     let flash_size = flash_size.map_err(|text| one(app.problem(key, None, text)))?;
 
     let mut problems = Vec::new();
-    let (mut clock, mut power, mut sleep) = (None, None, None);
+    let (mut clock, mut power, mut shell, mut sleep) = (None, None, None, None);
     if root.has("services") {
         let services = root.table("services").map_err(one)?;
         services.only(SERVICES).map_err(one)?;
@@ -205,6 +220,13 @@ pub fn read_with(
             let section = services.table("power").map_err(one)?;
             match Power::read(&section) {
                 Ok(found) => power = Some((section, found)),
+                Err(problem) => problems.push(problem),
+            }
+        }
+        if services.has("shell") {
+            let section = services.table("shell").map_err(one)?;
+            match Shell::read(&section) {
+                Ok(found) => shell = found,
                 Err(problem) => problems.push(problem),
             }
         }
@@ -237,7 +259,15 @@ pub fn read_with(
     }
 
     let mut warnings = Vec::new();
-    let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    let signed_shell = matches!(shell, Some(Shell::Signed { .. }));
+    let mut board = check::board(
+        &file,
+        &open,
+        &target,
+        signed_shell,
+        &mut problems,
+        &mut warnings,
+    );
     // A device that was refused is not in the board, and would look like a missing one.
     if let (Some(board), true) = (&mut board, problems.is_empty()) {
         if let Some((section, clock)) = clock {
@@ -264,13 +294,28 @@ pub fn read_with(
         Some(board) if problems.is_empty() => Ok(Project {
             profile,
             flash_size,
+            refuses_build_scripts,
             files: files.take(),
             board_file: board_file.to_owned(),
             board,
             target,
+            shell,
             warnings,
         }),
         _ => Err(Refused { problems, warnings }),
+    }
+}
+
+/// Whoever writes another word expects something of it, so it is no way to turn this off.
+fn check_build_scripts(root: &Section) -> Result<(), Problem> {
+    match root.text(BUILD_SCRIPTS)? {
+        "refuse" => Ok(()),
+        other => {
+            let text = format!(
+                "{BUILD_SCRIPTS} is {other}, but only \"refuse\" is known. Without this line, packages may have build scripts and macros"
+            );
+            Err(root.problem(BUILD_SCRIPTS, None, text))
+        }
     }
 }
 
@@ -292,7 +337,8 @@ pub fn read_board(
         warnings: Vec::new(),
     })?;
     let (mut problems, mut warnings) = (Vec::new(), Vec::new());
-    match check::board(&file, &open, &target, &mut problems, &mut warnings) {
+    let board = check::board(&file, &open, &target, false, &mut problems, &mut warnings);
+    match board {
         Some(board) if problems.is_empty() => Ok(Wiring {
             board,
             target,

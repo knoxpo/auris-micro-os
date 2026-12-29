@@ -1,6 +1,7 @@
 #!/bin/bash
-# Tests on the host, builds for RISC-V and the ESP32, builds a new project, compiles the `auris`
-# command for other systems, and tests the installers with stand-ins, side by side.
+# Tests on the host, builds for RISC-V and the ESP32, builds a new project, adds a package from a
+# private registry and runs it in the emulator, if that is installed, compiles the `auris` command
+# for other systems, and tests the installers with stand-ins, side by side.
 # Never touches a board.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -15,9 +16,12 @@ host() {
     # The update core once more in both layouts of Lite. The first run has that of Micro.
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
-    # The `auris` package once more with async tasks, which are off in the runs above.
-    cargo clippy --locked -p auris --all-targets --features async --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features async --target-dir target/host &&
+    # The `auris` package once more with async tasks and the log, which are off in the runs above.
+    cargo clippy --locked -p auris --all-targets --features async,log --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features async,log --target-dir target/host &&
+    # And with commands of a program, which are off there too.
+    cargo clippy --locked -p auris --all-targets --features shell --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features shell --target-dir target/host &&
     # And with light and deep sleep.
     cargo clippy --locked -p auris --all-targets --features light-sleep --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features light-sleep --target-dir target/host &&
@@ -34,10 +38,13 @@ host() {
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
     release_mode &&
+    /usr/bin/python3 -I scripts/page_examples_test.py &&
     /usr/bin/python3 -I scripts/board_test.py &&
+    /usr/bin/python3 -I scripts/flash_file_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
-    /usr/bin/python3 -I scripts/power_cuts_test.py
+    /usr/bin/python3 -I scripts/power_cuts_test.py &&
+    /usr/bin/python3 -I scripts/cut_points_test.py
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
@@ -59,8 +66,8 @@ release_mode() {
 }
 riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash \
-    -p auris-link -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
-    -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
+    -p auris-link -p auris-log -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
+    -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
@@ -68,12 +75,15 @@ esp32() {
   build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
     no_paths_in_examples &&
     shell_and_clock_leave_marks &&
+    no_cut_points &&
+    log_leaves_no_texts &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
     small &&
+    releases &&
     refuses_unoptimised &&
-    scripts/own_code.sh && signed_start && for_the_emulator
+    scripts/own_code.sh && signed_start && cut_points && for_the_emulator
 }
 # The tests of sleep with the features that their scripts turn on. This only compiles them. Last, because it takes
 # the place of the programs without these features.
@@ -109,18 +119,27 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test sleep-test light-sleep-test clock-test schedule-test"
-    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test io-test storage-test signature-test supervisor-test shell-test log-test sleep-test light-sleep-test clock-test schedule-test"
+    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test update-power trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
         scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-$test" 0.0.1 \
           "target/flash/$AURIS_PROFILE-$test" &&
         short "target/flash/$AURIS_PROFILE-$test/boot.bin" || return
     done
+    counts_only_for_tests || return
   done
   stops_for_nano ota-test "a program there cannot update itself" &&
     stops_for_nano update-test "a program there cannot update itself" &&
     stops_for_nano trial-test "this layout has one slot, so there is no trial"
+}
+# The code that counts switches and times critical sections is only for `kernel-test`. This needs programs
+# that were built one by one, because Cargo gives all programs of one call the same features.
+counts_only_for_tests() {
+  local built=target/esp32/xtensa-esp32-none-elf/release/example-esp32 code=auris_kernel_esp327measure
+  LC_ALL=C grep -qF "$code" "$built-kernel-test" || { echo "kernel-test does not count switches"; return 1; }
+  [ -f "$built-supervisor-test" ] && ! LC_ALL=C grep -qF "$code" "$built-supervisor-test" ||
+    { echo "supervisor-test has the code that counts switches"; return 1; }
 }
 # Nano has only 32 KiB for the bootloader. The other layouts have more room, but stay below that too.
 # Usage: short <bootloader> [KiB]
@@ -161,6 +180,66 @@ shell_and_clock_leave_marks() {
     fi
   done
 }
+# The code that stops the chip at a point of an update is only for `update_test.sh points` and `pull`. All
+# programs here were built together, so one that asked for it would have put it into each of them.
+no_cut_points() {
+  local name files=(target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32)
+  for name in $(ls examples/esp32); do files+=("${files[0]%/*}/example-esp32-$name"); done
+  # Not a plain `if grep`: with a file that is missing, grep fails even if another one has the text.
+  [ "$(LC_ALL=C grep -LF "cut points: " "${files[@]}")" != "$(printf '%s\n' "${files[@]}")" ] || return 0
+  echo "one of these is missing, or can be stopped at the points of an update:"
+  LC_ALL=C grep -lF "cut points: " "${files[@]}"
+  return 1
+}
+# With it, both programs build in every layout with two slots, and the check above would find it.
+cut_points() {
+  local AURIS_PROFILE name built=target/esp32/xtensa-esp32-none-elf/release
+  for AURIS_PROFILE in micro lite-1m lite-512k; do
+    export AURIS_PROFILE
+    choose_layout || return
+    build_esp32 -p auris-bootloader-esp32 -p example-esp32-update-test $layout_args \
+      --features auris-chip-esp32/cut-points || return
+    for name in auris-bootloader-esp32 example-esp32-update-test; do
+      LC_ALL=C grep -qF "cut points: " "$built/$name" || { echo "$name with cut-points has no text of it"; return 1; }
+    done
+  done
+}
+# The texts of log messages are in the program file, and never in the image for the device.
+log_leaves_no_texts() {
+  local built=target/esp32/xtensa-esp32-none-elf/release image=target/flash/micro-log-test
+  scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-log-test" 0.0.1 "$image" || return
+  LC_ALL=C grep -qF "main {}" "$built/example-esp32-log-test" || { echo "log-test has no texts"; return 1; }
+  if LC_ALL=C grep -qF -e "burst {" -e "src/test.rs"$'\t' "$image/app.bin"; then
+    echo "the image of log-test has a text of the log"
+    return 1
+  fi
+}
+# What a release makes of a shell, in every layout: one that asks for a signature, or none. The byte behind the mark
+# is the kind: 1 is open, 2 is signed, and 3 has no key.
+releases() {
+  local AURIS_PROFILE choice kind key=target/logs/no-key.pub built=target/esp32/xtensa-esp32-none-elf/release
+  # Nobody has a key for this one, but the compiler does not know that.
+  printf '%065d' 0 >"$key"
+  for AURIS_PROFILE in micro lite-1m lite-512k nano; do
+    export AURIS_PROFILE
+    choose_layout || return
+    for choice in "auris/shell-signed" "auris/shell-signed,auris/shell-control" "auris/shell-off"; do
+      AURIS_SHELL_KEY=$PWD/$key build_esp32 -p auris-bootloader-esp32 -p example-esp32-shell-test $layout_args \
+        --features "example-esp32-shell-test/key,example-esp32-shell-test/adc,$choice" &&
+        scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-shell-test" 0.0.1 \
+          "target/flash/$AURIS_PROFILE-release" || return
+      for kind in 1 2 3; do
+        if [ "$kind" = 2 ] && [ "$choice" != auris/shell-off ]; then
+          LC_ALL=C grep -qaF $'\x01AurisShell\x01'"$(printf "\\x$kind")" "target/flash/$AURIS_PROFILE-release/app.bin" ||
+            { echo "$choice in $AURIS_PROFILE has no shell that asks for a signature"; return 1; }
+        elif LC_ALL=C grep -qaF $'\x01AurisShell\x01'"$(printf "\\x$kind")" "target/flash/$AURIS_PROFILE-release/app.bin"; then
+          echo "$choice in $AURIS_PROFILE has a shell of kind $kind"
+          return 1
+        fi
+      done
+    done
+  done
+}
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {
   local out
@@ -191,17 +270,24 @@ host >target/logs/host.log 2>&1 & host_pid=$!
 riscv >target/logs/riscv.log 2>&1 & riscv_pid=$!
 esp32 >target/logs/esp32.log 2>&1 & esp32_pid=$!
 scripts/project_test.sh >target/logs/project.log 2>&1 & project_pid=$!
+scripts/registry_test.sh >target/logs/registry.log 2>&1 & registry_pid=$!
 hosts >target/logs/hosts.log 2>&1 & hosts_pid=$!
 installers >target/logs/installers.log 2>&1 & installers_pid=$!
 
 status=0
 report() {
-  if wait "$2"; then echo "ok    $1"; else echo "FAIL  $1"; tail -40 "target/logs/$1.log"; status=1; fi
+  if wait "$2"; then
+    echo "ok    $1"
+    grep "^SKIPPED" "target/logs/$1.log"
+  else
+    echo "FAIL  $1"; tail -40 "target/logs/$1.log"; status=1
+  fi
 }
 report host "$host_pid"
 report riscv "$riscv_pid"
 report esp32 "$esp32_pid"
 report project "$project_pid"
+report registry "$registry_pid"
 report hosts "$hosts_pid"
 report installers "$installers_pid"
 exit $status

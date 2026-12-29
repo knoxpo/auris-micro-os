@@ -1,0 +1,11 @@
+# Pins 34 to 39 are only inputs.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.fan]
+driver = "auris-pwm"
+bind = { output = 34 }  # refused: HW-001
+frequency_hz = 25000

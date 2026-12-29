@@ -27,6 +27,7 @@
             "sdk/sleep-schedules",
             "sdk/clock",
             "sdk/shell",
+            "sdk/log",
             "sdk/board-module"
           ]
         },
@@ -68,7 +69,8 @@
             "sdk/reference/power",
             "sdk/reference/sleep",
             "sdk/reference/clock",
-            "sdk/reference/shell"
+            "sdk/reference/shell",
+            "sdk/reference/log"
           ]
         }
       ]
@@ -141,7 +143,8 @@
         {
           "title": "In a program",
           "pages": [
-            "sdk/devices"
+            "sdk/devices",
+            "drivers/serial-lines"
           ]
         },
         {
@@ -184,6 +187,8 @@
             "cli/crashes",
             "cli/power",
             "cli/time",
+            "cli/add",
+            "cli/publish",
             "cli/doctor"
           ]
         },

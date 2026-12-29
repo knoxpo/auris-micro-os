@@ -467,15 +467,10 @@ fn signed_start_goes_on_and_off_and_never_changes_unasked() {
     assert_fails(&test.run(&on), 1, "device.start.pem");
 }
 
-/// Nothing refuses such a program on its way over the cable, so the command has to say it.
+/// `--release` and signed start both want a program without an open shell. Everything else only names it.
 #[test]
-fn a_shell_is_named_and_a_signed_one_is_warned_of() {
-    const OPEN: &str = "a shell that is open to whoever has the cable";
-    let run = |test: &Test, args: &[&str]| {
-        let output = test.run(&[&["--no-build"], args].concat());
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-        [output.stdout, output.stderr].map(|text| String::from_utf8(text).unwrap())
-    };
+fn no_release_with_an_open_shell_gets_to_a_board() {
+    const OPEN: &str = "a shell, open to whoever has the cable";
     for (name, layout) in [("micro", &MICRO), ("nano", &NANO)] {
         let mut test = Test::with(&format!("shell-{name}"), layout);
         prepare_keys(&test);
@@ -483,28 +478,61 @@ fn a_shell_is_named_and_a_signed_one_is_warned_of() {
         let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
         let file = PathBuf::from(made["private_key"].as_str().unwrap());
         let key = Key::read(&file).unwrap();
-        let mut open = program();
-        open.extend(b"\x01AurisShell\x01\x01\0\0\0");
-        let signed = key
-            .sign_program(layout, "app", &program(), "0.1.0")
-            .unwrap();
-        let both = key.sign_program(layout, "app", &open, "0.1.0").unwrap();
-        for (app, has_shell, is_signed) in [
-            (program(), false, false),
-            (open, true, false),
-            (signed, false, true),
-            (both, true, true),
+        for (kind, shell, refused) in [
+            (None, "none", None),
+            (Some(1), "open", Some("open to whoever has the cable")),
+            (Some(2), "signed", None),
+            (Some(3), "without-key", Some("nobody could use the shell")),
+            (Some(7), "open", Some("open to whoever has the cable")),
         ] {
-            put_build(&mut test, layout, &[1; 64], &app);
-            let [text, errors] = run(&test, &["--signed-start", "off"]);
-            assert_eq!(text.contains(OPEN), has_shell, "{name}: {text}");
-            let warned = errors.contains("warning: this program is signed for the start");
-            assert_eq!(warned, has_shell && is_signed, "{name}: {errors}");
-            let [json, _] = run(&test, &["--signed-start", "off", "--json"]);
-            assert!(
-                json.contains(&format!("\"open_shell\":{has_shell}")),
-                "{json}"
-            );
+            let mut app = program();
+            if let Some(kind) = kind {
+                app.extend(b"\x01AurisShell\x01");
+                app.extend([kind, 0, 0, 0]);
+            }
+            // Nothing signs an open shell any more, so that one gets the signature of a closed one. The message
+            // has to name the shell all the same.
+            let mut closed = app.clone();
+            if shell == "open" {
+                assert!(key.sign_program(layout, "app", &app, "0.1.0").is_err());
+                closed[app.len() - 4] = 2;
+            }
+            let signed = key.sign_program(layout, "app", &closed, "0.1.0").unwrap();
+            let signed = [&app[..], &signed[app.len()..]].concat();
+            for app in [&app, &signed] {
+                put_build(&mut test, layout, &[1; 64], app);
+                let off = ["--no-build", "--signed-start", "off"];
+                let output = test.run(&off);
+                assert_eq!(output.status.code(), Some(0), "{output:?}");
+                let text = String::from_utf8(output.stdout).unwrap();
+                assert_eq!(text.contains(OPEN), shell == "open", "{name}: {text}");
+                let json = test.run(&[&off[..], &["--json"]].concat());
+                let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+                assert_eq!(
+                    (&json["shell"], &json["open_shell"]),
+                    (&shell.into(), &(shell == "open").into())
+                );
+
+                let _ = fs::remove_file(test.folder.join("log"));
+                for args in [
+                    &["--no-build", "--release", "--signed-start", "off"][..],
+                    &["--no-build", "--signed-start", "on"],
+                ] {
+                    let output = test.run(args);
+                    match refused {
+                        Some(why) => assert_fails(&output, 1, why),
+                        // This build has signed start off.
+                        None if args.len() == 3 => {
+                            assert_fails(&output, 1, "the last build has signed start off");
+                        }
+                        None => assert_eq!(output.status.code(), Some(0), "{output:?}"),
+                    }
+                }
+                if refused.is_some() {
+                    let log = fs::read_to_string(test.folder.join("log")).unwrap_or_default();
+                    assert!(!log.contains("write-bin"), "{log}");
+                }
+            }
         }
     }
 }
@@ -527,6 +555,34 @@ fn a_program_that_takes_the_time_gets_it() {
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let errors = String::from_utf8(output.stderr).unwrap();
         assert_eq!(errors.contains(WARNING), is_asked, "{errors}");
+    }
+}
+
+/// A release that was built before its choice in auris.toml changed.
+#[test]
+fn an_old_release_with_another_shell_is_built_again() {
+    let test = Test::new("changed-shell");
+    let file = test.folder.join("target/auris/flash.json");
+    let note = fs::read_to_string(&file).unwrap();
+    let with = |release: bool, shell: &str| {
+        let more = format!("{{\"release\":{release},\"shell\":\"{shell}\",");
+        fs::write(&file, note.replacen('{', &more, 1)).unwrap();
+    };
+    with(true, "signed, with the commands look");
+    let output = test.run(&["--no-build", "--release"]);
+    assert_fails(&output, 1, "is a release with another choice for the shell");
+    let mut settings = fs::read_to_string(test.folder.join("auris.toml")).unwrap();
+    settings += "\n[services.shell]\nrelease = \"signed\"\n";
+    test.write("auris.toml", &settings);
+    // Now it is the same. A program without the feature `shell` has nothing to choose.
+    for (release, shell) in [
+        (true, "signed, with the commands look"),
+        (true, "not chosen"),
+        (false, "not chosen"),
+    ] {
+        with(release, shell);
+        let output = test.run(&["--no-build", "--release"]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
     }
 }
 

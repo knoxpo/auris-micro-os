@@ -52,7 +52,7 @@ static KEPT: [[AtomicU32; WORDS]; 2] = [const { [const { AtomicU32::new(0) }; WO
 fn save(schedule: &Schedule) {
     let bytes = schedule.to_bytes();
     // No other thread gets in between.
-    cpu::masked(|| kept::write([&KEPT[0], &KEPT[1]], &crash::build(), &bytes));
+    cpu::masked(|| kept::write([&KEPT[0], &KEPT[1]], &crash::running_build(), &bytes));
 }
 
 /// What the last start left, if there is a time that it can go on with.
@@ -63,7 +63,7 @@ fn last() -> Option<Schedule> {
     let mut bytes = [0; SCHEDULE_LEN];
     // Without this, the compiler could count on the zeros above.
     let kept = core::hint::black_box(&KEPT);
-    kept::read([&kept[0], &kept[1]], &crash::build(), &mut bytes)
+    kept::read([&kept[0], &kept[1]], &crash::running_build(), &mut bytes)
         .then(|| Schedule::from_bytes(&bytes))
 }
 
@@ -232,7 +232,7 @@ pub(crate) fn missed() -> u32 {
 }
 
 /// What `auris inspect power` says about it.
-#[cfg_attr(not(feature = "shell"), expect(dead_code))]
+#[cfg_attr(any(not(feature = "shell"), feature = "shell-off"), expect(dead_code))]
 #[inline(never)]
 pub(crate) fn show(out: &mut dyn Write) -> fmt::Result {
     begin();

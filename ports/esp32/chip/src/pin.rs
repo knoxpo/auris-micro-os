@@ -463,6 +463,90 @@ mod registers {
             u64::from(high) << 32 | u64::from(low)
         }
     }
+
+    // Down here, because messages of a panic hold the line numbers from above.
+
+    /// The output shows the opposite of the signal. Goes with the number of a signal.
+    pub(crate) const INVERTED: u32 = 1 << 9;
+
+    /// Pins that [`Pin::output_from`] gave to a peripheral: 0 to 31, and the others. It only counts
+    /// while the pin is in `OFF` too, so other set-ups of the pin need not know about this.
+    ///
+    /// Two statics and not one array: the compiler then sees early that a program without such a
+    /// driver never writes them, and leaves out all that reads them.
+    static FOLLOWING_LOW: AtomicU32 = AtomicU32::new(0);
+    static FOLLOWING_HIGH: AtomicU32 = AtomicU32::new(0);
+
+    /// Takes these pins back from their peripherals. They already have the level for off, so they
+    /// change to it at once.
+    #[inline(always)]
+    pub(super) fn take_back() {
+        let low = FOLLOWING_LOW.load(Relaxed);
+        if low != 0 {
+            take_back_group(0, low);
+        }
+        let high = FOLLOWING_HIGH.load(Relaxed);
+        if high != 0 {
+            take_back_group(1, high);
+        }
+    }
+
+    fn take_back_group(group: usize, pins: u32) {
+        let owned = OFF[0][group].load(Relaxed) | OFF[1][group].load(Relaxed);
+        let mut left = pins & owned;
+        while left != 0 {
+            Pin((32 * group) as u8 + left.trailing_zeros() as u8).leave_peripheral();
+            left &= left - 1;
+        }
+    }
+
+    impl Pin {
+        /// Makes it an output that shows this signal of a peripheral. `off` is the level before
+        /// that, after [`end_output`](Self::end_output) and after a panic: the one that does no harm
+        /// to what is connected.
+        ///
+        /// # Panics
+        /// As [`output`](Self::output) does.
+        pub(crate) fn output_from(self, signal: u32, off: bool) {
+            self.output(off);
+            self.remember_off(off);
+            let following = if self.0 < 32 {
+                &FOLLOWING_LOW
+            } else {
+                &FOLLOWING_HIGH
+            };
+            following.fetch_or(self.bit(), Relaxed);
+            self.follow(signal);
+            // As in `Output::new`: deep sleep held it at the level for off.
+            #[cfg(feature = "sleep")]
+            crate::sleep::let_go(self);
+        }
+
+        /// Makes it an input that a peripheral listens to, as this signal. It has a pull-up, so that a
+        /// line without a device is high, but pins 34 to 39 have none.
+        pub(crate) fn input_to(self, signal: u32) {
+            self.input(if self.is_input_only() {
+                Pull::None
+            } else {
+                Pull::Up
+            });
+            self.feed(signal);
+        }
+
+        /// Takes the pin back from the peripheral and leaves it at the level for off.
+        pub(crate) fn end_output(self, off: bool) {
+            self.set(off);
+            self.leave_peripheral();
+        }
+    }
+
+    /// Gives a peripheral this level instead of a pin, as this signal. For a driver that ends.
+    pub(crate) fn feed_level(signal: u32, high: bool) {
+        // Section 6.2 of the ESP32 Technical Reference Manual 5.9.
+        let level = if high { 0x38 } else { 0x30 };
+        // SAFETY: as in `feed`.
+        unsafe { reg::write(IN_SOURCE + 4 * signal as usize, FROM_PIN | level) };
+    }
 }
 
 #[cfg(all(target_arch = "xtensa", feature = "sleep"))]
@@ -472,7 +556,7 @@ pub use registers::take_edges;
 #[cfg(all(target_arch = "xtensa", feature = "light-sleep"))]
 pub use registers::{CABLE, any_edges, seen_levels, take_levels};
 #[cfg(target_arch = "xtensa")]
-pub(crate) use registers::{forget_edges, waiting_edges};
+pub(crate) use registers::{INVERTED, feed_level, forget_edges, waiting_edges};
 
 /// Sets every pin that is an [`Output`] to the level it started with, which has to be the one that
 /// switches it off, also if the [`Output`] was dropped. For a panic: nothing may set a pin after
@@ -481,7 +565,15 @@ pub(crate) use registers::{forget_edges, waiting_edges};
 /// Only software does this. While the chip resets, no output drives its pin, so only a resistor on
 /// the board decides its level then.
 #[cfg(target_arch = "xtensa")]
+#[inline(always)]
 pub fn outputs_off() {
+    levels_off();
+    registers::take_back();
+}
+
+/// Its own function, so that a program without outputs of a peripheral stays the same to the byte.
+#[cfg(target_arch = "xtensa")]
+fn levels_off() {
     registers::outputs_off();
 }
 

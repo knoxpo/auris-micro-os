@@ -2,6 +2,8 @@
 //! to run it in.
 #![allow(dead_code)]
 
+pub mod registry;
+
 use std::{
     fs::File,
     io::{Read, Write},
@@ -34,6 +36,7 @@ pub fn auris(folder: &Path) -> Command {
     }
     for name in [
         "AURIS_PORT",
+        "AURIS_CHECKOUT",
         "AURIS_NO_INPUT",
         "CI",
         "NO_COLOR",
@@ -124,6 +127,8 @@ pub struct Terminal {
     keyboard: File,
     /// Nobody reads the output any more.
     closed: Arc<AtomicBool>,
+    /// The program has ended, so what is there now is all of its output.
+    ended: Arc<AtomicBool>,
     child: Child,
     output: Receiver<Vec<u8>>,
     pub screen: Screen,
@@ -163,14 +168,21 @@ impl Terminal {
             })
         };
         let child = command.spawn().unwrap();
-        drop((command, theirs, making));
+        drop((command, making));
         let mut reader = ours.try_clone().unwrap();
         let (sender, output) = channel();
         let closed = Arc::new(AtomicBool::new(false));
         let is_closed = closed.clone();
+        let ended = Arc::new(AtomicBool::new(false));
+        let has_ended = ended.clone();
         thread::spawn(move || {
+            // Once the last program has closed its end, macOS drops what nobody has read within
+            // about a second. On a busy computer, that is too short. So this end stays open.
+            let _theirs = theirs;
             let mut bytes = [0; 4096];
             while !is_closed.load(Ordering::Relaxed) {
+                // Asked before looking for output, so that none can arrive in between.
+                let last = has_ended.load(Ordering::Acquire);
                 let mut file = libc::pollfd {
                     fd: reader.as_raw_fd(),
                     events: libc::POLLIN,
@@ -178,6 +190,9 @@ impl Terminal {
                 };
                 // SAFETY: the file is open, and the call only changes `file`.
                 if unsafe { libc::poll(&mut file, 1, 50) } == 0 {
+                    if last {
+                        break;
+                    }
                     continue;
                 }
                 let Ok(count @ 1..) = reader.read(&mut bytes) else {
@@ -191,6 +206,7 @@ impl Terminal {
         Self {
             keyboard: ours,
             closed,
+            ended,
             child,
             output,
             screen: Screen::new(rows.into(), columns.into()),
@@ -232,12 +248,21 @@ impl Terminal {
 
     #[track_caller]
     pub fn status(&mut self) -> ExitStatus {
+        let limit = Duration::from_secs(20);
+        let mut end = Instant::now() + limit;
         loop {
-            match self.output.recv_timeout(Duration::from_secs(20)) {
-                Ok(bytes) => self.screen.show(&bytes),
+            if self.child.try_wait().unwrap().is_some() {
+                self.ended.store(true, Ordering::Release);
+            }
+            match self.output.recv_timeout(Duration::from_millis(10)) {
+                Ok(bytes) => {
+                    self.screen.show(&bytes);
+                    end = Instant::now() + limit;
+                }
                 Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) if Instant::now() < end => {}
                 Err(RecvTimeoutError::Timeout) => {
-                    self.child.kill().unwrap();
+                    let _ = self.child.kill();
                     panic!("it does not end:\n{}", self.screen.text());
                 }
             }

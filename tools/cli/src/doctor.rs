@@ -209,7 +209,7 @@ fn check_auris(report: &mut Report, folder: &Path) {
 }
 
 fn read_project(folder: &Path) -> Result<Value, Failure> {
-    let copy = new_folder(&env::temp_dir())?;
+    let copy = new_folder(&env::temp_dir(), "doctor")?;
     let metadata = toolchain::quiet_metadata(folder, &copy);
     let _ = fs::remove_dir_all(&copy);
     metadata?.map_err(|said| {
@@ -226,14 +226,14 @@ fn read_project(folder: &Path) -> Result<Value, Failure> {
 
 /// A new folder that only this user can read. Everyone can write to the folder for temporary files
 /// on some systems, so one that is there already can hold a trap, such as a link.
-fn new_folder(parent: &Path) -> Result<PathBuf, Failure> {
+pub fn new_folder(parent: &Path, name: &str) -> Result<PathBuf, Failure> {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     let mut number = 0;
     loop {
-        let folder = parent.join(format!("auris-doctor-{}-{number}", process::id()));
+        let folder = parent.join(format!("auris-{name}-{}-{number}", process::id()));
         match builder.create(&folder) {
             Ok(()) => return Ok(folder),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && number < 100 => number += 1,
@@ -425,7 +425,7 @@ mod tests {
         let trap = parent.join(format!("auris-doctor-{}-0", process::id()));
         fs::create_dir(&trap).unwrap();
         symlink(parent.join("mine"), trap.join("Cargo.lock")).unwrap();
-        let folder = new_folder(&parent).unwrap();
+        let folder = new_folder(&parent, "doctor").unwrap();
         let mode = fs::metadata(&folder).unwrap().permissions().mode();
         let is_empty = fs::read_dir(&folder).unwrap().next().is_none();
         fs::remove_dir_all(&parent).unwrap();

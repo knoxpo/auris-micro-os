@@ -37,8 +37,9 @@ const MEMORY: usize = 1 << 20;
 const SLOW: Duration = Duration::from_millis(1000);
 /// The device names its commands one by one. A person does not wait longer than this for all of them.
 const LIST: Duration = Duration::from_secs(5);
-/// A script gets an end, whatever the device sends.
-const LONGEST: Duration = Duration::from_secs(60);
+/// A script gets an end, whatever the device sends. `--timeout` changes this.
+const LONGEST: u64 = 60;
+/// For each minute that it may take. A cable at the usual speed brings two thirds of it.
 const MOST_OUTPUT: usize = 1 << 20;
 
 const CYAN: u8 = 6;
@@ -49,12 +50,16 @@ const NOT_KNOWN: &str = "nobody knows if this command ran, because its answer di
 /// Behind what happened to the cable.
 const HINT: &str = "Nobody knows if this command ran. Look before you run it again";
 const ASLEEP: &str = "Or the device is asleep. In deep sleep and off it hears nothing: wake it with its button or its reset pin, and ask again within its time awake";
+const NOT_TAKEN: &str = "the device did not take the signature of this command. It may have restarted, or something between it and this computer changes what is sent. Nobody knows if the command ran. Look before you run it again";
+const RUNNING: &str = "the command has started, and nobody waits for its end now. It may still run";
+const FORGOTTEN: &str = "the command has started, and nobody knows if it ended, because the device does not know it any more. It has probably restarted. Look before you run it again";
 const UNKNOWN_COMMAND: &str = "the device has no such command. `help` lists them";
 const WRONG_ARGUMENTS: &str = "the command does not take these arguments. `help` shows them";
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let line = options.word.as_deref().map(str::trim);
+    let timeout = timeout(options)?;
     match line {
         None if json => {
             return Err(Failure::usage(
@@ -67,8 +72,13 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             ));
         }
         Some("") => return Err(Failure::usage("the command is empty")),
-        Some(line) => link::check(line).map_err(Failure::usage)?,
-        None => {}
+        _ => {}
+    }
+    let app = App::chosen(options)?;
+    // What the device gets.
+    let line = line.map(|line| app.line(line));
+    if let Some(line) = &line {
+        link::check(line).map_err(Failure::usage)?;
     }
     let port = match options.value("--port") {
         None => port::ask(),
@@ -76,22 +86,73 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     }?;
     port::check_free(&port)?;
     serial::on_ctrl_c(&STOP);
-    let mut link = Link::open_port(&port)?;
-    match line {
-        Some(line) => run_one(&mut link, line, json)?.map_err(|end| match end {
-            End::UnknownCommand => Failure::usage(UNKNOWN_COMMAND),
-            _ => silent(&port, link.heard),
+    let mut link = Link::open_port(&port, options.value("--key").map(Into::into))?;
+    let result = match line {
+        Some(line) => run_one(&mut link, &line, timeout, json).and_then(|done| {
+            done.map_err(|end| match end {
+                End::UnknownCommand => Failure::usage(app.unknown()),
+                End::WrongArguments => Failure::usage(app.wrong(&line)),
+                _ => silent(&port, link.heard),
+            })
         }),
         None => {
             // Caught before anything changes the terminal, and until it is given back.
             signals::catch();
-            let result = Session::start(&mut link, &port).and_then(|session| match session {
+            let result = Session::start(&mut link, &port, app).and_then(|session| match session {
                 Some(session) => session.run(),
                 None => Ok(()),
             });
             full_screen::give_back();
             signals::release();
             result.map(|()| String::new())
+        }
+    };
+    link.leave();
+    result
+}
+
+/// The app that `--app` names, or all of them.
+struct App(Option<String>);
+
+impl App {
+    fn chosen(options: &Options) -> Result<Self, Failure> {
+        let app = options.value("--app");
+        if let Some(app) = app
+            && !app.bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            let text = format!("--app {app} is not the name of an app, because that has no space");
+            return Err(Failure::usage(text));
+        }
+        Ok(Self(app.map(Into::into)))
+    }
+
+    /// What the device gets if somebody types this. With an app, `help` is about that app, and
+    /// everything else is a command of it.
+    fn line(&self, typed: &str) -> String {
+        match &self.0 {
+            None => typed.into(),
+            Some(app) if typed == HELP => format!("{HELP} {app}"),
+            Some(app) => format!("{app} {typed}"),
+        }
+    }
+
+    /// Why the device does not know this line.
+    fn unknown(&self) -> String {
+        match &self.0 {
+            None => UNKNOWN_COMMAND.into(),
+            Some(app) => format!(
+                "the device has no app `{app}`, or that app has no such command. `auris shell help` lists all. With --app, there are only the commands of the app and `help`"
+            ),
+        }
+    }
+
+    /// Why the command does not take what is in this line, which the device got.
+    fn wrong(&self, line: &str) -> String {
+        match &self.0 {
+            Some(app) if line == self.line(HELP) => {
+                format!("the device has no app `{app}`. `auris shell help` lists all commands")
+            }
+            _ => WRONG_ARGUMENTS.into(),
         }
     }
 }
@@ -104,12 +165,35 @@ pub fn power(options: &Options, json: bool) -> Result<String, Failure> {
     }?;
     port::check_free(&port)?;
     serial::on_ctrl_c(&STOP);
-    let mut link = Link::open_port(&port)?;
-    run_one(&mut link, "power", json)?.map_err(|end| match end {
+    let mut link = Link::open_port(&port, options.value("--key").map(Into::into))?;
+    let result = run_one(&mut link, "power", LONGEST, json).and_then(|done| done.map_err(|end| match end {
         End::UnknownCommand => Failure::failed(
             "the program on the board is older than this command. Build it again with a newer Auris",
         ),
         _ => silent(&port, link.heard).with_hint(ASLEEP),
+    }));
+    link.leave();
+    result
+}
+
+const HELP: &str = "help";
+
+fn timeout(options: &Options) -> Result<u64, Failure> {
+    let Some(value) = options.value("--timeout") else {
+        return Ok(LONGEST);
+    };
+    if options.word.is_none() {
+        return Err(Failure::usage(
+            "--timeout needs a command. While somebody types, there is no limit, and Ctrl-C stops waiting",
+        ));
+    }
+    let seconds = value.parse().ok();
+    // A day is more than anyone waits.
+    let seconds = seconds.filter(|seconds| (1..=86_400).contains(seconds));
+    seconds.ok_or_else(|| {
+        Failure::usage(format!(
+            "--timeout {value} is not a whole number from 1 to 86400"
+        ))
     })
 }
 
@@ -118,7 +202,7 @@ fn silent(port: &Path, heard: bool) -> Failure {
     let port = port.display();
     Failure::device(if heard {
         format!(
-            "the program on {port} has no shell, or never gets to answer. It needs the feature `shell` of the `auris` package, and a thread for the shell"
+            "the program on {port} has no shell, or never gets to answer, or still runs an earlier command. It needs the feature `shell` of the `auris` package, and a thread for the shell. A release has none if auris.toml says `release = \"off\"` under `[services.shell]`"
         )
     } else {
         format!(
@@ -128,26 +212,39 @@ fn silent(port: &Path, heard: bool) -> Failure {
 }
 
 /// For a script: runs one command. What the program prints meanwhile is left out. The inner error is a command
-/// that did not run, because nothing answers or because the device does not know it.
-fn run_one(link: &mut Link, line: &str, json: bool) -> Result<Result<String, End>, Failure> {
+/// that did not run, because nothing answers or because the device does not know it or its arguments.
+fn run_one(
+    link: &mut Link,
+    line: &str,
+    timeout: u64,
+    json: bool,
+) -> Result<Result<String, End>, Failure> {
     link.run(line)?;
-    let limit = Instant::now() + longest();
+    let limit = Instant::now() + Duration::from_secs(timeout);
+    // In MiB.
+    let most = timeout.div_ceil(60) as usize;
     let mut log = Log::new(usize::MAX);
     let mut missing = 0;
     let mut received = 0;
     let mut lost = None;
     let end = 'end: loop {
         if STOP.load(Ordering::Relaxed) {
-            if link.give_up() == End::Silent {
-                return Err(Failure::interrupted(
-                    "stopped by Ctrl-C, and no command ran",
-                ));
+            match link.give_up() {
+                End::Silent => {
+                    return Err(Failure::interrupted(
+                        "stopped by Ctrl-C, and no command ran",
+                    ));
+                }
+                end => break end,
             }
-            break End::Unknown;
         }
         let too_much = match () {
-            () if received + missing > MOST_OUTPUT => Some("it printed more than 1 MiB"),
-            () if Instant::now() > limit => Some("it did not end in 60 seconds"),
+            () if received + missing > most * MOST_OUTPUT => {
+                Some(format!("it printed more than {most} MiB"))
+            }
+            () if Instant::now() > limit => Some(format!(
+                "it did not end in {timeout} seconds, which --timeout changes"
+            )),
             () => None,
         };
         if let Some(why) = too_much {
@@ -160,11 +257,11 @@ fn run_one(link: &mut Link, line: &str, json: bool) -> Result<Result<String, End
         let events = match link.poll() {
             Ok(events) => events,
             Err(e) => match link.give_up() {
-                End::Unknown => {
+                End::Silent => return Err(e),
+                end => {
                     lost = Some(e.with_hint(HINT));
-                    break End::Unknown;
+                    break end;
                 }
-                _ => return Err(e),
             },
         };
         if events.is_empty() {
@@ -203,10 +300,13 @@ fn run_one(link: &mut Link, line: &str, json: bool) -> Result<Result<String, End
             ])));
         }
         End::Worked => return Ok(Ok(output)),
-        end @ (End::Silent | End::UnknownCommand) => return Ok(Err(end)),
-        End::WrongArguments => return Err(Failure::usage(WRONG_ARGUMENTS)),
+        end @ (End::Silent | End::UnknownCommand | End::WrongArguments) => return Ok(Err(end)),
+        End::Locked(why) => return Err(Failure::failed(why)),
         End::Failed(problem) => Failure::failed(problem),
+        End::NotTaken => Failure::device(NOT_TAKEN),
         End::Unknown => lost.unwrap_or_else(|| Failure::device(NOT_KNOWN)),
+        End::Running => lost.unwrap_or_else(|| Failure::device(RUNNING)),
+        End::Forgotten => Failure::device(FORGOTTEN),
     };
     if !json && !output.is_empty() {
         print(&output);
@@ -214,17 +314,6 @@ fn run_one(link: &mut Link, line: &str, json: bool) -> Result<Result<String, End
     Err(failure
         .with_field("output", string(&output))
         .with_field("missing_bytes", missing.to_string()))
-}
-
-fn longest() -> Duration {
-    #[cfg(debug_assertions)]
-    if let Some(seconds) = std::env::var("AURIS_TEST_SECONDS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-    {
-        return Duration::from_secs(seconds);
-    }
-    LONGEST
 }
 
 fn lost_output(count: usize) -> String {
@@ -235,8 +324,13 @@ fn lost_output(count: usize) -> String {
 struct Session<'a> {
     link: &'a mut Link,
     port: &'a Path,
+    app: App,
     device: Device,
     commands: Vec<Command>,
+    /// How many commands the device has named, also those of other apps.
+    named: u8,
+    /// The names of the apps among them.
+    apps: Vec<String>,
     /// Since when the device names its commands.
     listing: Option<Instant>,
     /// Another program or version runs, and perhaps it has other commands.
@@ -251,6 +345,10 @@ struct Session<'a> {
     /// Keys that were pressed while a command ran.
     waiting: VecDeque<KeyEvent>,
     asked: Instant,
+    /// The last command, as the device got it.
+    command: String,
+    /// Nobody waits for an earlier command any more, and it had not ended.
+    may_run: bool,
 }
 
 /// Text from the device, which goes to the terminal line by line.
@@ -258,7 +356,24 @@ struct Printed {
     log: Log,
     next: u64,
     dim: bool,
+    /// What each line starts with that has to be seen. Without it, all are.
+    only: Option<String>,
+    /// So many lines are seen whatever they start with.
+    trouble: usize,
 }
+
+/// A line of the system that starts like this is about a panic or a restart. It is seen with every app,
+/// and so are the next ones, because nobody would understand the silence without them.
+const TROUBLE: [&str; 7] = [
+    "panic",
+    "stopped because of",
+    "exception",
+    "ets ",
+    "rst:",
+    "Auris bootloader",
+    "last crash",
+];
+const TROUBLE_LINES: usize = 25;
 
 impl Printed {
     fn new(dim: bool) -> Self {
@@ -266,6 +381,8 @@ impl Printed {
             log: Log::new(MEMORY),
             next: 0,
             dim,
+            only: None,
+            trouble: 0,
         }
     }
 
@@ -273,9 +390,16 @@ impl Printed {
     fn add(&mut self, bytes: &[u8], above: &mut Vec<Row>) {
         self.log.add(bytes);
         for number in self.next..self.log.finished() {
-            if let Some(line) = self.log.line(number) {
+            let Some(line) = self.log.line(number) else {
+                continue;
+            };
+            if TROUBLE.iter().any(|start| line.text.starts_with(start)) {
+                self.trouble = TROUBLE_LINES;
+            }
+            if self.is_seen(line) {
                 above.push(self.row(line));
             }
+            self.trouble = self.trouble.saturating_sub(1);
         }
         self.next = self.log.finished();
     }
@@ -283,7 +407,13 @@ impl Printed {
     /// The line that has no end yet.
     fn open(&self) -> Option<Row> {
         let line = self.log.line(self.log.finished());
-        line.map(|line| self.row(line))
+        line.filter(|line| self.is_seen(line))
+            .map(|line| self.row(line))
+    }
+
+    fn is_seen(&self, line: &Text) -> bool {
+        let only = self.only.as_ref();
+        only.is_none_or(|start| self.trouble > 0 || line.text.starts_with(start))
     }
 
     fn finish(&mut self, above: &mut Vec<Row>) {
@@ -320,24 +450,31 @@ fn coloured(colour: u8, text: impl Into<String>) -> (Style, String) {
 
 impl<'a> Session<'a> {
     /// Asks who is there, and which commands there are. Nothing if a signal ended it.
-    fn start(link: &'a mut Link, port: &'a Path) -> Result<Option<Self>, Failure> {
+    fn start(link: &'a mut Link, port: &'a Path, app: App) -> Result<Option<Self>, Failure> {
+        let mut program = Printed::new(true);
+        program.only = app.0.as_ref().map(|app| format!("{app}: "));
         let mut session = Self {
             link,
             port,
+            app,
             device: Device {
                 name: String::new(),
                 commands: 0,
                 version: String::new(),
             },
             commands: Vec::new(),
+            named: 0,
+            apps: Vec::new(),
             listing: None,
             is_new: false,
             line: Line::default(),
-            program: Printed::new(true),
+            program,
             output: Printed::new(false),
             above: Vec::new(),
             waiting: VecDeque::new(),
             asked: Instant::now(),
+            command: String::new(),
+            may_run: false,
         };
         let mut is_told = false;
         session.link.open()?;
@@ -364,6 +501,7 @@ impl<'a> Session<'a> {
             for event in events {
                 match event {
                     Event::Program(bytes) => session.program.add(&bytes, &mut session.above),
+                    Event::End(End::Locked(why)) => return Err(Failure::failed(why)),
                     Event::End(_) => return Err(silent(session.port, session.link.heard)),
                     Event::Opened(device) => {
                         session.device = device;
@@ -375,12 +513,19 @@ impl<'a> Session<'a> {
             }
             session.end_long_list();
         }
+        if let Some(problem) = session.no_app() {
+            return Err(Failure::usage(problem));
+        }
         let Device { name, version, .. } = &session.device;
+        let app = match &session.app.0 {
+            Some(app) => format!(". Only the app {app}"),
+            None => String::new(),
+        };
         session.above.push(vec![
             coloured(CYAN, name.clone()),
             (
                 Style::default(),
-                format!(" {version}. Tab shows the commands, Ctrl-D ends"),
+                format!(" {version}{app}. Tab shows the commands, Ctrl-D ends"),
             ),
         ]);
         Ok(Some(session))
@@ -389,7 +534,17 @@ impl<'a> Session<'a> {
     /// Asks for the commands, one after the other.
     fn list(&mut self) -> Result<(), Failure> {
         self.commands.clear();
+        self.apps.clear();
+        self.named = 0;
         self.is_new = false;
+        if self.app.0.is_some() {
+            self.commands.push(Command {
+                app: String::new(),
+                name: HELP.into(),
+                arguments: String::new(),
+                help: "Lists the commands of this app".into(),
+            });
+        }
         if self.device.commands == 0 {
             return Ok(());
         }
@@ -403,13 +558,36 @@ impl<'a> Session<'a> {
             self.end_list();
             return Ok(());
         };
-        self.commands.push(command);
-        let next = self.commands.len() as u8;
-        if next < self.device.commands {
-            return self.link.list(next);
+        if !command.app.is_empty() && !self.apps.contains(&command.app) {
+            self.apps.push(command.app.clone());
+        }
+        match &self.app.0 {
+            None => self.commands.push(command),
+            // Nobody types the name of the app there.
+            Some(app) if *app == command.app => self.commands.push(Command {
+                app: String::new(),
+                ..command
+            }),
+            Some(_) => {}
+        }
+        self.named += 1;
+        if self.named < self.device.commands {
+            return self.link.list(self.named);
         }
         self.listing = None;
         Ok(())
+    }
+
+    /// What to say if the device has named all its commands, and none is of the chosen app.
+    fn no_app(&self) -> Option<String> {
+        let app = self.app.0.as_ref()?;
+        if self.named < self.device.commands || self.apps.contains(app) {
+            return None;
+        }
+        Some(match &self.apps[..] {
+            [] => format!("the program has no app `{app}`, and no other app"),
+            apps => format!("the program has no app `{app}`. It has {}", apps.join(", ")),
+        })
     }
 
     fn end_long_list(&mut self) {
@@ -433,11 +611,18 @@ impl<'a> Session<'a> {
             self.take(event)?;
         }
         self.end_long_list();
-        if self.is_new && !self.link.is_busy() {
+        if self.is_new && !self.link.is_busy() && self.link.has_session() {
             self.asked = Instant::now();
             self.list()?;
         }
         Ok(())
+    }
+
+    fn prompt(&self) -> String {
+        match &self.app.0 {
+            Some(app) => format!("{} {app}> ", self.device.name),
+            None => format!("{}> ", self.device.name),
+        }
     }
 
     fn run(mut self) -> Result<(), Failure> {
@@ -466,7 +651,7 @@ impl<'a> Session<'a> {
                 screen.forget();
             }
             if let Err(e) = self.poll() {
-                let was_sent = self.link.give_up() == End::Unknown;
+                let was_sent = self.link.give_up() != End::Silent;
                 self.output.finish(&mut self.above);
                 screen.draw(&mut self)?;
                 screen.leave()?;
@@ -508,16 +693,32 @@ impl<'a> Session<'a> {
                 self.is_new = true;
             }
             Event::Opened(_) => {}
-            Event::Listed(command) => self.listed(command)?,
+            Event::Listed(command) => {
+                self.listed(command)?;
+                if self.listing.is_none()
+                    && let Some(problem) = self.no_app()
+                {
+                    self.above.push(vec![coloured(YELLOW, problem)]);
+                }
+            }
             Event::End(end) => {
                 self.output.finish(&mut self.above);
+                let was_running = std::mem::replace(&mut self.may_run, end == End::Running);
                 let problem = match end {
                     End::Worked => return Ok(()),
                     End::Failed(problem) => problem,
-                    End::UnknownCommand => UNKNOWN_COMMAND.into(),
-                    End::WrongArguments => WRONG_ARGUMENTS.into(),
+                    End::UnknownCommand => self.app.unknown(),
+                    End::WrongArguments => self.app.wrong(&self.command),
+                    End::Silent if was_running => {
+                        self.may_run = true;
+                        "the device does not answer, so the command did not run. Perhaps the earlier one still runs".into()
+                    }
                     End::Silent => "the device does not answer, so the command did not run".into(),
+                    End::Locked(why) => why,
+                    End::NotTaken => NOT_TAKEN.into(),
                     End::Unknown => NOT_KNOWN.into(),
+                    End::Running => RUNNING.into(),
+                    End::Forgotten => FORGOTTEN.into(),
                 };
                 self.above.push(vec![coloured(RED, problem)]);
             }
@@ -558,7 +759,8 @@ impl<'a> Session<'a> {
                 Action::Drop(text) => self.echo(&(text + "^C")),
                 Action::Show(commands) => {
                     for c in commands {
-                        let about = format!("{:<8} {:<18}  {}", c.name, c.arguments, c.help);
+                        let call = format!("{} {}", c.call(), c.arguments);
+                        let about = format!("{call:<27}  {}", c.help);
                         self.above.push(plain(about.trim_end()));
                     }
                 }
@@ -572,18 +774,21 @@ impl<'a> Session<'a> {
         if line.is_empty() {
             return Ok(());
         }
-        if let Err(problem) = link::check(line) {
+        let line = self.app.line(line);
+        if let Err(problem) = link::check(&line) {
             self.above.push(vec![coloured(RED, problem)]);
             return Ok(());
         }
         self.asked = Instant::now();
         // The cable is gone if this fails, and then the next `poll` says so.
-        self.link.run(line)
+        let sent = self.link.run(&line);
+        self.command = line;
+        sent
     }
 
     /// Leaves the line above, as a terminal does after Enter.
     fn echo(&mut self, text: &str) {
-        let name = coloured(CYAN, format!("{}> ", self.device.name));
+        let name = coloured(CYAN, self.prompt());
         self.above.push(vec![name, (Style::default(), text.into())]);
     }
 
@@ -596,6 +801,7 @@ impl<'a> Session<'a> {
         }
         if self.link.is_busy() {
             let text = match self.asked.elapsed() > SLOW {
+                true if self.link.is_running() => "the command runs. Ctrl-C stops waiting",
                 true => "waiting for the device. Ctrl-C stops waiting",
                 false => "",
             };
@@ -606,7 +812,7 @@ impl<'a> Session<'a> {
             rows.push(cut(vec![(dim, text.into())], room));
             return (rows, 0);
         }
-        let mut name = format!("{}> ", self.device.name);
+        let mut name = self.prompt();
         if name.len() * 2 > room {
             name = "> ".into();
         }

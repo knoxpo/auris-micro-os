@@ -17,6 +17,7 @@ const PARTS: &[(&str, Part)] = &[
     ("analog-input", Part::Analog),
     ("i2c", Part::I2c),
     ("uart", Part::Uart),
+    ("one-wire", Part::OneWire),
 ];
 /// The version of the rules between Auris and a driver.
 const ADI: u32 = 1;
@@ -75,6 +76,7 @@ pub enum Part {
     Analog,
     I2c,
     Uart,
+    OneWire,
 }
 
 /// Such as `motor.telemetry.v1`. Two versions of one interface do not fit together.
@@ -216,7 +218,7 @@ fn binding(name: &str, section: &Section) -> Result<Binding, Problem> {
     };
     section.only(match part {
         Part::Input => &["type", "optional", "interrupt"],
-        Part::I2c | Part::Uart => &["type", "optional", "exclusive"],
+        Part::I2c | Part::Uart | Part::OneWire => &["type", "optional", "exclusive"],
         Part::Output | Part::Analog => &["type", "optional"],
     })?;
     let flag = |key| Ok(section.has(key) && section.flag(key)?);
@@ -356,6 +358,7 @@ fn fits<'a>(
             let (there, what) = match b.part {
                 Part::I2c => (has_bus("i2c"), "an I2C bus"),
                 Part::Uart => (has_bus("uart"), "a UART"),
+                Part::OneWire => (has_bus("one-wire"), "a 1-Wire bus"),
                 Part::Analog => (!target.pins.adc1.is_empty(), "an analog input"),
                 Part::Input | Part::Output => return None,
             };

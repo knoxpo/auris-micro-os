@@ -18,6 +18,9 @@ pub fn with<R>(work: impl FnOnce(&mut Locks) -> R) -> R {
     cpu::masked(|| work(unsafe { &mut *LOCKS.0.get() }))
 }
 
+/// For a lock that nobody has to be warned of.
+pub const NO_LIMIT: u32 = u32::MAX;
+
 /// Milliseconds since the start. They wrap after 49 days.
 pub fn now_ms() -> u32 {
     (crate::auris_port_now() / 1000) as u32

@@ -48,7 +48,8 @@ it. Otherwise the build fails with exit code 1.
 - A package asks by being in the project's own `Cargo.toml`. If only another package brings it, that
   does not count.
 - The feature `update` of `auris` in the project's own `Cargo.toml` asks for updates.
-- An analog device in the board file asks for the ADC.
+- An analog device in the board file asks for the ADC. So does a release with a signed shell, because it takes
+  its random numbers from the ADC while the radio is off.
 - The [power service](power.md) in `auris.toml` asks for battery code if its source is a battery. On mains it
   needs none.
 - The [planned services](../tools/board/src/lib.rs) will ask for the others.
@@ -84,6 +85,7 @@ time. Names for people, such as those of regions, stay the same too. All sizes a
 | `packages` | Everything compiled for the chip, largest first: `name`, `version`, `flash_bytes`, `data_ram_bytes`, `instruction_ram_bytes`, `in_image`, `c_code`, `files`, `features`, and `used_by` with the `features` that each user asks for |
 | `unnamed_flash_bytes` | Flash that belongs to no package: text, numbers beside code, assembly and closed libraries |
 | `drivers` | `name` of each driver in the board file, and the `devices` that ask for it. |
+| `shell` | `null` without a [shell](../apps/docs/content/docs/sdk/shell.md). Otherwise its `kind`: `open`, `signed`, or `without-key` if nobody could sign in. And `built_in_commands`, the groups of commands that are in the program besides its own |
 | `optional_code` | For radio, ADC, update and battery: `name`, `compiled` for this program, what was `found`, and `asked_by`. The linker may still have dropped it, see `in_image` in `packages` |
 
 `c_code` is `true` if the package contains [C code](c-drivers.md) or a finished library: its build script

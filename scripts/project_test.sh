@@ -21,7 +21,12 @@ fail() { echo "FAILED: $*"; exit 1; }
 # `auris build` has to find the linker itself, so take away what export-esp.sh has set.
 plain_path=$(tr : '\n' <<<"$PATH" | grep -v xtensa-esp-elf | paste -sd : -)
 if PATH=$plain_path command -v xtensa-esp32-elf-gcc; then fail "the linker is still in PATH"; fi
-auris() { env -u LIBCLANG_PATH PATH="${fake:-}$plain_path" "$repo/target/host/debug/auris" "$@"; }
+# In a home folder of its own, so that it does not find a private registry of this computer.
+auris() {
+  env -u LIBCLANG_PATH -u AURIS_CHECKOUT PATH="${fake:-}$plain_path" HOME="$work/home" \
+    CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+    "$repo/target/host/debug/auris" "$@"
+}
 
 # Runs `auris build` and expects this exit code and text. Usage: refuses <code> <text> [option]
 refuses() {
@@ -45,7 +50,7 @@ no_paths() {
 
 cargo build --locked -p auris-cli -p auris-pack --target-dir target/host
 rm -rf "$work" "$result/flash.bin"
-mkdir "$work"
+mkdir -p "$work/home"
 cd "$work"
 auris new device --profile micro --target esp32-wroom-32 --os-path "$repo"
 cd "$project"
@@ -936,37 +941,215 @@ for option in "--signed-start on" ""; do
   LC_ALL=C grep -qaF startkey "$result/bootloader.bin" || fail "signed start is not on after: $option"
 done
 command cp -f "$work/board" "$work/kept"
-# A signed program with a shell is written, because development needs that, but not without a warning.
-# Without the shell, there is none.
+# A development build has an open shell, and is never signed for the start. A release has none, whichever command
+# makes it. Without the shell, nothing speaks of it.
 says_open="  shell       open to whoever has the cable"
-warns="warning: this program is signed for the start, and has a shell"
+says_signed="  shell       only for the owner of a key"
+warns="warning: this program is not signed for the start, because it has a shell"
 auris build >"$work/text" 2>"$work/other"
 if grep -qF -e "$says_open" -e "$warns" "$work/text" "$work/other"; then fail "it names a shell that is not there"; fi
 cp Cargo.lock "$work/Cargo.lock"
 cp "$repo/Cargo.lock" Cargo.lock
 sed 's/"esp32"/"esp32", "shell"/' "$work/Cargo.toml" >Cargo.toml
+# The whole program that the page about the shell shows.
+page=$repo/apps/docs/content/docs/sdk/shell.md
+awk '/^```/ { if (is_program) exit; next } /^\/\/ src\/main.rs$/ { is_program = 1 } is_program' "$page" >src/main.rs
+grep -qF '#[auris::main(' src/main.rs || fail "the page about the shell has no whole program"
+# auris.toml alone chooses what a release does with the shell.
+sed -i.bak 's/"shell"/"shell", "shell-off"/' Cargo.toml
+for option in "" --release; do
+  if CARGO_NET_OFFLINE=true auris build $option >"$work/text" 2>&1; then fail "shell-off in Cargo.toml was accepted"; fi
+  grep -qF "a Cargo.toml asks for the feature shell-off of Auris" "$work/text" || { cat "$work/text"; fail "why not shell-off"; }
+done
+mv Cargo.toml.bak Cargo.toml
+CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
+grep -qxF "$says_open" "$work/text" || { cat "$work/text"; fail "auris build does not name the shell"; }
+grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "no warning of the shell"; }
+writes=$(wc -l <"$work/writes")
+fake=$work/bin: auris flash --no-build --signed-start off --port "$work/port" >"$work/text"
+grep -qF "The program has a shell, open to whoever has the cable" "$work/text" || { cat "$work/text"; fail "auris flash does not name the shell"; }
+auris ota key device >/dev/null
+# The last build is a development build. Each of these refuses it, and writes nothing.
+open="a shell that is open to whoever has the cable"
+writes=$((writes + 2))
+not_written() { # <text> <command>
+  local out
+  if out=$(CARGO_NET_OFFLINE=true fake=$work/bin: auris "${@:2}" 2>&1); then echo "$out"; fail "not refused: auris ${*:2}"; fi
+  grep -qF -- "$1" <<<"$out" || { echo "$out"; fail "no message: $1"; }
+  [ "$(wc -l <"$work/writes")" -eq "$writes" ] || fail "written: auris ${*:2}"
+  [ -z "$(find "$result" -name '*.ota')" ] || fail "a release was written: auris ${*:2}"
+}
+not_written "$open" flash --no-build --release --port "$work/port"
+not_written "$open" flash --no-build --signed-start on --port "$work/port"
+not_written "$open" ota recover --no-build --release --port "$work/port"
+not_written "$open" ota sign --no-build
+not_written "$open" ota sign --file "$result/flash.bin" --product device
+# Nobody has said what a release does with the shell. A script cannot answer, so it gets the lines to add.
+not_written 'release = "signed"' build --release
+not_written 'release = "signed"' flash --release --port "$work/port"
+not_written 'release = "signed"' flash --signed-start on --port "$work/port"
+not_written 'release = "signed"' ota recover --release --port "$work/port"
+not_written 'release = "signed"' ota sign
+command cp -f auris.toml "$work/auris.toml"
+# A person can answer. The first answer is `signed`, and goes into the file.
+CARGO_NET_OFFLINE=true env -u CI -u AURIS_NO_INPUT -u LIBCLANG_PATH PATH="$plain_path" TERM=xterm-256color \
+  /usr/bin/python3 -I - "$repo/target/host/debug/auris" >"$work/text" <<'END'
+import os, pty, select, sys, time
+process, fd = pty.fork()
+if process == 0:
+    os.execv(sys.argv[1], [sys.argv[1], "build", "--release"])
+seen, answered, end = b"", False, time.monotonic() + 600
+while time.monotonic() < end:
+    if not select.select([fd], [], [], 1)[0]:
+        continue
+    try:
+        data = os.read(fd, 4096)
+    except OSError:
+        break
+    if not data:
+        break
+    seen += data
+    if not answered and b"it has no shell" in seen:
+        answered = True
+        os.write(fd, b"\r")
+sys.stdout.buffer.write(seen)
+code = os.waitstatus_to_exitcode(os.waitpid(process, 0)[1])
+# There is no key yet, so this release is refused after the answer.
+sys.exit(0 if answered and code == 1 else 1)
+END
+grep -qF "What does a release do with it?" "$work/text" || { cat "$work/text"; fail "no question"; }
+grep -qF "nobody could use the shell of this release" "$work/text" || { cat "$work/text"; fail "a release without a key"; }
+printf '\n[services.shell]\nrelease = "signed"\n' | cat "$work/auris.toml" - | cmp - auris.toml || fail "wrong answer in auris.toml"
+not_written "nobody could use the shell of this release" flash --signed-start on --port "$work/port"
+not_written "nobody could use the shell of this release" ota sign
+# With a key of its own.
+auris ota key device-shell --id 2 >"$work/text"
+grep -qF 'shell::Access    (2, include_bytes!("../device-shell.pub")),' "$work/text" || { cat "$work/text"; fail "where the key belongs"; }
+sed 's|"), &\[\])|"), \&[(2, include_bytes!("../device-shell.pub"))])|' src/main.rs >"$work/with-key.rs"
+cp "$work/with-key.rs" src/main.rs
+CARGO_NET_OFFLINE=true auris build --release --json >"$work/text"
+/usr/bin/python3 -I - "$work/text" "$result/report.json" <<'END'
+import json, sys
+build, report = (json.load(open(name)) for name in sys.argv[1:])
+assert (build["release"], build["shell"], build["open_shell"]) == (True, "signed", False), build
+assert report["shell"] == {"kind": "signed", "built_in_commands": ["look"]}, report["shell"]
+END
+no_paths_in_report
+LC_ALL=C grep -qaF "Changes the priority of a thread" "$result/app.bin" && fail "a release has commands that nobody chose"
+# A look at the report leaves the release there, although the report is of a development build.
+cksum "$result"/{flash.bin,flash.json,report.json,app.bin,bootloader.bin} >"$work/release"
+CARGO_NET_OFFLINE=true auris inspect memory >/dev/null
+CARGO_NET_OFFLINE=true auris explain auris-shell >/dev/null
+cksum "$result"/{flash.bin,flash.json,report.json,app.bin,bootloader.bin} | cmp - "$work/release" ||
+  fail "inspect or explain changed the last build"
+auris ota sign --epoch 0 --no-build
+rm "$result"/*.ota
+CARGO_NET_OFFLINE=true auris ota sign --epoch 0 >"$work/text"
+grep -qF "shell    only for the owner of a key" "$work/text" || { cat "$work/text"; fail "auris ota sign does not name the shell"; }
+rm "$result"/*.ota
+# Signed for the start, also if nobody says `--release`: the board has it on.
+CARGO_NET_OFFLINE=true fake=$work/bin: auris flash --signed-start on --port "$work/port" >"$work/text"
+grep -qxF "$says_signed" "$work/text" || { cat "$work/text"; fail "auris flash does not name the signed shell"; }
+{ board_starts && grep -qF "slot A" "$work/start"; } || fail "the release does not start with signed start on"
+CARGO_NET_OFFLINE=true fake=$work/bin: auris flash --port "$work/port" >"$work/text"
+grep -qxF "$says_signed" "$work/text" || { cat "$work/text"; fail "a board with signed start on got no release"; }
+# With the commands that change something, and without a shell.
+echo 'commands = ["look", "control"]' >>auris.toml
+CARGO_NET_OFFLINE=true auris build --release >"$work/text"
+grep -qF "built-in commands: look and control" "$work/text" || { cat "$work/text"; fail "the report does not name the commands"; }
+LC_ALL=C grep -qaF "Changes the priority of a thread" "$result/app.bin" || fail "the chosen commands are missing"
+printf '\n[services.shell]\nrelease = "off"\n' | cat "$work/auris.toml" - >auris.toml
+if fake=$work/bin: auris flash --no-build --release --port "$work/port" 2>"$work/other"; then fail "an old choice was written"; fi
+grep -qF "another choice for the shell" "$work/other" || { cat "$work/other"; fail "no word of the old choice"; }
+CARGO_NET_OFFLINE=true auris build --release >"$work/text" 2>"$work/other"
+if grep -qF "shell   " "$work/text"; then cat "$work/text"; fail "a release without a shell names one"; fi
+if LC_ALL=C grep -qaF AurisShell "$result/app.bin"; then fail "a release without a shell has one"; fi
+command cp -f "$work/auris.toml" auris.toml
+# A development build is open again.
+CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
+grep -qxF "$says_open" "$work/text" || { cat "$work/text"; fail "a development build is not open"; }
+command cp -f device-shell.pub "$work/device-shell.pub"
+rm device.pub device-shell.pub
+command cp -f "$work/kept" "$work/board"
+# The texts of log messages go into a file with the build ID, and never into the image.
+rm -rf "$result/log"
+if grep -qF "log texts" "$work/text"; then fail "it names log texts that are not there"; fi
+sed 's/"esp32"/"esp32", "log"/' "$work/Cargo.toml" >Cargo.toml
 cat >src/main.rs <<'END'
 #![no_std]
 #![no_main]
-use auris::{Duration, ThreadCx, shell::{self, Access}};
-const ACCESS: Access = Access { product: "device" };
-#[auris::thread(priority = 2, stack = shell::STACK)]
-fn console(cx: ThreadCx) -> ! {
-    shell::over_cable(cx, &ACCESS)
+use auris::{Duration, ThreadCx, log};
+#[auris::thread(priority = 2, stack = log::STACK)]
+fn logs(cx: ThreadCx) -> ! {
+    log::over_cable(cx)
 }
-#[auris::main(priority = 5, stack = 4096, threads = [console])]
+#[auris::main(priority = 5, stack = 4096, threads = [logs])]
 fn main(cx: ThreadCx) -> ! {
     loop {
+        log::warn!("tank {} is at {} C", cx.now().as_micros() as u32, -61);
         cx.sleep(Duration::from_millis(500));
     }
 }
 END
 CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
-grep -qxF "$says_open" "$work/text" || { cat "$work/text"; fail "auris build does not name the shell"; }
-grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "no warning of the shell"; }
-fake=$work/bin: auris flash --no-build --signed-start off --port "$work/port" >"$work/text" 2>"$work/other"
-grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "auris flash does not warn of the shell"; }
-command cp -f "$work/kept" "$work/board"
+if grep -qF "no thread that sends" "$work/other"; then fail "it does not see the thread of the log"; fi
+id=$(sed -n 's/^  build ID    //p' "$work/text")
+grep -qxF "  log texts   $result/log/$id.txt" "$work/text" || { cat "$work/text"; fail "auris build does not name the log texts"; }
+printf 'auris log texts 1 %s\n0x0000\twarn\tsrc/main.rs\t11\ttank {} is at {} C\n' "$id" | cmp - "$result/log/$id.txt" ||
+  fail "wrong log texts"
+if LC_ALL=C grep -qaF "is at {} C" "$result/flash.bin"; then fail "a log text is in the image"; fi
+# Another text of the same length is another build. The older one keeps its texts.
+command cp -f "$result/log/$id.txt" "$work/texts"
+cp src/main.rs "$work/first.rs"
+sed 's/is at {} C/is at {} F/' "$work/first.rs" >src/main.rs
+CARGO_NET_OFFLINE=true auris build >"$work/text"
+other=$(sed -n 's/^  build ID    //p' "$work/text")
+[ "$other" != "$id" ] || fail "another log text left the build ID as it was"
+grep -qF "is at {} F" "$result/log/$other.txt" || fail "the new log text is missing"
+cmp "$result/log/$id.txt" "$work/texts" || fail "the log texts of the older build have changed"
+cp "$work/first.rs" src/main.rs
+sed 's/, threads = \[logs\]//; /^#\[auris::thread/,/^}/d' src/main.rs >"$work/other.rs"
+cp "$work/other.rs" src/main.rs
+CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
+grep -qF "no thread that sends" "$work/other" || { cat "$work/other"; fail "no warning of a log that nobody sends"; }
+[ "$(ls "$result/log" | wc -l)" -eq 3 ] || fail "the log texts of the older build are gone"
+# With a shell beside the log, as a development build and as a release. Neither image has a text of the log.
+sed 's/"esp32"/"esp32", "log", "shell"/' "$work/Cargo.toml" >Cargo.toml
+cp "$work/device-shell.pub" .
+printf '\n[services.shell]\nrelease = "signed"\n' >>auris.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+use auris::{Duration, ThreadCx, log, shell::{self, Access}};
+const ACCESS: Access = Access::new("device", &[(2, include_bytes!("../device-shell.pub"))]);
+#[auris::thread(priority = 2, stack = log::STACK)]
+fn logs(cx: ThreadCx) -> ! {
+    log::over_cable(cx)
+}
+#[auris::thread(priority = 3, stack = shell::STACK)]
+fn console(cx: ThreadCx) -> ! {
+    shell::over_cable(cx, &ACCESS, shell::commands![])
+}
+#[auris::main(priority = 5, stack = 4096, threads = [logs, console])]
+fn main(cx: ThreadCx) -> ! {
+    loop {
+        log::warn!("tank {} is at {} C", cx.now().as_micros() as u32, -61);
+        cx.sleep(Duration::from_millis(500));
+    }
+}
+END
+for option in "" --release; do
+  CARGO_NET_OFFLINE=true auris build $option >"$work/text" 2>"$work/other"
+  if grep -qF "no thread that sends" "$work/other"; then fail "it does not see the thread of the log beside a shell"; fi
+  expected=$says_open
+  [ -z "$option" ] || expected=$says_signed
+  grep -qxF "$expected" "$work/text" || { cat "$work/text"; fail "the wrong shell beside a log: $option"; }
+  id=$(sed -n 's/^  build ID    //p' "$work/text")
+  grep -qF "is at {} C" "$result/log/$id.txt" || fail "no log texts beside a shell: $option"
+  if LC_ALL=C grep -qaF "is at {} C" "$result/flash.bin"; then fail "a log text is in the image with a shell: $option"; fi
+done
+rm device-shell.pub
+command cp -f "$work/auris.toml" auris.toml
 cp "$work/Cargo.lock" Cargo.lock
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs

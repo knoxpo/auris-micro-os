@@ -137,34 +137,37 @@ impl Line {
         self.set(&text);
     }
 
-    /// Tab: completes the name of a command, or shows what fits.
+    /// Tab: completes the name of a command, with that of its app, or shows what fits.
     fn complete(&mut self, commands: &[Command]) -> Action {
         let before: String = self.text[..self.cursor].iter().collect();
         let start = before.trim_start();
-        if let Some((name, _)) = start.split_once(' ') {
-            let same = commands.iter().filter(|c| c.name == name);
-            return Action::Show(same.cloned().collect());
+        // Behind the name, what the command takes.
+        let is_there = |c: &&Command| {
+            let rest = start.strip_prefix(&c.call());
+            rest.is_some_and(|rest| rest.starts_with(' '))
+        };
+        let there: Vec<_> = commands.iter().filter(is_there).cloned().collect();
+        if !there.is_empty() {
+            return Action::Show(there);
         }
-        let fits: Vec<_> = commands
-            .iter()
-            .filter(|c| c.name.starts_with(start))
-            .collect();
-        let Some(first) = fits.first() else {
+        let calls = commands.iter().map(|c| (c, c.call()));
+        let fits: Vec<_> = calls.filter(|(_, call)| call.starts_with(start)).collect();
+        let Some((_, first)) = fits.first() else {
             return Action::None;
         };
         // What all of them start with.
-        let same = |name: &str| {
-            let pairs = first.name.chars().zip(name.chars());
+        let same = |call: &str| {
+            let pairs = first.chars().zip(call.chars());
             pairs.take_while(|(a, b)| a == b).count()
         };
-        let common = fits.iter().map(|c| same(&c.name)).min().unwrap_or(0);
+        let common = fits.iter().map(|(_, call)| same(call)).min().unwrap_or(0);
         let typed = start.chars().count();
-        let mut rest: Vec<char> = first.name.chars().take(common).skip(typed).collect();
+        let mut rest: Vec<char> = first.chars().take(common).skip(typed).collect();
         if fits.len() == 1 && self.text.get(self.cursor) != Some(&' ') {
             rest.push(' ');
         }
         if rest.is_empty() {
-            return Action::Show(fits.into_iter().cloned().collect());
+            return Action::Show(fits.into_iter().map(|(c, _)| c.clone()).collect());
         }
         let count = rest.len();
         self.text.splice(self.cursor..self.cursor, rest);
@@ -200,12 +203,20 @@ mod tests {
 
     fn commands() -> Vec<Command> {
         ["help", "restart", "threads", "thermal"]
-            .map(|name| Command {
+            .map(|name| ("", name))
+            .into_iter()
+            .chain([
+                ("lights", "level"),
+                ("lights", "leave"),
+                ("heater", "level"),
+            ])
+            .map(|(app, name)| Command {
+                app: app.into(),
                 name: name.into(),
                 arguments: String::new(),
                 help: String::new(),
             })
-            .into()
+            .collect()
     }
 
     /// Types this. `<` and `>` move the cursor, and `^` stands for Ctrl.
@@ -287,12 +298,14 @@ mod tests {
     #[test]
     fn tab_completes_or_shows() {
         let names = |action| match action {
-            Action::Show(all) => all.into_iter().map(|c| c.name).collect(),
+            Action::Show(all) => all.iter().map(Command::call).collect(),
             other => panic!("{other:?}"),
         };
         let mut line = Line::default();
         let all: Vec<String> = names(type_in(&mut line, "\t"));
-        assert_eq!(all, ["help", "restart", "threads", "thermal"]);
+        assert_eq!(all.len(), 7);
+        assert_eq!(all[..2], ["help", "restart"]);
+        assert_eq!(all[6], "heater level");
         assert_eq!(type_in(&mut line, "t\t"), Action::None);
         assert_eq!(line.text(), "th");
         // Both go on with an e or an r.
@@ -304,6 +317,19 @@ mod tests {
         assert_eq!(one, ["threads"]);
         assert_eq!(type_in(&mut line, "^ux\t"), Action::None);
         assert_eq!(line.text(), "x");
+        // First the app, then its command.
+        for (keys, text) in [
+            ("^ul\t", "lights le"),
+            ("v\t", "lights level "),
+            ("^uhea\t", "heater level "),
+        ] {
+            assert_eq!(type_in(&mut line, keys), Action::None);
+            assert_eq!(line.text(), text);
+        }
+        let one: Vec<String> = names(type_in(&mut line, "4\t"));
+        assert_eq!(one, ["heater level"]);
+        let two: Vec<String> = names(type_in(&mut line, "^ulights le\t"));
+        assert_eq!(two, ["lights level", "lights leave"]);
     }
 
     #[test]

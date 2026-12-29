@@ -72,7 +72,7 @@ unsafe extern "Rust" {
 #[cfg(feature = "panic-handler")]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
-    crash::on_panic(info)
+    on_panic(info)
 }
 
 fn main() -> ! {
@@ -170,10 +170,15 @@ pub fn crash_record(cx: &ThreadCx, newer: u32) -> Option<Record> {
 
 // At the end, because messages of a panic hold line numbers. So a program without these features stays the
 // same to the byte.
-#[cfg(any(feature = "shell", feature = "update", feature = "clock"))]
+#[cfg(any(
+    all(feature = "shell", not(feature = "shell-off")),
+    feature = "update",
+    feature = "clock"
+))]
 mod cable;
 #[cfg(feature = "clock")]
 pub mod clock;
+pub mod io;
 #[cfg(feature = "sleep")]
 pub mod itself;
 #[cfg(feature = "light-sleep")]
@@ -184,3 +189,16 @@ pub mod schedule;
 pub mod shell;
 #[cfg(feature = "sleep")]
 pub mod sleep;
+
+#[cfg(feature = "log")]
+pub mod log;
+
+/// What the log still holds is sent before the report. It often says what led to it.
+#[cfg(feature = "panic-handler")]
+#[inline(always)]
+fn on_panic(info: &core::panic::PanicInfo) -> ! {
+    #[cfg(feature = "log")]
+    crash::on_panic_after(info, log::send_the_rest);
+    #[cfg(not(feature = "log"))]
+    crash::on_panic(info)
+}

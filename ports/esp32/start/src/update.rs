@@ -64,26 +64,48 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
     run(cx, product, ready, |_, _| ())
 }
 
-/// The same with the shell beside it, in this one thread. The stack is [`STACK`] too.
+/// The same with the shell beside it, in this one thread. The stack is [`STACK`] too. `commands` are those
+/// of the program, as for `shell::over_cable`. While one runs, no update goes on. In a release with
+/// `release = "off"`, this is [`over_cable`].
 #[cfg(feature = "shell")]
+#[cfg_attr(feature = "shell-signed", inline(always))]
 pub fn with_shell(
     cx: ThreadCx,
     product: &Product,
     ready: fn() -> Result<(), NotReady>,
     access: &crate::shell::Access,
+    commands: &'static auris_shell::Commands,
 ) -> ! {
-    let mut shell = auris_shell::Shell::new(access.product);
-    #[cfg(feature = "clock")]
-    let mut asks = crate::clock::Asks::new();
-    run(cx, product, ready, |cx, input| {
-        let Some(input) = input else {
-            #[cfg(feature = "clock")]
-            asks.turn(cx);
-            return;
-        };
+    #[cfg(feature = "shell-off")]
+    {
+        let _ = (access, commands);
+        over_cable(cx, product, ready)
+    }
+    #[cfg(not(feature = "shell-off"))]
+    {
+        crate::shell::answers::look_for_keys(access);
+        beside_shell(cx, product, ready, access, commands)
+    }
+}
+
+#[cfg(all(feature = "shell", not(feature = "shell-off")))]
+fn beside_shell(
+    cx: ThreadCx,
+    product: &Product,
+    ready: fn() -> Result<(), NotReady>,
+    access: &crate::shell::Access,
+    commands: &'static auris_shell::Commands,
+) -> ! {
+    if cfg!(feature = "shell-signed") && access.has_only(product.keys) {
+        println!("nobody can use the shell: each of its keys is also one for updates");
+    }
+    let mut shell = crate::shell::answers::Running::new(access, product.keys, commands);
+    run(cx, product, ready, |cx, input| match input {
+        Some(input) => shell.take(cx, input),
         #[cfg(feature = "clock")]
-        asks.take(cx, input);
-        crate::shell::take(&mut shell, cx, input);
+        None => shell.turn(cx),
+        #[cfg(not(feature = "clock"))]
+        None => {}
     })
 }
 

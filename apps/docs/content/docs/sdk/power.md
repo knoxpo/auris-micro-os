@@ -1,7 +1,7 @@
 ---
 description: Ask whether there is enough power before something that must not be interrupted.
 branch: phase/5-packages-and-power
-code: [docs/power.md, crates/power/src/lib.rs, crates/auris/src/power.rs, examples/esp32/power/src/main.rs]
+code: [docs/power.md, crates/power/src/lib.rs, crates/auris/src/power.rs, examples/esp32/power/src/main.rs, examples/esp32/update-power/src/main.rs]
 ---
 
 # Power
@@ -40,10 +40,22 @@ if board::enough_power() {
 - An answer wears off after 30 seconds. So a thread that hangs leaves no old yes behind.
 - Without the table in `auris.toml`, neither name exists, and the program holds none of this code.
 
+### Before an update
+
+[Updates over the cable](../ota/cable.md) ask a function of the program first. Without enough power, the device takes no part and does not restart:
+
+```rust
+fn ready() -> Result<(), NotReady> {
+    if board::enough_power() { Ok(()) } else { Err(NotReady::Power) }
+}
+```
+
+Another thread has to call `measure` every few seconds, or the answer becomes a no. [`update-power`](../../../../../examples/esp32/update-power/src/main.rs) is a whole program.
+
 The [reference](reference/power.md) has every call. [All rules](../../../../../docs/power.md) also says how far off the voltage can be, and what `auris build` refuses.
 
 ## What is tested
 
-The [`power` example](../../../../../examples/esp32/power/src/main.rs) ran in the emulator and [on the ESP32](../../../../../benchmarks/phase-5-esp32.txt), for a battery and for mains. **No real battery was connected, and no voltage was compared with a multimeter.** No program that also takes updates has used it yet.
+The [`power` example](../../../../../examples/esp32/power/src/main.rs) ran in the emulator and [on the ESP32](../../../../../benchmarks/phase-5-esp32.txt), for a battery and for mains. **No real battery was connected, and no voltage was compared with a multimeter.** The program that takes updates and asks this service passes [its test](../contributing/scripts.md#updates-and-the-power-service) in the emulator and [on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt), on mains, with a made-up voltage and without a battery.
 
 It never says how full a battery is, because the voltage alone does not tell.

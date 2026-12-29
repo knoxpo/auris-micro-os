@@ -78,7 +78,7 @@ A button has to be on one of these pins: 4, 13, 14, 25 to 27, 32 to 36 or 39. **
 | `Radio` | The radio is on |
 | `NoWakeUp` | Nothing would ever wake it |
 | `NoTime` | [Nothing but a time of day](sleep-schedules.md#if-the-time-is-not-known) would wake it, and the device does not know the time. With a button that wakes it, or with `wake_every`, it sleeps |
-| `Lock` | A [wake lock](light-sleep.md#wake-locks) is held, and this is its name. `cable` means that something came over the cable in the last 30 seconds, and `i2c` that a transfer goes on. If a lock is held for longer than its time, the device also prints a warning, once |
+| `Lock` | A [wake lock](light-sleep.md#wake-locks) is held, and this is its name. `cable` means that something came over the cable in the last 30 seconds, and `i2c`, `spi`, `1-wire` and `pulse` that a transfer or a measurement goes on. `uart` means that the last bytes are still being sent. If a lock is held for longer than its time, the device also prints a warning, once |
 | `Emulator` | The emulator cannot sleep |
 
 So a sensor that is awake for 2 seconds stays awake a little longer once, after an update. The supervisor goes on watching all threads meanwhile.

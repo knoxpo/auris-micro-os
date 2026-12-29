@@ -183,6 +183,45 @@ impl Toolchain {
         )))
     }
 
+    fn cargo_build(
+        &self,
+        folder: &Path,
+        program: &str,
+        change: impl FnOnce(&mut Command),
+    ) -> Result<Command, Failure> {
+        let mut command = self.cargo(folder);
+        command.args(["build", "--release", "--target", TRIPLE, "--bin", program]);
+        change(&mut command);
+        compiler::wrap(&mut command)
+            .map_err(|e| Failure::failed(format!("cannot find the auris command: {e}")))?;
+        Ok(command)
+    }
+
+    /// What `build` would compile and run with the same arguments, which Cargo calls units. It only
+    /// lists them, with all settings and compiler flags of the real build.
+    pub fn units(
+        &self,
+        folder: &Path,
+        program: &str,
+        change: impl FnOnce(&mut Command),
+    ) -> Result<Value, Failure> {
+        let mut command = self.cargo_build(folder, program, change)?;
+        command.args(["--unit-graph", "-Zunstable-options"]);
+        let output = command.output().map_err(|e| no_start("rustup", &e))?;
+        if !output.status.success() {
+            return Err(Failure::failed(
+                "Cargo cannot say what this build would compile. Its message is above",
+            ));
+        }
+        let units: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+        if units["version"] != 1 || !units["units"].is_array() {
+            return Err(Failure::failed(format!(
+                "cannot understand which packages this Cargo would compile. {INSTALL}"
+            )));
+        }
+        Ok(units)
+    }
+
     /// Runs `cargo build` for one program, with these arguments as well.
     pub fn build(
         &self,
@@ -190,17 +229,13 @@ impl Toolchain {
         program: &str,
         change: impl FnOnce(&mut Command),
     ) -> Result<Built, Failure> {
-        let mut command = self.cargo(folder);
-        command.args(["build", "--release", "--target", TRIPLE, "--bin", program]);
+        let mut command = self.cargo_build(folder, program, change)?;
         // The messages come here first, to find out whether the program is too big.
         command.arg(if io::stderr().is_terminal() {
             "--message-format=json-diagnostic-rendered-ansi"
         } else {
             "--message-format=json"
         });
-        change(&mut command);
-        compiler::wrap(&mut command)
-            .map_err(|e| Failure::failed(format!("cannot find the auris command: {e}")))?;
         command.stdout(Stdio::piped());
         let mut child = command.spawn().map_err(|e| no_start("rustup", &e))?;
         let mut messages = Vec::new();
@@ -300,9 +335,15 @@ impl Toolchain {
     }
 }
 
-fn parse_metadata(output: &[u8]) -> Result<Value, Failure> {
+pub fn parse_metadata(output: &[u8]) -> Result<Value, Failure> {
     serde_json::from_slice(output)
         .map_err(|e| Failure::failed(format!("cannot understand `cargo metadata`: {e}")))
+}
+
+/// Makes Cargo use this Cargo.lock, whatever its settings say.
+pub fn use_lockfile(file: &Path) -> [String; 2] {
+    let file = string(&file.to_string_lossy());
+    ["--config".into(), format!("resolver.lockfile-path={file}")]
 }
 
 /// The same as `Toolchain::metadata`, for `doctor`: it needs no linker, asks nothing, and
@@ -318,10 +359,7 @@ pub fn quiet_metadata(folder: &Path, lock_folder: &Path) -> Result<Result<Value,
     }
     let mut command = run("esp", "cargo");
     command.current_dir(folder).stdin(Stdio::null());
-    command.args(METADATA).arg("--config").arg(format!(
-        "resolver.lockfile-path={}",
-        string(&lock.to_string_lossy())
-    ));
+    command.args(METADATA).args(use_lockfile(&lock));
     // Cargo can use git and ssh for the source of Auris. They ask for passwords through
     // these programs, and this one gives no answer.
     command.env("GIT_TERMINAL_PROMPT", "0");
@@ -482,6 +520,36 @@ fn run(toolchain: &str, program: &str) -> Command {
     let mut command = rustup();
     command.args(["run", toolchain, program]);
     command
+}
+
+/// The Cargo that builds projects, for a package that needs no linker for the chip.
+pub fn cargo() -> Command {
+    run("esp", "cargo")
+}
+
+/// A Cargo that only looks at packages, in the folder of a project that can be from somebody else.
+/// Cargo asks a compiler about this computer even for that, and the settings of the project can
+/// name any program for it, or a library that it loads. What is set here wins over them.
+pub fn cargo_to_look() -> Result<Command, Failure> {
+    static COMPILER: OnceLock<PathBuf> = OnceLock::new();
+    let compiler = match COMPILER.get() {
+        Some(compiler) => compiler,
+        None => {
+            let folder = ask_rustc("esp", ESP_COMPILER, "--print=sysroot")?;
+            // In full, because the settings can change PATH too.
+            COMPILER.get_or_init(|| Path::new(&folder).join("bin").join(exe("rustc")))
+        }
+    };
+    let mut command = cargo();
+    command.env("RUSTC", compiler);
+    for name in [
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "CARGO_ENCODED_RUSTFLAGS",
+    ] {
+        command.env(name, "");
+    }
+    Ok(command)
 }
 
 fn ask_rustc(toolchain: &str, name: &str, question: &str) -> Result<String, Failure> {

@@ -5,7 +5,7 @@
 /// So many locks of the program have a name at a time.
 pub const OF_PROGRAM: usize = 8;
 /// And so many of the system.
-pub const OF_SYSTEM: usize = 4;
+pub const OF_SYSTEM: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {

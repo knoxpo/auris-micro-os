@@ -25,6 +25,8 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | [`auris inspect power`](power.md) | Asks the running device how it sleeps, what keeps it awake, and its time |
 | [`auris time set`](time.md), [`auris time zone`](time.md#auris-time-zone) | Gives the device the time of this computer, and finds the line of a time zone |
 | `auris explain` | Explains the code of a check, or why something is in the program |
+| [`auris add`](add.md) | Adds a package to the project, after showing what it brings |
+| [`auris publish`](publish.md) | Puts a package into a private registry |
 | [`auris doctor`](doctor.md) | Checks the tools, the project and, if you want, the board |
 | `auris completion` | Prints the script for [the Tab key](#the-tab-key) |
 

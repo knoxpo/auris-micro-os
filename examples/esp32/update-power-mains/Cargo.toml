@@ -1,0 +1,23 @@
+# The program of `update-power` for a device on mains. Only `auris.toml` is another one.
+[package]
+name = "example-esp32-update-power-mains"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+build = "../update-power/build.rs"
+
+[features]
+made-up = []
+late = []
+
+[[bin]]
+name = "example-esp32-update-power-mains"
+path = "../update-power/src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "update"] }
+auris-power.workspace = true

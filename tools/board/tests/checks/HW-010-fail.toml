@@ -1,0 +1,31 @@
+# Four outputs already have a frequency of their own.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.out1]
+driver = "auris-pwm"
+bind = { output = 4 }
+frequency_hz = 50
+
+[devices.out2]
+driver = "auris-pwm"
+bind = { output = 13 }
+frequency_hz = 100
+
+[devices.out3]
+driver = "auris-pwm"
+bind = { output = 14 }
+frequency_hz = 1000
+
+[devices.out4]
+driver = "auris-pwm"
+bind = { output = 16 }
+frequency_hz = 2000
+
+[devices.out5]
+driver = "auris-pwm"
+bind = { output = 17 }
+frequency_hz = 25000  # refused: HW-010

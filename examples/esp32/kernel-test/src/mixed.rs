@@ -220,8 +220,14 @@ extern "C" fn listener(_: usize) -> ! {
     cx.exit()
 }
 
-fn kinds() -> [[u32; 2]; 2] {
+/// Switches since the start, by what the old and the new thread did: 0 for interrupted, 1 for calling.
+pub fn kinds() -> [[u32; 2]; 2] {
     [0, 1].map(|from: usize| [0, 1].map(|to: usize| SWITCHES[from][to].load(Relaxed)))
+}
+
+/// How many interrupts of this module have come.
+pub fn interrupts() -> u32 {
+    SEEN.iter().map(|n| n.load(Relaxed)).sum()
 }
 
 /// A switch that is due while interrupts are masked comes right after that, and no earlier. Nothing

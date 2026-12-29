@@ -2,8 +2,8 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, build, clock, completion, crashes, doctor, explain, flash, inspect, monitor, new,
-    ota, output::Failure, recover, setup, shell, start_key, wiring,
+    IS_RELEASE, add, build, clock, completion, crashes, doctor, explain, flash, inspect, monitor,
+    new, ota, output::Failure, publish, recover, setup, shell, start_key, wiring,
 };
 
 pub struct Command {
@@ -37,6 +37,11 @@ const LOCKED: Flag = flag(
     "",
     "fail if Cargo.lock would change. For automatic builds",
 );
+const RELEASE: Flag = flag(
+    "--release",
+    "",
+    "make a release. auris.toml says what it does with a shell: signed or off",
+);
 const PORT: Flag = flag(
     "--port",
     "<PORT>",
@@ -57,6 +62,11 @@ const SAVE: Flag = flag(
     "--save",
     "<FILE>",
     "write the output to a new file too, without colours and control codes",
+);
+const LOG_TEXTS: Flag = flag(
+    "--log-texts",
+    "<PATH>",
+    "file or folder with the texts of log messages, if not in this project",
 );
 
 /// The first word of the commands that have two, and what they are about.
@@ -122,7 +132,7 @@ Compiles the project in the current folder and its bootloader, checks them, and 
 target/auris/flash.bin, which holds the start of flash with both. It reports how much flash
 and memory they take, what is in the program and why, and also writes that to
 target/auris/report.json.",
-        options: &[LOCKED],
+        options: &[RELEASE, LOCKED],
         example: "auris build --locked",
         run: build::run,
     },
@@ -143,6 +153,7 @@ project. Without --signed-start, it stays on or off as it is on the board.",
                 "<on|off>",
                 "turn signed start on or off. On needs a key from `auris start-key`",
             ),
+            RELEASE,
             flag("--no-build", "", "write the result of the last build"),
             flag(
                 "--dry-run",
@@ -152,10 +163,11 @@ project. Without --signed-start, it stays on or off as it is on the board.",
             flag(
                 "--monitor",
                 "",
-                "then show the output. Also takes --seconds, --until, --screen, --save",
+                "then show the output. Also takes --seconds, --until, --screen, --save\nand --log-texts",
             ),
             SCREEN,
             SAVE,
+            LOG_TEXTS,
             SECONDS,
             UNTIL,
             LOCKED,
@@ -169,11 +181,14 @@ project. Without --signed-start, it stays on or off as it is on the board.",
         word: "",
         details: "\
 Restarts the board and shows its output until you press Ctrl-C. With --screen, it fills the
-window, waits for a board that is unplugged, and connects again.",
+window, waits for a board that is unplugged, and connects again.
+
+Log messages of `auris::log` get their texts from the last builds of the project in this folder.",
         options: &[
             PORT,
             SCREEN,
             SAVE,
+            LOG_TEXTS,
             flag("--no-reset", "", "do not restart the board"),
             SECONDS,
             UNTIL,
@@ -187,11 +202,29 @@ window, waits for a board that is unplugged, and connects again.",
         word: "<command>",
         details: "\
 Asks the running device, without a restart: which threads there are, how much of their stacks
-they used, what the last crashes left. The program needs the feature `shell` of Auris.
+they used, what the last crashes left. The program needs the feature `shell` of Auris, and can
+bring commands of its own.
 With <command>, in quotes if it has several words, it runs only that one. Then the exit code is
 0 if it worked, 1 if the device says no, 2 for a command or arguments that do not exist, and 3
-if no shell answers or nobody knows if the command ran.",
-        options: &[PORT],
+if no shell answers, the time is over, or nobody knows if the command ran.",
+        options: &[
+            PORT,
+            flag(
+                "--app",
+                "<NAME>",
+                "only this app: its commands, without its name, and what it prints",
+            ),
+            flag(
+                "--timeout",
+                "<N>",
+                "wait this many seconds for the end of <command>, and not 60",
+            ),
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
         example: "auris shell \"priority 1 5\"",
         run: shell::run,
     },
@@ -269,10 +302,18 @@ on trial, that ends the trial, and the old version comes back.",
 Asks the program that runs on the board: how it sleeps, how long it slept, what woke it, how
 late a deadline was at most, and which wake locks are held. With `[services.clock]` it also shows
 the time, and the device gets that of this computer. It changes nothing else. The program needs the
-feature `shell` of Auris. The question itself keeps the device awake for 30 seconds.
+feature `shell` of Auris. The question itself keeps the device awake for 30 seconds. A release
+answers only the owner of a key, and takes no time.
 
 A device in deep sleep does not answer. Then this command ends with exit code 3.",
-        options: &[PORT],
+        options: &[
+            PORT,
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
         example: "auris inspect power",
         run: shell::power,
     },
@@ -373,6 +414,7 @@ writes only slot A, checks the SHA-256, and starts the program. It cannot check 
 anybody with the cable can do this. After a break, the same command goes on where it stopped.",
         options: &[
             PORT,
+            RELEASE,
             flag("--no-build", "", "send the result of the last build"),
             LOCKED,
         ],
@@ -428,6 +470,56 @@ says whether it is in the program, why, and what it takes.",
         options: &[LOCKED],
         example: "auris explain auris-kernel",
         run: explain::run,
+    },
+    Command {
+        name: "add",
+        about: "Add a package to the project, after showing what it brings",
+        word: "<package>",
+        details: "\
+Looks at a package in a copy of the project first: where it and every other new package come from,
+whether they fit the project, and which of them run code on this computer when they are built.
+Then it asks. Before a yes, nothing of them runs and the project does not change. <package> is a
+name, or a name with a version, such as acme-pressure@1.2. Without a terminal it does not ask, and
+adds only packages that run no code, unless --allow-build-scripts is there. The settings for Cargo
+decide where a package is taken from. --checkout only names the list of names to compare with.",
+        options: &[
+            flag("--registry", "<NAME>", publish::REGISTRY_HELP),
+            flag(
+                "--git",
+                "<URL>",
+                "take it from this Git repository. --tag or --rev fixes the version",
+            ),
+            flag("--tag", "<TAG>", "the tag in the Git repository"),
+            flag("--rev", "<COMMIT>", "the commit in the Git repository"),
+            flag("--path", "<DIR>", "take it from this folder"),
+            flag("--features", "<LIST>", "features to turn on, such as a,b"),
+            flag(
+                "--no-default-features",
+                "",
+                "without the features that are on by default",
+            ),
+            flag(
+                "--allow-build-scripts",
+                "",
+                "add it without asking, even if packages run code on this computer",
+            ),
+            flag("--checkout", "<DIR>", publish::CHECKOUT_HELP),
+        ],
+        example: "auris add acme-pressure",
+        run: add::run,
+    },
+    Command {
+        name: "publish",
+        about: "Put a package into a private registry",
+        word: "",
+        details: "\
+Checks the package in the current folder, packs it with Cargo, which also builds the packed copy,
+and adds it to the checkout of a private registry on this computer, in one commit there. It pulls
+the checkout first. It never pushes, but shows the command for it. A version is never replaced. If
+something fails, the package is not added, and only what was pulled stays.",
+        options: &[flag("--checkout", "<DIR>", publish::CHECKOUT_HELP)],
+        example: "auris publish",
+        run: publish::run,
     },
     Command {
         name: "setup",

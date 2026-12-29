@@ -22,10 +22,8 @@ auris::board!();
 #[cfg(feature = "shell")]
 #[auris::thread(priority = 2, stack = auris::shell::STACK)]
 fn cable(cx: ThreadCx) -> ! {
-    let access = auris::shell::Access {
-        product: "clock-test",
-    };
-    auris::shell::over_cable(cx, &access)
+    const ACCESS: auris::shell::Access = auris::shell::Access::new("clock-test", &[]);
+    auris::shell::over_cable(cx, &ACCESS, auris::shell::commands![])
 }
 
 #[cfg(not(feature = "shell"))]

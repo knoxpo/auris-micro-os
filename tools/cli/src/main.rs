@@ -1,5 +1,6 @@
 //! The `auris` command. It runs on your computer and reaches a board only through a serial port.
 
+mod add;
 mod board;
 mod build;
 mod clock;
@@ -14,6 +15,7 @@ mod flash;
 mod frames;
 mod full_screen;
 mod inspect;
+mod log;
 mod menu;
 mod monitor;
 mod new;
@@ -24,11 +26,14 @@ mod port;
 mod program;
 mod project;
 mod prompt;
+mod publish;
 mod recover;
+mod release_shell;
 mod report;
 mod serial;
 mod setup;
 mod shell;
+mod sources;
 mod start_key;
 mod toolchain;
 mod ui;

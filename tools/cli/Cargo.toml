@@ -17,6 +17,7 @@ auris-boot.workspace = true
 auris-clock.workspace = true
 auris-crash.workspace = true
 auris-link.workspace = true
+auris-log.workspace = true
 auris-ota.workspace = true
 auris-ota-link.workspace = true
 auris-pack.workspace = true

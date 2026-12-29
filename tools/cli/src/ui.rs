@@ -167,7 +167,7 @@ fn program() -> String {
 }
 
 /// One word for a shell: PowerShell on Windows, and otherwise any other.
-fn quoted(word: &str) -> String {
+pub fn quoted(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=\\".contains(c);
     if !word.is_empty()
         && word

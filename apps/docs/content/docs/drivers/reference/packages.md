@@ -1,5 +1,5 @@
 ---
-description: The five driver packages themselves, for use without the board module or without Auris.
+description: The six driver packages themselves, for use without the board module or without Auris.
 branch: main
 code:
   - drivers/gpio-button/src/lib.rs
@@ -7,13 +7,15 @@ code:
   - drivers/mock-indicator/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
+  - drivers/ds18b20/src/lib.rs
+  - crates/one-wire/src/lib.rs
 ---
 
 # Driver packages
 
 Each driver is a package of its own that knows no chip and no kernel. A program on Auris uses the [devices](devices.md) instead, which connect these to both. [How a driver is made](../inside.md) has their rules.
 
-`P` is any pin, `B` any I2C bus and `E` its error, from the traits of `embedded-hal` 1.0.
+`P` is any pin, `B` any I2C bus and `E` its error, from the traits of `embedded-hal` 1.0. For the DS18B20, `B` is any 1-Wire bus, from the trait `Bus` of `auris-one-wire`.
 
 **Package `auris-gpio-button`**
 
@@ -49,3 +51,17 @@ Each driver is a package of its own that knows no chip and no kernel. A program 
 ::api-inside drivers/adc-voltage/src/lib.rs Point
 
 ::api-inside drivers/adc-voltage/src/lib.rs READINGS
+
+**Package `auris-ds18b20`**
+
+::api-inside drivers/ds18b20/src/lib.rs Ds18b20
+
+::api-inside drivers/ds18b20/src/lib.rs FAMILY
+
+**Package `auris-one-wire`**, which is no driver itself. It has the trait, the errors, the addresses and the search, which are [in `auris::wiring` too](devices.md).
+
+::api-inside crates/one-wire/src/lib.rs checksum
+
+::api-inside crates/one-wire/src/lib.rs MATCH
+
+::api-inside crates/one-wire/src/lib.rs SKIP

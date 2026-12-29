@@ -1,6 +1,7 @@
 """Stands between the `auris` command and a device that runs update-test, and sees every message of an
 update. So it can measure, flood the device, and reset it at a chosen moment. update_test.sh starts it.
-Arguments: load, resets or cuts, number of resets or cuts, auris, folder with the releases, and then either the port
+Arguments: load, resets, cuts, points, pull or power, a number (of resets, cuts, or releases before the first with
+an epoch of its own) with a comma list of points behind it for points and pull, auris, folder with the releases, and then either the port
 of the board, or the emulator and the size of the profile."""
 import json, os, random, re, statistics, subprocess, sys, tempfile, termios, threading, time, tty
 
@@ -8,7 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qemu, serial_port
 from frames import decode, encode
 
-mode, resets, auris, work = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+mode, auris, work = sys.argv[1], sys.argv[3], sys.argv[4]
+resets, *points = map(int, sys.argv[2].split(","))
 HELLO, OFFER, PART, FINISH = 1, 2, 3, 4
 STATUS, READY, DONE, REFUSED = 129, 130, 131, 132
 GOOD, ON_TRIAL = 0, 1
@@ -393,14 +395,23 @@ real = len(sys.argv) == 6
 port = sys.argv[5]
 line = Line(Board(port) if real else Emulator(sys.argv[5], int(sys.argv[6])))
 inconclusive = None
+slots = [int(os.environ[name], 16) for name in ("SLOT_A", "SLOT_B")]
 try:
     if mode == "load":
         load()
     elif mode == "resets":
         at_random()
+    elif mode == "points":
+        import cut_points
+        cut_points.run(sys.modules[__name__], resets, points, slots)
+    elif mode == "pull":
+        import cut_points
+        inconclusive = cut_points.pull(sys.modules[__name__], resets, points, slots)
+    elif mode == "power":
+        import update_power
+        update_power.run(sys.modules[__name__], slots)
     else:
         import power_cuts
-        slots = [int(os.environ[name], 16) for name in ("SLOT_A", "SLOT_B")]
         inconclusive = power_cuts.run(sys.modules[__name__], resets, slots)
 finally:
     line.device.end()

@@ -258,10 +258,11 @@ fn monitor_gives_the_time_only_to_who_asks() {
     for (asks, gets) in [
         (wants(), true),
         (Vec::new(), false),
-        (damaged, false),
+        (damaged.clone(), false),
         // The answer to somebody else.
         (other, false),
     ] {
+        let is_damaged = asks == damaged;
         let mut device = Running::new(Some(-HOUR), 0);
         device.board.unlock();
         let making = MAKING.lock();
@@ -287,9 +288,14 @@ fn monitor_gives_the_time_only_to_who_asks() {
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         assert_eq!(device.heard(), usize::from(gets));
         assert_eq!(device.off().unwrap().abs() < 1000, gets);
-        let text = String::from_utf8(output.stdout).unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
         let answered = if gets { "before\nafter\n" } else { "" };
-        assert_eq!(text, format!("one\ntwo\n{answered}the end\n"));
+        if is_damaged {
+            // It may be something of the program, so it is shown.
+            assert!(text.starts_with("one\n") && text.ends_with("two\nthe end\n"));
+        } else {
+            assert_eq!(text, format!("one\ntwo\n{answered}the end\n"));
+        }
     }
 }
 

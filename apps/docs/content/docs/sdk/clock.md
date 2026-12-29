@@ -61,9 +61,9 @@ The thread that takes the board has to do that at the start, because the board b
 
 A program with [the shell](shell.md) needs no thread for the cable. The shell takes the time beside its commands.
 
-**The table alone sets no clock.** Without one of these the device never knows the time, and `auris build` warns.
+**The table alone sets no clock.** Without one of these the device never knows the time, and `auris build` warns. A release with a signed shell gets the warning too, if nothing else sets the clock.
 
-**The cable is for development.** Whoever has it can set the time, and a wrong time can do harm. So `auris ota sign` refuses a program that takes the time from the cable. Until Bluetooth or Wi-Fi is built, a release needs a source of its own that calls `clock::offer`.
+**The cable is for development.** Whoever has it can set the time, and a wrong time can do harm. So no release takes the time from there. With [the shell of a release](shell.md#in-a-release), the device does not ask for it, and `auris ota sign` refuses a program that calls `clock::over_cable`. Until Bluetooth or Wi-Fi is built, a release needs a source of its own that calls `clock::offer`.
 
 A computer counts as right within 1 second. That number is chosen, not measured.
 

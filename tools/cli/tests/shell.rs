@@ -5,13 +5,15 @@
 mod common;
 
 use std::{
-    fs::File,
+    any::Any,
+    fmt::Write as _,
+    fs::{self, File},
     io::{Read, Write},
     os::fd::AsRawFd,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::{self, JoinHandle, sleep},
@@ -21,9 +23,11 @@ use std::{
 use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
-    Activity, BUFFER, Device, MAX_FRAME, NotChanged, Reply, Request, Shell, Sleep, State, Thread,
+    Activity, App, Arguments, BUFFER, Commands, Device, Groups, Guard, MAX_FRAME, NotChanged,
+    Reply, Request, SIGNED_BUFFER, Shell, SignedShell, Sleep, State, Thread,
 };
 use common::{Board, CTRL_C, DOWN, ENTER, MAKING, Terminal, UP, auris};
+use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
 
 /// What happens to a frame on the way.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,6 +47,49 @@ use Fate::*;
 
 const FATES: [Fate; 6] = [Lost, Damaged, Doubled, Cut, Short, Late];
 
+const NONE: &Commands = &Commands::new(&[]);
+
+/// Two apps with a command of the same name.
+const APPS: &Commands = &Commands::new(&[
+    &App::new(
+        "lights",
+        &[
+            auris_shell::Command::new("level", "<percent>", "Sets the brightness", |cx, a| {
+                level(cx, "lights", a)
+            }),
+            // Says nothing for this many seconds.
+            auris_shell::Command::new("wait", "<seconds>", "Waits", |_, mut a| {
+                let seconds = a.take::<u8>()?;
+                let out = a.end()?;
+                sleep(Duration::from_secs(seconds.into()));
+                Some(writeln!(out, "waited {seconds} s").map_err(Into::into))
+            }),
+        ],
+    ),
+    &App::new(
+        "heater",
+        &[auris_shell::Command::new(
+            "level",
+            "<degrees>",
+            "Sets the temperature",
+            |cx, a| level(cx, "heater", a),
+        )],
+    ),
+]);
+
+fn level(cx: &dyn Any, app: &str, mut arguments: Arguments) -> Option<auris_shell::Result> {
+    let value = arguments.take::<u8>()?;
+    let out = arguments.end()?;
+    let levels = cx.downcast_ref::<Levels>().unwrap();
+    let line = format!("{app} at {value}");
+    let _ = writeln!(out, "{line}");
+    levels.lock().unwrap().push(line);
+    Some(Ok(()))
+}
+
+/// What the commands of the apps have set.
+type Levels = Mutex<Vec<String>>;
+
 /// What the commands reach.
 struct Hardware {
     state: State,
@@ -51,6 +98,37 @@ struct Hardware {
     outputs_on: bool,
     /// Whether the outputs were off at each restart.
     restarts: Vec<bool>,
+    /// Microseconds since the start.
+    now: u64,
+    /// The public keys of the shell, with their IDs.
+    keys: Vec<(u32, Vec<u8>)>,
+    /// Counts up, so that each session gets others. None is a chip without a noise source.
+    random: Option<u8>,
+    checks: usize,
+}
+
+impl Guard for Hardware {
+    fn random(&mut self) -> Option<[u8; 32]> {
+        let number = self.random.as_mut()?;
+        *number += 1;
+        Some([*number; 32])
+    }
+
+    fn address(&mut self) -> [u8; 6] {
+        [2, 0, 0, 0, 0, 1]
+    }
+
+    fn is_signed(&mut self, key: u32, message: &[u8], signature: &[u8; 64]) -> bool {
+        self.checks += 1;
+        let Some((_, key)) = self.keys.iter().find(|(id, _)| *id == key) else {
+            return false;
+        };
+        let key = VerifyingKey::from_sec1_bytes(key).unwrap();
+        let signature = Signature::from_slice(signature).unwrap();
+        key.verify(message, &signature).is_ok()
+    }
+
+    fn rest(&mut self) {}
 }
 
 impl Device for Hardware {
@@ -59,7 +137,7 @@ impl Device for Hardware {
     }
 
     fn uptime(&mut self) -> u64 {
-        61_000_000
+        self.now
     }
 
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {
@@ -117,8 +195,12 @@ impl Device for Hardware {
 
 struct Chip {
     hardware: Hardware,
+    levels: Levels,
     line: Reader<BUFFER>,
+    commands: &'static Commands,
     shell: Shell,
+    /// The shell of a release, in place of the other one.
+    signed: Option<(SignedShell, Reader<SIGNED_BUFFER>)>,
     /// A program without a shell.
     has_none: bool,
     /// Frames that came and went.
@@ -135,6 +217,20 @@ struct Chip {
     mute_from: usize,
     /// The program prints this before and after each frame.
     prints: &'static [u8],
+    /// Somebody between the two keeps each frame with a signed command, so it does not reach the device.
+    keeps: Option<Keeps>,
+    kept: Vec<Vec<u8>>,
+}
+
+/// What else that somebody does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keeps {
+    /// Everything else goes through.
+    Commands,
+    /// Nothing behind the first command goes through.
+    AllBehind,
+    /// The computer hears that the device refused the signature.
+    AndRefuses,
 }
 
 impl Chip {
@@ -145,9 +241,16 @@ impl Chip {
                 changes: 0,
                 outputs_on: true,
                 restarts: Vec::new(),
+                now: 61_000_000,
+                keys: Vec::new(),
+                random: Some(0),
+                checks: 0,
             },
+            levels: Levels::default(),
             line: Reader::new(),
-            shell: Shell::new("lamp"),
+            commands: NONE,
+            shell: Shell::new("lamp", NONE),
+            signed: None,
             has_none: false,
             requests: 0,
             replies: 0,
@@ -157,59 +260,110 @@ impl Chip {
             resets_at: None,
             mute_from: usize::MAX,
             prints: b"the program prints this\n",
+            keeps: None,
+            kept: Vec::new(),
         }
+    }
+
+    fn with_apps() -> Self {
+        Self {
+            commands: APPS,
+            shell: Shell::new("lamp", APPS),
+            ..Self::new()
+        }
+    }
+
+    /// A release that takes the key of [`signer`].
+    fn release() -> Self {
+        let mut chip = Self::with_apps();
+        chip.hardware.keys = vec![(2, signer().1.clone())];
+        chip.signed = Some(Self::signed(APPS));
+        chip
+    }
+
+    fn signed(commands: &'static Commands) -> (SignedShell, Reader<SIGNED_BUFFER>) {
+        let shell = SignedShell::new("lamp", Groups::LOOK_AND_CONTROL, commands);
+        (shell, Reader::new())
     }
 
     fn reset(&mut self) {
+        if let Some(signed) = &mut self.signed {
+            *signed = Self::signed(self.commands);
+        }
         self.line = Reader::new();
-        self.shell = Shell::new("lamp");
+        self.shell = Shell::new("lamp", self.commands);
     }
 
-    /// Takes one frame from the computer, and returns what the chip sends.
-    fn take(&mut self, frame: &[u8]) -> Vec<u8> {
+    /// Takes one frame from the computer. What the chip sends goes out at once, as on a real line.
+    fn take(&mut self, frame: &[u8], out: &mut dyn FnMut(&[u8])) {
+        const RESET: &[u8] = b"ets Jul 29 2019\r\nstarting\n";
         let number = self.requests;
         self.requests += 1;
         if self.has_none {
-            return self.prints.to_vec();
+            return out(self.prints);
+        }
+        if let Some(how) = self.keeps {
+            let mut receiver = Receiver::<{ MAX_FRAME + 2 }>::new();
+            let (end, rest) = frame.split_last().unwrap();
+            rest.iter().for_each(|&byte| _ = receiver.take(byte));
+            let request = receiver.take(*end).unwrap();
+            let is_command = matches!(
+                Request::read_signed(&request),
+                Some(Request::SignedRun { .. })
+            );
+            if is_command || how == Keeps::AllBehind && !self.kept.is_empty() {
+                self.kept.push(frame.to_vec());
+                if how == Keeps::AndRefuses {
+                    let refused = Reply::Refused(auris_shell::Refusal::Signature);
+                    out(&self::frame(request.number, refused));
+                }
+                return;
+            }
         }
         if self.resets_at == Some((number, false)) {
             self.reset();
-            return b"ets Jul 29 2019\r\nstarting\n".to_vec();
+            return out(RESET);
         }
+        let resets_after = self.resets_at == Some((number, true));
+        let is_mute = number >= self.mute_from;
         let (at, fate) = self.to_device;
         let fate = if at == number { fate } else { Arrives };
-        let arrives = bend(frame, fate, &mut self.late[0]);
-        let mut out = Vec::new();
-        for byte in arrives {
-            let Some(input) = self.line.take(byte) else {
+        for byte in bend(frame, fate, &mut self.late[0]) {
+            let (input, signed) = match &mut self.signed {
+                Some((shell, line)) => (line.take(byte), Some(shell)),
+                None => (self.line.take(byte), None),
+            };
+            let Some(input) = input else {
                 continue;
             };
-            let mut sent = Vec::new();
             let before = self.hardware.restarts.len();
-            self.shell.take(&input, &mut self.hardware, &mut |bytes| {
-                sent.push(bytes.to_vec());
-            });
-            for reply in sent {
+            let mut send = |reply: &[u8]| {
                 let (at, fate) = self.to_computer;
                 let fate = match () {
-                    () if number >= self.mute_from => Lost,
+                    () if is_mute => Lost,
                     () if at == self.replies => fate,
                     () => Arrives,
                 };
                 self.replies += 1;
-                out.extend(self.prints);
-                out.extend(bend(&reply, fate, &mut self.late[1]));
+                let reply = bend(reply, fate, &mut self.late[1]);
+                if !resets_after {
+                    out(&[self.prints, &reply].concat());
+                }
+            };
+            let (cx, hardware) = (&self.levels, &mut self.hardware);
+            match signed {
+                Some(shell) => shell.take(&input, cx, hardware, &mut send),
+                None => self.shell.take(&input, cx, hardware, &mut send),
             }
-            out.extend(self.prints);
+            out(self.prints);
             if self.hardware.restarts.len() > before {
                 self.reset();
             }
         }
-        if self.resets_at == Some((number, true)) {
+        if resets_after {
             self.reset();
-            return b"ets Jul 29 2019\r\nstarting\n".to_vec();
+            out(RESET);
         }
-        out
     }
 }
 
@@ -283,9 +437,35 @@ impl Drop for Running {
     }
 }
 
+/// The home folder with the key for the shell of `lamp`, and the public half of that key. `auris ota key`
+/// makes it, as a person would.
+fn signer() -> &'static (PathBuf, Vec<u8>) {
+    static MADE: OnceLock<(PathBuf, Vec<u8>)> = OnceLock::new();
+    MADE.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shell-keys");
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        for (name, id) in [
+            ("lamp-shell", "2"),
+            ("foreign", "2"),
+            ("other-id", "3"),
+            ("lamp", "1"),
+        ] {
+            let mut command = auris(&folder);
+            command.env("AURIS_HOME", folder.join("home"));
+            command.args(["ota", "key", name, "--id", id]);
+            let output = run(command);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+        }
+        let public = fs::read(folder.join("lamp-shell.pub")).unwrap();
+        (folder.join("home"), public)
+    })
+}
+
 fn command(board: &Board, args: &[&str]) -> Command {
     board.unlock();
     let mut command = auris(Path::new("/"));
+    command.env("AURIS_HOME", &signer().0);
     // Without `lsof`, which would find this test itself at the port.
     command.env("PATH", "");
     command.args(["shell", "--port", &board.name]);
@@ -410,9 +590,10 @@ fn play(line: &mut File, chip: &Mutex<Chip>, stop: &AtomicBool) {
             // Everything from the computer is a frame, with a zero at both ends.
             frame.push(byte);
             if byte == 0 && frame.len() > 1 {
-                let out = chip.lock().unwrap().take(&frame);
+                chip.lock().unwrap().take(&frame, &mut |out| {
+                    let _ = line.write_all(out);
+                });
                 frame.clear();
-                let _ = line.write_all(&out);
             }
         }
     }
@@ -501,6 +682,11 @@ fn a_line_that_no_device_takes_is_refused_at_once() {
         (&["threads\nrestart"], "only ASCII"),
         (&[&long], "at most 120"),
         (&["--json"], "needs a command"),
+        (&["--timeout", "5"], "--timeout needs a command"),
+        (&["threads", "--timeout", "0"], "from 1 to 86400"),
+        (&["threads", "--timeout", "1.5"], "from 1 to 86400"),
+        (&["threads", "--app", "my lights"], "has no space"),
+        (&["threads", "--app", &long], "at most 120"),
         (&[], "nobody can type here"),
     ] {
         let output = board.run(args);
@@ -515,8 +701,8 @@ fn a_line_that_no_device_takes_is_refused_at_once() {
 /// once, and the computer says that it worked and what is missing.
 #[test]
 fn a_command_runs_once_whatever_happens_to_a_frame() {
-    // Open and Run, then two more that are asked again. And Opened, Output and Ended.
-    let places = [(true, 3), (false, 4)].map(|(to_device, count)| {
+    // Open and Run, then two more that are asked again. And Opened, Started, Output and Ended.
+    let places = [(true, 3), (false, 5)].map(|(to_device, count)| {
         (0..count).flat_map(move |at| FATES.map(|fate| (to_device, at, fate)))
     });
     let cases: Vec<_> = places.into_iter().flatten().collect();
@@ -537,7 +723,7 @@ fn a_command_runs_once_whatever_happens_to_a_frame() {
         let said = text(&output.stderr).contains("bytes of the output got lost here");
         assert!(whole != said, "{case:?}: {output:?}");
         // Only the frame with the output can be missing.
-        assert!(whole || (!to_device && at == 1), "{case:?}");
+        assert!(whole || (!to_device && at == 2), "{case:?}");
     });
 }
 
@@ -545,7 +731,7 @@ fn a_command_runs_once_whatever_happens_to_a_frame() {
 #[test]
 fn a_restart_happens_once() {
     let mut cases = vec![(0, Arrives)];
-    cases.extend((0..3).flat_map(|at| FATES.map(|fate| (at, fate))));
+    cases.extend((0..4).flat_map(|at| FATES.map(|fate| (at, fate))));
     all(cases.len(), |number| {
         let (at, fate) = cases[number];
         let mut chip = Chip::new();
@@ -553,7 +739,7 @@ fn a_restart_happens_once() {
         let board = Running::new(chip);
         let output = board.run(&["restart"]);
         assert_eq!(board.chip().hardware.restarts, [true], "{at}, {fate:?}");
-        let known = at != 2 || fate == Doubled;
+        let known = at != 3 || fate == Doubled;
         let expected = if known { 0 } else { 3 };
         assert_eq!(
             output.status.code(),
@@ -640,6 +826,7 @@ awake for  calibration, 14 s of 120 s
 fn it_says_that_there_is_no_shell() {
     for (prints, why) in [
         (&b"hello\n"[..], "has no shell"),
+        (b"hello\n", "`release = \"off\"` under `[services.shell]`"),
         (b"", "nothing is printed there"),
     ] {
         let mut chip = Chip::new();
@@ -742,6 +929,20 @@ fn what_the_program_prints_stays_above_the_line() {
     assert!(last.len() < 30, "{last}");
 }
 
+/// While the port gets its speed, a frame can lose its zero bytes. This one was seen on an ESP32.
+#[test]
+fn nobody_sees_what_was_damaged_while_the_cable_was_opened() {
+    let mut chip = Chip::new();
+    chip.prints = b"";
+    let mut board = Running::new(chip);
+    board.board.print(b"j\xe9)");
+    let mut terminal = board.open();
+    board.board.print(b"tick 1\n");
+    terminal.wait_for("\ntick 1\nlamp>");
+    let text = terminal.screen.text();
+    assert!(!text.contains("j"), "{text}");
+}
+
 /// A command prints while the program is in the middle of a line, and both stay whole.
 #[test]
 fn output_does_not_break_into_a_line_of_the_program() {
@@ -806,8 +1007,8 @@ fn nothing_from_the_device_steers_the_terminal() {
 #[test]
 fn a_person_sees_what_is_missing_or_not_known() {
     let mut chip = Chip::new();
-    // Opened, eight commands, then Opened, and the second part of the output.
-    chip.to_computer = (11, Lost);
+    // Opened, eight commands, then Opened, Started, and the second part of the output.
+    chip.to_computer = (12, Lost);
     let board = Running::new(chip);
     let mut terminal = board.open();
     terminal.press("threads\r");
@@ -934,7 +1135,11 @@ fn old_output_does_not_keep_it_waiting() {
 /// New output that never ends: a little at a time, and as much as the line takes.
 #[test]
 fn a_command_for_a_script_has_limits() {
-    for (size, why) in [(1, "did not end in 60 seconds"), (113, "more than 1 MiB")] {
+    for (size, args, why) in [
+        (1, &["x", "--timeout", "2"][..], "did not end in 2 seconds"),
+        (113, &["x"], "more than 1 MiB"),
+        (113, &["x", "--timeout", "61"], "more than 2 MiB"),
+    ] {
         let mut running = None;
         let mut at = 0u16;
         let device = Played::new(move |request| {
@@ -954,11 +1159,7 @@ fn a_command_for_a_script_has_limits() {
             }
             out
         });
-        let mut command = command(&device.board, &["x"]);
-        if size == 1 {
-            command.env("AURIS_TEST_SECONDS", "2");
-        }
-        let output = run(command);
+        let output = run(command(&device.board, args));
         assert_eq!(output.status.code(), Some(3), "{size}");
         let said = text(&output.stderr);
         let end = &said[said.len().saturating_sub(300)..];
@@ -1028,6 +1229,8 @@ fn another_version_is_asked_for_its_commands() {
             let (length, problem) = (0, None);
             frame(number, Reply::Ended { length, problem })
         }
+        // An open shell gets nothing that is signed.
+        Some((_, Request::SignIn { .. } | Request::SignedRun { .. })) => unreachable!(),
         None => Vec::new(),
     });
     let mut terminal = Terminal::start(command(&device.board, &[]), 24, 100);
@@ -1093,4 +1296,394 @@ fn ctrl_c_has_an_exit_code_of_its_own() {
         let text = terminal.screen.text();
         assert!(text.contains(why), "{text}");
     }
+}
+
+#[test]
+fn each_app_runs_its_own_command() {
+    let board = Running::new(Chip::with_apps());
+    assert_ends(&board.run(&["lights level 40"]), 0, "lights at 40\n", "");
+    assert_ends(&board.run(&["heater level 60"]), 0, "heater at 60\n", "");
+    let only = |app, line| board.run(&["--app", app, line]);
+    assert_ends(&only("lights", "level 41"), 0, "lights at 41\n", "");
+    assert_ends(&only("heater", " level  61 "), 0, "heater at 61\n", "");
+    let expected = [
+        "lights at 40",
+        "heater at 60",
+        "lights at 41",
+        "heater at 61",
+    ];
+    assert_eq!(*board.chip().levels.lock().unwrap(), expected);
+
+    let help = text(&board.run(&["help"]).stdout);
+    for part in [
+        "\nlights level <percent>       Sets the brightness\n",
+        "\nheater level <degrees>       Sets the temperature\n",
+    ] {
+        assert!(help.contains(part), "{help}");
+    }
+    let heater = "level <degrees>              Sets the temperature\n";
+    assert_ends(&only("heater", "help"), 0, heater, "");
+    assert_ends(&only("lights", "level x"), 2, "", "does not take these");
+    // Nothing else is there, so nobody restarts the device by a mistake.
+    let output = only("lights", "restart");
+    assert_ends(&output, 2, "", "there are only the commands of the app");
+    assert_ends(&only("fan", "level 1"), 2, "", "has no app `fan`");
+    assert_ends(&only("fan", "help"), 2, "", "has no app `fan`");
+    assert_ends(&board.run(&["level 1"]), 2, "", "no such command");
+    assert_eq!(board.chip().levels.lock().unwrap().len(), 4);
+    assert!(board.chip().hardware.restarts.is_empty());
+}
+
+#[test]
+fn a_person_sees_only_one_app() {
+    let mut chip = Chip::with_apps();
+    chip.prints = b"";
+    let mut board = Running::new(chip);
+    let mut terminal = Terminal::start(board.command(&["--app", "lights"]), 24, 100);
+    terminal.wait_for("confirmed. Only the app lights. Tab");
+    terminal.wait_for("\nlamp lights>");
+    terminal.press("\t");
+    terminal.wait_for("level <percent>              Sets the brightness\n");
+    let seen = terminal.screen.text();
+    assert!(
+        seen.contains("help                         Lists the"),
+        "{seen}"
+    );
+    assert!(
+        !seen.contains("degrees") && !seen.contains("restart"),
+        "{seen}"
+    );
+    terminal.press("l\t40\r");
+    terminal.wait_for("lamp lights> level 40\nlights at 40\n");
+
+    board.board.print(b"heater: warm\nlights: dark\ntick\nheat");
+    board.board.print(b"er: hot\nlights: bri");
+    terminal.wait_for("lights: dark\nlights: bri\nlamp lights>");
+    board.board.print(b"ght\n");
+    terminal.wait_for("lights: bright\n");
+    let seen = terminal.screen.text();
+    assert!(!seen.contains("warm") && !seen.contains("hot"), "{seen}");
+    assert!(!seen.contains("tick"), "{seen}");
+    // What happens to the whole device is there.
+    board
+        .board
+        .print(b"\npanic at src/heater.rs:7: too hot\nstack: 1 2 3\n");
+    terminal.wait_for("panic at src/heater.rs:7: too hot\nstack: 1 2 3\n");
+
+    terminal.press("restart\r");
+    terminal.wait_for("the device has no app `lights`, or that app has no such command");
+    terminal.press("help\r");
+    terminal.wait_for("lamp lights> help\nlevel <percent>");
+    terminal.press("\x04");
+    assert_eq!(terminal.end(), Some(0));
+
+    // Without the option, everything is there.
+    let mut terminal = board.open();
+    terminal.press("heat\t");
+    assert!(terminal.screen.text().ends_with("lamp> heater level"));
+    terminal.press("7\r");
+    terminal.wait_for("heater at 7\n");
+    board.board.print(b"heater: warm\ntick\n");
+    terminal.wait_for("heater: warm\ntick\n");
+}
+
+#[test]
+fn an_app_that_is_not_there_is_named() {
+    for (chip, why) in [
+        (Chip::with_apps(), "no app `fan`. It has lights, heater"),
+        (Chip::new(), "no app `fan`, and no other app"),
+    ] {
+        let board = Running::new(chip);
+        let mut terminal = Terminal::start(board.command(&["--app", "fan"]), 24, 100);
+        assert_eq!(terminal.end(), Some(2));
+        let text = terminal.screen.text();
+        assert!(text.contains(why), "{text}");
+    }
+}
+
+/// Longer than `auris` asks a device that says nothing at all.
+#[test]
+fn a_command_may_take_long() {
+    let board = Running::new(Chip::with_apps());
+    let output = board.run(&["lights wait 20"]);
+    assert_ends(&output, 0, "waited 20 s\n", "");
+    let start = Instant::now();
+    let output = board.run(&["lights wait 6", "--timeout", "2"]);
+    assert_ends(&output, 3, "", "did not end in 2 seconds");
+    assert!(start.elapsed() < Duration::from_secs(6));
+}
+
+#[test]
+fn nobody_has_to_wait_for_a_command() {
+    let board = Running::new(Chip::with_apps());
+    let mut terminal = board.open();
+    terminal.press("lights wait 25\r");
+    terminal.wait_for("the command runs. Ctrl-C stops waiting");
+    terminal.press(CTRL_C);
+    terminal.wait_for("nobody waits for its end now. It may still run");
+    terminal.press("uptime\r");
+    terminal.wait_for("Perhaps the earlier one still runs");
+    sleep(Duration::from_secs(17));
+    terminal.press("uptime\r");
+    terminal.wait_for("1 min 1 s\n");
+}
+
+/// It has started, and then the device restarts.
+#[test]
+fn a_restart_in_the_middle_of_a_command_is_no_success() {
+    let mut started = false;
+    let device = Played::new(move |request| match request {
+        Some((number, Request::Open { session })) => opened(number, session, 3, 0),
+        Some((number, Request::Run { .. })) if started => {
+            frame(number, Reply::Refused(auris_shell::Refusal::NoSession))
+        }
+        Some((number, _)) => {
+            started = true;
+            frame(number, Reply::Started)
+        }
+        None => Vec::new(),
+    });
+    let output = run(command(&device.board, &["x"]));
+    assert_ends(&output, 3, "", "nobody knows if it ended");
+}
+
+/// The key has the name of the program, and `auris` finds it by that.
+#[test]
+fn a_release_runs_what_its_owner_signs() {
+    let board = Running::new(Chip::release());
+    let changed = "worker has priority 5 until the next restart\n";
+    assert_ends(&board.run(&["priority 1 5"]), 0, changed, "");
+    assert_ends(&board.run(&["lights level 30"]), 0, "lights at 30\n", "");
+    assert_eq!(*board.chip().levels.lock().unwrap(), ["lights at 30"]);
+    assert_eq!(text(&board.run(&["threads"]).stdout).lines().count(), 10);
+    assert_ends(&board.run(&["rubbish"]), 2, "", "no such command");
+    assert_ends(&board.run(&["uptime 1"]), 2, "", "does not take these");
+    assert_ends(
+        &board.run(&["priority 0 5"]),
+        1,
+        "",
+        "belongs to the system",
+    );
+    let restarts = "the outputs are off, and the device restarts\n";
+    assert_ends(&board.run(&["restart"]), 0, restarts, "");
+    let chip = board.chip();
+    assert_eq!(chip.hardware.changes, 1);
+    assert_eq!(chip.hardware.restarts, [true]);
+}
+
+/// As for the open shell, and here signing in can go wrong as well.
+#[test]
+fn a_signed_command_runs_once_whatever_happens_to_a_frame() {
+    // Open, Sign in and Run, then two more that are asked again. And their answers.
+    let places = [(true, 4), (false, 6)].map(|(to_device, count)| {
+        (0..count).flat_map(move |at| FATES.map(|fate| (to_device, at, fate)))
+    });
+    let cases: Vec<_> = places.into_iter().flatten().collect();
+    all(cases.len(), |number| {
+        let case = cases[number];
+        let (to_device, at, fate) = case;
+        let mut chip = Chip::release();
+        if to_device {
+            chip.to_device = (at, fate);
+        } else {
+            chip.to_computer = (at, fate);
+        }
+        let board = Running::new(chip);
+        let output = board.run(&["priority 1 5"]);
+        assert_eq!(output.status.code(), Some(0), "{case:?}: {output:?}");
+        let chip = board.chip();
+        assert_eq!(chip.hardware.changes, 1, "{case:?}");
+        // One to sign in, and one for the command. What comes twice costs no other.
+        assert_eq!(chip.hardware.checks, 2, "{case:?}");
+        let whole = text(&output.stdout) == "worker has priority 5 until the next restart\n";
+        let said = text(&output.stderr).contains("bytes of the output got lost here");
+        assert!(whole != said, "{case:?}: {output:?}");
+        assert!(whole || (!to_device && at == 3), "{case:?}");
+    });
+}
+
+/// Somebody between the device and the computer keeps a signed command, and sends it once `auris` is gone.
+#[test]
+fn a_command_that_somebody_keeps_runs_nothing_later() {
+    let cases = [Keeps::Commands, Keeps::AllBehind, Keeps::AndRefuses];
+    all(cases.len(), |number| {
+        let how = cases[number];
+        let mut chip = Chip::release();
+        chip.keeps = Some(how);
+        let board = Running::new(chip);
+        let output = board.run(&["priority 1 5"]);
+        // It may still run, as far as the computer can know.
+        let why = match how {
+            Keeps::AndRefuses => "did not take the signature of this command",
+            _ => "nobody knows if this command ran",
+        };
+        assert_ends(&output, 3, "", why);
+        let chip = &mut *board.chip();
+        chip.keeps = None;
+        if how == Keeps::AllBehind {
+            // The device did not hear that `auris` is gone. Its own clock ends the session.
+            chip.hardware.now += auris_shell::LONGEST_SESSION + 1;
+        }
+        let kept = std::mem::take(&mut chip.kept);
+        assert!(!kept.is_empty(), "{how:?}");
+        for frame in kept {
+            chip.take(&frame, &mut |_| ());
+        }
+        assert_eq!(chip.hardware.changes, 0, "{how:?}");
+    });
+}
+
+/// So the session of a command is over once `auris` has ended, also if the command worked.
+#[test]
+fn a_session_does_not_outlive_auris() {
+    let board = Running::new(Chip::release());
+    let output = board.run(&["priority 1 5"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    // Open, Sign in and Run, and then the end.
+    assert_eq!(board.chip().requests, 4);
+    let mut terminal = board.open();
+    terminal.press("priority 1 6\r");
+    terminal.wait_for("has priority 6 until");
+    let before = board.chip().requests;
+    terminal.press("\x04");
+    assert_eq!(terminal.end(), Some(0));
+    assert_eq!(board.chip().requests, before + 1);
+    // Nobody signs in to an open shell, so there is nothing to end.
+    let board = Running::new(Chip::new());
+    board.run(&["priority 1 5"]);
+    assert_eq!(board.chip().requests, 2);
+}
+
+#[test]
+fn a_release_runs_nothing_for_another_key() {
+    let (home, _) = signer();
+    let key = |name: &str| home.join(format!("keys/{name}.key")).display().to_string();
+    let board = Running::new(Chip::release());
+    // With the same ID, with an ID that the device does not know, and the key for updates.
+    for name in ["foreign", "other-id", "lamp"] {
+        for args in [&["priority 1 5"][..], &["priority 1 5", "--json"]] {
+            let output = board.run(&[args, &["--key", &key(name)]].concat());
+            assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+            let said = text(&[output.stdout, output.stderr].concat());
+            assert!(
+                said.contains("does not take this key for its shell")
+                    && said.contains(if name == "other-id" {
+                        "the ID 3"
+                    } else {
+                        "the ID "
+                    }),
+                "{said}"
+            );
+        }
+    }
+    let output = board.run(&["priority 1 5", "--key", &key("nobody")]);
+    assert_ends(&output, 1, "", "cannot read the private key");
+    // Without a key of this name, the message says how to get one.
+    let mut command = board.command(&["priority 1 5"]);
+    command.env("AURIS_HOME", "/no-auris");
+    let output = run(command);
+    assert_ends(
+        &output,
+        1,
+        "",
+        "`auris ota key lamp-shell --id 2` makes one",
+    );
+    assert_eq!(board.chip().hardware.changes, 0);
+    // The right one still works.
+    let output = board.run(&["priority 1 5", "--key", &key("lamp-shell")]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(board.chip().hardware.changes, 1);
+}
+
+/// A program can have a name of 32 characters, and the key for its shell has a longer one.
+#[test]
+fn a_program_with_the_longest_name_has_a_key_too() {
+    const NAME: &str = "greenhouse-light-and-heater-cont";
+    assert_eq!(NAME.len(), 32);
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shell-long-name");
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    let start = |args: &[&str]| {
+        let mut command = auris(&home);
+        command.env("AURIS_HOME", &home).args(args);
+        if args[0] == "shell" {
+            // As in `command`.
+            command.env("PATH", "");
+        }
+        run(command)
+    };
+    let key = format!("{NAME}-shell");
+    let output = start(&["ota", "key", &key, "--id", "2"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let mut chip = Chip::release();
+    chip.hardware.keys = vec![(2, fs::read(home.join(format!("{key}.pub"))).unwrap())];
+    let shell = SignedShell::new(NAME, Groups::LOOK_AND_CONTROL, APPS);
+    chip.signed = Some((shell, Reader::new()));
+    let board = Running::new(chip);
+    board.board.unlock();
+    let output = start(&["shell", "--port", &board.board.name, "version"]);
+    assert_ends(&output, 0, &format!("{NAME} 0.3.0, confirmed\n"), "");
+}
+
+#[test]
+fn nobody_signs_in_without_random_numbers() {
+    let mut chip = Chip::release();
+    chip.hardware.random = None;
+    let board = Running::new(chip);
+    let output = board.run(&["priority 1 5"]);
+    assert_ends(&output, 1, "", "the device has no random numbers");
+    let chip = board.chip();
+    assert_eq!((chip.hardware.changes, chip.hardware.checks), (0, 0));
+}
+
+/// The chip resets at each frame, before and after it has taken it.
+#[test]
+fn a_release_that_restarts_runs_nothing_twice() {
+    let cases = [
+        (0, false, 0, 1),
+        (0, true, 0, 1),
+        // Somebody signs in to the new one by themselves.
+        (1, false, 0, 1),
+        (1, true, 0, 1),
+        (2, false, 3, 0),
+        (2, true, 3, 1),
+    ];
+    all(cases.len(), |number| {
+        let (at, after, code, changes) = cases[number];
+        let mut chip = Chip::release();
+        chip.resets_at = Some((at, after));
+        let board = Running::new(chip);
+        let output = board.run(&["priority 1 5"]);
+        assert_eq!(output.status.code(), Some(code), "{number}: {output:?}");
+        assert_eq!(board.chip().hardware.changes, changes, "{number}");
+    });
+}
+
+/// One session goes on for the commands of half a minute. After that, or a restart, `auris` signs in anew.
+#[test]
+fn a_person_signs_in_once() {
+    let board = Running::new(Chip::release());
+    let mut terminal = board.open();
+    terminal.press("upt\t\r");
+    terminal.wait_for("1 min 1 s\n");
+    terminal.press("priority 1 5\r");
+    terminal.wait_for("has priority 5 until");
+    // One to sign in, and one for each command.
+    assert_eq!(board.chip().hardware.checks, 3);
+    // The clock of the device can be faster, and then its minute is over first.
+    board.chip().hardware.now += 61 * 1_000_000;
+    terminal.press("priority 1 6\r");
+    terminal.wait_for("has priority 6 until");
+    assert_eq!(board.chip().hardware.checks, 5);
+    board.chip().reset();
+    terminal.press("priority 1 7\r");
+    terminal.wait_for("has priority 7 until");
+    assert_eq!(board.chip().hardware.checks, 7);
+    sleep(Duration::from_secs(31));
+    terminal.press("priority 1 8\r");
+    terminal.wait_for("has priority 8 until");
+    assert_eq!(board.chip().hardware.checks, 9);
+    assert_eq!(board.chip().hardware.changes, 4);
+    terminal.press("\x04");
+    assert_eq!(terminal.end(), Some(0));
 }

@@ -48,10 +48,8 @@ fn heart(cx: ThreadCx) -> ! {
 
 #[auris::thread(priority = 2, stack = shell::STACK)]
 fn console(cx: ThreadCx) -> ! {
-    let access = Access {
-        product: "schedule-test",
-    };
-    shell::over_cable(cx, &access)
+    const ACCESS: Access = Access::new("schedule-test", &[]);
+    shell::over_cable(cx, &ACCESS, shell::commands![])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Kept)]

@@ -68,6 +68,43 @@ pub use auris_async::run as run_tasks;
 /// }
 /// ```
 pub use auris_macros::board;
+/// Makes a function a command, which somebody can run on the device with `auris shell` or in a serial
+/// terminal. Needs the feature `shell`, and a thread that calls `shell::over_cable`.
+///
+/// ```
+/// # #![no_std]
+/// # extern crate std;
+/// # fn main() {}
+/// use core::{fmt::Write, sync::atomic::{AtomicU8, Ordering}};
+/// use auris::{ThreadCx, shell::{self, Out}};
+///
+/// static LEVEL: AtomicU8 = AtomicU8::new(0);
+///
+/// /// Sets the brightness, 0 to 100.
+/// #[auris::command]
+/// fn level(_cx: &ThreadCx, out: &mut Out, percent: u8) -> shell::Result {
+///     if percent > 100 {
+///         return Err("0 to 100".into());
+///     }
+///     LEVEL.store(percent, Ordering::Relaxed);
+///     writeln!(out, "brightness is {percent}")?;
+///     Ok(())
+/// }
+/// ```
+///
+/// - The name of the function is the name of the command.
+/// - The comment above it is the help, up to the first empty line. It takes room in the program, and may
+///   have only ASCII characters. Name, arguments and help have at most 96 characters together.
+/// - Behind `out` come the arguments: whole numbers such as `u8` and `i32`, `bool`, which somebody types as
+///   `true` or `false`, and `&str`. Text with spaces stands in `"quotes"`, and text cannot have a quote in
+///   it. If one is missing, too much or does not fit its type, the command does not run.
+///
+/// It runs if `shell::commands!` or `shell::app!` lists it. The compiler warns about one that is in no list.
+///
+/// **It runs in the thread of the shell,** on its stack. It may block, and the shell waits for it as long as
+/// it takes. It reaches another thread with a [`Queue`], a [`Mutex`] or an atomic.
+#[cfg(feature = "shell")]
+pub use auris_macros::command;
 /// Makes a function the first thread of the program. Use it once.
 ///
 /// It takes the settings of [`thread`], and two for the whole program:
@@ -163,6 +200,8 @@ pub use {embassy_futures, embassy_sync, embassy_time};
 // The start package has code only for the chip.
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod power;
+#[cfg(feature = "shell")]
+pub mod shell;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
 
@@ -181,32 +220,6 @@ pub mod sleep;
 /// ```
 #[cfg(feature = "sleep")]
 pub use auris_macros::kept;
-
-/// Answers commands on the running device over the cable, with the feature `shell`. A program without it
-/// holds none of this code.
-///
-/// **It is open to whoever has the cable,** so it is only for development. `auris ota sign` refuses a
-/// program that uses it.
-///
-/// It needs a thread of its own:
-///
-/// ```ignore
-/// use auris::shell::{self, Access};
-///
-/// const ACCESS: Access = Access {
-///     product: env!("CARGO_PKG_NAME"),
-/// };
-///
-/// #[auris::thread(priority = 2, stack = shell::STACK)]
-/// fn console(cx: ThreadCx) -> ! {
-///     shell::over_cable(cx, &ACCESS)
-/// }
-/// ```
-///
-/// Together with updates, both use one thread, with `update::with_shell(cx, &PRODUCT, || Ok(()), &ACCESS)`
-/// and the stack of updates.
-#[cfg(all(feature = "shell", feature = "esp32", target_arch = "xtensa"))]
-pub use auris_start_esp32::shell;
 
 /// Takes signed updates, with the feature `update`. A program without it holds none of this code.
 ///
@@ -340,3 +353,11 @@ macro_rules! println {
 #[cfg(feature = "esp32")]
 #[doc(hidden)]
 pub use auris_start_esp32::print as __print;
+
+/// The traits of serial lines, so that a program needs no other package for them.
+pub use embedded_io;
+
+// Down here, because the messages of a panic hold line numbers. So a program without this feature stays the
+// same to the byte.
+#[cfg(feature = "log")]
+pub mod log;

@@ -277,10 +277,57 @@ pub fn stop_for_restart() {
     stop_all();
 }
 
-/// The start of the hash of the program that runs, or zeros if [`collect`] could not read it. Data that
-/// survives a restart is only good for the same program.
-#[cfg(feature = "sleep")]
-pub fn build() -> [u8; 8] {
-    // SAFETY: only `collect` writes it, before the threads start.
+// Only with the features `log` and `sleep`, because functions that nobody calls still change the order of the others.
+/// The first 8 bytes of the hash of the program that runs, as `collect` has read them. Zeros if it could not.
+/// Data that survives a restart is only good for the same program.
+#[cfg(any(feature = "log", feature = "sleep"))]
+#[inline(always)]
+pub fn running_build() -> [u8; 8] {
+    // SAFETY: any content is valid, and only `collect` writes it, before the threads start.
     unsafe { (&raw const KEPT.build).read_volatile() }
+}
+
+/// [`on_panic`] for a program that has something else to send before the report, such as its log. The record
+/// is kept before that. So if `send` fails or hangs, there is still the right one.
+#[cfg(feature = "log")]
+#[inline(always)]
+pub fn on_panic_after(info: &PanicInfo, send: impl FnOnce()) -> ! {
+    stop_all();
+    let mut record = panic_record(info);
+    keep_first(&record);
+    send();
+    leave(&mut record, "panic in thread")
+}
+
+/// The same for [`give_up`].
+#[cfg(feature = "log")]
+#[inline(always)]
+pub fn give_up_after(kind: Kind, thread: &str, message: fmt::Arguments, send: impl FnOnce()) -> ! {
+    stop_all();
+    let mut record = record(kind, Text::new(thread));
+    record.add(message);
+    keep_first(&record);
+    send();
+    leave(&mut record, "stopped because of")
+}
+
+/// From here on, another crash ends in `stop_all`, and this record stays.
+#[cfg(feature = "log")]
+#[inline(always)]
+fn keep_first(record: &Record) {
+    keep(record);
+    LEFT.store(YES, Relaxed);
+}
+
+#[cfg(feature = "log")]
+#[inline(always)]
+fn panic_record(info: &PanicInfo) -> Record {
+    let mut record = record(Kind::Panic, running());
+    record.address = fault_address();
+    if let Some(at) = info.location() {
+        let file = at.file().rsplit('/').next().unwrap_or("");
+        record.add(format_args!("{file}:{} ", at.line()));
+    }
+    record.add(format_args!("{}", info.message()));
+    record
 }

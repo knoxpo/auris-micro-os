@@ -91,11 +91,11 @@ impl<const N: usize> Cable<N> {
 }
 
 /// How long the send buffer needs for a quarter of its bytes.
-#[cfg(any(feature = "shell", feature = "clock"))]
+#[cfg(feature = "clock")]
 const PAUSE: Duration = Duration::from_millis(3);
 
 /// Nothing that another thread prints gets into the middle of these bytes.
-#[cfg(any(feature = "shell", feature = "clock"))]
+#[cfg(feature = "clock")]
 pub fn send(cx: &ThreadCx, bytes: &[u8]) {
     use auris_chip_esp32::console::Console;
     // The buffer needs 11 ms to run empty. Less urgent threads can use that time.

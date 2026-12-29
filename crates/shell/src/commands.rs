@@ -1,6 +1,7 @@
 //! The built-in commands, and what they ask the device.
 
 use core::{
+    any::Any,
     fmt::{self, Write},
     ops::RangeInclusive,
 };
@@ -10,6 +11,7 @@ use auris_crash::{Kind, Record};
 use crate::{
     message::{Refusal, State},
     out::Out,
+    program::{App, Argument, Arguments, Commands, Error, Result as Done, word},
     sleep::{time, visible},
 };
 
@@ -67,7 +69,7 @@ pub enum Activity {
     Waiting,
 }
 
-pub struct Command {
+pub struct BuiltIn {
     pub name: &'static str,
     /// As the help shows them.
     pub arguments: &'static str,
@@ -79,7 +81,6 @@ pub struct Command {
 
 /// The arguments of a command. Those that it does not take are 0.
 type Numbers = [u8; 2];
-type Done = Result<(), &'static str>;
 
 /// What a command can use.
 pub struct Call<'a, 'b> {
@@ -88,126 +89,158 @@ pub struct Call<'a, 'b> {
     pub device: &'a mut dyn Device,
     pub out: &'a mut Out<'b>,
     /// Everything else has stopped, and the device has to restart after the reply.
-    pub restart: bool,
+    pub restart: &'a mut bool,
 }
 
-pub const BUILT_IN: [Command; 8] = [
-    Command {
-        name: "crashes",
-        arguments: "",
-        help: "Shows what the last crashes left behind",
-        numbers: &[],
-        run: crashes,
-    },
-    Command {
-        name: "help",
-        arguments: "",
-        help: "Lists the commands",
-        numbers: &[],
-        run: help,
-    },
-    Command {
-        name: "power",
-        arguments: "",
-        help: "Says how it sleeps, and what keeps it awake",
-        numbers: &[],
-        run: power,
-    },
-    Command {
-        name: "priority",
-        arguments: "<thread> <1 to 30>",
-        help: "Changes the priority of a thread, until the restart",
-        // The device knows which threads there are.
-        numbers: &[0..=u8::MAX, 1..=30],
-        run: priority,
-    },
-    Command {
-        name: "restart",
-        arguments: "",
-        help: "Switches the outputs off, and restarts",
-        numbers: &[],
-        run: restart,
-    },
-    Command {
-        name: "threads",
-        arguments: "",
-        help: "Lists the threads, and how deep their stacks went",
-        numbers: &[],
-        run: threads,
-    },
-    Command {
-        name: "uptime",
-        arguments: "",
-        help: "Says how long the device has run",
-        numbers: &[],
-        run: uptime,
-    },
-    Command {
-        name: "version",
-        arguments: "",
-        help: "Says which version runs, and if it is on trial",
-        numbers: &[],
-        run: version,
-    },
+pub const HELP: &str = "help";
+
+const CRASHES: BuiltIn = BuiltIn {
+    name: "crashes",
+    arguments: "",
+    help: "Shows what the last crashes left behind",
+    numbers: &[],
+    run: crashes,
+};
+const LIST: BuiltIn = BuiltIn {
+    name: HELP,
+    arguments: "[app]",
+    help: "Lists the commands, all or those of one app",
+    numbers: &[],
+    // The function `run` does it, because it needs the commands of the program.
+    run: |_, _| Ok(()),
+};
+const POWER: BuiltIn = BuiltIn {
+    name: "power",
+    arguments: "",
+    help: "Says how it sleeps, and what keeps it awake",
+    numbers: &[],
+    run: power,
+};
+const PRIORITY: BuiltIn = BuiltIn {
+    name: "priority",
+    arguments: "<thread> <1 to 30>",
+    help: "Changes the priority of a thread, until the restart",
+    // The device knows which threads there are.
+    numbers: &[0..=u8::MAX, 1..=30],
+    run: priority,
+};
+const RESTART: BuiltIn = BuiltIn {
+    name: "restart",
+    arguments: "",
+    help: "Switches the outputs off, and restarts",
+    numbers: &[],
+    run: restart,
+};
+const THREADS: BuiltIn = BuiltIn {
+    name: "threads",
+    arguments: "",
+    help: "Lists the threads, and how deep their stacks went",
+    numbers: &[],
+    run: threads,
+};
+const UPTIME: BuiltIn = BuiltIn {
+    name: "uptime",
+    arguments: "",
+    help: "Says how long the device has run",
+    numbers: &[],
+    run: uptime,
+};
+const VERSION: BuiltIn = BuiltIn {
+    name: "version",
+    arguments: "",
+    help: "Says which version runs, and if it is on trial",
+    numbers: &[],
+    run: version,
+};
+
+/// All of them, by name.
+pub const ALL: [BuiltIn; 8] = [
+    CRASHES, LIST, POWER, PRIORITY, RESTART, THREADS, UPTIME, VERSION,
 ];
+const LOOK: [BuiltIn; 6] = [CRASHES, LIST, POWER, THREADS, UPTIME, VERSION];
 
-/// A command with arguments that it takes.
-pub struct Ready {
-    command: &'static Command,
-    numbers: Numbers,
+/// The built-in commands that a shell has. The program holds no code of the others.
+#[derive(Clone, Copy)]
+pub struct Groups(pub(crate) &'static [BuiltIn]);
+
+impl Groups {
+    /// `help`, `version`, `uptime`, `threads`, `crashes` and `power`. They change nothing.
+    pub const LOOK: Self = Self(&LOOK);
+    /// Also `restart` and `priority`.
+    pub const LOOK_AND_CONTROL: Self = Self(&ALL);
 }
 
-impl Ready {
-    pub fn run(&self, call: &mut Call) -> Done {
-        (self.command.run)(call, self.numbers)
-    }
-}
-
-/// The command that this line runs. Its name and its arguments have to be exact.
-pub fn find(line: &str) -> Result<Ready, Refusal> {
+/// Runs the command of this line. If its name or its arguments are not exact, nothing runs.
+pub fn run(
+    line: &str,
+    cx: &dyn Any,
+    built_in: &[BuiltIn],
+    commands: &Commands,
+    call: &mut Call,
+) -> Result<Done, Refusal> {
     // As bytes, because searching in text takes more code.
-    let mut words = line
-        .as_bytes()
-        .split(|&byte| byte == b' ')
-        .filter(|word| !word.is_empty());
-    let name = words.next().unwrap_or_default();
-    let command = BUILT_IN
-        .iter()
-        .find(|c| c.name.as_bytes() == name)
-        .ok_or(Refusal::Unknown)?;
+    let mut rest = line.as_bytes();
+    let first = word(&mut rest).unwrap_or_default();
+    let Some(command) = built_in.iter().find(|c| c.name.as_bytes() == first) else {
+        let command = commands.find(first, &mut rest).ok_or(Refusal::Unknown)?;
+        let arguments = Arguments::new(rest, call.out);
+        return (command.run)(cx, arguments).ok_or(Refusal::Arguments);
+    };
     let mut numbers = [0; 2];
+    let mut app = None;
+    if command.name == HELP
+        && let Some(name) = word(&mut rest)
+    {
+        app = Some(commands.app(name).ok_or(Refusal::Arguments)?);
+    }
     for (place, range) in numbers.iter_mut().zip(command.numbers) {
-        *place = words
-            .next()
-            .and_then(number)
+        *place = word(&mut rest)
+            .and_then(u8::read)
             .filter(|number| range.contains(number))
             .ok_or(Refusal::Arguments)?;
     }
-    match words.next() {
-        None => Ok(Ready { command, numbers }),
-        Some(_) => Err(Refusal::Arguments),
+    if word(&mut rest).is_some() {
+        return Err(Refusal::Arguments);
     }
-}
-
-/// Digits and nothing else, also no sign.
-fn number(word: &[u8]) -> Option<u8> {
-    word.iter().try_fold(0u8, |number, &byte| {
-        let digit = byte.wrapping_sub(b'0');
-        (digit < 10).then_some(())?;
-        number.checked_mul(10)?.checked_add(digit)
-    })
+    call.out.start();
+    if command.name == HELP {
+        help(built_in, commands, app, call.out);
+    }
+    Ok((command.run)(call, numbers))
 }
 
 // `Out` takes everything, so writing to it never fails.
 
-fn help(call: &mut Call, _: Numbers) -> Done {
-    for command in &BUILT_IN {
-        let Command {
-            name, arguments, ..
-        } = command;
-        let _ = writeln!(call.out, "{name:<8} {arguments:<18}  {}", command.help);
+fn help(built_in: &[BuiltIn], commands: &Commands, app: Option<&App>, out: &mut Out) {
+    if let Some(app) = app {
+        for c in app.commands {
+            describe(out, ["", c.name, c.arguments], c.help);
+        }
+        return;
     }
-    Ok(())
+    for c in built_in {
+        describe(out, ["", c.name, c.arguments], c.help);
+    }
+    for app in commands.apps {
+        for c in app.commands {
+            describe(out, [app.name, c.name, c.arguments], c.help);
+        }
+    }
+}
+
+fn describe(out: &mut Out, call: [&str; 3], help: &str) {
+    let mut width = 0;
+    for part in call.into_iter().filter(|part| !part.is_empty()) {
+        let _ = out.write_str(part);
+        let _ = out.write_str(" ");
+        width += part.len() + 1;
+    }
+    for _ in width..28 {
+        let _ = out.write_str(" ");
+    }
+    let _ = out.write_str(" ");
+    let _ = out.write_str(help);
+    let _ = out.write_str("\n");
 }
 
 fn threads(call: &mut Call, _: Numbers) -> Done {
@@ -250,7 +283,7 @@ fn version(call: &mut Call, _: Numbers) -> Done {
     let ([major, minor, patch], state) = call
         .device
         .version()
-        .ok_or("flash does not say which version this is")?;
+        .ok_or(Error("flash does not say which version this is"))?;
     let state = match state {
         State::Confirmed => ", confirmed",
         State::OnTrial => ", on trial",
@@ -307,13 +340,12 @@ fn crash(out: &mut Out, record: &Record) {
 }
 
 fn priority(call: &mut Call, [thread, level]: Numbers) -> Done {
-    let name = call
-        .device
-        .set_priority(thread, level)
-        .map_err(|why| match why {
+    let name = call.device.set_priority(thread, level).map_err(|why| {
+        Error(match why {
             NotChanged::NoThread => "there is no thread with this number. Type threads to see them",
             NotChanged::System => "this thread belongs to the system, so its priority stays",
-        })?;
+        })
+    })?;
     let _ = writeln!(
         call.out,
         "{name} has priority {level} until the next restart"
@@ -325,18 +357,18 @@ fn restart(call: &mut Call, _: Numbers) -> Done {
     match call.device.version() {
         Some((_, State::Confirmed)) => {}
         Some((_, State::OnTrial)) => {
-            return Err(
+            return Err(Error(
                 "this version is still on trial. A restart now would bring the old one back",
-            );
+            ));
         }
         Some((_, State::Unknown)) | None => {
-            return Err(
+            return Err(Error(
                 "flash does not say if this version is on trial, so a restart could bring back an old one",
-            );
+            ));
         }
     }
     call.device.stop();
-    call.restart = true;
+    *call.restart = true;
     let _ = writeln!(call.out, "the outputs are off, and the device restarts");
     Ok(())
 }
