@@ -101,6 +101,9 @@ thread!(HIGH, "high", 15, high);
 static FILL: Semaphore = Semaphore::new(0);
 static FILLED: Queue<u32, 2> = Queue::new();
 const ROUNDS: u32 = 170_000;
+/// Two threads, and three interrupts in each round of `check_registers`.
+const RAISED: u32 = 2 * 3 * ROUNDS;
+const _: () = assert!(RAISED > 1_000_000);
 
 fn fill(cx: ThreadCx, pattern: u32) -> ! {
     loop {
@@ -730,9 +733,11 @@ fn register_test(cx: &ThreadCx) {
     );
     // A receiver that nobody woke finds the item when its time is up.
     report("a queue wakes its receiver", us < LIMIT_MS * 1000);
+    // The threads take turns, so only the last interrupt finds no other thread to switch to. A single
+    // lost switch lets one of them end early, and is noticed too.
     report(
         "registers survive a million switches",
-        (a, b) == (Ok(0), Ok(0)) && switches >= 1_000_000,
+        (a, b) == (Ok(0), Ok(0)) && asked == RAISED && switches >= RAISED - 1,
     );
 }
 
