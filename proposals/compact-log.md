@@ -148,14 +148,14 @@ makes a release should keep the file with it.
 ## What it costs, against `println!`
 
 [Measured](../benchmarks/compact-log-emulator.txt) with the profile `micro`. **The sizes are from the build. The
-cycles are from the emulator, which counts instructions. Nobody has measured them on the ESP32 yet.**
+cycles are from [the ESP32](../benchmarks/log-and-update-points-esp32.txt).**
 
 | | Compact log | `println!` |
 |---|---|---|
 | Flash for each message, on average of 20 | 25 bytes | 62 bytes |
 | Flash once | 3.8 KB, 0.4 KB of it also in instruction memory | Nothing. Every program has it already |
 | Data memory once | 3.1 KB: 2 KiB for the stack of the thread, 1 KiB for the buffer | Nothing |
-| Cycles for a message with two numbers | 541, which would be 2.3 us | 762, if the send buffer is empty |
+| Cycles for a message with two numbers | 903, or 3.8 us | 2,031, or 8.5 us, if the send buffer is empty |
 | If the cable is behind | The same, and the message is dropped and counted | The thread waits, 87 us for each byte |
 | Stack that the writing thread needs | **432 bytes** | 240 bytes |
 | On the cable, `tank 2 is at 61 C` | 26 bytes alone, 17 if seven go out together. Once a second, 24 more for the state | 18 bytes, without time, level and place |

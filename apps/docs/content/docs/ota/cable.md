@@ -198,6 +198,6 @@ In `micro`, the board was reset 35 times at random moments of updates: during th
 
 In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The test program says no at the first offer, during the transfer, and for ten seconds before the restart. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
 
-Two more tests have not run on the ESP32 yet. One [stops the device at each of the 11 points](../contributing/scripts.md#a-stop-at-each-of-the-11-points) where the power may go. In the other, the program [asks the power service](../contributing/scripts.md#updates-and-the-power-service). Both pass in the emulator, which says nothing about real power.
+Two more tests [passed on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt) in `micro`. One [stops the device at each of the 11 points](../contributing/scripts.md#a-stop-at-each-of-the-11-points) where the power may go. In the other, the program [asks the power service](../contributing/scripts.md#updates-and-the-power-service). A reset ended the device there and the voltage was made up, so neither says anything about real power.
 
 Not tested yet: a real power cut during the check and selection, or in `lite`, more than one board, and Windows or Linux as the computer.

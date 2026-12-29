@@ -86,8 +86,8 @@ therefore no field for it.
 An update asks a function whether the device is ready, before each part and before the restart. That function
 gets nothing and has to answer at once, which is what `board::enough_power()` is for. The
 example `update-power` does both. `scripts/update_test.sh emulator power` passes: on mains the update goes
-through, a falling voltage stops it until there is enough again, and a board without a battery refuses. It did
-not run on the ESP32 yet.
+through, a falling voltage stops it until there is enough again, and a board without a battery refuses. It
+[passes on the ESP32](../benchmarks/log-and-update-points-esp32.txt) too, with a made-up voltage and no battery.
 
 ## Checks
 

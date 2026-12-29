@@ -19,7 +19,7 @@ A log message is short on the cable. The device sends a number and the values, a
     1.204117  warn   tank 2 is at 61 C  (src/main.rs:31)
 ```
 
-**This is a first version, and it is only proposed.** Names can still change. [The proposal](../../../../../proposals/compact-log.md) has the reasons and the open questions. It works in Espressif's emulator. Nobody has tried it on a board yet.
+**This is a first version, and it is only proposed.** Names can still change. [The proposal](../../../../../proposals/compact-log.md) has the reasons and the open questions. It works in Espressif's emulator and [on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt), both in `micro`.
 
 `println!` stays as it is, and a program can use both.
 
@@ -87,6 +87,8 @@ An interrupt handler can log, but no `f32`. It must not log if it can run while 
 | Stack of each thread that writes | About 400 bytes | About 200 bytes |
 
 So a small program with a few messages is better off with `println!`. The sizes are from a build for `micro`, on average of 20 messages. [All numbers](../../../../../benchmarks/compact-log-emulator.txt)
+
+On the ESP32, a message with two numbers takes 3.8 µs. `println!` takes 8.5 µs for the same text, if the cable is not behind.
 
 A program with the [shell](shell.md) or [updates](../ota/cable.md) can have the log too, each with its own thread. While `auris shell` or `auris ota install` has the cable, nobody sees the log messages.
 
