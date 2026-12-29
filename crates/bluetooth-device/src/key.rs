@@ -3,6 +3,7 @@
 use core::fmt;
 
 use trouble_host::prelude::*;
+use zeroize::Zeroize;
 
 /// What a device keeps of a phone, so that the phone can come back without pairing: its real address, the
 /// key that tells its changing addresses, and the key that encrypts a connection. The two keys are secret.
@@ -37,7 +38,7 @@ impl Key {
         let [format, kind, address @ ..] = bytes;
         // A random address that stays has two bits set. Any other changes, and says nothing later.
         let stays = *kind == 0 || *kind == 1 && address[5] >> 6 == 3;
-        (*format == FORMAT && stays).then_some(Self(*bytes))
+        (*format == FORMAT && stays).then(|| Self(*bytes))
     }
 
     /// The bytes to store. They are secret: who has them can come in as this phone.
@@ -59,6 +60,13 @@ impl Key {
         let secret = LongTermKey::from_le_bytes(self.secret());
         // The device has neither a display nor keys, so no pairing gives more than this level.
         BondInformation::new(self.identity(), secret, SecurityLevel::Encrypted, true)
+    }
+}
+
+/// Clears the place where it was, so that a removed phone does not stay in memory. A move still leaves a copy.
+impl Drop for Key {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 

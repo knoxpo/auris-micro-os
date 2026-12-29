@@ -96,6 +96,7 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "trouble-host",
+ "zeroize",
 ]
 
 [[package]]
