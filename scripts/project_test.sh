@@ -735,11 +735,12 @@ awk '/^```rust$/ { inside = !done; next } /^```$/ { done = done || inside; insid
 with_zone 'time_zone = "CET-1CEST,M3.5.0,M10.5.0/3"'
 auris build
 LC_ALL=C grep -qF $'\x01AurisClock\x01' "$result/flash.bin" || fail "the program does not have the mark of the clock"
-with_zone 'time_zone = "Europe/Berlin"'
-refuses 1 "auris time zone Europe/Berlin"
 # Off, such a program does not compile, and the buttons have no trace of it.
 cp "$work/auris.toml" auris.toml
 refuses 1 "clock"
+with_zone 'time_zone = "Europe/Berlin"'
+refuses 1 "auris time zone Europe/Berlin"
+cp "$work/auris.toml" auris.toml
 cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
 auris build >/dev/null
 /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
