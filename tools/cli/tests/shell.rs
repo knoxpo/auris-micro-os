@@ -885,6 +885,20 @@ fn what_the_program_prints_stays_above_the_line() {
     assert!(last.len() < 30, "{last}");
 }
 
+/// While the port gets its speed, a frame can lose its zero bytes. This one was seen on an ESP32.
+#[test]
+fn nobody_sees_what_was_damaged_while_the_cable_was_opened() {
+    let mut chip = Chip::new();
+    chip.prints = b"";
+    let mut board = Running::new(chip);
+    board.board.print(b"j\xe9)");
+    let mut terminal = board.open();
+    board.board.print(b"tick 1\n");
+    terminal.wait_for("\ntick 1\nlamp>");
+    let text = terminal.screen.text();
+    assert!(!text.contains("j"), "{text}");
+}
+
 /// A command prints while the program is in the middle of a line, and both stay whole.
 #[test]
 fn output_does_not_break_into_a_line_of_the_program() {

@@ -42,6 +42,9 @@ const RUN: (u32, Duration) = (10, Duration::from_millis(1500));
 const STARTED: Duration = Duration::from_millis(3000);
 /// The rest of a frame does not come any more after this long.
 const QUIET: Duration = Duration::from_millis(1000);
+/// Bytes that arrive while the port gets its speed are damaged. A frame can lose its zero bytes with that, and a
+/// text can get some. Seen on an ESP32. So nothing counts that arrives in this time after opening.
+const SETTLES: Duration = Duration::from_millis(100);
 /// The rest of a frame that had begun before the cable was opened is there after this long.
 const REST: Duration = Duration::from_millis(250);
 /// A command that starts later than this gets a session of its own. The device ends each one after
@@ -198,8 +201,19 @@ pub fn check(line: &str) -> Result<(), &'static str> {
 impl Link {
     /// `key_file` signs, if the device asks for it. Without one, it is the key with the name of the program.
     pub fn open_port(port: &Path, key_file: Option<PathBuf>) -> Result<Self, Failure> {
-        let serial = Serial::open(port)?;
-        serial.release().map_err(|e| monitor::lost(port, &e))?;
+        let mut serial = Serial::open(port)?;
+        let failed = |e: io::Error| monitor::lost(port, &e);
+        serial.release().map_err(failed)?;
+        sleep(SETTLES);
+        let mut heard = false;
+        let mut bytes = [0; 4096];
+        // At most what can have arrived. A program may print without an end.
+        for _ in 0..16 {
+            match serial.read(&mut bytes).map_err(failed)? {
+                0 => break,
+                _ => heard = true,
+            }
+        }
         Ok(Self {
             serial,
             port: port.to_owned(),
@@ -216,7 +230,7 @@ impl Link {
             is_left: false,
             may_run: false,
             again: 0,
-            heard: false,
+            heard,
         })
     }
 
