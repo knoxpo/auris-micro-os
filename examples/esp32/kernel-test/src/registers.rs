@@ -2,6 +2,8 @@
 
 use core::arch::global_asm;
 
+use auris_chip_esp32::reset;
+
 global_asm!(
     "
     .macro must_be register, value, kind
@@ -14,23 +16,32 @@ global_asm!(
     .global check_registers
     .p2align 2
     .type check_registers, @function
-// check_registers(pattern: u32, rounds: u32) -> u32
-// Returns the rounds that are left: 0 if every register always came back.
+// check_registers(pattern: u32, rounds: u32, double: u32) -> u32
+// Returns the rounds that are left: 0 if every register always came back. Looks at the registers for
+// double precision only if `double` is not 0.
 // Each round switches three times, inside a hardware loop.
+// Two threads that take turns here have the same values in a0, a13, a15, lbeg and lend.
+// So only the mixed switches notice if one of them gets such a register from the other.
 check_registers:
     entry   a1, 64
     s32i    a2, a1, 16
     s32i    a3, a1, 20
+    s32i    a4, a1, 24
 .Lround:
     l32i    a2, a1, 16
-    wfr     f0, a2
-    addi    a3, a2, 40
-    wfr     f7, a3
-    addi    a3, a2, 41
-    wfr     f15, a3
-    .irp    name, scompare1, acclo, m0, m3
+    .irp    n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+    addi    a3, a2, 40 + \\n
+    wfr     f\\n, a3
+    .endr
+    .irp    name, scompare1, acclo, acchi, m0, m1, m2, m3
     wsr.\\name a2
     .endr
+    .irp    name, f64r_lo, f64r_hi, f64s
+    wur.\\name a2
+    .endr
+    extui   a3, a2, 0, 5
+    slli    a3, a3, 7
+    wur.fsr a3
     extui   a3, a2, 0, 16
     wsr.br  a3
     extui   a3, a2, 0, 2
@@ -87,18 +98,30 @@ check_registers:
     rsr.sar a4
     extui   a3, a2, 0, 5
     must_be a3, a4
-    rfr     a3, f0
+    .irp    n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+    rfr     a3, f\\n
+    addi    a3, a3, -40 - \\n
     must_be a3, a2
-    rfr     a3, f7
-    addi    a3, a3, -40
-    must_be a3, a2
-    rfr     a3, f15
-    addi    a3, a3, -41
-    must_be a3, a2
-    .irp    name, scompare1, acclo, m0, m3
+    .endr
+    .irp    name, scompare1, acclo, m0, m1, m2, m3
     rsr.\\name a3
     must_be a3, a2
     .endr
+    rsr.acchi a3
+    extui   a3, a3, 0, 8
+    extui   a4, a2, 0, 8
+    must_be a3, a4
+    l32i    a4, a1, 24
+    beqz    a4, .Lno_double
+    .irp    name, f64r_lo, f64r_hi, f64s
+    rur.\\name a3
+    must_be a3, a2
+    .endr
+.Lno_double:
+    rur.fsr a3
+    extui   a4, a2, 0, 5
+    slli    a4, a4, 7
+    must_be a3, a4
     rsr.br  a3
     extui   a4, a2, 0, 16
     must_be a3, a4
@@ -190,8 +213,20 @@ check_call:
     "
 );
 
+/// Returns the rounds that are left: 0 if every register always came back.
+///
+/// # Safety
+/// Only sound while software interrupt 1 is enabled and makes the thread give way.
+pub unsafe fn check_registers(pattern: u32, rounds: u32) -> u32 {
+    unsafe extern "C" {
+        fn check_registers(pattern: u32, rounds: u32, double: u32) -> u32;
+    }
+    // The emulator does not have the three registers for double precision.
+    let double = !reset::emulated();
+    // SAFETY: promised by the caller.
+    unsafe { check_registers(pattern, rounds, u32::from(double)) }
+}
+
 unsafe extern "C" {
-    /// Only sound while software interrupt 1 is enabled and makes the thread give way.
-    pub fn check_registers(pattern: u32, rounds: u32) -> u32;
     pub safe fn check_call(pattern: u32, f: extern "C" fn()) -> u32;
 }

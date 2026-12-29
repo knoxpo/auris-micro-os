@@ -46,7 +46,8 @@ const RELEASE: u32 = 1;
 const NOTHING: u32 = 2;
 
 static FROM_ISR: Semaphore = Semaphore::new(0);
-static SWITCHES: AtomicU32 = AtomicU32::new(0);
+/// Interrupts that asked for a switch. Whether one came is counted by the port.
+static ASKED: AtomicU32 = AtomicU32::new(0);
 static RAISED_AT: AtomicU32 = AtomicU32::new(0);
 static ENTERED_AT: AtomicU32 = AtomicU32::new(0);
 
@@ -57,7 +58,7 @@ fn on_device() {
         in_interrupt(|isr| match MODE.load(Relaxed) {
             GIVE_WAY => {
                 isr.give_way();
-                SWITCHES.fetch_add(1, Relaxed);
+                ASKED.fetch_add(1, Relaxed);
             }
             RELEASE => {
                 FROM_ISR.release_from_isr(isr);
@@ -100,6 +101,9 @@ thread!(HIGH, "high", 15, high);
 static FILL: Semaphore = Semaphore::new(0);
 static FILLED: Queue<u32, 2> = Queue::new();
 const ROUNDS: u32 = 170_000;
+/// Two threads, and three interrupts in each round of `check_registers`.
+const RAISED: u32 = 2 * 3 * ROUNDS;
+const _: () = assert!(RAISED > 1_000_000);
 
 fn fill(cx: ThreadCx, pattern: u32) -> ! {
     loop {
@@ -170,24 +174,87 @@ fn high(cx: ThreadCx) -> ! {
     }
 }
 
+/// Every check, and whether the emulator may skip it. A check that did not come, or came twice, is a failure.
+/// The owner of the project has to agree before another one may be skipped.
+const CHECKS: [(&str, bool); 29] = [
+    ("a deadline that is ages away does not come", false),
+    ("sleep", false),
+    ("clock", false),
+    ("semaphore and timeout", false),
+    ("recursive mutex", false),
+    ("queue", false),
+    ("event flags", false),
+    ("notification", false),
+    ("release from an interrupt", false),
+    ("priority inheritance in the trace", false),
+    ("priority inheritance", false),
+    ("nested interrupts, 1000 times", false),
+    ("a queue wakes its receiver", false),
+    ("registers survive a million switches", false),
+    ("a switch waits while interrupts are masked", false),
+    ("mixed switches change no register", false),
+    ("mixed threads all end", false),
+    ("a million mixed switches, and enough of every kind", false),
+    ("a wait of a few microseconds ends", false),
+    ("flash windows", false),
+    ("a flash window lasts as long as an erase", true),
+    ("in a flash window, only handlers in RAM run", false),
+    ("a thread wakes right after a flash window", true),
+    ("clock wrap", false),
+    ("a crowd wakes in order", false),
+    ("masked time is measured", false),
+    ("thread sections within 10 us", true),
+    ("interrupt sections within 10 us", true),
+    ("switches within 10 us", true),
+];
+/// One bit for each of [`CHECKS`] that came.
+static CAME: AtomicU32 = AtomicU32::new(0);
+static PASSED: AtomicU32 = AtomicU32::new(0);
 static FAILED: AtomicU32 = AtomicU32::new(0);
 static SKIPPED: AtomicU32 = AtomicU32::new(0);
 
+fn fail(name: &str, why: &str) {
+    FAILED.fetch_add(1, Relaxed);
+    println!("FAIL {name}{why}");
+}
+
+/// Notes that a check came. Returns whether it is in the list and is new.
+fn came(name: &str) -> bool {
+    let bit = CHECKS
+        .iter()
+        .position(|check| check.0 == name)
+        .map_or(0, |n| 1 << n);
+    bit != 0 && CAME.fetch_or(bit, Relaxed) & bit == 0
+}
+
 fn report(name: &str, passed: bool) {
-    if !passed {
-        FAILED.fetch_add(1, Relaxed);
+    if !came(name) {
+        fail(name, ": not in the list, or came twice");
+    } else if !passed {
+        fail(name, "");
+    } else {
+        PASSED.fetch_add(1, Relaxed);
+        println!("pass {name}");
     }
-    println!("{} {name}", if passed { "pass" } else { "FAIL" });
 }
 
 /// Whether this is a test that the emulator cannot do. On a chip, nothing is skipped.
 fn skip(name: &str, why: &str) -> bool {
-    let skip = reset::emulated();
+    let skip = reset::emulated() && CHECKS.contains(&(name, true)) && came(name);
     if skip {
         SKIPPED.fetch_add(1, Relaxed);
         println!("skip {name}: the emulator {why}");
     }
     skip
+}
+
+/// A check that was lost says nothing by itself.
+fn missing() {
+    for (n, (name, _)) in CHECKS.iter().enumerate() {
+        if CAME.load(Relaxed) & 1 << n == 0 {
+            fail(name, ": never came");
+        }
+    }
 }
 
 fn test(cx: ThreadCx) -> ! {
@@ -215,6 +282,12 @@ fn test(cx: ThreadCx) -> ! {
     }
     longest = longest.max(crowd(&cx));
     show_longest("all of them", longest);
+    // The crowd keeps the kernel busy for longer than this. Otherwise nobody has measured.
+    let measured = |time| time >= CPU_MHZ;
+    report(
+        "masked time is measured",
+        measured(longest.thread) && measured(longest.interrupt) && measured(longest.switch),
+    );
     let limit = 10 * CPU_MHZ;
     for (name, time) in [
         ("thread sections within 10 us", longest.thread),
@@ -228,8 +301,10 @@ fn test(cx: ThreadCx) -> ! {
 
     let threads = (0..MAX_THREADS).filter_map(info);
     threads.for_each(|t| println!("stack {}: {} of {}", t.name, t.stack_used, t.stack_size));
+    missing();
     println!(
-        "kernel tests done, {} failed, {} skipped",
+        "kernel tests done, {} passed, {} failed, {} skipped",
+        PASSED.load(Relaxed),
         FAILED.load(Relaxed),
         SKIPPED.load(Relaxed)
     );
@@ -266,24 +341,64 @@ fn sleeping(cx: &ThreadCx) {
     let us = (cx.now() - before.0).as_micros();
     let by_cpu = u64::from(cycles().wrapping_sub(before.1) / CPU_MHZ);
     println!("     100 ms sleep: {us} us on the timer, {by_cpu} us by the processor clock");
-    report("clock", us.abs_diff(by_cpu) < 50);
+    report("clock", us >= 100_000 && us.abs_diff(by_cpu) < 50);
+}
+
+static RECURSIVE: RecursiveMutex = RecursiveMutex::new();
+static LOCKED: AtomicU32 = AtomicU32::new(0);
+
+extern "C" fn try_to_lock(_: usize) -> ! {
+    // SAFETY: the entry function of a thread.
+    let cx = unsafe { ThreadCx::new() };
+    let locked = RECURSIVE.lock(&cx, Deadline::NOW).is_ok();
+    if locked {
+        RECURSIVE.unlock(&cx);
+    }
+    LOCKED.store(1 + u32::from(locked), Relaxed);
+    cx.exit()
+}
+
+/// Whether another thread gets the recursive mutex now.
+fn others_can_lock() -> bool {
+    static STACK: Stack<1536> = Stack::new();
+    LOCKED.store(0, Relaxed);
+    // SAFETY: only this function uses the stack. The thread is more urgent and never waits, so it has ended
+    // when this returns.
+    unsafe {
+        spawn_raw(
+            "other",
+            Priority::new(11),
+            (&raw const STACK).cast_mut().cast(),
+            size_of_val(&STACK),
+            try_to_lock,
+            0,
+        )
+    }
+    .unwrap();
+    let locked = LOCKED.load(Relaxed);
+    assert_ne!(locked, 0, "the other thread did not run at once");
+    locked == 2
 }
 
 fn primitives(cx: &ThreadCx) {
     static S: Semaphore = Semaphore::with_max(1, 1);
-    static M: RecursiveMutex = RecursiveMutex::new();
     static Q: Queue<u32, 2> = Queue::new();
     static F: EventFlags = EventFlags::new();
     let start = cx.now();
     let ok = S.acquire(cx, Deadline::NOW).is_ok() && S.acquire(cx, after(cx, 5)).is_err();
     let waited = (cx.now() - start).as_micros();
+    // It has room for one.
+    let ok = ok && S.release(cx) && !S.release(cx);
     report(
         "semaphore and timeout",
         ok && (5000..5100).contains(&waited),
     );
-    let ok = M.lock(cx, Deadline::NOW).is_ok() && M.lock(cx, Deadline::NOW).is_ok();
-    M.unlock(cx);
-    M.unlock(cx);
+    let mut ok = RECURSIVE.lock(cx, Deadline::NOW).is_ok();
+    ok &= RECURSIVE.lock(cx, Deadline::NOW).is_ok() && !others_can_lock();
+    RECURSIVE.unlock(cx);
+    ok &= !others_can_lock();
+    RECURSIVE.unlock(cx);
+    ok &= others_can_lock();
     report("recursive mutex", ok);
     let ok = Q.send(cx, 1, Deadline::NOW).is_ok()
         && Q.send(cx, 2, Deadline::NOW).is_ok()
@@ -360,6 +475,8 @@ fn show_inheritance() {
     let [low, middle, high] = ["low", "middle", "high"].map(|n| named(n).unwrap() as u8);
     let mut first = None;
     let mut step = 0;
+    // Without `middle` ready to run, nothing could hold up `low`.
+    let mut middle_ready = false;
     for entry in trace::entries() {
         let name = match entry.thread {
             t if t == low => "low",
@@ -369,10 +486,13 @@ fn show_inheritance() {
         };
         let us = entry.at.wrapping_sub(*first.get_or_insert(entry.at)) / CPU_MHZ;
         println!("trace {us:6} us  {name:6} {:?}", entry.event);
+        if name == "middle" {
+            middle_ready = entry.event != trace::Event::Block;
+        }
         step = match (step, name, entry.event) {
             (0, "low", trace::Event::Priority(15)) => 1,
             (1, "middle", trace::Event::Run) => 9,
-            (1, "low", trace::Event::Priority(2)) => 2,
+            (1, "low", trace::Event::Priority(2)) if middle_ready => 2,
             (2, "high", trace::Event::Run) => 3,
             _ => step,
         };
@@ -397,12 +517,16 @@ fn flash_windows(cx: &ThreadCx) {
     let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
     let mut data = [0; 1024];
     let mut back = [0; 1024];
+    // An earlier run has left the same data there. So first zeros, which only an erase takes away.
+    let mut ok = flash.program(TEST_SECTOR.start, &data).is_ok();
+    let started = cx.now();
+    ok &= flash.erase_sector(TEST_SECTOR.start).is_ok();
+    let erased = cx.now();
+    ok &= flash.read(TEST_SECTOR.start, &mut back).is_ok() && back == [0xFF; 1024];
     for (n, byte) in data.iter_mut().enumerate() {
         *byte = (n * 7 + n / 256) as u8;
     }
-    let started = cx.now();
-    let mut ok = flash.erase_sector(TEST_SECTOR.start).is_ok();
-    let erased = cx.now();
+    let blank = cx.now();
     ok &= flash.program(TEST_SECTOR.start, &data).is_ok();
     let programmed = cx.now();
     ok &= flash.read(TEST_SECTOR.start, &mut back).is_ok() && back == data;
@@ -410,12 +534,12 @@ fn flash_windows(cx: &ThreadCx) {
     println!(
         "     erase {} us, program 1 KiB {} us, read {} us, longest window {longest} us",
         (erased - started).as_micros(),
-        (programmed - erased).as_micros(),
+        (programmed - blank).as_micros(),
         (cx.now() - programmed).as_micros(),
     );
-    // One erase, four pages written and four read.
+    // One erase, and four pages written and read, each twice.
     let heard = HEARD.load(Relaxed);
-    ok &= heard == 9 << 16 | 9;
+    ok &= heard == 17 << 16 | 17;
     on_flash_window(cx, None);
     report("flash windows", ok);
     let name = "a flash window lasts as long as an erase";
@@ -583,7 +707,8 @@ fn benchmark(cx: &ThreadCx) {
 fn register_test(cx: &ThreadCx) {
     // The register test ends with interrupts that switch between the two threads.
     MODE.store(GIVE_WAY, Relaxed);
-    SWITCHES.store(0, Relaxed);
+    ASKED.store(0, Relaxed);
+    let before = mixed::kinds()[0][0];
     let start = cx.now();
     FILL.release(cx);
     FILL.release(cx);
@@ -591,20 +716,28 @@ fn register_test(cx: &ThreadCx) {
     let a = FILLED.receive(cx, after(cx, LIMIT_MS));
     let b = FILLED.receive(cx, after(cx, LIMIT_MS));
     let us = (cx.now() - start).as_micros();
-    let switches = SWITCHES.load(Relaxed);
+    let asked = ASKED.load(Relaxed);
+    // Only these two threads get interrupted here, so both sides of such a switch have all registers filled.
+    let switches = mixed::kinds()[0][0] - before;
     println!(
-        "     {switches} switches in {} ms, rounds left {a:?} {b:?}",
+        "     {switches} switches from an interrupted thread to another, after {asked} interrupts, in {} ms",
         us / 1000
     );
+    println!("     rounds left {a:?} {b:?}");
+    if reset::emulated() {
+        println!("     not looked at: f64r_lo, f64r_hi and f64s, which the emulator does not have");
+    }
     println!(
         "bench forced switch with register check: {} ns",
-        us * 1000 / u64::from(switches)
+        us * 1000 / u64::from(switches.max(1))
     );
     // A receiver that nobody woke finds the item when its time is up.
     report("a queue wakes its receiver", us < LIMIT_MS * 1000);
+    // The threads take turns, so only the last interrupt finds no other thread to switch to. A single
+    // lost switch lets one of them end early, and is noticed too.
     report(
         "registers survive a million switches",
-        (a, b) == (Ok(0), Ok(0)) && switches >= 1_000_000,
+        (a, b) == (Ok(0), Ok(0)) && asked == RAISED && switches >= RAISED - 1,
     );
 }
 
@@ -613,7 +746,10 @@ const CROWD: usize = MAX_THREADS - 8;
 static CROWD_FLAGS: EventFlags = EventFlags::new();
 static CROWD_MUTEX: Mutex<u32> = Mutex::new(0);
 static CROWD_DONE: Semaphore = Semaphore::new(0);
-static PLACE: AtomicU32 = AtomicU32::new(0);
+static CROWD_ROW: Semaphore = Semaphore::new(0);
+/// How many have come out of the flags, and out of the semaphore.
+static PLACES: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+static QUEUED: AtomicU32 = AtomicU32::new(0);
 static OUT_OF_ORDER: AtomicU32 = AtomicU32::new(0);
 
 extern "C" fn one_of_many(number: usize) -> ! {
@@ -625,13 +761,25 @@ extern "C" fn one_of_many(number: usize) -> ! {
     CROWD_FLAGS
         .wait(&cx, Wait::Any(1), Deadline::NEVER)
         .unwrap();
-    if u64::from(PLACE.fetch_add(1, Relaxed)) != turn {
-        OUT_OF_ORDER.fetch_add(1, Relaxed);
-    }
+    let next = |place: &AtomicU32| {
+        if u64::from(place.fetch_add(1, Relaxed)) != turn {
+            OUT_OF_ORDER.fetch_add(1, Relaxed);
+        }
+    };
+    next(&PLACES[0]);
+    // They come here in the opposite order of their places in the kernel.
+    CROWD_ROW.acquire(&cx, Deadline::NEVER).unwrap();
+    next(&PLACES[1]);
     // Then all of them wake at the same moment.
     let now = cx.now().as_micros();
     cx.sleep_until(Instant::from_micros((now / 20_000 + 2) * 20_000));
-    *CROWD_MUTEX.lock(&cx, Deadline::NEVER).unwrap() += 1;
+    let turn = QUEUED.fetch_add(1, Relaxed);
+    let mut value = CROWD_MUTEX.lock(&cx, Deadline::NEVER).unwrap();
+    if *value != turn {
+        OUT_OF_ORDER.fetch_add(1, Relaxed);
+    }
+    *value += 1;
+    drop(value);
     CROWD_DONE.release(&cx);
     cx.exit()
 }
@@ -646,9 +794,10 @@ fn crowd(cx: &ThreadCx) -> Longest {
         show_longest(name, part);
         longest = longest.max(part);
     };
+    let mut ids = [None; CROWD];
     for (number, stack) in STACKS.iter().enumerate() {
         // SAFETY: each stack is a static that only this thread gets, and this runs once.
-        unsafe {
+        let id = unsafe {
             spawn_raw(
                 "crowd",
                 Priority::new(9),
@@ -657,18 +806,25 @@ fn crowd(cx: &ThreadCx) -> Longest {
                 one_of_many,
                 number,
             )
-        }
-        .unwrap();
+        };
+        ids[number] = Some(id.unwrap());
     }
     step("a crowd: starting");
     cx.sleep(ms(50));
     step("a crowd: starting to wait");
+    let all_wait = || ids.iter().flatten().all(|id| id.is_blocked());
+    let mut together = all_wait();
     let value = CROWD_MUTEX.lock(cx, Deadline::NEVER).unwrap();
     CROWD_FLAGS.set(cx, 1);
     step("a crowd: setting flags");
+    cx.sleep(ms(5));
+    for _ in 0..CROWD {
+        CROWD_ROW.release(cx);
+    }
     // All of them expire and then wait for the mutex, before this one lets go of it.
     cx.sleep(ms(60));
     step("a crowd: expiring");
+    together &= all_wait() && QUEUED.load(Relaxed) == CROWD as u32;
     drop(value);
     step("a crowd: unlocking");
     let ended = (0..CROWD)
@@ -677,7 +833,7 @@ fn crowd(cx: &ThreadCx) -> Longest {
     step("a crowd: ending");
     report(
         "a crowd wakes in order",
-        ended == CROWD && OUT_OF_ORDER.load(Relaxed) == 0,
+        ended == CROWD && together && OUT_OF_ORDER.load(Relaxed) == 0,
     );
     longest
 }
