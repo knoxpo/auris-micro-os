@@ -45,3 +45,5 @@ Three more lines of level 1 are kept for the [radio](../../../connect/radio-copy
 - **After an interrupt**, the thread can be anywhere, so all its registers are saved.
 
 A thread that stopped in one way can go on in the other. The kernel test mixed both in every order, with interrupts of level 1 to 3 at any moment. No register changed in 1.5 million switches.
+
+The same test also lets two interrupted threads take turns, with a value of its own in every register. All came back after more than a million switches. Runs before 29 December 2026 did not prove that, because they counted interrupts and not switches. [The result](../../../../../../../benchmarks/kernel-test-switches-esp32.txt)

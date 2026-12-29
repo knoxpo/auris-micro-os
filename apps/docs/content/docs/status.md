@@ -26,6 +26,8 @@ A page about something that is finished on a phase branch, but not in `main` yet
 
 The kernel tests pass on the computer and on the board. In the emulator, 11 tests are skipped that cannot work there, 5 of them in the kernel test itself. All 11 pass on the board. That includes two new tests, of very short waits and of deadlines that are ages away.
 
+Until 29 December 2026 the kernel test could pass although some things did not work, such as a thread switch after an interrupt. It was repaired, and [passed on the ESP32](../../../../benchmarks/kernel-test-switches-esp32.txt).
+
 The stress test found no fault in a run of 1,800 seconds. The 24-hour run that the roadmap asks for has not been done yet.
 
 ## Done in the radio phase

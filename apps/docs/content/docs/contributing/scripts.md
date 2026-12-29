@@ -268,6 +268,8 @@ scripts/setup.sh emulator
 scripts/emulator.sh kernel-test 60 "kernel tests done"
 ```
 
+`kernel-test` has a list of its checks. It fails if one of them does not come, or comes twice.
+
 A test that cannot work there prints `skip` with the reason, and never counts as passed. The script also fails if a program writes behind the flash of its profile, or crashes as described above. A result from the emulator says nothing about the hardware.
 
 ## These pages
