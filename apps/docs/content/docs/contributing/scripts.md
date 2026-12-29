@@ -237,7 +237,7 @@ An erase takes 20 ms, and a write less than 1 ms. So the test makes a write long
 
 In all of these, a small write is not the whole write of a real update, which stores all its bytes at once. After each end, the version that fits the point has to start, in the right state, and the settings must not be damaged. Then the same update has to go through, and the new version is read from flash and compared with its release. If the write was over before the watchdog came, the script says `missed`, checks what is left all the same, and tries again with half the time.
 
-`pull` does the same with real power, at the points that no real cut has met for sure: 3, 4, 5, 6, 9, 10 and 11. That is **7 pulls**, about a minute each. A list such as `4,5,6` after the command takes others. At the end, it says what each cut meets. **At 3 that is no write, and at 9, 10 and 11 seldom a bit that changes.** So these 7 pulls do not show a cut in the middle of each real write.
+`pull` does the same with real power, at the points that no real cut has met for sure: 3, 4, 5, 6, 9, 10 and 11. That is **7 pulls**, about a minute each. A list such as `4,5,6` after the command takes others. At the end, it says what each cut meets. **At 3 that is no write, and at 9, 10 and 11 seldom a bit that changes.** So these 7 pulls do not show a cut in the middle of each real write. They [passed on the ESP32](../../../../../benchmarks/power-pulls-at-points-esp32.txt) in `micro`.
 
 1. Hold the USB cable at the board. Nothing else may give it power. Lines for you start with `>>>`.
 2. Wait for `PULL THE CABLE NOW`. There is no countdown. The device waits, or goes on until you pull.

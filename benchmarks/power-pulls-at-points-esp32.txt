@@ -1,0 +1,23 @@
+Real power cuts at single points of an update, on the ESP32. 30 December 2026.
+settings commit: 79da72a2, profile micro, a test build with the feature cut-points
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it
+
+SEVEN PULLS, scripts/update_test.sh board pull
+A person pulled the USB cable, which is the only power of the board. All passed.
+cut   point                                  what the test holds there                  then runs
+1     3, check of the whole image            a read, over and over. Nothing is written  the version before
+2     4, write of the image record           a half-done write, or an added erase       the version before
+3     5, erase for the slot choice           the erase, over and over                   the version before
+4     6, write of the slot choice            a half-done write, or an added erase       the version before
+5     9, write of the confirmation           a half-done, slow write                    the version before
+6     11, bootloader marks it as tried       a half-done, slow write                    the new version, on trial
+7     10, write to the settings              a half-done, slow write                    the new version
+After each cut the version that ran was whole in its slot, byte by byte, and the settings were good. After cuts 1
+to 5 the same update then went through. At the end the first version refused a release with an older epoch, so the
+settings still held the last one. No program crashed.
+The erase that the test adds took 9 percent of a round at points 4 and 6.
+Some pulls came after the time in which they count. The script asked for those again.
+
+Not shown: which operation the flash chip was in when the power went. At points 4 and 6 it is about one time in ten
+the added erase, which a real update does not have there. At 9, 10 and 11 most of the small writes store what is
+there already. There was one cut at each point, in one profile, on one board.

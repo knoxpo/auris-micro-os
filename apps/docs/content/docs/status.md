@@ -14,7 +14,7 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
 | M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 11 items done, the other 5 partly | `main` |
-| M4 Auris OTA core | 8 of 13 items done, 3 partly. Two need a second board | `main` |
+| M4 Auris OTA core | 9 of 13 items done, 2 partly. Two need a second board | `main` |
 | Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `main` |
 | M5 Packages and power | 5 of 15 items done | `phase/5-packages-and-power` |
 | M6 Connect | Started | `phase/6-connect` |
@@ -51,7 +51,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Update](ota/updates.md), also [over the cable](ota/cable.md) | Works on the ESP32, also after [real power cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) |
 | [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. The `auris` package does not offer them to programs yet, and only the security epoch uses them |
 | Diagnostics | Done. [Crash records](kernel/crash-records.md) and the [compact log](sdk/log.md) work on the ESP32 |
-| Power cuts at 11 points | Simulated on the computer. On the ESP32, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed. A [test for each point by itself](contributing/scripts.md#a-stop-at-each-of-the-11-points) is there. Missing: its runs on the ESP32, without and with real cuts |
+| Power cuts at 11 points | Simulated on the computer. On the ESP32 in `micro`, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed, and [7 more](../../../../benchmarks/power-pulls-at-points-esp32.txt), each at [a point of its own](contributing/scripts.md#a-stop-at-each-of-the-11-points). Missing: many cuts at each point |
 | Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. A program that also asks the [power service](sdk/power.md) works in the emulator. Missing: its run on the ESP32 |
 | [Signed start](ota/signed-start.md), a switch in our bootloader | Works on the ESP32 in Micro. Missing there: updates and recovery with it on, Lite and Nano |
 | Secure boot of the chip | Not finished. [The software](../../../../proposals/secure-boot.md) works in the emulator. It needs a second board |
