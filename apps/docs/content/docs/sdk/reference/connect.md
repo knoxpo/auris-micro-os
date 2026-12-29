@@ -8,7 +8,7 @@ code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src
 
 These names are in the module `auris::connect`, with the feature `connect` of the package `auris`. That brings the feature `bluetooth` too. [Pairing with the code on the label](../../connect/pairing.md) shows how they work together, and [messages between a device and an app](../../../../../../docs/connect-messages.md) how a product makes its own messages.
 
-**No outside expert has reviewed the pairing and the sealing behind these names.** They have not run on a board or with a phone.
+**No outside expert has reviewed the pairing and the sealing behind these names.** They ran on the ESP32 only with a simulated phone and without the radio.
 
 `auris::connect::protocol` is the package `auris-protocol`: `Request`, `Reason`, `Role`, `State`, `Leases` and the other parts of the messages.
 
