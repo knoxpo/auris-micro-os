@@ -39,11 +39,13 @@ use crate::{Duration, Instant};
 /// What a source says.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading {
+    /// The time.
     pub utc: Utc,
     /// When that was right, so that waiting in a queue does not count.
     pub taken: Instant,
     /// How far off it can be.
     pub within: Duration,
+    /// Who says it.
     pub source: Source,
 }
 

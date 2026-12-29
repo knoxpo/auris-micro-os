@@ -10,15 +10,15 @@ These are in `auris::clock`. They exist in a program for the ESP32 when `auris.t
 
 ## Ask
 
-::api crates/auris/src/clock/device.rs now
+::api crates/auris/src/clock/device.rs now as clock::now
 
-::api crates/auris/src/clock/device.rs local
+::api crates/auris/src/clock/device.rs local as clock::local
 
-::api crates/auris/src/clock/device.rs at
+::api crates/auris/src/clock/device.rs at as clock::at
 
-::api crates/auris/src/clock/device.rs state
+::api crates/auris/src/clock/device.rs state as clock::state
 
-::api crates/auris/src/clock/device.rs changed
+::api crates/auris/src/clock/device.rs changed as clock::changed
 
 ::api crates/clock/src/utc.rs Utc
 
@@ -26,19 +26,19 @@ These are in `auris::clock`. They exist in a program for the ESP32 when `auris.t
 
 ::api crates/clock/src/utc.rs Weekday
 
-::api crates/auris/src/clock/mod.rs State
+::api crates/auris/src/clock/mod.rs State as clock::State
 
 ::api crates/clock/src/rules.rs Jump
 
 ## Set
 
-::api ports/esp32/start/src/clock.rs over_cable
+::api ports/esp32/start/src/clock.rs over_cable as clock::over_cable
 
-::api ports/esp32/start/src/clock.rs STACK
+::api ports/esp32/start/src/clock.rs STACK as clock::STACK
 
-::api crates/auris/src/clock/device.rs offer
+::api crates/auris/src/clock/device.rs offer as clock::offer
 
-::api crates/auris/src/clock/mod.rs Reading
+::api crates/auris/src/clock/mod.rs Reading as clock::Reading
 
 ::api crates/clock/src/rules.rs Source
 
@@ -48,9 +48,9 @@ These are in `auris::clock`. They exist in a program for the ESP32 when `auris.t
 
 ## Time zones
 
-::api crates/auris/src/clock/device.rs zone
+::api crates/auris/src/clock/device.rs zone as clock::zone
 
-::api crates/auris/src/clock/device.rs set_zone
+::api crates/auris/src/clock/device.rs set_zone as clock::set_zone
 
 ::api crates/clock/src/zone.rs Zone
 

@@ -196,30 +196,6 @@ if no shell answers or nobody knows if the command ran.",
         run: shell::run,
     },
     Command {
-        name: "time set",
-        about: "Give the device the time of this computer",
-        word: "",
-        details: "\
-Sends the time to the program that runs on the board, without a restart, and shows what the device
-did with it. `auris flash`, `auris monitor` and `auris shell` do this by themselves, so it is only
-for a device that runs already. The program needs `[services.clock]` in auris.toml, and the shell or
-a thread that calls `clock::over_cable`.",
-        options: &[PORT],
-        example: "auris time set",
-        run: clock::set,
-    },
-    Command {
-        name: "time zone",
-        about: "Print the time zone line for auris.toml",
-        word: "<place>",
-        details: "\
-Prints the line for a place such as Europe/Berlin, with its rule for summer time, from the database
-of this computer. Without <place>, it takes the time zone of this computer. It changes no file.",
-        options: &[],
-        example: "auris time zone Asia/Kolkata",
-        run: clock::zone,
-    },
-    Command {
         name: "board check",
         about: "Check what is wired to which pin",
         word: "<file>",
@@ -416,6 +392,30 @@ off. Needs the program openssl. No key is ever overwritten.",
         options: &[],
         example: "auris start-key",
         run: start_key::run,
+    },
+    Command {
+        name: "time set",
+        about: "Give the device the time of this computer",
+        word: "",
+        details: "\
+Sends the time to the program that runs on the board, without a restart, and shows what the device
+did with it. `auris flash`, `auris monitor` and `auris shell` do this by themselves, so it is only
+for a device that runs already. The program needs `[services.clock]` in auris.toml, and the shell or
+a thread that calls `clock::over_cable`.",
+        options: &[PORT],
+        example: "auris time set",
+        run: clock::set,
+    },
+    Command {
+        name: "time zone",
+        about: "Print the time zone line for auris.toml",
+        word: "<place>",
+        details: "\
+Prints the line for a place such as Europe/Berlin, with its rule for summer time, from the database
+of this computer. Without <place>, it takes the time zone of this computer. It changes no file.",
+        options: &[],
+        example: "auris time zone Asia/Kolkata",
+        run: clock::zone,
     },
     Command {
         name: "explain",

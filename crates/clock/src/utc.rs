@@ -9,10 +9,12 @@ pub(crate) const DAY_S: i64 = 86_400;
 pub struct Utc(u64);
 
 impl Utc {
+    /// From milliseconds since 1970, without leap seconds, as computers and phones count.
     pub const fn from_millis(millis: u64) -> Self {
         Self(millis)
     }
 
+    /// Milliseconds since 1970.
     pub const fn as_millis(self) -> u64 {
         self.0
     }
@@ -43,6 +45,7 @@ impl fmt::Debug for Utc {
     }
 }
 
+/// A day of the week.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weekday {
     Monday,
@@ -69,14 +72,19 @@ impl Weekday {
 /// What a clock and a calendar on the wall show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Local {
+    /// Such as 2026.
     pub year: u16,
     /// From 1.
     pub month: u8,
     /// From 1.
     pub day: u8,
+    /// The day of the week.
     pub weekday: Weekday,
+    /// From 0 to 23.
     pub hour: u8,
+    /// From 0 to 59.
     pub minute: u8,
+    /// From 0 to 59.
     pub second: u8,
 }
 

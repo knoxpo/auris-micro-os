@@ -77,8 +77,11 @@ pub enum Change {
 /// The time was set to another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Jump {
+    /// What the clock said before.
     pub from: Utc,
+    /// What it was set to, at the same moment.
     pub to: Utc,
+    /// Who set it.
     pub source: Source,
 }
 

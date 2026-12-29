@@ -47,6 +47,7 @@ impl fmt::Display for BadZone {
 }
 
 impl Zone {
+    /// No time zone, and no summer time.
     pub const UTC: Self = Self {
         normal: 0,
         summer: None,

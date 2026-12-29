@@ -167,7 +167,8 @@ export interface Known {
 const firstSentence = (text: string) =>
   (/^[\s\S]+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text).replace(/\s+/g, ' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
 
-const directive = /^::api(-inside)? (\S+) (\w+)(?: as (\w+))?((?:\n- [^\n]+)*)$/gm;
+// `as clock::now` is for a name that another module has too.
+const directive = /^::api(-inside)? (\S+) (\w+)(?: as ([\w:]+))?((?:\n- [^\n]+)*)$/gm;
 
 /** Write the items of a page out as Markdown, and note where each one is. */
 export function expandItems(body: string, path: string, known: Known[]) {
@@ -187,7 +188,7 @@ export function expandItems(body: string, path: string, known: Known[]) {
     const code = (text: string) => (text ? `\`\`\`rust\n${text}\n\`\`\`\n\n` : '');
     const text = explain({ ...item, name });
     const parts = [
-      `## \`${shown}\`\n\n${code(alias ? item.code.replace(name, alias) : item.code)}${text}\n\n[In the code](${relative(dirname(join(root, path)), join(root, file))}#L${item.line})`,
+      `## \`${shown}\`\n\n${code(alias && !alias.includes('::') ? item.code.replace(name, alias) : item.code)}${text}\n\n[In the code](${relative(dirname(join(root, path)), join(root, file))}#L${item.line})`,
       ...members.map((member) => `### \`${shown}::${member.name}\`\n\n${code(member.code)}${explain(member)}`),
     ];
     if (own.size) throw new Error(`${path} explains ${[...own.keys()]}, which ${name} does not have`);
@@ -217,7 +218,7 @@ export const expandIndex = (body: string, path: string, known: Known[], idOf: (p
 
 /** Everything that the `auris` package and the kernel hand out has to be on a reference page. */
 export function checkCoverage(known: Known[], texts: string) {
-  for (const file of ['crates/auris/src/lib.rs', 'crates/auris/src/wiring.rs', 'crates/auris/src/sleep/mod.rs', 'crates/auris/src/sleep/device.rs', 'crates/kernel/src/lib.rs']) {
+  for (const file of ['crates/auris/src/lib.rs', 'crates/auris/src/wiring.rs', 'crates/auris/src/sleep/mod.rs', 'crates/auris/src/sleep/device.rs', 'crates/auris/src/clock/mod.rs', 'crates/auris/src/clock/device.rs', 'crates/kernel/src/lib.rs']) {
     const code = linesOf(file).join('\n').replace(/#\[doc\(hidden\)\]\npub use[^;]+;/g, '');
     const names = [
       ...Array.from(code.matchAll(/^pub use \w+::(?:\w+::)*\{([^}]+)\};/gm), ([, list]) => list.split(',')).flat(),
@@ -226,7 +227,7 @@ export function checkCoverage(known: Known[], texts: string) {
       ...Array.from(code.matchAll(/^macro_rules! (\w+)/gm), ([, name]) => name),
     ].map((name) => name.trim().replace(/.* as /, '')).filter((name) => name && !name.startsWith('__'));
     for (const name of new Set(names))
-      if (!known.some((entry) => entry.name.replace(/^#\[auris::|[!\]]$/g, '') === name) && !texts.includes(`## \`${name}\``))
+      if (!known.some((entry) => entry.name.replace(/^#\[auris::|^clock::|[!\]]$/g, '') === name) && !texts.includes(`## \`${name}\``))
         throw new Error(`No reference page explains ${name} of ${file}`);
     // Whole packages and modules, such as `auris::embassy_time`.
     if (file !== 'crates/auris/src/lib.rs') continue;
