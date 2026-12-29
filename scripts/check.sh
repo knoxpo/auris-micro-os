@@ -31,6 +31,7 @@ host() {
     release_mode &&
     /usr/bin/python3 -I scripts/page_examples_test.py &&
     /usr/bin/python3 -I scripts/board_test.py &&
+    /usr/bin/python3 -I scripts/flash_file_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
     /usr/bin/python3 -I scripts/power_cuts_test.py &&
