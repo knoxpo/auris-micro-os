@@ -14,7 +14,7 @@ use auris::{
         protocol::auris::{Device as About, Reason, Request, Role},
     },
     embassy_futures::{
-        join::join4,
+        join::{join_array, join3},
         select::{Either, Either4, select, select4},
     },
     embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
@@ -216,7 +216,7 @@ impl<F: Future + Unpin> Future for CatchUnwind<F> {
     }
 }
 
-#[bluetooth::device(name = "Secured", connections = 2, remember)]
+#[bluetooth::device(name = "Secured", connections = crate::CONNECTIONS, remember)]
 pub struct Secured {
     connect: Connect,
 }
@@ -407,7 +407,8 @@ pub async fn device_with(
                     None => pending().await,
                 }
             };
-            join4(world.serve(), world.serve(), desk.keep(device), ends).await;
+            let phones = [(); crate::CONNECTIONS].map(|()| world.serve());
+            join3(join_array(phones), desk.keep(device), ends).await;
         };
         let work = async {
             work(&world).await;

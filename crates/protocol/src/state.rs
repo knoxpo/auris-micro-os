@@ -212,8 +212,13 @@ impl<R: Records, const RECORDS: usize, const BYTES: usize> State<R, RECORDS, BYT
 
     /// The connection is gone. Without this, its place stays taken.
     pub fn end(&mut self, phone: &Connection) {
+        self.end_connection(phone.id());
+    }
+
+    /// The same, if only the number of the connection is left.
+    pub fn end_connection(&mut self, connection: u32) {
         for place in &mut self.phones {
-            if place.as_ref().is_some_and(|p| p.connection == phone.id()) {
+            if place.as_ref().is_some_and(|p| p.connection == connection) {
                 *place = None;
             }
         }

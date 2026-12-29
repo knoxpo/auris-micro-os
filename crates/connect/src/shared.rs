@@ -102,6 +102,9 @@ where
     /// As [`Session::next`]. It also sends the phone what it does not have yet. **Call it until it gives
     /// [`Next::Ended`]:** only then the leases of this phone end with its connection, and its place is free.
     ///
+    /// If the program drops the session before that, this phone keeps its place, and a lease lasts until its time is up. Both
+    /// end at the latest when another phone gets the same place at the desk.
+    ///
     /// It can be given up while it waits, and nothing gets lost.
     pub async fn next<'p>(&self, session: &mut Session<'_, 'p>) -> Next<'p> {
         let Some(at) = session.seat else {
@@ -110,12 +113,19 @@ where
         };
         let connection = session.connection.id();
         self.now(|now| {
-            let seat = &mut now.seats[at];
-            if seat.connection != connection {
-                *seat = Seat {
-                    connection,
-                    ..Seat::EMPTY
-                };
+            let before = now.seats[at].connection;
+            if before == connection {
+                return;
+            }
+            now.seats[at] = Seat {
+                connection,
+                ..Seat::EMPTY
+            };
+            // The program has dropped that session before its end.
+            if before != 0 {
+                now.state.end_connection(before);
+                now.leases.end_connection(before);
+                self.leases.signal(());
             }
         });
         loop {
@@ -162,7 +172,10 @@ where
     /// If the program does the command later, it asks [`allow`](Self::allow) right before that.
     pub fn receive<'s, C: Requests<'s>>(&self, session: &'s mut Session) -> Option<Asked<'s, C>> {
         let id = session.connection.id();
-        let at = session.seat?;
+        let Some(at) = session.seat else {
+            // It gets its Welcome and refusals like any other. Its message has to go, or `next` would give it for ever.
+            return session.receive(|_| None);
+        };
         let holds = |scope| self.now(|now| now.leases.holds(id, scope, now_ms()));
         session.receive_and(holds, |phone, ticket, request| {
             self.now(|now| {

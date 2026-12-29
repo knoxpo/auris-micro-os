@@ -14,7 +14,8 @@ use auris::{
             auris::{Device as About, Reason, Request, Role},
         },
     },
-    embassy_futures::select::{Either, select},
+    embassy_futures::select::{Either3, select3},
+    embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal},
     embassy_time::{Instant, Timer},
 };
 
@@ -35,6 +36,20 @@ use messages::{
 
 /// The longest lease here.
 pub const LEASE_MS: u16 = 2_000;
+
+/// What a phone without a proof may not do, whatever the state is: who the device is, its name, the other phones, the
+/// state, the lease, giving it back, and the commands of the product.
+pub const FORBIDDEN: [(u8, u8, &[u8]); 9] = [
+    (1, 2, &[]),
+    (1, 3, &[1, b'x']),
+    (1, 4, &[]),
+    (2, 1, &[0; 8]),
+    (3, 1, &[1, 0xD0, 7]),
+    (3, 2, &[1]),
+    (0x40, 1, &[50]),
+    (0x40, 2, &[1]),
+    (0x40, 3, &[1, b'x']),
+];
 
 /// A command that was done, or that a phone has sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +86,8 @@ pub struct Fan {
     /// Commands whose lease was over when their turn came.
     pub too_late: Cell<u32>,
     random: RefCell<Rng>,
+    /// The program leaves the loop of one phone, and drops the session before its end.
+    pub leaves: Signal<NoopRawMutex, ()>,
 }
 
 struct Waiting {
@@ -95,6 +112,7 @@ impl Fan {
             waiting: Cell::new(0),
             too_late: Cell::new(0),
             random: RefCell::new(random),
+            leaves: Signal::new(),
         };
         fan.set(&Speed { level: 0 });
         fan.set(&Title { title: "fan" });
@@ -143,7 +161,13 @@ impl Fan {
             let mut session = connect.session(phone, messages::VERSION, desk);
             // This program does some of the commands a little later.
             let mut waiting = VecDeque::<Waiting>::new();
+            let mut rounds = (Instant::now(), 0);
             let ended = loop {
+                if rounds.0 != Instant::now() {
+                    rounds = (Instant::now(), 0);
+                }
+                rounds.1 += 1;
+                assert!(rounds.1 < 1_000, "the program goes round without waiting");
                 if session.has_room() && waiting.front().is_some_and(|w| w.at <= Instant::now()) {
                     let next = waiting.pop_front().unwrap();
                     let Waiting { ticket, what, .. } = next;
@@ -172,10 +196,11 @@ impl Fan {
                         _ => pending().await,
                     }
                 };
-                match select(self.now.next(&mut session), due).await {
-                    Either::First(Next::Message) => {}
-                    Either::First(Next::Ended(ended)) => break ended,
-                    Either::First(Next::Sent | Next::Write(_)) | Either::Second(()) => continue,
+                match select3(self.now.next(&mut session), due, self.leaves.wait()).await {
+                    Either3::First(Next::Message) => {}
+                    Either3::First(Next::Ended(ended)) => break Some(ended),
+                    Either3::First(Next::Sent | Next::Write(_)) | Either3::Second(()) => continue,
+                    Either3::Third(()) => break None,
                 }
                 let (ticket, what) = match self.now.receive::<Command>(&mut session) {
                     None => continue,
@@ -209,6 +234,10 @@ impl Fan {
                     is_late: ms > 0 || !waiting.is_empty(),
                     at: Instant::now() + auris::embassy_time::Duration::from_millis(ms),
                 });
+            };
+            let Some(ended) = ended else {
+                self.waiting.update(|n| n - waiting.len());
+                continue;
             };
             assert_eq!(session.connection().role(), Role::None);
             for Waiting { ticket, what, .. } in waiting {

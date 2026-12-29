@@ -16,7 +16,7 @@ use auris::{
 
 use super::{
     device::{CUT_AFTER, Disk, World, air, device_with, pause},
-    fan::{Done, Fan, LEASE_MS},
+    fan::{Done, FORBIDDEN, Fan, LEASE_MS},
     flash::{Damage, Rng},
     kept::Kept,
     phone::{App, No, REPLY, User, no},
@@ -26,19 +26,6 @@ use super::{
 const BREAKS: u32 = 200;
 /// The place of the phone that has never paired.
 const STRANGER: usize = 3;
-/// What a phone without a proof may not do, whatever the state is: who the device is, its name, the other phones, the
-/// state, the lease, giving it back, and the commands of the product.
-const FORBIDDEN: [(u8, u8, &[u8]); 9] = [
-    (1, 2, &[]),
-    (1, 3, &[1, b'x']),
-    (1, 4, &[]),
-    (2, 1, &[0; 8]),
-    (3, 1, &[1, 0xD0, 7]),
-    (3, 2, &[1]),
-    (0x40, 1, &[50]),
-    (0x40, 2, &[1]),
-    (0x40, 3, &[1, b'x']),
-];
 
 /// How a break came, for the table at the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -124,7 +111,8 @@ async fn needs_a_new_lease(phone: &Remote, done: &Done) {
     assert_eq!(phone.counts.get().refused, before + 1);
 }
 
-/// Somebody connects who has never paired, encrypts, and asks for everything, before Hello, after it and after a wrong proof.
+/// Somebody connects who has never paired, encrypts, and asks for everything, after Hello and after a wrong proof. It goes on
+/// until the phone beside it is ready.
 async fn stranger(world: &World<'_, '_>, beside: &Remote, seen: &RefCell<Seen>) {
     let person = User::new(9);
     // Without the button, not even Bluetooth lets it in. The button may have been pressed a moment ago for somebody else.
@@ -155,6 +143,18 @@ async fn stranger(world: &World<'_, '_>, beside: &Remote, seen: &RefCell<Seen>) 
                 key: [9; 32],
             };
             assert_eq!(app.phone_key_of(&kept).await, no(Reason::NotProved));
+        }
+        for (group, kind, fields) in FORBIDDEN.into_iter().cycle() {
+            stages.push(beside.get());
+            let refused = app.asks(group, kind, fields).await;
+            assert_eq!(
+                refused,
+                Ok(Reason::NotProved as u8),
+                "beside: {group} {kind}"
+            );
+            if beside.get() == Stage::Ready {
+                break;
+            }
         }
         // If the device had sent it anything else, such as a record, `asks` would have failed.
         stages
@@ -215,6 +215,10 @@ async fn one_run(
                 if rng.below(2) == 0 {
                     other.on.set(false);
                     until("it leaves", 5_000, || other.stage.get() == Stage::Away).await;
+                    if other.role == Role::User && rng.below(2) == 0 {
+                        other.user.forget_app();
+                        other.label.set(true);
+                    }
                 }
                 stranger(world, other, seen).await;
             }
@@ -343,6 +347,7 @@ pub async fn run() {
     .await;
     disk = a_phone_stops_listening(disk, &phones[0], done).await;
     disk = a_lease_is_taken_when_it_ends(disk, &phones[0], done).await;
+    disk = a_program_drops_its_sessions(disk, &phones[0], done).await;
     let seen = RefCell::new(Seen::default());
     let mut runs = 0;
     while seen.borrow().breaks < BREAKS {
@@ -367,7 +372,15 @@ pub async fn run() {
         return;
     }
     // Nothing here is worth much if it never happened. With other numbers, something rare can be missing.
-    for stage in [Stage::Proof, Stage::Ready] {
+    for stage in [
+        Stage::Away,
+        Stage::Encryption,
+        Stage::Hello,
+        Stage::Proof,
+        Stage::Label,
+        Stage::Sync,
+        Stage::Ready,
+    ] {
         assert!(
             seen.stranger_beside.contains_key(&stage),
             "beside a phone in {stage:?}"
@@ -489,6 +502,50 @@ async fn a_lease_is_taken_when_it_ends(disk: Disk, phone: &Remote, done: &'stati
     })
     .await;
     assert!(is_done);
+    disk
+}
+
+/// The program leaves the loop of a phone early, more often than there are places. Nothing of that phone may stay.
+async fn a_program_drops_its_sessions(disk: Disk, phone: &Remote, done: &'static Done) -> Disk {
+    let fan: &'static Fan = Box::leak(Box::new(Fan::new(Rng(1), done)));
+    let gets = async |app: &App<'_>, what: [u8; 2]| loop {
+        let message = app.message().await.unwrap();
+        if message[..2] == what {
+            return;
+        }
+        assert_eq!(message[0], 0x41, "instead of {what:?}: {message:?}");
+    };
+    let (disk, is_done) = device_with(disk, air(), Some(fan), async |world| {
+        for n in 0..4 {
+            let talk = async |app: &App<'_>| {
+                app.start().await.unwrap();
+                pause(1).await;
+                assert!(
+                    !fan.motor.get(),
+                    "the phone has gone, and the motor goes on"
+                );
+                app.phone_key().await.unwrap();
+                app.throw(2, 1, &[0; 8]).unwrap();
+                gets(app, [2, 129]).await;
+                if n == 3 {
+                    return;
+                }
+                let [low, high] = LEASE_MS.to_le_bytes();
+                app.throw(3, 1, &[1, low, high]).unwrap();
+                gets(app, [3, 129]).await;
+                app.throw(0x40, 1, &[50]).unwrap();
+                gets(app, [0x40, 129]).await;
+                assert!(fan.motor.get());
+                fan.leaves.signal(());
+                until("the end", 1_000, || !app.is_connected()).await;
+            };
+            phone.user.meet(world, 1, talk).await;
+        }
+    })
+    .await;
+    assert!(is_done);
+    assert_eq!(fan.ends.take(), [EndedBy::Connection; 3]);
+    done.0[0].borrow_mut().clear();
     disk
 }
 

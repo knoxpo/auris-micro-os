@@ -687,7 +687,7 @@ impl<'p> Session<'_, 'p> {
     }
 }
 
-/// Dropping a session ends it like anything else.
+/// Dropping a session ends its connection. [`Shared`] hears of that only later, see [`Shared::next`].
 impl Drop for Session<'_, '_> {
     fn drop(&mut self) {
         self.end(Ended::Disconnected(Left::UNKNOWN));

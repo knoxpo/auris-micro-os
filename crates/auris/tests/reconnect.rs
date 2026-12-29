@@ -17,6 +17,9 @@ mod world;
 
 use world::{aes, device, fan, flash, kept, person, phone};
 
+/// How many phones the device serves at once.
+const CONNECTIONS: usize = 2;
+
 #[auris::task]
 async fn all() {
     breaks::run().await;
