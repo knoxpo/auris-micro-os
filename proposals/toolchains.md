@@ -12,6 +12,10 @@ The owner asked for this:
 - Nothing central decides. Each computer can override what is used.
 - One computer may have many versions, another one fixed version for everything.
 
+The owner named ESP32, RISC-V, Arduino, Rust, Python and C as examples. **This plan does not do all of them.** It covers the
+ESP32 compiler and espflash now, and RISC-V later. **C means only the GCC that comes with the ESP32 compiler. Arduino and
+Python are only an idea**, and nothing is planned for them. The [table of kinds](#which-kinds-and-when) says why.
+
 ## In short
 
 1. Auris installs each version into its own folder, in `~/.auris`. It never writes into a folder that it did not make.
@@ -43,6 +47,10 @@ Read in rustup 1.29.0 and espup 0.19.0. These points shape the plan:
 - espup always installs into `$RUSTUP_HOME/toolchains/<name>`.
 - The version of the ESP32 compiler does not say which GCC comes with it. espup has its own default, 16.1.0_20260609.
   GCC links every program, so it is part of what makes an image. Today, Auris does not pin it.
+- One toolchain can hold several GCC folders, as `xtensa-esp-elf/esp-16.1.0_20260609` and `esp-17.0.0_1`. Today Auris takes
+  the last one by name, which is not always the pinned one.
+- espup calls rustup, and rustup may install a missing toolchain when it is called.
+- espup writes a file with settings for the shell, `~/export-esp.sh`. It names the folders of one compiler only.
 - On Windows, espup changes `PATH`, `LIBCLANG_PATH` and `CLANG_PATH` of the user, in the registry. That can
   affect other ESP32 projects too.
 
@@ -65,6 +73,10 @@ These rules protect everything else:
 - A folder gets its name only when it is complete. `espflash` does that today. For the compiler, espup gets a
   temporary `RUSTUP_HOME` inside `~/.auris`, and the finished folder is then moved.
 - A link in rustup is made only if the name is free, or if it already leads into `~/.auris`. Otherwise `setup` stops.
+- espup runs in its temporary folder, with `RUSTUP_AUTO_INSTALL=0`. So no `rust-toolchain.toml` nearby counts, and rustup
+  installs nothing by itself.
+- Auris keeps no file with settings for the shell. The one of espup goes into the temporary folder and is deleted with it.
+  `scripts/env.sh` sets `PATH` from the chosen compiler, and loads no such file from the home folder.
 - One `setup` at a time. A second one waits for a lock file. Today it would delete the download of the first.
 - rustup itself is there once. Auris installs it only if there is none, and never updates it.
 
@@ -90,6 +102,13 @@ After an update of the Auris release, the project still names the old compiler. 
 
 `auris build` checks the version that a tool reports, and that of GCC, before every build. A right name with a wrong
 content does not pass.
+
+**Which GCC.** With a pin, `auris` looks for the folder with the name of the pinned GCC, and then asks that GCC for its version.
+Another GCC beside it does not count. Only an override that names no GCC takes the newest one.
+
+**When a tool changes.** Cargo rebuilds when the Rust compiler changes, but it does not know the GCC. After a change of only
+the GCC, it would keep the old C code and the old link. So `auris build` stores in the target folder which tools made it. If
+they are others now, it says so, and builds everything for the ESP32 again.
 
 ## What wins
 
@@ -133,7 +152,10 @@ is often there by accident.
 - **A path counts as an override** even if the version is right. Nobody has compared that file.
 - **`auris ota sign`** prints the tools and writes them to `<product>-<version>.tools.json` beside the release. The
   signed file keeps its format. With `--file` nobody knows the tools, and it says that.
-- **`scripts/same_image_test.sh`** refuses to record or check with an override.
+- **`flash --no-build` and `ota sign --no-build`** use an image that is there. The tools are stored with it, so these two
+  show and sign the ones that made it. If the choice is another one now, they say so.
+- **`scripts/same_image_test.sh`** takes the pinned version, and no override can reach it. `check` also builds the `auris` of an
+  older commit, which knows only the name `esp`. That one gets its own `RUSTUP_HOME`, where `esp` leads to the pinned copy.
 
 ## Commands
 
@@ -167,7 +189,8 @@ rustup reads `rust-toolchain.toml`, so Cargo and rust-analyzer find the pinned c
 it away. It never replaces one that somebody else has set there, but says so. For a path, it first makes a link in rustup.
 
 **The linker.** Cargo finds the GCC only in `PATH`. With two versions, that can be the wrong one. rustc also looks in a
-folder inside its own toolchain, `lib/rustlib/<computer>/bin`. A short script there starts the GCC of the same version.
+folder inside its own toolchain, `lib/rustlib/<computer>/bin`. A short script there starts the GCC of the same version. It names
+the exact folder of that GCC, and finds it from its own place, so a copy of the folder elsewhere uses its own GCC.
 Auris writes it into its own copies on macOS and Linux. For a link to `esp`, and on Windows, `PATH` still decides.
 A build script that compiles C by plain Cargo needs `PATH` everywhere. `auris build` needs none of this.
 
@@ -203,7 +226,10 @@ others can only read, and they run `auris tools use esp32-compiler@/opt/auris/to
 | macOS on Intel, Windows on ARM | As today: no ESP32 compiler, or not chosen yet |
 
 **Uninstalling Auris** today leaves the compiler. Then it also removes the folders that have the file `auris-tool.toml`, and the
-links and overrides that lead to them. Deleting `~/.auris` by hand works as well, but also deletes private keys. Dead links stay in rustup then, and harm nothing.
+links and overrides in rustup that lead to them. Deleting `~/.auris` by hand is worse. It also deletes private keys, and
+leaves the links and overrides in rustup. A dead link alone harms nothing. **But an override that names one stops plain Cargo
+in that folder.** `rustup override list` shows them. `rustup override unset --path <folder>` removes one, also if the project is
+still there. `rustup override unset --nonexistent` is only for projects that are gone.
 
 ## Which kinds, and when
 
@@ -235,7 +261,14 @@ three commands, the lines in `build`, `doctor` and the report, the scripts, the 
 - One test for each line of the table shows that it wins over the next one, and that `build`, `doctor` and the report say so.
 - An older project with `channel = "esp"` builds as before, with a right and with a wrong `esp`.
 - Plain `cargo build` uses the pinned compiler and its GCC, with an empty `PATH` beside rustup and the system.
-- `scripts/same_image_test.sh` gives the same hashes as before.
+- `scripts/same_image_test.sh` gives the same hashes as before, also with `check` against an older commit.
+- Only the GCC changes inside a linked `esp`. The next build without cleaning gives the same image as a clean one, with C code in it.
+- With two GCC folders in one `esp`, the pinned one is used, and not the last by name.
+- A finished copy in another folder, with a space in its path, links with its own GCC.
+- With a file `~/export-esp.sh` that names another compiler, the scripts still use the pinned one.
+- espup is started with `RUSTUP_AUTO_INSTALL=0` and in the temporary folder.
+- Uninstalling removes the overrides in rustup that lead to a removed compiler, and no others.
+- `flash --no-build` and `ota sign --no-build` show the tools that made the image, after the choice was changed.
 - The setup test on GitHub's computers passes on Linux and Windows. On Windows the three values are as before.
 
 Stand-ins do for most tests. Two really different compilers need a computer where a second one may be downloaded.
