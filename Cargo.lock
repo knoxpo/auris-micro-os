@@ -1168,6 +1168,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-second-core-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-crash",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+]
+
+[[package]]
 name = "example-esp32-signature-test"
 version = "0.1.0-preview.1"
 dependencies = [

@@ -9,6 +9,8 @@ publish.workspace = true
 [features]
 # Records how long critical sections last. Costs time in each one.
 measure = []
+# Core 1 runs one function of the program, without the kernel. Costs time in each critical section.
+second-core = ["auris-chip-esp32/second-core", "auris-runtime-esp32/second-core"]
 
 [lib]
 test = false

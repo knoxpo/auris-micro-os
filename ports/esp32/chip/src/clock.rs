@@ -89,6 +89,11 @@ pub fn set(speed: Speed) {
     cpu::masked(|| {
         // In here, so that no other thread can switch the radio on in between.
         assert!(!radio::is_on(), "the radio needs the clock as it is");
+        #[cfg(feature = "second-core")]
+        assert!(
+            !crate::second_core::is_released(),
+            "set the clock before core 1 starts"
+        );
         // SAFETY: `switch` runs from RAM, and nothing else runs meanwhile. The settings are the
         // ones that this chip needs with a 40 MHz crystal.
         unsafe { switch(&settings) }

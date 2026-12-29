@@ -32,6 +32,8 @@ pub mod cpu;
 pub mod flash;
 #[cfg(target_arch = "xtensa")]
 pub mod radio;
+#[cfg(all(target_arch = "xtensa", feature = "second-core"))]
+pub mod second_core;
 #[cfg(target_arch = "xtensa")]
 pub mod second_timer;
 #[cfg(target_arch = "xtensa")]

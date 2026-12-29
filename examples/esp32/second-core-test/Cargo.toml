@@ -1,0 +1,29 @@
+[package]
+name = "example-esp32-second-core-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-second-core-test"
+test = false
+bench = false
+
+[features]
+# Each of these puts one mistake into the program. `scripts/check.sh` checks that it does not compile.
+mistake-thread = []
+mistake-lock = []
+mistake-context = []
+mistake-end = []
+mistake-stack = []
+mistake-cell = []
+
+[dependencies]
+auris-boot.workspace = true
+auris-crash.workspace = true
+auris-kernel.workspace = true
+auris-kernel-esp32 = { workspace = true, features = ["second-core"] }
+auris-chip-esp32.workspace = true
+auris-runtime-esp32.workspace = true

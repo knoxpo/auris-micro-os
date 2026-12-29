@@ -103,10 +103,11 @@ extern "C" fn auris_start() -> ! {
     auris_main()
 }
 
+const NO_ACCESS: u32 = 15;
+
 /// Makes the processor refuse the upper half of all addresses, where the ESP32 has nothing.
 /// The ROM has already done this for the lowest 512 MiB, which covers null pointers.
 fn forbid_empty_addresses() {
-    const NO_ACCESS: u32 = 15;
     // The processor sets access for blocks of 512 MiB. These hold no memory or registers.
     for block in [0x8000_0000u32, 0xA000_0000, 0xC000_0000, 0xE000_0000] {
         // SAFETY: nothing uses these addresses, so taking away access changes nothing else.
@@ -127,6 +128,8 @@ fn forbid_empty_addresses() {
 pub fn on_panic(info: &PanicInfo) -> ! {
     // SAFETY: masks all interrupts, for good.
     unsafe { asm!("rsil {0}, 5", out(reg) _) };
+    #[cfg(feature = "second-core")]
+    auris_chip_esp32::second_core::take_over();
     pin::outputs_off();
     // In case the message never gets out.
     watchdog::start(2);
@@ -137,3 +140,7 @@ pub fn on_panic(info: &PanicInfo) -> ! {
     Console::flush();
     watchdog::reset()
 }
+
+// Here, because the lines above it stay the same then, and so do the messages of a program without it.
+#[cfg(feature = "second-core")]
+pub mod second_core;

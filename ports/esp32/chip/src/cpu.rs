@@ -11,9 +11,21 @@ pub fn cycles() -> u32 {
     n
 }
 
+/// Which core runs this: 0 or 1.
+#[cfg(feature = "second-core")]
+#[inline(always)]
+pub fn number() -> usize {
+    let id: u32;
+    // SAFETY: only reads a register. The two cores have the numbers CDCD and ABAB, so this bit differs.
+    unsafe { asm!("rsr.prid {0}", out(reg) id, options(pure, nomem, nostack)) };
+    (id >> 13 & 1) as usize
+}
+
 /// Runs `work` with every interrupt of level 1 to 5 masked. Keep it to a few instructions.
 #[inline(always)]
 pub fn masked<R>(work: impl FnOnce() -> R) -> R {
+    #[cfg(feature = "second-core")]
+    crate::second_core::only_core_0();
     let state: u32;
     // SAFETY: masks interrupts and puts the old state back. The compiler must assume that memory
     // changes at both, so it moves no access out of `work`.
@@ -28,6 +40,8 @@ pub fn masked<R>(work: impl FnOnce() -> R) -> R {
 /// Returns the state for [`restore`].
 #[inline(always)]
 pub fn mask() -> u32 {
+    #[cfg(feature = "second-core")]
+    crate::second_core::only_core_0();
     let state: u32;
     // SAFETY: as in `masked`.
     unsafe { asm!("rsil {0}, 3", out(reg) state) };

@@ -61,19 +61,40 @@ _start:
     callx4  a2
     .size _start, . - _start
 
+    // Loads the place of the fault record of this core. Core 1 has it at the top of the stack that its ROM
+    // used. No program uses that memory.
+    .macro auris_fault_place to
+    .if     {second_core}
+    rsr.prid \\to
+    bbci    \\to, 13, .Lauris_core_0\\@
+    l32r    \\to, .Lauris_fault_record_1
+    j       .Lauris_placed\\@
+    .endif
+.Lauris_core_0\\@:
+    l32r    \\to, .Lauris_fault_record
+.Lauris_placed\\@:
+    .endm
+
     // Reports the exception. Expects the kind in a0, the code address in EXCSAVE3 and the
     // a0 of the program in EXCSAVE1. The layout is that of `Fault`.
     .section .rwtext.auris_fault,\"ax\",@progbits
     .literal .Lauris_fault_record, _fault_stack_top - {fault_size}
+    .if     {second_core}
+    .literal .Lauris_fault_record_1, 0x3FFE7DC0 - {fault_size}
+    .endif
     .literal .Lauris_fault_state, {running} + 5
+    .if     {second_core}
+    .literal .Lauris_fault_rust, auris_fault_on_two_cores
+    .else
     .literal .Lauris_fault_rust, auris_fault_report
+    .endif
     .literal .Lauris_cache_control, 0x3FF00040
     .global auris_fault
     .p2align 2
     .type auris_fault,@function
 auris_fault:
     wsr.excsave2 a0
-    l32r    a0, .Lauris_fault_record
+    auris_fault_place a0
     s32i    a1, a0, 4
     s32i    a2, a0, 8
     s32i    a3, a0, 12
@@ -101,7 +122,12 @@ auris_fault:
     s32i    a2, a0, 76
     rsr.excvaddr a2
     s32i    a2, a0, 80
-    // Flash access turns the cache off, and the report runs from flash.
+    // Flash access turns the cache off, and the report runs from flash. Core 1 stands still then, so
+    // it has no fault with its cache off.
+    .if     {second_core}
+    rsr.prid a2
+    bbsi    a2, 13, .Lauris_cache_is_on
+    .endif
     l32r    a3, .Lauris_cache_control
     l32i    a2, a3, 0
     movi    a4, 8
@@ -109,13 +135,14 @@ auris_fault:
     s32i    a2, a3, 0
     memw
     l32i    a2, a3, 0           // waits until the write has arrived
+.Lauris_cache_is_on:
     auris_forget_windows
-    l32r    a1, .Lauris_fault_record    // the stack grows down from the record
+    auris_fault_place a1        // the stack grows down from the record
     movi    a0, 0
     l32r    a2, .Lauris_fault_state
     wsr.ps  a2
     rsync
-    l32r    a6, .Lauris_fault_record    // the first argument of a function called with callx4
+    auris_fault_place a6        // the first argument of a function called with callx4
     l32r    a2, .Lauris_fault_rust
     callx4  a2
     .size auris_fault, . - auris_fault
@@ -235,7 +262,12 @@ auris_vectors:
     wsr.excsave3 a0
     j       auris_interrupt_3
     .org 0x200
+    .if     {second_core}       // only core 1 has an interrupt of this level
+    wsr.excsave4 a0
+    j       auris_park
+    .else
     auris_report_vector epc4, 4
+    .endif
     .org 0x240
     auris_report_vector epc5, 5
     .org 0x280                  // debug
@@ -263,4 +295,5 @@ auris_vectors:
     running = const RUNNING,
     fault_size = const size_of::<crate::fault::Fault>(),
     double = const crate::fault::DOUBLE,
+    second_core = const cfg!(feature = "second-core") as u32,
 );

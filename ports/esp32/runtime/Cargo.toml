@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Core 1, see `auris-kernel-esp32`.
+second-core = ["auris-chip-esp32/second-core"]
+
 [lib]
 test = false
 doctest = false

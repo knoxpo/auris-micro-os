@@ -43,14 +43,24 @@ impl Source {
     #[cfg(target_arch = "xtensa")]
     pub unsafe fn connect(self, line: u32) {
         const LINE_OF_SOURCE_0: usize = 0x3FF0_0104;
+        #[cfg(feature = "second-core")]
+        crate::second_core::only_core_0();
         // SAFETY: each source has its own register, and only this module makes sources.
         unsafe { crate::reg::write(LINE_OF_SOURCE_0 + 4 * self.0 as usize, line) };
+    }
+
+    /// Its place in the table of routes.
+    #[cfg(all(target_arch = "xtensa", feature = "second-core"))]
+    pub(crate) fn number(self) -> usize {
+        self.0 as usize
     }
 
     /// The register of a software request.
     #[cfg(target_arch = "xtensa")]
     #[inline(always)]
     fn request(self) -> usize {
+        #[cfg(feature = "second-core")]
+        crate::second_core::only_core_0();
         debug_assert!(Self::SOFTWARE.contains(&self));
         0x3FF0_00DC + 4 * (self.0 & 3) as usize
     }

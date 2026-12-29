@@ -3,7 +3,9 @@
 
 use crate::reg;
 
+#[cfg(not(feature = "second-core"))]
 const OPTIONS0: usize = 0x3FF4_8000;
+#[cfg(not(feature = "second-core"))]
 const SYSTEM_RESET: u32 = 1 << 31;
 const CONFIG0: usize = 0x3FF4_808C;
 const STAGE0_TIMEOUT: usize = 0x3FF4_8090;
@@ -69,6 +71,14 @@ pub fn stop_rom_timer() {
 }
 
 /// Resets the chip now.
+#[cfg(feature = "second-core")]
+pub fn reset() -> ! {
+    crate::second_core::take_over();
+    crate::second_core::restart()
+}
+
+/// Resets the chip now.
+#[cfg(not(feature = "second-core"))]
 pub fn reset() -> ! {
     // A short watchdog would do it too, but it stays armed and fires again before the
     // bootloader runs. This one only counts if the reset below fails.
