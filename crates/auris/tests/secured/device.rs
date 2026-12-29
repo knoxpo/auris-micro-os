@@ -2,6 +2,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    future::pending,
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::atomic::{AtomicU64, Ordering::SeqCst},
 };
@@ -63,6 +64,7 @@ impl Disk {
     }
 
     fn done(&mut self, result: Result<(), PowerCut>) -> Result<(), PowerCut> {
+        sim::busy(FLASH_US.load(SeqCst));
         if result.is_err() && self.sim.left.is_some() {
             resume_unwind(Box::new(PowerCut));
         }
@@ -118,6 +120,10 @@ static PRESSED: Wake<()> = Signal::new();
 static RESET: Wake<()> = Signal::new();
 static RESET_DONE: Wake<()> = Signal::new();
 static NEWS: std::sync::Mutex<Vec<News>> = std::sync::Mutex::new(Vec::new());
+/// How long flash needs for each write and each erase, in microseconds.
+pub static FLASH_US: AtomicU64 = AtomicU64::new(0);
+/// The door gets no time for so long after its next step, once. For example because a thread between works.
+pub static LATE_US: AtomicU64 = AtomicU64::new(0);
 static RANDOM: AtomicU64 = AtomicU64::new(1);
 
 /// The same numbers each time, but none twice.
@@ -174,9 +180,13 @@ async fn door(desk: &'static Desk, disk: &mut Disk) -> Result<(), ()> {
         let step = AssertUnwindSafe(|| door.step(&mut storage, disk, random));
         let before = Instant::now();
         let news = catch_unwind(step).map_err(cut)?;
-        assert_eq!(before, Instant::now(), "only this takes time here");
+        let took = before.elapsed().as_micros();
+        assert!(
+            took == 0 || FLASH_US.load(SeqCst) > 0,
+            "only this takes time here"
+        );
         NEWS.lock().unwrap().extend(news);
-        sim::busy(PIECE_US);
+        sim::busy(PIECE_US + LATE_US.swap(0, SeqCst));
     }
 }
 
@@ -213,6 +223,9 @@ pub struct World<'w, 'd> {
     ended: RefCell<Vec<Ended>>,
     /// The program sends a reading every 20 milliseconds.
     pub reads: Cell<bool>,
+    /// The program only waits for the session, as in the example `connect`. Otherwise it looks at other things every 20
+    /// milliseconds, and gives up what the session waits for.
+    pub only_waits: Cell<bool>,
     /// The program does not call the session of these connections any more.
     pub sleeps: Cell<bool>,
     /// The same for the connections of users only.
@@ -262,7 +275,13 @@ impl World<'_, '_> {
                 {
                     Timer::after_millis(1).await;
                 }
-                let next = match select(session.next(), Timer::after_millis(20)).await {
+                let other = async {
+                    match self.only_waits.get() {
+                        true => pending().await,
+                        false => Timer::after_millis(20).await,
+                    }
+                };
+                let next = match select(session.next(), other).await {
                     Either::First(next) => next,
                     Either::Second(()) => {
                         if self.reads.get() {
@@ -342,6 +361,7 @@ pub async fn device(
             did: RefCell::default(),
             ended: RefCell::default(),
             reads: Cell::new(false),
+            only_waits: Cell::new(false),
             sleeps: Cell::new(false),
             sleeps_for_users: Cell::new(false),
         };

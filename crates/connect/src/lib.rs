@@ -7,8 +7,9 @@
 //! - The [`Desk`] is where the two meet.
 //!
 //! A phone that has proved nothing gets only Welcome, the parts of its proof and refusals. After at most 95 seconds, the
-//! device ends its connection. If the phone does not confirm that, it keeps its place for up to 32 seconds more. After
-//! the proof of the label code, or of the key from it, the phone has its role, and every message is sealed both ways.
+//! device ends its connection. If the door works on a question of this phone just then, it ends with the answer. If the
+//! phone does not confirm the end, it keeps its place for up to 32 seconds more. After the proof of the label code, or of
+//! the key from it, the phone has its role, and every message is sealed both ways.
 //!
 //! **No outside expert has reviewed the proofs, the sealing or how they are joined here.** Do not rely on them before
 //! somebody has.
@@ -38,7 +39,7 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
 
 pub use desk::Desk;
-use desk::{Ask, Reply, What};
+use desk::{Ask, Bytes, Said, What};
 pub use door::{Door, News};
 use sending::{Failed, Line, Sending};
 
@@ -246,11 +247,12 @@ impl<'p> Session<'_, 'p> {
     /// then the next call goes on. Nothing gets lost.
     pub async fn next(&mut self) -> Next<'p> {
         loop {
+            // First, because the phone may be in now.
+            self.hear_the_door();
             // Also for a phone that never stops writing.
             if self.deadline().is_some_and(|end| Instant::now() >= end) {
                 self.end(Ended::TooSlow(self.progress.stage));
             }
-            self.hear_the_door();
             if self.connection.has_ended() {
                 self.end(Ended::Broken);
             }
@@ -315,18 +317,16 @@ impl<'p> Session<'_, 'p> {
             true => &message[SEAL_START..message.len() - SEAL_END],
             false => message,
         };
-        let (ticket, what) = match self.connection.receive(message, holds) {
+        let (ticket, what, bytes) = match self.connection.receive(message, holds) {
             Received::Prove(ticket, proof) => {
                 // A longer one is no part of a proof. Nothing is, if it is empty.
-                let proof = heapless::Vec::from_slice(proof).unwrap_or_default();
-                (ticket, What::Prove(proof))
+                (ticket, What::Prove, Bytes::new(proof))
             }
             Received::Auris(ticket, Request::SetName(SetName { name })) => {
-                let name = name.try_into().unwrap_or_default();
-                (ticket, What::SetName(name))
+                (ticket, What::SetName, Bytes::new(name.as_bytes()))
             }
             Received::Auris(ticket, Request::ForgetOthers(ForgetOthers)) => {
-                (ticket, What::ForgetOthers)
+                (ticket, What::ForgetOthers, None)
             }
             Received::Auris(ticket, request) => return Some(Asked::Auris(ticket, request)),
             Received::Product(ticket, command) => return Some(Asked::Product(ticket, command)),
@@ -340,10 +340,10 @@ impl<'p> Session<'_, 'p> {
             }
         };
         let phone = self.phone.as_ref()?;
-        let start = self.connection.start().and_then(|(hello, welcome)| {
-            let hello = heapless::Vec::from_slice(hello).ok()?;
-            Some((hello, heapless::Vec::from_slice(welcome).ok()?))
-        });
+        let start = self
+            .connection
+            .start()
+            .and_then(|(hello, welcome)| Some((Bytes::new(hello)?, Bytes::new(welcome)?)));
         let (Some(seat), None, Some((hello, welcome))) = (self.seat, &self.asked, start) else {
             let refusal = self
                 .connection
@@ -355,11 +355,12 @@ impl<'p> Session<'_, 'p> {
         };
         let (bond, taken) = match phone.key() {
             Ok(key) => (Some(key), None),
-            Err(NoKey::Taken { place, key }) => (key, Some(place)),
+            Err(NoKey::Taken { place, key }) => (key, u8::try_from(place).ok()),
             Err(_) => (None, None),
         };
         let ask = Ask {
             what,
+            bytes: bytes.unwrap_or(Bytes::EMPTY),
             has_bond: bond.is_some(),
             taken,
             hello,
@@ -377,7 +378,8 @@ impl<'p> Session<'_, 'p> {
             self.end(Ended::Removed);
             return;
         }
-        if !self.sending.reply.is_empty() || !self.desk.has_reply(seat) {
+        // The place for a reply belongs to the message that waits. The program answers it first.
+        if self.message_waits || !self.sending.reply.is_empty() || !self.desk.has_reply(seat) {
             return;
         }
         let mut verified = Verified::nobody();
@@ -385,9 +387,9 @@ impl<'p> Session<'_, 'p> {
         let (Some(reply), Some(ticket)) = (reply, self.asked.take()) else {
             return;
         };
-        let answer = match reply {
-            Reply::Refused { reason, wait_ms } => self.connection.refuse(ticket, reason, wait_ms),
-            Reply::Proved => {
+        let answer = match reply.what {
+            Said::Refused(reason) => self.connection.refuse(ticket, reason, reply.wait_ms),
+            Said::Proved => {
                 let proved = self.connection.proved(ticket, &mut verified).ok();
                 self.joiner.only_sealed();
                 // It would not hear that it is in, and could not count what follows.
@@ -397,13 +399,13 @@ impl<'p> Session<'_, 'p> {
                 }
                 proved
             }
-            Reply::Continue(proof) => {
+            Said::Continue => {
                 let _ = self.write_reply(|connection, out| {
-                    Ok::<_, Infallible>(connection.go_on(ticket, &proof, out).ok())
+                    Ok::<_, Infallible>(connection.go_on(ticket, &reply.proof, out).ok())
                 });
                 return;
             }
-            Reply::Done => {
+            Said::Done => {
                 let _ = self.write_reply(|connection, out| {
                     Ok::<_, Infallible>(connection.reply(ticket, &Done, out).ok())
                 });
@@ -436,8 +438,8 @@ impl<'p> Session<'_, 'p> {
         self.phone.is_some() && self.connection.is_proved()
     }
 
-    /// Sends a short answer, with the next call of [`next`](Self::next). Says whether there was room. If not,
-    /// try again after [`Next::Sent`].
+    /// Sends a short answer, with the next call of [`next`](Self::next). Says whether there was room. Right after
+    /// [`receive`](Self::receive) has given a request, there always is. At other times, try again after [`Next::Sent`].
     pub fn answer(&mut self, answer: &Answer) -> bool {
         let room = self.has_room();
         if room {
@@ -450,8 +452,8 @@ impl<'p> Session<'_, 'p> {
     /// Sends a reply, a record of the state or the end of a lease, with the next call of
     /// [`next`](Self::next). `write` gets the connection and room for the message, and gives the message.
     /// It is not called if there is no room, or if the phone has proved nothing. Says whether there is a
-    /// message. If there was no room, try again after [`Next::Sent`]. For a phone without a proof, that does
-    /// not come.
+    /// message. Right after [`receive`](Self::receive) has given a request, there always is room. At other times, try again
+    /// after [`Next::Sent`]. For a phone without a proof, that does not come.
     pub fn write<E>(
         &mut self,
         write: impl for<'b> FnOnce(&mut Connection, &'b mut [u8]) -> Result<Option<&'b [u8]>, E>,
@@ -503,8 +505,12 @@ impl<'p> Session<'_, 'p> {
         Ok(written)
     }
 
+    /// `None` while the door works on a question. It may be storing this phone, and if the connection ended then, a first
+    /// phone would be an owner whose app does not know that. No phone can stay with that: the door ends a proof after 10
+    /// seconds, and after its answer the limit counts again.
     fn deadline(&self) -> Option<Instant> {
-        (!self.connection.is_proved()).then(|| self.progress.since + self.progress.stage.limit())
+        let is_open = !self.connection.is_proved() && self.asked.is_none();
+        is_open.then(|| self.progress.since + self.progress.stage.limit())
     }
 
     /// **The one place where a connection ends**, whatever the reason was. Both directions of the sealing end with it, and
@@ -563,9 +569,16 @@ impl<'p> Session<'_, 'p> {
                 false => write.refuse_without_subscription().await,
             }
         };
+        // The door waits for the end of a removed phone, so this may not wait for the phone then.
+        let must_end = async {
+            match self.seat {
+                Some(seat) => self.desk.wait_for_end(seat).await,
+                None => pending().await,
+            }
+        };
         let stuck = Instant::now() + sending::LIMIT;
         let end = self.deadline().map_or(stuck, |end| end.min(stuck));
-        if let Either::Second(()) = select(tell, Timer::at(end)).await
+        if let Either3::Second(()) = select3(tell, Timer::at(end), must_end).await
             && end == stuck
         {
             self.end(Ended::Stuck);
@@ -655,7 +668,14 @@ impl Drop for Session<'_, '_> {
 }
 
 /// Sends an answer of the session itself. It is sealed after the proof, like everything.
+///
+/// It never replaces one that waits: that one is sealed and counted, so the app could not open the next one.
 fn say(connection: &mut Connection, sending: &mut Sending, answer: &Answer) {
+    let has_room = sending.reply.is_empty();
+    debug_assert!(has_room, "an answer waits already");
+    if !has_room {
+        return;
+    }
     let on = Characteristic::Reply;
     let _ = sending.reply.write(connection, on, true, |_, out| {
         Ok::<_, Infallible>(copy(out, answer))

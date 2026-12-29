@@ -83,7 +83,8 @@ async fn serve(device: &Device<'_, Lamp>) {
             match session.next().await {
                 Next::Message => {
                     // Proofs, the name and the other phones are done by the door. What comes here is from a phone that
-                    // has proved who it is, and that may ask for this.
+                    // has proved who it is, and that may ask for this. Right after `receive` there is room for one
+                    // answer, so nothing has to be kept for later.
                     let ticket = match session.receive::<messages::Command>(|_| None) {
                         None => continue,
                         Some(Auris(ticket, Request::GetDevice(_))) => {

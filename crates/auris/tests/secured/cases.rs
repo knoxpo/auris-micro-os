@@ -7,12 +7,17 @@ use auris::{
         Refusal, Stage,
         protocol::auris::{Reason, Role::*},
     },
-    embassy_futures::{join::join, select::select},
+    embassy_futures::{
+        join::join,
+        select::{Either, select},
+    },
     embassy_time::{Instant, Timer},
 };
 
+use std::{cell::Cell, sync::atomic::Ordering::SeqCst};
+
 use super::{
-    device::{PIECE_US, READING, World, device, fresh, pause},
+    device::{FLASH_US, LATE_US, PIECE_US, READING, World, device, fresh, pause},
     person::Person,
     phone::{App, No, REPLY, TELEMETRY, User, no},
 };
@@ -67,6 +72,229 @@ pub async fn run() {
     readings_are_sealed_too().await;
     what_is_not_sealed_ends_the_connection().await;
     silent_phones().await;
+    the_time_ends_while_the_door_stores_the_phone().await;
+    questions_do_not_make_more_time().await;
+    a_stranger_cannot_stop_a_pairing_with_questions().await;
+    a_share_that_came_too_late_still_gets_an_answer().await;
+    several_requests_over_a_slow_radio().await;
+    a_removed_phone_whose_session_waits_for_the_radio().await;
+}
+
+/// The first phone confirms the code just before its 60 seconds are over. Either it is in, or it is not stored.
+async fn the_time_ends_while_the_door_stores_the_phone() {
+    let mut in_late = 0;
+    for start_ms in (59_100..59_600).step_by(10) {
+        let owner = User::new(1);
+        FLASH_US.store(5_000, SeqCst);
+        let work = async |world: &World<'_, '_>| {
+            world.button().await;
+            let done = owner.meet(world, 1, async |app| {
+                app.start().await.unwrap();
+                let start = Instant::now();
+                // The person looks for the label, and presses the button once more.
+                pause(50_000).await;
+                world.button().await;
+                pause(start_ms - start.elapsed().as_millis()).await;
+                let done = app.label_code().await;
+                (done, start.elapsed().as_millis())
+            });
+            let (done, took) = done.await;
+            let news = world.news();
+            match done {
+                Ok(role) => {
+                    assert_eq!((role, news), (Owner, vec![Paired(Owner)]));
+                    in_late += usize::from(took > 60_000);
+                }
+                Err(no) => {
+                    assert_eq!((no, news), (No::Silent, vec![]), "{start_ms}");
+                    assert_eq!(world.ended(), [TooSlow(Stage::Proof)]);
+                }
+            }
+        };
+        let disk = fresh(work).await;
+        FLASH_US.store(0, SeqCst);
+        assert_eq!(disk.phones().len(), owner.kept.borrow().iter().len());
+    }
+    assert!(in_late > 0, "it never came to that");
+}
+
+/// The limit waits for the door, but a phone that asks again and again has to go all the same.
+async fn questions_do_not_make_more_time() {
+    fresh(async |world| {
+        let user = User::new(1);
+        world.button().await;
+        let done = user.meet(world, 1, async |app| {
+            app.start().await.unwrap();
+            let start = Instant::now();
+            loop {
+                match app.prove(&[0]).await {
+                    Err(No::Silent) => break,
+                    Ok(_) | Err(No::Refused(..)) => {}
+                    Err(No::Wrong) => panic!("a wrong answer"),
+                }
+            }
+            let took = start.elapsed().as_millis();
+            assert!((59_900..60_200).contains(&took), "{took} ms");
+            // Its last question came at the last moment, and the answer to the share would come much later.
+            assert_eq!(world.ended(), [TooSlow(Stage::Proof)]);
+        });
+        done.await;
+        user.forget_bluetooth();
+        world.button().await;
+        let done = user.meet(world, 1, async |app| {
+            app.start().await.unwrap();
+            let start = Instant::now();
+            pause(59_000).await;
+            world.button().await;
+            let mut knows = app.knows.borrow().clone();
+            knows.cost_and_salt = app.prove(&[0]).await.unwrap()[1..].into();
+            pause(900 - (start.elapsed().as_millis() - 59_000)).await;
+            assert_eq!(app.prove(&knows.share(9)).await, Err(No::Silent));
+            let took = start.elapsed().as_millis();
+            assert!((60_000..61_000).contains(&took), "{took} ms");
+            assert_eq!(world.ended(), [TooSlow(Stage::Proof)]);
+        });
+        done.await;
+    })
+    .await;
+}
+
+/// He repeats the first part of a proof, which counts as no try.
+async fn a_stranger_cannot_stop_a_pairing_with_questions() {
+    fresh(async |world| {
+        for side in [1, 2] {
+            world.button().await;
+            let stranger = User::new(9);
+            let done = stranger.meet(world, side, async |app| {
+                app.start().await.unwrap();
+                let asked = Cell::new(0);
+                let floods = async {
+                    loop {
+                        let _ = app.prove(&[0]).await;
+                        asked.set(asked.get() + 1);
+                    }
+                };
+                let new = User::new(side as u8);
+                world.button().await;
+                let pairs = async { new.pair(world, 3 - side).await };
+                let Either::First(done) = select(pairs, floods).await;
+                let role = if side == 1 { Owner } else { role_user() };
+                assert_eq!(done, Ok(role));
+                assert!(asked.get() > 5, "{}", asked.get());
+            });
+            done.await;
+        }
+    })
+    .await;
+}
+
+/// The door had no time for 11 seconds in the middle of a calculation. Then another phone sends its share before the
+/// first one has heard that its time is over.
+async fn a_share_that_came_too_late_still_gets_an_answer() {
+    fresh(async |world| {
+        world.button().await;
+        let (one, two) = (User::new(1), User::new(2));
+        let done = one.meet(world, 1, async |first| {
+            first.start().await.unwrap();
+            let mut knows = first.knows.borrow().clone();
+            knows.cost_and_salt = first.prove(&[0]).await.unwrap()[1..].into();
+            let cost_and_salt = knows.cost_and_salt.clone();
+            let done = two.meet(world, 2, async |second| {
+                second.start().await.unwrap();
+                first.patience_ms.set(20_000);
+                second.patience_ms.set(20_000);
+                let share = knows.share(9);
+                let asks = async {
+                    // After the first piece, so that a question comes next.
+                    pause(100).await;
+                    LATE_US.store(11_000_000, SeqCst);
+                    pause(200).await;
+                    let mut knows = second.knows.borrow().clone();
+                    knows.cost_and_salt = cost_and_salt.clone();
+                    second.prove(&knows.share(11)).await
+                };
+                let (first, second) = join(first.prove(&share), asks).await;
+                assert_eq!(first, Err(No::Refused(NOT_PROVED, 0)));
+                assert_eq!(second.unwrap().len(), 98);
+            });
+            done.await;
+        });
+        done.await;
+    })
+    .await;
+}
+
+/// The controller has no place for a packet now and then, just when the door answers and more requests are there. The app
+/// gets every answer, in the order in which they were sealed.
+async fn several_requests_over_a_slow_radio() {
+    fresh(async |world| {
+        let (owner, _) = owner_and_user(world).await;
+        let done = owner.meet(world, 1, async |app| {
+            app.start_with(40).await.unwrap();
+            assert_eq!(app.phone_key().await, Ok(Owner));
+            pause(200).await;
+            for round in 0..150 {
+                app.air.sides[0].takes_us.set(400 + 100 * (round % 27));
+                // The door works on the first name for a while, and answers the second one in the middle of the rest.
+                assert_eq!(ask(app, SET_NAME).await, 0);
+                let mut open = vec![app.throw(1, 3, SET_NAME.2).unwrap()];
+                pause(78 + round % 13).await;
+                for n in 0..3 {
+                    open.push(match (round + n) % 2 {
+                        0 => app.throw(1, 2, &[]).unwrap(),
+                        // The session refuses this one by itself.
+                        _ => app.throw(1, 1, &[1, 0, 0]).unwrap(),
+                    });
+                }
+                while !open.is_empty() {
+                    let answer = app.message().await;
+                    let answer = answer.unwrap_or_else(|no| panic!("{round}: {no:?} {open:?}"));
+                    let number = u16::from_le_bytes([answer[2], answer[3]]);
+                    let at = open.iter().position(|open| *open == number);
+                    open.remove(at.expect("it has asked that"));
+                }
+            }
+            app.air.sides[0].takes_us.set(0);
+        });
+        done.await;
+        assert!(left(&world.ended()));
+    })
+    .await;
+}
+
+/// The controller has no place for the packets of the removed phone, so its session waits for that. It ends all the same.
+async fn a_removed_phone_whose_session_waits_for_the_radio() {
+    fresh(async |world| {
+        let (owner, user) = owner_and_user(world).await;
+        world.only_waits.set(true);
+        let done = user.meet(world, 1, async |other| {
+            other.start().await.unwrap();
+            assert_eq!(other.phone_key().await, Ok(role_user()));
+            let done = owner.meet(world, 2, async |app| {
+                app.start().await.unwrap();
+                assert_eq!(app.phone_key().await, Ok(Owner));
+                pause(200).await;
+                // The door has something else to do before it removes the user.
+                assert_eq!(ask(app, SET_NAME).await, 0);
+                let (group, kind, _) = FORGET_OTHERS;
+                app.throw(group, kind, &[]).unwrap();
+                pause(50).await;
+                app.air.sides[0].takes_us.set(3_000_000);
+                for _ in 0..2 {
+                    other.throw(0x40, 3, &[1]).unwrap();
+                }
+                pause(30).await;
+                assert_eq!(world.ended(), []);
+                pause(100).await;
+                assert_eq!(world.ended(), [Removed]);
+                app.air.sides[0].takes_us.set(0);
+                assert_eq!(app.message().await.unwrap()[1], 0x84);
+            });
+            done.await;
+        });
+        done.await;
+    })
+    .await;
 }
 
 async fn pair_become_the_owner_and_come_back() {

@@ -15,7 +15,7 @@ use embassy_time::{Duration, Instant};
 
 use crate::{
     Desk, Frame,
-    desk::{Ask, Reply, What},
+    desk::{Ask, Bytes, Said, What},
     sending::{Failed, Line, Outbox, Sending},
 };
 
@@ -247,8 +247,9 @@ fn question(desk: &Desk, seat: usize) {
         what: What::ForgetOthers,
         has_bond: true,
         taken: None,
-        hello: Default::default(),
-        welcome: Default::default(),
+        hello: Bytes::EMPTY,
+        welcome: Bytes::EMPTY,
+        bytes: Bytes::EMPTY,
     };
     let key = Key::from_bytes(&BOND).unwrap();
     desk.ask(seat, ask, Some(&key));
@@ -275,22 +276,22 @@ fn a_place_at_the_desk_is_empty_for_the_next_connection() {
     assert!(desk.has_question());
     desk.leave(seat);
     assert!(!desk.has_question());
-    assert!(desk.question(&mut bond).is_none());
+    assert!(desk.question(0, &mut bond).is_none());
 
     // An answer that comes too late goes to nobody.
     assert_eq!(desk.sit(2), Some(seat));
     question(&desk, seat);
-    let (_, asks, _) = desk.question(&mut bond).unwrap();
+    let (_, asks, _) = desk.question(0, &mut bond).unwrap();
     assert_eq!((asks, bond), (2, BOND));
     desk.leave(seat);
     assert_eq!(desk.sit(3), Some(seat));
-    desk.answer(seat, asks, Reply::Proved, nobody);
+    desk.answer(seat, asks, Said::Proved.into(), nobody);
     assert!(!desk.has_reply(seat));
     desk.end(seat, asks);
     assert!(!desk.is_ending() && !desk.must_end(seat));
 
     // Nor does an answer stay that the first one has not taken, or that it had to end.
-    desk.answer(seat, 3, Reply::Proved, nobody);
+    desk.answer(seat, 3, Said::Proved.into(), nobody);
     desk.end(seat, 3);
     assert!(desk.has_reply(seat) && desk.is_ending());
     desk.leave(seat);
@@ -301,4 +302,92 @@ fn a_place_at_the_desk_is_empty_for_the_next_connection() {
     // There are two places.
     assert_eq!(desk.sit(5), Some(1 - seat));
     assert_eq!(desk.sit(6), None);
+}
+
+/// The door has answered, and before the session has its turn, another phone connects.
+#[test]
+fn a_new_phone_does_not_take_the_wake_up_of_another_one() {
+    for ends in [false, true] {
+        let desk = Desk::new();
+        assert_eq!(desk.sit(1), Some(0));
+        let mut context = Context::from_waker(Waker::noop());
+        let mut waits = pin!(desk.wait(0));
+        assert!(waits.as_mut().poll(&mut context).is_pending());
+        match ends {
+            true => desk.end(0, 1),
+            false => desk.answer(0, 1, Said::Done.into(), &mut Verified::nobody()),
+        }
+        assert_eq!(desk.sit(2), Some(1));
+        assert!(waits.as_mut().poll(&mut context).is_ready(), "{ends}");
+    }
+    // But the one who sits down later does not get it.
+    let desk = Desk::new();
+    assert_eq!(desk.sit(1), Some(0));
+    desk.end(0, 1);
+    desk.leave(0);
+    assert_eq!(desk.sit(2), Some(0));
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(pin!(desk.wait(0)).poll(&mut context).is_pending());
+}
+
+/// A phone that asks again and again keeps the other one waiting for one question at most.
+#[test]
+fn both_places_at_the_desk_have_their_turn() {
+    let desk = Desk::new();
+    let mut bond = [0; Key::SIZE];
+    let mut last = 1;
+    desk.sit(1);
+    desk.sit(2);
+    for turn in 0..6 {
+        question(&desk, 0);
+        question(&desk, 1);
+        let (seat, _, _) = desk.question(last, &mut bond).unwrap();
+        assert_eq!(seat, turn % 2);
+        last = seat;
+    }
+    // Alone, each has its turn at once.
+    while desk.question(last, &mut bond).is_some() {}
+    for seat in [0, 0, 1, 1] {
+        question(&desk, seat);
+        assert_eq!(desk.question(last, &mut bond).unwrap().0, seat);
+        last = seat;
+    }
+}
+
+/// **Only an optimised build can fail here**, so `scripts/check.sh` runs these tests in one too. Without optimisation, taking
+/// something out of an `Option` overwrites all of it.
+#[test]
+fn the_desk_keeps_no_bluetooth_keys() {
+    let desk = Box::new(Desk::new());
+    let copies = || {
+        let from = (&raw const *desk).cast::<u8>();
+        // SAFETY: all inside the desk, and nobody else uses it now.
+        let read = |n| unsafe {
+            from.add(n)
+                .cast::<core::mem::MaybeUninit<u8>>()
+                .read_volatile()
+        };
+        // SAFETY: only compared. A place that was never filled has some number too.
+        let bytes: Vec<u8> = (0..size_of::<Desk>())
+            .map(|n| unsafe { read(n).assume_init() })
+            .collect();
+        let is_part = |part: &&[u8]| **part == [0xA7; 32];
+        bytes.windows(32).filter(is_part).count()
+    };
+    let mut bond = [0xA7; Key::SIZE];
+    bond[..2].copy_from_slice(&[1, 0]);
+    let roles = [Role::User; 4];
+    for phones in [4, 1, 0] {
+        let keys = std::array::from_fn(|n| (n < phones).then_some(&bond));
+        desk.publish(keys, roles);
+        assert_eq!(copies() > 0, phones > 0, "the search works");
+        let taken = desk.take_keys().unwrap();
+        assert_eq!(taken.iter().flatten().count(), phones);
+        assert_eq!(copies(), 0, "{phones}");
+        assert!(desk.take_keys().is_none());
+    }
+    // A shorter list that comes before the device has read the longer one.
+    desk.publish([Some(&bond); 4], roles);
+    desk.publish([None; 4], roles);
+    assert_eq!(copies(), 0);
 }

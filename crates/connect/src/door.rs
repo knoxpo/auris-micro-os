@@ -15,14 +15,14 @@ use auris_protocol::{
 use auris_storage::{Error, Storage};
 use embassy_futures::select::select;
 use embassy_time::{Duration, Instant, Timer};
-use heapless::Vec;
 use zeroize::Zeroize;
 
-use crate::desk::{Ask, Desk, Reply, What};
+use crate::desk::{Ask, Bytes, Desk, Reply, Said, What};
 
 /// How long the pause after a piece of the calculation is, so that less urgent threads get a turn too.
 const PAUSE: Duration = Duration::from_millis(1);
-/// A connection that has to end does so at once, unless its program is stuck. Nothing waits longer for it.
+/// A connection that has to end does so at once, unless its program does not call the session. Nothing waits longer for it,
+/// so after this time the answer leaves although the old phone may still be connected.
 const ENDING: Duration = Duration::from_secs(2);
 
 /// What the door has just done. A program needs it only for a light, a screen or a log. It holds nothing secret.
@@ -86,6 +86,10 @@ pub struct Door<'a> {
     places: [Place; limits::PHONES],
     /// The seat whose share is being answered.
     calculates: Option<usize>,
+    /// The seat of the last question. The other one is next.
+    asked_last: usize,
+    /// The last step answered a question, so now the calculation has its turn.
+    calculation_is_next: bool,
     held: Option<Held>,
     /// The Bluetooth keys of the connection that asks.
     bond: [u8; Key::SIZE],
@@ -118,6 +122,8 @@ impl<'a> Door<'a> {
             known: KnownPhones::new(device),
             places: Default::default(),
             calculates: None,
+            asked_last: limits::PHONES - 1,
+            calculation_is_next: false,
             held: None,
             bond: [0; Key::SIZE],
             keys: None,
@@ -177,13 +183,16 @@ impl<'a> Door<'a> {
                 return None;
             }
             self.answer(held.seat, held.connection, held.reply);
-        } else if let Some((seat, connection, ask)) = self.desk.question(&mut self.bond) {
+        } else if let Some((seat, connection, ask)) = self.next_question() {
             // It may have sat down since.
             self.follow();
             let done = self.decide(storage, flash, fill, seat, connection, ask);
             self.bond.zeroize();
             news = self.say(seat, connection, done);
+            self.asked_last = seat;
+            self.calculation_is_next = true;
         } else if let Some(seat) = self.calculates {
+            self.calculation_is_next = false;
             let connection = self.places[seat].connection;
             match self.pairing.answer(connection, now_ms()) {
                 Ok(Answer::Again) => sooner(Instant::now() + PAUSE),
@@ -211,6 +220,15 @@ impl<'a> Door<'a> {
         }
         self.finish_step(next);
         news
+    }
+
+    /// One question, and then one piece of the calculation, if there are both. Otherwise a phone that asks again and again
+    /// could stop the pairing of another one, and that would not even cost it a try.
+    fn next_question(&mut self) -> Option<(usize, u32, Ask)> {
+        if self.calculation_is_next && self.calculates.is_some() {
+            return None;
+        }
+        self.desk.question(self.asked_last, &mut self.bond)
     }
 
     fn finish_step(&mut self, next: Option<Instant>) {
@@ -272,7 +290,7 @@ impl<'a> Door<'a> {
         }
     }
 
-    /// Everything that a phone can ask for. No secret is in what this gives. After [`Reply::Proved`], the keys are in
+    /// Everything that a phone can ask for. No secret is in what this gives. After [`Said::Proved`], the keys are in
     /// `self.verified`.
     ///
     /// **The order of the messages of both proofs is in [`Door::prove`] alone.**
@@ -289,12 +307,13 @@ impl<'a> Door<'a> {
             // It has gone, and nobody hears the answer.
             return Ok((None, None));
         }
-        match &ask.what {
-            What::Prove(proof) => self.prove(storage, flash, fill, seat, &ask, proof),
-            What::SetName(name) => {
+        match ask.what {
+            What::Prove => self.prove(storage, flash, fill, seat, &ask),
+            What::SetName => {
+                let name = core::str::from_utf8(&ask.bytes).unwrap_or_default();
                 auris_pairing::set_name(storage, flash, name)?;
                 self.desk.set_name(name);
-                Ok((Some(Reply::Done), Some(News::Renamed)))
+                Ok((Some(Said::Done.into()), Some(News::Renamed)))
             }
             What::ForgetOthers => {
                 let owner = self.places[seat].phone.ok_or(Refusal::NotAllowed)?;
@@ -306,7 +325,7 @@ impl<'a> Door<'a> {
                 self.end_phones(|phone| *phone != owner);
                 let published = self.publish(storage, flash);
                 done.and(published.map_err(|_| Refusal::Failed))?;
-                Ok((Some(Reply::Done), Some(News::ForgotOthers)))
+                Ok((Some(Said::Done.into()), Some(News::ForgotOthers)))
             }
         }
     }
@@ -330,18 +349,18 @@ impl<'a> Door<'a> {
         fill: impl FnMut(&mut [u8]) -> bool,
         seat: usize,
         ask: &Ask,
-        proof: &[u8],
     ) -> Result<(Option<Reply>, Option<News>), Refusal> {
         let now_ms = now_ms();
         let place = &mut self.places[seat];
+        let proof = &ask.bytes[..];
+        let taken = ask.taken.map(usize::from);
         match proof {
             [CODE_BEGIN] | [CODE_SHARE, ..] => {
-                let known = match ask.taken {
+                let known = match taken {
                     None if ask.has_bond => phone_with(storage, flash, &self.bond)?,
                     _ => None,
                 };
-                self.pairing
-                    .check(storage, flash, known, ask.taken, now_ms)?;
+                self.pairing.check(storage, flash, known, taken, now_ms)?;
                 if !ask.has_bond {
                     // It could not come back.
                     return Err(Refusal::NotAllowed);
@@ -352,7 +371,7 @@ impl<'a> Door<'a> {
                 let candidate = Candidate {
                     connection: place.connection,
                     known,
-                    taken: ask.taken,
+                    taken,
                     hello: &ask.hello,
                     welcome: &ask.welcome,
                     proof,
@@ -360,7 +379,11 @@ impl<'a> Door<'a> {
                 self.pairing
                     .start(storage, flash, &self.record, &candidate, fill, now_ms)?;
                 place.wants = known;
-                self.calculates = Some(seat);
+                // The time of another one is over, and it has not heard that yet. Its session waits for an answer.
+                if let Some(late) = self.calculates.replace(seat).filter(|&late| late != seat) {
+                    let connection = self.places[late].connection;
+                    self.answer(late, connection, refused(Refusal::NotProved));
+                }
                 Ok((None, None))
             }
             [CODE_CONFIRM, ..] => {
@@ -395,7 +418,10 @@ impl<'a> Door<'a> {
                 self.end_phones(|phone| Some(*phone) == replaced && *phone != paired.id());
                 // Without this, the phone has to pair in Bluetooth once more. It is paired all the same.
                 let _ = self.publish(storage, flash);
-                Ok((Some(Reply::Proved), Some(News::Paired(role(paired.role())))))
+                Ok((
+                    Some(Said::Proved.into()),
+                    Some(News::Paired(role(paired.role()))),
+                ))
             }
             [FIRST, ..] => {
                 if place.proof.is_some() {
@@ -413,7 +439,7 @@ impl<'a> Door<'a> {
                 let (id, role) = (proved.id(), role(proved.role()));
                 // It changes nothing if the connection uses the stored keys.
                 let stored = match ask.has_bond {
-                    true => proved.replace_bond(storage, flash, ask.taken, &self.bond),
+                    true => proved.replace_bond(storage, flash, taken, &self.bond),
                     false => Ok(()),
                 };
                 self.verified.by_key(proof_of);
@@ -423,7 +449,7 @@ impl<'a> Door<'a> {
                     Ok(()) => News::CameBack(role),
                     Err(refusal) => News::CameBackWithoutKeys(role, refusal),
                 };
-                Ok((Some(Reply::Proved), Some(news)))
+                Ok((Some(Said::Proved.into()), Some(news)))
             }
             _ => Err(Refusal::NotProved),
         }
@@ -474,10 +500,9 @@ impl<'a> Door<'a> {
     fn publish<F: Flash>(&self, storage: &Storage, flash: &mut F) -> Result<(), Error<F::Error>> {
         let mut known = NOBODY;
         auris_pairing::read_known(storage, flash, &mut known)?;
-        let keys = known.each_ref().map(|phone| {
-            let phone = phone.as_ref()?;
-            Key::from_bytes(&phone.bond)
-        });
+        let keys = known
+            .each_ref()
+            .map(|phone| phone.as_ref().map(|phone| &phone.bond));
         let roles = known
             .each_ref()
             .map(|phone| phone.as_ref().map_or(Role::None, |phone| role(phone.role)));
@@ -514,7 +539,10 @@ fn after(ms: u32) -> Instant {
 }
 
 fn go_on(proof: &[u8]) -> Reply {
-    Reply::Continue(Vec::from_slice(proof).expect("the longest one has room"))
+    Reply {
+        proof: Bytes::new(proof).expect("the longest one has room"),
+        ..Said::Continue.into()
+    }
 }
 
 fn role(role: auris_pairing::Role) -> Role {
@@ -535,5 +563,8 @@ fn refused(refusal: Refusal) -> Reply {
         Refusal::NotProved => (Reason::NotProved, 0),
         Refusal::Failed => (Reason::Failed, 0),
     };
-    Reply::Refused { reason, wait_ms }
+    Reply {
+        wait_ms,
+        ..Said::Refused(reason).into()
+    }
 }

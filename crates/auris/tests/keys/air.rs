@@ -5,9 +5,11 @@
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
+    pin::pin,
     task::{Context, Poll, Waker},
 };
 
+use auris::embassy_time::{Instant, Timer};
 use auris_bluetooth::{Link, Refused};
 use trouble_host::{IdentityResolvingKey, prelude::BdAddr};
 
@@ -47,6 +49,9 @@ pub struct Side {
     held: RefCell<Option<Vec<u8>>>,
     /// The phone goes just when the device answers with the key.
     pub vanishes: Cell<bool>,
+    /// The controller needs so many microseconds for each packet of data, and takes no other one meanwhile.
+    pub takes_us: Cell<u64>,
+    ready_at: Cell<u64>,
 }
 
 impl Side {
@@ -303,7 +308,17 @@ impl Link for Controller<'_> {
         next.map_or(Poll::Pending, Poll::Ready)
     }
 
-    fn poll_send(&self, _: &mut Context, packet: &[u8]) -> Poll<Result<(), Refused>> {
+    fn poll_send(&self, cx: &mut Context, packet: &[u8]) -> Poll<Result<(), Refused>> {
+        let takes_us = self.me().takes_us.get();
+        if packet[0] == 2 && takes_us > 0 {
+            let ready_at = Instant::from_micros(self.me().ready_at.get());
+            if Instant::now() < ready_at {
+                let _ = pin!(Timer::at(ready_at)).poll(cx);
+                return Poll::Pending;
+            }
+            let next = Instant::now().as_micros() + takes_us;
+            self.me().ready_at.set(next);
+        }
         match packet {
             [1, low, high, _, settings @ ..] => self.command([*low, *high], settings),
             [2, connection, flags, ..] => {

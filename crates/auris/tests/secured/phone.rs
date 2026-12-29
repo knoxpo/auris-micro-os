@@ -130,6 +130,8 @@ pub struct App<'a> {
     readings: RefCell<Joiner<512>>,
     pub sealing: RefCell<Option<Sealing>>,
     number: Cell<u16>,
+    /// Frames whose answer from the host the app did not wait for.
+    thrown: Cell<usize>,
     pub knows: RefCell<Knows>,
     /// What Welcome said.
     pub remembered: Cell<u8>,
@@ -158,6 +160,7 @@ impl<'a> App<'a> {
             readings: RefCell::new(Joiner::new()),
             sealing: RefCell::new(None),
             number: Cell::new(0),
+            thrown: Cell::new(0),
             knows: RefCell::default(),
             remembered: Cell::new(0),
             relay: RefCell::new(None),
@@ -316,6 +319,23 @@ impl<'a> App<'a> {
         Ok(())
     }
 
+    /// Sends a sealed request that fits into one frame, and waits for nothing. Gives its number.
+    pub fn throw(&self, group: u8, kind: u8, fields: &[u8]) -> Result<u16, No> {
+        self.number.update(|n| n + 1);
+        let [low, high] = self.number.get().to_le_bytes();
+        let message = [&[group, kind, low, high], fields].concat();
+        let mut sealing = self.sealing.borrow_mut();
+        let sealing = sealing.as_mut().expect("it has proved nothing");
+        let mut out = [0; SEALED_MAX];
+        let sealed = sealing.seal(Characteristic::Request, &message, &mut out);
+        let mut frame = [0; MAX_FRAME];
+        let mut frames = Frames::sealed(sealed.map_err(|_| No::Wrong)?, 244).unwrap();
+        let frame = frames.next(&mut frame).unwrap();
+        self.thrown.update(|n| n + 1);
+        self.say(&[&[0x12, REQUEST, 0], frame].concat())?;
+        Ok(self.number.get())
+    }
+
     /// The next whole reply. After the proof, it has to be sealed, and the next one in the order.
     pub async fn message(&self) -> Result<Vec<u8>, No> {
         self.message_on(REPLY).await
@@ -324,6 +344,10 @@ impl<'a> App<'a> {
     pub async fn message_on(&self, value: u8) -> Result<Vec<u8>, No> {
         loop {
             let message = self.hear().await?;
+            if message == [0x13] && self.thrown.get() > 0 {
+                self.thrown.update(|n| n - 1);
+                continue;
+            }
             let [0x1B, from, 0, frame @ ..] = &message[..] else {
                 panic!("not a notification: {message:?}");
             };

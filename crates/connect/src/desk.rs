@@ -14,7 +14,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::Instant;
-use heapless::{String, Vec};
+use heapless::String;
 use zeroize::Zeroize;
 
 /// Something that two threads share. Only copies of a few hundred bytes are made with it.
@@ -23,9 +23,36 @@ type Wake = Signal<CriticalSectionRawMutex, ()>;
 
 /// The longest part of a proof that a phone sends today. A longer one is wrong.
 pub(crate) const PROOF: usize = 66;
-/// The most bytes of a Hello and of a Welcome.
-type Hello = Vec<u8, { limits::HELLO }>;
-type Welcome = Vec<u8, 16>;
+
+/// A few bytes that go to the other thread. All of its room is filled. In a `heapless::Vec`, the unused part has what was on
+/// the stack before, and with that a Bluetooth key came onto the desk and stayed there.
+pub(crate) struct Bytes<const N: usize> {
+    room: [u8; N],
+    length: u8,
+}
+
+impl<const N: usize> Bytes<N> {
+    pub const EMPTY: Self = Self {
+        room: [0; N],
+        length: 0,
+    };
+
+    /// `None` if there are too many.
+    pub fn new(bytes: &[u8]) -> Option<Self> {
+        const { assert!(N <= u8::MAX as usize) };
+        let mut new = Self::EMPTY;
+        new.room.get_mut(..bytes.len())?.copy_from_slice(bytes);
+        new.length = bytes.len() as u8;
+        Some(new)
+    }
+}
+
+impl<const N: usize> core::ops::Deref for Bytes<N> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.room[..self.length.into()]
+    }
+}
 
 /// Where the connected phones meet the [`Door`](crate::Door). There is one for the whole device, in a `static`:
 ///
@@ -44,8 +71,11 @@ pub struct Desk {
 
 /// What the door tells Bluetooth.
 struct Facts {
-    /// In the places in which they are stored. Taken out by the device.
-    keys: Option<[Option<Key>; auris_pairing::PHONES]>,
+    /// The Bluetooth keys, in the places in which they are stored, and all zeros for a free place. As bytes, because the
+    /// device clears them after it has read them. Taking a `Key` out of an `Option` would leave its bytes here.
+    keys: [[u8; Key::SIZE]; auris_pairing::PHONES],
+    /// The device has not read `keys` yet.
+    has_keys: bool,
     roles: [Role; auris_pairing::PHONES],
     open_until: Option<Instant>,
     /// The device has not heard of `open_until` yet.
@@ -65,35 +95,59 @@ pub(crate) struct Inner {
     /// The Bluetooth keys and the address that the connection of the last question uses.
     bond: [u8; Key::SIZE],
     reply: Option<Reply>,
-    /// Filled together with [`Reply::Proved`].
+    /// Filled together with [`Said::Proved`].
     verified: Verified,
     /// The device does not know this phone any more.
     must_end: bool,
 }
 
-/// What a session wants from the door. One at a time.
+/// What a session wants from the door. One at a time. Every byte of this is filled, but for a few between the fields.
 pub(crate) struct Ask {
     pub what: What,
+    /// The part of the proof, or the name.
+    pub bytes: Bytes<PROOF>,
     /// Whether the connection has Bluetooth keys that can be stored.
     pub has_bond: bool,
     /// The place of a known phone with the same address, whose keys this connection does not use.
-    pub taken: Option<usize>,
+    pub taken: Option<u8>,
     /// The start of the connection. Both proofs cover it.
-    pub hello: Hello,
-    pub welcome: Welcome,
+    pub hello: Bytes<{ limits::HELLO }>,
+    pub welcome: Bytes<16>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum What {
-    Prove(Vec<u8, PROOF>),
-    SetName(String<NAME_MAX>),
+    Prove,
+    SetName,
     ForgetOthers,
 }
+const _: () = assert!(NAME_MAX <= PROOF);
 
-pub(crate) enum Reply {
-    Continue(Vec<u8, CODE_ANSWER>),
+/// What the door says. As in [`Ask`], every byte is filled.
+pub(crate) struct Reply {
+    pub what: Said,
+    /// The next part of the proof, for [`Said::Continue`].
+    pub proof: Bytes<CODE_ANSWER>,
+    /// For [`Said::Refused`].
+    pub wait_ms: u32,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Said {
+    Continue,
     Proved,
     Done,
-    Refused { reason: Reason, wait_ms: u32 },
+    Refused(Reason),
+}
+
+impl From<Said> for Reply {
+    fn from(what: Said) -> Self {
+        Self {
+            what,
+            proof: Bytes::EMPTY,
+            wait_ms: 0,
+        }
+    }
 }
 
 impl Default for Desk {
@@ -122,7 +176,8 @@ impl Desk {
             door: Signal::new(),
             device: Signal::new(),
             facts: Mutex::new(RefCell::new(Facts {
-                keys: None,
+                keys: [[0; Key::SIZE]; auris_pairing::PHONES],
+                has_keys: false,
                 roles: [Role::None; auris_pairing::PHONES],
                 open_until: None,
                 is_new: false,
@@ -153,20 +208,33 @@ impl Desk {
 
     /// Whether there was a list of phones.
     fn tell<S: Services, L: Link>(&self, device: &Device<'_, S, L>) -> bool {
-        let (keys, open) = self.facts.lock(|facts| {
+        let open = self.facts.lock(|facts| {
             let mut facts = facts.borrow_mut();
-            let open = core::mem::take(&mut facts.is_new).then_some(facts.open_until);
-            (facts.keys.take(), open)
+            core::mem::take(&mut facts.is_new).then_some(facts.open_until)
         });
         if let Some(until) = open {
             // A time in the past closes it.
             device.allow_pairing_until(until.unwrap_or(Instant::MIN));
         }
+        let keys = self.take_keys();
         let has_keys = keys.is_some();
         if let Some(keys) = keys {
             device.know(keys);
         }
         has_keys
+    }
+
+    /// The list, if there is a new one. Nothing of it stays here, because a phone in it may be removed later.
+    pub(crate) fn take_keys(&self) -> Option<[Option<Key>; auris_pairing::PHONES]> {
+        self.facts.lock(|facts| {
+            let mut facts = facts.borrow_mut();
+            if !core::mem::take(&mut facts.has_keys) {
+                return None;
+            }
+            let keys = facts.keys.each_ref().map(Key::from_bytes);
+            facts.keys.zeroize();
+            Some(keys)
+        })
     }
 
     /// The name that the owner gave the device. Empty if there is none.
@@ -183,12 +251,15 @@ impl Desk {
 
     pub(crate) fn publish(
         &self,
-        keys: [Option<Key>; auris_pairing::PHONES],
+        keys: [Option<&[u8; Key::SIZE]>; auris_pairing::PHONES],
         roles: [Role; auris_pairing::PHONES],
     ) {
         self.facts.lock(|facts| {
             let mut facts = facts.borrow_mut();
-            facts.keys = Some(keys);
+            for (to, key) in facts.keys.iter_mut().zip(keys) {
+                *to = *key.unwrap_or(&[0; Key::SIZE]);
+            }
+            facts.has_keys = true;
             facts.roles = roles;
         });
         self.device.signal(());
@@ -224,11 +295,12 @@ impl Desk {
     /// A place for a new connection, if one is free.
     pub(crate) fn sit(&self, connection: u32) -> Option<usize> {
         (0..limits::PHONES).find(|&n| {
-            self.seats[n].session.reset();
             self.seat(n, |seat| {
                 let is_free = seat.connection == 0;
                 if is_free {
                     seat.connection = connection;
+                    // Only for this seat. In another one, a session may not have heard its wake-up yet.
+                    self.seats[n].session.reset();
                 }
                 is_free
             })
@@ -280,11 +352,24 @@ impl Desk {
         self.seats[number].session.wait().await;
     }
 
+    /// Waits until this session has to end.
+    pub(crate) async fn wait_for_end(&self, number: usize) {
+        while !self.must_end(number) {
+            self.wait(number).await;
+        }
+    }
+
     // For the door.
 
-    /// The next question, and the connection that asks. Its Bluetooth keys go to `bond`.
-    pub(crate) fn question(&self, bond: &mut [u8; Key::SIZE]) -> Option<(usize, u32, Ask)> {
-        (0..limits::PHONES).find_map(|n| {
+    /// The next question, and the connection that asks. Its Bluetooth keys go to `bond`. The seat `last` comes last, so
+    /// that a phone which asks without a pause keeps no other one waiting.
+    pub(crate) fn question(
+        &self,
+        last: usize,
+        bond: &mut [u8; Key::SIZE],
+    ) -> Option<(usize, u32, Ask)> {
+        (1..=limits::PHONES).find_map(|after| {
+            let n = (last + after) % limits::PHONES;
             self.seat(n, |seat| {
                 let ask = seat.ask.take()?;
                 bond.copy_from_slice(&seat.bond);
