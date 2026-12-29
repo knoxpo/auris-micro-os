@@ -20,7 +20,7 @@ global_asm!(
 // Returns the rounds that are left: 0 if every register always came back. Looks at the registers for
 // double precision only if `double` is not 0.
 // Each round switches three times, inside a hardware loop.
-// Two threads that take turns here have the same values in a0, a13, a14, a15, lbeg, lend and lcount.
+// Two threads that take turns here have the same values in a0, a13, a15, lbeg and lend.
 // So only the mixed switches notice if one of them gets such a register from the other.
 check_registers:
     entry   a1, 64
