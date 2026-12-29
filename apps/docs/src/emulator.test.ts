@@ -10,7 +10,7 @@ const names = (input: string, shell = home) => candidates(input, shell).map(({ n
 // The expected texts were printed by the real command, at the commit in cli-data.json.
 test('says what the real command says', () => {
   expect(text('auris biuld')).toBe(
-    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, shell, board check, board init, inspect pins, inspect memory, inspect crashes, ota key, ota sign, ota install, ota recover, explain, setup, doctor, completion, help. See auris --help',
+    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, shell, board check, board init, inspect pins, inspect memory, inspect crashes, ota key, ota sign, ota install, ota recover, start-key, explain, add, publish, setup, doctor, completion, help. See auris --help',
   );
   expect(text('auris flash --mointor', inside)).toBe(
     'error: `flash` does not take --mointor. Did you mean --monitor? See auris flash --help',
@@ -27,6 +27,7 @@ test('says what the real command says', () => {
   expect(text('auris ota sig')).toContain('there is no command ota sig. Did you mean ota sign?');
   // Only explained here, and it says so.
   expect(text('auris ota install x.ota')).toContain('The emulation only shows the help of `auris ota install`');
+  expect(text('auris add sensor')).toContain('The emulation only shows the help of `auris add`');
   expect(text('auris inspect crashes --help')).toContain('crash');
   expect(text('auris new x --profile lite')).toContain('this emulation has only micro');
   expect(text('auris setup --dry-run')).toContain('  ESP32 compiler 1.100.0.0   already there');

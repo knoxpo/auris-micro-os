@@ -33,11 +33,13 @@ dependencies = [
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
+ "auris-link",
  "auris-log",
  "auris-macros",
  "auris-mock-indicator",
  "auris-one-wire",
  "auris-power",
+ "auris-shell",
  "auris-start-esp32",
  "auris-supervisor",
  "auris-vl53l0x",
@@ -266,6 +268,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-log",
+ "auris-shell",
  "sha2 0.11.3",
 ]
 
@@ -301,6 +304,9 @@ dependencies = [
  "auris-boot",
  "auris-crash",
  "auris-link",
+ "auris-ota",
+ "auris-signature",
+ "p256",
 ]
 
 [[package]]
@@ -334,6 +340,7 @@ dependencies = [
  "auris-ota-link",
  "auris-runtime-esp32",
  "auris-shell",
+ "auris-signature",
  "auris-supervisor",
 ]
 
@@ -866,6 +873,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a263f718a730e25be23d69aef9982b832a15400a3e8c60b02a31158679fed426"
 
 [[package]]
+name = "example-esp32-apps"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "example-esp32-async-test"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -1204,6 +1218,7 @@ name = "example-esp32-update-test"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]

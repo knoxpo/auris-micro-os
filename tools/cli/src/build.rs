@@ -6,12 +6,10 @@ use std::{
     time::Instant,
 };
 
-use auris_boot::{ImageRecord, Slot, crc32};
-use auris_pack::{
-    FlashFile, FlashLayout,
-    log::Texts,
-    signing::{self, Key},
-};
+use auris_board::Shell;
+use auris_boot::{Slot, crc32};
+use auris_pack::{FlashFile, FlashLayout, log::Texts, signing::Key};
+use auris_shell::Kind;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -22,7 +20,8 @@ use crate::{
     packages::{self, Espressif, Package, Packages, System},
     program::Program,
     project::{self, Project, problems_json},
-    report::{Budget, Report},
+    release_shell,
+    report::{self, Budget, Report},
     sources, start_key,
     toolchain::Toolchain,
     ui,
@@ -46,6 +45,28 @@ pub struct Image {
     pub flash: Vec<u8>,
     /// Where they go.
     pub layout: &'static FlashLayout,
+    /// Whether this is a release, and not a development build.
+    pub release: bool,
+}
+
+/// What to build.
+#[derive(Clone, Copy, Default)]
+pub struct Wanted {
+    /// Do not change Cargo.lock.
+    pub locked: bool,
+    pub json: bool,
+    /// If true, the bootloader starts only programs that are signed with the start key of the project. This
+    /// is a release then, whatever `release` says. If false, the board has it off, so a key that cannot be
+    /// used does not stop the build.
+    pub signed_start: Option<bool>,
+    /// A release has no open shell.
+    pub release: bool,
+}
+
+impl Wanted {
+    fn is_release(&self) -> bool {
+        self.release || self.signed_start == Some(true)
+    }
 }
 
 impl Image {
@@ -54,38 +75,20 @@ impl Image {
         auris_pack::start_key(self.layout, &self.flash)
     }
 
-    /// Whether the program has a shell, which is open to whoever has the cable. There is no other kind yet.
-    pub fn has_shell(&self) -> bool {
-        auris_shell::is_in_image(&self.flash)
-    }
-
-    /// Whether the program is signed with a start key.
-    fn is_signed(&self) -> bool {
-        let boot = &self.layout.boot;
-        let program = || {
-            let record = self.flash.get(boot.image_record(Slot::A) as usize..)?;
-            let record = ImageRecord::from_bytes(record.first_chunk()?)?;
-            let start = boot.slot(Slot::A) as usize;
-            self.flash.get(start..start + record.length as usize)
-        };
-        program().and_then(signing::signed_by).is_some()
-    }
-
-    /// Who signs a program may think that it is closed. `auris ota sign` refuses it, but nothing refuses it
-    /// on the way over the cable.
-    pub fn warn_of_shell(&self) {
-        if self.has_shell() && (self.is_signed() || self.signed_start().is_some()) {
-            output::print_error(
-                "warning: this program is signed for the start, and has a shell that is open to whoever has the cable. Signed start does not close it. Before a device leaves your hands, build the program without the feature `shell` of `auris`, and without the thread for the shell",
-            );
-        }
+    /// Which kind of shell the program has.
+    pub fn shell(&self) -> Option<Kind> {
+        auris_shell::kind_in_image(&self.flash)
     }
 }
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
-    let (image, text, report) = build(options.has("--locked"), json, None)?;
-    image.warn_of_shell();
+    let (_, text, report) = build(Wanted {
+        locked: options.has("--locked"),
+        json,
+        signed_start: None,
+        release: options.has("--release"),
+    })?;
     Ok(if json {
         text
     } else {
@@ -93,29 +96,22 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     })
 }
 
-/// Also returns what to print. In JSON, that has the report in it. If `signed_start` is true, the
-/// bootloader starts only programs that are signed with the start key of the project. If it is false, the
-/// board has it off, so a key that cannot be used does not stop the build.
-pub fn build(
-    locked: bool,
-    json: bool,
-    signed_start: Option<bool>,
-) -> Result<(Image, String, Report), Failure> {
+/// Also returns what to print. In JSON, that has the report in it.
+pub fn build(wanted: Wanted) -> Result<(Image, String, Report), Failure> {
     let here = project::here()?;
-    let project = project::find(&here)?;
-    if !json {
+    let mut project = project::find(&here)?;
+    if !wanted.json {
         project.show_warnings();
     }
     let warnings = problems_json(&project.files.warnings);
     let start = Instant::now();
-    let built =
-        compile(&here, &project, locked, json, signed_start).and_then(|(report, checked)| {
-            let (image, text) = checked.map_err(|failure| {
-                let failure = failure.with_field("report", report.json());
-                failure.with_list(report.text())
-            })?;
-            Ok((image, text, report))
-        });
+    let built = compile(&here, &mut project, wanted, false).and_then(|(report, checked)| {
+        let (image, text) = checked.map_err(|failure| {
+            let failure = failure.with_field("report", report.json());
+            failure.with_list(report.text())
+        })?;
+        Ok((image, text, report))
+    });
     let built = built.map_err(|f| f.with_field("warnings", warnings))?;
     ui::took("Built", start.elapsed());
     Ok(built)
@@ -125,21 +121,33 @@ pub fn build(
 /// is in the report, such as its size, there is a report too, and the reason beside it.
 pub fn measure(locked: bool, json: bool) -> Result<(Project, Report, Option<Failure>), Failure> {
     let here = project::here()?;
-    let project = project::find(&here)?;
-    let (report, checked) = compile(&here, &project, locked, json, None)?;
+    let mut project = project::find(&here)?;
+    let wanted = Wanted {
+        locked,
+        json,
+        ..Wanted::default()
+    };
+    let (report, checked) = compile(&here, &mut project, wanted, true)?;
     Ok((project, report, checked.err()))
 }
 
 /// The image, and what to print about it. An error if the report has something that is refused.
 type Checked = Result<(Image, String), Failure>;
 
+/// With `only_report`, the result of the last build stays as it is.
 fn compile(
     here: &Path,
-    project: &Project,
-    locked: bool,
-    json: bool,
-    signed_start: Option<bool>,
+    project: &mut Project,
+    wanted: Wanted,
+    only_report: bool,
 ) -> Result<(Report, Checked), Failure> {
+    let Wanted {
+        locked,
+        json,
+        signed_start,
+        ..
+    } = wanted;
+    let release = wanted.is_release();
     let layout = layout_of(project);
     let header = auris_pack::header_kib(layout, project.files.target.flash_kib) / 1024;
     let flash_size = &format!("{header}MB");
@@ -149,9 +157,26 @@ fn compile(
 
     ui::step(1, 3, "the program");
     let mut arguments = feature("auris", layout);
-    let metadata = toolchain.metadata(&project.folder, locked, &arguments)?;
+    let mut metadata = toolchain.metadata(&project.folder, locked, &arguments)?;
+    release_shell::check_features(&Packages::new(&metadata))?;
+    // Only a release asks, so this comes before the old build goes away.
+    let mut chosen = None;
+    if release && Packages::new(&metadata).has_feature("auris", "shell") {
+        let shell = release_shell::choose(project)?;
+        for name in release_shell::features(shell) {
+            arguments.extend(["--features".into(), format!("auris/{name}")]);
+        }
+        metadata = toolchain.metadata(&project.folder, locked, &arguments)?;
+        chosen = Some(shell);
+    }
+    let project = &*project;
     let packages = Packages::new(&metadata);
-    let out = packages.target_folder().join("auris");
+    let results = packages.target_folder().join("auris");
+    // A report is of a development build. The last build can be a release that somebody still wants to flash.
+    let out = match only_report {
+        true => results.join("measured"),
+        false => results.clone(),
+    };
     let flash_file = out.join(FLASH_FILE);
     // From here on, a build that fails leaves no older program that could be taken for the new one.
     remove(&flash_file)?;
@@ -198,7 +223,7 @@ fn compile(
     check_c_code(&packages.manifests(&built.with_c))?;
 
     ui::step(2, 3, "the bootloader");
-    let bootloader = build_bootloader(&toolchain, &system, layout, built_in, &out)?;
+    let bootloader = build_bootloader(&toolchain, &system, layout, built_in, &results)?;
     ui::step(3, 3, "checks and flash.bin");
     let boot = toolchain.save_image(&bootloader, flash_size, &out.join("bootloader.bin"))?;
     let app_file = out.join("app.bin");
@@ -216,6 +241,20 @@ fn compile(
         None => &built.program,
     };
     let mut app = toolchain.save_image(program_file, flash_size, &app_file)?;
+    let shell = auris_shell::kind_in_image(&app);
+    if release {
+        // Without a choice there is no feature `shell`, and then the program must have none either.
+        release_shell::check(shell, chosen.or(Some(Shell::Off)))?;
+    }
+    let is_open = shell == Some(Kind::Open);
+    if is_open && start_key.is_some() {
+        output::print_error(
+            "warning: this program is not signed for the start, because it has a shell that is open to whoever has the cable. `--release` makes a build without an open shell, and signs it",
+        );
+    }
+    // Nobody can take a signed program with an open shell for a release.
+    let start_key = start_key.filter(|_| !is_open);
+    let start_id = start_id.filter(|_| !is_open);
     // One that is over the limit is refused below, which says by how much.
     if let Some(key) = start_key.filter(|_| app.len() <= program_limit) {
         let signed = key.sign_program(layout, &app_file.display().to_string(), &app, version);
@@ -229,7 +268,7 @@ fn compile(
     };
     let compiled = packages.compiled(&built, &system.folder);
     check_layout(&compiled, layout)?;
-    let report = Report::new(
+    let mut report = Report::new(
         &Program::read(&toolchain, &built.program)?,
         compiled,
         name,
@@ -239,6 +278,13 @@ fn compile(
             budget("bootloader", boot.len(), bootloader_limit),
         ],
     );
+    report.shell = shell.map(|kind| report::Shell {
+        kind,
+        control: match chosen {
+            Some(Shell::Signed { control }) => control,
+            _ => kind == Kind::Open,
+        },
+    });
     write(&report_file, report.json().as_bytes())?;
     if let Err(failure) = check_report(&report) {
         return Ok((report, Err(failure)));
@@ -249,6 +295,8 @@ fn compile(
     let mut note = built_for(project, &system, name, version)
         .map(|(key, value)| (key, string(&value)))
         .to_vec();
+    note.push(("release", release.to_string()));
+    note.push(("shell", string(&choice_text(chosen))));
     note.push(("crc32", crc32(&flash).to_string()));
     write(&out.join(BUILT_FOR), object(&note).as_bytes())?;
     write(&flash_file, &flash)?;
@@ -258,6 +306,7 @@ fn compile(
         folder: out,
         flash,
         layout,
+        release,
     };
 
     // Each build has its own file, so that a board with an older one can still be read.
@@ -294,7 +343,9 @@ fn compile(
                 start_id.map_or("null".into(), |id| string(&start_key::short(&id))),
             ),
             ("signed_start", signed_start.to_string()),
-            ("open_shell", image.has_shell().to_string()),
+            ("release", release.to_string()),
+            ("shell", string(release_shell::word(shell))),
+            ("open_shell", is_open.to_string()),
             (
                 "log_texts",
                 log_file.map_or("null".into(), |file| string(&file.display().to_string())),
@@ -307,7 +358,12 @@ fn compile(
     }
     let shown = flash_file.strip_prefix(here).unwrap_or(&flash_file);
     let text = format!(
-        "Built {name} {version}\n  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}{}{}  for flash   {}",
+        "Built {name} {version}\n{}  profile     {}\n  target      {}\n  program     {} of {} KiB\n  bootloader  {} of {} KiB\n  build ID    {id}\n{}{}{}  for flash   {}",
+        if release {
+            "  build       release\n"
+        } else {
+            ""
+        },
         project.files.profile_name(),
         project.target(),
         app.len().div_ceil(1024),
@@ -318,10 +374,7 @@ fn compile(
             "  signed      with start key {}\n",
             start_key::short(&id)
         )),
-        match image.has_shell() {
-            true => "  shell       open to whoever has the cable\n",
-            false => "",
-        },
+        release_shell::text(shell).map_or(String::new(), |text| format!("  shell       {text}\n")),
         log_file.map_or(String::new(), |file| format!(
             "  log texts   {}\n",
             file.strip_prefix(here).unwrap_or(&file).display()
@@ -331,8 +384,9 @@ fn compile(
     Ok((report, Ok((image, text))))
 }
 
-/// The result of an earlier build, if it still fits the project.
-pub fn existing(locked: bool) -> Result<Image, Failure> {
+/// The result of an earlier build, if it still fits the project. For a release, it must not have an open
+/// shell.
+pub fn existing(locked: bool, release: bool) -> Result<Image, Failure> {
     let here = project::here()?;
     let project = project::find(&here)?;
     let layout = layout_of(&project);
@@ -367,13 +421,34 @@ pub fn existing(locked: bool) -> Result<Image, Failure> {
             file.display()
         )));
     }
-    Ok(Image {
+    let was_release = note["release"] == true;
+    let (then, now) = (&note["shell"], choice_text(project.files.shell));
+    // A program without the feature `shell` has nothing to choose, and the note says so.
+    if was_release && *then != choice_text(None) && *then != now {
+        return Err(Failure::failed(format!(
+            "{} is a release with another choice for the shell in auris.toml: it was {}, and is {now} now. {AGAIN}",
+            file.display(),
+            then.as_str().unwrap_or("unknown")
+        )));
+    }
+    let image = Image {
         name: name.into(),
         version: version.into(),
         folder,
         flash,
         layout,
-    })
+        release: was_release,
+    };
+    if release {
+        let check = release_shell::check(image.shell(), None);
+        check.map_err(|failure| failure.with_hint(AGAIN))?;
+    }
+    Ok(image)
+}
+
+/// What a release was told to do with the shell.
+fn choice_text(shell: Option<Shell>) -> String {
+    shell.map_or("not chosen".into(), |shell| shell.to_string())
 }
 
 pub fn no_start_key(name: &str) -> Failure {

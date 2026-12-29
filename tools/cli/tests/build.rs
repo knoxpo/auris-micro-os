@@ -51,7 +51,7 @@ fn assert_fails(output: &Output, code: i32, message: &str) {
 #[test]
 fn wrong_usage() {
     let folder = project("usage", SETTINGS, BOARD, "exit 1");
-    for arg in ["--release", "device", "--locked=yes"] {
+    for arg in ["--debug", "device", "--locked=yes"] {
         assert_fails(
             &build(&folder, &[arg]),
             2,

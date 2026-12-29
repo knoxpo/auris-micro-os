@@ -13,6 +13,12 @@ panic-handler = []
 shell = ["dep:auris-link", "dep:auris-shell"]
 # Sends log messages over the serial line.
 log = ["dep:auris-link", "dep:auris-log", "auris-kernel-esp32/log"]
+# The shell of a release: it runs only what is signed, and has only the built-in commands that change nothing.
+shell-signed = ["shell", "dep:auris-signature"]
+# With `shell-signed`: also the built-in commands that change something.
+shell-control = ["shell"]
+# A release without the shell of the program. It wins over the others.
+shell-off = ["shell"]
 # Takes signed updates over the serial line.
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]
 nano = ["auris-chip-esp32/nano"]
@@ -35,4 +41,5 @@ auris-ota = { workspace = true, optional = true }
 auris-ota-link = { workspace = true, optional = true }
 auris-runtime-esp32.workspace = true
 auris-shell = { workspace = true, optional = true }
+auris-signature = { workspace = true, optional = true }
 auris-supervisor.workspace = true

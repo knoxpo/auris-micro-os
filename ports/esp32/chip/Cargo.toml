@@ -18,6 +18,8 @@ signed-start = ["auris-boot/signed-start"]
 # Only for scripts/update_test.sh: stops the chip at a chosen point of an update. Never name it in a
 # Cargo.toml, because it would reach every program that is built together with that one.
 cut-points = []
+# Only for tests in the emulator, which has no noise source. A chip ignores it.
+pretend-noise = []
 
 [dependencies]
 auris-boot.workspace = true

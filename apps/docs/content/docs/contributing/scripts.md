@@ -1,6 +1,6 @@
 ---
 description: The scripts for checks, board tests, benchmarks and the emulator.
-branch: main
+branch: phase/5-packages-and-power
 code:
   - README.md
   - scripts/check.sh
@@ -32,8 +32,8 @@ code:
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
 | `scripts/update_test.sh emulator signed-start` | [Sends updates](#updates-over-the-cable) to a program behind a bootloader with signed start on, in the emulator. The last one is not signed for the start and is refused there |
-| `scripts/update_test.sh emulator shell` | The same updates, but the first version has a [shell](../sdk/shell.md) in the thread of the updates. Before that, `auris ota sign` has to refuse it |
-| `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. It restarts the device, also while a version is on trial. It also prints what the shell takes |
+| `scripts/update_test.sh emulator shell` | The same updates, with a [shell](../sdk/shell.md) in the thread of the updates. The first version has an open one, and `auris ota sign` has to refuse it. The releases run only what is signed |
+| `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. Some of them belong to the program, and one takes longer than 15 seconds. It restarts the device, also while a version is on trial. Then the same with `apps`, where two apps have a `level`, and with `--app`. Then with a [release](../sdk/shell.md#in-a-release): signatures that are changed, recorded, repeated, foreign or made for an update run nothing. The emulator has no ADC, so the program only pretends to have random numbers there. And with a release without a shell. It also prints what the shell takes |
 | `scripts/shell_test.sh size` | Only builds, and prints what the shell takes |
 | `scripts/log_test.sh emulator` | Compares what [`auris monitor`](../cli/monitor.md#log-messages) shows of the [log](../sdk/log.md) with what `log-test` has written: from threads and an interrupt handler, too many at once, and with wrong or missing texts. Three panics are made on purpose: before anything ran, right after messages, and with a damaged log |
 | `scripts/log_test.sh size` | Only builds, and compares 20 messages as a log, as text, and without them |
@@ -66,7 +66,7 @@ code:
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
 | `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
 | `scripts/update_test.sh board cuts` | [Cuts the real power](#real-power-cuts), with a person who pulls the cable |
-| `scripts/shell_test.sh board`, `scripts/update_test.sh board shell` | The [shell](../sdk/shell.md), alone and beside updates. They need nobody at the board, and the last line says if all passed. The first one ends after at most 15 minutes. Both write the bootloader and slot A, and the second one also erases slot B and all settings. Nobody has run these on a board yet |
+| `scripts/shell_test.sh board`, `scripts/update_test.sh board shell` | The [shell](../sdk/shell.md), alone and beside updates. They need nobody at the board, and the last line says if all passed. The first one ends after at most 30 minutes, writes six programs one after the other, and leaves the last one on the board. That is `shell-test` with a log, as a release. Both write the bootloader and slot A, and the second one also erases slot B and all settings. Both [passed on the ESP32](../../../../../benchmarks/shell-joined-esp32.txt) in `micro`. Only there can the first one show that a program can read voltages while the shell takes random numbers from the ADC |
 | `scripts/log_test.sh board` | The [log](../sdk/log.md) on the ESP32, with the cycles that a message takes. It needs nobody at the board, and ends after at most 3 minutes. It writes the bootloader and slot A, and leaves crash records. It [passed](../../../../../benchmarks/log-and-update-points-esp32.txt) in `micro` |
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
@@ -143,7 +143,9 @@ It ends with `update tests done, all passed` and exit code 0, or with `update te
 
 On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. It also writes zeros over all settings, so the first start has to prepare them. Crash records stay, and the versions 0.0.3 and 0.0.4 add one each. The security epoch in the settings ends at 2. The board is left with 0.0.1 in slot A.
 
-Nano has one slot, so there the script stops. On a very busy computer, the emulator is slower than the time that `auris ota install` waits. Then a check fails although nothing is wrong, and the script has to run again.
+Nano has one slot, so there the script stops.
+
+The emulator needs about [ten times as long as the ESP32](../../../../../benchmarks/update-test-emulator.txt) for the check of a signature, and more on a busy computer. After four seconds, `auris` sends the release again, and that costs the device another check. So before each command, the script waits until the device has answered everything. It also measures how fast the device runs, and waits if the computer is too busy. It says so, and waits for ten minutes at most in one run. After that it goes on, and a check can fail although nothing is wrong. The tests [with resets and cuts](#updates-under-load-and-with-resets) do not wait like this.
 
 ### Updates under load and with resets
 
