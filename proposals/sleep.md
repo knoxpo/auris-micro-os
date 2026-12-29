@@ -687,6 +687,7 @@ as "pretended sleep".
 For light sleep, the test build waits in place of sleep, until the slow clock says so or an interrupt comes. The
 clock of the system stands still meanwhile and raises no alarm, as on a chip. This shows the deadlines, the
 correction of the clock, the locks, the supervisor, a trial and `auris inspect power`. It does not show pins, the
+pause of the watchdog in a long light sleep, because the emulator does not have that watchdog, the
 cable as a way to wake, or how long waking takes. `scripts/light_sleep_test.sh emulator` does it.
 
 ### On the ESP32, without wires

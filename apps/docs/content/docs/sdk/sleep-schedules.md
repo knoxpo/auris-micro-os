@@ -152,6 +152,7 @@ Small programs in Micro that differ only in the settings, by the build report:
 |---|---|
 | The rules for times of day, the time without use, the settings and their messages | Tests on the computer, with made-up times. One compares each minute with a slow and simple second version, and one moves the clock at random |
 | All settings together, three nights with the clock moved forward and back, a lock, a jump over two times to wake, a supervisor, and `auris inspect power` | In the emulator, with waiting and a restart in place of sleep |
+| That its watchdog pauses in a long light sleep | **Not tested.** The emulator has no such watchdog. On the board, a mistake there would restart the device in the middle of the test |
 | **Real sleep, and waking by a button or the cable** | **Not tested.** `scripts/schedule_test.sh board` is written for the sleep, the nights and the cable. A resistor inside the chip plays a button that is held. That a press ends the long light sleep needs a finger |
 | Current | Not measured. It needs a meter |
 
