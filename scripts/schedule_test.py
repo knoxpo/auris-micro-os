@@ -160,6 +160,8 @@ check(text.count("skip ") == (0 if real else 1), "only the step with a pin was s
 for name in ["calibration", "another"]:
     line = f'it is time to sleep, but the device stays awake: Lock("{name}")'
     check(text.count(line) == 1, f"it says once that the lock {name} keeps it awake")
+line = "nobody has told the device the time yet."
+check(text.count(line) == 1, "it says once, at its first start, that it does not know the time")
 # Three times out of deep sleep, and never again for the same night. The last one is by a pin.
 starts = [match[1] for _, line in lines if (match := START.fullmatch(line))]
 check(starts == ["0", "0", "1", "2", "3"], f"it started once for each night: {', '.join(starts)}")
