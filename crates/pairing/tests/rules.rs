@@ -357,13 +357,14 @@ fn a_read_that_fails_at_the_start_does_not_save_the_wait() {
     for mut d in devices() {
         d.pair(1).unwrap();
         wrong(&mut d, 14);
+        let id = DeviceId::from_random(*app::DEVICE).unwrap();
         let mut opened = 0;
         for left in 0.. {
             let mut flash = BadRead {
                 flash: &mut d.flash,
                 left,
             };
-            let pairing = Pairing::open(&mut d.storage, &mut flash, d.now, |_, _| Ok(()));
+            let pairing = Pairing::open(&mut d.storage, &mut flash, id, d.now, |_, _| Ok(()));
             let unused = flash.left < usize::MAX / 2;
             // Or the start says that flash does not work.
             if let Ok(pairing) = pairing {

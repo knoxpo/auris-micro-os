@@ -32,9 +32,10 @@
 //! - [`Refusal::Failed`] at step 5 means that the proof was right, but that flash reported an error while the phone
 //!   was stored. It has no role in this connection. As after a power cut, it may still be in flash.
 //!
-//! **If the connection of the very first phone breaks after step 5 and before it hears the answer, the device has an owner
-//! that no app can use.** The app does not have the device ID yet, which the proof with its key needs, and the label code
-//! does not give the place again. Only a factory reset helps then. The same can follow [`Refusal::Failed`] at step 5.
+//! **The app has to store its key before step 5.** The answer of step 4 has the ID of the device, and the proof covers it.
+//! With both, the app comes back if the connection breaks before it hears that it is paired, or after
+//! [`Refusal::Failed`]. An app that has not stored them leaves an owner that nobody can use, because the label code does not
+//! give the place again. Only a factory reset helps then.
 //!
 //! A phone that comes back needs none of that. It shows its stored key, with [`KnownProof`]. **Only that key keeps the
 //! role of the owner.** The label code makes an owner only if there is none.
@@ -164,6 +165,8 @@ struct Running {
 }
 
 pub struct Pairing {
+    /// The only one for both proofs: [`Pairing::known_phones`].
+    device: DeviceId,
     open_until: u64,
     /// For this press of the button.
     tries: u8,
@@ -177,18 +180,22 @@ impl Pairing {
     /// Call it once at each start. Pairing is closed then, and a wait begins again, because no clock
     /// goes on while the device is off.
     ///
+    /// `device` is the ID of this device. The proof of the label code covers it and sends it to the phone.
+    ///
     /// If the power went during a factory reset, this finishes it, and `clear` is as in
     /// [`Pairing::reset`]. In a profile without a place for pairing keys, it returns
     /// [`Error::NoPairing`].
     pub fn open<F: Flash>(
         storage: &mut Storage,
         flash: &mut F,
+        device: DeviceId,
         now_ms: u64,
         clear: impl FnOnce(&mut Storage, &mut F) -> Result<(), Error<F::Error>>,
     ) -> Result<Self, Error<F::Error>> {
         // It reads the keys of the phones that are there.
         apart(|| places(storage, flash).map(|_| ()))?;
         let mut pairing = Self {
+            device,
             open_until: 0,
             tries: 0,
             // A read that fails now may work later, and must not save anyone the wait.
@@ -200,6 +207,12 @@ impl Pairing {
             pairing.reset(storage, flash, clear)?;
         }
         Ok(pairing)
+    }
+
+    /// For the proofs of the phones that come back, with the same device ID that new phones get. If the two differed, no
+    /// phone could come back.
+    pub fn known_phones(&self) -> KnownPhones {
+        KnownPhones::new(self.device)
     }
 
     /// Somebody pressed the button, so new phones may pair for 60 seconds.
@@ -300,14 +313,14 @@ impl Pairing {
             answer_at: None,
         });
         // Only now, when the try is in flash.
-        let transcript = record.transcript(phone.hello, phone.welcome);
+        let transcript = record.transcript(phone.hello, phone.welcome, self.device);
         let share = code::after(CODE_SHARE, phone.proof);
         self.verifier.begin(record.secrets(), transcript, share);
         Ok(())
     }
 
     /// Calculates one of three pieces of the answer to the share, or gives it when its time has come. It looks
-    /// the same for a right code, a wrong one and a share that is none.
+    /// the same for a right code, a wrong one and a share that is none. The answer has the ID of the device in each case.
     ///
     /// [`Refusal::NotProved`] if no proof of this connection waits for an answer, or if it took too long. Then end
     /// the connection.
@@ -330,9 +343,11 @@ impl Pairing {
         }
         let (share, confirm) = self.verifier.answer().ok_or(Refusal::NotProved)?;
         let mut answer = [CODE_SHARE; CODE_ANSWER];
-        let (first, last) = answer[1..].split_at_mut(share.len());
+        let (first, rest) = answer[1..].split_at_mut(share.len());
+        let (second, last) = rest.split_at_mut(confirm.len());
         first.copy_from_slice(share);
-        last.copy_from_slice(confirm);
+        second.copy_from_slice(confirm);
+        last.copy_from_slice(&self.device.bytes());
         Ok(Answer::Send(answer))
     }
 

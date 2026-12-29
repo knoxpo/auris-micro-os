@@ -16,9 +16,9 @@ use auris_seal::{Characteristic, Keys, SEALED_MAX, Sealing, Side};
 
 use super::{
     air::{Air, VALUES},
-    device::{DEVICE_ID, World, messages},
+    device::{World, messages},
     kept::{App as Known, Kept, from_label},
-    label::Knows,
+    label::{Knows, device_in},
     person::Person,
 };
 
@@ -42,13 +42,26 @@ pub const fn no(reason: Reason) -> Result<Role, No> {
     Err(No::Refused(reason as u8, 0))
 }
 
-/// A person with a phone, and what the app has kept.
+/// How a phone got in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    Key,
+    /// With the label code, after so many keys that the device does not know.
+    Label(usize),
+}
+
+/// A person with a phone, and what the app has kept. The app deletes none of its keys by itself, because anybody between
+/// the two can say that a key is wrong.
 pub struct User {
     pub person: Person,
     number: Cell<u8>,
+    /// The device has shown last that it knows this one.
     pub kept: RefCell<Option<Kept>>,
-    /// The app has this from the proof with the label code, but not the ID of the device yet.
-    pub half: RefCell<Option<Kept>>,
+    /// Stored before the last message with the label code. The app never heard whether the device has them too. The newest
+    /// is the last one.
+    pub maybe: RefCell<Vec<Kept>>,
+    /// Those that were in `kept` before.
+    pub older: RefCell<Vec<Kept>>,
 }
 
 impl User {
@@ -57,14 +70,34 @@ impl User {
             person: Person::hidden(number),
             number: Cell::new(number),
             kept: RefCell::default(),
-            half: RefCell::default(),
+            maybe: RefCell::default(),
+            older: RefCell::default(),
         }
     }
 
     /// The app is installed again, or somebody deleted what it kept.
     pub fn forget_app(&self) {
         self.kept.take();
-        self.half.take();
+        self.maybe.take();
+        self.older.take();
+    }
+
+    /// The device has shown that it has this key.
+    fn is_sure(&self, sure: &Kept) {
+        self.maybe.borrow_mut().retain(|kept| kept.id != sure.id);
+        self.older.borrow_mut().retain(|kept| kept.id != sure.id);
+        let before = self.kept.replace(Some(sure.clone()));
+        let before = before.filter(|before| before.id != sure.id);
+        self.older.borrow_mut().extend(before);
+    }
+
+    /// All keys, in the order in which the app tries them. The device takes one in each connection.
+    fn keys(&self) -> Vec<Kept> {
+        let mut keys: Vec<_> = self.kept.borrow().iter().cloned().collect();
+        for more in [&self.maybe, &self.older] {
+            keys.extend(more.borrow().iter().rev().cloned());
+        }
+        keys
     }
 
     /// Somebody removed the device in the Bluetooth settings.
@@ -114,6 +147,46 @@ impl User {
         })
         .await
     }
+
+    /// As a phone that has this key.
+    async fn come_back_with(
+        &self,
+        world: &World<'_, '_>,
+        side: usize,
+        kept: &Kept,
+    ) -> Result<Role, No> {
+        self.meet(world, side, async |app| {
+            app.start().await?;
+            app.phone_key_of(kept).await
+        })
+        .await
+    }
+
+    /// What the app does if it does not know whether it is paired: first every key, and then the label. The person helps
+    /// with the button, and with the Bluetooth settings if the device does not know the Bluetooth keys of the phone.
+    pub async fn get_in(&self, world: &World<'_, '_>, side: usize) -> (Result<Role, No>, How) {
+        let keys = self.keys();
+        for kept in &keys {
+            let mut got = self.come_back_with(world, side, kept).await;
+            if got == Err(No::Silent) {
+                self.forget_bluetooth();
+                world.button().await;
+                got = self.come_back_with(world, side, kept).await;
+            }
+            if got != no(Reason::NotProved) {
+                return (got, How::Key);
+            }
+        }
+        world.button().await;
+        let mut got = self.pair(world, side).await;
+        if got == Err(No::Silent) {
+            // The phone kept Bluetooth keys that the device does not have.
+            self.forget_bluetooth();
+            world.button().await;
+            got = self.pair(world, side).await;
+        }
+        (got, How::Label(keys.len()))
+    }
 }
 
 /// Changes what the phone sends or gets: the value, and the bytes. An empty frame is lost.
@@ -146,6 +219,8 @@ pub struct App<'a> {
     pub longest_wait: Cell<u64>,
     /// How long the app waits for an answer.
     pub patience_ms: Cell<u64>,
+    /// The longest message that the app takes, as it says in Hello.
+    pub largest: Cell<u16>,
 }
 
 impl<'a> App<'a> {
@@ -169,6 +244,7 @@ impl<'a> App<'a> {
             seen: RefCell::default(),
             longest_wait: Cell::new(0),
             patience_ms: Cell::new(5_000),
+            largest: Cell::new(512),
         }
     }
 
@@ -269,7 +345,8 @@ impl<'a> App<'a> {
         }
         self.subscribe(REPLY, true).await?;
         let [major, minor] = messages::VERSION;
-        let hello = [0, 1, 1, 0, 1, 0, major, minor, 0, 2];
+        let [low, high] = self.largest.get().to_le_bytes();
+        let hello = [0, 1, 1, 0, 1, 0, major, minor, low, high];
         self.number.set(1);
         self.send(&hello).await?;
         let welcome = self.message().await?;
@@ -471,22 +548,24 @@ impl<'a> App<'a> {
         change(&mut knows);
         let answer = self.prove(&knows.share(number)).await?;
         let (confirm, shared) = knows.confirm(number, &answer).ok_or(No::Wrong)?;
-        let kept = Kept::from_label(&shared, DEVICE_ID);
-        // The app keeps it before it sends the last message.
-        self.user.half.replace(Some(kept.clone()));
+        // The ID comes from the message. The proof covers it.
+        let kept = Kept::from_label(&shared, device_in(&answer));
+        // The app stores it before it sends the last message.
+        self.user.maybe.borrow_mut().push(kept.clone());
         let keys =
             ["device", "app"].map(|from| from_label(&shared, &format!("key from auris {from}")));
         let role = self.last_part(&confirm, keys[0], keys[1]).await?;
+        self.user.is_sure(&kept);
         self.get_device().await?;
-        self.user.kept.replace(Some(kept));
         Ok(role_of(role))
     }
 
-    /// The app needs the ID of the device for each later proof.
+    /// The program of the device has to give the same ID that was in the proof.
     pub async fn get_device(&self) -> Result<(), No> {
         let device = self.ask(1, 2, &[]).await?;
-        assert_eq!(device[..16], DEVICE_ID);
-        Ok(())
+        let kept = self.user.kept.borrow();
+        let is_same = device[..16] == kept.as_ref().expect("it has paired").device;
+        is_same.then_some(()).ok_or(No::Wrong)
     }
 
     /// The whole proof of a phone that comes back.
@@ -507,6 +586,7 @@ impl<'a> App<'a> {
                 Err(no) => Err(no),
             };
         };
+        self.user.is_sure(kept);
         let last = self.last_part(&sure.second_prove, sure.to_app, sure.to_device);
         let role = last.await?;
         assert_eq!(role, sure.role);

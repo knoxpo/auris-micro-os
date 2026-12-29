@@ -19,7 +19,7 @@ const NEW: [u8; 40] = [0x11; 40];
 fn prove(d: &mut Device, n: u8) -> KnownProof {
     let phone = phone(n, Role::User);
     let kept = Kept {
-        device: [0xD1; 16],
+        device: *app::DEVICE,
         id: phone.id.0,
         key: phone.key,
     };

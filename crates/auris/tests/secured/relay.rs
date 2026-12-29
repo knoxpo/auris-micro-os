@@ -1,5 +1,5 @@
 //! Somebody between the phone and the device, who passes everything on. Bluetooth does not notice him. He can read the
-//! proofs, and from then on nothing. Whatever he changes, the connection ends, and nothing of his is done.
+//! proofs with the ID of the device in the first one, and from then on nothing. Whatever he changes, the connection ends, and nothing of his is done.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -10,7 +10,7 @@ use auris::connect::{
 
 use super::{
     device::{DEVICE_ID, World, fresh},
-    phone::{No, User},
+    phone::{How, No, User},
 };
 
 /// What he does with one frame.
@@ -91,7 +91,90 @@ async fn one(
     (result, number, changed)
 }
 
+/// What he does with the last messages of the label code. The first phone wants to pair.
+#[derive(Clone, Copy, Debug)]
+enum Last {
+    /// Changes this bit of the device ID.
+    OtherId(usize),
+    LosesConfirm,
+    LosesProved,
+    /// Sends this in place of `Proved`, not sealed.
+    Says(Reason),
+    SaysProved,
+}
+use Last::*;
+
+/// Whatever he does, the first phone gets in as the owner afterwards, and nobody resets the device. The app uses its key if
+/// the device has stored the phone, and the label if not.
+async fn the_first_phone_gets_in_after(last: Last) {
+    let disk = fresh(async |world| {
+        let owner = User::new(1);
+        let mut number = 0;
+        let relay = move |_: u8, frame: &mut Vec<u8>| {
+            // Hello, Welcome, and three messages with their answers. The last request has the number 4.
+            match (number, last) {
+                (5, OtherId(bit)) => {
+                    let at = frame.len() - 16 + bit / 8;
+                    frame[at] ^= 1 << (bit % 8);
+                }
+                (6, LosesConfirm) | (7, LosesProved) => frame.clear(),
+                (7, Says(reason)) => {
+                    assert_eq!(frame[0], 0xC0);
+                    *frame = [0x80, 9, 0, 1, 255, 4, 0, reason as u8, 0, 0, 0, 0].into();
+                }
+                (7, SaysProved) => *frame = [0x80, 5, 0, 1, 0x82, 4, 0, 2].into(),
+                _ => {}
+            }
+            number += 1;
+        };
+        world.button().await;
+        let done = owner.meet(world, 1, async |app| {
+            app.relay.replace(Some(Box::new(relay)));
+            app.patience_ms.set(2_000);
+            app.start().await.unwrap();
+            app.label_code().await
+        });
+        let done = done.await;
+        let (expected, keys, how) = match last {
+            // It stores nothing, and sends no last message.
+            OtherId(_) => (No::Wrong, 0, How::Label(0)),
+            LosesConfirm => (No::Silent, 1, How::Label(1)),
+            LosesProved => (No::Silent, 1, How::Key),
+            Says(reason) => (No::Refused(reason as u8, 0), 1, How::Key),
+            SaysProved => (No::Wrong, 1, How::Key),
+        };
+        assert_eq!(done, Err(expected), "{last:?}");
+        assert!(owner.kept.borrow().is_none());
+        assert_eq!(owner.maybe.borrow().len(), keys, "{last:?}");
+        // The label alone does not help where the device has an owner.
+        if how == How::Key {
+            world.button().await;
+            let refused = Err(No::Refused(Reason::OwnersPlace as u8, 0));
+            assert_eq!(owner.pair(world, 1).await, refused);
+        }
+        assert_eq!(owner.get_in(world, 1).await, (Ok(Role::Owner), how));
+        assert_eq!(owner.come_back(world, 1).await, Ok(Role::Owner));
+    })
+    .await;
+    assert_eq!(disk.phones().len(), 1, "{last:?}");
+}
+
 pub async fn run() {
+    for bit in [0, 37, 127] {
+        the_first_phone_gets_in_after(OtherId(bit)).await;
+    }
+    let reasons = [
+        Reason::NotProved,
+        Reason::Failed,
+        Reason::NotAllowed,
+        Reason::OwnersPlace,
+    ];
+    for last in [LosesConfirm, LosesProved, SaysProved]
+        .into_iter()
+        .chain(reasons.map(Says))
+    {
+        the_first_phone_gets_in_after(last).await;
+    }
     fresh(async |world| {
         let (owner, user) = (User::new(1), User::new(2));
         world.button().await;
@@ -105,6 +188,10 @@ pub async fn run() {
             let after = app.seen.borrow().len();
             app.asks(0x40, 3, &[0xAB]).await.unwrap();
             let seen = app.seen.borrow();
+            // The ID goes over once unsealed, at the end of the answer to the share.
+            let shows = |m: &&Vec<u8>| m.windows(16).any(|w| w == DEVICE_ID);
+            assert_eq!(seen.iter().filter(shows).count(), 1);
+            assert!(seen[after - 5].ends_with(&DEVICE_ID));
             // `Proved`, and the question and the answer that has the ID of the device.
             let sealed = seen.iter().map(|m| match m[..] {
                 [0x1B, 18, 0, ref frame @ ..] => frame,

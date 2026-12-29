@@ -31,6 +31,9 @@ pub fn record() -> CodeRecord<'static> {
     CodeRecord::new(&RECORD).unwrap()
 }
 
+/// The ID of the device in all tests that do not name another one.
+pub static DEVICE: LazyLock<[u8; 16]> = LazyLock::new(|| value("device").try_into().unwrap());
+
 /// Hello and Welcome of proposals/connect-protocol.md, without their frame.
 pub static HELLO: LazyLock<Vec<u8>> = LazyLock::new(|| value("hello"));
 pub static WELCOME: LazyLock<Vec<u8>> = LazyLock::new(|| value("welcome"));
@@ -75,7 +78,14 @@ impl Default for Knows {
 }
 
 impl Knows {
-    fn begin<R>(&self, number: u8, with: impl FnOnce(Prover<P256Sha256>, Vec<u8>) -> R) -> R {
+    /// The library wants the context at once, but the ID of the device comes only with its share. So the app begins once
+    /// more then, with the same number. The share of the app does not depend on the context.
+    fn begin<R>(
+        &self,
+        number: u8,
+        device: &[u8],
+        with: impl FnOnce(Prover<P256Sha256>, Vec<u8>) -> R,
+    ) -> R {
         let code = [&[0; 8][..], &self.w0, &[0; 8], &self.w1].concat();
         let secret = ProverSecret::from_pbkdf_output(&code).unwrap();
         let mut context = b"auris label code 1: context\0".to_vec();
@@ -84,6 +94,7 @@ impl Knows {
             context.extend(message);
         }
         context.extend(&self.cost_and_salt);
+        context.extend(device);
         let context = Context {
             context: &context,
             prover_id: b"auris app",
@@ -95,20 +106,28 @@ impl Knows {
 
     /// The proof with the share.
     pub fn share(&self, number: u8) -> Vec<u8> {
-        self.begin(number, |_, share| share)
+        self.begin(number, &[], |_, share| share)
     }
 
-    /// The last proof, and the shared key. `None` if the answer of the device shows that it does not know the code.
+    /// The last proof, and the shared key. `None` if the answer of the device shows that it does not know the code, or that
+    /// somebody has changed it or the ID of the device in it. It has 114 bytes, and nothing else will do.
     pub fn confirm(&self, number: u8, answer: &[u8]) -> Option<(Vec<u8>, [u8; 32])> {
-        assert_eq!((answer.len(), answer[0]), (CODE_ANSWER, CODE_SHARE));
+        if answer.len() != 114 || answer[0] != CODE_SHARE {
+            return None;
+        }
         let share = ShareV::from_bytes(&answer[1..66]).ok()?;
-        let confirm = ConfirmV::from_bytes(&answer[66..]).unwrap();
-        self.begin(number, |prover, _| {
+        let confirm = ConfirmV::from_bytes(&answer[66..98]).unwrap();
+        self.begin(number, &answer[98..], |prover, _| {
             let (confirm, shared) = prover.receive(&share).ok()?.finish(&confirm).ok()?;
             let shared = shared.as_bytes()[..].try_into().unwrap();
             Some(([&[CODE_CONFIRM], &confirm.as_bytes()[..]].concat(), shared))
         })
     }
+}
+
+/// The ID of the device in its answer. It counts only if [`Knows::confirm`] was content with the same answer.
+pub fn device_in(answer: &[u8]) -> [u8; 16] {
+    answer[98..].try_into().unwrap()
 }
 
 /// The random numbers of the device.

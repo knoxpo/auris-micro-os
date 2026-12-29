@@ -217,7 +217,7 @@ impl Phone {
     }
 }
 
-fn with_length(proof: &[u8]) -> Vec<u8, 100> {
+fn with_length(proof: &[u8]) -> Vec<u8, 116> {
     let length = (proof.len() as u16).to_le_bytes();
     length.iter().chain(proof).copied().collect()
 }
@@ -244,6 +244,8 @@ impl App<'_, '_> {
     async fn takes_share(&mut self) {
         let answer = self.message().await;
         check("the device knows the label code", is_part(&answer, &ANSWER));
+        // From here on the app could store it with the key of the phone.
+        check("the same message has its ID", answer.ends_with(&DEVICE));
     }
 
     /// Asks other things until the share of the device comes. Gives the longest time of a question in microseconds.

@@ -17,7 +17,7 @@ use auris::{
 use std::{cell::Cell, sync::atomic::Ordering::SeqCst};
 
 use super::{
-    device::{FLASH_US, LATE_US, PIECE_US, READING, World, device, fresh, pause},
+    device::{DEVICE_ID, FLASH_US, LATE_US, PIECE_US, READING, World, device, fresh, pause},
     person::Person,
     phone::{App, No, REPLY, TELEMETRY, User, no},
 };
@@ -58,6 +58,7 @@ fn role_user() -> auris::connect::protocol::auris::Role {
 
 pub async fn run() {
     pair_become_the_owner_and_come_back().await;
+    the_smallest_messages_have_room_for_the_proof().await;
     a_user_may_not_do_what_only_the_owner_may().await;
     nobody_is_in_without_a_proof().await;
     wrong_codes_and_wrong_keys().await;
@@ -215,7 +216,7 @@ async fn a_share_that_came_too_late_still_gets_an_answer() {
                 };
                 let (first, second) = join(first.prove(&share), asks).await;
                 assert_eq!(first, Err(No::Refused(NOT_PROVED, 0)));
-                assert_eq!(second.unwrap().len(), 98);
+                assert_eq!(second.unwrap().len(), 114);
             });
             done.await;
         });
@@ -351,6 +352,30 @@ async fn pair_become_the_owner_and_come_back() {
     assert!(device(disk, super::device::air(), work).await.1);
 }
 
+/// An app that takes only 128 bytes at once, over the smallest, a usual and the largest packets.
+async fn the_smallest_messages_have_room_for_the_proof() {
+    for (mtu, frames) in [(23, 7), (185, 1), (247, 1)] {
+        fresh(async |world| {
+            world.button().await;
+            let owner = User::new(1);
+            let done = owner.meet(world, 1, async |app| {
+                app.largest.set(128);
+                app.start_with(mtu).await.unwrap();
+                let before = app.seen.borrow().len();
+                // It is no good, and gets an answer all the same.
+                assert_eq!(app.prove(&[1]).await.unwrap().len(), 114);
+                // One frame from the app, and the rest from the device.
+                assert_eq!(app.seen.borrow().len() - before - 1, frames, "{mtu}");
+                assert_eq!(app.prove(&[2; 33]).await, Err(No::Refused(NOT_PROVED, 0)));
+                assert_eq!(app.label_code().await, Ok(Owner));
+            });
+            done.await;
+            assert_eq!(owner.come_back(world, 1).await, Ok(Owner));
+        })
+        .await;
+    }
+}
+
 async fn a_user_may_not_do_what_only_the_owner_may() {
     fresh(async |world| {
         let (owner, user) = owner_and_user(world).await;
@@ -440,6 +465,7 @@ async fn wrong_codes_and_wrong_keys() {
                 // The device shows a proof of its own, and the app sees that the code is wrong. An attacker goes on.
                 let wrong = app.label_code_with(|knows| knows.w0[31] ^= 1).await;
                 assert_eq!(wrong, Err(No::Wrong), "try {try_number}");
+                assert!(user.maybe.borrow().is_empty());
                 let last = app.prove(&[2; 33]).await;
                 assert_eq!(last, Err(No::Refused(NOT_PROVED, 0)));
             }
@@ -732,7 +758,8 @@ async fn only_one_proof_at_a_time() {
                 ..Default::default()
             };
             let answer = first.prove(&knows.share(9)).await.unwrap();
-            assert_eq!(answer.len(), 98);
+            assert_eq!(answer.len(), 114);
+            assert_eq!(answer[98..], DEVICE_ID);
             let done = two.meet(world, 2, async |second| {
                 second.start().await.unwrap();
                 let Err(No::Refused(reason, wait)) = second.label_code().await else {
