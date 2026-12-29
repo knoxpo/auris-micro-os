@@ -253,14 +253,17 @@ pub fn take_over() {
             }
         }
     } else {
-        // SAFETY: core 0 never runs again in this program. It has no other switch, so only the pattern
-        // is left. Core 1 runs, so core 0 has no flash window open.
+        // SAFETY: core 0 never runs again in this program. It has no switch that holds it in reset, so only the
+        // pattern is left. Core 1 runs, so core 0 has no flash window open.
         unsafe {
             reg::write(
                 STALL_HIGH,
                 reg::read(STALL_HIGH) & !(0x3F << 26) | 0x21 << 26,
             );
-            reg::write(STALL_LOW, reg::read(STALL_LOW) & !(3 << 2) | 2 << 2);
+            // The pattern is complete with this write, and in the same one core 0 is reset. With the pattern alone,
+            // core 1 hung at its next access if core 0 was inside `s32c1i`: 30 of 150 times on the board.
+            let rest = reg::read(STALL_LOW) & !(3 << 2);
+            reg::write(STALL_LOW, rest | 2 << 2 | RESET_CORE_0);
             reg::read(STALL_LOW);
         }
     }

@@ -73,6 +73,7 @@ enum Order {
     Overflow,
     MaskAll,
     Restart,
+    PanicAgain,
     PanicAt,
     ClaimAndPanic,
     PanicSecond,
@@ -170,6 +171,8 @@ fn work(cx: SecondCoreCx) -> ! {
             }
         } else if is(Order::Restart) {
             watchdog::reset();
+        } else if is(Order::PanicAgain) {
+            panic!("again on core 1, {}", Left(&BEAT_0));
         } else if is(Order::PanicAt) {
             panic_at("core 1", 0);
         } else if is(Order::ClaimAndPanic) {
@@ -242,15 +245,29 @@ fn wait(us: u64) {
 struct OtherCore(&'static AtomicU32);
 impl fmt::Display for OtherCore {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let before = self.0.load(SeqCst);
-        wait(LONG_US);
-        let still = before != 0 && self.0.load(SeqCst) == before;
-        f.write_str(if still {
+        f.write_str(if stopped(self.0, LONG_US) {
             "and the other core stands still"
         } else {
             "BUT THE OTHER CORE RUNS"
         })
     }
+}
+/// The same for core 0, looking only as long as this chip needs, because this one comes often.
+struct Left(&'static AtomicU32);
+impl fmt::Display for Left {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let us = if reset::emulated() { LONG_US } else { 1_000 };
+        f.write_str(if stopped(self.0, us) {
+            "and core 0 stands still"
+        } else {
+            "BUT CORE 0 RUNS"
+        })
+    }
+}
+fn stopped(beat: &AtomicU32, us: u64) -> bool {
+    let before = beat.load(SeqCst);
+    wait(us);
+    before != 0 && beat.load(SeqCst) == before
 }
 
 /// Where the lower half of the clock begins again.
@@ -300,9 +317,15 @@ fn order_and_wait(cx: &ThreadCx, order: Order, meanwhile: impl FnOnce()) -> bool
 struct Kept {
     step: u32,
     failed: u32,
+    /// How often each of [`AGAIN`] went wrong.
+    wrong: [u32; AGAIN.len()],
 }
 #[unsafe(link_section = ".rtc_slow.second_core_test")]
-static mut KEPT: Kept = Kept { step: 0, failed: 0 };
+static mut KEPT: Kept = Kept {
+    step: 0,
+    failed: 0,
+    wrong: [0; AGAIN.len()],
+};
 
 fn step() -> u32 {
     // SAFETY: only `main` writes it, before the kernel starts, and any content is valid.
@@ -491,13 +514,52 @@ static STEPS: [Step; 20] = [
 const OVERRUN: usize = STEPS.len() - 2;
 const HANG: usize = STEPS.len() - 1;
 
-/// After the steps, core 1 starts this many times more. In turn, core 0 restarts the chip, core 1 does, and both
-/// panic at once, each time a little further apart.
-fn restarts() -> u32 {
-    if reset::emulated() { 6 } else { 60 }
+/// After the steps, these come in turn. One core can stop the other at any instruction, so once is not enough: core 0
+/// spends its time in `s32c1i` when core 1 ends the program, and core 1 is anywhere in code from flash.
+static AGAIN: [Step; 5] = [
+    Step {
+        name: "a restart by core 0",
+        end: Core0(|_| watchdog::reset()),
+        record: None,
+    },
+    Step {
+        name: "a restart by core 1",
+        end: Core1(Order::Restart),
+        record: None,
+    },
+    Step {
+        name: "a panic on core 0",
+        end: Core0(|_| panic!("again on core 0")),
+        record: Some(("tests", "again on core 0")),
+    },
+    Step {
+        name: "a panic on core 1",
+        end: Core1(Order::PanicAgain),
+        record: Some(("core 1", "again on core 1, and core 0 stands still")),
+    },
+    Step {
+        name: "a panic on both at once",
+        // From 40 us before core 1 to 40 us after it. Each loads its panic from flash first, so the order varies.
+        end: Core0(|_| {
+            // Reads the clock twice, so that core 1 sees the time before the order.
+            PANIC_AT.store(timer::now() as u32 + 20_000, SeqCst);
+            ORDER.store(Order::PanicAt as u32, SeqCst);
+            // Otherwise the urgent thread often runs at that moment.
+            cpu::mask();
+            panic_at("core 0", ((step() / 5 % 11) as i32 - 5) * 8)
+        }),
+        record: Some(("", "both at once, core")),
+    },
+];
+/// How often each of them comes.
+fn rounds() -> u32 {
+    if reset::emulated() { 2 } else { 50 }
 }
-fn panics_at_once(step: u32) -> bool {
-    step as usize >= STEPS.len() && (step - STEPS.len() as u32) % 3 == 2
+fn step_at(number: u32) -> &'static Step {
+    let number = number as usize;
+    STEPS
+        .get(number)
+        .unwrap_or_else(|| &AGAIN[(number - STEPS.len()) % AGAIN.len()])
 }
 
 static TESTS: Thread = {
@@ -511,11 +573,12 @@ static URGENT: Thread = {
 };
 
 fn tests(cx: ThreadCx) -> ! {
-    if let Some(Step {
+    let number = step();
+    if let Step {
         name,
         end: Before(end),
         ..
-    }) = STEPS.get(step() as usize)
+    } = step_at(number)
     {
         println!("     next: {name}");
         Console::flush();
@@ -530,34 +593,19 @@ fn tests(cx: ThreadCx) -> ! {
     let beat = BEAT.load(SeqCst);
     cx.sleep(Duration::from_millis(5));
     let runs = BEAT.load(SeqCst) != beat && WRONG.load(SeqCst) == 0 && WHO.load(SeqCst) == 2;
-    let step = step();
-    if step as usize >= STEPS.len() {
-        if !runs {
-            check("core 1 starts again and again", false);
-        }
-        if panics_at_once(step) {
-            // Reads the clock twice, so that core 1 sees the time before the order.
-            PANIC_AT.store(timer::now() as u32 + 20_000, SeqCst);
-            ORDER.store(Order::PanicAt as u32, SeqCst);
-            // Otherwise the urgent thread often runs at that moment.
-            cpu::mask();
-            panic_at("core 0", (step / 3 % 7) as i32 - 3);
-        }
-        if (step - STEPS.len() as u32) % 3 == 0 {
-            watchdog::reset();
-        }
-        ORDER.store(Order::Restart as u32, SeqCst);
-        loop {
-            cx.sleep(Duration::from_millis(100));
-        }
+    let step = step_at(number);
+    if (number as usize) < STEPS.len() {
+        check("core 1 starts, and runs from flash", runs);
+    } else if !runs {
+        check("core 1 starts again and again", false);
     }
-    check("core 1 starts, and runs from flash", runs);
-    if step == 0 {
+    if number == 0 {
         println!("     it took {took} us, and its cache was blocked with {blocked:#x} before");
         survive(&cx);
     }
-    let step = &STEPS[step as usize];
-    println!("     next: {}", step.name);
+    if (number as usize) < STEPS.len() {
+        println!("     next: {}", step.name);
+    }
     // Everything is out before something fails.
     Console::flush();
     match step.end {
@@ -790,6 +838,7 @@ fn main() -> ! {
         (&raw mut KEPT.step).write_volatile(if first { 0 } else { ended + 1 });
         if first {
             (&raw mut KEPT.failed).write_volatile(0);
+            (&raw mut KEPT.wrong).write_volatile([0; AGAIN.len()]);
         }
     }
     if !first {
@@ -804,7 +853,7 @@ fn main() -> ! {
         // SAFETY: as above.
         unsafe { (&raw mut KEPT.step).write_volatile(hang + 1) };
     }
-    if next == STEPS.len() as u32 + restarts() {
+    if next == STEPS.len() as u32 + rounds() * AGAIN.len() as u32 {
         finish(next);
     }
     if next == 0 {
@@ -819,15 +868,12 @@ fn main() -> ! {
 
 /// Checks what the last step has left behind.
 fn look_back(ended: u32, new: Option<Record>) {
-    let (name, wanted, hang) = match STEPS.get(ended as usize) {
-        Some(step) => (step.name, step.record, ended as usize == HANG),
-        None if panics_at_once(ended) => (
-            "both cores panic at once",
-            Some(("", "both at once, core")),
-            false,
-        ),
-        None => ("a restart", None, false),
-    };
+    let hang = ended as usize == HANG;
+    let Step {
+        name,
+        record: wanted,
+        ..
+    } = *step_at(ended);
     let reason = if hang {
         Reset::RtcWatchdog
     } else {
@@ -855,8 +901,16 @@ fn look_back(ended: u32, new: Option<Record>) {
             }
             _ => false,
         };
-    if ended < STEPS.len() as u32 || !ok {
+    if (ended as usize) < STEPS.len() || !ok {
         check(name, ok);
+    }
+    if !ok && ended as usize >= STEPS.len() {
+        let kind = (ended as usize - STEPS.len()) % AGAIN.len();
+        // SAFETY: as in `step`, and nothing runs yet.
+        unsafe {
+            let wrong = (&raw const KEPT.wrong[kind]).read_volatile();
+            (&raw mut KEPT.wrong[kind]).write_volatile(wrong + 1);
+        }
     }
     if !ok {
         println!("     {:?}, {new:?}", reset::reason());
@@ -868,6 +922,11 @@ fn finish(starts: u32) -> ! {
     // SAFETY: as in `main`.
     let failed = unsafe { (&raw const KEPT.failed).read_volatile() } != 0;
     check("core 1 starts after each restart", !failed);
+    // SAFETY: as above.
+    let wrong = unsafe { (&raw const KEPT.wrong).read_volatile() };
+    for (step, wrong) in AGAIN.iter().zip(wrong) {
+        println!("     {wrong} of {} wrong: {}", rounds(), step.name);
+    }
     println!("     {starts} starts");
     println!(
         "second core tests done, {}",
