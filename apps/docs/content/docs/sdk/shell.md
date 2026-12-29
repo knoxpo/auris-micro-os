@@ -255,8 +255,8 @@ You type as before: [`auris shell`](../cli/shell.md) signs by itself. The device
 
 | | Alone | Beside updates |
 |---|---|---|
-| Flash | 13,392 bytes. In Nano, 15,968 | 10,560 bytes |
-| Flash in a signed release | 67,520 bytes. In Nano, 70,096 | 15,392 bytes, because updates check signatures too |
+| Flash | 13,600 bytes. In Nano, 16,160 | 10,768 bytes |
+| Flash in a signed release | 67,728 bytes. In Nano, 70,304 | 15,584 bytes, because updates check signatures too |
 | Instruction memory, already part of the flash | 2,096 bytes. In Nano, 3,592 | |
 | Data memory | About 1 KB, and `shell::STACK` for its thread: 6 KiB, or 16 KiB in a signed release | It uses the stack of the updates |
 

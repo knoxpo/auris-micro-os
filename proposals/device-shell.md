@@ -538,8 +538,7 @@ it.** Before step 3, the same build
 had 13,408 bytes in `micro` and 15,984 in `nano`, because a little was added after the step 2 of the table. In `nano`,
 320 bytes were left.
 
-The command `power` came later, with light sleep. With it, the shell of a program that never sleeps takes 13,616
-bytes in `micro`, 16,192 in `nano`, and 10,656 beside updates.
+The command `power` came later, with light sleep. It is counted in the table of step 4, and not in this one.
 
 A command of a program comes on top: its own code, its name and its help. The four of `shell-test` take 1,792 bytes
 of flash together, with the text formatting that they bring.
@@ -548,15 +547,15 @@ of flash together, with the text formatting that they bring.
 
 | Without a command of the program | Development build | Signed, with Look | Signed, with Look and Control | `"off"` |
 |---|---|---|---|---|
-| Flash, in a program that has nothing else on the cable | 13,392 bytes. In `nano`, 15,968 | 67,520 bytes. In `nano`, 70,096 | 68,304 bytes. In `nano`, 70,880 | 240 bytes. In `nano`, 2,192 |
-| Flash, beside updates | 10,560 bytes | 15,392 bytes | Not measured | 16 bytes |
+| Flash, in a program that has nothing else on the cable | 13,600 bytes. In `nano`, 16,160 | 67,728 bytes. In `nano`, 70,304 | 68,512 bytes. In `nano`, 71,088 | 240 bytes. In `nano`, 2,192 |
+| Flash, beside updates | 10,768 bytes | 15,584 bytes | Not measured | 16 bytes |
 | Stack, in a thread of its own, in the emulator | 3,056 of 6,144 bytes. With 4,096, only 16 more could be used, because a quarter has to stay free | | 6,416 of 16,384 bytes, with commands of the program | |
 | Stack, beside updates, in the emulator | 10,256 of 16,384 bytes | 10,144 of 16,384 bytes | Not measured | |
 
-- **The goals for the development build still hold:** 14 KiB in `micro`, 16 KiB in `nano` with 416 bytes left, and
+- **The goals for the development build still hold:** 14 KiB in `micro`, 16 KiB in `nano` with 224 bytes left, and
   11 KiB beside updates. The next step that adds anything to `nano` needs a new goal there.
 - **The goal for signing in, about 44 KB, is missed.** It takes 54,128 bytes more than the open shell: the check of
-  signatures, the hash, the random numbers and the ADC. Beside updates it takes 4,832 bytes more, because the check is
+  signatures, the hash, the random numbers and the ADC. Beside updates it takes 4,816 bytes more, because the check is
   there already.
 - **The stack for signing in** is 16 KiB, as planned.
 
