@@ -39,6 +39,26 @@ impl Rate {
             .then(|| Self(((cycles << Self::BITS) / (mhz * ticks)) as u32))
     }
 
+    /// From two clocks that ran side by side: this many microseconds went by during these ticks. For a long
+    /// time, that is better than [`counted`](Self::counted), and nobody has to wait for it.
+    pub fn compared(us: u64, ticks: u64) -> Option<Self> {
+        let [least, most] = Self::SENSIBLE;
+        let per_second = ticks.checked_mul(1_000_000)?.checked_div(us)?;
+        let rate = us.checked_mul(1 << Self::BITS)? / ticks.max(1);
+        (least..=most)
+            .contains(&per_second)
+            .then_some(Self(rate as u32))
+    }
+
+    /// To keep it, for [`from_bits`](Self::from_bits).
+    pub const fn to_bits(self) -> u32 {
+        self.0
+    }
+
+    pub const fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+
     pub fn micros(self, ticks: u64) -> u64 {
         // In two parts, so that no number of ticks of a 48-bit counter overflows.
         let (high, low) = (
@@ -186,6 +206,26 @@ mod tests {
         assert_eq!(Rate::counted(50_000, 40, 1024), None);
         // More than twice as fast, as after some resets, is a rate like any other.
         assert!(Rate::counted(120_000, 40, 1024).is_some());
+    }
+
+    #[test]
+    fn two_clocks_side_by_side_give_the_rate() {
+        for hours in [1, 24, 24 * 365] {
+            let us = hours * 3600 * 1_000_000;
+            let rate = Rate::compared(us, us / 1_000_000 * 151_000).unwrap();
+            assert!(rate.micros(151_000).abs_diff(1_000_000) < 5, "{hours}");
+            assert_eq!(Rate::from_bits(rate.to_bits()), rate);
+        }
+        for (us, ticks) in [
+            (0, 0),
+            (0, 5),
+            (5_000_000, 0),
+            (1_000_000, 49_000),
+            (1_000_000, 501_000),
+        ] {
+            assert_eq!(Rate::compared(us, ticks), None);
+        }
+        assert_eq!(Rate::compared(u64::MAX, u64::MAX), None);
     }
 
     #[test]

@@ -20,6 +20,7 @@ auris = { path = "crates/auris" }
 auris-async = { path = "crates/async" }
 auris-bluetooth = { path = "crates/bluetooth" }
 auris-boot = { path = "crates/boot" }
+auris-clock = { path = "crates/clock" }
 auris-crash = { path = "crates/crash" }
 auris-kernel = { path = "crates/kernel" }
 auris-link = { path = "crates/link" }
