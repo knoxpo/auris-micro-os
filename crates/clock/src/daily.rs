@@ -22,6 +22,19 @@ impl Daily {
         }
     }
 
+    pub(crate) fn minute(&self) -> u16 {
+        self.minute
+    }
+
+    /// Minute and day, to keep them.
+    pub(crate) fn parts(self) -> (u16, i32) {
+        (self.minute, self.done)
+    }
+
+    pub(crate) fn from_parts(minute: u16, done: i32) -> Self {
+        Self { minute, done }
+    }
+
     /// The last day on which this minute has passed.
     fn latest(minute: u16, now: Utc, zone: &Zone) -> i32 {
         let today = zone.day(now);
@@ -53,25 +66,22 @@ pub struct Night {
 }
 
 impl Night {
-    /// How long after a jump into the night the device stays on, if nothing else is set.
-    const AFTER_JUMP_MS: u64 = 60_000;
-
     pub fn holds(&self, now: Utc, zone: &Zone) -> bool {
         let last = |minute| zone.when(Daily::latest(minute, now, zone), minute);
         last(self.begins) > last(self.ends)
     }
 
-    /// In how many milliseconds the device goes off, or `None` if it is not night. `jumped` is how long ago
-    /// the time jumped into this night, and `after` how long the device stays on without use.
-    pub fn off_in(
-        &self,
-        now: Utc,
-        zone: &Zone,
-        jumped: Option<u64>,
-        after: Option<u64>,
-    ) -> Option<u64> {
-        let wait = after.unwrap_or(Self::AFTER_JUMP_MS);
-        self.holds(now, zone)
-            .then(|| jumped.map_or(0, |ago| wait.saturating_sub(ago)))
+    /// The first time after this moment at which the night begins, whether it is night now or not.
+    pub(crate) fn next_begin(&self, now: Utc, zone: &Zone) -> Utc {
+        Self::after(self.begins, now, zone)
+    }
+
+    /// The first end after this moment.
+    pub(crate) fn next_end(&self, now: Utc, zone: &Zone) -> Utc {
+        Self::after(self.ends, now, zone)
+    }
+
+    fn after(minute: u16, now: Utc, zone: &Zone) -> Utc {
+        zone.when(Daily::latest(minute, now, zone) + 1, minute)
     }
 }

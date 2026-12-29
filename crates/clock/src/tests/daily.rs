@@ -172,23 +172,6 @@ const NIGHT: Night = Night {
 };
 
 #[test]
-fn a_jump_into_the_night_leaves_a_minute() {
-    let evening = utc(2026, 5, 4, 21, 0);
-    assert!(NIGHT.holds(evening, &BERLIN), "it is 23:00 there");
-    assert_eq!(NIGHT.off_in(evening, &BERLIN, None, None), Some(0));
-    assert_eq!(NIGHT.off_in(evening, &BERLIN, Some(0), None), Some(60_000));
-    assert_eq!(
-        NIGHT.off_in(evening, &BERLIN, Some(20_000), None),
-        Some(40_000)
-    );
-    assert_eq!(NIGHT.off_in(evening, &BERLIN, Some(70_000), None), Some(0));
-    let after = Some(300_000);
-    assert_eq!(NIGHT.off_in(evening, &BERLIN, Some(0), after), after);
-    let noon = utc(2026, 5, 4, 10, 0);
-    assert_eq!(NIGHT.off_in(noon, &BERLIN, Some(0), None), None);
-}
-
-#[test]
 fn the_night_is_right_in_every_minute_of_a_year() {
     let ends_in_the_hour_that_changes = Night {
         begins: 23 * 60,

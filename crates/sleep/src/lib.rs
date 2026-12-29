@@ -13,6 +13,7 @@ pub mod kept;
 pub mod light;
 pub mod locks;
 pub mod place;
+pub mod unused;
 
 /// How long one tick of the slow clock takes, in microseconds with 19 bits behind the point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,11 +136,16 @@ pub struct Moment {
 ///
 /// `every` and `wake_in` are in microseconds. Whichever comes first counts. The steps count from the first
 /// start and not from now, so the time of the work does not add up.
+///
+/// `by_clock` gets the time until then, and gives back the one that the time of day makes of it: a shorter one if
+/// something is due before, or a longer one if the device should be off then. Without the time of day, it gives
+/// back what it gets. A step that the device sleeps through in that way is left out, and is not counted as missed.
 pub fn plan(
     last: Option<Steps>,
     now: Moment,
     every: Option<u64>,
     wake_in: Option<u64>,
+    by_clock: impl FnOnce(Option<u64>) -> Option<u64>,
 ) -> (Option<u64>, Steps) {
     let elapsed = match last {
         // After a wake-up by a button, the alarm is still ahead.
@@ -154,8 +160,8 @@ pub fn plan(
         elapsed,
         ..Steps::default()
     };
-    let mut wait = wake_in;
-    if let Some(every) = every.filter(|&every| every > 0) {
+    let every = every.filter(|&every| every > 0);
+    let step = every.map(|every| {
         let due = elapsed / every + 1;
         // The first of them that has not run.
         let expected = last.map_or(1, |last| {
@@ -163,15 +169,18 @@ pub fn plan(
         });
         keep.next = due;
         keep.missed = u32::try_from(due.saturating_sub(expected)).unwrap_or(u32::MAX);
-        let step = due * every - elapsed;
-        keep.for_step = wake_in.is_none_or(|wake_in| step <= wake_in);
-        if keep.for_step {
-            wait = Some(step);
-        }
-    }
-    let Some(wait) = wait else {
+        due * every - elapsed
+    });
+    let first = step.into_iter().chain(wake_in).min();
+    let Some(wait) = by_clock(first) else {
         return (None, keep);
     };
+    keep.for_step = step == Some(wait);
+    if let (Some(every), Some(step)) = (every, step)
+        && wait > step
+    {
+        keep.next = (elapsed + wait) / every + 1;
+    }
     let wait = wait.clamp(SHORTEST_US, LONGEST_US);
     keep.ticks += now.rate.ticks(wait);
     keep.elapsed += wait;
@@ -192,6 +201,16 @@ mod tests {
             awake,
             woke_by_time,
         }
+    }
+
+    /// Without the time of day.
+    fn plan(
+        last: Option<Steps>,
+        now: Moment,
+        every: Option<u64>,
+        wake_in: Option<u64>,
+    ) -> (Option<u64>, Steps) {
+        super::plan(last, now, every, wake_in, |wait| wait)
     }
 
     #[test]
@@ -332,6 +351,45 @@ mod tests {
         assert_eq!(wake, Some(RATE.ticks(LONGEST_US)));
         assert_eq!(keep.elapsed, LONGEST_US);
         assert_eq!(plan(None, at(77, 0, false), None, None).0, None);
+    }
+
+    /// Every quarter of an hour, and off from the second to the sixth of them.
+    #[test]
+    fn steps_that_the_device_sleeps_through_are_not_missed() {
+        let every = Some(15 * MINUTE);
+        let (_, keep) = plan(None, at(0, 0, false), every, None);
+        let ticks = keep.ticks;
+        // Until 90 minutes and 10 seconds after the start, in place of 30.
+        let night = 75 * MINUTE + 10_000_000;
+        let (wake, keep) =
+            super::plan(Some(keep), at(ticks, 0, true), every, None, |_| Some(night));
+        assert!(RATE.micros(wake.unwrap() - ticks).abs_diff(night) < 10);
+        assert_eq!((keep.next, keep.missed, keep.for_step), (7, 0, false));
+        // The next one is on the old steps, and nothing was missed.
+        let (wake, keep) = plan(Some(keep), at(wake.unwrap(), 0, true), every, None);
+        assert_eq!((keep.next, keep.missed), (7, 0));
+        assert!(RATE.micros(wake.unwrap()).abs_diff(105 * MINUTE) < 50);
+        // One that passes while the device is awake after the night still counts.
+        let ticks = wake.unwrap() + RATE.ticks(16 * MINUTE);
+        let (_, keep) = plan(Some(keep), at(ticks, 0, true), every, None);
+        assert_eq!((keep.next, keep.missed), (9, 1));
+    }
+
+    /// Something is due 4 minutes from now. It is not the step, and the step still comes.
+    #[test]
+    fn a_time_of_day_before_the_step_does_not_move_it() {
+        let every = Some(10 * MINUTE);
+        let by_clock = |wait: Option<u64>| wait.into_iter().chain([4 * MINUTE]).min();
+        let (wake, keep) = super::plan(None, at(0, 0, false), every, None, by_clock);
+        assert!(RATE.micros(wake.unwrap()).abs_diff(4 * MINUTE) < 10);
+        assert_eq!((keep.next, keep.for_step), (1, false));
+        let (wake, keep) = plan(Some(keep), at(wake.unwrap(), 0, true), every, None);
+        assert!(RATE.micros(wake.unwrap()).abs_diff(10 * MINUTE) < 20);
+        assert_eq!((keep.next, keep.missed, keep.for_step), (1, 0, true));
+        // Without steps, only the time of day.
+        let (wake, keep) = super::plan(None, at(0, 0, false), None, None, by_clock);
+        assert!(RATE.micros(wake.unwrap()).abs_diff(4 * MINUTE) < 10);
+        assert!(!keep.for_step);
     }
 
     #[test]

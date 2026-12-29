@@ -15,6 +15,7 @@ mod cable;
 mod daily;
 mod mark;
 mod rules;
+mod schedule;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ pub use cable::{ANSWER, Answer, MAX_ANSWER, REQUEST, What, request, requested};
 pub use daily::{Daily, Night};
 pub use mark::{OPEN, is_in_image};
 pub use rules::{Change, Clock, Jump, LEN, MARK, Moment, Reading, Refused, Source, State};
+pub use schedule::{Due, MOST_TIMES, SCHEDULE_LEN, Schedule, TimeOfDay, Times};
 pub use show::show;
 pub use utc::{Local, Utc, Weekday};
 pub use zone::{BadZone, Zone};

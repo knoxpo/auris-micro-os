@@ -5,6 +5,7 @@ use std::{format, string::String, vec::Vec};
 mod cable;
 mod daily;
 mod rules;
+mod schedule;
 mod zones;
 
 use crate::{Utc, Zone};
