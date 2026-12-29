@@ -97,7 +97,8 @@ The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/m
 
 - **What a phone may do** is in the schema. `receive` gives the program only what the role of this phone allows. A user who tries a
   command of the owner gets `NotAllowed`.
-- **The door answers** `Prove`, `SetName` and `ForgetOthers`. The program answers `GetDevice`, with `DESK.name()` as the name.
+- **The door answers** `Prove`, `SetName` and `ForgetOthers`. The program answers `GetDevice`, with `DESK.name()` as the name
+  and the same device ID that `Door::open` got. A new phone gets that ID in the proof already, and compares the two.
 - **`button`** opens pairing for 60 seconds. The first phone with the right code is the owner, and all others are users.
 - **`step`** does one piece of the work, and `wait` waits for the next. One piece takes about 0.1 seconds at most, by our estimate. A write
   to flash can take longer.
