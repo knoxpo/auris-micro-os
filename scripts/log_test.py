@@ -126,6 +126,8 @@ def check_all(lines):
         check(f"the record says: {why}", len(records) == 1 and records[0].startswith("last crash: Panic") and records[0].endswith(why), records)
     size = sum(len(line["line"]) for line in damaged)
     check("a damaged log ends soon", size < 20_000, size)
+    # The second thread runs as soon as `main` waits, so its line can come before the messages.
+    told = [line["line"] for line in second].count("another thread sends the log already, so this one ends")
     # Before that, what the damaged log has sent can still show up, as numbers.
     second = second[next((i for i, line in enumerate(second) if line.get("log", {}).get("text") == "first of many messages"), 0):]
     check("every message came with its text", not any("?" == line["line"][14:15] for line in early + first + second if "log" in line), shown)
@@ -178,7 +180,7 @@ def check_all(lines):
           wrote == [arrived + lost(second)] and lost(second) == dropped)
     check("every line of text is whole", [line for line in after if line.startswith("text ")]
           == [f"text {n} of the program, which stays whole" for n in range(100)], after)
-    check("a second thread for the log is told so", after.count("another thread sends the log already, so this one ends") == 1)
+    check("a second thread for the log is told so", told == 1, told)
     print(*(line for line in after if line.startswith("log test:")), sep="\n", flush=True)
 
 
