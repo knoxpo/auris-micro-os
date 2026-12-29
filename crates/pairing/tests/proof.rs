@@ -201,7 +201,7 @@ fn a_changed_answer_or_device_id_gives_no_proof() {
     assert_eq!(sent.len(), 114);
     // With its header, the length and the smallest message that an app may ask for.
     assert!(4 + 2 + sent.len() <= 128);
-    assert_eq!(app::device_in(&sent), *app::DEVICE);
+    assert_eq!(sent[98..], *app::DEVICE);
     assert!(app.confirm(1, &sent).is_some());
     // One bit in each byte, and every bit of the ID.
     let bits = (0..98).map(|byte| 8 * byte + byte % 8);

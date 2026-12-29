@@ -457,6 +457,36 @@ fn a_relay_who_drops_the_answer_does_not_lock_the_owner_out() {
     }
 }
 
+/// A relay holds the last message of the app back. The app tries its key too early, and he passes the message on after that.
+/// So the first phone is the owner without knowing it, and the label says that the place is taken. Then the app has to
+/// try its key once more.
+#[test]
+fn a_relay_who_holds_the_last_message_back_does_not_lock_the_owner_out() {
+    for mut d in devices() {
+        d.now += LONGEST_WAIT_MS;
+        d.pairing.button(d.now);
+        d.start_as(1, None, 1).unwrap();
+        let (answer, now) = app::answer(&mut d.pairing, 1, d.now).unwrap();
+        let (held, _) = app::Knows::default().confirm(1, &answer).unwrap();
+        assert_eq!(comes_back_as_paired(&mut d, 1), None);
+        // While he waits, nobody else can use the label.
+        let other = d.start_as(2, None, 2);
+        assert!(matches!(other, Err(Refusal::Busy { .. })));
+
+        let (storage, flash) = (&mut d.storage, &mut d.flash);
+        let stored = d
+            .pairing
+            .finish(storage, flash, 1, &held, &RELAY, &mut None, now);
+        let stored = stored.unwrap();
+        assert_eq!(stored.role(), Role::Owner);
+        // Pairing is closed after that, and with the button the phone would be a user.
+        assert_eq!(d.start_as(2, None, 2), Err(Refusal::Closed));
+        assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
+        assert_eq!(replace(&mut d, 1, &OWNER), Ok(()));
+        assert_eq!(all(&mut d), [(id(1), Role::Owner)]);
+    }
+}
+
 /// Flash reports an error while the first phone is stored. The phone hears `Failed`, but it may be the owner all the
 /// same. Its key shows that: either it is in, or the label still makes it the owner.
 #[test]

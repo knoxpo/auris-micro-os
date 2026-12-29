@@ -47,7 +47,7 @@ pub fn after_label_code(n: u8) -> Kept {
         d.start(1, n).unwrap();
         let (answer, _) = app::answer(&mut d.pairing, 1, d.now).unwrap();
         let (_, shared) = app::Knows::default().confirm(n, &answer).unwrap();
-        Kept::from_label(&shared, app::device_in(&answer))
+        Kept::from_label(&shared, device_in(&answer))
     };
     all.entry(n).or_insert_with(new).clone()
 }

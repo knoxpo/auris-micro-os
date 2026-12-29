@@ -860,12 +860,16 @@ What the app has to do:
 2. **Store the ID, the phone ID and the phone key**, marked as `maybe`. Only when they are safely stored does it send confirmP. A
    library that wants the whole context at the start has to be started twice with the same random number, because the app
    sends its share before it knows the ID. Then the app clears both.
-3. **Mark the key as `sure` after a sealed `Proved`**, and at no other message.
+3. **Mark the key as `sure` after a sealed `Proved`**, or when the device has shown in the [proof with the phone
+   key](#the-proof-of-a-known-phone) that it has the key. No other message counts.
 4. **Never delete a key by itself.** Silence and refusals prove nothing, because anybody in the middle can make them. Only the person
    removes the device from the app.
-5. **Try the keys in this order:** first the one that last got a sealed `Proved`, then those marked `maybe`, the newest first, then the
+5. **Try the keys in this order:** first the one that was last marked as `sure`, then those marked `maybe`, the newest first, then the
    older ones. Each needs a connection of its own. If the device refuses them all, the app asks for the label.
-6. **Compare the ID** with that in the answer to `GetDevice`. They have to be the same. If not, the app stops.
+6. **Try the keys once more after the label**, if the device then says `OwnersPlace` or `Closed`, or if the phone becomes a user although
+   the app has older keys. A relay can hold confirmP back until the app has tried its key, and pass it on after that. Then the
+   phone is the owner, and the app does not know it. One more round is enough, so nobody can keep the app in a circle.
+7. **Compare the ID** with that in the answer to `GetDevice`. They have to be the same. If not, the app stops.
 
 **After every break, the phone got in without a reset.** Measured on a computer, with the real Bluetooth host, a simulated radio and
 simulated phones, in `crates/auris/tests/secured_breaks.rs`. [All numbers](../benchmarks/pairing-id-first.txt):
@@ -879,7 +883,11 @@ After a power cut, the test also reads the flash: the key got the phone in exact
 nobody uses. A person may have to press the button again, and to remove the device in the Bluetooth settings of the phone.
 
 **With a relay**, in `crates/auris/tests/secured/relay.rs`: he changes a bit of the ID, drops the last message of the app, drops `Proved`, or answers
-in its place with one of four refusals or with a `Proved` that is not sealed. The first phone always got in as the owner afterwards.
+in its place with one of four refusals or with a `Proved` that is not sealed. The first phone always got in as the owner afterwards. In `crates/pairing/tests/relay.rs` he also holds the last message of the app back until the
+app has tried its key. The second try with the key gets the owner in. That one was tested without Bluetooth.
+
+**Eight faults were made on purpose**, one at a time, and each time a test failed: the ID is not in the context, the device sends another ID or
+none, the two proofs use different IDs in two ways, and the app stores its key too late, before it has checked confirmV, or deletes it after a refusal.
 
 **What it costs:**
 

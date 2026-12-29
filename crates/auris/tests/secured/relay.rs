@@ -1,5 +1,6 @@
 //! Somebody between the phone and the device, who passes everything on. Bluetooth does not notice him. He can read the
-//! proofs with the ID of the device in the first one, and from then on nothing. Whatever he changes, the connection ends, and nothing of his is done.
+//! proofs with the ID of the device in the first one, and from then on nothing. Whatever he changes, the connection ends,
+//! and nothing of his is done.
 
 use std::{cell::RefCell, rc::Rc};
 

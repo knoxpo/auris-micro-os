@@ -17,8 +17,8 @@ use auris_seal::{Characteristic, Keys, SEALED_MAX, Sealing, Side};
 use super::{
     air::{Air, VALUES},
     device::{World, messages},
-    kept::{App as Known, Kept, from_label},
-    label::{Knows, device_in},
+    kept::{App as Known, Kept, device_in, from_label},
+    label::Knows,
     person::Person,
 };
 

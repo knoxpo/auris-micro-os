@@ -125,11 +125,6 @@ impl Knows {
     }
 }
 
-/// The ID of the device in its answer. It counts only if [`Knows::confirm`] was content with the same answer.
-pub fn device_in(answer: &[u8]) -> [u8; 16] {
-    answer[98..].try_into().unwrap()
-}
-
 /// The random numbers of the device.
 pub fn fill(to: &mut [u8]) -> bool {
     to.fill(0x42);
