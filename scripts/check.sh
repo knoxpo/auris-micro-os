@@ -21,6 +21,9 @@ host() {
     # And with light and deep sleep.
     cargo clippy --locked -p auris --all-targets --features light-sleep --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features light-sleep --target-dir target/host &&
+    # And with the time of day.
+    cargo clippy --locked -p auris --all-targets --features clock --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features clock --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
@@ -52,7 +55,7 @@ release_mode() {
   fi
 }
 riscv() {
-  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
+  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash \
     -p auris-link -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
     -p auris-adc-voltage -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
@@ -61,7 +64,7 @@ esp32() {
   # Every crate in the workspace, except the tools for this computer.
   build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
     no_paths_in_examples &&
-    shell_leaves_its_mark &&
+    shell_and_clock_leave_marks &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
@@ -93,7 +96,7 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test sleep-test light-sleep-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test storage-test signature-test supervisor-test shell-test sleep-test light-sleep-test clock-test"
     [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
@@ -130,15 +133,20 @@ no_paths_in_examples() {
     [ "$found" = 0 ] || { echo "$name has a path of this computer"; return 1; }
   done
 }
-# `auris ota sign` refuses a program with a shell by this mark. A program that has no shell must not have the
-# mark, even if it is built together with one that turns the feature on.
-shell_leaves_its_mark() {
-  local built=target/esp32/xtensa-esp32-none-elf/release mark=$'\x01AurisShell\x01'
-  LC_ALL=C grep -qF "$mark" "$built/example-esp32-shell-test" || { echo "shell-test has no mark"; return 1; }
-  if LC_ALL=C grep -lF "$mark" "$built/example-esp32-hello" "$built/example-esp32-update-test"; then
-    echo "it has the mark of a shell, and no shell"
-    return 1
-  fi
+# `auris ota sign` refuses a program with a shell by this mark, and by another one a program that takes the time
+# from the cable. A program that does neither must not have the marks, even if it is built together with one that
+# turns the features on.
+shell_and_clock_leave_marks() {
+  local built=target/esp32/xtensa-esp32-none-elf/release name mark
+  for name in shell:Shell clock:Clock; do
+    mark=$'\x01Auris'${name#*:}$'\x01'
+    name=${name%:*}
+    LC_ALL=C grep -qF "$mark" "$built/example-esp32-$name-test" || { echo "$name-test has no mark"; return 1; }
+    if LC_ALL=C grep -lF "$mark" "$built/example-esp32-hello" "$built/example-esp32-update-test"; then
+      echo "it has the mark of $name-test, and does not do that"
+      return 1
+    fi
+  done
 }
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {

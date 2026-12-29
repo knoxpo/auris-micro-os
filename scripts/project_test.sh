@@ -727,6 +727,24 @@ auris build >/dev/null
 cmp "$result/flash.bin" "$work/buttons.bin" || fail "deep sleep left something behind"
 rm boards/device.toml.bak
 
+# The time of day, with the program of its page.
+with_zone() { cat "$work/auris.toml" <(printf '\n[services.clock]\n%s\n' "$1") >auris.toml; }
+printf '#![no_std]\n#![no_main]\n' >src/main.rs
+awk '/^```rust$/ { inside = !done; next } /^```$/ { done = done || inside; inside = 0 } inside' \
+  "$repo/apps/docs/content/docs/sdk/clock.md" >>src/main.rs
+with_zone 'time_zone = "CET-1CEST,M3.5.0,M10.5.0/3"'
+auris build
+LC_ALL=C grep -qF $'\x01AurisClock\x01' "$result/flash.bin" || fail "the program does not have the mark of the clock"
+with_zone 'time_zone = "Europe/Berlin"'
+refuses 1 "auris time zone Europe/Berlin"
+# Off, such a program does not compile, and the buttons have no trace of it.
+cp "$work/auris.toml" auris.toml
+refuses 1 "clock"
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+cmp "$result/flash.bin" "$work/buttons.bin" || fail "the clock left something behind"
+
 # Then such code gets in through another package.
 mkdir -p "$work/helper/src"
 printf '[package]\nname = "helper"\nversion = "1.0.0"\nedition = "2024"\n[dependencies]\n' >"$work/helper/Cargo.toml"
