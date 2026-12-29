@@ -106,12 +106,12 @@ impl Test<'_> {
         }
     }
 
-    /// Sets the time, some days after the 10th of January 2027.
-    fn set(&self, day: u64, wall_ms: u32) -> Option<Change> {
+    /// Sets the time, some days from the 10th of January 2027.
+    fn set(&self, day: i64, wall_ms: u32) -> Option<Change> {
         // That day at midnight in Berlin.
-        const BEGIN: u64 = 1_799_535_600_000;
+        const BEGIN: i64 = 1_799_535_600_000;
         let change = clock::offer(Reading {
-            utc: Utc::from_millis(BEGIN + day * 86_400_000 + u64::from(wall_ms)),
+            utc: Utc::from_millis((BEGIN + day * 86_400_000) as u64 + u64::from(wall_ms)),
             taken: self.cx.now(),
             within: Duration::from_millis(100),
             source: Source::Network,
@@ -120,7 +120,7 @@ impl Test<'_> {
     }
 
     /// Sets the time so that the clock shows `then` in about 25 seconds, and no step of `wake_every` is near.
-    fn set_before(&self, day: u64, then: u32) {
+    fn set_before(&self, day: i64, then: u32) {
         let now = self.cx.now().as_micros() / 1000;
         let mut wait = 25_000;
         while !(8_000..EVERY_MS - 8_000).contains(&((now + wait) % EVERY_MS)) {
@@ -250,6 +250,21 @@ impl Test<'_> {
         count
     }
 
+    /// Nobody has told it the time yet. Now somebody does right before noon, and noon comes while it is awake.
+    fn first_time(&mut self) {
+        // So that the next step of wake_every is far away when it sleeps.
+        while self.cx.now().as_micros() / 1000 % EVERY_MS > 15_000 {
+            self.cx.sleep(Duration::from_millis(200));
+        }
+        let change = self.set(-1, at(11, 59, 55));
+        let slept = self.sleeps_within(EVERY_MS);
+        println!("     {change:?}, {slept:?}");
+        self.check(
+            change == Some(Change::First) && slept.is_some_and(|ms| ms < 14_000),
+            "a noon right after the time was set for the first time is not lost",
+        );
+    }
+
     fn at_noon(&mut self) {
         const NOON: u32 = at(12, 0, 0);
         self.set_before(0, NOON);
@@ -305,7 +320,7 @@ impl Test<'_> {
     }
 
     /// Back into the night that just ended. If it went off again, there would be another start.
-    fn back_a_little(&mut self, day: u64) {
+    fn back_a_little(&mut self, day: i64) {
         self.set(day, at(22, 0, 30));
         let start = self.cx.now();
         while (self.cx.now() - start).as_micros() < 45_000_000 {
@@ -322,6 +337,7 @@ impl Test<'_> {
         match self.progress.nights {
             0 if sleep::woken().is_none() => {
                 self.by_itself();
+                self.first_time();
                 self.at_noon();
                 self.set_before(3, at(22, 0, 0));
                 self.goes_off();
