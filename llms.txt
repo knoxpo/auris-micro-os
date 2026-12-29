@@ -1,85 +1,141 @@
 # Auris Micro OS
 
-- [Overview](/docs/index.md): Why Auris Micro OS exists, what it has today, and how its layers fit together.
-- [Installation](/docs/installation.md): Install the pinned compilers and tools on an Apple silicon Mac, and check that they work.
-- [Quick start](/docs/quick-start.md): From the repository to a program of your own that prints a line every second on the ESP32.
-- [How it works](/docs/how-it-works.md): The way from power-on to your threads, and the ideas that the system is built on.
-- [Where the project stands](/docs/status.md): Which parts are finished, on which branch they are, and what is still open.
-- [The auris package](/docs/sdk/package.md): The one package that a program needs, what is in it, and what it does for you.
-- [Hello, line by line](/docs/sdk/hello.md): The smallest complete program, line by line.
-- [When a program fails](/docs/sdk/failures.md): What the system does after a panic, an exception, a stack overflow or a hang.
-- [The supervisor](/docs/sdk/supervisor.md): Reset the device when a thread that matters stops working, and test a new version before it stays.
-- [The board module](/docs/sdk/board-module.md): Use devices by their name instead of pin numbers, with a module made from the board file.
-- [Targets and boards](/docs/boards.md): The difference between a target, a board and a profile, and which ones exist.
-- [Profiles](/docs/boards/profiles.md): Five budgets for the flash, one family, and how far each one is.
-- [Board files](/docs/boards/board-files.md): Describe what is wired to which pin, in a file that the build checks.
-- [Board checks](/docs/boards/checks.md): The mistakes in the wiring that the build finds, by their code.
-- [The DevKit V1 board](/docs/boards/espressif/esp32-devkit-v1.md): The development board that Auris is tested on.
-- [Start-up](/docs/boards/espressif/esp32-devkit-v1/start-up.md): What happens between the bootloader and your first thread, without any Espressif package.
-- [Clock and timers](/docs/boards/espressif/esp32-devkit-v1/clock-and-timers.md): How the processor gets to 240 MHz, how exact that is, and the two timers.
-- [Interrupts of the ESP32](/docs/boards/espressif/esp32-devkit-v1/interrupts.md): Interrupt levels, sources and lines of the ESP32, and what a handler may do.
-- [Serial and pins](/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md): Serial output and input at 115200 baud, and pins as inputs, outputs and edge interrupts.
-- [Watchdog](/docs/boards/espressif/esp32-devkit-v1/watchdog.md): The watchdog that resets a hanging chip, and when it runs.
-- [Memory map](/docs/boards/espressif/esp32-devkit-v1/memory.md): What is where in the flash and the memory of the ESP32.
-- [All names](/docs/sdk/reference.md): Every name that a program can use, in one list, with what it is.
-- [Decorators and async tasks](/docs/sdk/reference/decorators.md): The decorators main, thread and task, and what a program needs to run async tasks.
-- [app!, println! and board!](/docs/sdk/reference/macros.md): The macros app!, println! and board!, and what else the auris package adds to the kernel.
-- [Supervisor and crash records](/docs/sdk/reference/device-health.md): The supervisor, its check-ins and the crash records, with every call.
-- [Auris Kernel](/docs/kernel.md): What the kernel is, what it takes care of, and how it relates to the rest of Auris.
-- [Threads and the ready queue](/docs/kernel/threads.md): How to declare threads, how the kernel chooses the one that runs, and what a thread can ask for.
-- [Time and deadlines](/docs/kernel/time.md): Instants, durations and deadlines in microseconds, and how to sleep without drifting.
-- [Primitives](/docs/kernel/primitives.md): Semaphores, mutexes, queues, event flags and notifications, and which one to use.
-- [Interrupts](/docs/kernel/interrupts.md): Why a blocking call in an interrupt does not compile, and how a handler wakes a thread.
-- [Async tasks](/docs/kernel/async-tasks.md): Run async tasks of the Embassy project inside a thread of the kernel.
-- [Crash records](/docs/kernel/crash-records.md): What a panic, a stack overflow or a hang leaves behind, and how the next start keeps it.
-- [Trace](/docs/kernel/trace.md): Record what the scheduler does, event by event.
-- [Measured speed and memory](/docs/kernel/performance.md): Measured times and memory of the kernel on the ESP32, with the targets and the settings.
-- [Ports](/docs/kernel/ports.md): The functions that a chip has to provide, and the calls that it makes in return.
-- [Flash windows](/docs/kernel/flash-windows.md): Why the system stands still while flash is written, and how the kernel makes that visible.
-- [All kernel names](/docs/kernel/reference.md): Every name of the kernel with what it is, and where it is explained.
-- [Thread, Stack and Priority](/docs/kernel/reference/threads.md): What a thread, a stack and a priority are, with each call and its limits.
-- [ThreadCx, IsrCx and ThreadId](/docs/kernel/reference/context.md): What a thread context is, why calls ask for it, and how to name and watch a thread.
-- [Duration, Instant and Deadline](/docs/kernel/reference/time.md): What a duration, an instant and a deadline are, and how they fit together.
-- [Semaphore and Mutex](/docs/kernel/reference/locks.md): Semaphores to signal, and mutexes to protect data, with each call.
-- [Queue and EventFlags](/docs/kernel/reference/messages.md): Queues that hand over values, and flags that say which conditions hold, with each call.
-- [Start and flash windows](/docs/kernel/reference/system.md): What only the package auris-kernel has, for ports, storage and async tasks.
-- [Trace calls](/docs/kernel/reference/trace.md): The calls that record what the scheduler does, and what an entry holds.
-- [Drivers](/docs/drivers.md): What a driver is in Auris, the five that come with it, and how far each was tested.
-- [Devices](/docs/sdk/devices.md): Buttons, lights, a distance, a voltage and any other I2C device, with the drivers that Auris brings.
-- [How a driver is made](/docs/drivers/inside.md): The rules that every Auris driver keeps to, shown with the smallest one.
-- [All driver names](/docs/drivers/reference.md): Every device type, event and error, with what it is.
-- [Devices in detail](/docs/drivers/reference/devices.md): Button, Light, DistanceSensor, VoltageInput and the others, with each call, result and error.
-- [Driver packages](/docs/drivers/reference/packages.md): The five driver packages themselves, for use without the board module or without Auris.
-- [The auris command](/docs/cli.md): What the auris command does, how to build it, and what all its commands share.
-- [A project and its files](/docs/cli/first-project.md): What auris new puts into a project, and which files you change.
-- [auris setup](/docs/cli/setup.md): Install the ESP32 compiler and the tools that auris needs, after it has shown what is missing.
-- [auris new](/docs/cli/new.md): Create a project for a target or a known board.
-- [auris build](/docs/cli/build.md): Compile the program and its bootloader, check both, and make one file for the flash.
-- [auris flash](/docs/cli/flash.md): Write a program to the board, see what is replaced, and what stays.
-- [auris monitor](/docs/cli/monitor.md): Restart the board and show what it prints.
-- [auris ota](/docs/cli/ota.md): Make a key, sign a release, and send it over the USB cable to a device that runs.
-- [auris inspect crashes](/docs/cli/crashes.md): Read what the last crashes left on the board, without the program running.
-- [auris doctor](/docs/cli/doctor.md): Find out what is wrong with the tools, the project or the board, and how to fix it.
-- [Build report](/docs/cli/build-report.md): How much flash and memory a program takes, what is in it and why, as text and as JSON.
-- [Optional code](/docs/cli/optional-code.md): Why a build fails when code for the radio, the ADC, updates or the battery comes in unasked.
-- [Auris Connect](/docs/connect.md): What Auris Connect will be, what already works over Bluetooth, and what does not.
-- [Connect an iPhone](/docs/connect/first-connection.md): Run the bluetooth example on the ESP32, then connect and pair with an iPhone.
-- [The Bluetooth host](/docs/connect/host.md): The package between a Bluetooth host and the radio driver of a chip, and what it adds.
-- [The radio driver](/docs/connect/radio-copy.md): The Bluetooth driver of the ESP32 on the kernel of Auris, what it takes, and what is still closed code.
-- [Factory data](/docs/connect/factory-data.md): Read the address, the Bluetooth fuse and the ADC calibration that the factory wrote into the chip.
-- [Random numbers](/docs/connect/random-numbers.md): Random numbers that are refused when no noise source is on.
-- [What was measured](/docs/connect/measured.md): Size, memory, start time and an hour with an iPhone, measured with the bluetooth example.
-- [The size test](/docs/connect/size-test.md): How much flash a Bluetooth program with pairing takes, and why the project went on.
-- [Auris OTA](/docs/ota.md): What exists of updates today, two slots with a safe way back and a transfer by cable, and what does not.
-- [Bootloader and slots](/docs/ota/slots.md): Where the two versions of a program live, and what the bootloader checks before it starts one.
-- [Trial, confirm and roll back](/docs/ota/trial.md): A new version gets one start. If it does not confirm itself, the last good one comes back.
-- [Image format](/docs/ota/image-format.md): The program, its record and the slot choice, byte by byte.
-- [Take an update](/docs/ota/updates.md): How a program checks a signed update, writes it to the other slot, and goes on after a break.
-- [Updates over the cable](/docs/ota/cable.md): How a program takes signed updates over the USB cable, and the messages on the line.
-- [Recovery over the cable](/docs/ota/recovery.md): What happens when no program on the device can start, and how to bring a new one over the cable.
-- [Signed start](/docs/ota/signed-start.md): Let the bootloader start only programs that are signed with your key, turn that off again, and know what it does not stop.
-- [Contributing](/docs/contributing.md): How work on Auris is organised, from a branch to the test board to a finished item.
-- [Branches](/docs/contributing/branches.md): How work gets into main, and the rules that go with it.
-- [Sharing the test board](/docs/contributing/test-board.md): There is one test board. A lock lets people and agents take turns.
-- [Scripts and tests](/docs/contributing/scripts.md): The scripts for checks, board tests, benchmarks and the emulator.
-- [Changelog](/docs/changelog.md): Every version, with what it brought and what it cannot do yet.
+> A small real-time operating system in Rust for microcontrollers: a kernel with threads and priorities, drivers, a command line tool, and updates with a way back.
+
+- It runs on one chip today, the ESP32. The documentation is exact about it.
+- There is no release yet. The `auris` command is built from the repository.
+- "Planned" and "tested" do not mean that a program can use something. [Where the project stands](https://auris.knoxpo.com/docs/status.md) says what is finished.
+- The code is at https://github.com/knoxpo/auris-micro-os, under the Mozilla Public License 2.0. The examples are under MIT or Apache-2.0.
+- All pages below in one file: https://auris.knoxpo.com/llms-full.txt
+
+## Auris Micro OS
+
+The system: the package for programs, boards and the ESP32.
+
+- [Overview](https://auris.knoxpo.com/docs/index.md): Why Auris Micro OS exists, what it has today, and how its layers fit together.
+- [Installation](https://auris.knoxpo.com/docs/installation.md): Install the pinned compilers and tools on an Apple silicon Mac, and check that they work.
+- [Quick start](https://auris.knoxpo.com/docs/quick-start.md): From the repository to a program of your own that prints a line every second on the ESP32.
+- [How it works](https://auris.knoxpo.com/docs/how-it-works.md): The way from power-on to your threads, and the ideas that the system is built on.
+- [Where the project stands](https://auris.knoxpo.com/docs/status.md): Which parts are finished, on which branch they are, and what is still open.
+- [The auris package](https://auris.knoxpo.com/docs/sdk/package.md): The one package that a program needs, what is in it, and what it does for you.
+- [Hello, line by line](https://auris.knoxpo.com/docs/sdk/hello.md): The smallest complete program, line by line.
+- [When a program fails](https://auris.knoxpo.com/docs/sdk/failures.md): What the system does after a panic, an exception, a stack overflow or a hang.
+- [The supervisor](https://auris.knoxpo.com/docs/sdk/supervisor.md): Reset the device when a thread that matters stops working, and test a new version before it stays.
+- [The board module](https://auris.knoxpo.com/docs/sdk/board-module.md): Use devices by their name instead of pin numbers, with a module made from the board file.
+- [Targets and boards](https://auris.knoxpo.com/docs/boards.md): The difference between a target, a board and a profile, and which ones exist.
+- [Profiles](https://auris.knoxpo.com/docs/boards/profiles.md): Five budgets for the flash, one family, and how far each one is.
+- [Board files](https://auris.knoxpo.com/docs/boards/board-files.md): Describe what is wired to which pin, in a file that the build checks.
+- [Board checks](https://auris.knoxpo.com/docs/boards/checks.md): The mistakes in the wiring that the build finds, by their code.
+- [The DevKit V1 board](https://auris.knoxpo.com/docs/boards/espressif/esp32-devkit-v1.md): The development board that Auris is tested on.
+- [Start-up](https://auris.knoxpo.com/docs/boards/espressif/esp32-devkit-v1/start-up.md): What happens between the bootloader and your first thread, without any Espressif package.
+- [Clock and timers](https://auris.knoxpo.com/docs/boards/espressif/esp32-devkit-v1/clock-and-timers.md): How the processor gets to 240 MHz, how exact that is, and the two timers.
+- [Interrupts of the ESP32](https://auris.knoxpo.com/docs/boards/espressif/esp32-devkit-v1/interrupts.md): Interrupt levels, sources and lines of the ESP32, and what a handler may do.
+- [Serial and pins](https://auris.knoxpo.com/docs/boards/espressif/esp32-devkit-v1/serial-and-pins.md): Serial output and input at 115200 baud, and pins as inputs, outputs and edge interrupts.
+- [Watchdog](https://auris.knoxpo.com/docs/boards/espressif/esp32-devkit-v1/watchdog.md): The watchdog that resets a hanging chip, and when it runs.
+- [Memory map](https://auris.knoxpo.com/docs/boards/espressif/esp32-devkit-v1/memory.md): What is where in the flash and the memory of the ESP32.
+- [All names](https://auris.knoxpo.com/docs/sdk/reference.md): Every name that a program can use, in one list, with what it is.
+- [Decorators and async tasks](https://auris.knoxpo.com/docs/sdk/reference/decorators.md): The decorators main, thread and task, and what a program needs to run async tasks.
+- [app!, println! and board!](https://auris.knoxpo.com/docs/sdk/reference/macros.md): The macros app!, println! and board!, and what else the auris package adds to the kernel.
+- [Supervisor and crash records](https://auris.knoxpo.com/docs/sdk/reference/device-health.md): The supervisor, its check-ins and the crash records, with every call.
+
+## Auris Kernel
+
+Threads, time, and ways to work together.
+
+- [Auris Kernel](https://auris.knoxpo.com/docs/kernel.md): What the kernel is, what it takes care of, and how it relates to the rest of Auris.
+- [Threads and the ready queue](https://auris.knoxpo.com/docs/kernel/threads.md): How to declare threads, how the kernel chooses the one that runs, and what a thread can ask for.
+- [Time and deadlines](https://auris.knoxpo.com/docs/kernel/time.md): Instants, durations and deadlines in microseconds, and how to sleep without drifting.
+- [Primitives](https://auris.knoxpo.com/docs/kernel/primitives.md): Semaphores, mutexes, queues, event flags and notifications, and which one to use.
+- [Interrupts](https://auris.knoxpo.com/docs/kernel/interrupts.md): Why a blocking call in an interrupt does not compile, and how a handler wakes a thread.
+- [Async tasks](https://auris.knoxpo.com/docs/kernel/async-tasks.md): Run async tasks of the Embassy project inside a thread of the kernel.
+- [Crash records](https://auris.knoxpo.com/docs/kernel/crash-records.md): What a panic, a stack overflow or a hang leaves behind, and how the next start keeps it.
+- [Trace](https://auris.knoxpo.com/docs/kernel/trace.md): Record what the scheduler does, event by event.
+- [Measured speed and memory](https://auris.knoxpo.com/docs/kernel/performance.md): Measured times and memory of the kernel on the ESP32, with the targets and the settings.
+- [Ports](https://auris.knoxpo.com/docs/kernel/ports.md): The functions that a chip has to provide, and the calls that it makes in return.
+- [Flash windows](https://auris.knoxpo.com/docs/kernel/flash-windows.md): Why the system stands still while flash is written, and how the kernel makes that visible.
+- [All kernel names](https://auris.knoxpo.com/docs/kernel/reference.md): Every name of the kernel with what it is, and where it is explained.
+- [Thread, Stack and Priority](https://auris.knoxpo.com/docs/kernel/reference/threads.md): What a thread, a stack and a priority are, with each call and its limits.
+- [ThreadCx, IsrCx and ThreadId](https://auris.knoxpo.com/docs/kernel/reference/context.md): What a thread context is, why calls ask for it, and how to name and watch a thread.
+- [Duration, Instant and Deadline](https://auris.knoxpo.com/docs/kernel/reference/time.md): What a duration, an instant and a deadline are, and how they fit together.
+- [Semaphore and Mutex](https://auris.knoxpo.com/docs/kernel/reference/locks.md): Semaphores to signal, and mutexes to protect data, with each call.
+- [Queue and EventFlags](https://auris.knoxpo.com/docs/kernel/reference/messages.md): Queues that hand over values, and flags that say which conditions hold, with each call.
+- [Start and flash windows](https://auris.knoxpo.com/docs/kernel/reference/system.md): What only the package auris-kernel has, for ports, storage and async tasks.
+- [Trace calls](https://auris.knoxpo.com/docs/kernel/reference/trace.md): The calls that record what the scheduler does, and what an entry holds.
+
+## Auris Drivers
+
+The parts that you connect, and how a program uses them.
+
+- [Drivers](https://auris.knoxpo.com/docs/drivers.md): What a driver is in Auris, the five that come with it, and how far each was tested.
+- [Devices](https://auris.knoxpo.com/docs/sdk/devices.md): Buttons, lights, a distance, a voltage and any other I2C device, with the drivers that Auris brings.
+- [How a driver is made](https://auris.knoxpo.com/docs/drivers/inside.md): The rules that every Auris driver keeps to, shown with the smallest one.
+- [All driver names](https://auris.knoxpo.com/docs/drivers/reference.md): Every device type, event and error, with what it is.
+- [Devices in detail](https://auris.knoxpo.com/docs/drivers/reference/devices.md): Button, Light, DistanceSensor, VoltageInput and the others, with each call, result and error.
+- [Driver packages](https://auris.knoxpo.com/docs/drivers/reference/packages.md): The five driver packages themselves, for use without the board module or without Auris.
+
+## CLI
+
+Create, build and flash projects, and watch their output.
+
+- [The auris command](https://auris.knoxpo.com/docs/cli.md): What the auris command does, how to build it, and what all its commands share.
+- [A project and its files](https://auris.knoxpo.com/docs/cli/first-project.md): What auris new puts into a project, and which files you change.
+- [auris setup](https://auris.knoxpo.com/docs/cli/setup.md): Install the ESP32 compiler and the tools that auris needs, after it has shown what is missing.
+- [auris new](https://auris.knoxpo.com/docs/cli/new.md): Create a project for a target or a known board.
+- [auris build](https://auris.knoxpo.com/docs/cli/build.md): Compile the program and its bootloader, check both, and make one file for the flash.
+- [auris flash](https://auris.knoxpo.com/docs/cli/flash.md): Write a program to the board, see what is replaced, and what stays.
+- [auris monitor](https://auris.knoxpo.com/docs/cli/monitor.md): Restart the board and show what it prints.
+- [auris ota](https://auris.knoxpo.com/docs/cli/ota.md): Make a key, sign a release, and send it over the USB cable to a device that runs.
+- [auris inspect crashes](https://auris.knoxpo.com/docs/cli/crashes.md): Read what the last crashes left on the board, without the program running.
+- [auris doctor](https://auris.knoxpo.com/docs/cli/doctor.md): Find out what is wrong with the tools, the project or the board, and how to fix it.
+- [Build report](https://auris.knoxpo.com/docs/cli/build-report.md): How much flash and memory a program takes, what is in it and why, as text and as JSON.
+- [Optional code](https://auris.knoxpo.com/docs/cli/optional-code.md): Why a build fails when code for the radio, the ADC, updates or the battery comes in unasked.
+
+## Auris Connect
+
+An example pairs with a phone. Not in the auris package yet.
+
+- [Auris Connect](https://auris.knoxpo.com/docs/connect.md): What Auris Connect will be, what already works over Bluetooth, and what does not.
+- [Connect an iPhone](https://auris.knoxpo.com/docs/connect/first-connection.md): Run the bluetooth example on the ESP32, then connect and pair with an iPhone.
+- [The Bluetooth host](https://auris.knoxpo.com/docs/connect/host.md): The package between a Bluetooth host and the radio driver of a chip, and what it adds.
+- [The radio driver](https://auris.knoxpo.com/docs/connect/radio-copy.md): The Bluetooth driver of the ESP32 on the kernel of Auris, what it takes, and what is still closed code.
+- [Factory data](https://auris.knoxpo.com/docs/connect/factory-data.md): Read the address, the Bluetooth fuse and the ADC calibration that the factory wrote into the chip.
+- [Random numbers](https://auris.knoxpo.com/docs/connect/random-numbers.md): Random numbers that are refused when no noise source is on.
+- [What was measured](https://auris.knoxpo.com/docs/connect/measured.md): Size, memory, start time and an hour with an iPhone, measured with the bluetooth example.
+- [The size test](https://auris.knoxpo.com/docs/connect/size-test.md): How much flash a Bluetooth program with pairing takes, and why the project went on.
+
+## Auris OTA
+
+Two slots, a trial for each new version, and the way back.
+
+- [Auris OTA](https://auris.knoxpo.com/docs/ota.md): What exists of updates today, two slots with a safe way back and a transfer by cable, and what does not.
+- [Bootloader and slots](https://auris.knoxpo.com/docs/ota/slots.md): Where the two versions of a program live, and what the bootloader checks before it starts one.
+- [Trial, confirm and roll back](https://auris.knoxpo.com/docs/ota/trial.md): A new version gets one start. If it does not confirm itself, the last good one comes back.
+- [Image format](https://auris.knoxpo.com/docs/ota/image-format.md): The program, its record and the slot choice, byte by byte.
+- [Take an update](https://auris.knoxpo.com/docs/ota/updates.md): How a program checks a signed update, writes it to the other slot, and goes on after a break.
+- [Updates over the cable](https://auris.knoxpo.com/docs/ota/cable.md): How a program takes signed updates over the USB cable, and the messages on the line.
+- [Recovery over the cable](https://auris.knoxpo.com/docs/ota/recovery.md): What happens when no program on the device can start, and how to bring a new one over the cable.
+- [Signed start](https://auris.knoxpo.com/docs/ota/signed-start.md): Let the bootloader start only programs that are signed with your key, turn that off again, and know what it does not stop.
+
+## Product pages
+
+They need a browser with JavaScript.
+
+- [Auris Micro OS: a system that keeps time](https://auris.knoxpo.com/micro-os): A small real-time operating system in Rust. The most urgent thread always runs, and one family is meant for five sizes of device.
+- [Auris Kernel: the base that everything stands on](https://auris.knoxpo.com/micro-os/kernel): The kernel decides which thread runs, wakes those that wait, and keeps the time. It knows no chip and never allocates memory.
+- [Auris Drivers: name the part, not the pin](https://auris.knoxpo.com/micro-os/drivers): Drivers for the parts that you connect. The board file says how a part is wired, and the program uses it by its name. Tested with simulated parts so far.
+- [Auris CLI: one command, from idea to board](https://auris.knoxpo.com/micro-os/cli): The auris command creates a project, builds it, writes it to the board and shows what it prints. Try it in the browser.
+- [Auris Connect: six ways to reach a device](https://auris.knoxpo.com/micro-os/connect): How Auris devices will connect: Bluetooth LE and Classic, Wi-Fi, Zigbee and Thread, LoRa and cellular, step by step. In development: a phone can pair with an example, but not with your own program yet.
+- [Auris OTA: updates that have to prove themselves](https://auris.knoxpo.com/micro-os/ota): Two slots and one trial for each new version. If it fails, the last good one comes back. Signed updates come by cable today.
+- [Auris OS: coming soon](https://auris.knoxpo.com/os): An operating system with a kernel of its own, beside Auris Micro OS for small devices. Coming soon.
+- [Auris Packages: build on what is already there](https://auris.knoxpo.com/packages): Drivers, libraries and app parts that a project will be able to add. Planned: how packages will work, and what is there today to build on.
+- [Auris Marketplace: coming soon](https://auris.knoxpo.com/marketplace): One place to find packages for Auris, and to bring them to your devices. Coming soon.
+- [How Auris compares: Ariel OS, Embassy, FreeRTOS, ESP-IDF, Zephyr and Arduino](https://auris.knoxpo.com/compare): Auris Micro OS beside other systems for small devices: the kernels, the hardware, radio, updates and tools, and when to take which.
+- [Install Auris: the command for macOS, Linux and Windows](https://auris.knoxpo.com/install): How to get the auris command: build it from the repository today, and install it with one line once the first preview is out.
+
+## Optional
+
+- [Contributing](https://auris.knoxpo.com/docs/contributing.md): How work on Auris is organised, from a branch to the test board to a finished item.
+- [Branches](https://auris.knoxpo.com/docs/contributing/branches.md): How work gets into main, and the rules that go with it.
+- [Sharing the test board](https://auris.knoxpo.com/docs/contributing/test-board.md): There is one test board. A lock lets people and agents take turns.
+- [Scripts and tests](https://auris.knoxpo.com/docs/contributing/scripts.md): The scripts for checks, board tests, benchmarks and the emulator.
+- [Changelog](https://auris.knoxpo.com/docs/changelog.md): Every version, with what it brought and what it cannot do yet.
