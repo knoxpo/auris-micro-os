@@ -7,7 +7,7 @@ use auris_protocol::{Frames, Joiner, MAX_FRAME};
 use auris_seal::{Characteristic, Keys, SEALED_MAX, Sealing, Side};
 
 use crate::{
-    known::{App, Kept, ProofKeys, Sure},
+    known::{App, Kept, ProofKeys, Sure, device_in},
     label::{Knows, Number},
 };
 
@@ -38,6 +38,10 @@ pub trait Link {
     /// The longest frame that it takes.
     fn room(&self) -> usize {
         244
+    }
+    /// The longest message that the app takes, as it says in Hello.
+    fn largest(&self) -> u16 {
+        512
     }
     /// Writes a frame, and waits until Bluetooth has confirmed it.
     async fn write(&self, frame: &[u8]) -> Result<(), No>;
@@ -82,7 +86,8 @@ impl<L: Link> Talk<L> {
     /// Says Hello for these versions of the product's messages. Gives the whole Welcome, whose last byte is the role that
     /// the device remembers. Nothing proves that role yet.
     pub async fn hello(&self, [major, minor]: [u8; 2]) -> Result<Vec<u8>, No> {
-        let hello = [0, 1, 1, 0, 1, 0, major, minor, 0, 2];
+        let [low, high] = self.link.largest().to_le_bytes();
+        let hello = [0, 1, 1, 0, 1, 0, major, minor, low, high];
         self.number.set(1);
         self.send(&hello).await?;
         let welcome = self.message().await?;
@@ -234,12 +239,12 @@ impl<L: Link> Talk<L> {
     }
 
     /// The label code, up to the point where the app has seen that the device knows it too. Gives the last part of the
-    /// proof and the shared key. `Wrong` if the two do not have the same code. Then an app stops.
+    /// proof, the shared key and the ID of the device, which the proof covers. `Wrong` if the two do not have the same code. Then an app stops.
     pub async fn label_share(
         &self,
         number: impl Into<Number>,
         change: impl FnOnce(&mut Knows),
-    ) -> Result<(Vec<u8>, [u8; 32]), No> {
+    ) -> Result<(Vec<u8>, [u8; 32], [u8; 16]), No> {
         let number = number.into();
         let first = self.prove(&[0]).await?;
         if first.len() != 20 || first[0] != 0 {
@@ -249,7 +254,8 @@ impl<L: Link> Talk<L> {
         knows.cost_and_salt = first[1..].into();
         change(&mut knows);
         let answer = self.prove(&knows.share(number)).await?;
-        knows.confirm(number, &answer).ok_or(No::Wrong)
+        let (confirm, shared) = knows.confirm(number, &answer).ok_or(No::Wrong)?;
+        Ok((confirm, shared, device_in(&answer)))
     }
 
     /// The first half of the proof of a phone that comes back. `None` if the device does not have the key. Then an app

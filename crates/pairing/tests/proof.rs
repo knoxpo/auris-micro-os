@@ -22,7 +22,11 @@ fn result_bond(connection: u32) -> [u8; 47] {
 }
 
 fn open() -> Device {
-    let mut d = Device::new(&LITE_512K);
+    open_as(*app::DEVICE)
+}
+
+fn open_as(id: [u8; 16]) -> Device {
+    let mut d = Device::with_id(&LITE_512K, id);
     d.now += LONGEST_WAIT_MS;
     d.pairing.button(d.now);
     d
@@ -114,7 +118,7 @@ fn every_byte_is_that_of_the_second_version_in_python() {
 }
 
 fn one_case(case: &Case) {
-    let mut d = open();
+    let mut d = open_as(case.array("device"));
     let bytes = case.array("record");
     let record = CodeRecord::new(&bytes).unwrap();
     assert_eq!(record.first_answer()[..], *case.get("continue_1"));
@@ -184,6 +188,58 @@ fn a_changed_hello_or_welcome_gives_no_proof() {
         assert_eq!(finish(&mut d, 1, &confirm).unwrap_err(), Refusal::NotProved);
         nobody_is_in(&mut d, 1);
     }
+}
+
+/// Somebody between the two changes the answer of the device, above all the ID in it. The app notices, so it stores nothing
+/// and sends no last message.
+#[test]
+fn a_changed_answer_or_device_id_gives_no_proof() {
+    let app = app::knows();
+    let mut d = open();
+    begin_with(&mut d, 1, &app.share(1));
+    let sent = answer(&mut d, 1);
+    assert_eq!(sent.len(), 114);
+    // With its header, the length and the smallest message that an app may ask for.
+    assert!(4 + 2 + sent.len() <= 128);
+    assert_eq!(sent[98..], *app::DEVICE);
+    assert!(app.confirm(1, &sent).is_some());
+    // One bit in each byte, and every bit of the ID.
+    let bits = (0..98).map(|byte| 8 * byte + byte % 8);
+    for bit in bits.chain(8 * 98..8 * 114) {
+        let mut wrong = sent;
+        wrong[bit / 8] ^= 1 << (bit % 8);
+        assert!(app.confirm(1, &wrong).is_none(), "bit {bit}");
+    }
+    // Without the ID, as it was before there was one, with a part of it, and with more.
+    for length in 0..sent.len() {
+        assert!(app.confirm(1, &sent[..length]).is_none());
+    }
+    assert!(app.confirm(1, &[&sent[..], &[0]].concat()).is_none());
+}
+
+/// Two devices that differ only in their ID. Neither the answer of the one nor what an app makes of it is any good for the
+/// other. So a stored phone means that both sides used the same ID.
+#[test]
+fn both_confirmations_cover_the_device_id() {
+    let app = app::knows();
+    let share = app.share(1);
+    let (mut one, mut other) = (open(), open_as([0xD1; 16]));
+    begin_with(&mut one, 1, &share);
+    begin_with(&mut other, 1, &share);
+    let (from_one, from_other) = (answer(&mut one, 1), answer(&mut other, 1));
+    assert_eq!(from_one[..66], from_other[..66]);
+    assert_ne!(from_one[66..98], from_other[66..98]);
+    let swapped = [&from_one[..98], &from_other[98..]].concat();
+    assert!(app.confirm(1, &swapped).is_none());
+    // An app that goes on all the same, with the ID that it got.
+    let (confirm, shared) = app.confirm(1, &from_other).unwrap();
+    assert_ne!(app.confirm(1, &from_one).unwrap().1, shared);
+    assert_eq!(
+        finish(&mut one, 1, &confirm).unwrap_err(),
+        Refusal::NotProved
+    );
+    nobody_is_in(&mut one, 1);
+    assert!(finish(&mut other, 1, &confirm).is_ok());
 }
 
 /// The cost and the salt are part of the proof, and so is each byte of the record.
@@ -278,6 +334,8 @@ fn all_failures_look_the_same_from_outside() {
     for (n, answer) in answers.iter().enumerate() {
         // The share of the device does not depend on that of the phone, and the confirmation always does.
         assert_eq!(answer[..66], answers[0][..66]);
+        // Who does not know the code gets the ID of the device too, and it says nothing about his guess.
+        assert_eq!(answer[98..], *app::DEVICE);
         if n > 0 && shares[n] != right {
             assert!(knows().confirm(1, answer).is_none(), "{n}");
         }
@@ -433,7 +491,7 @@ fn a_replay_gives_no_proof() {
     };
     begin(&mut d, &app::record(), 2, [&HELLO, &WELCOME, &share], other).unwrap();
     let second = answer(&mut d, 2);
-    assert!(first[..66] != second[..66] && first[66..] != second[66..]);
+    assert!(first[..66] != second[..66] && first[66..98] != second[66..98]);
     assert_eq!(finish(&mut d, 2, &confirm).unwrap_err(), Refusal::NotProved);
     // An old answer of the device does not convince the app either, which has another number then too.
     assert!(app.confirm(2, &first).is_none());
@@ -457,7 +515,7 @@ fn swapped_and_changed_last_messages_give_no_proof() {
         })
         .collect();
     // What the device itself has sent, and what the app has sent before.
-    wrong.push([&[CODE_CONFIRM], &sent[66..]].concat());
+    wrong.push([&[CODE_CONFIRM], &sent[66..98]].concat());
     wrong.push(sent.to_vec());
     wrong.push(share.clone());
     wrong.push(vec![]);

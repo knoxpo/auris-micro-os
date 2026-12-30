@@ -99,7 +99,8 @@ The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/m
 
 - **What a phone may do** is in the schema. `receive` gives the program only what the role of this phone allows. A user who tries a
   command of the owner gets `NotAllowed`.
-- **The door answers** `Prove`, `SetName` and `ForgetOthers`. The program answers `GetDevice`, with `DESK.name()` as the name.
+- **The door answers** `Prove`, `SetName` and `ForgetOthers`. The program answers `GetDevice`, with `DESK.name()` as the name
+  and the same device ID that `Door::open` got. A new phone gets that ID in the proof already, and compares the two.
 - **`button`** opens pairing for 60 seconds. The first phone with the right code is the owner, and all others are users.
 - **`step`** does one piece of the work, and `wait` waits for the next. On an ESP32, the longest piece took 0.4 seconds. A write
   to flash can take longer.
@@ -360,6 +361,6 @@ Over Bluetooth, the `connect` example is 8,736 bytes larger than the same progra
 without reading them, and takes 2,880 bytes more RAM, half of it for each phone. That is
 [also from the build](../benchmarks/connect-over-bluetooth-b8613d3fbd10.txt). That was before the proofs.
 
-With both proofs, stored phones and sealing, the example has 505,536 bytes of program. That is 83,428 more than right before, and 24,696 bytes more RAM. 16,384 of
+With both proofs, stored phones and sealing, the example had 505,536 bytes of program when they were joined. That is 83,428 more than right before, and 24,696 bytes more RAM. 16,384 of
 these are the stack of the thread for the door, and 4,096 that of the thread for the button. [All numbers](../benchmarks/connect-secured-esp32.txt)
 are from the build and the emulator.

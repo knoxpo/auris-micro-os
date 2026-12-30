@@ -243,7 +243,7 @@ async fn story(bridge: &Bridge) -> Result<(), Bad> {
     bridge.press_for_proof(welcome)?;
     let number = Number(random()?);
     let share = app.label_share(number, |_| {}).await;
-    let (confirm, shared) = share.map_err(|error| no(&app, error))?;
+    let (confirm, shared, device) = share.map_err(|error| no(&app, error))?;
     ok("the device has shown that it knows the label code");
     let keys = ProofKeys::from_label(&shared);
     let role = app.last_part(&confirm, &keys).await;
@@ -271,7 +271,8 @@ async fn story(bridge: &Bridge) -> Result<(), Bad> {
         ));
     }
     ok("it has no name");
-    let kept = Kept::from_label(&shared, DEVICE);
+    // The ID as the proof had it. What the device says about itself was compared above.
+    let kept = Kept::from_label(&shared, device);
     app.ask(1, 3, &named)
         .await
         .map_err(|error| no(&app, error))?;

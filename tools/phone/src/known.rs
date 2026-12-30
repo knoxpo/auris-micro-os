@@ -49,6 +49,11 @@ impl ProofKeys {
     }
 }
 
+/// The ID of the device in its answer. It counts only if the app was content with the confirmation in the same answer.
+pub fn device_in(answer: &[u8]) -> [u8; 16] {
+    answer[98..].try_into().unwrap()
+}
+
 /// A value that comes out of the proof of the label code.
 pub fn from_label(shared: &[u8; 32], name: &str) -> [u8; 32] {
     let name = format!("auris label code 1: {name}\0\x01");

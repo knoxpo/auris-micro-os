@@ -373,8 +373,8 @@ removed the device in the Bluetooth settings of the phone, Welcome says none, an
 code only if it has no key, or if the device refuses the key.
 
 There is one owner. The first proof writes the owner to flash before the device answers `Proved`. After that, the label code
-never makes another owner. If the app of the owner loses its phone key, only a factory reset helps. The same holds if the
-connection breaks at the first pairing [just before `Proved`](connect-pairing.md#still-open).
+never makes another owner. If the app of the owner loses its phone key, only a factory reset helps. If the
+connection breaks at the first pairing just before `Proved`, the app [comes back with that key](connect-pairing.md#a-first-pairing-that-breaks-off).
 
 An app may be in that case when Welcome says owner and it has no key for this device. **It must not simply tell the person to
 reset**: somebody between phone and device can write that role into Welcome, and a reset erases the real owner. [What the app
@@ -616,7 +616,7 @@ The [proposal for pairing](connect-pairing.md) has the messages, records and ste
 | Restart in between | The count survives, or turning the device off and on would reset it. The whole wait starts again, because no clock goes on. The count is a setting and not a pairing key, because each change of those erases two sectors. It needs room of its own, so that full settings cannot stop it |
 | A proof that breaks off | Counts as a wrong try |
 | Bluetooth pairing without the proof | The device forgets the keys when the connection ends |
-| The connection breaks before the first `Proved` arrives | The device has an owner, but the app [cannot use its key](connect-pairing.md#still-open). Factory reset |
+| The connection breaks before the first `Proved` arrives | The app has stored its key and the device ID before. It [comes back with them](connect-pairing.md#a-first-pairing-that-breaks-off) |
 | The app of the owner was installed again | Only its phone key keeps the role. Without it, a [factory reset](connect-pairing.md#only-the-phone-key-keeps-the-owner) |
 
 A phone that comes back proves itself with a key that it got at the first proof, without the label.
@@ -672,7 +672,8 @@ say that a relay during pairing is possible.
 | Label code | Never, not even encrypted | Never |
 | What it is checked against, and all keys | Never | Never |
 | Content of `Prove` and `Continue` | Yes | Never |
-| Device ID, name | Only to a phone with a role | Never in full |
+| Device ID | To a phone with a role. Also in the proof with the label code, not sealed: to anybody who asks [while pairing is open](connect-pairing.md#a-first-pairing-that-breaks-off), for one counted try | Never in full |
+| Name | Only to a phone with a role | Never in full |
 | Fields of messages | Yes | Never by Auris. A product may log its own |
 | Group, kind, number, length, reason | Yes | Allowed |
 
@@ -684,7 +685,7 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 |---|---|---|
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
 | Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. Try codes after the button was pressed | Send a command or become the owner. [Keep the other phone waiting](#what-the-way-over-bluetooth-had-to-decide) by taking no packets |
-| Relays during pairing | Break it off. Read and change messages if they are **not** sealed. Get [his own Bluetooth key stored](connect-pairing.md#a-relay-in-the-60-seconds) in place of that of the phone, also if they are sealed, and then use the values marked `paired` without the button. At the first pairing, drop `Proved`, so that the new owner [needs a factory reset](connect-pairing.md#only-the-phone-key-keeps-the-owner), each time again. Write the role owner into Welcome, or a refusal, so that an app without a key [speaks of a reset](connect-pairing.md#only-the-phone-key-keeps-the-owner). If the person does it, the real owner is erased | Read or change sealed messages, get a role without the label, or [take over from an owner](connect-pairing.md#what-a-relay-can-still-do), also if he has the label later |
+| Relays during pairing | Break it off. Read and change messages if they are **not** sealed. Get [his own Bluetooth key stored](connect-pairing.md#a-relay-in-the-60-seconds) in place of that of the phone, also if they are sealed, and then use the values marked `paired` without the button. See the device ID. Drop `Proved`, so that the new phone [has to come back with its key](connect-pairing.md#a-first-pairing-that-breaks-off). Refuse that key too, so that the owner is only a user while he is there. Write the role owner into Welcome, or a refusal, so that an app without a key [speaks of a reset](connect-pairing.md#only-the-phone-key-keeps-the-owner). If the person does it, the real owner is erased | Read or change sealed messages, get a role without the label, or [take over from an owner](connect-pairing.md#what-a-relay-can-still-do), also if he has the label later |
 | Sees the label and can press the button | Become a user, or the owner if there is none. As a user, steer for as long as he is connected if nobody else wants to. Otherwise a little less than half of the time if both apps ask for the longest time, and [much more](#when-another-phone-asks) if the other app asks for a short one. Take the place of a user if he was a relay when that phone paired, and stay a user | Take over from an owner, without a factory reset. That also holds if he was a relay when the owner paired |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
 | Has the unlocked phone of the owner | Everything that the owner can | |

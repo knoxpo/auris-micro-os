@@ -104,7 +104,8 @@ impl<'a> Door<'a> {
     /// Call it once at the start, before anything else uses the pairing keys. If the power went during a factory reset,
     /// this finishes it. `clear` is that of [`Door::reset`].
     ///
-    /// `device` is the ID of this device, and `record` checks its label code. Both come from the factory data.
+    /// `device` is the ID of this device, and `record` checks its label code. Both come from the factory data. **Give the same
+    /// ID in the answer to `GetDevice`.** The app compares the two.
     pub fn open<F: Flash>(
         desk: &'a Desk,
         storage: &mut Storage,
@@ -114,12 +115,13 @@ impl<'a> Door<'a> {
         clear: impl FnOnce(&mut Storage, &mut F) -> Result<(), Error<F::Error>>,
     ) -> Result<Self, Error<F::Error>> {
         let now = Instant::now();
-        let pairing = Pairing::open(storage, flash, now.as_millis(), clear)?;
+        let pairing = Pairing::open(storage, flash, device, now.as_millis(), clear)?;
+        let known = pairing.known_phones();
         let door = Self {
             desk,
             record,
             pairing,
-            known: KnownPhones::new(device),
+            known,
             places: Default::default(),
             calculates: None,
             asked_last: limits::PHONES - 1,
@@ -335,13 +337,13 @@ impl<'a> Door<'a> {
     /// | The app sends in `Prove` | The device answers |
     /// |---|---|
     /// | [`CODE_BEGIN`] | cost and salt, or why it may not try |
-    /// | [`CODE_SHARE`] and its share | its own share and proof, later: [`Door::step`] calculates them |
+    /// | [`CODE_SHARE`] and its share | its own share and proof, and its ID, later: [`Door::step`] calculates them |
     /// | [`CODE_CONFIRM`] and its proof | `Proved`, the first sealed message |
     /// | [`FIRST`], its ID and a random number | a random number and its proof |
     /// | [`SECOND`] and its proof | `Proved`, the first sealed message |
     ///
-    /// The app of a new phone gets the ID of the device only after `Proved`, with `GetDevice`. Whether it should come
-    /// one message earlier is not decided.
+    /// The app of a new phone stores the ID and its key before it sends [`CODE_CONFIRM`]. So it can come back if it
+    /// never hears `Proved`.
     fn prove<F: Flash>(
         &mut self,
         storage: &mut Storage,

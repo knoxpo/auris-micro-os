@@ -1,12 +1,18 @@
 //! Puts phones into the flash of a device, without the label code. Their side of the proof is in `tools/phone`.
 #![allow(dead_code, reason = "each test file uses a part")]
 
+use std::{
+    collections::HashMap,
+    sync::{LazyLock, Mutex},
+};
+
+use auris_chip_esp32::layout::LITE_512K;
 use auris_pairing::*;
 use auris_storage::{Key, Owner, SYSTEM_OWNERS};
 
 pub use auris_phone::known::*;
 
-use crate::common::{Device, phones, sim::Rng};
+use crate::common::{Device, app, phones, sim::Rng};
 
 /// What this phone is in flash.
 pub fn phone(n: u8, role: Role) -> Phone {
@@ -25,6 +31,22 @@ pub fn put(d: &mut Device, place: usize, phone: &Phone) {
     let record = [&role[..], &phone.id.0, &phone.key, &phone.bond].concat();
     d.storage.set(&mut d.flash, &key, &record).unwrap();
     assert_eq!(all(d)[place].as_ref(), Some(phone));
+}
+
+/// What the app of this phone stores before it sends its last message. Calculated by the app alone, from the answer of a
+/// device. All devices here have the same random numbers and the same ID, so it fits each of them.
+pub fn after_label_code(n: u8) -> Kept {
+    static KEPT: LazyLock<Mutex<HashMap<u8, Kept>>> = LazyLock::new(Mutex::default);
+    let mut all = KEPT.lock().unwrap();
+    let new = || {
+        let mut d = Device::new(&LITE_512K);
+        d.pairing.button(d.now);
+        d.start(1, n).unwrap();
+        let (answer, _) = app::answer(&mut d.pairing, 1, d.now).unwrap();
+        let (_, shared) = app::knows().confirm(n, &answer).unwrap();
+        Kept::from_label(&shared, device_in(&answer))
+    };
+    all.entry(n).or_insert_with(new).clone()
 }
 
 /// Everything that the device has stored of phones.
@@ -46,7 +68,7 @@ pub fn pair(d: &mut Device, n: u8) {
 
 /// A whole proof of this phone, in a connection of its own. `None` if the app or the device refuses.
 pub fn prove(d: &mut Device, kept: &Kept, seed: u64) -> Option<KnownProof> {
-    let mut known = KnownPhones::new(DeviceId::from_random(kept.device).unwrap());
+    let mut known = d.pairing.known_phones();
     let (hello, welcome) = (b"hello", b"welcome");
     let mut rng = Rng(seed);
     let app = App::new(kept, hello, welcome, rng.bytes(32).try_into().unwrap());

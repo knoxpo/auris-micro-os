@@ -28,6 +28,9 @@ pub fn record() -> CodeRecord<'static> {
     CodeRecord::new(&RECORD).unwrap()
 }
 
+/// The ID of the device in all tests that do not name another one.
+pub static DEVICE: LazyLock<[u8; 16]> = LazyLock::new(|| value("device").try_into().unwrap());
+
 /// Hello and Welcome of proposals/connect-protocol.md, without their frame.
 pub static HELLO: LazyLock<Vec<u8>> = LazyLock::new(|| value("hello"));
 pub static WELCOME: LazyLock<Vec<u8>> = LazyLock::new(|| value("welcome"));
@@ -127,7 +130,26 @@ pub fn finish<F: Flash>(
         .entry((number, answer.to_vec()))
         .or_insert_with(|| knows().confirm(number, &answer).unwrap().0)
         .clone();
-    let paired = pairing.finish(storage, flash, connection, &confirm, bond, &mut None, now)?;
+    last(
+        pairing,
+        (storage, flash),
+        connection,
+        (number, &confirm),
+        bond,
+        now,
+    )
+}
+
+/// The confirmation of this phone comes to the device.
+pub fn last<F: Flash>(
+    pairing: &mut Pairing,
+    (storage, flash): (&mut Storage, &mut F),
+    connection: u32,
+    (number, confirm): (u8, &[u8]),
+    bond: &[u8; 47],
+    now: u64,
+) -> Result<Paired, Refusal> {
+    let paired = pairing.finish(storage, flash, connection, confirm, bond, &mut None, now)?;
     IDS.lock().unwrap()[usize::from(number)] = Some(paired.id());
     Ok(paired)
 }

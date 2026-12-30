@@ -22,3 +22,4 @@ STACK, bytes used                 ESP32     emulator       of
 thread of Bluetooth              12,444       12,348   28,672
 thread of the door               10,812       10,812   16,384
 the simulated phone              10,768       10,736   20,480
+Since the device sends its ID one message earlier, the answer to the share comes after 1,549 ms, and some more has changed: pairing-id-first.txt

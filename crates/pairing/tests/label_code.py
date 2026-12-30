@@ -101,9 +101,9 @@ def spake(context, prover, verifier, w0, w1, x, y):
     }
 
 
-def auris(cost, salt, hello, welcome, w0, w1, x, y):
+def auris(cost, salt, hello, welcome, device, w0, w1, x, y):
     context = b"auris label code 1: context\0"
-    context += struct.pack("<I", len(hello)) + hello + struct.pack("<I", len(welcome)) + welcome + cost + salt
+    context += struct.pack("<I", len(hello)) + hello + struct.pack("<I", len(welcome)) + welcome + cost + salt + device
     run = spake(context, b"auris app", b"auris device", w0, w1, x, y)
 
     def key(name):
@@ -112,6 +112,7 @@ def auris(cost, salt, hello, welcome, w0, w1, x, y):
     return {
         "hello": hello,
         "welcome": welcome,
+        "device": device,
         "w0": number(w0),
         "w1": number(w1),
         "x": number(x),
@@ -119,7 +120,7 @@ def auris(cost, salt, hello, welcome, w0, w1, x, y):
         "record": b"\x01" + cost + salt + run["record"],
         "continue_1": b"\x00" + cost + salt,
         "prove_2": b"\x01" + run["share_p"],
-        "continue_2": b"\x01" + run["share_v"] + run["confirm_v"],
+        "continue_2": b"\x01" + run["share_v"] + run["confirm_v"] + device,
         "prove_3": b"\x02" + run["confirm_p"],
         "phone_id": key(b"phone id")[:16],
         "phone_key": key(b"phone key"),
@@ -156,7 +157,9 @@ def main():
 
     if len(sys.argv) == 1:
         for n in (100, 101):
-            for name, value in auris(COST, bytes(range(n, n + 16)), HELLO, WELCOME, *numbers(n)).items():
+            # The first ID is that of the last case of known_phone.txt.
+            salt, device = bytes(range(n, n + 16)), bytes(range(n - 60, n - 44))
+            for name, value in auris(COST, salt, HELLO, WELCOME, device, *numbers(n)).items():
                 print(name, value.hex())
         return
     for n in range(int(sys.argv[2])):
@@ -167,7 +170,7 @@ def main():
             fields.update(w0=number(secrets[0]), w1=number(secrets[1]), x=number(secrets[2]), y=number(secrets[3]))
             fields.update(spake(*names, *secrets))
         else:
-            fields = auris(some(3), some(16), some(chance.randrange(80)), some(chance.randrange(80)), *numbers(n))
+            fields = auris(some(3), some(16), some(chance.randrange(80)), some(chance.randrange(80)), some(16), *numbers(n))
         for name, value in fields.items():
             print(name, value.hex())
 

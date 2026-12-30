@@ -28,14 +28,14 @@ A device knows up to four phones, and talks with two at once.
 
 **Removing the owner needs a factory reset.** The code on the label makes an owner only if there is none. If the app of the owner loses its key, only a reset helps.
 
-**The first pairing has a gap.** If the connection or the power breaks just before it ends, the device has an owner, but the app does not know it. Then only a factory reset helps. Somebody near can cause that on purpose. [What is known about it](../../../../../proposals/connect-pairing.md#still-open).
+**If the first pairing breaks off,** the phone gets in all the same. The app stores its key before the last message, so it can come back with that key, or the person presses the button and types the code again. We broke it off at 64 points on a computer, with simulated phones, and no reset was needed. [What was tested](../../../../../proposals/connect-pairing.md#a-first-pairing-that-breaks-off).
 
 ## What happens inside
 
 1. The phone and Bluetooth of the device encrypt the connection. That does not show who the phone is.
 2. The app proves that it knows the code. It never sends the code, and somebody who listens or sits in the middle cannot try codes with what he hears.
 3. Both sides get new keys from the proof. **From then on, each message is sealed.** Somebody in the middle cannot read or change one without being noticed.
-4. The app keeps a key for the next time.
+4. The app keeps a key for the next time. It stores it, together with the ID of the device, before it sends its last message.
 
 After 10 wrong codes the device lets people wait, for at most 5 minutes. [Every step, byte by byte](../../../../../proposals/connect-pairing.md).
 
@@ -81,7 +81,7 @@ loop {
 - **`door.reset(...)`** is the factory reset. Restart the device after it.
 - **State and control:** a `Shared` keeps the state of all phones up to date, and lets one phone at a time steer. Your program switches the output off each time `lease_ended` says so. [How to use it](../../../../../docs/connect-messages.md#state-and-leases-over-bluetooth).
 - **Your messages** come from [a file](../../../../../docs/connect-messages.md#the-schema), which also says what only the owner may do.
-- **The stacks:** 28 KiB for Bluetooth and 16 KiB for the door. On an ESP32, 12,444 and 11,088 bytes of them were used.
+- **The stacks:** 28 KiB for Bluetooth and 16 KiB for the door. On an ESP32, 12,444 bytes of the first were used, and at most 11,660 of the second. These were measured in two builds, before their changes were put together.
 
 The whole program is [examples/esp32/connect](../../../../../examples/esp32/connect/src/main.rs). [All names](../sdk/reference/connect.md) are in the reference.
 

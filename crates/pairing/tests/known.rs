@@ -18,17 +18,16 @@ use known_app::{App, Kept, Sure, all, pair, phone, put};
 
 const HELLO: &[u8] = &[0, 1, 1, 0, 1, 0, 1, 1, 0, 2];
 const WELCOME: &[u8] = &[0, 0x81, 1, 0, 1, 0, 1, 1, 0, 2, 2];
-const DEVICE: [u8; 16] = [0xD1; 16];
 
 fn known_phones() -> KnownPhones {
-    KnownPhones::new(DeviceId::from_random(DEVICE).unwrap())
+    KnownPhones::new(DeviceId::from_random(*app::DEVICE).unwrap())
 }
 
 /// What this phone has.
 fn kept(n: u8) -> Kept {
     let phone = phone(n, Role::User);
     Kept {
-        device: DEVICE,
+        device: *app::DEVICE,
         id: phone.id.0,
         key: phone.key,
     }
@@ -230,7 +229,7 @@ fn changed(d: &mut Device, change: &dyn Fn(&str, &mut Vec<u8>)) -> (bool, bool) 
     };
     let kept = kept(1);
     let app = App::new(&kept, HELLO, WELCOME, number(1));
-    let device = with("device", &DEVICE).try_into().unwrap();
+    let device = with("device", &*app::DEVICE).try_into().unwrap();
     let mut known = KnownPhones::new(DeviceId::from_random(device).unwrap());
     let mut proof = KnownProof::new(&with("hello", HELLO), &with("welcome", WELCOME));
     let fill = |to: &mut [u8]| {

@@ -4,37 +4,15 @@
 mod common;
 mod known_app;
 
-use std::{
-    collections::HashMap,
-    sync::{LazyLock, Mutex},
-};
-
 use auris_chip_esp32::layout::{FlashLayout, LITE_512K};
 use auris_pairing::*;
 use common::{
     sim::{Damage, Rng},
     *,
 };
-use known_app::{App, Kept, all, prove};
+use known_app::{App, after_label_code as kept, all, prove};
 
-const DEVICE: [u8; 16] = [0xD1; 16];
 const NEW: [u8; 47] = [0x11; 47];
-
-/// What the app of this phone keeps after the label code. Calculated by the app alone, from the answer of a device. All
-/// devices here have the same random numbers, so it fits each of them.
-fn kept(n: u8) -> Kept {
-    static KEPT: LazyLock<Mutex<HashMap<u8, Kept>>> = LazyLock::new(Mutex::default);
-    let mut all = KEPT.lock().unwrap();
-    let new = || {
-        let mut d = Device::new(&LITE_512K);
-        d.pairing.button(d.now);
-        d.start(1, n).unwrap();
-        let (answer, _) = app::answer(&mut d.pairing, 1, d.now).unwrap();
-        let (_, shared) = app::knows().confirm(n, &answer).unwrap();
-        Kept::from_label(&shared, DEVICE)
-    };
-    all.entry(n).or_insert_with(new).clone()
-}
 
 /// The role of this phone if it comes back now, in a new connection.
 fn comes_back(d: &mut Device, n: u8) -> Option<Role> {
@@ -237,7 +215,7 @@ fn a_phone_comes_back_while_another_one_is_at_its_label_code() {
                 }
 
                 // The first message of the known phone, more of the other one, and its second message.
-                let mut known = KnownPhones::new(DeviceId::from_random(DEVICE).unwrap());
+                let mut known = d.pairing.known_phones();
                 let app_1 = App::new(&kept(1), b"hello", b"welcome", [7; 32]);
                 let mut proof = KnownProof::new(b"hello", b"welcome");
                 let fill = |to: &mut [u8]| {
