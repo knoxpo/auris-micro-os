@@ -18,7 +18,7 @@ use common::{
 use known_app::{App, Kept, all, prove};
 
 const DEVICE: [u8; 16] = [0xD1; 16];
-const NEW: [u8; 40] = [0x11; 40];
+const NEW: [u8; 47] = [0x11; 47];
 
 /// What the app of this phone keeps after the label code. Calculated by the app alone, from the answer of a device. All
 /// devices here have the same random numbers, so it fits each of them.
@@ -93,7 +93,7 @@ fn a_phone_comes_back_with_the_key_from_its_label_code() {
 }
 
 /// As `again`, but with these Bluetooth keys, and with everything that the program gets.
-fn pair_as(d: &mut Device, known: Option<u8>, n: u8, bond: &[u8; 40]) -> Result<Paired, Refusal> {
+fn pair_as(d: &mut Device, known: Option<u8>, n: u8, bond: &[u8; 47]) -> Result<Paired, Refusal> {
     d.now += LONGEST_WAIT_MS;
     d.pairing.button(d.now);
     d.start_as(9, known.map(|n| PhoneId(kept(n).id)), n)?;

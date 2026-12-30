@@ -113,7 +113,7 @@ async fn needs_a_new_lease(phone: &Remote, done: &Done) {
 
 /// Somebody connects who has never paired, encrypts, and asks for everything, after Hello and after a wrong proof. It goes on
 /// until the phone beside it is ready.
-async fn stranger(world: &World<'_, '_>, beside: &Remote, seen: &RefCell<Seen>) {
+async fn stranger(world: &World<'_>, beside: &Remote, seen: &RefCell<Seen>) {
     let person = User::new(9);
     // Without the button, not even Bluetooth lets it in. The button may have been pressed a moment ago for somebody else.
     let asks_nothing = async |app: &App<'_>| app.start().await;
@@ -169,7 +169,7 @@ async fn stranger(world: &World<'_, '_>, beside: &Remote, seen: &RefCell<Seen>) 
 /// away.
 #[allow(clippy::too_many_arguments)]
 async fn one_run(
-    world: &World<'_, '_>,
+    world: &World<'_>,
     fan: &Fan,
     phones: &[Remote; 2],
     done: &Done,

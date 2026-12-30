@@ -72,7 +72,7 @@ impl User {
     /// Connects at the place `side`, does `work`, and disconnects.
     pub async fn meet<R>(
         &self,
-        world: &World<'_, '_>,
+        world: &World<'_>,
         side: usize,
         work: impl AsyncFnOnce(&App<'_>) -> R,
     ) -> R {
@@ -89,7 +89,7 @@ impl User {
     }
 
     /// With the label code, and the ID of the device after it.
-    pub async fn pair(&self, world: &World<'_, '_>, side: usize) -> Result<Role, No> {
+    pub async fn pair(&self, world: &World<'_>, side: usize) -> Result<Role, No> {
         self.meet(world, side, async |app| {
             app.start().await?;
             app.label_code().await
@@ -98,7 +98,7 @@ impl User {
     }
 
     /// As a phone that has paired before.
-    pub async fn come_back(&self, world: &World<'_, '_>, side: usize) -> Result<Role, No> {
+    pub async fn come_back(&self, world: &World<'_>, side: usize) -> Result<Role, No> {
         self.meet(world, side, async |app| {
             app.start().await?;
             app.phone_key().await
@@ -120,6 +120,9 @@ pub struct App<'a> {
     pub remembered: Cell<u8>,
 }
 
+/// The numbers of Service Changed and of the place to subscribe to it. They may never change.
+const CHANGED: [u8; 2] = [10, 11];
+
 impl<'a> Deref for App<'a> {
     type Target = Talk<Radio<'a>>;
     fn deref(&self) -> &Self::Target {
@@ -133,6 +136,10 @@ pub struct Radio<'a> {
     pub side: usize,
     pub is_secure: Cell<bool>,
     got: RefCell<VecDeque<Vec<u8>>>,
+    /// How often the device said that its layout has changed.
+    pub changes: Cell<usize>,
+    /// The phone does not confirm that.
+    pub is_rude: Cell<bool>,
     /// Frames whose answer from the host the app did not wait for.
     thrown: Cell<usize>,
     /// The last of them, as it went over the air.
@@ -157,6 +164,8 @@ impl<'a> Radio<'a> {
             side,
             is_secure: Cell::new(false),
             got: RefCell::default(),
+            changes: Cell::new(0),
+            is_rude: Cell::new(false),
             thrown: Cell::new(0),
             last_thrown: RefCell::default(),
             relay: RefCell::new(None),
@@ -204,6 +213,14 @@ impl<'a> Radio<'a> {
             }
             for mut message in self.air.values(self.side) {
                 self.count();
+                if message[0] == 0x1D {
+                    assert_eq!(message, [0x1D, CHANGED[0], 0, 1, 0, 0xFF, 0xFF]);
+                    self.changes.update(|n| n + 1);
+                    if !self.is_rude.get() {
+                        self.air.send(self.side, VALUES, &[0x1E]);
+                    }
+                    continue;
+                }
                 if message[0] == 0x1B {
                     if let Some(relay) = &mut *self.relay.borrow_mut() {
                         let mut frame = message.split_off(3);
@@ -258,6 +275,19 @@ impl<'a> Radio<'a> {
         Ok(())
     }
 
+    /// To Service Changed, as iPhones and Macs do.
+    pub async fn subscribe_to_changes(&self, on: bool) -> Result<(), No> {
+        self.say(&[0x12, CHANGED[1], 0, 2 * u8::from(on), 0])?;
+        assert_eq!(self.answer().await?, [0x13]);
+        Ok(())
+    }
+
+    /// Whether the device says that this phone has subscribed to it.
+    pub async fn has_subscribed_to_changes(&self) -> bool {
+        self.say(&[0x0A, CHANGED[1], 0]).unwrap();
+        self.answer().await.unwrap() == [0x0B, 2, 0]
+    }
+
     pub async fn mtu(&self, mtu: u8) -> Result<(), No> {
         self.say(&[2, mtu, 0])?;
         assert_eq!(self.answer().await?[0], 3);
@@ -302,7 +332,7 @@ impl Link for Radio<'_> {
 }
 
 impl<'a> App<'a> {
-    pub fn new(world: &World<'_, '_>, side: usize, user: &'a User) -> Self {
+    pub fn new(world: &World<'_>, side: usize, user: &'a User) -> Self {
         let is_fan = world.fan.is_some();
         Self {
             talk: Talk::new(Radio::new(world.air, side), label::knows()),

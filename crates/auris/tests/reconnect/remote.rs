@@ -251,7 +251,7 @@ impl Remote {
     }
 
     /// Connects again and again while the person wants that.
-    pub async fn life(&self, world: &World<'_, '_>, other: &Remote) -> ! {
+    pub async fn life(&self, world: &World<'_>, other: &Remote) -> ! {
         loop {
             if !self.on.get() {
                 Timer::after_millis(1).await;

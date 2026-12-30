@@ -53,7 +53,7 @@ async fn until(is_so: impl Fn() -> bool) {
     }
 }
 
-async fn three(world: &World<'_, '_>, fan: &Fan, users: &[User; 3]) {
+async fn three(world: &World<'_>, fan: &Fan, users: &[User; 3]) {
     let (ready, steers, over) = (Cell::new(0), Cell::new(false), Cell::new(false));
     let owner = users[0].meet(world, 1, async |app| {
         comes_back(app, Role::Owner).await;

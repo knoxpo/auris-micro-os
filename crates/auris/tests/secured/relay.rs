@@ -43,7 +43,7 @@ const ALL: [Does; 9] = [
 /// counted from the first Hello and both ways. Says how it ended, how many frames there were, and
 /// whether he changed something.
 async fn one(
-    world: &World<'_, '_>,
+    world: &World<'_>,
     user: &User,
     at: usize,
     does: Does,

@@ -112,7 +112,7 @@ lamp.allow_pairing_until(Instant::now() + Duration::from_secs(60));
 
 Two limits matter for a product:
 
-- **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. The module `connect` has [a check of the code on the label](pairing.md), which does. It has not run on a board or with a phone, and no outside expert has reviewed it.
+- **Pairing does not prove who the phone is.** The connection is encrypted, but any phone near can pair during that time. The module `connect` has [a check of the code on the label](pairing.md), which does. It ran [on the ESP32](../../../../../benchmarks/connect-test-esp32.txt) with a simulated phone and without the radio, not with a real phone, and no outside expert has reviewed it.
 - **Without more, no keys are kept.** A phone pairs again on each connection, so it needs such a time each time.
 
 One phone can pair at a time, for at most 31 seconds. Another one that asks meanwhile is refused.
@@ -130,7 +130,7 @@ With `remember`, the program can keep the keys of up to 4 phones. Such a phone c
 Your program does the storing:
 
 1. **At the start**, read the stored keys and call `lamp.know(keys)`, before the first `advertise`. Each phone has a place, from 0 to 3. Bytes become a key with `Key::from_bytes`, which gives `None` for empty ones.
-2. **After `Event::Paired`**, `phone.key()` gives the key. Store its 40 bytes of `key.to_bytes()`.
+2. **After `Event::Paired`**, `phone.key()` gives the key. Store its 47 bytes of `key.to_bytes()`.
 3. **When it is stored**, read all keys again and call `know` with them. Only now is the phone remembered. If the power goes before, it has to pair again.
 4. **`Event::Known(place)`** says that a phone has come back.
 
@@ -144,7 +144,7 @@ To forget a phone, erase its key, call `know` with the others, and drop its `Pho
 - **While a stranger with the address of a known phone is connected**, the known one cannot get in. While pairing is closed, the stranger gets nothing that needs it. While it is open, he can pair like any phone, but is not known and does not replace the key.
 - **After an update that moves values**, a known phone may still use the old places, because the device cannot tell it yet. Until then, forget the phones after such an update, or [add new values at the end](#when-you-change-the-values).
 
-The `auris` package has no storage for programs yet, so this is only for those who bring their own. It was tested on a computer with simulated phones, and **not with a real phone or on an ESP32**.
+The `auris` package has no storage for programs yet, so this is only for those who bring their own. It was tested with simulated phones, on a computer and, without the radio and without a restart, [on the ESP32](../../../../../benchmarks/connect-test-esp32.txt). **Not with a real phone.**
 
 ## More than one phone
 

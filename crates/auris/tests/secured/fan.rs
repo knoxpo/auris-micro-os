@@ -7,6 +7,7 @@ use std::{
 };
 
 use auris::{
+    bluetooth::{__private::Services, Device},
     connect::{
         Asked, Connect, Desk, Ended, Next, Shared,
         protocol::{
@@ -19,10 +20,7 @@ use auris::{
     embassy_time::{Instant, Timer},
 };
 
-use super::{
-    device::{DEVICE_ID, SecuredDevice},
-    flash::Rng,
-};
+use super::{air::Controller, device::DEVICE_ID, flash::Rng};
 
 /// A schema with several records and two leases.
 #[rustfmt::skip]
@@ -150,9 +148,9 @@ impl Fan {
         }
     }
 
-    pub async fn serve(
+    pub async fn serve<S: Services>(
         &self,
-        device: &SecuredDevice<'_>,
+        device: &Device<'_, S, Controller<'static>>,
         connect: &Connect,
         desk: &'static Desk,
     ) -> ! {

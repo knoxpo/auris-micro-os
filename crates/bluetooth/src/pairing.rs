@@ -22,7 +22,7 @@ use embassy_time::{Duration, Instant};
 
 use crate::{
     BEFORE_MESSAGE, COMMAND, DATA, EVENT, Error, USE_KEY, VALUES, continues, drop_message,
-    packets::{Limits, MOST_WAITING, Message, Packets, wants_answer},
+    packets::{CONFIRMS, Limits, MOST_WAITING, Message, Packets, wants_answer},
     refuse_pairing,
 };
 
@@ -112,6 +112,8 @@ struct Here {
     packets: Packets,
     /// It ends because of its packets.
     is_stuck: bool,
+    /// The phone has confirmed something, and the program has not asked for that yet.
+    confirms: bool,
     /// When the phone last sent data or took a packet, as far as the host has read that.
     heard: Instant,
 }
@@ -238,6 +240,7 @@ impl Pairing {
                 gone: false,
                 packets: Packets::NONE,
                 is_stuck: false,
+                confirms: false,
                 heard: Instant::now(),
             }));
         }
@@ -475,10 +478,22 @@ impl Pairing {
         }
     }
 
+    /// Whether the phone has confirmed something since the last time.
+    pub fn take_confirmation(&self, connection: Handle) -> bool {
+        let mut had_one = false;
+        self.change(connection, |here| {
+            had_one = core::mem::take(&mut here.confirms);
+        });
+        had_one
+    }
+
     /// Counts a message about values for the program, and drops it if there are too many.
     pub fn arrives(&self, packet: &mut [u8]) -> Go {
         if continues(packet) || packet.get(7..BEFORE_MESSAGE) != Some(&VALUES) {
             return Go::On;
+        }
+        if packet.get(BEFORE_MESSAGE) == Some(&CONFIRMS) {
+            self.change(handle(packet[1], packet[2]), |here| here.confirms = true);
         }
         let Some(wants_answer) = packet
             .get(BEFORE_MESSAGE)

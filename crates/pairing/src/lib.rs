@@ -366,7 +366,7 @@ impl Pairing {
         flash: &mut F,
         connection: u32,
         proof: &[u8],
-        bond: &[u8; 40],
+        bond: &[u8; 47],
         keys: &mut Option<ConnectionKeys>,
         now_ms: u64,
     ) -> Result<Paired, Refusal> {
@@ -515,7 +515,7 @@ fn place_for<F: Flash>(
     flash: &mut F,
     known: Option<PhoneId>,
     taken_place: Option<usize>,
-    bond: Option<&[u8; 40]>,
+    bond: Option<&[u8; 47]>,
 ) -> Result<(usize, Role, Option<PhoneId>), Refusal> {
     let places = places(storage, flash).map_err(|_| Refusal::Failed)?;
     let taken = || {

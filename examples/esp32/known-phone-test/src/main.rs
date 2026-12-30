@@ -22,8 +22,8 @@ use auris_storage::{Area, Key, Layout, Owner, SYSTEM_OWNERS, Storage};
 use sha2::block_api::compress256;
 
 const VALUES: &str = include_str!("../../../../crates/pairing/tests/known_phone.txt");
-const BOND: [u8; 40] = *b"These are the Bluetooth keys of a phone.";
-const NEW_BOND: [u8; 40] = *b"And these are newer ones, also a secret.";
+const BOND: [u8; 47] = *b"These are the 47 bytes of a stored radio key. ";
+const NEW_BOND: [u8; 47] = *b"And these are 47 newer ones, which stay hidden.";
 
 const SECTOR: usize = 1024;
 const LAYOUT: Layout = Layout {
@@ -172,8 +172,8 @@ fn check(cx: ThreadCx) -> ! {
     let mut flash = Memory([0xFF; 6 * SECTOR]);
     let mut storage = Storage::open(&mut flash, &LAYOUT).unwrap();
     // The record of a phone, as the proof of the label code would store it.
-    let key = Key::pairing(Owner::new(SYSTEM_OWNERS + 2, 1), 1, 89);
-    let mut record = [Role::Owner as u8; 89];
+    let key = Key::pairing(Owner::new(SYSTEM_OWNERS + 2, 1), 1, 96);
+    let mut record = [Role::Owner as u8; 96];
     record[1..17].copy_from_slice(&value::<16>("phone"));
     record[17..49].copy_from_slice(&value::<32>("key"));
     record[49..].copy_from_slice(&BOND);

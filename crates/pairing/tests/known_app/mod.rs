@@ -14,13 +14,13 @@ pub fn phone(n: u8, role: Role) -> Phone {
         role,
         id: PhoneId([n; 16]),
         key: [n ^ 0x55; 32],
-        bond: [n ^ 0xAA; 40],
+        bond: [n ^ 0xAA; 47],
     }
 }
 
 /// Written here once more, because a change of the record would lose what devices hold.
 pub fn put(d: &mut Device, place: usize, phone: &Phone) {
-    let key = Key::pairing(Owner::new(SYSTEM_OWNERS + 2, 1), place as u16 + 1, 89);
+    let key = Key::pairing(Owner::new(SYSTEM_OWNERS + 2, 1), place as u16 + 1, 96);
     let role = [phone.role as u8];
     let record = [&role[..], &phone.id.0, &phone.key, &phone.bond].concat();
     d.storage.set(&mut d.flash, &key, &record).unwrap();

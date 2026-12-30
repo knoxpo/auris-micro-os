@@ -75,7 +75,7 @@ struct Count {
 }
 
 /// Whoever was in the middle of something gets in now, and so does the other one.
-async fn afterwards(world: &World<'_, '_>, way: Way, owner: &User, user: &User, count: &mut Count) {
+async fn afterwards(world: &World<'_>, way: Way, owner: &User, user: &User, count: &mut Count) {
     count.all += 1;
     let doer = if [First, Forget].contains(&way) {
         owner
@@ -148,7 +148,7 @@ async fn connection_breaks(way: Way, disk: &Disk, owner: &User, user: &User) -> 
             &user
         };
         let mut is_whole = false;
-        let run = async |world: &World<'_, '_>| {
+        let run = async |world: &World<'_>| {
             world.button().await;
             is_whole = doer
                 .meet(world, 1, async |app| {
@@ -183,7 +183,7 @@ async fn power_goes(way: Way, disk: &Disk, owner: &User, user: &User) -> Count {
             };
             let mut disk = disk.clone();
             disk.sim.left = Some((writes, damage));
-            let run = async |world: &World<'_, '_>| {
+            let run = async |world: &World<'_>| {
                 world.button().await;
                 let done = doer.meet(world, 1, async |app| work(way, app).await).await;
                 assert_eq!(done, Ok(()));
@@ -199,7 +199,7 @@ async fn power_goes(way: Way, disk: &Disk, owner: &User, user: &User) -> Count {
                 .iter()
                 .filter(|p| p.role == auris_pairing::Role::Owner);
             assert!(owners.count() <= 1);
-            let run = async |world: &World<'_, '_>| {
+            let run = async |world: &World<'_>| {
                 afterwards(world, way, &owner, &user, &mut count).await;
             };
             assert!(device(disk, air(), run).await.1);

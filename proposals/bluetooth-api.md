@@ -132,7 +132,7 @@ async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
 | `bluetooth::start` | Starts the radio. It blocks, so it belongs in a plain main |
 | `Device` | `advertise`, `set` a value, `allow_pairing_until`, and `know` with `remember`. It also has the services |
 | `Phone` | One connection: `next` event, `notify`, `has_subscribed`, `longest`, `known`, `key`, `has_ended`. Dropping it disconnects |
-| `Key` | What the program stores of a phone, in 40 bytes |
+| `Key` | What the program stores of a phone, in 47 bytes |
 | `Event` | `Write`, `Paired`, `Known`, `PairingFailed`, `Disconnected` |
 
 - The decorators work out all sizes, so the program names none. A name that is too long, a wrong UUID, or

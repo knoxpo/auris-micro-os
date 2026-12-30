@@ -13,7 +13,7 @@ use common::{
 };
 use known_app::{Kept, all, pair, phone};
 
-const NEW: [u8; 40] = [0x11; 40];
+const NEW: [u8; 47] = [0x11; 47];
 
 /// The proof of this phone, up to the end.
 fn prove(d: &mut Device, n: u8) -> KnownProof {
@@ -30,7 +30,7 @@ fn replace(
     d: &mut Device,
     proof: &KnownProof,
     taken: Option<usize>,
-    bond: &[u8; 40],
+    bond: &[u8; 47],
 ) -> Result<(), Refusal> {
     let proved = proof.proved().unwrap();
     proved.replace_bond(&mut d.storage, &mut d.flash, taken, bond)
@@ -52,17 +52,17 @@ fn only_the_bluetooth_keys_of_this_phone_change() {
             assert_eq!(refused, Err(Refusal::NotAllowed));
             assert_eq!(all(&mut d), expected);
         }
-        let holds = |d: &Device, bond: &[u8; 40]| {
+        let holds = |d: &Device, bond: &[u8; 47]| {
             let keys = &d.flash.data[d.pairing_keys()];
-            keys.windows(40).any(|bytes| bytes == bond)
+            keys.windows(47).any(|bytes| bytes == bond)
         };
         assert!(holds(&d, &old));
-        for (taken, bond) in [(None, [0x22; 40]), (Some(2), NEW)] {
+        for (taken, bond) in [(None, [0x22; 47]), (Some(2), NEW)] {
             replace(&mut d, &proof, taken, &bond).unwrap();
             expected[2].as_mut().unwrap().bond = bond;
             assert_eq!(all(&mut d), expected);
         }
-        assert!(holds(&d, &NEW) && !holds(&d, &old) && !holds(&d, &[0x22; 40]));
+        assert!(holds(&d, &NEW) && !holds(&d, &old) && !holds(&d, &[0x22; 47]));
         // The address of another phone, also if Bluetooth did not say so. The rest of the keys does not matter.
         for other in [0, 1, 3] {
             let mut bond = NEW;
@@ -89,7 +89,7 @@ fn only_the_bluetooth_keys_of_this_phone_change() {
 }
 
 /// Whether a phone with these Bluetooth keys may try the label code now. With `None`, a new phone.
-fn may_take(d: &mut Device, bond: Option<&[u8; 40]>) -> Result<(), Refusal> {
+fn may_take(d: &mut Device, bond: Option<&[u8; 47]>) -> Result<(), Refusal> {
     let phones = all(d);
     let mut known = phones.iter().flatten();
     let known = bond.map(|bond| known.find(|p| p.bond == *bond).unwrap().id);
@@ -105,7 +105,7 @@ fn may_take(d: &mut Device, bond: Option<&[u8; 40]>) -> Result<(), Refusal> {
 /// with whole proofs of the label code.
 #[test]
 fn a_relay_gets_his_bluetooth_keys_stored_and_does_not_become_the_owner() {
-    const RELAY: [u8; 40] = [0xEE; 40];
+    const RELAY: [u8; 47] = [0xEE; 47];
     for mut d in devices() {
         pair(&mut d, 1);
         pair(&mut d, 2);
@@ -261,5 +261,29 @@ fn cuts_leave_the_old_or_the_new_keys() {
 fn cuts_leave_the_old_or_the_new_keys_with_full_flash() {
     for profile in &PROFILES {
         cuts_in(profile, true);
+    }
+}
+
+/// Devices that paired before an update of the program have shorter records. Their phones stay.
+#[test]
+fn a_record_without_the_layout_still_counts() {
+    use auris_storage::{Key, Owner, SYSTEM_OWNERS};
+    let key = Key::pairing(Owner::new(SYSTEM_OWNERS + 2, 1), 2, 96);
+    for mut d in devices() {
+        pair(&mut d, 1);
+        let mut old = phone(2, Role::User);
+        old.bond[40..].fill(0);
+        let record = [&[old.role as u8][..], &old.id.0, &old.key, &old.bond[..40]].concat();
+        assert_eq!(record.len(), 89);
+        // One byte more or less is no record.
+        for wrong in [&record[..88], &[&record[..], &[0]].concat()] {
+            d.storage.set(&mut d.flash, &key, wrong).unwrap();
+            assert_eq!(all(&mut d)[1], None);
+        }
+        d.storage.set(&mut d.flash, &key, &record).unwrap();
+        assert_eq!(all(&mut d)[1], Some(old));
+        let proof = prove(&mut d, 2);
+        replace(&mut d, &proof, None, &NEW).unwrap();
+        assert_eq!(all(&mut d)[1].as_ref().unwrap().bond, NEW);
     }
 }

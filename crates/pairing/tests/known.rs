@@ -155,7 +155,7 @@ impl Case {
             role: role(self.get("role")[0]),
             id: PhoneId(self.array("phone")),
             key: self.array("key"),
-            bond: [7; 40],
+            bond: [7; 47],
         };
         put(&mut d, 0, &phone);
 
@@ -433,7 +433,7 @@ fn forged(kept: &Kept, device_number: &[u8], role: u8) -> Vec<u8> {
         role: self::role(role),
         id: PhoneId(kept.id),
         key: kept.key,
-        bond: [7; 40],
+        bond: [7; 47],
     };
     put(&mut d, 0, &phone);
     let app = App::new(kept, HELLO, WELCOME, number(1));

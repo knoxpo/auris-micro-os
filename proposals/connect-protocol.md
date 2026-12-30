@@ -4,7 +4,8 @@ Status: **proposal of 28 December 2026. Its eight decisions were agreed on the s
 [at the end](#what-the-owner-decided). It is the base for C1 (the Bluetooth API) and C3 (the
 messages in Rust and Dart from one schema). The frames, messages, versions, roles, the schema, sync, leases
 and the queue of telemetry are built, and can still change. So is the way of the messages over Bluetooth, with
-the time limits, both proofs and [sealing](connect-sealing.md), but no phone and no board has tried it.
+the time limits, both proofs and [sealing](connect-sealing.md), but no real phone has tried it. On the ESP32 it
+[ran](../benchmarks/connect-test-esp32.txt) with a simulated phone and without the radio.
 [This page](../docs/connect-messages.md) says how to
 use them, and [step 7 of pairing](connect-pairing.md#step-7-all-parts-together) how the parts are joined. **No outside expert has reviewed any of
 it.**
@@ -493,8 +494,8 @@ not get more.
 holder loses 2 seconds after each lease that runs to its end, and up to 12 seconds if it lets go early. If it uses
 each turn, and both ask for the longest time, each steers a little less than half of the time. An app that asks for a
 short time gets much less: with 1 second instead of 10, it can be 7 % of the time. All this needs a proof and a role,
-so it is someone who has the label code. What helps is that the owner removes that phone with `ForgetOthers`, which no
-program has yet. A phone that keeps asking is not slowed down.
+so it is someone who has the label code. What helps is that the owner removes that phone with `ForgetOthers`, which the
+door of `auris::connect` answers. A phone that keeps asking is not slowed down.
 
 An app does this:
 
@@ -929,8 +930,8 @@ section. The owner can still change each of them. **The owner decided the sevent
 
 For the seventh, there were four ways, and the second was chosen:
 
-- It stays. Then only a stop button and `ForgetOthers` help. The button gives the owner no lease, and no
-  program has `ForgetOthers` yet.
+- It stays. Then only a stop button and `ForgetOthers` help. The button gives the owner no lease. The door of
+  `auris::connect` answers `ForgetOthers`, which also removes all other phones.
 - **Chosen: no renewal once another phone was refused.** Then the wait is at most the limit, for everyone. Two phones
   that both want the lease take turns, and the output goes off at each change.
 - A limit for the whole time. The wait has an end, but a long one, and the output goes off even if nobody

@@ -317,10 +317,10 @@ The new code goes into `crates/pairing`. It knows neither Bluetooth nor a chip, 
 |---|---|---|---|
 | 1 | Rules and records: 60 seconds, tries, waits, one proof, phones, owner, reset. More room in `crates/storage` | With a simulated flash, the power goes at every write. No try comes back, there are never two owners, and no phone is there in part. The count also works with full settings | **Now** |
 | 2 | `auris provision`: device ID, code, text of the QR code, factory data | A second version in Python gets the same values. A damaged copy is replaced by the other. The code is only on the label file, in no other output | **Now**: ID, code and QR text. The rest after the test of `scrypt` on the oldest phone |
-| 3 | Stored Bluetooth keys in `auris::bluetooth` | Two hosts on a computer: after a restart, a known phone connects without the button, and a new one does not | **Built**, and tested like that. [What it does](#stored-bluetooth-keys). Not on the ESP32, and with no real phone |
-| 4 | SPAKE2+, device side | The values of the RFC, 200 random cases against Python, all bad points and shares, and both sides against `spake2plus`. In the emulator, no secret is left on the stack. Size, stack and instructions are written down | **Built**, and tested like that. [What it does](#step-4-the-check-of-the-label-code). Not on the ESP32, not with a phone, and not reviewed |
-| 5 | Proof with the phone key | Fixed test values from a second version. A replay, a changed byte and a swapped direction are refused | **Built**, and tested like that. [What it does](#the-proof-of-a-known-phone). Not on the ESP32, not with a phone, and not reviewed |
-| 6 | Sealing | Published test values of AES-CCM. Every changed bit, repeated or missing message is refused. No request without a seal passes after the proof | **Built**, and tested like that. [What it does](connect-sealing.md). Not on the ESP32, not with a phone, and not reviewed |
+| 3 | Stored Bluetooth keys in `auris::bluetooth` | Two hosts on a computer: after a restart, a known phone connects without the button, and a new one does not | **Built**, and tested like that. [What it does](#stored-bluetooth-keys). On the ESP32 [with a simulated phone, without the radio](../benchmarks/connect-test-esp32.txt) and without a restart. Not with a real phone |
+| 4 | SPAKE2+, device side | The values of the RFC, 200 random cases against Python, all bad points and shares, and both sides against `spake2plus`. In the emulator, no secret is left on the stack. Size, stack and instructions are written down | **Built**, and tested like that. [What it does](#step-4-the-check-of-the-label-code). On the ESP32 [with a simulated phone and without the radio](../benchmarks/connect-test-esp32.txt), not with a real phone, and not reviewed |
+| 5 | Proof with the phone key | Fixed test values from a second version. A replay, a changed byte and a swapped direction are refused | **Built**, and tested like that. [What it does](#the-proof-of-a-known-phone). On the ESP32 [with a simulated phone and without the radio](../benchmarks/connect-test-esp32.txt), not with a real phone, and not reviewed |
+| 6 | Sealing | Published test values of AES-CCM. Every changed bit, repeated or missing message is refused. No request without a seal passes after the proof | **Built**, and tested like that. [What it does](connect-sealing.md). On the ESP32 [with a simulated phone and without the radio](../benchmarks/connect-test-esp32.txt), not with a real phone, and not reviewed |
 | 7 | Joined with `crates/protocol` and Bluetooth | Two hosts on a computer: pair, become the owner, second phone, reconnect, reset. The place in `NoKey::Taken` goes to `check` and `start`, so an owner without the phone key hears `OwnersPlace` also with a full list. The connection of a phone [whose place another one took](#when-a-phone-takes-the-place-of-another-one) ends. A phone with the address of another known one is refused. A relay in the middle cannot read or change anything | **Built**, and tested like that. [What it does](#step-7-all-parts-together). On the ESP32 only [without the radio](../benchmarks/connect-test-esp32.txt), not with a real phone, and not reviewed |
 | 8 | The app side | The same test values in the app. The hash takes less than 2 s on the oldest phone that we support | Looking for libraries: **now**. Building: after 4 to 6 |
 | 9 | On the ESP32, with iPhone and Android | C-03 and C-04, and the measured size and time | After 7 and 8 |
@@ -480,7 +480,8 @@ and the two test programs kept their records in memory.
 ### Missing
 
 - **The outside review.**
-- **A run on the ESP32, and with a phone.** The times are estimates. Other chips were not measured, also not their stack.
+- **A run with a real phone.** The times in the table are estimates. In [step 7](#step-7-all-parts-together) the check ran on the ESP32, with
+  a simulated phone and without the radio, and was measured there. Other chips were not measured, also not their stack.
 - **A program that makes `w0` and `w1` from the code.** [The rule](connect-label-keys.md) is written byte by byte and has
   test values. Neither `auris provision` nor an app uses it yet.
 - **`scrypt`.** The tests begin with `w0` and `w1`, so nothing checks the way from the code to them. The Python on the
@@ -538,8 +539,9 @@ because of that. The proof with the phone key, step 5, comes on top.
 
 ### One list
 
-The record of a phone in `crates/pairing` stays the only list. It holds the 40 bytes that `Key::to_bytes` gives:
-format, address, the key that resolves the changing address of a phone, and the key of the encryption.
+The record of a phone in `crates/pairing` stays the only list. It holds the 47 bytes that `Key::to_bytes` gives:
+format, address, the key that resolves the changing address of a phone, the key of the encryption, and which layout of the
+values the phone knows. Records from before have 40 bytes there, and still count.
 
 1. After `Event::Paired`, the program gets the key from `Phone::key` and gives it to `Pairing::finish` with the proof.
 2. When that is in flash, it reads all phones and hands them to `Device::know`, as at each start.
@@ -615,7 +617,8 @@ They were found by reading the code again, not with a real phone. Each of those 
 
 ### Missing
 
-- **Anything on the ESP32 and with a real phone.** It is not known whether the closed controller takes the commands
+- **A real phone, and the radio of the ESP32.** Without the radio, a simulated phone [came back there](../benchmarks/connect-test-esp32.txt) with its
+  stored keys. It is not known whether the closed controller takes the commands
   for its list of addresses. If it refuses, the host does that work.
 - **Subscriptions that stay, Service Changed and the hash that each phone has seen.** They belong to an address
   in the host, and are given out before the encryption, so they would not be sound. A known phone has to
@@ -626,9 +629,10 @@ They were found by reading the code again, not with a real phone. Each of those 
 
 ## The proof of a known phone
 
-This is step 5, in `crates/pairing/src/known.rs`. **No outside expert has reviewed it.** It ran on a computer and in
-the emulator, not on an ESP32. Nothing uses it yet: it is not joined with the protocol or with Bluetooth, and
-messages are not sealed. The phone key comes from the first proof with the label code, step 4.
+This is step 5, in `crates/pairing/src/known.rs`. **No outside expert has reviewed it.** It ran on a computer, in
+the emulator and, with a simulated phone and without the radio, [on the ESP32](../benchmarks/connect-test-esp32.txt). Not with a real
+phone. [Step 7](#step-7-all-parts-together) joins it with the protocol, with Bluetooth and with sealing. The phone key comes from the first
+proof with the label code, step 4.
 
 ### The exact bytes
 
@@ -1038,7 +1042,7 @@ Beside those in the steps, for C-03 and C-04:
 
 ## Not known yet
 
-- The time of the check on the real ESP32, also with the radio running, and on RISC-V chips.
+- The time of the check on the ESP32 with the radio running, and on RISC-V chips. Without the radio it is [measured](../benchmarks/connect-test-esp32.txt).
 - Whether there is a good implementation for the app. Dart is not installed here, and we have not looked.
 - What iPhone and Android do if only one side still has its Bluetooth keys. The device's side of it [was tested](#what-the-host-can-do) with
   simulated phones.
