@@ -74,7 +74,7 @@ const AURIS: &[&str] = &[
     "example-esp32-bluetooth", "example-esp32-board-test", "example-esp32-bus-test", "example-esp32-buttons",
     "example-esp32-c-driver-test", "example-esp32-callback-test", "example-esp32-chip-test",
     "example-esp32-clock-test", "example-esp32-crash-test", "example-esp32-flash-test", "example-esp32-hello",
-    "example-esp32-io-test", "example-esp32-kernel-test", "example-esp32-light-sleep-test",
+    "example-esp32-io-test", "example-esp32-kernel-test", "example-esp32-light-bh1750", "example-esp32-light-sleep-test", "example-esp32-light-veml7700",
     "example-esp32-log-test", "example-esp32-onboard", "example-esp32-ota-test",
     "example-esp32-page-examples", "example-esp32-panic-test", "example-esp32-power",
     "example-esp32-pulse-test", "example-esp32-radio-io-test", "example-esp32-radio-start",

@@ -17,7 +17,7 @@ kind = "driver"
 adi = 2
 device = "Veml7700"
 provides = ["sensor.light.v1", "sensor.light.continuous.v1"]
-stack_bytes = 0
+stack_bytes = 272
 heap = false
 
 [package.metadata.auris.bind.bus]

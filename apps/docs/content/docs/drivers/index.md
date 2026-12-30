@@ -39,6 +39,8 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 | `auris-adc-voltage` | A voltage, also behind two resistors | Readings of the ADC |
 | `auris-ds18b20` | The temperature sensor DS18B20 | 1-Wire |
 
+Two drivers for [light sensors](device-classes.md#a-light-sensor), `auris-bh1750` and `auris-veml7700`, are beside them in `examples/packages`. They are made for a registry, and are not in one yet. A project has to add one.
+
 **No driver has been tried with a real part yet.** All of them pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. The one for the DS18B20 reads pretended sensors on the ESP32.
 
 [PWM](../sdk/devices.md#pwm) and [pulse inputs](../sdk/devices.md#pulses) are pins with a setting, so they are part of the system and no packages.

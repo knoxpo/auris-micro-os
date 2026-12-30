@@ -234,7 +234,8 @@ connected to them: they are only simulated.**
 
 They are made for the [registry](../proposals/private-registry.md). They are not in the workspace of this repository,
 and each has its own version, `Cargo.lock` and licence files, because `auris publish` packs only what is in the folder
-of the package. **They cannot be published yet:** they take `auris-device` from its folder in this repository, and it is
+of the package. A [light sensor](../apps/docs/content/docs/drivers/device-classes.md#a-light-sensor) shows them in a board file.
+**They cannot be published yet:** they take `auris-device` from its folder in this repository, and it is
 not in a registry. So a copy of one of them builds only if that path still leads to `auris-device`.
 
 ```bash

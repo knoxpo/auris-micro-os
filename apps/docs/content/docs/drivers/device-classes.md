@@ -20,7 +20,7 @@ code:
 
 A program that blinks a light does not have to know which light it is. It can ask for the **kind** of device, such as "a light". Then the same program works with a light on a pin and with one on a PWM output.
 
-This part is new, and its first version can still change. **It was only simulated:** it passes tests on the computer, and no real light and no real light sensor was used.
+This part is new, and its first version can still change. **It was only simulated:** it passes tests on the computer and in part in an emulator, and no real light and no real light sensor was used.
 
 ## One program for every light
 
@@ -54,8 +54,8 @@ The program behind `in_thread` sees only a light, and not which part it is. `boa
 | `light.dim.v1` | `light::v1::Dim` | A brightness | `auris-pwm-led` |
 | `light.color.v1` | `light::v1::Color` | A colour | None yet |
 | `light.strip.v1`, `light.bank.v1` | `light::v1::Lights` | Many lights in a row, with or without colours | None yet |
-| `sensor.light.v1` | `light_sensor::v1::LightSensor` | One measurement of the light | None yet |
-| `sensor.light.continuous.v1` | `light_sensor::v1::ContinuousLight` | One measurement after the other | None yet |
+| `sensor.light.v1` | `light_sensor::v1::LightSensor` | One measurement of the light | `auris-bh1750`, `auris-veml7700` |
+| `sensor.light.continuous.v1` | `light_sensor::v1::ContinuousLight` | One measurement after the other | `auris-bh1750`, `auris-veml7700` |
 
 A program lists everything that it needs, such as `impl Light + Dim`. If the part cannot do it, the program does not compile, and the message says what is missing:
 
@@ -89,6 +89,39 @@ signal(&cx, &mut lamp)?;
 - `set_brightness` does not turn the light on. The light is full at the start.
 - The brightness is the light that comes out. To the eye, half of it looks much brighter than half.
 - Above 0 a light never becomes dark, however small the brightness is.
+
+## A light sensor
+
+Two drivers can be behind a light sensor: [`auris-bh1750`](../../../../../examples/packages/bh1750/README.md) and [`auris-veml7700`](../../../../../examples/packages/veml7700/README.md). **Both are only simulated: no real sensor was connected.** The project [adds one of them](#a-driver-from-a-package), and the board file names it:
+
+```toml
+[devices.room]                      [devices.room]
+class = "sensor.light.v1"           class = "sensor.light.v1"
+driver = "auris-bh1750"             driver = "auris-veml7700"
+bind = { bus = "i2c0" }             bind = { bus = "i2c0" }
+address = 0x23                      address = 0x10
+resolution = "half-lux"             gain = "quarter"
+                                    exposure_ms = 200
+```
+
+The two blocks are for two board files. The program is the same for both:
+
+```rust
+use auris::device::{light_sensor::v1::LightSensor, wait};
+
+fn show(mut room: impl LightSensor) {
+    match wait(room.measure_light()) {
+        Ok(light) => println!("{} mlx, {:?}", light.value.millilux, light.quality),
+        Err(error) => println!("no light value: {error:?}"),
+    }
+}
+
+show(board.room.in_thread(&cx));
+```
+
+- A value is in thousandths of a lux. `quality` says `AtLeast` at the end of the range, `AtMost` for what cannot be told from darkness, and `Uncertain` for a value in doubt.
+- What a part can measure differs. `light_limits()` says where its range ends and how long a value takes.
+- [`examples/light.rs`](../../../../../examples/light.rs) is this program as a whole. `examples/esp32/light-bh1750` and `light-veml7700` build it, and differ only in the board file and the driver. It ran with both in the emulator, which has no sensor, so every measurement ended in an error there.
 
 ## A driver from a package
 
@@ -166,4 +199,16 @@ ESP32, a release for the smallest size, measured on 30 December 2026. Each row c
 | The same with a brightness | 92 bytes | 80 bytes |
 | A made-up light sensor on I2C from the board file, instead of the same transfer in the program | 92 bytes | 68 bytes |
 
-The [proposal](../../../../../proposals/device-classes.md) says what comes next: drivers for light sensors and strips, and the packages in the registry.
+The two light sensors, measured the same day. Each program reads one value and prints it. "By hand" is the same transfers on the bus in the program, without a driver, so without its checks and, for the VEML7700, without the correction.
+
+| Flash of the whole program | Micro | Nano |
+|---|---|---|
+| BH1750 by hand | 52,052 | 47,804 |
+| The first driver for it, without the class | +20 | +20 |
+| `auris-bh1750` from the board file | +448 | +460 |
+| VEML7700 by hand | 52,228 | 47,976 |
+| `auris-veml7700` from the board file | +2,132 | +2,144 |
+
+No program reserves more RAM. On the stack, one measurement takes about 128 bytes more with the BH1750 and 272 with the VEML7700, without what the bus takes below.
+
+The [proposal](../../../../../proposals/device-classes.md) says what comes next: the packages in the registry, an RGB LED and a strip.

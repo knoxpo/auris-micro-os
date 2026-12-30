@@ -1,7 +1,7 @@
 # Proposal: one interface for each kind of device
 
 Status: **agreed on 29 December 2026**, with the recommendation in each of the [twelve decisions](#open-decisions) at the
-end. [Step 1](#step-1-as-built) and [step 2](#step-2-as-built) are built, the others are not. Before that, the main points were [tried in
+end. [Step 1](#step-1-as-built), [step 2](#step-2-as-built) and [step 3](#step-3-as-built) are built, the others are not. Before that, the main points were [tried in
 code](#what-was-tried) outside this repository, only on the computer and in the emulator. **No real sensor and no real light was used.**
 
 ## What it is for
@@ -574,6 +574,37 @@ Building showed some details. No decision changes with them:
   goes off in deep sleep.
 - The small change that reads `adi` first is also a commit of its own, on the branch `feature/adi-first`, for the first
   preview.
+
+### Step 3 as built
+
+`auris-bh1750` and `auris-veml7700`, both 0.1.0, in `examples/packages`, and one program, `examples/light.rs`. **All of
+it is only simulated.** The program ran with both drivers in the emulator, from two examples that differ only in the board
+file and the driver, and the same way in a project made by `auris new`. The emulator has no sensor, so every measurement
+there ended in the error `Bus`. No value of light came out of the emulator. The values were checked on the computer, with
+sensors simulated from the same documents as the drivers. 20 rules of the BH1750 driver and 30 of the VEML7700 driver
+were broken on purpose, one at a time, and each made a test fail. Two of them only after a better test.
+
+Flash on the ESP32, of a whole program that reads one value and prints it. "By hand" is the same transfers in the program,
+without a driver. No program reserves more RAM.
+
+| | Micro | Nano |
+|---|---|---|
+| BH1750 by hand | 52,052 | 47,804 |
+| The first driver, called directly | +20 | +20 |
+| `auris-bh1750` through the board file and the class | +448 | +460 |
+| VEML7700 by hand | 52,228 | 47,976 |
+| `auris-veml7700` through the board file and the class | +2,132 | +2,144 |
+
+More than the trial [above](#what-it-costs): its driver for the VEML7700 took 1,660 bytes, and did not look at who
+answers, at its power saving mode or at whether it lost its power.
+
+Building added these details. No decision changes with them:
+
+- The VEML7700 has a number for what it is, so its driver says `WrongDevice`. It reads its settings back before a value,
+  and says `Restarted` if the sensor forgot them. It turns the power saving modes off, which would make a value come later.
+- A setting that the part cannot have, in a program that makes the driver itself, is `Unsupported`.
+- The packages take `auris-device` from its folder in the repository. So they cannot be published before step 4, and are
+  not in the workspace.
 
 ## Open decisions
 

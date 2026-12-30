@@ -307,8 +307,10 @@ fn darkness_the_end_of_the_range_and_doubt_are_said() {
         (One, 100, 65_535, (4_403_952, Quality::AtLeast)),
         (Two, 800, 65_535, (275_247, Quality::AtLeast)),
         // The formula holds up to around 100,000 lx.
-        (Eighth, 25, 40_000, (MOST, Quality::AtLeast)),
-        (Eighth, 25, 65_535, (MOST, Quality::AtLeast)),
+        (Eighth, 25, 40_000, (100_000_000, Quality::AtLeast)),
+        (Eighth, 25, 65_535, (100_000_000, Quality::AtLeast)),
+        // With the low gains, a value above 1,000 lx is good.
+        (Eighth, 100, 10_000, (corrected(5_376_000), Quality::Good)),
     ] {
         let (driver, _) = driver(gain, ms);
         let reading = driver.options.reading(count, Time(0));
