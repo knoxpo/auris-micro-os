@@ -1,7 +1,7 @@
 # Proposal: several versions of the tools side by side
 
-Status: proposed on 29 December 2026, and its open decisions are not agreed. Step 1 is built with the recommendations below.
-Steps 2 and 3 are not built.
+Status: proposed on 29 December 2026. The owner agreed to all eight decisions below on 30 December 2026. Step 1 is built.
+Steps 2 and 3 are not built. Step 2 comes after the other phase 5 and phase 6 work that is in order now.
 [What was tried](#what-was-tried) was done by hand, on one Mac.
 
 Today there is one ESP32 compiler on a computer, the toolchain `esp` of rustup. If its version is not the one
@@ -291,9 +291,11 @@ Stand-ins do for most tests. Two really different compilers need a computer wher
 
 **Step 3: RISC-V.** Part of RV7. Done when a computer without the ESP32 compiler builds a project for a RISC-V chip, and `tools list` shows its Rust.
 
-## Open decisions
+## Decisions
 
-| Question | Recommendation |
+All agreed on 30 December 2026.
+
+| Question | Decision |
 |---|---|
 | May a version for all projects on a computer win over the project's pin? | Yes. You asked for one fixed version, and it is always shown |
 | May a build use a version that Auris was not tested with? | Yes, with a warning each time. Today it is refused |
