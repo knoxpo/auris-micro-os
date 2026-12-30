@@ -29,6 +29,7 @@ use auris_chip_esp32::{
     cpu,
     flash::{RomFlash, running_slot},
     interrupt::Source,
+    pin::Pin,
     random,
     reset::{self, Reset},
     second_core as chip, timer, watchdog,
@@ -77,6 +78,10 @@ enum Order {
     PanicAt,
     ClaimAndPanic,
     PanicSecond,
+    /// Uses what works there: a pin, a number that may be guessed, and a line of text.
+    CallsThatWork,
+    /// Measures into [`HOLDS_1`] how long the repair of fault 3.15 holds this core.
+    Holds,
 }
 static ORDER: AtomicU32 = AtomicU32::new(Order::Beat as u32);
 /// Counts what core 1 has done of an order that ends.
@@ -94,6 +99,10 @@ static SUM: AtomicU32 = AtomicU32::new(0);
 /// Both cores panic when the lower half of the clock gets here.
 static PANIC_AT: AtomicU32 = AtomicU32::new(0);
 static FREE: Semaphore = Semaphore::new(1);
+/// What [`holds`] gave on core 1.
+static HOLDS_1: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+/// Nothing is wired to it. Core 0 makes it an output.
+const PIN: Pin = Pin::new(27).expect("exists");
 
 const ADDS: u32 = 100_000;
 const READS: u32 = 50_000;
@@ -180,8 +189,58 @@ fn work(cx: SecondCoreCx) -> ! {
         } else if is(Order::PanicSecond) {
             while !CLAIMED.load(SeqCst) {}
             panic!("core 1 did not wait");
+        } else if is(Order::CallsThatWork) {
+            calls_that_work();
+            done();
+        } else if is(Order::Holds) {
+            for (to, value) in HOLDS_1.iter().zip(holds()) {
+                to.store(value, SeqCst);
+            }
+            done();
         }
     }
+}
+
+/// On core 1. The emulator does not have the pins, so there the calls only have to return.
+fn calls_that_work() {
+    for high in [true, false] {
+        PIN.set(high);
+        wait(5);
+        if !reset::emulated() && (PIN.is_set() != high || PIN.read() != high) {
+            WRONG.fetch_add(1, SeqCst);
+        }
+    }
+    let words: [u32; 4] = core::array::from_fn(|_| random::weak_word());
+    if !reset::emulated() && words.iter().all(|&word| word == words[0]) {
+        WRONG.fetch_add(1, SeqCst);
+    }
+    println!("     core 1 printed this line");
+}
+
+fn cycles() -> u32 {
+    let cycles: u32;
+    // SAFETY: reading the counter changes nothing.
+    unsafe { asm!("rsr.ccount {0}", out(reg) cycles) };
+    cycles
+}
+
+/// For 1 second: how often this core was away for more than 3 us, and how many cycles at 240 MHz that was together.
+/// Only the repair of fault 3.15 takes a core away for so long, if nothing else interrupts it.
+#[inline(never)]
+fn holds() -> [u32; 2] {
+    let [mut count, mut sum] = [0, 0];
+    let start = cycles();
+    let mut last = start;
+    while last.wrapping_sub(start) < 240_000_000 {
+        let now = cycles();
+        let away = now.wrapping_sub(last);
+        if away > 3 * 240 {
+            count += 1;
+            sum += away;
+        }
+        last = now;
+    }
+    [count, sum]
 }
 
 /// Some work with code and constants in flash.
@@ -751,26 +810,63 @@ fn survive(cx: &ThreadCx) {
         ok,
     );
 
-    let [done, missed] = chip::repairs();
-    let since = cx.now();
-    cx.sleep(Duration::from_millis(1_000));
-    let took = (cx.now() - since).as_micros() as u32;
-    let [more, late] = [0, 1].map(|i| chip::repairs()[i] - [done, missed][i]);
-    println!(
-        "     the repair of fault 3.15 ran {done} times and missed core 1 {missed} times before"
+    let wrong = WRONG.load(SeqCst);
+    PIN.output(false);
+    let called = order_and_wait(cx, Order::CallsThatWork, || ());
+    check(
+        "core 1 sets and reads a pin, gets a weak random number, and prints",
+        called && WRONG.load(SeqCst) == wrong,
     );
-    println!("     in {took} us more it ran {more} times and missed core 1 {late} times");
-    if reset::emulated() {
-        println!("skip the repair of fault 3.15: it is off in the emulator");
-    } else {
-        let ok = late == 0 && (45..=51).contains(&more);
-        check("the repair of fault 3.15 comes every 20 ms", ok);
-    }
+
+    repair_takes_turns(cx);
 
     let stack = second_core::stack_use();
     println!("     core 1 used {} of {} bytes", stack.used, stack.size);
     let ok = (100..3000).contains(&stack.used) && stack.size == 4096;
     check("the stack of core 1 is measured", ok);
+}
+
+/// Both cores measure at the same time how long the repair of fault 3.15 holds them. In each repair, core 0 waits
+/// once, for at least 5.3 us and then 7 us. Core 1 waits twice, for at least 1280 and then 1792 cycles. Without a
+/// wait, the other core gets no time alone, and the sum is too small.
+fn repair_takes_turns(cx: &ThreadCx) {
+    let [done, missed] = chip::repairs();
+    println!(
+        "     the repair of fault 3.15 ran {done} times and missed core 1 {missed} times before"
+    );
+    if reset::emulated() {
+        println!("skip the repair of fault 3.15: it is off in the emulator");
+        return;
+    }
+    let mut mine = [0; 2];
+    let mut took = 0;
+    let measured = order_and_wait(cx, Order::Holds, || {
+        // No thread switch and no interrupt of level 1 to 3 on this core. The repair still comes.
+        let held = cpu::mask();
+        let since = timer::now();
+        mine = holds();
+        took = (timer::now() - since) as u32;
+        // SAFETY: from `mask` above.
+        unsafe { cpu::restore(held) };
+    });
+    let [more, late] = [0, 1].map(|i| chip::repairs()[i] - [done, missed][i]);
+    let [count_0, sum_0] = mine;
+    let [count_1, sum_1] = [0, 1].map(|i| HOLDS_1[i].load(SeqCst));
+    println!("     in {took} us more it ran {more} times and missed core 1 {late} times");
+    println!(
+        "     it held core 0 {count_0} times for {sum_0} cycles together, and core 1 {count_1} times for {sum_1}"
+    );
+    let ok = late == 0 && (48..=52).contains(&more);
+    check("the repair of fault 3.15 comes every 20 ms", ok);
+    // One repair less, because the cores do not start to measure at the same moment. A few holds more, because a
+    // miss in a cache can take a core away for that long too. They add only little to the sums.
+    let least = more.saturating_sub(1);
+    let ok = measured
+        && (least..=more + 6).contains(&count_0)
+        && sum_0 >= least * 12 * 240
+        && (2 * least..=2 * more + 6).contains(&count_1)
+        && sum_1 >= least * (1280 + 1792);
+    check("in the repair of fault 3.15, the cores take turns", ok);
 }
 
 static URGENT_RUNS: AtomicBool = AtomicBool::new(false);
