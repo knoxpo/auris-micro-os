@@ -156,7 +156,7 @@ With the feature `simulated` of `auris`, `auris::device::simulated` has pretende
 
 ## What it costs
 
-ESP32, a release for the smallest size. Each row compares two programs that do the same. No program reserves more RAM.
+ESP32, a release for the smallest size, measured on 30 December 2026. Each row compares two programs that do the same. No program reserves more RAM.
 
 | | Micro | Nano |
 |---|---|---|
@@ -164,6 +164,6 @@ ESP32, a release for the smallest size. Each row compares two programs that do t
 | The same with `in_thread` | 16 bytes | 16 bytes |
 | `auris-pwm-led` from the board file, on and off, instead of `set_duty_cycle` | 0 bytes | 4 bytes less |
 | The same with a brightness | 92 bytes | 80 bytes |
-| A made-up light sensor on I2C from the board file, instead of the same transfer in the program | 188 bytes | 164 bytes |
+| A made-up light sensor on I2C from the board file, instead of the same transfer in the program | 92 bytes | 68 bytes |
 
 The [proposal](../../../../../proposals/device-classes.md) says what comes next: drivers for light sensors and strips, and the packages in the registry.

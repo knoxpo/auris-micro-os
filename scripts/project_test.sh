@@ -315,6 +315,8 @@ static ROOM: fn(&ThreadCx) -> Option<u32> = |cx| {
 END
 # The project does not have them yet. All commands say so, and `auris add` works all the same.
 missing="boards/device.toml:15: HW-008: the project has no driver auris-pwm-led. Add it with \`auris add auris-pwm-led\`. It has: auris-gpio-button"
+# This stops everything before the build, so the program before it would stay.
+rm "$result/flash.bin"
 refuses 1 "$missing"
 for command in "board check" "inspect pins" "board check boards/device.toml"; do
   # shellcheck disable=SC2086
@@ -349,7 +351,6 @@ sed -i.bak 's/"eighth", "double"/"eighth", "single"/' "$work/lux/Cargo.toml"
 option="boards/device.toml:23: gain of acme-lux has to be: eighth, single; eighth if it is missing"
 if out=$(cargo_esp check --locked 2>&1); then fail "Cargo accepted a value that is gone"; fi
 grep -qF "$option" <<<"$out" || { echo "$out"; fail "wrong message from Cargo"; }
-# This stops everything before the build, so the program before it would stay.
 rm "$result/flash.bin"
 refuses 1 "$option"
 command mv -f "$work/lux/Cargo.toml.bak" "$work/lux/Cargo.toml"

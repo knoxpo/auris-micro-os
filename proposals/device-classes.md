@@ -1,7 +1,7 @@
 # Proposal: one interface for each kind of device
 
 Status: **agreed on 29 December 2026**, with the recommendation in each of the [twelve decisions](#open-decisions) at the
-end. [Step 1](#step-1-as-built) is built, the others are not. Before that, the main points were [tried in
+end. [Step 1](#step-1-as-built) and [step 2](#step-2-as-built) are built, the others are not. Before that, the main points were [tried in
 code](#what-was-tried) outside this repository, only on the computer and in the emulator. **No real sensor and no real light was used.**
 
 ## What it is for
@@ -545,6 +545,35 @@ Building showed some details that this page did not have, or had wrong. No decis
 - `Wanted` holds what the program wanted and what was accepted, so that not every driver does it by itself.
 - `auris-pwm-led` has no `[package.metadata.auris]` yet, because the tools of today refuse `adi = 2`. So no board file can
   name it before step 2, and a program makes it itself.
+
+### Step 2 as built
+
+`adi = 2` in `tools/board`, so that `auris build`, `auris board check` and `board!` make the driver of a package that
+the project names. The tests are in `tools/board/tests`, and `scripts/project_test.sh` does the same in a real project.
+`AsOne` is put around a strip or a bank. There is no second version of any class yet, so `FromV1` is only in the tests,
+with a made-up `v2` of the light sensor. **All of it is only simulated.** Programs for the ESP32 were built and
+measured, and not run on a board.
+
+The tests were tried with 33 rules broken on purpose, one at a time. Each made a test fail.
+
+Flash on the ESP32, each against a direct call in the same place. No program reserves more RAM.
+
+| | Micro | Nano |
+|---|---|---|
+| `auris-pwm-led` from the board file, on and off | 0 bytes | 4 bytes less |
+| The same with a brightness | +92 | +80 |
+| A made-up light sensor on I2C from the board file | +92 | +68 |
+
+Building showed some details. No decision changes with them:
+
+- The clock stands after the bindings and before the sizes in the type of a driver, in the order of the call.
+- Version 2 of the driver interface has no `optional`, `interrupt` or `exclusive` yet, and one I2C bus at most.
+- `auris publish` does not write and compile the board module of a driver yet. That is left for step 4, with the other
+  work on `auris publish`.
+- `in_sleep`, which came later with deep sleep, is not a setting of a device with a driver from a package. Such an output
+  goes off in deep sleep.
+- The small change that reads `adi` first is also a commit of its own, on the branch `feature/adi-first`, for the first
+  preview.
 
 ## Open decisions
 
