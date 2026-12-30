@@ -342,7 +342,10 @@ fn test(cx: ThreadCx) -> ! {
         drivers_are_right(),
         "every byte and length is right while the radio advertises",
     );
-    check(same(quiet.0[0], busy.0[0]), "it advertises as often");
+    check(
+        same(quiet.0[0], busy.0[0]),
+        "it asks for air time as often while it advertises",
+    );
 
     println!("the radio listens");
     ALL.iter().for_each(|load| load.clear());
@@ -357,7 +360,10 @@ fn test(cx: ThreadCx) -> ! {
         drivers_are_right(),
         "every byte and length is right while the radio listens",
     );
-    check(same(quiet.0[0], busy.0[0]), "it listens as often");
+    check(
+        same(quiet.0[0], busy.0[0]),
+        "it asks for air time as often while it listens",
+    );
 
     for thread in (0..MAX_THREADS).filter_map(info) {
         println!(

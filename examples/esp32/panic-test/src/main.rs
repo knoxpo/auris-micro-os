@@ -158,6 +158,11 @@ fn test(cx: ThreadCx) -> ! {
     // SAFETY: only this thread uses it, and any content is valid.
     let last = unsafe { KEPT.end };
     let end = if reset::reason() == Reset::Software && last & 0xFFFF_0000 == MAGIC {
+        // A last change of the mark. If the coprocessor does not note it, it stopped looking before now.
+        MARK.output(false);
+        wait_us(20);
+        MARK.set(true);
+        wait_us(20);
         watcher::stop();
         let end = last - MAGIC;
         look_back(end as usize);
@@ -190,6 +195,11 @@ fn test(cx: ThreadCx) -> ! {
 /// How long the mark is high at first, to find out how long a look takes.
 const KNOWN_US: u64 = 5000;
 
+fn wait_us(us: u64) {
+    let until = timer::now() + us;
+    while timer::now() < until {}
+}
+
 /// Switches everything on, and ends.
 fn go(cx: &ThreadCx, mut outputs: [Pwm; 8], end: u32) -> ! {
     MARK.output(false);
@@ -198,8 +208,7 @@ fn go(cx: &ThreadCx, mut outputs: [Pwm; 8], end: u32) -> ! {
     }));
     cx.sleep(Duration::from_millis(1));
     MARK.set(true);
-    let until = timer::now() + KNOWN_US;
-    while timer::now() < until {}
+    wait_us(KNOWN_US);
     MARK.set(false);
 
     for (pwm, output) in outputs.iter_mut().zip(&OUTPUTS) {
@@ -251,6 +260,14 @@ fn look_back(end: usize) {
         "     {} notes, the last one {} us after the mark",
         watcher::notes().count(),
         us(last)
+    );
+    // The change of the mark that the next start made is the last note. The restart takes longer than
+    // 100 ms, so it is not the one from before the panic. A full list may have lost what came later.
+    check(
+        edges.last() == Some(last)
+            && us(last) > 100_000
+            && watcher::notes().count() < watcher::NOTES,
+        "the coprocessor still looked when the next start had the pins",
     );
     let mut worst = 0;
     let mut quiet = true;

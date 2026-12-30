@@ -196,6 +196,29 @@ pass the bus can be taken again
 Not tested: any real device, a long wire, another clock at the other end, I2C beside the others at more than
 10 kHz, a reset of UART2, SPI3, the LEDC or the RMT while the others work, and PWM beside the radio.
 
+After another review, 30 December 2026
+--------------------------------------
+Three tests were made stricter or named better: panic-test, pulse-test and radio-io-test. Each ran once on the
+same board, at commit f10449e with these changes not yet in a commit.
+
+                                                        micro      lite-1m    lite-512k  nano
+scripts/run.sh pulse-test 90 "pulse tests done"         53 pass    53 pass    53 pass    53 pass
+scripts/run.sh panic-test 60 "panic tests done"         20 pass
+scripts/run.sh radio-io-test 480 "radio io tests done"  5 pass
+
+panic-test now also fails if the coprocessor stopped looking before the next start. The last thing it has to
+have seen is a change that the next start makes, more than 100 ms after the panic. With a coprocessor program
+that was made to halt after 19 changes, on purpose, this new check failed in all four ends. In the first end,
+the older check of the pins still passed. In the four good ends, the last change came 161 to 193 ms after the
+panic.
+
+pulse-test now also asks whether the thread sleeps during 100 resets of a 1-Wire bus. Another thread got 98 %
+of the processor. With a driver that was made to wait in a loop during a reset, on purpose, it got 0 %, and the
+check failed on both buses.
+
+radio-io-test now says in the names of its checks that it compares requests for air time. In this run, 1600
+quiet and 1593 busy while advertising, and 2298 and 2362 reports while listening.
+
 
 Older: after a review and the repairs, 29 December 2026
 =======================================================

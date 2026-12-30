@@ -31,7 +31,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - Pulse inputs, with `auris-pulse-input`: `capture` measures each level of one signal, and `measure` the high time, low time and period of one that repeats. Lost levels are an error.
 - 1-Wire buses, with a search for the devices on them, and `auris-ds18b20` for the temperature sensor DS18B20.
 - PWM, pulse inputs and 1-Wire pass their tests on the computer, and on the ESP32 with nothing connected. No real part was tried.
-- The pin of a PWM output is also pulled towards off, so that pins 0, 2, 4, 12 to 15, 25 to 27, 32 and 33 are held while the chip restarts after a panic. Other pins need a resistor. See [PWM](apps/docs/content/docs/sdk/devices.md#pwm).
+- The pin of a PWM output is also pulled towards off. By the chip's design, this holds pins 0, 2, 4, 12 to 15, 25 to 27, 32 and 33 while the chip restarts after a panic. It was watched during a restart on pins 4 and 12 to 15 only. Other pins need a resistor. See [PWM](apps/docs/content/docs/sdk/devices.md#pwm).
 - I2C: a byte that was read could be wrong while other drivers were busy. It is read in another way now.
 - I2C: a second bus on a controller that is taken gives the error `InUse`. Before, the program panicked.
 - UART, SPI, pulse inputs and 1-Wire were right [beside the radio](benchmarks/io-drivers-esp32.txt), on the ESP32 with nothing connected.

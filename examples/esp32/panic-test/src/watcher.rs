@@ -10,7 +10,7 @@ use auris_chip_esp32::{pin::Pin, reg, timer};
 /// Where the coprocessor finds its program and leaves its notes: the slow low-power memory.
 const MEMORY: usize = 0x5000_0000;
 /// Notes that fit. Each has a word for the look and one for the pins.
-const NOTES: usize = 600;
+pub const NOTES: usize = 600;
 
 #[repr(C)]
 struct Shared {

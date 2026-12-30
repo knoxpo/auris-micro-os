@@ -235,6 +235,18 @@ fn one_bus(cx: &ThreadCx, number: u8) {
     let share = busy * 100 / asleep.max(1);
     println!("another thread got {share} % of the processor meanwhile");
     check(share >= 80, "the thread sleeps while the bus works");
+    // Many times, because one reset is over in about a millisecond.
+    let (nobody, busy) = others_count(cx, |_| {
+        (0..100).fold(true, |nobody, _| {
+            nobody & (bus.reset() == Err(Error::NoDevice))
+        })
+    });
+    let share = busy * 100 / asleep.max(1);
+    println!("another thread got {share} % of the processor during 100 resets");
+    check(
+        nobody && share >= 80,
+        "the thread sleeps while the bus resets",
+    );
     pin.set_pull(Pull::Down);
     wait_us(20);
     let shorted = bus.reset() == Err(Error::Shorted) && bus.write(&[1]) == Err(Error::Shorted);

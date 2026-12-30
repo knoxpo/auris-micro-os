@@ -296,7 +296,8 @@ active_low = false
 - **Errors.** None. A duty above the maximum becomes the maximum.
 - **Safe level.** Off from `Board::take` on, after a drop and after a panic. The pin is also pulled to that
   level, because no output drives it while the chip restarts. On pins 0, 2, 4, 12 to 15, 25 to 27, 32 and 33 the
-  pull stays through a restart by software, such as after a panic. All other pins need a resistor on the board,
+  pull stays through a restart by software, such as after a panic. That is the chip's design, and it was watched
+  on 4 and 12 to 15 only. All other pins need a resistor on the board,
   and every pin does after power comes on or a reset by the watchdog. If the program hangs, the output goes on, as
   an ordinary one. See [what a panic showed](#what-a-panic-showed).
 - **Not for what can hurt somebody.** A heater or a motor needs its own protection. The page has to say so,
@@ -322,7 +323,8 @@ them before it sets them up.
 No output that can be watched went on again before the next start had it, which was 0.16 to 0.19 s later. That
 includes the active low outputs on pins 4, 12 and 14. The chip itself pulls 4 and 12 towards on after a reset, and
 the pull of the driver held them. A reset by the watchdog stops the coprocessor too, so nothing was measured there.
-Pins 0, 2, 32 and 33 were not tried.
+Pins 0, 2, 32 and 33 were not tried. For 25 and 27, a low level at the next start says little, because a pin with
+nothing connected reads low without the pull too.
 
 ## Pulse capture
 
@@ -450,7 +452,8 @@ capture and both 1-Wire buses while the radio advertises and then listens. In fo
 wrong.
 
 While advertising, the radio asked for air time about as often with the drivers at work as without: within 0.3 % in
-three runs, and 1.1 % more often in one, which failed the check of 1 %. While listening, it handed on 17 %, 10 % and
+three runs, and 1.1 % more often in one, which failed the check of 1 %. The test checks only these requests for
+air time, also while the radio listens, and not how many packets were heard. While listening, it handed on 17 %, 10 % and
 1 % fewer reports of others with the drivers at work, and 1 % more. The number of packets in the air changes by
 itself, by more than that from one turn to the next. **So a loss while listening is neither shown nor ruled out.**
 See [the runs](../benchmarks/io-drivers-esp32.txt).
@@ -481,7 +484,7 @@ both ports joined outside of it, bytes went through the driver in both direction
 Most checks of `uart-test` fail there. A test there is worth little for timing, and does not count for the
 roadmap. SPI2 and SPI3 move no bytes there: 2 checks of `spi-test` pass and 22 fail.
 
-`examples/esp32/pulse-test` has the last three rows, and ends with one line. All of its 51 checks pass on the
+`examples/esp32/pulse-test` has the last three rows, and ends with one line. All of its 53 checks pass on the
 ESP32, with the search and the sensor driver on each of the two 1-Wire buses. The emulator has neither this LEDC nor this RMT: when the test had 34 checks, 26 of them failed there, and
 the 8 that passed mostly expect that nothing happens. So the emulator only shows that the program ends and that
 each wait has an end.

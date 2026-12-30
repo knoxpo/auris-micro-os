@@ -568,7 +568,8 @@ pub(crate) use registers::{INVERTED, feed_level, forget_edges, waiting_edges};
 /// this. Pins that were set up in another way since then stay as they are.
 ///
 /// Only software does this. While the chip resets, no output drives its pin, so only a resistor on
-/// the board decides its level then. For PWM, a pull inside the chip can do it too: see `pwm`.
+/// the board decides its level then. A PWM output also has the chip's own pull towards off, which by
+/// the chip's design stays on pins 0, 2, 4, 12 to 15, 25 to 27, 32 and 33 through a restart by software.
 #[cfg(target_arch = "xtensa")]
 #[inline(always)]
 pub fn outputs_off() {
