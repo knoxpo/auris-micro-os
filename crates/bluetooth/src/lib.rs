@@ -237,6 +237,12 @@ impl<L: Link> Hci<L> {
         self.pairing.read(connection.raw().to_le_bytes(), was_last);
     }
 
+    /// Whether this phone has confirmed something that the program has told it with an indication, since the last call.
+    pub fn has_confirmed(&self, connection: ConnHandle) -> bool {
+        let connection = connection.raw().to_le_bytes();
+        self.pairing.take_confirmation(connection)
+    }
+
     /// An answer to this phone is lost. It would wait for that for ever, so its connection ends.
     pub fn has_lost(&self, connection: ConnHandle) {
         self.pairing.end_stuck(connection.raw().to_le_bytes());

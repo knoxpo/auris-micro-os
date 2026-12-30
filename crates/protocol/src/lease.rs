@@ -281,10 +281,15 @@ impl<const SCOPES: usize> Leases<SCOPES> {
 
     /// The connection is gone, and all its leases and turns with it.
     pub fn end(&mut self, phone: &Connection) {
+        self.end_connection(phone.id());
+    }
+
+    /// The same, if only the number of the connection is left.
+    pub fn end_connection(&mut self, connection: u32) {
         for Scope { next, .. } in &mut self.scopes {
-            *next = next.filter(|next| next.connection != phone.id());
+            *next = next.filter(|next| next.connection != connection);
         }
-        self.end_if(EndedBy::Connection, |lease| lease.is_held_by(phone.id()));
+        self.end_if(EndedBy::Connection, |lease| lease.is_held_by(connection));
     }
 
     /// The next lease that has ended. Each end comes exactly once. Ask before each message of a phone, and

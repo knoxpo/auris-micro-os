@@ -27,4 +27,4 @@ echo "$1, build $build"
 # Nobody else gets the board between writing and listening.
 # Reset noise is not valid text, so keep only printable characters.
 scripts/board.sh bash -c 'scripts/flash.sh 0 "$1" && scripts/listen.sh "${@:2}"' "run.sh $1" \
-  "$out/all.img" "${@:2}" | LC_ALL=C tr -cd "\11\12\40-\176"
+  "$out/all.img" "${@:2}" | printable

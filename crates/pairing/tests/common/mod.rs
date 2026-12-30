@@ -43,8 +43,8 @@ pub fn id(n: u8) -> PhoneId {
 }
 
 /// The Bluetooth keys of a phone.
-pub fn bond(n: u8) -> [u8; 40] {
-    [n ^ 0xAA; 40]
+pub fn bond(n: u8) -> [u8; 47] {
+    [n ^ 0xAA; 47]
 }
 
 /// The key that this phone has. It is that of its first proof, and the same after each other one.
@@ -73,6 +73,7 @@ pub fn empty(profile: &FlashLayout) -> (Sim, Layout) {
 }
 
 pub struct Device {
+    id: DeviceId,
     pub flash: Sim,
     layout: Layout,
     pub storage: Storage,
@@ -86,21 +87,35 @@ pub fn devices() -> impl Iterator<Item = Device> {
 
 impl Device {
     pub fn new(profile: &FlashLayout) -> Self {
+        Self::with_id(profile, *app::DEVICE)
+    }
+
+    pub fn with_id(profile: &FlashLayout, id: [u8; 16]) -> Self {
         let (flash, layout) = empty(profile);
-        Self::on(flash, layout).unwrap_or_else(|(e, _)| panic!("{e:?}"))
+        let id = DeviceId::from_random(id).unwrap();
+        Self::on_as(flash, layout, id).unwrap_or_else(|(e, _)| panic!("{e:?}"))
     }
 
     /// The start of a device with this flash.
-    pub fn on(mut flash: Sim, layout: Layout) -> Result<Self, (Error<PowerCut>, Box<Sim>)> {
+    pub fn on(flash: Sim, layout: Layout) -> Result<Self, (Error<PowerCut>, Box<Sim>)> {
+        Self::on_as(flash, layout, DeviceId::from_random(*app::DEVICE).unwrap())
+    }
+
+    fn on_as(
+        mut flash: Sim,
+        layout: Layout,
+        id: DeviceId,
+    ) -> Result<Self, (Error<PowerCut>, Box<Sim>)> {
         // Not at 0, as after a real start.
         let now = 1_000;
         let mut open = || {
             let mut storage = Storage::open(&mut flash, &layout)?;
-            let pairing = Pairing::open(&mut storage, &mut flash, now, clear)?;
+            let pairing = Pairing::open(&mut storage, &mut flash, id, now, clear)?;
             Ok((storage, pairing))
         };
         match open() {
             Ok((storage, pairing)) => Ok(Self {
+                id,
                 flash,
                 layout,
                 storage,
@@ -112,7 +127,7 @@ impl Device {
     }
 
     pub fn try_restart(&self, flash: Sim) -> Result<Self, (Error<PowerCut>, Box<Sim>)> {
-        Self::on(flash, self.layout)
+        Self::on_as(flash, self.layout, self.id)
     }
 
     pub fn restart(&mut self) {

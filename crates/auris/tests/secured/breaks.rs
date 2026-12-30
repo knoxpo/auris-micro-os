@@ -1,12 +1,12 @@
 //! The connection breaks at every packet, and the power goes at every write to flash. After each, both phones can get
-//! back in, or the one case that is known comes: the first phone is the owner, and its app does not know that.
+//! back in, and nobody needs a factory reset.
 
 use auris::connect::protocol::auris::{Reason, Role};
 
 use super::{
     device::{Disk, World, air, device, fresh, pause},
     flash::Damage,
-    phone::{App, No, User, no},
+    phone::{App, How, No, User, no},
 };
 
 /// What a phone does while something breaks.
@@ -63,6 +63,8 @@ async fn before(way: Way) -> (Disk, User, User) {
 fn same(user: &User, number: u8) -> User {
     let copy = User::new(number);
     copy.kept.replace(user.kept.borrow().clone());
+    copy.maybe.replace(user.maybe.borrow().clone());
+    copy.older.replace(user.older.borrow().clone());
     copy.person.key.replace(user.person.key.borrow().clone());
     copy
 }
@@ -70,12 +72,29 @@ fn same(user: &User, number: u8) -> User {
 #[derive(Default, Debug)]
 struct Count {
     all: usize,
-    /// The owner is in flash, and the app does not know the device.
+    /// The app had heard that it is paired.
+    knew: usize,
+    /// It had not, but the device has stored the phone, and the key gets it in. This is the case that needed a factory
+    /// reset for the first phone, before the device sent its ID with its share.
+    only_the_key: usize,
+    /// The app had stored a key, and the device had not. So the person uses the label.
+    label_after_key: usize,
+    /// The app had no key.
+    label: usize,
+    /// The device has an owner, and no app can use it. Only a factory reset helps.
     locked_out: usize,
 }
 
-/// Whoever was in the middle of something gets in now, and so does the other one.
-async fn afterwards(world: &World<'_, '_>, way: Way, owner: &User, user: &User, count: &mut Count) {
+/// Whoever was in the middle of something gets in now, and so does the other one. `stored` are the IDs in flash after a
+/// power cut.
+async fn afterwards(
+    world: &World<'_>,
+    way: Way,
+    owner: &User,
+    user: &User,
+    stored: Option<Vec<[u8; 16]>>,
+    count: &mut Count,
+) {
     count.all += 1;
     let doer = if [First, Forget].contains(&way) {
         owner
@@ -86,56 +105,67 @@ async fn afterwards(world: &World<'_, '_>, way: Way, owner: &User, user: &User, 
         First | Forget => Role::Owner,
         _ => Role::User,
     };
-    if doer.kept.borrow().is_some() {
-        // The app knows the device. Only its Bluetooth keys may be missing.
-        let mut got = doer.come_back(world, 1).await;
-        if got == Err(No::Silent) {
-            doer.forget_bluetooth();
-            world.button().await;
-            got = doer.come_back(world, 1).await;
-        }
-        if way == Again && got == no(Reason::NotProved) {
-            panic!("the app has kept a key that the device does not know");
-        }
-        assert_eq!(got, Ok(role), "{way:?}");
-    } else {
-        world.button().await;
-        let mut got = doer.pair(world, 1).await;
-        if got == Err(No::Silent) {
-            // The phone kept Bluetooth keys that the device does not have.
-            doer.forget_bluetooth();
-            got = doer.pair(world, 1).await;
-        }
-        if way == First && got == no(Reason::OwnersPlace) {
-            // It has the key, but not the ID of the device. The label does not give that.
-            count.locked_out += 1;
-            assert!(doer.half.borrow().is_some());
-            world.factory_reset().await;
-            doer.forget_bluetooth();
-            world.button().await;
-            got = doer.pair(world, 1).await;
-        }
-        if way == Second && got == no(Reason::NotAllowed) {
-            // It is a user already, with Bluetooth keys that the phone did not keep.
-            panic!("a user is locked out");
-        }
-        assert_eq!(got, Ok(role), "{way:?}");
+    let knew = doer.kept.borrow().is_some();
+    let maybe: Vec<_> = doer.maybe.borrow().iter().map(|kept| kept.id).collect();
+    assert!(maybe.len() + usize::from(knew) <= 1, "{way:?}");
+    let (mut got, how) = doer.get_in(world, 1).await;
+    match how {
+        How::Key if knew => count.knew += 1,
+        How::Key => count.only_the_key += 1,
+        // The app has heard that it is paired, so the device has to know the key. Only one that the app is not sure of may
+        // fail.
+        How::Label(_) if knew => panic!("the device does not know a phone that is paired"),
+        How::Label(0) => count.label += 1,
+        How::Label(_) => count.label_after_key += 1,
+        How::KeyAfterLabel => panic!("nobody lies here, so the first round is enough"),
     }
+    if let (Some(stored), [maybe]) = (stored, &maybe[..]) {
+        // The label is no way around a key that the device has.
+        assert_eq!(stored.contains(maybe), how == How::Key, "{way:?}");
+    }
+    if got == no(Reason::OwnersPlace) {
+        count.locked_out += 1;
+        world.factory_reset().await;
+        doer.forget_bluetooth();
+        world.button().await;
+        got = doer.pair(world, 1).await;
+    }
+    assert_eq!(got, Ok(role), "{way:?} {how:?}");
     if way != First {
         assert_eq!(owner.come_back(world, 2).await, Ok(Role::Owner));
     }
 }
 
+/// No phone is left that nobody uses. A break in the middle of `ForgetOthers` may leave the other one.
+fn nobody_is_left_over(disk: &Disk, way: Way, doer: &User) {
+    let phones = disk.phones();
+    let kept = doer.kept.borrow().as_ref().unwrap().id;
+    assert!(phones.iter().any(|phone| phone.id.0 == kept), "{way:?}");
+    match way {
+        First => assert_eq!(phones.len(), 1),
+        Second | Again | Back => assert_eq!(phones.len(), 2, "{way:?}"),
+        Forget => assert!((1..=2).contains(&phones.len())),
+    }
+}
+
 pub async fn run() {
+    let mut locked_out = 0;
     for way in [First, Second, Again, Back, Forget] {
         let (disk, owner, user) = before(way).await;
-        let count = connection_breaks(way, &disk, &owner, &user).await;
-        println!("{way:?}, a break at each packet: {count:?}");
-        assert_eq!(count.locked_out > 0, way == First, "{count:?}");
-        let count = power_goes(way, &disk, &owner, &user).await;
-        println!("{way:?}, a power cut at each write: {count:?}");
-        assert_eq!(count.locked_out > 0, way == First, "{count:?}");
+        let breaks = connection_breaks(way, &disk, &owner, &user).await;
+        println!("{way:?}, a break at each packet: {breaks:?}");
+        let cuts = power_goes(way, &disk, &owner, &user).await;
+        println!("{way:?}, a power cut at each write: {cuts:?}");
+        let pairs = [First, Second, Again].contains(&way);
+        for count in [breaks, cuts] {
+            // Otherwise this would not have tried what it is for.
+            assert_eq!(count.only_the_key > 0, pairs, "{way:?}");
+            assert_eq!(count.label_after_key > 0, pairs, "{way:?}");
+            assert_eq!(count.label > 0, pairs, "{way:?}");
+            locked_out += count.locked_out;
+        }
     }
+    assert_eq!(locked_out, 0, "only a factory reset helped");
 }
 
 async fn connection_breaks(way: Way, disk: &Disk, owner: &User, user: &User) -> Count {
@@ -148,7 +178,7 @@ async fn connection_breaks(way: Way, disk: &Disk, owner: &User, user: &User) -> 
             &user
         };
         let mut is_whole = false;
-        let run = async |world: &World<'_, '_>| {
+        let run = async |world: &World<'_>| {
             world.button().await;
             is_whole = doer
                 .meet(world, 1, async |app| {
@@ -160,10 +190,16 @@ async fn connection_breaks(way: Way, disk: &Disk, owner: &User, user: &User) -> 
                 .await;
             // The door may still be at work for it.
             pause(400).await;
-            afterwards(world, way, &owner, &user, &mut count).await;
+            // The last run did not break, so it does not count.
+            let mut whole = Count::default();
+            let count = if is_whole { &mut whole } else { &mut count };
+            afterwards(world, way, &owner, &user, None, count).await;
         };
-        assert!(device(disk.clone(), air(), run).await.1);
+        let (after, is_done) = device(disk.clone(), air(), run).await;
+        assert!(is_done);
+        nobody_is_left_over(&after, way, doer);
         if is_whole {
+            assert_eq!(count.all, packets - 1);
             assert!(packets > 10);
             return count;
         }
@@ -183,7 +219,7 @@ async fn power_goes(way: Way, disk: &Disk, owner: &User, user: &User) -> Count {
             };
             let mut disk = disk.clone();
             disk.sim.left = Some((writes, damage));
-            let run = async |world: &World<'_, '_>| {
+            let run = async |world: &World<'_>| {
                 world.button().await;
                 let done = doer.meet(world, 1, async |app| work(way, app).await).await;
                 assert_eq!(done, Ok(()));
@@ -199,10 +235,13 @@ async fn power_goes(way: Way, disk: &Disk, owner: &User, user: &User) -> Count {
                 .iter()
                 .filter(|p| p.role == auris_pairing::Role::Owner);
             assert!(owners.count() <= 1);
-            let run = async |world: &World<'_, '_>| {
-                afterwards(world, way, &owner, &user, &mut count).await;
+            let stored = phones.iter().map(|phone| phone.id.0).collect();
+            let run = async |world: &World<'_>| {
+                afterwards(world, way, &owner, &user, Some(stored), &mut count).await;
             };
-            assert!(device(disk, air(), run).await.1);
+            let (after, is_done) = device(disk, air(), run).await;
+            assert!(is_done);
+            nobody_is_left_over(&after, way, doer);
         }
     }
     unreachable!()

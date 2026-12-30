@@ -4,7 +4,8 @@ Status: **proposal of 28 December 2026. Its eight decisions were agreed on the s
 [at the end](#what-the-owner-decided). It is the base for C1 (the Bluetooth API) and C3 (the
 messages in Rust and Dart from one schema). The frames, messages, versions, roles, the schema, sync, leases
 and the queue of telemetry are built, and can still change. So is the way of the messages over Bluetooth, with
-the time limits, both proofs and [sealing](connect-sealing.md), but no phone and no board has tried it.
+the time limits, both proofs and [sealing](connect-sealing.md), but no real phone has tried it. On the ESP32 it
+[ran](../benchmarks/connect-test-esp32.txt) with a simulated phone and without the radio.
 [This page](../docs/connect-messages.md) says how to
 use them, and [step 7 of pairing](connect-pairing.md#step-7-all-parts-together) how the parts are joined. **No outside expert has reviewed any of
 it.**
@@ -372,8 +373,8 @@ removed the device in the Bluetooth settings of the phone, Welcome says none, an
 code only if it has no key, or if the device refuses the key.
 
 There is one owner. The first proof writes the owner to flash before the device answers `Proved`. After that, the label code
-never makes another owner. If the app of the owner loses its phone key, only a factory reset helps. The same holds if the
-connection breaks at the first pairing [just before `Proved`](connect-pairing.md#still-open).
+never makes another owner. If the app of the owner loses its phone key, only a factory reset helps. If the
+connection breaks at the first pairing just before `Proved`, the app [comes back with that key](connect-pairing.md#a-first-pairing-that-breaks-off).
 
 An app may be in that case when Welcome says owner and it has no key for this device. **It must not simply tell the person to
 reset**: somebody between phone and device can write that role into Welcome, and a reset erases the real owner. [What the app
@@ -493,8 +494,8 @@ not get more.
 holder loses 2 seconds after each lease that runs to its end, and up to 12 seconds if it lets go early. If it uses
 each turn, and both ask for the longest time, each steers a little less than half of the time. An app that asks for a
 short time gets much less: with 1 second instead of 10, it can be 7 % of the time. All this needs a proof and a role,
-so it is someone who has the label code. What helps is that the owner removes that phone with `ForgetOthers`, which no
-program has yet. A phone that keeps asking is not slowed down.
+so it is someone who has the label code. What helps is that the owner removes that phone with `ForgetOthers`, which the
+door of `auris::connect` answers. A phone that keeps asking is not slowed down.
 
 An app does this:
 
@@ -615,7 +616,7 @@ The [proposal for pairing](connect-pairing.md) has the messages, records and ste
 | Restart in between | The count survives, or turning the device off and on would reset it. The whole wait starts again, because no clock goes on. The count is a setting and not a pairing key, because each change of those erases two sectors. It needs room of its own, so that full settings cannot stop it |
 | A proof that breaks off | Counts as a wrong try |
 | Bluetooth pairing without the proof | The device forgets the keys when the connection ends |
-| The connection breaks before the first `Proved` arrives | The device has an owner, but the app [cannot use its key](connect-pairing.md#still-open). Factory reset |
+| The connection breaks before the first `Proved` arrives | The app has stored its key and the device ID before. It [comes back with them](connect-pairing.md#a-first-pairing-that-breaks-off) |
 | The app of the owner was installed again | Only its phone key keeps the role. Without it, a [factory reset](connect-pairing.md#only-the-phone-key-keeps-the-owner) |
 
 A phone that comes back proves itself with a key that it got at the first proof, without the label.
@@ -671,7 +672,8 @@ say that a relay during pairing is possible.
 | Label code | Never, not even encrypted | Never |
 | What it is checked against, and all keys | Never | Never |
 | Content of `Prove` and `Continue` | Yes | Never |
-| Device ID, name | Only to a phone with a role | Never in full |
+| Device ID | To a phone with a role. Also in the proof with the label code, not sealed: to anybody who asks [while pairing is open](connect-pairing.md#a-first-pairing-that-breaks-off), for one counted try | Never in full |
+| Name | Only to a phone with a role | Never in full |
 | Fields of messages | Yes | Never by Auris. A product may log its own |
 | Group, kind, number, length, reason | Yes | Allowed |
 
@@ -683,7 +685,7 @@ This also holds for crash records (PRD). A label code in a bug report is as good
 |---|---|---|
 | Listens near by | See that a device of this product is there, and how much it sends | Read messages |
 | Has a radio, but not the code | Connect, and occupy one of the two places for up to [95 seconds, and 32 more](#limits) each time, and come back at once. Try codes after the button was pressed | Send a command or become the owner. [Keep the other phone waiting](#what-the-way-over-bluetooth-had-to-decide) by taking no packets |
-| Relays during pairing | Break it off. Read and change messages if they are **not** sealed. Get [his own Bluetooth key stored](connect-pairing.md#a-relay-in-the-60-seconds) in place of that of the phone, also if they are sealed, and then use the values marked `paired` without the button. At the first pairing, drop `Proved`, so that the new owner [needs a factory reset](connect-pairing.md#only-the-phone-key-keeps-the-owner), each time again. Write the role owner into Welcome, or a refusal, so that an app without a key [speaks of a reset](connect-pairing.md#only-the-phone-key-keeps-the-owner). If the person does it, the real owner is erased | Read or change sealed messages, get a role without the label, or [take over from an owner](connect-pairing.md#what-a-relay-can-still-do), also if he has the label later |
+| Relays during pairing | Break it off. Read and change messages if they are **not** sealed. Get [his own Bluetooth key stored](connect-pairing.md#a-relay-in-the-60-seconds) in place of that of the phone, also if they are sealed, and then use the values marked `paired` without the button. See the device ID. Drop `Proved`, so that the new phone [has to come back with its key](connect-pairing.md#a-first-pairing-that-breaks-off). Refuse that key too, so that the owner is only a user while he is there. Write the role owner into Welcome, or a refusal, so that an app without a key [speaks of a reset](connect-pairing.md#only-the-phone-key-keeps-the-owner). If the person does it, the real owner is erased | Read or change sealed messages, get a role without the label, or [take over from an owner](connect-pairing.md#what-a-relay-can-still-do), also if he has the label later |
 | Sees the label and can press the button | Become a user, or the owner if there is none. As a user, steer for as long as he is connected if nobody else wants to. Otherwise a little less than half of the time if both apps ask for the longest time, and [much more](#when-another-phone-asks) if the other app asks for a short one. Take the place of a user if he was a relay when that phone paired, and stay a user | Take over from an owner, without a factory reset. That also holds if he was a relay when the owner paired |
 | Has the device in his hands | Reset it. Read the keys from flash, while flash is not encrypted | Install firmware through Connect without a signature |
 | Has the unlocked phone of the owner | Everything that the owner can | |
@@ -741,9 +743,35 @@ sync, a lease and three commands, in each of the four ways.
 | Memory use is the same | Every size is fixed. A place that is not given back would stop the third connection |
 | An unpaired phone gets nothing | All 65,535 other groups and kinds are refused. No state and no telemetry go out |
 
-**So C-01 is not reached.** This simulation has no Bluetooth, no chip, no real phone, no Dart and no proof. It
-gives the phones a role in a way that no program has. The proofs have [tests of their own](connect-pairing.md#step-7-all-parts-together), with the real
-Bluetooth host, but not with 200 disconnects.
+This simulation has no Bluetooth, no chip and no proof. It gives the phones a role in a way that no program has.
+
+**A second test has all parts together**, `crates/auris/tests/reconnect.rs`: the real Bluetooth host for the device and both phones,
+the proofs, sealing, state and leases through `auris::connect::Shared`. Only radio, flash and phones are simulated. It makes at least
+200 breaks at random moments and prints its seed. `AURIS_SEED` takes another one. The device restarts in between, also by a power cut.
+
+| After each break | |
+|---|---|
+| The phone comes back | It proves its key, and has the same role |
+| State | What the app has is what the device has, for both phones |
+| Output | The motor never runs without a lease, looked at after each step |
+| Old commands | None is done twice, and none after the end of its lease. An old message that is sent again ends the connection |
+| A phone that is not paired | Each request is refused, also while the other phone is away, encrypts, says Hello, proves its key or the label code, syncs, or is ready. The test fails if one of these stages was never there |
+
+Nine rules were broken on purpose, such as a lease that stays after the disconnect. Each time the test failed. For three of them only
+after the test was improved.
+
+The same file has a program that drops its sessions before their end, three times. The next phone at that place gets the state, and the lease of
+the last one ends then. A third test, `crates/auris/tests/third_phone.rs`, has a device with `connections = 3`. State, leases and proofs have
+places for two phones, so the third one gets its Welcome, and a refusal for everything else. The test looks that the lease of another phone
+ends in time meanwhile. In the first version it did not: the program went round without waiting until the time for Hello was over.
+
+`examples/esp32/connect-test` does it inside one chip, with one phone, and compares heap and stack. After each disconnect the phone comes back
+once completely: it gets its role, and compares the state. It did so after 2,400 disconnects in the emulator and 900 on an ESP32, and the heap
+stayed the same. [All numbers](../benchmarks/connect-reconnect-esp32.txt).
+
+**C-01 is still not reached.** It needs a real phone with an app, over the radio of a board. No test here has seen lost packets of a real
+radio, a phone that walks away until its connection times out, how iOS and Android treat an app in the background, or flash that is written while the radio
+works.
 
 ## Examples in bytes
 
@@ -903,8 +931,8 @@ section. The owner can still change each of them. **The owner decided the sevent
 
 For the seventh, there were four ways, and the second was chosen:
 
-- It stays. Then only a stop button and `ForgetOthers` help. The button gives the owner no lease, and no
-  program has `ForgetOthers` yet.
+- It stays. Then only a stop button and `ForgetOthers` help. The button gives the owner no lease. The door of
+  `auris::connect` answers `ForgetOthers`, which also removes all other phones.
 - **Chosen: no renewal once another phone was refused.** Then the wait is at most the limit, for everyone. Two phones
   that both want the lease take turns, and the output goes off at each change.
 - A limit for the whole time. The wait has an end, but a long one, and the output goes off even if nobody

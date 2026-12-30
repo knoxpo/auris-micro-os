@@ -8,10 +8,11 @@ pub mod aes;
 pub mod air;
 #[path = "device.rs"]
 pub mod device;
+#[path = "fan.rs"]
+#[allow(dead_code, reason = "only `reconnect.rs` has a product")]
+pub mod fan;
 #[path = "../../../storage/tests/sim/mod.rs"]
 pub mod flash;
-#[path = "../../../pairing/tests/common/kept.rs"]
-pub mod kept;
 #[path = "../../../pairing/tests/common/app.rs"]
 #[allow(dead_code, reason = "shared with the tests of the pairing")]
 pub mod label;
@@ -57,12 +58,20 @@ async fn door() {
 
 /// Runs this task in the thread of Bluetooth until it calls [`done`]. The door has a less urgent thread.
 pub fn run<S: 'static>(all: fn() -> Result<SpawnToken<S>, SpawnError>) {
+    run_with(all, door);
+}
+
+/// The same with another door.
+pub fn run_with<S: 'static, T: 'static>(
+    all: fn() -> Result<SpawnToken<S>, SpawnError>,
+    door: fn() -> Result<SpawnToken<T>, SpawnError>,
+) {
     // Hundreds of proofs, with two hosts for each.
     sim::boot_for(600, move |cx: &ThreadCx| {
         sim::spawn("bluetooth", 5, move |cx| {
             auris::run_tasks(cx, |spawner| spawner.spawn(all().unwrap()))
         });
-        sim::spawn("door", 3, |cx| {
+        sim::spawn("door", 3, move |cx| {
             auris::run_tasks(cx, |spawner| spawner.spawn(door().unwrap()))
         });
         for _ in 0..100_000 {

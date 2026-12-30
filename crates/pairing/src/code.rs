@@ -10,7 +10,7 @@ use sha2::Sha256;
 use zeroize::Zeroize;
 
 use crate::{
-    PhoneId,
+    DeviceId, PhoneId,
     spake::{POINT, RECORD, derive, is_record, transcript},
 };
 
@@ -29,8 +29,8 @@ const SALT: usize = 16;
 
 /// The proof in the first `Continue`: [`CODE_BEGIN`], cost, salt.
 pub const CODE_FIRST_ANSWER: usize = 1 + COST + SALT;
-/// The proof in the second `Continue`: [`CODE_SHARE`], shareV, confirmV.
-pub const CODE_ANSWER: usize = 1 + POINT + 32;
+/// The proof in the second `Continue`: [`CODE_SHARE`], shareV, confirmV, device ID.
+pub const CODE_ANSWER: usize = 1 + POINT + 32 + 16;
 
 /// What each value is for. No name is the start of another one, because each ends with a zero byte.
 const CONTEXT: &[u8] = b"auris label code 1: context\0";
@@ -71,8 +71,9 @@ impl<'a> CodeRecord<'a> {
         answer
     }
 
-    /// Both messages have their length in front, and the rest always has the same.
-    pub(crate) fn transcript(&self, hello: &[u8], welcome: &[u8]) -> Sha256 {
+    /// Both messages have their length in front, and the rest always has the same. The ID of the device is in it, so
+    /// both confirmations and all keys cover it.
+    pub(crate) fn transcript(&self, hello: &[u8], welcome: &[u8], device: DeviceId) -> Sha256 {
         let length = |message: &[u8]| (message.len() as u32).to_le_bytes();
         let context = [
             CONTEXT,
@@ -81,6 +82,7 @@ impl<'a> CodeRecord<'a> {
             &length(welcome),
             welcome,
             self.cost_and_salt(),
+            &device.bytes(),
         ];
         transcript(&context, b"auris app", b"auris device")
     }

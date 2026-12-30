@@ -15,15 +15,15 @@ use common::{
     sim::{Damage, Rng, Sim},
     *,
 };
-use known_app::{Kept, prove};
+use known_app::{Kept, after_label_code, prove};
 
 /// The Bluetooth keys of the relay with the device.
-const RELAY: [u8; 40] = [0xEE; 40];
+const RELAY: [u8; 47] = [0xEE; 47];
 /// Those of the phone of the owner.
-const OWNER: [u8; 40] = [1; 40];
+const OWNER: [u8; 47] = [1; 47];
 
 /// The button, and a phone with the right code. The Bluetooth keys are those of the connection to the device.
-fn pair(d: &mut Device, known: Option<PhoneId>, n: u8, bond: &[u8; 40]) -> Result<Role, Refusal> {
+fn pair(d: &mut Device, known: Option<PhoneId>, n: u8, bond: &[u8; 47]) -> Result<Role, Refusal> {
     d.now += LONGEST_WAIT_MS;
     d.pairing.button(d.now);
     d.start_as(n.into(), known, n)?;
@@ -33,7 +33,7 @@ fn pair(d: &mut Device, known: Option<PhoneId>, n: u8, bond: &[u8; 40]) -> Resul
 }
 
 /// The phone whose stored Bluetooth keys are these, as `auris::bluetooth` finds it.
-fn known(d: &mut Device, bond: &[u8; 40]) -> Option<PhoneId> {
+fn known(d: &mut Device, bond: &[u8; 47]) -> Option<PhoneId> {
     let phones = phones(&d.storage, &mut d.flash).unwrap();
     let phone = phones.iter().flatten().find(|phone| phone.bond == *bond);
     phone.map(|phone| phone.id)
@@ -46,7 +46,7 @@ fn all(d: &mut Device) -> Vec<(PhoneId, Role)> {
 
 fn proof(d: &mut Device, n: u8) -> Option<KnownProof> {
     let kept = Kept {
-        device: [0xD1; 16],
+        device: *app::DEVICE,
         id: id(n).0,
         key: key(n),
     };
@@ -59,7 +59,7 @@ fn comes_back(d: &mut Device, n: u8) -> Option<Role> {
 }
 
 /// The phone proves its key and gets these Bluetooth keys stored. They are those of a relay if he passed that on.
-fn replace(d: &mut Device, n: u8, bond: &[u8; 40]) -> Result<(), Refusal> {
+fn replace(d: &mut Device, n: u8, bond: &[u8; 47]) -> Result<(), Refusal> {
     let proof = proof(d, n).unwrap();
     let proved = proof.proved().unwrap();
     proved.replace_bond(&mut d.storage, &mut d.flash, None, bond)
@@ -90,7 +90,7 @@ fn a_relay_at_the_first_pairing_does_not_take_over_later_also_with_the_label_cod
             d.restart();
         }
         // With another pairing over Bluetooth he is a new phone, as everybody with the code.
-        assert_eq!(pair(&mut d, None, 2, &[2; 40]), Ok(Role::User));
+        assert_eq!(pair(&mut d, None, 2, &[2; 47]), Ok(Role::User));
         cannot_take_over(&mut d);
         // The real owner pairs without him, and the keys of the relay are gone. Those of the owner give nothing either.
         replace(&mut d, 1, &OWNER).unwrap();
@@ -161,7 +161,7 @@ fn orders(d: &mut Device, done: &mut Vec<Step>, left: usize, refused: &mut usize
                 pair(&mut next, known, n, &RELAY)
             }
             Step::AsNew => pair(&mut next, None, n, &RELAY),
-            Step::OtherKeys => pair(&mut next, None, n, &[n; 40]),
+            Step::OtherKeys => pair(&mut next, None, n, &[n; 47]),
         };
         match result {
             Ok(role) => assert_eq!(role, Role::User, "{done:?}"),
@@ -203,7 +203,7 @@ fn keys_that_the_owner_gets_during_the_proof_do_not_give_his_place() {
             replace(&mut d, 1, &RELAY).unwrap();
             let (answer, now) =
                 answer.unwrap_or_else(|| app::answer(&mut d.pairing, 2, d.now).unwrap());
-            let (confirm, _) = app::Knows::default().confirm(2, &answer).unwrap();
+            let (confirm, _) = app::knows().confirm(2, &answer).unwrap();
             let mut keys = None;
             let (storage, flash) = (&mut d.storage, &mut d.flash);
             let pairing = &mut d.pairing;
@@ -296,7 +296,7 @@ fn power_cuts_in(profile: &FlashLayout) {
     // His own tries: with the keys of the owner's record, and as a new phone.
     replace(&mut d, 1, &RELAY).unwrap();
     let as_new = |d: &mut Device| _ = pair(d, None, 9, &RELAY);
-    let other = |d: &mut Device| _ = pair(d, None, 9, &[2; 40]);
+    let other = |d: &mut Device| _ = pair(d, None, 9, &[2; 47]);
     for run in [as_new, other] {
         cuts(&d, &mut rng, run, &mut |mut d| cannot_take_over(&mut d));
     }
@@ -322,7 +322,7 @@ fn a_factory_reset_is_the_way_out_for_an_owner_without_the_phone_key() {
             for mut d in devices() {
                 assert_eq!(pair(&mut d, None, 1, bond), Ok(Role::Owner));
                 for n in 2..2 + users {
-                    assert_eq!(pair(&mut d, None, n, &[n; 40]), Ok(Role::User));
+                    assert_eq!(pair(&mut d, None, n, &[n; 47]), Ok(Role::User));
                 }
                 let before = all(&mut d);
                 let refused = pair(&mut d, Some(id(1)), 5, bond);
@@ -332,7 +332,7 @@ fn a_factory_reset_is_the_way_out_for_an_owner_without_the_phone_key() {
                 d.reset().unwrap();
                 d.restart();
                 let keys = &d.flash.data[d.pairing_keys()];
-                assert!(!keys.windows(40).any(|bytes| bytes == bond));
+                assert!(!keys.windows(47).any(|bytes| bytes == bond));
                 assert_eq!(known(&mut d, bond), None);
                 assert_eq!(comes_back(&mut d, 1), None);
                 assert_eq!(pair(&mut d, None, 5, &OWNER), Ok(Role::Owner));
@@ -353,13 +353,13 @@ fn a_relay_can_take_the_place_of_a_user_and_stays_a_user() {
             assert_eq!(pair(&mut d, None, 1, &OWNER), Ok(Role::Owner));
             for n in 2..=4 {
                 let through = at_first && n == 2;
-                let bond = if through { RELAY } else { [n; 40] };
+                let bond = if through { RELAY } else { [n; 47] };
                 assert_eq!(pair(&mut d, None, n, &bond), Ok(Role::User));
             }
             if !at_first {
                 replace(&mut d, 2, &RELAY).unwrap();
             }
-            assert_eq!(pair(&mut d, None, 5, &[5; 40]), Err(Refusal::NotAllowed));
+            assert_eq!(pair(&mut d, None, 5, &[5; 47]), Err(Refusal::NotAllowed));
             let user = known(&mut d, &RELAY);
             assert_eq!(user, Some(id(2)));
             assert_eq!(pair(&mut d, user, 5, &RELAY), Ok(Role::User));
@@ -368,7 +368,7 @@ fn a_relay_can_take_the_place_of_a_user_and_stays_a_user() {
             assert_eq!(comes_back(&mut d, 1), Some(Role::Owner));
             // The way out for the real user: the owner removes the others, and he pairs again.
             d.forget_others(&id(1)).unwrap();
-            assert_eq!(pair(&mut d, None, 6, &[2; 40]), Ok(Role::User));
+            assert_eq!(pair(&mut d, None, 6, &[2; 47]), Ok(Role::User));
             assert_eq!(all(&mut d), [(id(1), Role::Owner), (id(6), Role::User)]);
         }
     }
@@ -386,31 +386,47 @@ fn somebody_who_only_has_the_label_code_becomes_a_user() {
     }
 }
 
-/// The first phone is stored, and the connection breaks before `Proved`. So its app has no device ID, and cannot prove the
-/// key that it has. A relay or a strong radio can do that on purpose. The label code does not help, whatever Bluetooth
-/// says about the phone, and nobody else becomes the owner. The way out is the factory reset. A user only needs the
-/// label again.
+/// What the app of phone `n` has stored before its last message gets it in.
+fn comes_back_as_paired(d: &mut Device, n: u8) -> Option<Role> {
+    prove(d, &after_label_code(n), 1)?
+        .proved()
+        .map(Proved::role)
+}
+
+/// The first phone is stored, and the connection breaks before `Proved`. A relay or a strong radio can do that on purpose.
+/// The app has stored its key and the ID of the device before, so it comes back as the owner, without the label and
+/// without a reset. The label code still does not give that place, whatever Bluetooth says about the phone. An app that has
+/// lost its key needs the factory reset. A user can use the key or the label.
 #[test]
-fn a_first_phone_that_never_heard_the_answer_needs_a_factory_reset() {
+fn a_first_phone_that_never_heard_the_answer_comes_back_with_its_key() {
     for restarts in [false, true] {
         for mut d in devices() {
+            // It has the key, but this device does not know it yet.
+            assert_eq!(comes_back_as_paired(&mut d, 1), None);
             assert_eq!(pair(&mut d, None, 1, &OWNER), Ok(Role::Owner));
             if restarts {
                 d.restart();
             }
+            assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
             let same = known(&mut d, &OWNER);
             assert_eq!(same, Some(id(1)));
             for known in [same, None] {
                 let again = pair(&mut d, known, 2, &OWNER);
                 assert_eq!(again, Err(Refusal::OwnersPlace));
             }
+            // Its app has this key as well now, and it is worth nothing.
+            assert_eq!(comes_back_as_paired(&mut d, 2), None);
             assert_eq!(all(&mut d), [(id(1), Role::Owner)]);
 
             // The answer to the second phone is lost too.
-            assert_eq!(pair(&mut d, None, 3, &[3; 40]), Ok(Role::User));
-            let same = known(&mut d, &[3; 40]);
-            assert_eq!(pair(&mut d, same, 4, &[3; 40]), Ok(Role::User));
+            assert_eq!(pair(&mut d, None, 3, &[3; 47]), Ok(Role::User));
+            assert_eq!(comes_back_as_paired(&mut d, 3), Some(Role::User));
+            let same = known(&mut d, &[3; 47]);
+            assert_eq!(pair(&mut d, same, 4, &[3; 47]), Ok(Role::User));
+            assert_eq!(comes_back_as_paired(&mut d, 3), None);
+            assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
 
+            // The app of the owner has lost its key.
             d.reset().unwrap();
             d.restart();
             assert_eq!(pair(&mut d, None, 5, &OWNER), Ok(Role::Owner));
@@ -418,24 +434,88 @@ fn a_first_phone_that_never_heard_the_answer_needs_a_factory_reset() {
     }
 }
 
-/// The same through a relay who drops `Proved`. The device knows his address and not that of the phone, so its next try
-/// makes it a user, and no app can use the owner.
+/// The same through a relay who drops `Proved`. The device knows his address and not that of the phone. With the button and a
+/// new pairing over Bluetooth, the app proves its key and is the owner, and the keys of the relay are gone.
 #[test]
-fn a_relay_who_drops_the_answer_leaves_an_owner_that_no_app_can_use() {
+fn a_relay_who_drops_the_answer_does_not_lock_the_owner_out() {
+    for tries_the_label_first in [false, true] {
+        for mut d in devices() {
+            assert_eq!(pair(&mut d, None, 1, &RELAY), Ok(Role::Owner));
+            if tries_the_label_first {
+                // It gets in as a user, so the app tries its older key too, and removes that user.
+                assert_eq!(pair(&mut d, None, 2, &OWNER), Ok(Role::User));
+                assert_eq!(d.forget_others(&id(2)), Err(Refusal::NotAllowed));
+                assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
+                assert_eq!(replace(&mut d, 1, &OWNER), Err(Refusal::NotAllowed));
+                d.forget_others(&id(1)).unwrap();
+            }
+            assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
+            assert_eq!(replace(&mut d, 1, &OWNER), Ok(()));
+            assert_eq!(known(&mut d, &RELAY), None);
+            assert_eq!(all(&mut d), [(id(1), Role::Owner)]);
+        }
+    }
+}
+
+/// The relay passes everything on with his own Bluetooth keys, but he holds the last message of the app back until the app
+/// has tried its key.
+fn pairs_with_the_last_message_held(d: &mut Device, n: u8) -> Role {
+    d.now += LONGEST_WAIT_MS;
+    d.pairing.button(d.now);
+    d.start_as(n.into(), None, n).unwrap();
+    let (answer, now) = app::answer(&mut d.pairing, n.into(), d.now).unwrap();
+    let (held, _) = app::knows().confirm(n, &answer).unwrap();
+    assert_eq!(comes_back_as_paired(d, n), None);
+    // While he waits, nobody else can use the label.
+    let other = d.start_as(30, None, 30);
+    assert!(matches!(other, Err(Refusal::Busy { .. })));
+
+    let place = (&mut d.storage, &mut d.flash);
+    let stored = app::last(&mut d.pairing, place, n.into(), (n, &held), &RELAY, now);
+    // Pairing is closed after that.
+    assert_eq!(d.start_as(30, None, 30), Err(Refusal::Closed));
+    stored.unwrap().role()
+}
+
+/// So the first phone is the owner without knowing it, and with the button it would be a user. The app has to try its key
+/// once more.
+#[test]
+fn a_relay_who_holds_the_last_message_back_does_not_lock_the_owner_out() {
     for mut d in devices() {
-        assert_eq!(pair(&mut d, None, 1, &RELAY), Ok(Role::Owner));
-        assert_eq!(pair(&mut d, None, 2, &OWNER), Ok(Role::User));
-        assert_eq!(d.forget_others(&id(2)), Err(Refusal::NotAllowed));
-        d.reset().unwrap();
-        d.restart();
-        assert_eq!(pair(&mut d, None, 3, &OWNER), Ok(Role::Owner));
+        assert_eq!(pairs_with_the_last_message_held(&mut d, 1), Role::Owner);
+        assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
+        assert_eq!(replace(&mut d, 1, &OWNER), Ok(()));
+        assert_eq!(all(&mut d), [(id(1), Role::Owner)]);
+    }
+}
+
+/// The same with a later phone. The label says `NotAllowed`, because the list is full now, or because he claimed the address
+/// of the phone. The key gets it in all the same.
+#[test]
+fn a_relay_who_holds_the_last_message_back_does_not_lock_a_user_out() {
+    for users_before in 0..=2 {
+        for mut d in devices() {
+            assert_eq!(pair(&mut d, None, 1, &OWNER), Ok(Role::Owner));
+            for n in 2..2 + users_before {
+                assert_eq!(pair(&mut d, None, n, &[n; 47]), Ok(Role::User));
+            }
+            let n = 2 + users_before;
+            assert_eq!(pairs_with_the_last_message_held(&mut d, n), Role::User);
+            d.pairing.button(d.now);
+            let own_address = Some(usize::from(n) - 1);
+            assert_eq!(d.check_at(own_address), Err(Refusal::NotAllowed));
+            let is_full = users_before == 2;
+            assert_eq!(d.check().is_err(), is_full);
+            assert_eq!(comes_back_as_paired(&mut d, n), Some(Role::User));
+            assert_eq!(comes_back_as_paired(&mut d, 1), Some(Role::Owner));
+        }
     }
 }
 
 /// Flash reports an error while the first phone is stored. The phone hears `Failed`, but it may be the owner all the
-/// same. Then only a factory reset helps, too.
+/// same. Its key shows that: either it is in, or the label still makes it the owner.
 #[test]
-fn a_first_phone_that_heard_failed_may_be_the_owner() {
+fn a_first_phone_that_heard_failed_is_the_owner_or_can_become_it() {
     let (mut free, mut stored) = (0, 0);
     for d in devices() {
         for at in 0.. {
@@ -456,11 +536,14 @@ fn a_first_phone_that_heard_failed_may_be_the_owner() {
                     assert_eq!(why, Refusal::Failed);
                     d.restart();
                     let is_stored = !all(&mut d).is_empty();
+                    let key = comes_back_as_paired(&mut d, 1);
                     let again = pair(&mut d, None, 2, &OWNER);
                     if is_stored {
+                        assert_eq!(key, Some(Role::Owner));
                         assert_eq!(again, Err(Refusal::OwnersPlace));
                         stored += 1;
                     } else {
+                        assert_eq!(key, None);
                         assert_eq!(again, Ok(Role::Owner));
                         free += 1;
                     }
@@ -480,7 +563,7 @@ fn an_owner_whose_address_is_all_that_is_left_hears_the_real_reason() {
         for mut d in devices() {
             assert_eq!(pair(&mut d, None, 1, &OWNER), Ok(Role::Owner));
             for n in 2..2 + users {
-                assert_eq!(pair(&mut d, None, n, &[n; 40]), Ok(Role::User));
+                assert_eq!(pair(&mut d, None, n, &[n; 47]), Ok(Role::User));
             }
             let (before, count) = (all(&mut d), d.count());
             d.pairing.button(d.now);
@@ -512,7 +595,7 @@ fn an_owner_whose_address_is_all_that_is_left_hears_the_real_reason() {
 /// owner, and still gets `OwnersPlace`. The owner helps without a reset, with new Bluetooth keys.
 #[test]
 fn owners_place_can_meet_a_phone_that_was_never_the_owner() {
-    let stranger = [7; 40];
+    let stranger = [7; 47];
     let mut address = RELAY;
     address[1..8].copy_from_slice(&stranger[1..8]);
     for mut d in devices() {

@@ -88,8 +88,8 @@ static SECOND_MESSAGE: [u8; SECOND_PROVE] = known("second_prove");
 static NUMBER: [u8; 32] = known("device_number");
 static KNOWN_TO_APP: [u8; 32] = known("to_app");
 /// No two words are the same, so that the search knows them.
-const fn numbers(mix: u8) -> [u8; 40] {
-    let mut bond = [0; 40];
+const fn numbers(mix: u8) -> [u8; 47] {
+    let mut bond = [0; 47];
     let mut n = 0;
     while n < 40 {
         bond[n] = (n as u8).wrapping_mul(73) ^ mix;
@@ -97,8 +97,8 @@ const fn numbers(mix: u8) -> [u8; 40] {
     }
     bond
 }
-const BOND: [u8; 40] = numbers(0xB6);
-const NEW_BOND: [u8; 40] = numbers(0x3D);
+const BOND: [u8; 47] = numbers(0xB6);
+const NEW_BOND: [u8; 47] = numbers(0x3D);
 
 /// The phone key as HMAC takes it.
 const fn padded(pad: u8) -> [u8; 32] {
@@ -410,7 +410,7 @@ fn is_clear(when: &str) {
 fn main(cx: ThreadCx) -> ! {
     let mut flash = Simulated { fails: false };
     let mut storage = Storage::open(&mut flash, &layout()).unwrap();
-    let pairing = Pairing::open(&mut storage, &mut flash, 0, clear).unwrap();
+    let pairing = Pairing::open(&mut storage, &mut flash, device(), 0, clear).unwrap();
     let mut w = World {
         flash,
         storage,
@@ -508,8 +508,9 @@ impl World {
     }
 }
 
-fn known_phones() -> KnownPhones {
-    KnownPhones::new(DeviceId::from_random(known("device")).unwrap())
+/// In both files of values.
+fn device() -> DeviceId {
+    DeviceId::from_random(value("device")).unwrap()
 }
 
 /// The app of the owner lost the phone key. The label code is right, and the Bluetooth keys are the stored ones.
@@ -541,7 +542,7 @@ fn keeps_the_owner(w: &mut World) {
 /// The phone that has just proved the label code comes back with the key from that, and gets new Bluetooth keys.
 #[inline(never)]
 fn comes_back(w: &mut World) {
-    let mut phones = known_phones();
+    let mut phones = w.pairing.known_phones();
     let mut proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
     let (answer, cost) = measure(|| w.known_begin(&mut phones, &mut proof));
     show("the first step of a known phone", &cost);
@@ -575,7 +576,7 @@ fn comes_back(w: &mut World) {
     is_clear("nothing is left after the end of the connection");
     keeps_the_owner(w);
     // The other way: the next connection has the same place.
-    let mut phones = known_phones();
+    let mut phones = w.pairing.known_phones();
     proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
     w.known_begin(&mut phones, &mut proof).unwrap();
     let (storage, flash) = (&w.storage, &mut w.flash);
@@ -617,7 +618,7 @@ fn wrong_bytes(w: &mut World) {
     let mut range = Range(u32::MAX, 0);
     for n in 0..64 {
         // New each time, because the device refuses the same random number twice in a row.
-        let mut phones = known_phones();
+        let mut phones = w.pairing.known_phones();
         let mut proof = KnownProof::new(&HELLO, &KNOWN_WELCOME);
         w.known_begin(&mut phones, &mut proof).unwrap();
         let message = wrong(&SECOND_MESSAGE, n);
@@ -658,7 +659,7 @@ fn reads_the_phones(w: &mut World) {
 #[inline(never)]
 fn ways_to_end(w: &mut World) {
     // The device reads the stored phone when another one asks, and when it starts.
-    let opened = Pairing::open(&mut w.storage, &mut w.flash, w.now, clear).is_ok();
+    let opened = Pairing::open(&mut w.storage, &mut w.flash, device(), w.now, clear).is_ok();
     check("the device starts with a stored phone", opened);
     is_clear("nothing is left of the stored phone after a start");
     reads_the_phones(w);
@@ -690,8 +691,8 @@ fn ways_to_end(w: &mut World) {
         w.start_with(share, None, true).unwrap();
         let answer = w.answer();
         check(
-            "the answer has the same share",
-            answer[..66] == ANSWER[..66],
+            "the answer has the same share and the ID of the device",
+            answer[..66] == ANSWER[..66] && answer[98..] == ANSWER[98..],
         );
         check(name, w.finish(&[CODE_CONFIRM; 33], &mut None).is_err());
         is_clear("nothing is left after it");
@@ -758,7 +759,7 @@ fn ways_to_end(w: &mut World) {
 
     w.start_with(&SHARE, None, true).unwrap();
     w.pieces(1);
-    let next = Pairing::open(&mut w.storage, &mut w.flash, w.now, clear).unwrap();
+    let next = Pairing::open(&mut w.storage, &mut w.flash, device(), w.now, clear).unwrap();
     // SAFETY: a new one takes the place right after the search, and nothing uses the old one.
     unsafe { ptr::drop_in_place(&raw mut w.pairing) };
     is_clear("nothing is left after the pairing was dropped in the middle");

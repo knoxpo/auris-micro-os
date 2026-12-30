@@ -7,7 +7,7 @@ use auris_chip_esp32::layout::LITE_512K;
 use auris_pairing::*;
 use common::{
     Device,
-    app::{self, HELLO, Knows, WELCOME},
+    app::{self, HELLO, Knows, WELCOME, knows},
     bond,
     cases::{self, Case},
     phones,
@@ -15,14 +15,18 @@ use common::{
 };
 
 /// The Bluetooth keys of the phone in this connection. Each has its own address.
-fn result_bond(connection: u32) -> [u8; 40] {
-    let mut bond = [7; 40];
+fn result_bond(connection: u32) -> [u8; 47] {
+    let mut bond = [7; 47];
     bond[2] = connection as u8;
     bond
 }
 
 fn open() -> Device {
-    let mut d = Device::new(&LITE_512K);
+    open_as(*app::DEVICE)
+}
+
+fn open_as(id: [u8; 16]) -> Device {
+    let mut d = Device::with_id(&LITE_512K, id);
     d.now += LONGEST_WAIT_MS;
     d.pairing.button(d.now);
     d
@@ -114,7 +118,7 @@ fn every_byte_is_that_of_the_second_version_in_python() {
 }
 
 fn one_case(case: &Case) {
-    let mut d = open();
+    let mut d = open_as(case.array("device"));
     let bytes = case.array("record");
     let record = CodeRecord::new(&bytes).unwrap();
     assert_eq!(record.first_answer()[..], *case.get("continue_1"));
@@ -147,7 +151,7 @@ fn one_case(case: &Case) {
 /// Both sides agree only if both saw the same messages. The app finds out first, and stops.
 #[test]
 fn a_changed_hello_or_welcome_gives_no_proof() {
-    let app = Knows::default();
+    let app = knows();
     let share = app.share(1);
     let mut changed = Vec::new();
     for which in 0..2 {
@@ -186,6 +190,58 @@ fn a_changed_hello_or_welcome_gives_no_proof() {
     }
 }
 
+/// Somebody between the two changes the answer of the device, above all the ID in it. The app notices, so it stores nothing
+/// and sends no last message.
+#[test]
+fn a_changed_answer_or_device_id_gives_no_proof() {
+    let app = app::knows();
+    let mut d = open();
+    begin_with(&mut d, 1, &app.share(1));
+    let sent = answer(&mut d, 1);
+    assert_eq!(sent.len(), 114);
+    // With its header, the length and the smallest message that an app may ask for.
+    assert!(4 + 2 + sent.len() <= 128);
+    assert_eq!(sent[98..], *app::DEVICE);
+    assert!(app.confirm(1, &sent).is_some());
+    // One bit in each byte, and every bit of the ID.
+    let bits = (0..98).map(|byte| 8 * byte + byte % 8);
+    for bit in bits.chain(8 * 98..8 * 114) {
+        let mut wrong = sent;
+        wrong[bit / 8] ^= 1 << (bit % 8);
+        assert!(app.confirm(1, &wrong).is_none(), "bit {bit}");
+    }
+    // Without the ID, as it was before there was one, with a part of it, and with more.
+    for length in 0..sent.len() {
+        assert!(app.confirm(1, &sent[..length]).is_none());
+    }
+    assert!(app.confirm(1, &[&sent[..], &[0]].concat()).is_none());
+}
+
+/// Two devices that differ only in their ID. Neither the answer of the one nor what an app makes of it is any good for the
+/// other. So a stored phone means that both sides used the same ID.
+#[test]
+fn both_confirmations_cover_the_device_id() {
+    let app = app::knows();
+    let share = app.share(1);
+    let (mut one, mut other) = (open(), open_as([0xD1; 16]));
+    begin_with(&mut one, 1, &share);
+    begin_with(&mut other, 1, &share);
+    let (from_one, from_other) = (answer(&mut one, 1), answer(&mut other, 1));
+    assert_eq!(from_one[..66], from_other[..66]);
+    assert_ne!(from_one[66..98], from_other[66..98]);
+    let swapped = [&from_one[..98], &from_other[98..]].concat();
+    assert!(app.confirm(1, &swapped).is_none());
+    // An app that goes on all the same, with the ID that it got.
+    let (confirm, shared) = app.confirm(1, &from_other).unwrap();
+    assert_ne!(app.confirm(1, &from_one).unwrap().1, shared);
+    assert_eq!(
+        finish(&mut one, 1, &confirm).unwrap_err(),
+        Refusal::NotProved
+    );
+    nobody_is_in(&mut one, 1);
+    assert!(finish(&mut other, 1, &confirm).is_ok());
+}
+
 /// The cost and the salt are part of the proof, and so is each byte of the record.
 #[test]
 fn a_changed_record_gives_no_proof() {
@@ -193,7 +249,7 @@ fn a_changed_record_gives_no_proof() {
         let case = &cases::read(include_str!("label_code.txt"))[0];
         case.array("record")
     };
-    let app = Knows::default();
+    let app = knows();
     let share = app.share(1);
     let mut taken = 0;
     for byte in 0..CODE_RECORD {
@@ -219,10 +275,10 @@ fn a_changed_record_gives_no_proof() {
 /// and then the same error. A count is in flash for each.
 #[test]
 fn all_failures_look_the_same_from_outside() {
-    let right = Knows::default().share(1);
+    let right = knows().share(1);
     let wrong_code = Knows {
         w0: [1; 32].to_vec(),
-        ..Knows::default()
+        ..knows()
     };
     let record = cases::read(include_str!("label_code.txt"))[0].array::<CODE_RECORD>("record");
     // `w0*M` is what a phone sends that guesses w0, and has no number of its own.
@@ -278,8 +334,10 @@ fn all_failures_look_the_same_from_outside() {
     for (n, answer) in answers.iter().enumerate() {
         // The share of the device does not depend on that of the phone, and the confirmation always does.
         assert_eq!(answer[..66], answers[0][..66]);
+        // Who does not know the code gets the ID of the device too, and it says nothing about his guess.
+        assert_eq!(answer[98..], *app::DEVICE);
         if n > 0 && shares[n] != right {
-            assert!(Knows::default().confirm(1, answer).is_none(), "{n}");
+            assert!(knows().confirm(1, answer).is_none(), "{n}");
         }
     }
 }
@@ -297,7 +355,7 @@ fn the_answer_leaves_after_a_fixed_time() {
         (1_001, 3),
     ] {
         let mut d = open();
-        begin_with(&mut d, 1, &Knows::default().share(1));
+        begin_with(&mut d, 1, &knows().share(1));
         let start = d.now;
         for _ in 0..3 {
             assert_eq!(d.pairing.answer(1, start + took), Ok(Answer::Again));
@@ -315,7 +373,7 @@ fn the_answer_leaves_after_a_fixed_time() {
 /// The time is over while it calculates, or before the last message.
 #[test]
 fn after_10_seconds_a_right_proof_is_too_late() {
-    let app = Knows::default();
+    let app = knows();
     for pieces in 0..=4 {
         let mut d = open();
         begin_with(&mut d, 1, &app.share(1));
@@ -341,7 +399,7 @@ fn after_10_seconds_a_right_proof_is_too_late() {
 /// The phone falls silent, and the program only asks for the time. `pairing-test` looks for the secrets afterwards.
 #[test]
 fn the_time_alone_ends_a_proof() {
-    let app = Knows::default();
+    let app = knows();
     for pieces in 0..=4 {
         let mut d = open();
         assert_eq!(d.pairing.tick(d.now), None);
@@ -371,7 +429,7 @@ fn the_time_alone_ends_a_proof() {
 /// What a caller may rely on: which refusal comes at which step, and whether the try is counted.
 #[test]
 fn each_refusal_comes_at_the_step_that_the_documentation_names() {
-    let app = Knows::default();
+    let app = knows();
     let (good, bad) = (app.share(1), vec![CODE_SHARE; 66]);
     // A bad share, and too late. The answer comes as always.
     let mut d = open();
@@ -398,7 +456,7 @@ fn each_refusal_comes_at_the_step_that_the_documentation_names() {
 
 #[test]
 fn the_right_proof_before_the_answer_does_not_count() {
-    let app = Knows::default();
+    let app = knows();
     let share = app.share(1);
     let mut d = open();
     begin_with(&mut d, 1, &share);
@@ -417,7 +475,7 @@ fn the_right_proof_before_the_answer_does_not_count() {
 /// Everything that was sent once is worth nothing in the next run, because the device has another number then.
 #[test]
 fn a_replay_gives_no_proof() {
-    let app = Knows::default();
+    let app = knows();
     let share = app.share(1);
     let mut d = open();
     begin_with(&mut d, 1, &share);
@@ -433,7 +491,7 @@ fn a_replay_gives_no_proof() {
     };
     begin(&mut d, &app::record(), 2, [&HELLO, &WELCOME, &share], other).unwrap();
     let second = answer(&mut d, 2);
-    assert!(first[..66] != second[..66] && first[66..] != second[66..]);
+    assert!(first[..66] != second[..66] && first[66..98] != second[66..98]);
     assert_eq!(finish(&mut d, 2, &confirm).unwrap_err(), Refusal::NotProved);
     // An old answer of the device does not convince the app either, which has another number then too.
     assert!(app.confirm(2, &first).is_none());
@@ -442,7 +500,7 @@ fn a_replay_gives_no_proof() {
 
 #[test]
 fn swapped_and_changed_last_messages_give_no_proof() {
-    let app = Knows::default();
+    let app = knows();
     let share = app.share(1);
     let mut d = open();
     begin_with(&mut d, 1, &share);
@@ -457,7 +515,7 @@ fn swapped_and_changed_last_messages_give_no_proof() {
         })
         .collect();
     // What the device itself has sent, and what the app has sent before.
-    wrong.push([&[CODE_CONFIRM], &sent[66..]].concat());
+    wrong.push([&[CODE_CONFIRM], &sent[66..98]].concat());
     wrong.push(sent.to_vec());
     wrong.push(share.clone());
     wrong.push(vec![]);
@@ -478,7 +536,7 @@ fn swapped_and_changed_last_messages_give_no_proof() {
 /// A phone that knows the code cannot be used by one beside it.
 #[test]
 fn two_phones_at_once_do_not_mix() {
-    let app = Knows::default();
+    let app = knows();
     let mut d = open();
     begin_with(&mut d, 1, &app.share(1));
     let busy = Refusal::Busy {
@@ -523,7 +581,7 @@ fn two_phones_at_once_do_not_mix() {
 /// Without random numbers there is no proof, and it is no try, because nobody learned anything.
 #[test]
 fn a_random_generator_that_fails_gives_no_proof_and_no_try() {
-    let share = Knows::default().share(1);
+    let share = knows().share(1);
     for (value, says_it_worked) in [(0x42, false), (0, true), (255, true)] {
         let mut d = open();
         let writes = d.flash.clone();
@@ -548,7 +606,7 @@ fn same_flash(a: &Sim, b: &Sim) -> bool {
 /// The power goes at every write of a whole pairing. Whatever a phone could learn before, the try is counted then.
 #[test]
 fn no_answer_goes_out_before_its_try_is_in_flash() {
-    let app = Knows::default();
+    let app = knows();
     let share = app.share(1);
     let mut answered = 0;
     let mut refused = 0;
@@ -625,7 +683,7 @@ fn no_answer_goes_out_before_its_try_is_in_flash() {
 #[test]
 fn a_second_phone_gets_keys_of_its_own() {
     let mut d = open();
-    let app = Knows::default();
+    let app = knows();
     let mut all = Vec::new();
     for number in 1..=2 {
         d.now += LONGEST_WAIT_MS;

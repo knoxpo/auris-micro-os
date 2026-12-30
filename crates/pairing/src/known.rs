@@ -48,6 +48,7 @@ pub struct KnownPhones {
 }
 
 impl KnownPhones {
+    /// Beside a [`crate::Pairing`], use [`crate::Pairing::known_phones`], so that there is only one ID.
     pub fn new(device: DeviceId) -> Self {
         Self {
             device,
@@ -138,7 +139,7 @@ impl Proved {
         storage: &mut Storage,
         flash: &mut F,
         taken: Option<usize>,
-        bond: &[u8; 40],
+        bond: &[u8; 47],
     ) -> Result<(), Refusal> {
         apart(|| {
             let mut phones = NOBODY;

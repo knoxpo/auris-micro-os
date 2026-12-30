@@ -68,7 +68,10 @@ impl Flash for Simulated {
 /// one critical section.
 struct Memory(UnsafeCell<Lists>);
 struct Lists {
+    /// How far the blocks reach that were ever given out.
     used: usize,
+    /// The bytes of the blocks that are given out now.
+    in_use: usize,
     free: [*mut u8; CLASSES],
 }
 /// From 32 bytes to 8 KiB, each twice as large as the one before.
@@ -78,6 +81,7 @@ unsafe impl Sync for Memory {}
 #[global_allocator]
 static MEMORY: Memory = Memory(UnsafeCell::new(Lists {
     used: 0,
+    in_use: 0,
     free: [null_mut(); CLASSES],
 }));
 
@@ -89,6 +93,15 @@ unsafe impl Sync for Bytes {}
 /// In the upper data RAM, which the radio would have. It is never cleared at the start.
 #[unsafe(link_section = ".upper.bytes")]
 static BYTES: Bytes = Bytes(UnsafeCell::new(MaybeUninit::uninit()));
+
+/// The bytes in use now, and how far the memory was ever used.
+pub fn heap() -> (usize, usize) {
+    critical_section::with(|_| {
+        // SAFETY: nobody else is here.
+        let lists = unsafe { &*MEMORY.0.get() };
+        (lists.in_use, lists.used)
+    })
+}
 
 fn class(block: Block) -> usize {
     let size = block.size().max(block.align()).max(32).next_power_of_two();
@@ -107,6 +120,7 @@ unsafe impl GlobalAlloc for Memory {
             let lists = unsafe { &mut *self.0.get() };
             let first = lists.free[class];
             if !first.is_null() {
+                lists.in_use += 32 << class;
                 // SAFETY: a free block starts with the address of the next one.
                 lists.free[class] = unsafe { first.cast::<*mut u8>().read() };
                 return first;
@@ -116,6 +130,7 @@ unsafe impl GlobalAlloc for Memory {
                 return null_mut();
             }
             lists.used += 32 << class;
+            lists.in_use += 32 << class;
             // SAFETY: `at` is inside.
             unsafe { BYTES.0.get().cast::<u8>().add(at) }
         })
@@ -124,7 +139,9 @@ unsafe impl GlobalAlloc for Memory {
         critical_section::with(|_| {
             // SAFETY: as above.
             let lists = unsafe { &mut *self.0.get() };
-            let first = &mut lists.free[class(block)];
+            let class = class(block);
+            lists.in_use -= 32 << class;
+            let first = &mut lists.free[class];
             // SAFETY: the block is free, and has at least 32 bytes.
             unsafe { at.cast::<*mut u8>().write(*first) };
             *first = at;

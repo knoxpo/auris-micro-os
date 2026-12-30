@@ -85,8 +85,8 @@ zero and nothing after it. In section 3.3, the RFC says that the names should no
 sides are, because of attacks in which somebody is taken for another.
 
 **The names say which side somebody is, and not which device.** They are the same for all devices. What tells two devices
-apart is the salt, which is in `scrypt` and in the transcript, and the code. The device ID cannot be used, because a phone
-only gets it after the proof.
+apart is the salt, which is in `scrypt` and in the transcript, and the code. The device ID is in the transcript too, since 29 December
+2026. It is not a name of the verifier, because the app only gets it [with the share of the device](connect-pairing.md#a-first-pairing-that-breaks-off).
 
 So this happens with the label of device A at device B:
 

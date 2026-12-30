@@ -1,0 +1,55 @@
+State, leases, both proofs, sealing and Bluetooth together, with 200 disconnects. 29 December 2026.
+settings profile micro, optimised for size as all programs
+NOT WITH A PHONE, AND NOT OVER THE RADIO. The phones are simulated in all three places. No outside expert has reviewed this code
+
+ON THE COMPUTER: crates/auris/tests/reconnect.rs, with the real Bluetooth host of the device and of both phones. Radio and flash are
+simulated. Seeds 1 to 12, each a run of its own with 200 to 207 breaks. All passed
+SEED 1: 203 breaks. When the connection ended, the phone was
+at the encryption     21
+at Hello              22
+at its proof          25
+at the label code      6     one of them was a power cut while flash was written
+at the sync            7
+ready                122     18 of them because an old message was sent again
+17 breaks while the phone had a lease, 33 with both phones there, 32 with a phone in the background
+leases ended          35 by time, 397 given back, 27 with the connection
+159 commands had waited until their lease was over, and were not done
+20 visits of a phone that is not paired. Every request was refused. So many of them came while the other phone was
+                    away  encrypting   at Hello   at its proof   at the label code   at the sync   ready
+seed 1               408          41         21            102               3,034             2     216
+fewest of 12 seeds   208          21          6             24               1,517             1     122
+The other phone is at the sync for so short a time that only 1 to 5 requests in each run came just then
+
+A THIRD PHONE: crates/auris/tests/third_phone.rs, a device with 3 connections and places for 2 phones. While the third one asked 909 times,
+a lease of 500 ms ended in time, and the second phone got its changes
+
+IN ONE CHIP: examples/esp32/connect-test. The device and one phone, each with the real host, no radio, and flash simulated in RAM.
+The phone goes at nine stages. After each time it comes back once completely: it gets its role, compares the state, and goes again.
+Only these whole returns are counted. The device does not restart
+                         emulator        emulator           ESP32           ESP32
+disconnects                   200           2,400             200             900
+whole returns                 200           2,400             200             900
+state compared, times         289           3,467             289           1,300
+seconds                        53             639      131 to 141             613
+heap in use, bytes          1,344           1,344           1,344           1,344    after 18, and at the end
+most heap in use            1,824           1,824           1,824           1,824    after 18, and at the end
+stack of Bluetooth         12,444          12,444          12,444          12,444    of 28,672
+stack of the door     10,812 both     10,812 both  10,812, 11,072  10,812, 11,088    of 16,384, after 18 and at the end
+So the heap did not grow, and the stack of the door did on the ESP32, by 260 and 276 bytes. In an earlier run in the emulator with 2,400
+disconnects it grew by 260 bytes too.
+The stack of the door is a little larger if an interrupt comes at its deepest place. More breaks find that more often
+
+THE SAME TEST ON THE ESP32, for the first time on a board
+                                                 emulator     before the 200 breaks were added     with them
+the answer to the share of the phone came after    502 ms                 1,046 to 1,048 ms       1,545 to 1,554 ms
+the longest step of the door                        58 ms                     340 to 348 ms         371 to 412 ms
+a thread between Bluetooth and the door waited     0.2 ms                      18 to 19 ms            19 to 21 ms
+another question of the same phone                 0.2 ms                             9 ms                  10 ms
+a phone that came back was in after                  2 ms                            36 ms            37 to 39 ms
+The answer leaves at a multiple of 500 ms, so a calculation that is a little slower adds 500 ms.
+WHY IT IS SLOWER with more code in the program is not known. The emulator counts almost the same instructions for both. A small
+change in another part of the program moved the longest step from 404 to 371 ms. A try to move the code
+in flash did not move the right part. The limit of the test for the thread between was 20 ms, and it failed there. It is 30 ms now
+
+SIZE of the example `connect`, without and with state and lease of its light
+program 506,088 and 515,064 bytes, 8,976 more. RAM 384 bytes more

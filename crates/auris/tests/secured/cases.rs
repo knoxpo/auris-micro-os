@@ -16,8 +16,13 @@ use auris::{
 
 use std::{cell::Cell, sync::atomic::Ordering::SeqCst};
 
+use auris_phone::{Link, Value};
+
 use super::{
-    device::{FLASH_US, LATE_US, PIECE_US, READING, World, device, fresh, pause},
+    air::VALUES,
+    device::{
+        DEVICE_ID, FLASH_US, LATE_US, PIECE_US, READING, World, device, fresh, pause, updated,
+    },
     person::Person,
     phone::{App, No, REPLY, TELEMETRY, User, no},
 };
@@ -40,7 +45,7 @@ async fn ask(app: &App<'_>, (group, kind, fields): (u8, u8, &[u8])) -> u8 {
 }
 
 /// The first two phones, with the label code. They are not connected afterwards.
-async fn owner_and_user(world: &World<'_, '_>) -> (User, User) {
+async fn owner_and_user(world: &World<'_>) -> (User, User) {
     let (owner, user) = (User::new(1), User::new(2));
     world.button().await;
     assert_eq!(owner.pair(world, 1).await, Ok(Owner));
@@ -58,6 +63,7 @@ fn role_user() -> auris::connect::protocol::auris::Role {
 
 pub async fn run() {
     pair_become_the_owner_and_come_back().await;
+    the_smallest_messages_have_room_for_the_proof().await;
     a_user_may_not_do_what_only_the_owner_may().await;
     nobody_is_in_without_a_proof().await;
     wrong_codes_and_wrong_keys().await;
@@ -78,6 +84,7 @@ pub async fn run() {
     a_share_that_came_too_late_still_gets_an_answer().await;
     several_requests_over_a_slow_radio().await;
     a_removed_phone_whose_session_waits_for_the_radio().await;
+    known_phones_hear_of_a_new_layout().await;
 }
 
 /// The first phone confirms the code just before its 60 seconds are over. Either it is in, or it is not stored.
@@ -86,7 +93,7 @@ async fn the_time_ends_while_the_door_stores_the_phone() {
     for start_ms in (59_100..59_600).step_by(10) {
         let owner = User::new(1);
         FLASH_US.store(5_000, SeqCst);
-        let work = async |world: &World<'_, '_>| {
+        let work = async |world: &World<'_>| {
             world.button().await;
             let done = owner.meet(world, 1, async |app| {
                 app.start().await.unwrap();
@@ -215,7 +222,7 @@ async fn a_share_that_came_too_late_still_gets_an_answer() {
                 };
                 let (first, second) = join(first.prove(&share), asks).await;
                 assert_eq!(first, Err(No::Refused(NOT_PROVED, 0)));
-                assert_eq!(second.unwrap().len(), 98);
+                assert_eq!(second.unwrap().len(), 114);
             });
             done.await;
         });
@@ -335,7 +342,7 @@ async fn pair_become_the_owner_and_come_back() {
     })
     .await;
     // The power was off.
-    let work = async |world: &World<'_, '_>| {
+    let work = async |world: &World<'_>| {
         pause(10).await;
         assert_eq!(world.name(), "Lamp");
         for mtu in [23, 100, 247] {
@@ -349,6 +356,30 @@ async fn pair_become_the_owner_and_come_back() {
         }
     };
     assert!(device(disk, super::device::air(), work).await.1);
+}
+
+/// An app that takes only 128 bytes at once, over the smallest, a usual and the largest packets.
+async fn the_smallest_messages_have_room_for_the_proof() {
+    for (mtu, frames) in [(23, 7), (185, 1), (247, 1)] {
+        fresh(async |world| {
+            world.button().await;
+            let owner = User::new(1);
+            let done = owner.meet(world, 1, async |app| {
+                app.largest.set(128);
+                app.start_with(mtu).await.unwrap();
+                let before = app.seen.borrow().len();
+                // It is no good, and gets an answer all the same.
+                assert_eq!(app.prove(&[1]).await.unwrap().len(), 114);
+                // One frame from the app, and the rest from the device.
+                assert_eq!(app.seen.borrow().len() - before - 1, frames, "{mtu}");
+                assert_eq!(app.prove(&[2; 33]).await, Err(No::Refused(NOT_PROVED, 0)));
+                assert_eq!(app.label_code().await, Ok(Owner));
+            });
+            done.await;
+            assert_eq!(owner.come_back(world, 1).await, Ok(Owner));
+        })
+        .await;
+    }
 }
 
 async fn a_user_may_not_do_what_only_the_owner_may() {
@@ -440,6 +471,7 @@ async fn wrong_codes_and_wrong_keys() {
                 // The device shows a proof of its own, and the app sees that the code is wrong. An attacker goes on.
                 let wrong = app.label_code_with(|knows| knows.w0[31] ^= 1).await;
                 assert_eq!(wrong, Err(No::Wrong), "try {try_number}");
+                assert!(user.maybe.borrow().is_empty());
                 let last = app.prove(&[2; 33]).await;
                 assert_eq!(last, Err(No::Refused(NOT_PROVED, 0)));
             }
@@ -556,7 +588,7 @@ async fn a_phone_that_forgot_the_device_in_bluetooth() {
     })
     .await;
     assert_eq!(disk.phones().len(), 2);
-    let work = async |world: &World<'_, '_>| {
+    let work = async |world: &World<'_>| {
         assert_eq!(users[0].come_back(world, 1).await, Ok(Owner));
         assert_eq!(users[1].come_back(world, 1).await, Ok(role_user()));
     };
@@ -729,10 +761,11 @@ async fn only_one_proof_at_a_time() {
             assert_eq!(proof.len(), 20);
             let knows = super::label::Knows {
                 cost_and_salt: proof[1..].into(),
-                ..Default::default()
+                ..super::label::knows()
             };
             let answer = first.prove(&knows.share(9)).await.unwrap();
-            assert_eq!(answer.len(), 98);
+            assert_eq!(answer.len(), 114);
+            assert_eq!(answer[98..], DEVICE_ID);
             let done = two.meet(world, 2, async |second| {
                 second.start().await.unwrap();
                 let Err(No::Refused(reason, wait)) = second.label_code().await else {
@@ -755,7 +788,7 @@ async fn only_one_proof_at_a_time() {
             app.start().await.unwrap();
             let knows = super::label::Knows {
                 cost_and_salt: app.prove(&[0]).await.unwrap()[1..].into(),
-                ..Default::default()
+                ..super::label::knows()
             };
             app.breaks_after.set(Some(app.packets.get() + 1));
             assert_eq!(app.prove(&knows.share(9)).await, Err(No::Silent));
@@ -777,7 +810,7 @@ async fn readings_are_sealed_too() {
             assert_eq!(app.phone_key().await, Ok(Owner));
             for round in 0..5 {
                 for _ in 0..3 {
-                    let reading = app.message_on(TELEMETRY).await;
+                    let reading = app.message_on(Value::Telemetry).await;
                     assert_eq!(reading.unwrap()[4], READING, "{round}");
                 }
                 // The person looks at something else. No reading is lost for the count.
@@ -826,7 +859,7 @@ async fn what_is_not_sealed_ends_the_connection() {
                 app.get_device().await.unwrap();
                 world.did();
                 // An empty one is written by hand, because the app takes it for a lost one.
-                let sent = app.write(frame.into()).await;
+                let sent = app.write(frame).await;
                 if !frame.is_empty() {
                     assert_eq!(sent, Err(No::Silent), "{frame:?}");
                 }
@@ -846,7 +879,7 @@ async fn what_is_not_sealed_ends_the_connection() {
             let kept = owner.kept.borrow().clone().unwrap();
             let knows = app.knows.borrow().clone();
             let known =
-                crate::world::kept::App::new(&kept, &knows.hello, &knows.welcome, [0x77; 32]);
+                auris_phone::known::App::new(&kept, &knows.hello, &knows.welcome, [0x77; 32]);
             let answer = app.prove(&known.first_prove()).await.unwrap();
             let sure = known.second_prove(&answer).unwrap();
             app.send(&[&[1, 1, 70, 0, 33, 0], &sure.second_prove[..]].concat())
@@ -911,4 +944,122 @@ async fn silent_phones() {
         let _: Vec<News> = world.news();
     })
     .await;
+}
+
+/// An update of the program moves values. Bluetooth lets a phone with a stored key keep the old layout until the device
+/// tells it otherwise. So each phone that wants to hear of that is told once, as soon as it is surely the same phone.
+async fn known_phones_hear_of_a_new_layout() {
+    // How often the phone hears of a change before its proof is over, and whether it has subscribed.
+    let hears = async |user: &User, world: &World<'_>, side, is_rude| {
+        let meet = async |app: &App<'_>| {
+            app.is_rude.set(is_rude);
+            app.start().await.unwrap();
+            app.phone_key().await.unwrap();
+            app.get_device().await.unwrap();
+            (app.changes.get(), app.has_subscribed_to_changes().await)
+        };
+        let heard = user.meet(world, side, meet).await;
+        assert!(left(&world.ended()));
+        heard
+    };
+    let (owner, user) = (User::new(1), User::new(2));
+    let disk = fresh(async |world| {
+        // Only the owner wants to hear of it.
+        for (side, person) in [(1, &owner), (2, &user)] {
+            world.button().await;
+            let pair = person.meet(world, side, async |app| {
+                if side == 1 {
+                    app.subscribe_to_changes(true).await.unwrap();
+                }
+                app.start().await.unwrap();
+                app.label_code().await.unwrap();
+                assert_eq!(app.changes.get(), 0);
+            });
+            pair.await;
+        }
+        world.ended();
+        for _ in 0..2 {
+            assert_eq!(hears(&owner, world, 1, false).await, (0, true));
+            assert_eq!(hears(&user, world, 2, false).await, (0, false));
+        }
+    })
+    .await;
+    let before = disk.sim.operations;
+    let (disk, is_done) = updated(disk, super::device::air(), async |world| {
+        // Someone with its address, but without its key, hears nothing.
+        let stranger = User::new(1);
+        let meet = stranger.meet(world, 1, async |app| {
+            assert!(!app.is_secure.get());
+            app.mtu(247).await.unwrap();
+            assert!(!app.has_subscribed_to_changes().await);
+            app.changes.get()
+        });
+        assert_eq!(meet.await, 0);
+        world.ended();
+        // What it confirms before it was told does not count.
+        let early = async {
+            while !world.air.sides[1].connected.get() {
+                Timer::after_micros(100).await;
+            }
+            pause(2).await;
+            world.air.send(1, VALUES, &[0x1E]);
+        };
+        let (heard, ()) = join(hears(&owner, world, 1, true), early).await;
+        assert_eq!(heard, (1, true));
+        // It gets that once in a connection, and again in the next one until it confirms it.
+        for _ in 0..2 {
+            assert_eq!(hears(&owner, world, 1, true).await, (1, true));
+        }
+        assert_eq!(hears(&owner, world, 1, false).await, (1, true));
+        for _ in 0..2 {
+            assert_eq!(hears(&owner, world, 1, false).await, (0, true));
+        }
+        assert_eq!(hears(&user, world, 2, false).await, (0, false));
+    })
+    .await;
+    assert!(is_done && disk.sim.operations > before);
+    // It has also kept that over the restart, and the way back is a change too.
+    let (disk, is_done) = updated(disk, super::device::air(), async |world| {
+        assert_eq!(hears(&owner, world, 1, false).await, (0, true));
+    })
+    .await;
+    assert!(is_done);
+    let (disk, is_done) = device(disk, super::device::air(), async |world| {
+        assert_eq!(hears(&owner, world, 1, false).await, (1, true));
+        assert_eq!(hears(&owner, world, 1, false).await, (0, true));
+        // From here on, it does not want that any more.
+        let meet = owner.meet(world, 1, async |app| {
+            app.start().await.unwrap();
+            app.subscribe_to_changes(false).await.unwrap();
+            app.phone_key().await.unwrap();
+        });
+        meet.await;
+    })
+    .await;
+    assert!(is_done);
+    let (disk, is_done) = updated(disk, super::device::air(), async |world| {
+        world.ended();
+        assert_eq!(hears(&owner, world, 1, false).await, (0, false));
+        // The device does not know what this phone has seen. So it is told after it has subscribed again.
+        let meet = owner.meet(world, 1, async |app| {
+            app.subscribe_to_changes(true).await.unwrap();
+            app.start().await.unwrap();
+            app.phone_key().await.unwrap();
+            app.changes.get()
+        });
+        assert_eq!(meet.await, 1);
+        assert_eq!(hears(&owner, world, 1, false).await, (0, true));
+        // The app of the other phone was installed again. It is the same phone, also if it has just subscribed.
+        user.forget_app();
+        world.button().await;
+        let meet = user.meet(world, 2, async |app| {
+            app.subscribe_to_changes(true).await.unwrap();
+            app.start().await.unwrap();
+            app.label_code().await
+        });
+        assert_eq!(meet.await, Ok(role_user()));
+    })
+    .await;
+    assert!(is_done);
+    assert_eq!(disk.phones().len(), 2);
 }

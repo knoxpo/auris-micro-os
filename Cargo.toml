@@ -49,6 +49,8 @@ auris-start-esp32 = { path = "ports/esp32/start" }
 # These run on this computer: they check board files and pack images.
 auris-board = { path = "tools/board" }
 auris-pack = { path = "tools/pack" }
+# The phone of the tests. Only for [dev-dependencies].
+auris-phone = { path = "tools/phone" }
 
 # The traits between chip drivers and the drivers of components. They hold no code of their own.
 embedded-hal = "=1.0.0"

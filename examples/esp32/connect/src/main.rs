@@ -1,7 +1,8 @@
 //! A lamp that pairs with two phones, and then talks with them in the sealed messages of Auris Connect.
 //!
-//! **No phone and no board has tried this example. No outside expert has reviewed the pairing or the sealing.** The same
-//! code runs in the tests on a computer and in the emulator, with simulated phones.
+//! **No phone has tried this example, and no outside expert has reviewed the pairing or the sealing.** It started on an
+//! ESP32 before it had state and leases, and has not run on a board since. Much of its code runs in the tests on a computer
+//! and in the emulator, with simulated phones.
 //!
 //! `scripts/run.sh connect 600`, and then:
 //!
@@ -9,8 +10,11 @@
 //! 2. Connect with an app that knows Auris Connect, and give it the code `K7RM-4XPC`. The first phone is the owner.
 //! 3. Hold BOOT for 10 seconds. That removes all phones, and restarts the device.
 //!
-//! **Only for a test: the label code is public**, and the flash is not encrypted. The lamp has no light: it answers who
-//! it is, and refuses commands for the light with `NotNow`.
+//! Both phones see the state of the light. One of them at a time may change it, while it holds the lease for that. When
+//! the lease ends, for example because the connection breaks, the light goes off.
+//!
+//! **Only for a test: the label code is public**, and the flash is not encrypted. The lamp has no light: it prints what
+//! the light would do.
 #![no_std]
 #![no_main]
 
@@ -19,11 +23,15 @@ use auris::{
     bluetooth::{self, Bluetooth, Device},
     connect::{
         Asked::{Auris, Product},
-        CodeRecord, Connect, Desk, DeviceId, Door, Next,
-        protocol::auris::{Device as About, Reason, Request},
+        CodeRecord, Connect, Desk, DeviceId, Door, Next, Shared,
+        protocol::{
+            Leases,
+            auris::{Device as About, Reason, Request},
+            limits,
+        },
     },
     embassy_futures::{
-        join::join,
+        join::{join, join3},
         select::{Either3, select3},
     },
     embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
@@ -40,6 +48,7 @@ mod label;
 #[allow(dead_code)]
 #[path = "../../../../crates/protocol/tests/lamp/messages.rs"]
 mod messages;
+use messages::{Command, Light, Mode, SetLight, SetLightReply};
 
 auris::board!();
 
@@ -50,6 +59,14 @@ struct Lamp {
 
 /// Where the Bluetooth thread and the thread of the door meet.
 static DESK: Desk = Desk::new();
+
+/// What both phones see, and which one may steer.
+type Now = Shared<messages::State, { messages::LEASES.len() }>;
+const OFF: Light = Light {
+    mode: Mode::Off,
+    level: 0,
+};
+
 static PRESSED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static HELD: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
@@ -67,26 +84,45 @@ async fn lamp(bluetooth: Bluetooth) {
     let ended = Lamp::run(bluetooth, async |device| {
         // The door has the stored phones.
         DESK.ready(device).await;
+        // A phone sees by this number that the device has started again.
+        let mut start = [0; 4];
+        random::fill(&mut start).expect("the radio is on");
+        let state = messages::State::new(u32::from_le_bytes(start));
+        let now = Now::new(state, Leases::new(messages::LEASES, limits::LEASE_MS));
+        now.set(&OFF).expect("it is within the limits");
         // One for each phone.
-        let phones = join(serve(device), serve(device));
-        join(phones, DESK.keep(device)).await;
+        let phones = join(serve(device, &now), serve(device, &now));
+        join3(phones, no_light_without_a_lease(&now), DESK.keep(device)).await;
     })
     .await;
     panic!("Bluetooth has stopped: {ended:?}");
 }
 
-async fn serve(device: &Device<'_, Lamp>) {
+/// Nobody steers any more, so the light goes off.
+async fn no_light_without_a_lease(now: &Now) {
+    loop {
+        let end = now.lease_ended().await;
+        // A real lamp switches its light off here, before anything else.
+        now.set(&OFF).expect("it is within the limits");
+        println!(
+            "the light is off, because the lease has ended: {:?}",
+            end.by
+        );
+    }
+}
+
+async fn serve(device: &Device<'_, Lamp>, now: &Now) {
     while let Ok(phone) = device.advertise().await {
         let mut session = device.connect.session(phone, messages::VERSION, &DESK);
         println!("connected");
         loop {
-            match session.next().await {
+            match now.next(&mut session).await {
                 Next::Message => {
-                    // Proofs, the name and the other phones are done by the door. What comes here is from a phone that
-                    // has proved who it is, and that may ask for this. Right after `receive` there is room for one
-                    // answer, so nothing has to be kept for later.
-                    let ticket = match session.receive::<messages::Command>(|_| None) {
-                        None => continue,
+                    // The door does the proofs, the name and the other phones. `now` answers what is about state and
+                    // leases. What comes here is from a phone that has proved who it is, and that may ask for this.
+                    // Right after `receive` there is room for one answer, so nothing has to be kept for later.
+                    match now.receive::<Command>(&mut session) {
+                        None => {}
                         Some(Auris(ticket, Request::GetDevice(_))) => {
                             let about = About {
                                 id: label::DEVICE,
@@ -100,13 +136,26 @@ async fn serve(device: &Device<'_, Lamp>) {
                             if let Err(error) = written {
                                 println!("no answer: {error:?}");
                             }
-                            continue;
                         }
-                        Some(Auris(ticket, _) | Product(ticket, _)) => ticket,
-                    };
-                    // A real lamp does here what the phone asks for.
-                    if let Some(no) = session.connection().refuse(ticket, Reason::NotNow, 0) {
-                        session.answer(&no);
+                        // This phone holds the lease.
+                        Some(Product(ticket, Command::SetLight(SetLight { level, .. }))) => {
+                            let mode = if level > 0 { Mode::Steady } else { Mode::Off };
+                            now.set(&Light { mode, level })
+                                .expect("it is within the limits");
+                            println!("the light is at {level}%");
+                            let written = session.write(|connection, out| {
+                                connection.reply(ticket, &SetLightReply, out).map(Some)
+                            });
+                            if let Err(error) = written {
+                                println!("no answer: {error:?}");
+                            }
+                        }
+                        Some(Auris(ticket, _)) => {
+                            if let Some(no) = session.connection().refuse(ticket, Reason::NotNow, 0)
+                            {
+                                session.answer(&no);
+                            }
+                        }
                     }
                 }
                 Next::Ended(ended) => {

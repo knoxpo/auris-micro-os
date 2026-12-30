@@ -21,7 +21,9 @@ const NAME: Key = Key::setting(CONNECT, 2, NAME_MAX);
 const RESETTING: [u8; 1] = [0xFF];
 
 /// Role, ID, key, and the Bluetooth keys and address.
-const RECORD: usize = 1 + 16 + 32 + 40;
+const RECORD: usize = 1 + 16 + 32 + 47;
+/// Older records end before the layout of the values that the phone knows. Zeros instead say that nobody knows it.
+const OLD_RECORD: usize = RECORD - 7;
 
 /// Where the address of the phone is in its Bluetooth keys, with its kind in front: see `Key` of `auris::bluetooth`.
 const ADDRESS: Range<usize> = 1..8;
@@ -46,7 +48,7 @@ pub struct Phone {
     pub role: Role,
     pub id: PhoneId,
     pub key: [u8; 32],
-    pub bond: [u8; 40],
+    pub bond: [u8; 47],
 }
 
 /// Without its keys, so that they never get into a log.
@@ -58,24 +60,28 @@ impl fmt::Debug for Phone {
 
 impl Phone {
     fn read(record: &[u8]) -> Option<Self> {
-        let record: &[u8; RECORD] = record.try_into().ok()?;
+        if ![OLD_RECORD, RECORD].contains(&record.len()) {
+            return None;
+        }
         let role = match record[0] {
             1 => Role::User,
             2 => Role::Owner,
             _ => return None,
         };
         let (id, rest) = record[1..].split_first_chunk()?;
-        let (key, bond) = rest.split_first_chunk()?;
-        Some(Self {
+        let (key, stored) = rest.split_first_chunk()?;
+        let mut phone = Self {
             role,
             id: PhoneId(*id),
             key: *key,
-            bond: bond.try_into().ok()?,
-        })
+            bond: [0; 47],
+        };
+        phone.bond[..stored.len()].copy_from_slice(stored);
+        Some(phone)
     }
 
     /// Whether these Bluetooth keys are for the same address. It is no secret.
-    pub(crate) fn has_address(&self, bond: &[u8; 40]) -> bool {
+    pub(crate) fn has_address(&self, bond: &[u8; 47]) -> bool {
         self.bond[ADDRESS] == bond[ADDRESS]
     }
 
@@ -156,7 +162,7 @@ pub struct Known {
     pub role: Role,
     pub id: PhoneId,
     /// The Bluetooth keys and the address. They are secret.
-    pub bond: [u8; 40],
+    pub bond: [u8; 47],
 }
 
 impl Drop for Known {

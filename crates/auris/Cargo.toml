@@ -73,8 +73,21 @@ name = "secured_breaks"
 required-features = ["connect"]
 
 [[test]]
+name = "reconnect"
+required-features = ["connect"]
+
+[[test]]
+name = "third_phone"
+required-features = ["connect"]
+
+[[test]]
 name = "stuck_phones"
 required-features = ["bluetooth"]
+
+# In place of the Mac's radio and the ESP32, for scripts/mac_phone_test.sh.
+[[example]]
+name = "phone_stand_in"
+required-features = ["connect"]
 
 [dependencies]
 auris-adc-voltage.workspace = true
@@ -103,9 +116,9 @@ auris-protocol.workspace = true
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
 auris-pairing = { path = "../pairing" }
+# The phone in the tests. No program for a device may have it.
+auris-phone.workspace = true
 auris-seal.workspace = true
-sha2.workspace = true
-spake2plus.workspace = true
 auris-storage.workspace = true
 bt-hci.workspace = true
 critical-section.workspace = true

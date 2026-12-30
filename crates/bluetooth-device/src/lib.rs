@@ -24,14 +24,16 @@ use auris_bluetooth::{Claim, ConnHandle, Heard, MOST_CONNECTIONS};
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Instant, Timer};
+use key::Layout;
 pub use key::{Key, NoKey};
 #[cfg(feature = "signal")]
 use signal::Signals;
 use trouble_host::{
     Error as HostError,
-    att::{AttClient, AttReq},
+    att::{AttClient, AttReq, AttUns},
     attribute::Service as NewService,
     config::CLIENT_ATT_TABLE_SIZE,
+    gatt::GattData,
     prelude::*,
 };
 /// What the type of a value needs: how it becomes bytes, and how it is read from them. Numbers, `bool`,
@@ -192,11 +194,11 @@ impl<const N: usize> Builder<'_, '_, N> {
 const OWN_ENTRIES: usize = 7 + 6;
 
 /// Adds the two services that every device has. They come first and always have the same size, because
-/// Bluetooth does not let the handle of Service Changed move. Returns the place for the hash.
+/// Bluetooth does not let the handle of Service Changed move. Returns the places of Service Changed and of the hash.
 fn add_own<'d, const N: usize>(
     table: &mut Table<'d, N>,
     name: &'d str,
-) -> Characteristic<[u8; 16]> {
+) -> (Characteristic<[u8; 4]>, Characteristic<[u8; 16]>) {
     // The same as TrouBLE makes.
     let mut access = table.add_service(NewService::new(service::GAP));
     access.add_characteristic_ro(characteristic::DEVICE_NAME, name);
@@ -204,19 +206,23 @@ fn add_own<'d, const N: usize>(
     access.add_characteristic_ro(characteristic::CENTRAL_ADDRESS_RESOLUTION, &1u8);
 
     // With this service empty, a phone may believe that the layout never changes, and keep it for ever.
-    // Service Changed says that it can change. Nothing is ever sent, because the layout stays the same
-    // while the program runs, and nobody writes down which layout a phone with a stored key has seen.
+    // Service Changed says that it can change. The layout stays the same while the program runs. So only a phone with a
+    // stored key can have an old one, after an update of the program. See `Told`.
     let mut attributes = table.add_service(NewService::new(service::GATT));
-    let every_handle = [1, 0, 0xFF, 0xFF];
     let changed = characteristic::SERVICE_CHANGED;
-    attributes.add_characteristic_small(changed, [CharacteristicProp::Indicate], every_handle);
+    let changed =
+        attributes.add_characteristic_small(changed, [CharacteristicProp::Indicate], EVERY_HANDLE);
+    let changed = changed.build();
     // A phone that remembers the hash of a layout can see whether this is still the same one.
     let hash = characteristic::DATABASE_HASH;
     let hash = attributes.add_characteristic_small(hash, [CharacteristicProp::Read], [0; 16]);
     let hash = hash.build();
     debug_assert_eq!(table.len(), OWN_ENTRIES);
-    hash
+    (changed, hash)
 }
+
+/// What Service Changed says: from the first handle to the last one, anything can be different.
+const EVERY_HANDLE: [u8; 4] = [1, 0, 0xFF, 0xFF];
 
 /// How many entries the table of a device needs.
 #[doc(hidden)]
@@ -237,13 +243,17 @@ trait Offer {
     fn know(&self, keys: [Option<Key>; PHONES]);
     fn take_new_keys(&self);
     fn known(&self, phone: &Connection<'_, Pool>) -> Option<usize>;
-    fn key(&self, phone: &Connection<'_, Pool>) -> Result<Key, NoKey>;
+    fn key(&self, seat: usize, phone: &Connection<'_, Pool>) -> Result<Key, NoKey>;
     /// Waits until one more message can be made and sent to this phone. Also ready if the phone has gone.
     fn poll_room(&self, phone: &Connection<'_, Pool>, kind: Kind, cx: &mut Context) -> Poll<()>;
     fn note(&self, phone: &Connection<'_, Pool>, note: Note);
     /// Whether the device has ended this connection because the phone kept others waiting.
     fn is_stuck(&self, seat: usize) -> bool;
     fn heard(&self, seat: usize) -> Option<Instant>;
+    /// Tells a known phone that the layout has changed, if it does not know that yet and there is room.
+    fn tell(&self, seat: usize, phone: &Connection<'_, Pool>, cx: &mut Context);
+    /// This phone has just paired, so it has looked at the layout in this connection.
+    fn has_paired(&self, seat: usize);
     #[cfg(feature = "signal")]
     fn signals(&self) -> &Signals;
 }
@@ -274,6 +284,23 @@ struct Seat {
     connection: ConnHandle,
     is_stuck: bool,
     heard: Heard,
+    told: Told,
+}
+
+/// Whether a phone knows the layout that the values have now.
+///
+/// A phone with a stored key may keep the layout for ever, until Service Changed tells it that there is another one. Its
+/// subscription to that stays too. So the stored key has the layout that the phone last knew, and says with zeros that it
+/// has not subscribed. A phone without a stored key has to look by itself in each connection.
+#[derive(Clone, Copy, PartialEq)]
+enum Told {
+    /// Nobody has looked yet what is in the stored key.
+    New,
+    /// It may have this older layout.
+    Not(Layout),
+    /// It was told, and has not confirmed it yet. Bluetooth allows no second message until then.
+    Waits(Layout),
+    Yes,
 }
 
 /// How many messages of one phone wait for the program at most. All wait in the same memory. So there have to be
@@ -304,6 +331,9 @@ struct Offered<'h, 's, 'r, 'd, S, L: Link, const N: usize, const C: usize, const
     dropped: RefCell<Option<Connection<'s, Pool>>>,
     /// What the program has said that it knows. The keys in the host follow this.
     known: RefCell<[Option<Key>; K]>,
+    layout: Layout,
+    /// Service Changed.
+    changed: Characteristic<[u8; 4]>,
     /// The program can store a new key for a phone that it knows.
     takes_new_keys: Cell<bool>,
     /// How many phones that are here have paired, and could be stored but are not.
@@ -352,6 +382,7 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
                 at: Instant::now(),
                 is_over: true,
             }),
+            told: Told::New,
         }));
         Ok((gatt, seat))
     }
@@ -383,14 +414,16 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
         let is_it = |key: &Option<Key>| key.as_ref().is_some_and(|key| key.secret() == used);
         known.iter().position(is_it)
     }
-    fn key(&self, phone: &Connection<'_, Pool>) -> Result<Key, NoKey> {
+    fn key(&self, seat: usize, phone: &Connection<'_, Pool>) -> Result<Key, NoKey> {
         if K == 0 {
             return Err(NoKey::NotKept);
         }
         let used = self.used(phone).ok_or(NoKey::NotPaired)?;
         if let Some(place) = self.known(phone) {
+            let layout = self.layout_of(seat, phone);
             let known = self.known.borrow();
-            return known[place].clone().ok_or(NoKey::NotKept);
+            let key = known[place].clone().ok_or(NoKey::NotKept);
+            return key.map(|key| key.with_layout(layout));
         }
         let bond = self.stack.with_bond_information(|bonds| {
             let mut mine = bonds.iter().filter(|b| b.ltk.to_le_bytes() == used);
@@ -398,6 +431,7 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
         });
         let (identity, is_kept) = bond.ok_or(NoKey::NotKept)?;
         let key = Key::new(&identity, used).filter(|_| is_kept);
+        let key = key.map(|key| key.with_layout(self.layout_of(seat, phone)));
         if let Some(place) = place_of(&self.known.borrow()[..], &identity) {
             return Err(NoKey::Taken { place, key });
         }
@@ -435,11 +469,45 @@ impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize> Offer
     fn heard(&self, seat: usize) -> Option<Instant> {
         self.seats[seat].get().map(|seat| seat.heard.at)
     }
+    fn tell(&self, seat: usize, phone: &Connection<'_, Pool>, cx: &mut Context) {
+        if K == 0 {
+            return;
+        }
+        match self.told(seat, phone) {
+            Told::Not(before) if self.wants_changes(phone) => {
+                if self.poll_room(phone, Kind::News, cx).is_pending() || !phone.is_connected() {
+                    return;
+                }
+                let news = AttUns::Indicate {
+                    handle: self.changed.handle,
+                    data: &EVERY_HANDLE,
+                };
+                // What came before that confirms something else.
+                let _ = self.hci.has_confirmed(phone.handle());
+                // There is room, so this waits for nothing.
+                let sent = pin!(GattData::send_unsolicited(phone, news)).poll(cx);
+                if matches!(sent, Poll::Ready(Ok(()))) {
+                    self.note(phone, Note::Sent);
+                    self.set_told(seat, Told::Waits(before));
+                }
+            }
+            Told::Waits(_) if self.hci.has_confirmed(phone.handle()) => {
+                self.set_told(seat, Told::Yes);
+            }
+            _ => {}
+        }
+    }
+    fn has_paired(&self, seat: usize) {
+        self.set_told(seat, Told::Yes);
+    }
     #[cfg(feature = "signal")]
     fn signals(&self) -> &Signals {
         &self.signals
     }
 }
+
+/// How a phone subscribes to something that it has to confirm.
+const INDICATE: [u8; 2] = [2, 0];
 
 /// The place of the phone that has the same address or could have it.
 fn place_of(known: &[Option<Key>], who: &Identity) -> Option<usize> {
@@ -450,7 +518,7 @@ fn place_of(known: &[Option<Key>], who: &Identity) -> Option<usize> {
     known.iter().position(is_it)
 }
 
-impl<S, L: Link, const N: usize, const C: usize, const K: usize>
+impl<S: Services, L: Link, const N: usize, const C: usize, const K: usize>
     Offered<'_, '_, '_, '_, S, L, N, C, K>
 {
     /// Writes down when each phone was last heard. At the beginning of each turn, because another connection can have
@@ -463,6 +531,58 @@ impl<S, L: Link, const N: usize, const C: usize, const K: usize>
             if let Some(heard) = self.hci.heard(seat.connection) {
                 place.set(Some(Seat { heard, ..seat }));
             }
+        }
+    }
+
+    fn set_told(&self, seat: usize, told: Told) {
+        if let Some(before) = self.seats[seat].get() {
+            self.seats[seat].set(Some(Seat { told, ..before }));
+        }
+    }
+
+    /// Whether this phone has subscribed to Service Changed.
+    fn wants_changes(&self, phone: &Connection<'_, Pool>) -> bool {
+        let table = self.server.get_client_att_table(phone);
+        let place = self.changed.cccd_handle.unwrap_or_default();
+        table.is_some_and(|table| {
+            table
+                .get(place)
+                .is_some_and(|how| how[0] & INDICATE[0] != 0)
+        })
+    }
+
+    /// Looks into the stored key, once the connection is encrypted with it. Only then it is surely this phone, and gets back
+    /// its subscription to Service Changed.
+    fn told(&self, seat: usize, phone: &Connection<'_, Pool>) -> Told {
+        let told = self.seats[seat].get().map_or(Told::Yes, |seat| seat.told);
+        let (Told::New, Some(place)) = (told, self.known(phone)) else {
+            return told;
+        };
+        let known = self.known.borrow();
+        let layout = known[place].as_ref().map_or(self.layout, Key::layout);
+        if layout != Layout::default()
+            && let Some(mut table) = self.server.get_client_att_table(phone)
+        {
+            let place = self.changed.cccd_handle.unwrap_or_default();
+            // Every phone has a place for this.
+            let _ = table.write(place, 0, &INDICATE);
+            self.server.set_client_att_table(phone, &table.view());
+        }
+        let told = match layout == self.layout {
+            true => Told::Yes,
+            false => Told::Not(layout),
+        };
+        self.set_told(seat, told);
+        told
+    }
+
+    /// What to store with the key of this phone.
+    fn layout_of(&self, seat: usize, phone: &Connection<'_, Pool>) -> Layout {
+        let told = self.told(seat, phone);
+        match (self.wants_changes(phone), told) {
+            (false, _) => Layout::default(),
+            (true, Told::Not(before) | Told::Waits(before)) => before,
+            (true, Told::New | Told::Yes) => self.layout,
         }
     }
 
@@ -775,6 +895,7 @@ impl<'a> Phone<'a> {
     fn poll_next(&self, cx: &mut Context) -> Poll<Event<'a>> {
         let phone = self.gatt.raw();
         loop {
+            self.offer.tell(self.seat, phone, cx);
             // The program hears of the end even if there is no room, and of everything about pairing.
             let is_connected = phone.is_connected();
             let has_room = is_connected && self.offer.poll_room(phone, Kind::Answer, cx).is_ready();
@@ -785,7 +906,11 @@ impl<'a> Phone<'a> {
             let event = match news {
                 Poll::Ready(News::Ended(reason)) => return Poll::Ready(self.ended(reason)),
                 Poll::Ready(News::Paired) => {
-                    return Poll::Ready(self.known().map_or(Event::Paired, Event::Known));
+                    if let Some(place) = self.known() {
+                        return Poll::Ready(Event::Known(place));
+                    }
+                    self.offer.has_paired(self.seat);
+                    return Poll::Ready(Event::Paired);
                 }
                 Poll::Ready(News::PairingFailed) => return Poll::Ready(Event::PairingFailed),
                 Poll::Ready(News::Timing(timing)) => return Poll::Ready(Event::Timing(timing)),
@@ -902,12 +1027,14 @@ impl<'a> Phone<'a> {
     }
 
     /// The key of this phone, to be stored. Nothing is remembered until the program has stored it, and has
-    /// given it to [`Device::know`]. If the device knows the phone already, it is the stored one.
+    /// given it to [`Device::know`]. If the device knows the phone already, it is the stored one, except after an update
+    /// that moves values. Then it also says that this phone knows the new layout, as soon as the phone has confirmed that.
+    /// So store it again if it is not the same as before. Otherwise the phone is told on each connection.
     ///
     /// Storing takes long. The device goes on with other phones only if that is done in another thread, or
     /// in short steps.
     pub fn key(&self) -> Result<Key, NoKey> {
-        self.offer.key(self.gatt.raw())
+        self.offer.key(self.seat, self.gatt.raw())
     }
 
     /// Changes what phones read, and sends it to this one if it has subscribed. Says whether it was sent.
@@ -1142,9 +1269,11 @@ where
     let mut store = [0; B];
     let mut store = &mut store[..];
     let mut table = Table::<N>::new();
-    let hash = add_own(&mut table, S::NAME);
+    let (changed, hash) = add_own(&mut table, S::NAME);
     let services = S::build(&mut table, &mut store);
-    table.set(&hash, &table.hash().to_le_bytes())?;
+    let bytes = table.hash().to_le_bytes();
+    table.set(&hash, &bytes)?;
+    let layout: Layout = core::array::from_fn(|n| bytes[n]);
     let offered = Offered::<_, L, N, C, K> {
         services,
         server: Server::new(table),
@@ -1153,6 +1282,8 @@ where
         seats: [const { Cell::new(None) }; C],
         dropped: RefCell::new(None),
         known: RefCell::new([const { None }; K]),
+        layout,
+        changed,
         takes_new_keys: Cell::new(false),
         waiting: Cell::new(0),
         #[cfg(feature = "signal")]

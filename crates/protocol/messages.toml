@@ -47,7 +47,7 @@ fields = [
   { name = "wait", type = "u32", unit = "ms" },
 ]
 
-# The parts of a proof are in proposals/connect-pairing.md. The largest has 98 bytes today.
+# The parts of a proof are in proposals/connect-pairing.md. The largest has 114 bytes today.
 [[message]]
 group = 1
 kind = 1

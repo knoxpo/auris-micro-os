@@ -1,4 +1,4 @@
-//! The app of a phone that the device knows. It follows proposals/connect-pairing.md and shares no code with the device
+//! The app of a phone that the device knows, and what it keeps. It follows proposals/connect-pairing.md and shares no code with the device
 //! side.
 
 use sha2::{Digest, Sha256};
@@ -11,6 +11,13 @@ fn hmac(key: &[u8; 32], message: &[u8]) -> [u8; 32] {
     };
     let inner = Sha256::digest([pad(0x36), message.to_vec()].concat());
     Sha256::digest([pad(0x5C), inner.to_vec()].concat()).into()
+}
+
+/// The keys from the end of a proof, one for each direction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProofKeys {
+    pub to_app: [u8; 32],
+    pub to_device: [u8; 32],
 }
 
 /// What the app keeps after its first proof, with the label code.
@@ -30,6 +37,21 @@ impl Kept {
             key: from_label(shared, "phone key"),
         }
     }
+}
+
+impl ProofKeys {
+    /// Those of the connection in which the label code was proved.
+    pub fn from_label(shared: &[u8; 32]) -> Self {
+        Self {
+            to_app: from_label(shared, "key from auris device"),
+            to_device: from_label(shared, "key from auris app"),
+        }
+    }
+}
+
+/// The ID of the device in its answer. It counts only if the app was content with the confirmation in the same answer.
+pub fn device_in(answer: &[u8]) -> [u8; 16] {
+    answer[98..].try_into().unwrap()
 }
 
 /// A value that comes out of the proof of the label code.
@@ -54,6 +76,15 @@ pub struct Sure {
     pub role: u8,
     pub to_app: [u8; 32],
     pub to_device: [u8; 32],
+}
+
+impl Sure {
+    pub fn keys(&self) -> ProofKeys {
+        ProofKeys {
+            to_app: self.to_app,
+            to_device: self.to_device,
+        }
+    }
 }
 
 impl App {

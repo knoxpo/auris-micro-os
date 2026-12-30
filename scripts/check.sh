@@ -23,7 +23,7 @@ host() {
     cargo test --locked -p auris --features async --target-dir target/host &&
     cargo clippy --locked -p auris --all-targets --features connect --target-dir target/host -- -D warnings &&
     cargo clippy --locked -p auris --all-targets --features bluetooth --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features connect --test bluetooth --test connect --test secured --test secured_breaks --target-dir target/host &&
+    cargo test --locked -p auris --features connect --test bluetooth --test connect --test secured --test secured_breaks --test reconnect --test third_phone --target-dir target/host &&
     cargo test --locked -p auris --features bluetooth --test bluetooth --test stored_keys --test stuck_phones --test phone_shares --target-dir target/host &&
     cargo clippy --locked -p auris --all-targets --features bluetooth-signal --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features bluetooth-signal --test lost_phones --target-dir target/host &&
@@ -37,11 +37,29 @@ host() {
     rustc --edition 2024 --test -D warnings examples/esp32/bluetooth/src/record.rs -o target/host/bluetooth-record &&
     target/host/bluetooth-record &&
     release_mode &&
+    only_tests_have_the_phone &&
+    scripts/mac_phone_test.sh stand-in &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/bluetooth_stack_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
     /usr/bin/python3 -I scripts/power_cuts_test.py
+}
+# `auris-phone` plays the phone in tests. No other package may use it for more than that, and it does not build for a chip.
+only_tests_have_the_phone() {
+  local users out
+  users=$(cargo tree --locked --workspace --all-features --target all -e normal,build -i auris-phone --depth 1 --prefix none) || return
+  # Its own line is the only one.
+  [ "$(wc -l <<<"$users")" -eq 1 ] || { echo "$users"; echo "auris-phone is only for tests"; return 1; }
+  users=$(cargo tree --locked --workspace --all-features --target all -e normal,build -i spake2plus --depth 1 --prefix none | tail -n +2) || return
+  [[ "$users" == "auris-phone "* ]] && [ "$(wc -l <<<"$users")" -eq 1 ] ||
+    { echo "$users"; echo "spake2plus is only for tests"; return 1; }
+  out=$(cargo check --locked -p auris-phone --lib --target "$RISCV_TARGET" --target-dir target/riscv 2>&1)
+  if [ $? -eq 0 ] || ! grep -qF "No program for a device may have it" <<<"$out"; then
+    echo "$out"
+    echo "a build of auris-phone for a chip did not stop with its message"
+    return 1
+  fi
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
@@ -74,7 +92,7 @@ esp32() {
   # turns on a feature of `aes`, and Cargo would give that to the other programs with Bluetooth in the same build too.
   # So are the programs for core 1, because they turn on `second-core` of the packages that every program has. The radio
   # beside core 1 is one of them only with a feature.
-  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-schema \
+  cargo +esp build --locked --release --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-schema --exclude auris-phone \
     $(printf ' --exclude %s' $seals) --exclude example-esp32-second-core-test --exclude example-esp32-second-core-bench \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir target/esp32 &&
     cargo +esp build --locked --release $(printf ' -p %s' $seals) \

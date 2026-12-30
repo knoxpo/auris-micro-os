@@ -18,7 +18,7 @@ use auris::{
     embassy_time::{Duration, Instant, Timer},
 };
 use auris_chip_esp32::layout::LITE_512K;
-use auris_pairing::Pairing;
+use auris_pairing::{DeviceId, Pairing};
 use auris_storage::{Error, Layout, Owner, Storage};
 
 #[path = "../../../pairing/tests/common/app.rs"]
@@ -53,7 +53,8 @@ impl Disk {
     pub fn on(mut flash: Sim) -> Result<Self, Error<PowerCut>> {
         let mut storage = Storage::open(&mut flash, &Layout::new(LITE_512K.settings, SECTOR))?;
         let clear = |_: &mut Storage, _: &mut Sim| Ok(());
-        let pairing = Pairing::open(&mut storage, &mut flash, 0, clear)?;
+        let id = DeviceId::from_random(*app::DEVICE).unwrap();
+        let pairing = Pairing::open(&mut storage, &mut flash, id, 0, clear)?;
         Ok(Self {
             flash,
             storage,

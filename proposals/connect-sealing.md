@@ -3,7 +3,8 @@
 Status: **built on 28 December 2026 in `crates/seal`, and used by `crates/protocol` for every message after the proof.** This is step 6 of the
 [proposal for pairing](connect-pairing.md#steps). **No outside expert has reviewed it**, so nobody should rely on it.
 The owner agreed to our own AES-CCM on the condition that the outside security review covers it. It was tested on a
-computer and in the ESP32 emulator, not on a real ESP32 and not with a phone. How it is joined with the rest is
+computer, in the ESP32 emulator and, with a simulated phone and without the radio, [on the ESP32](../benchmarks/connect-test-esp32.txt). Not with a
+real phone. How it is joined with the rest is
 [step 7](connect-pairing.md#step-7-all-parts-together).
 
 After the proof, the device and the app have two new keys for this connection. From then on they seal each message:
@@ -240,6 +241,7 @@ sealing, no program changes: all 26 examples from before have the same bytes.
 
 - The outside security review.
 - A decision about the values that a switch can leave in the stack of another thread.
-- A run on an ESP32, with the real time and stack.
+- The time and the stack of sealing alone on an ESP32. Sealed messages [ran there](../benchmarks/connect-test-esp32.txt), but nobody measured them apart
+  from the rest.
 - The app side in Dart, and a phone.
 - What stays on the stack of a RISC-V processor. It builds for one, but nobody has measured how much has to be cleared.

@@ -23,6 +23,8 @@ mod memory;
 #[path = "../../../../crates/protocol/tests/lamp/messages.rs"]
 mod messages;
 mod app;
+mod known;
+mod reconnect;
 mod secrets;
 mod values;
 
@@ -38,11 +40,15 @@ use auris::{
     bluetooth::{self, Bluetooth, Device},
     connect::{
         Asked::{Auris, Product},
-        CodeRecord, Connect, Desk, DeviceId, Door, Next,
-        protocol::auris::{Device as About, Reason, Request},
+        CodeRecord, Connect, Desk, DeviceId, Door, Next, Shared,
+        protocol::{
+            Leases,
+            auris::{Device as About, Reason, Request},
+            limits,
+        },
     },
     embassy_futures::{
-        join::join,
+        join::{join, join3},
         select::{Either3, select3},
     },
     embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
@@ -50,6 +56,7 @@ use auris::{
     info, println,
 };
 use auris_storage::Storage;
+use messages::{Command, Mode, SetLight, SetLightReply};
 use secrets::NOTHING;
 
 #[bluetooth::device(name = "Lamp", connections = 2, remember)]
@@ -58,6 +65,17 @@ struct Lamp {
 }
 
 static DESK: Desk = Desk::new();
+/// The number of this start is not random here.
+static NOW: Shared<messages::State, { messages::LEASES.len() }> = Shared::new(
+    messages::State::new(7),
+    Leases::new(messages::LEASES, limits::LEASE_MS),
+);
+/// How bright the light is. Here it is only a number.
+static LIGHT: AtomicU32 = AtomicU32::new(0);
+/// The mode and the level that the program has set last.
+static STATE: AtomicU32 = AtomicU32::new(0);
+/// The device has seen the end of a connection.
+static LEFT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static BUTTON: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static RESET: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
@@ -83,20 +101,29 @@ fn main(cx: ThreadCx) -> ! {
 async fn lamp(bluetooth: Bluetooth<Controller<'static>>) {
     let ended = Lamp::run(bluetooth, async |device| {
         DESK.ready(device).await;
+        reconnect::show(Mode::Off, 0);
         let phones = join(serve(device), serve(device));
-        join(phones, DESK.keep(device)).await;
+        join3(phones, no_light_without_a_lease(), DESK.keep(device)).await;
     })
     .await;
     panic!("Bluetooth has stopped: {ended:?}");
+}
+
+async fn no_light_without_a_lease() {
+    loop {
+        let _ = NOW.lease_ended().await;
+        LIGHT.store(0, Relaxed);
+        reconnect::show(Mode::Off, 0);
+    }
 }
 
 async fn serve(device: &Device<'_, Lamp, Controller<'static>>) {
     while let Ok(phone) = device.advertise().await {
         let mut session = device.connect.session(phone, messages::VERSION, &DESK);
         loop {
-            match session.next().await {
+            match NOW.next(&mut session).await {
                 Next::Message => {
-                    let ticket = match session.receive::<messages::Command>(|_| None) {
+                    let ticket = match NOW.receive::<Command>(&mut session) {
                         None => continue,
                         Some(Auris(ticket, Request::GetDevice(_))) => {
                             let about = About {
@@ -111,14 +138,26 @@ async fn serve(device: &Device<'_, Lamp, Controller<'static>>) {
                             assert!(written.unwrap());
                             continue;
                         }
-                        Some(Auris(ticket, _) | Product(ticket, _)) => ticket,
+                        Some(Product(ticket, Command::SetLight(SetLight { level, .. }))) => {
+                            LIGHT.store(level.into(), Relaxed);
+                            reconnect::show(Mode::Steady, level);
+                            let written = session.write(|connection, out| {
+                                connection.reply(ticket, &SetLightReply, out).map(Some)
+                            });
+                            assert!(written.unwrap());
+                            continue;
+                        }
+                        Some(Auris(ticket, _)) => ticket,
                     };
                     if let Some(no) = session.connection().refuse(ticket, Reason::NotNow, 0) {
                         session.answer(&no);
                     }
                 }
                 Next::Ended(ended) => {
-                    println!("the connection has ended: {ended:?}");
+                    if SPEAKS.load(Relaxed) {
+                        println!("the connection has ended: {ended:?}");
+                    }
+                    LEFT.signal(());
                     break;
                 }
                 Next::Sent | Next::Write(_) => {}
@@ -160,7 +199,7 @@ async fn who_may_come_in() {
         if WATCHES.load(Relaxed) {
             LONGEST_STEP.fetch_max(start.elapsed().as_micros() as u32, Relaxed);
         }
-        if let Some(news) = news {
+        if let Some(news) = news.filter(|_| SPEAKS.load(Relaxed)) {
             println!("the door: {news:?}");
         }
     }
@@ -191,6 +230,9 @@ fn other(cx: ThreadCx) -> ! {
         }
     }
 }
+
+/// Not while the phone comes back hundreds of times.
+static SPEAKS: AtomicBool = AtomicBool::new(true);
 
 static FAILED: AtomicU32 = AtomicU32::new(0);
 
@@ -253,6 +295,11 @@ async fn test(air: &'static Air) {
         "the whole RAM has that key in {all} places, and in {} after the removal",
         key.places(secrets::RAM)
     );
+
+    phone.pairs().await;
+    SPEAKS.store(false, Relaxed);
+    phone.goes_and_comes_back().await;
+    SPEAKS.store(true, Relaxed);
 
     for thread in (0..MAX_THREADS).filter_map(info) {
         let name = thread.name;

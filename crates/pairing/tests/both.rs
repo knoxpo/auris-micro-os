@@ -1,13 +1,8 @@
 //! Both proofs together: a phone proves the label code, and comes back later with the key that it got from that. The app
-//! side of the label code is the package `spake2plus`, and the rest of the app is in `known_app`.
+//! side of the label code is the package `spake2plus`. The app is in `tools/phone`, and `known_app` has the rest.
 
 mod common;
 mod known_app;
-
-use std::{
-    collections::HashMap,
-    sync::{LazyLock, Mutex},
-};
 
 use auris_chip_esp32::layout::{FlashLayout, LITE_512K};
 use auris_pairing::*;
@@ -15,26 +10,9 @@ use common::{
     sim::{Damage, Rng},
     *,
 };
-use known_app::{App, Kept, all, prove};
+use known_app::{App, after_label_code as kept, all, prove};
 
-const DEVICE: [u8; 16] = [0xD1; 16];
-const NEW: [u8; 40] = [0x11; 40];
-
-/// What the app of this phone keeps after the label code. Calculated by the app alone, from the answer of a device. All
-/// devices here have the same random numbers, so it fits each of them.
-fn kept(n: u8) -> Kept {
-    static KEPT: LazyLock<Mutex<HashMap<u8, Kept>>> = LazyLock::new(Mutex::default);
-    let mut all = KEPT.lock().unwrap();
-    let new = || {
-        let mut d = Device::new(&LITE_512K);
-        d.pairing.button(d.now);
-        d.start(1, n).unwrap();
-        let (answer, _) = app::answer(&mut d.pairing, 1, d.now).unwrap();
-        let (_, shared) = app::Knows::default().confirm(n, &answer).unwrap();
-        Kept::from_label(&shared, DEVICE)
-    };
-    all.entry(n).or_insert_with(new).clone()
-}
+const NEW: [u8; 47] = [0x11; 47];
 
 /// The role of this phone if it comes back now, in a new connection.
 fn comes_back(d: &mut Device, n: u8) -> Option<Role> {
@@ -93,7 +71,7 @@ fn a_phone_comes_back_with_the_key_from_its_label_code() {
 }
 
 /// As `again`, but with these Bluetooth keys, and with everything that the program gets.
-fn pair_as(d: &mut Device, known: Option<u8>, n: u8, bond: &[u8; 40]) -> Result<Paired, Refusal> {
+fn pair_as(d: &mut Device, known: Option<u8>, n: u8, bond: &[u8; 47]) -> Result<Paired, Refusal> {
     d.now += LONGEST_WAIT_MS;
     d.pairing.button(d.now);
     d.start_as(9, known.map(|n| PhoneId(kept(n).id)), n)?;
@@ -194,7 +172,7 @@ fn a_connection_with_the_label_code_and_later_ones_have_other_keys() {
     d.pairing.button(d.now);
     d.start(1, 1).unwrap();
     let (answer, now) = app::answer(&mut d.pairing, 1, d.now).unwrap();
-    let (confirm, _) = app::Knows::default().confirm(1, &answer).unwrap();
+    let (confirm, _) = app::knows().confirm(1, &answer).unwrap();
     let mut keys = None;
     let (storage, flash) = (&mut d.storage, &mut d.flash);
     let pairing = &mut d.pairing;
@@ -237,7 +215,7 @@ fn a_phone_comes_back_while_another_one_is_at_its_label_code() {
                 }
 
                 // The first message of the known phone, more of the other one, and its second message.
-                let mut known = KnownPhones::new(DeviceId::from_random(DEVICE).unwrap());
+                let mut known = d.pairing.known_phones();
                 let app_1 = App::new(&kept(1), b"hello", b"welcome", [7; 32]);
                 let mut proof = KnownProof::new(b"hello", b"welcome");
                 let fill = |to: &mut [u8]| {
@@ -266,7 +244,7 @@ fn a_phone_comes_back_while_another_one_is_at_its_label_code() {
                 assert!(matches!(d.check(), Err(Refusal::Busy { .. })));
                 let (answer, now) =
                     sent.unwrap_or_else(|| app::answer(&mut d.pairing, 2, d.now).unwrap());
-                let (confirm, _) = app::Knows::default().confirm(2, &answer).unwrap();
+                let (confirm, _) = app::knows().confirm(2, &answer).unwrap();
                 let (storage, flash) = (&mut d.storage, &mut d.flash);
                 let pairing = &mut d.pairing;
                 let paired = pairing.finish(storage, flash, 2, &confirm, &bond(2), &mut None, now);

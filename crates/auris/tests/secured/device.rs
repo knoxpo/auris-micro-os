@@ -8,13 +8,13 @@ use std::{
 };
 
 use auris::{
-    bluetooth::{self, Bluetooth, Device},
+    bluetooth::{self, __private::Services, Bluetooth, Device},
     connect::{
         Asked, Connect, Desk, DeviceId, Door, Ended, News, Next,
         protocol::auris::{Device as About, Reason, Request, Role},
     },
     embassy_futures::{
-        join::join3,
+        join::{join_array, join3},
         select::{Either, Either4, select, select4},
     },
     embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
@@ -27,7 +27,8 @@ use auris_storage::{Error, Layout, Owner, Storage};
 
 use super::{
     air::{Air, Controller},
-    flash::{PowerCut, Sim},
+    fan::Fan,
+    flash::{Damage, PowerCut, Sim},
     label, sim,
 };
 
@@ -41,7 +42,7 @@ pub const DEVICE_ID: [u8; 16] = *b"0123456789abcdef";
 /// A piece of the long calculation, at the most that was estimated for the ESP32.
 pub const PIECE_US: u64 = 90_000;
 const SECTOR: u32 = LITE_512K.boot.sector_size;
-const LAYOUT: Layout = Layout::new(LITE_512K.settings, SECTOR);
+pub const LAYOUT: Layout = Layout::new(LITE_512K.settings, SECTOR);
 /// A setting of the product, which a factory reset removes.
 const SETTING: auris_storage::Key = auris_storage::Key::setting(Owner::new(2, 1), 0, 1);
 
@@ -61,6 +62,12 @@ impl Disk {
     fn on(mut sim: Sim) -> Self {
         sim.left = None;
         Self { sim, last: 0 }
+    }
+
+    fn begin(&mut self) {
+        if let Some(cut) = CUT_AFTER.lock().unwrap().take() {
+            self.sim.left = Some(cut);
+        }
     }
 
     fn done(&mut self, result: Result<(), PowerCut>) -> Result<(), PowerCut> {
@@ -95,10 +102,12 @@ impl Flash for Disk {
         self.sim.read(offset, buf)
     }
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), PowerCut> {
+        self.begin();
         let result = self.sim.program(offset, data);
         self.done(result)
     }
     fn erase_sector(&mut self, offset: u32) -> Result<(), PowerCut> {
+        self.begin();
         let result = self.sim.erase_sector(offset);
         self.done(result)
     }
@@ -124,6 +133,8 @@ static NEWS: std::sync::Mutex<Vec<News>> = std::sync::Mutex::new(Vec::new());
 pub static FLASH_US: AtomicU64 = AtomicU64::new(0);
 /// The door gets no time for so long after its next step, once. For example because a thread between works.
 pub static LATE_US: AtomicU64 = AtomicU64::new(0);
+/// The power goes after so many writes and erases from now on.
+pub static CUT_AFTER: std::sync::Mutex<Option<(usize, Damage)>> = std::sync::Mutex::new(None);
 static RANDOM: AtomicU64 = AtomicU64::new(1);
 
 /// The same numbers each time, but none twice.
@@ -205,20 +216,35 @@ impl<F: Future + Unpin> Future for CatchUnwind<F> {
     }
 }
 
-#[bluetooth::device(name = "Secured", connections = 2, remember)]
+#[bluetooth::device(name = "Secured", connections = crate::CONNECTIONS, remember)]
 pub struct Secured {
     connect: Connect,
 }
 
-type SecuredDevice<'d> = Device<'d, Secured, Controller<'static>>;
+/// The same after an update of the program, which has one more service.
+#[bluetooth::device(name = "Secured", connections = crate::CONNECTIONS, remember)]
+struct Updated {
+    connect: Connect,
+    #[allow(dead_code, reason = "phones only see that it is there")]
+    battery: Battery,
+}
+
+#[bluetooth::service(uuid = 0x180F)]
+struct Battery {
+    #[value(uuid = 0x2A19, read, initial = 42)]
+    level: u8,
+}
 
 /// What the program did for a phone, and the role that the phone had.
 pub type Did = (Role, &'static str);
 
-pub struct World<'w, 'd> {
+pub struct World<'w> {
     pub air: &'static Air,
-    device: &'w SecuredDevice<'d>,
+    connect: &'w Connect,
     desk: &'static Desk,
+    /// The product, if it has state and leases. Otherwise [`World::serve`] answers for one that has nothing.
+    pub fan: Option<&'static Fan>,
+    presses: Cell<bool>,
     pub did: RefCell<Vec<Did>>,
     ended: RefCell<Vec<Ended>>,
     /// The program sends a reading every 20 milliseconds.
@@ -232,11 +258,15 @@ pub struct World<'w, 'd> {
     pub sleeps_for_users: Cell<bool>,
 }
 
-impl World<'_, '_> {
+impl World<'_> {
     /// Somebody presses the button at the device.
     pub async fn button(&self) {
+        while self.presses.replace(true) {
+            Timer::after_millis(1).await;
+        }
         BUTTON.signal(());
         PRESSED.wait().await;
+        self.presses.set(false);
         // Bluetooth hears of it a moment later.
         Timer::after_millis(1).await;
     }
@@ -264,11 +294,13 @@ impl World<'_, '_> {
         self.desk.name().as_str().into()
     }
 
-    async fn serve(&self) {
+    async fn serve<S: Services>(&self, device: &Device<'_, S, Controller<'static>>) {
+        if let Some(fan) = self.fan {
+            fan.serve(device, self.connect, self.desk).await;
+        }
         loop {
-            let phone = self.device.advertise().await.unwrap();
-            let device = self.device;
-            let mut session = device.connect.session(phone, messages::VERSION, self.desk);
+            let phone = device.advertise().await.unwrap();
+            let mut session = self.connect.session(phone, messages::VERSION, self.desk);
             let ended = loop {
                 while self.sleeps.get()
                     || self.sleeps_for_users.get() && session.connection().role() == Role::User
@@ -344,47 +376,101 @@ pub const READING: u8 = 0x5C;
 pub async fn device(
     disk: Disk,
     air: &'static Air,
-    work: impl AsyncFnOnce(&World<'_, '_>),
+    work: impl AsyncFnOnce(&World<'_>),
 ) -> (Disk, bool) {
+    device_with(disk, air, None, work).await
+}
+
+/// The same with a product.
+pub async fn device_with(
+    disk: Disk,
+    air: &'static Air,
+    fan: Option<&'static Fan>,
+    work: impl AsyncFnOnce(&World<'_>),
+) -> (Disk, bool) {
+    let desk = start(disk);
+    let bluetooth = Bluetooth::new(air.controller(0));
+    let all = async |device: &Device<'_, Secured, _>| {
+        all(device, &device.connect, desk, air, fan, work).await
+    };
+    let is_done = Box::pin(Secured::run(bluetooth, all)).await;
+    stop(is_done.expect("the host of the device has ended")).await
+}
+
+/// The same with [`Updated`].
+pub async fn updated(
+    disk: Disk,
+    air: &'static Air,
+    work: impl AsyncFnOnce(&World<'_>),
+) -> (Disk, bool) {
+    let desk = start(disk);
+    let bluetooth = Bluetooth::new(air.controller(0));
+    let all = async |device: &Device<'_, Updated, _>| {
+        all(device, &device.connect, desk, air, None, work).await
+    };
+    let is_done = Box::pin(Updated::run(bluetooth, all)).await;
+    stop(is_done.expect("the host of the device has ended")).await
+}
+
+fn start(disk: Disk) -> &'static Desk {
     let desk: &'static Desk = Box::leak(Box::new(Desk::new()));
     for wake in [&CUT, &STOP, &BUTTON, &PRESSED, &RESET, &RESET_DONE] {
         wake.reset();
     }
     NEWS.lock().unwrap().clear();
     JOB.signal(Job { desk, disk });
-    let mut is_done = false;
-    let all = async |device: &SecuredDevice<'_>| {
-        let world = World {
-            air,
-            device,
-            desk,
-            did: RefCell::default(),
-            ended: RefCell::default(),
-            reads: Cell::new(false),
-            only_waits: Cell::new(false),
-            sleeps: Cell::new(false),
-            sleeps_for_users: Cell::new(false),
-        };
-        let run = async {
-            desk.ready(device).await;
-            join3(world.serve(), world.serve(), desk.keep(device)).await;
-        };
-        let work = async {
-            work(&world).await;
-            is_done = true;
-        };
-        select(Box::pin(run), select(CUT.wait(), Box::pin(work))).await;
-    };
-    Box::pin(Secured::run(Bluetooth::new(air.controller(0)), all))
-        .await
-        .expect("the host of the device has ended");
+    desk
+}
+
+async fn stop(is_done: bool) -> (Disk, bool) {
     STOP.signal(());
     let disk = BACK.wait().await;
     (Disk::on(disk.sim), is_done)
 }
 
+async fn all<S: Services>(
+    device: &Device<'_, S, Controller<'static>>,
+    connect: &Connect,
+    desk: &'static Desk,
+    air: &'static Air,
+    fan: Option<&'static Fan>,
+    work: impl AsyncFnOnce(&World<'_>),
+) -> bool {
+    let world = World {
+        air,
+        connect,
+        desk,
+        fan,
+        presses: Cell::new(false),
+        did: RefCell::default(),
+        ended: RefCell::default(),
+        reads: Cell::new(false),
+        only_waits: Cell::new(false),
+        sleeps: Cell::new(false),
+        sleeps_for_users: Cell::new(false),
+    };
+    let run = async {
+        desk.ready(device).await;
+        let ends = async {
+            match fan {
+                Some(fan) => fan.stops_without_a_lease().await,
+                None => pending().await,
+            }
+        };
+        let phones = [(); crate::CONNECTIONS].map(|()| world.serve(device));
+        join3(join_array(phones), desk.keep(device), ends).await;
+    };
+    let mut is_done = false;
+    let work = async {
+        work(&world).await;
+        is_done = true;
+    };
+    select(Box::pin(run), select(CUT.wait(), Box::pin(work))).await;
+    is_done
+}
+
 /// A device that nobody has used, with this controller.
-pub async fn fresh(work: impl AsyncFnOnce(&World<'_, '_>)) -> Disk {
+pub async fn fresh(work: impl AsyncFnOnce(&World<'_>)) -> Disk {
     let (disk, is_done) = device(Disk::new(), air(), work).await;
     assert!(is_done);
     disk

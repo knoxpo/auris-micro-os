@@ -12,8 +12,9 @@ schema can still change until the security review.
 proof. Until then a device answers Hello and the proof, and refuses everything else. It also sends no state and no telemetry, and gives no
 lease. After the proof every message is [sealed](../proposals/connect-sealing.md), both ways.
 
-**No outside expert has reviewed the proofs or the sealing, so do not rely on them.** Nothing here has
-run on the ESP32, and no phone has tried it. It was tested on a computer and in the emulator, without a radio.
+**No outside expert has reviewed the proofs or the sealing, so do not rely on them.** No real phone has tried
+anything here. It was tested with simulated phones and without the radio: on a computer, in the emulator, and in part
+[on the ESP32](../benchmarks/connect-reconnect-esp32.txt).
 
 ## The schema
 
@@ -93,13 +94,15 @@ loop {
 }
 ```
 
-The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/main.rs). **It has never run on a board.**
+The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/main.rs). It uses `Shared`, [below](#state-and-leases-over-bluetooth).
+**Like this it has never run on a board.** Before it had `Shared`, it started on an ESP32. No phone has connected to it.
 
 - **What a phone may do** is in the schema. `receive` gives the program only what the role of this phone allows. A user who tries a
   command of the owner gets `NotAllowed`.
-- **The door answers** `Prove`, `SetName` and `ForgetOthers`. The program answers `GetDevice`, with `DESK.name()` as the name.
+- **The door answers** `Prove`, `SetName` and `ForgetOthers`. The program answers `GetDevice`, with `DESK.name()` as the name
+  and the same device ID that `Door::open` got. A new phone gets that ID in the proof already, and compares the two.
 - **`button`** opens pairing for 60 seconds. The first phone with the right code is the owner, and all others are users.
-- **`step`** does one piece of the work, and `wait` waits for the next. One piece takes about 0.1 seconds at most, by our estimate. A write
+- **`step`** does one piece of the work, and `wait` waits for the next. On an ESP32, the longest piece took 0.4 seconds. A write
   to flash can take longer.
 - **`reset`** is the factory reset. It ends the connections and removes all phones. `clear` removes the settings of the product. It
   is called again at the next start if the power goes in the middle. Restart the device afterwards.
@@ -117,6 +120,41 @@ The whole program is in [examples/esp32/connect](../examples/esp32/connect/src/m
 - **If the program always has something to send,** it and the phone take turns.
 - **After the end** nothing is left of the connection. A phone that comes back starts from the beginning.
 - **When a phone may pair** is decided by the door. A program with a door does not call `allow_pairing_until`, `know` or `take_new_keys`.
+
+### State and leases over Bluetooth
+
+For state or leases, put a `Shared` beside the desk. All phones use the same one:
+
+```rust
+let shared = Shared::new(messages::State::new(start), Leases::new(messages::LEASES, limits::LEASE_MS));
+shared.set(&Light { mode: Mode::Off, level: 0 })?;     // every record, before a phone can connect
+
+// for each phone, instead of session.next() and session.receive()
+match shared.next(&mut session).await {
+    Next::Message => match shared.receive::<Command>(&mut session) { /* commands of the product */ },
+    /* the rest as above */
+}
+
+// one task, beside the phones
+loop {
+    let end = shared.lease_ended().await;
+    /* bring what end.scope controls into its safe state, before anything else */
+}
+```
+
+`start` is a new random number at each start of the device.
+
+- **`Sync`, `Take` and `Release`** are answered in `receive`. The program does not see them.
+- **`set`** may be called at any time. Each phone that has asked with `Sync` gets the change.
+- **`lease_ended`** gives each end once: by time, given back, or because the connection ended. Until the program has taken it, nobody else gets
+  this lease. **If no task calls it, an output stays on, and nobody can steer any more.**
+- **A command that waited in a queue:** ask `shared.allow(&ticket)` right before doing it.
+- **Call `shared.next` until it gives `Next::Ended`.** If the program drops a session before that, the lease of this phone lasts until its time is
+  up. At the latest it ends when another phone gets the same place, and then that phone can use `Sync` as usual.
+- **With more than two connections,** a phone that comes while two others are there gets its Welcome, but its proof is refused with `Busy`. It
+  does not hold up the others.
+- **If a phone stops listening** to the replies while a change is there for it, the connection ends with `Ended::Broken`. When it comes back, it
+  gets what it missed.
 
 ### Phones that stay silent
 
@@ -179,6 +217,8 @@ match phone.receive::<messages::Command>(message, holds) {
   later has to copy them.
 
 ### State, telemetry and leases
+
+With Bluetooth, [`Shared`](#state-and-leases-over-bluetooth) does this for state and leases. This is what is inside.
 
 These three belong to the device, and not to one phone. All have a fixed size, and get the time from the
 program. The generated code has their types, with the sizes of the schema:
@@ -247,6 +287,9 @@ come. `Joiner::only_sealed` refuses every other frame. If one of them says `Brok
 The role in `Connection::new` is only what Welcome tells the app, and allows nothing.
 
 ## In the app
+
+There is no app yet. [A Mac can play the phone](mac-as-phone.md) for tests with the example `connect`, but that has not run
+over Bluetooth yet.
 
 `crates/protocol/dart` has `auris_protocol.dart`, written by hand, and `auris_messages.dart`, made from the
 schema of Auris. They need no package. `Session` gives each request its number and finds the reply, and
@@ -318,6 +361,6 @@ Over Bluetooth, the `connect` example is 8,736 bytes larger than the same progra
 without reading them, and takes 2,880 bytes more RAM, half of it for each phone. That is
 [also from the build](../benchmarks/connect-over-bluetooth-b8613d3fbd10.txt). That was before the proofs.
 
-With both proofs, stored phones and sealing, the example has 505,536 bytes of program. That is 83,428 more than right before, and 24,696 bytes more RAM. 16,384 of
+With both proofs, stored phones and sealing, the example had 505,536 bytes of program when they were joined. That is 83,428 more than right before, and 24,696 bytes more RAM. 16,384 of
 these are the stack of the thread for the door, and 4,096 that of the thread for the button. [All numbers](../benchmarks/connect-secured-esp32.txt)
 are from the build and the emulator.
