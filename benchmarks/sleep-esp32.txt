@@ -26,10 +26,11 @@ AFTER A LATER CHANGE, commit da2293c93774: a command of the shell holds a wake l
 - scripts/light_sleep_test.sh board: all passed, 46 checks. Only line breaks and one comment changed after it. A
   command of 40 s kept the device awake, got one warning after 30 s, and the device slept again after it. A pin that
   watches for edges is named. 600.000 s by the device were 600.021 s by the computer.
-- scripts/sleep_test.sh board: NOT PASSED. The computer got no output for 14 of the 200 wake-ups in a row, so two
-  checks failed. The device counted all 200 and missed none. Why the output was lost is not known. In the last part,
-  "off", the USB adapter went away from the computer and did not come back, so the run ended there.
-- scripts/schedule_test.sh board and scripts/clock_test.sh board were not run again, because there was no board.
+- scripts/sleep_test.sh board: all passed, 78 checks, in the second run. In the first run the computer got no output
+  for 14 of the 200 wake-ups in a row, so two checks failed. The device counted all 200 and missed none. Why the
+  output was lost is not known. In the part "off" of that run, the USB adapter went away from the computer.
+- scripts/schedule_test.sh board and scripts/clock_test.sh board: NOT RUN AGAIN TO THE END. The USB adapter went
+  away once more, so they stopped without a result. Both passed before this change, and in the emulator after it.
 
 DEEP SLEEP
 - 200 wake-ups in a row, one each 5 seconds. Each came once, by time, with the kept data right. None was missed.
