@@ -91,16 +91,48 @@ pub struct Problem {
     pub text: String,
 }
 
+/// Text of somebody else for a screen. Characters that move the cursor, hide text or turn its
+/// direction become visible, so that nobody can write lines of their own into a list.
+pub fn visible(text: &str) -> String {
+    let hides = |c: char| {
+        let more = [
+            '\u{ad}'..='\u{ad}',
+            '\u{61c}'..='\u{61c}',
+            '\u{180e}'..='\u{180e}',
+            '\u{200b}'..='\u{200f}',
+            '\u{2028}'..='\u{202e}',
+            '\u{2060}'..='\u{206f}',
+            '\u{feff}'..='\u{feff}',
+            '\u{e0000}'..='\u{e007f}',
+        ];
+        c.is_control() || more.iter().any(|range| range.contains(&c))
+    };
+    let mut out = String::new();
+    for c in text.chars() {
+        if hides(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}:", self.file)?;
+        write!(f, "{}:", visible(&self.file))?;
         if let Some(line) = self.line {
             write!(f, "{line}:")?;
         }
         if let Some(code) = self.code {
             write!(f, " {code}:")?;
         }
-        write!(f, " {}", self.text)
+        // The text can have words of a package in it.
+        for (number, line) in self.text.split('\n').enumerate() {
+            let before = if number == 0 { " " } else { "\n" };
+            write!(f, "{before}{}", visible(line))?;
+        }
+        Ok(())
     }
 }
 
@@ -454,4 +486,27 @@ fn board_and_target(board_file: &str, sources: &Sources) -> Result<(File, Target
     };
     let target = Target::read(id, text)?;
     Ok((file, target))
+}
+
+#[cfg(test)]
+mod problem_tests {
+    use super::*;
+
+    #[test]
+    fn words_of_a_package_cannot_control_the_terminal() {
+        let problem = Problem {
+            file: "x\u{1b}".into(),
+            line: None,
+            code: None,
+            text: "no type \u{1b}[2J\u{7}\u{202e}\nnext".into(),
+        };
+        let shown = problem.to_string();
+        assert!(
+            shown
+                .chars()
+                .all(|c| c == '\n' || !c.is_control() && c != '\u{202e}'),
+            "{shown:?}"
+        );
+        assert!(shown.contains("\nnext"), "{shown:?}");
+    }
 }

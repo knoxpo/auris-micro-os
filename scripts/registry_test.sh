@@ -136,6 +136,20 @@ diff "$work/before/Cargo.toml" Cargo.toml | grep '^[<>]' >"$work/diff" || true
 [ "$(cat "$work/diff")" = '> acme-distance = { version = "1.0.0", registry = "auris-private" }' ] ||
   { cat "$work/diff"; fail "Cargo.toml has other changes"; }
 
+# A project whose Auris is from before auris-device: a version 1 driver is added, and no entry is written.
+mkdir -p "$work/old-auris/crates/auris/src"
+printf '[package]\nname = "auris"\nversion = "0.0.1"\nedition = "2024"\n[features]\nesp32 = []\n' >"$work/old-auris/crates/auris/Cargo.toml"
+echo '#![no_std]' >"$work/old-auris/crates/auris/src/lib.rs"
+(cd "$work" && "$auris" new old --profile micro --target esp32-wroom-32 --os-path "$repo")
+(
+  cd "$work/old"
+  sed -i.bak -e "s|path = \"$repo/crates/auris\"|path = \"$work/old-auris/crates/auris\"|" \
+    -e '/^# Drivers from the registry use/,+2d' Cargo.toml
+  rm Cargo.toml.bak Cargo.lock
+  "$auris" add acme-distance
+  grep -qF 'acme-distance = ' Cargo.toml && ! grep -qF auris-device Cargo.toml || { cat Cargo.toml; fail "the old project got an entry"; }
+)
+
 # A sensor made of code, which is always 1234 mm away. The driver from the registry measures with it.
 sed -i.bak 's/^    let mut next = /    measure();\n&/' src/main.rs
 rm src/main.rs.bak
@@ -319,6 +333,31 @@ commit "$work/sensors/wrong"
 unpublished "$work/sensors/wrong" "a board module of auris-wrong does not compile"
 publish "$work/sensors/bh1750"
 publish "$work/sensors/veml7700"
+
+# `auris publish` compiles the board module with the versions that the author has, and takes no newer one.
+helper=$work/helper
+mkdir -p "$helper/src"
+printf '[package]\nname = "auris-helper"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\ndescription = "A test"\npublish = ["auris-private"]\n[package.metadata.auris]\nschema = 1\nkind = "library"\n' >"$helper/Cargo.toml"
+echo '#![no_std]' >"$helper/src/lib.rs"
+echo target >"$helper/.gitignore"
+commit_package "$helper"
+publish "$helper"
+locked=$work/sensors/locked
+cp -R "$work/sensors/bh1750" "$locked"
+rm -rf "$locked/.git" "$locked/target"
+sed -i.bak -e 's/^name = "auris-bh1750"/name = "auris-locked"/' \
+  -e "s|^\[dependencies\]|&\\
+auris-helper = { version = \"1\", registry-index = \"$address\" }|" "$locked/Cargo.toml"
+rm "$locked/Cargo.toml.bak"
+commit_package "$locked"
+sed -i.bak 's/^version = "1\.0\.0"/version = "1.0.1"/' "$helper/Cargo.toml"
+rm "$helper/Cargo.toml.bak"
+echo "fn main() { std::fs::write(\"$work/newest\", \"\").unwrap() }" >"$helper/build.rs"
+commit_package "$helper"
+publish "$helper"
+rm -f "$work/newest"
+publish "$locked"
+[ ! -e "$work/newest" ] || fail "publish ran the build script of a version that the author does not have"
 
 # A newer auris-device than the one of this Auris, and a driver that needs it.
 cp -R "$work/auris" "$work/newer"

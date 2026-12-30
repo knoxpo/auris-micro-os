@@ -14,7 +14,7 @@
 //!
 //! # What is left out
 //! - The sensor can measure longer or shorter, to make up for a dark window in front of it. This
-//!   driver never changes that time, and counts on the one that the sensor has after power on.
+//!   driver does not use that. It sets the time to the one after power on before it measures.
 //! - The sensor has no number that says what it is, so this driver never says `WrongDevice`.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -26,6 +26,9 @@ use auris_device::{
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
 
 const POWER_DOWN: u8 = 0b0000_0000;
+// The two commands that set the time of one measurement to 69, the one after power on.
+const TIME_HIGH: u8 = 0b0100_0010;
+const TIME_LOW: u8 = 0b0110_0101;
 /// Added to the bits of a [`Resolution`]. It measures again and again.
 const CONTINUOUS: u8 = 0b0001_0000;
 /// Added to the bits of a [`Resolution`]. It measures once and then sleeps.
@@ -124,6 +127,14 @@ impl<B: I2c, T: DelayNs + Clock> Bh1750<B, T> {
         sent.map_err(Error::i2c)
     }
 
+    /// Sends the command for a measurement. A sensor keeps its measurement time while it has power, and a
+    /// program before a restart may have changed it. So that is set first.
+    async fn begin(&mut self, mode: u8) -> Result<(), Error> {
+        self.send(TIME_HIGH).await?;
+        self.send(TIME_LOW).await?;
+        self.send(mode | self.options.resolution.bits()).await
+    }
+
     async fn fetch(&mut self) -> Result<Reading<Illuminance>, Error> {
         let mut answer = [0; 2];
         let read = self.bus.read(self.options.address, &mut answer).await;
@@ -161,7 +172,7 @@ impl<B: I2c, T: DelayNs + Clock> LightSensor for Bh1750<B, T> {
     async fn measure_light(&mut self) -> Result<Reading<Illuminance>, Error> {
         let resolution = self.options.resolution;
         self.state = State::Stopped;
-        self.send(ONCE | resolution.bits()).await?;
+        self.begin(ONCE).await?;
         self.clock.delay_ms(resolution.wait_ms()).await;
         self.fetch().await
     }
@@ -170,8 +181,7 @@ impl<B: I2c, T: DelayNs + Clock> LightSensor for Bh1750<B, T> {
 impl<B: I2c, T: DelayNs + Clock> ContinuousLight for Bh1750<B, T> {
     async fn start_light(&mut self) -> Result<(), Error> {
         self.state = State::Failed;
-        self.send(CONTINUOUS | self.options.resolution.bits())
-            .await?;
+        self.begin(CONTINUOUS).await?;
         self.state = self.due();
         Ok(())
     }
@@ -189,7 +199,12 @@ impl<B: I2c, T: DelayNs + Clock> ContinuousLight for Bh1750<B, T> {
         // Until it has the value, so that a call that is dropped here starts the sensor anew.
         self.state = State::Failed;
         let found = self.fetch().await?;
-        self.state = self.due();
+        // A sensor that lost its power answers 0 and measures nothing from then on, and it looks like the
+        // dark. So after a dark value the next call sends the command again.
+        self.state = match found.quality {
+            Quality::AtMost => State::Failed,
+            _ => self.due(),
+        };
         Ok(found)
     }
 

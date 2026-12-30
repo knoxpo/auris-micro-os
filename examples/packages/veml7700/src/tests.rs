@@ -438,6 +438,7 @@ fn another_part_at_the_address_is_noticed_and_gets_nothing() {
         assert_eq!(wait(driver.measure_light()), Err(Error::WrongDevice));
         assert_eq!(wait(driver.start_light()), Err(Error::WrongDevice));
         assert_eq!(wait(driver.next_light()), Err(Error::WrongDevice));
+        assert_eq!(wait(driver.stop_light()), Err(Error::WrongDevice));
         assert!(part.0.borrow().writes.is_empty());
     }
 }

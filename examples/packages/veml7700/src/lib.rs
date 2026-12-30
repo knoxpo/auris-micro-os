@@ -223,12 +223,18 @@ impl<B: I2c, T: DelayNs + Clock> Veml7700<B, T> {
         Ok(u16::from_le_bytes(answer))
     }
 
+    /// Another part at the address must get nothing written to it.
+    async fn check_id(&mut self) -> Result<(), Error> {
+        match self.read(ID).await? as u8 {
+            DEVICE => Ok(()),
+            _ => Err(Error::WrongDevice),
+        }
+    }
+
     /// Looks who answers, sets it up while it is shut down, and wakes it. Returns what `CONFIG` got.
     async fn wake(&mut self) -> Result<u16, Error> {
         let config = self.options.config().ok_or(Error::Unsupported)?;
-        if self.read(ID).await? as u8 != DEVICE {
-            return Err(Error::WrongDevice);
-        }
+        self.check_id().await?;
         // A program before a restart may have turned it on, and it makes the values come later.
         self.write(POWER_SAVING, 0).await?;
         self.write(CONFIG, config | SHUT_DOWN).await?;
@@ -306,6 +312,7 @@ impl<B: I2c, T: DelayNs + Clock> ContinuousLight for Veml7700<B, T> {
     async fn stop_light(&mut self) -> Result<(), Error> {
         self.state = State::Stopped;
         let config = self.options.config().ok_or(Error::Unsupported)?;
+        self.check_id().await?;
         self.write(CONFIG, config | SHUT_DOWN).await
     }
 }

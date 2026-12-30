@@ -64,7 +64,7 @@ cargo update --workspace
 2. It checks the package, and packs it with `cargo package`. This also builds the packed copy on your computer.
 3. It adds the package and its line in the index to the checkout, in one commit.
 
-For a [driver that a board file can name](../../../../../docs/packages.md#drivers-for-board-files), step 2 also writes the call that a board file would lead to, and compiles it against the packed copy. So a type, a name or a class in `Cargo.toml` that the code does not have is refused here, and not in somebody's project. Each option has its default or its first value there. Nothing of the driver runs.
+For a [driver that a board file can name](../../../../../docs/packages.md#drivers-for-board-files), step 2 also writes the call that a board file would lead to, and compiles it against the packed copy, with the versions in your `Cargo.lock`. So a type, a name or a class in `Cargo.toml` that the code does not have is refused here, and not in somebody's project. Each option has its default or its first value there. Nothing of the driver runs.
 
 ```text
 Added acme-pressure 1.0.0 to auris-private

@@ -105,7 +105,7 @@ pub mod light_sensor::v1 {
     pub struct LightLimits {
         pub finest: Illuminance,    // the smallest step there is, not that of every value
         pub most: Illuminance,
-        pub usual_ms: u32,          // for one measurement. No promise
+        pub usual_ms: u32,          // about how long measure_light takes. No promise
     }
 
     /// sensor.light.v1
@@ -590,9 +590,9 @@ without a driver. No program reserves more RAM.
 
 | | Micro | Nano |
 |---|---|---|
-| BH1750 by hand | 52,052 | 47,804 |
-| The first driver, called directly | +20 | +20 |
-| `auris-bh1750` through the board file and the class | +448 | +460 |
+| BH1750 by hand | 52,140 | 47,888 |
+| The first driver, called directly. It does not set the measurement time | -68 | -64 |
+| `auris-bh1750` through the board file and the class | +604 | +620 |
 | VEML7700 by hand | 52,228 | 47,976 |
 | `auris-veml7700` through the board file and the class | +2,132 | +2,144 |
 
@@ -605,6 +605,13 @@ Building added these details. No decision changes with them:
   and says `Restarted` if the sensor forgot them. It turns the power saving modes off, which would make a value come later.
 - A setting that the part cannot have, in a program that makes the driver itself, is `Unsupported`.
 - The packages take `auris-device` from its folder in the repository, and are not in the workspace.
+
+Changed after a review, and the BH1750 sizes above were measured again:
+
+- A BH1750 that lost its power answers 0 and stays shut down. So after a dark value of a continuous measurement, the
+  driver sends the command again.
+- The BH1750 keeps its measurement time while it has power. So the driver sets it before each command.
+- `stop_light` of the VEML7700 driver looks who answers, too, before it writes.
 
 ### Step 4 as built
 
@@ -619,8 +626,10 @@ and in Nano, and as large as when it takes the driver's own type with `part_in_t
 
 | `examples/light.rs` | Micro | Nano |
 |---|---|---|
-| With `auris-bh1750` | 53,792 | 49,520 |
-| With `auris-veml7700` | 55,840 | 51,568 |
+| With `auris-bh1750` | 54,080 | 49,824 |
+| With `auris-veml7700` | 55,808 | 51,536 |
+
+These two rows were measured again after the review, with the drivers from their folders only.
 
 Building added these details. No decision changes with them:
 
@@ -630,6 +639,8 @@ Building added these details. No decision changes with them:
   repository would need the settings for Cargo. Cargo's documentation does not describe `registry-index`: it is what
   Cargo itself writes into a published package.
 - `auris-device` is a package of the kind `library` for this purpose.
+- `auris publish` compiles the board module with the `Cargo.lock` of the driver, so that it takes no newer versions.
+- `auris add` writes no entry into a project whose Auris has no `auris-device`, because Cargo refuses it there.
 
 ## Open decisions
 

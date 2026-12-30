@@ -21,6 +21,8 @@ struct Sensor {
     light: u32,
     /// What a read gets. 0 after power on.
     data: u16,
+    /// The measurement time, 69 after power on. It stays while the sensor has power.
+    time: u8,
     /// The command that runs, and the microseconds until its next result.
     running: Option<(u8, u64)>,
     now_us: u64,
@@ -34,7 +36,7 @@ struct Sensor {
 
 impl Sensor {
     fn lose_power(&mut self) {
-        (self.data, self.running) = (0, None);
+        (self.data, self.running, self.time) = (0, None, 69);
     }
 
     /// The slowest sensor that the datasheet allows.
@@ -55,7 +57,8 @@ impl Sensor {
         } else {
             count
         };
-        count.min(65535) as u16
+        // A longer time counts more.
+        (count * u64::from(self.time) / 69).min(65535) as u16
     }
 
     fn pass(&mut self, mut us: u64) {
@@ -67,7 +70,8 @@ impl Sensor {
             }
             us -= left;
             self.data = self.count(command);
-            self.running = (command & 0x10 != 0).then(|| (command, Self::time_us(command)));
+            let next = Self::time_us(command) * u64::from(self.time) / 69;
+            self.running = (command & 0x10 != 0).then_some((command, next));
         }
     }
 }
@@ -98,10 +102,16 @@ impl I2c for Part {
         }
         match all {
             // It takes one command at a time.
-            [Operation::Write([command])] => {
-                sensor.commands.push(*command);
-                sensor.running = (*command != 0).then(|| (*command, Sensor::time_us(*command)));
-            }
+            [Operation::Write([command])] => match *command {
+                0x40..=0x47 => sensor.time = (sensor.time & 0x1F) | (command << 5),
+                0x60..=0x7F => sensor.time = (sensor.time & 0xE0) | (command & 0x1F),
+                command => {
+                    sensor.commands.push(command);
+                    let time = u64::from(sensor.time);
+                    sensor.running =
+                        (command != 0).then(|| (command, Sensor::time_us(command) * time / 69));
+                }
+            },
             [Operation::Read(to)] => to.copy_from_slice(&sensor.data.to_be_bytes()),
             _ => panic!("the sensor does not know this transfer"),
         }
@@ -130,6 +140,7 @@ fn at(address: u8, resolution: Resolution) -> (Driver, Part) {
         address,
         light: 1_000_000,
         data: 0,
+        time: 69,
         running: None,
         now_us: 0,
         commands: vec![],
@@ -196,7 +207,8 @@ fn measures_once_in_each_resolution_and_waits_the_longest_time() {
         let found = wait(driver.measure_light()).unwrap();
         assert_eq!((found.value.millilux, found.at), (1_000_000, Time(us)));
         assert_eq!(part.0.borrow().commands, [command]);
-        assert_eq!(part.0.borrow().transfers, 2);
+        // The two of the measurement time, the command and the value.
+        assert_eq!(part.0.borrow().transfers, 4);
     }
 }
 
@@ -265,7 +277,7 @@ fn each_failed_transfer_is_reported_and_the_next_call_works() {
         (Overrun, Error::Bus),
         (Other, Error::Bus),
     ] {
-        for (number, waited_us) in [(1, 0), (2, 180_000)] {
+        for (number, waited_us) in [(1, 0), (2, 0), (3, 0), (4, 180_000)] {
             let (mut driver, part) = driver(OneLux);
             part.0.borrow_mut().fails = Some((number, error));
             assert_eq!(wait(driver.measure_light()), Err(said));
@@ -283,7 +295,7 @@ fn after_a_failed_read_the_next_call_sends_the_command_again() {
     wait(driver.start_light()).unwrap();
     wait(driver.next_light()).unwrap();
     // Somebody unplugs the sensor and plugs it in again.
-    part.0.borrow_mut().fails = Some((3, NOBODY));
+    part.0.borrow_mut().fails = Some((5, NOBODY));
     assert_eq!(wait(driver.next_light()), Err(Error::NoAnswer));
     part.0.borrow_mut().lose_power();
     assert_eq!(value(wait(driver.next_light())), (1_000_000, Quality::Good));
@@ -291,12 +303,29 @@ fn after_a_failed_read_the_next_call_sends_the_command_again() {
 }
 
 #[test]
-fn a_short_loss_of_power_looks_like_the_dark_as_the_text_says() {
+fn a_short_loss_of_power_looks_like_the_dark_once_and_then_it_measures_again() {
     let (mut driver, part) = driver(OneLux);
     wait(driver.start_light()).unwrap();
     part.0.borrow_mut().lose_power();
     assert_eq!(value(wait(driver.next_light())), (2_500, Quality::AtMost));
-    assert_eq!(value(wait(driver.measure_light())).0, 1_000_000);
+    for _ in 0..2 {
+        assert_eq!(value(wait(driver.next_light())), (1_000_000, Quality::Good));
+    }
+    assert_eq!(part.0.borrow().commands, [0x10, 0x10]);
+}
+
+#[test]
+fn a_measurement_time_that_was_left_in_the_sensor_is_set_back() {
+    // The chip started again, and the sensor kept what the program before had set.
+    for time in [31, 254] {
+        let (mut driver, part) = driver(OneLux);
+        part.0.borrow_mut().time = time;
+        assert_eq!(value(wait(driver.measure_light())).0, 1_000_000);
+        part.0.borrow_mut().time = time;
+        wait(driver.start_light()).unwrap();
+        assert_eq!(value(wait(driver.next_light())).0, 1_000_000);
+        assert_eq!(part.0.borrow().time, 69);
+    }
 }
 
 #[test]

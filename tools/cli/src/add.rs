@@ -188,10 +188,20 @@ fn add(
         (address, _) => address.ok(),
     };
     let before = Files::read(folder)?;
-    let copy = Copy::new(folder, &before, address.as_deref(), work)?;
+    let copy = Copy::new(folder, &before, work)?;
 
     ui::step(1, 2, "what comes along, in a copy of the project");
-    let known = metadata(folder, &copy.manifest, Systems::Used)?;
+    let mut known = metadata(folder, &copy.manifest, Systems::Used)?;
+    // An Auris from before device classes has no auris-device, and Cargo refuses an entry for it.
+    let has_device = list(&known, "packages").any(|p| text(p, "name") == device_crate::NAME);
+    let added = address
+        .as_deref()
+        .filter(|_| has_device)
+        .and_then(|address| device_crate::with_entry(&before.manifest, address));
+    if let Some(added) = added {
+        copy.write(folder, &added)?;
+        known = metadata(folder, &copy.manifest, Systems::Used)?;
+    }
     let known_lock = copy.locked()?;
     let manifest = read(&copy.manifest)?;
     let cannot = format!("Cargo cannot add {}", request.name);
@@ -372,27 +382,12 @@ struct Copy {
 }
 
 impl Copy {
-    /// `address` is that of the private registry. The copy gets the entry for `auris-device` for it.
-    fn new(
-        project: &Path,
-        files: &Files,
-        address: Option<&str>,
-        work: &Path,
-    ) -> Result<Self, Failure> {
+    fn new(project: &Path, files: &Files, work: &Path) -> Result<Self, Failure> {
         check_workspace(project)?;
-        let shown = project.join(MANIFEST);
-        let added = address.and_then(|a| device_crate::with_entry(&files.manifest, a));
-        let mut manifest: DocumentMut = added
-            .as_deref()
-            .unwrap_or(&files.manifest)
-            .parse()
-            .map_err(|e| Failure::failed(format!("cannot read {}: {e}", shown.display())))?;
-        let has_members = change_for_copy(&mut manifest, project);
         let folder = work.join("project");
         let write = || {
             fs::create_dir(&folder)?;
             fs::write(folder.join("lib.rs"), "")?;
-            fs::write(folder.join(MANIFEST), toml(&manifest))?;
             match &files.lock {
                 Some(lock) => fs::write(folder.join(LOCKFILE), lock),
                 None => Ok(()),
@@ -400,10 +395,25 @@ impl Copy {
         };
         write()
             .map_err(|e| Failure::failed(format!("cannot write to {}: {e}", folder.display())))?;
-        Ok(Self {
+        let mut copy = Self {
             manifest: folder.join(MANIFEST),
-            has_members,
-        })
+            has_members: false,
+        };
+        copy.has_members = copy.write(project, &files.manifest)?;
+        Ok(copy)
+    }
+
+    /// Writes the copy of this Cargo.toml of the project. Returns whether the workspace has other packages.
+    fn write(&self, project: &Path, manifest: &str) -> Result<bool, Failure> {
+        let shown = project.join(MANIFEST);
+        let mut manifest: DocumentMut = manifest
+            .parse()
+            .map_err(|e| Failure::failed(format!("cannot read {}: {e}", shown.display())))?;
+        let has_members = change_for_copy(&mut manifest, project);
+        fs::write(&self.manifest, toml(&manifest)).map_err(|e| {
+            Failure::failed(format!("cannot write {}: {e}", self.manifest.display()))
+        })?;
+        Ok(has_members)
     }
 
     fn locked(&self) -> Result<HashSet<Locked>, Failure> {

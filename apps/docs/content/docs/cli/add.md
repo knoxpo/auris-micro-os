@@ -77,6 +77,8 @@ A driver for a [kind of device](../drivers/device-classes.md) depends on `auris-
 auris-device = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v..." }
 ```
 
+An Auris from before the kinds of devices has no `auris-device`. Its projects get no entry. A driver that needs the package is refused there, with the advice to update Auris.
+
 If a driver needs a newer `auris-device` than your Auris has, `auris add` says to update Auris, and changes nothing. A program does not add `auris-device`: it uses it as `auris::device`.
 
 ## What it refuses

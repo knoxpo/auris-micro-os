@@ -16,7 +16,8 @@ pub struct LightLimits {
     pub finest: Illuminance,
     /// The end of the range.
     pub most: Illuminance,
-    /// How long one measurement usually takes. It is no promise.
+    /// About how long `measure_light` takes. A driver gives the longest time that it waits, so most values
+    /// come no later. It is no promise, because the bus and other threads take time too.
     pub usual_ms: u32,
 }
 

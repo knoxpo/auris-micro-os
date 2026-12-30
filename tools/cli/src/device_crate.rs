@@ -53,6 +53,18 @@ fn expected(manifest: &Document<String>) -> Option<Place> {
         let workspace = manifest.get("workspace")?.as_table_like()?;
         found = auris(workspace.get("dependencies"))?;
     }
+    // A [patch] that puts another auris in this one's place says where it really comes from.
+    if let Some(git) = found.get("git").and_then(Item::as_str) {
+        let patch = manifest.get("patch").and_then(Item::as_table_like);
+        let trim = |url: &str| url.trim_end_matches('/').to_owned();
+        let patched = patch.and_then(|patch| {
+            let mut sources = patch.iter();
+            sources.find_map(|(source, packages)| {
+                (trim(source) == trim(git)).then(|| auris(Some(packages)))?
+            })
+        });
+        found = patched.unwrap_or(found);
+    }
     let mut place = place(found);
     if let Some(path) = place.get_mut("path") {
         // From <repository>/crates/auris to <repository>/crates/device.
@@ -207,6 +219,13 @@ fn second_copy(metadata: &Value, folder: &Path, manifest: &str) -> Option<String
             places.join(" and ")
         ));
     };
+    // Auris brings its own. So with only one, this Auris is from before there was auris-device.
+    if copies.len() == 1 {
+        let wanted = visible(text(copy, "version"));
+        return Some(format!(
+            "a package needs {NAME} {wanted}, and this Auris does not have {NAME}. Update Auris, or use an older version of the package"
+        ));
+    }
     let source = text(copy, "source");
     let address = source.strip_prefix("registry+").unwrap_or(source);
     let users: Vec<_> = list(metadata, "packages")
@@ -312,6 +331,19 @@ mod tests {
         assert!(wrong_entries(Path::new("/p"), &slash).is_empty());
     }
 
+    #[test]
+    fn a_patch_of_auris_says_where_it_comes_from() {
+        let local = format!(
+            "{GIT}[patch.\"https://example.com/auris/\"]\nauris = {{ path = \"/os/crates/auris\" }}\nauris-device = {{ path = \"/os/crates/device\" }}\n[patch.\"a\"]\nauris-device = {{ path = \"/os/crates/device\" }}\n"
+        );
+        assert_eq!(wrong_entries(Path::new("/p"), &local), []);
+        let added = with_entry(&local, ADDRESS).unwrap();
+        assert!(
+            added.ends_with("auris-device = { path = \"/os/crates/device\" }\n"),
+            "{added}"
+        );
+    }
+
     fn metadata(copies: &[(&str, &str)]) -> Value {
         let mut packages: Vec<_> = copies
             .iter()
@@ -349,8 +381,12 @@ mod tests {
         );
         let newer = said(&two, &with_entry(GIT, ADDRESS).unwrap()).unwrap();
         assert!(newer.contains("Update Auris"), "{newer}");
-        // One copy, but from the registry: then Auris has none that fits.
-        assert!(said(&[(ADDRESS, "0.2.0")], GIT).is_some());
+        // One copy, but from the registry: then Auris has none, and no line in Cargo.toml would help.
+        let old = said(&[(ADDRESS, "0.2.0")], GIT).unwrap();
+        assert!(
+            old.contains("Update Auris") && !old.contains("[patch"),
+            "{old}"
+        );
         let others = said(&[(git, "0.1.0"), ("", "0.1.0")], GIT).unwrap();
         assert!(others.contains("two copies"), "{others}");
         assert!(needs_entry(&metadata(&[]), ADDRESS));

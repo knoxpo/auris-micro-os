@@ -60,9 +60,11 @@ async fn is_dark(bus: impl I2c, clock: impl DelayNs + Clock) -> Result<bool, Err
 
 ## Good to know
 
-- **A sensor that loses its power for a moment between two values of a continuous measurement can answer 0.** The
-  driver then says `AtMost`, as in the dark. The sensor does not tell the two apart. `measure_light` starts anew each
-  time, so use that if the power is not sure.
+- **A sensor that loses its power for a moment between two values of a continuous measurement answers 0.** The driver
+  then says `AtMost` once, as in the dark, because the sensor does not tell the two apart. After each `AtMost` value the
+  next call sends the command again and waits the full time, so the values come back.
+- The sensor keeps its measurement time while it has power, also when the chip starts again. So the driver sets it to
+  the value after power on before it measures.
 - The sensor has no number that says what it is. So another device at the same address is not noticed, and this driver
   never says `WrongDevice`.
 - The datasheet allows the sensor to be 20 % off at 1,000 lx. A window in front of it takes away light too, and the

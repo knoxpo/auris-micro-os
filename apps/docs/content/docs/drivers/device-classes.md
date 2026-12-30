@@ -203,12 +203,12 @@ The two light sensors, measured the same day. Each program reads one value and p
 
 | Flash of the whole program | Micro | Nano |
 |---|---|---|
-| BH1750 by hand | 52,052 | 47,804 |
-| The first driver for it, without the class | +20 | +20 |
-| `auris-bh1750` from the board file | +448 | +460 |
+| BH1750 by hand | 52,140 | 47,888 |
+| The first driver for it, without the class | -68 | -64 |
+| `auris-bh1750` from the board file | +604 | +620 |
 | VEML7700 by hand | 52,228 | 47,976 |
 | `auris-veml7700` from the board file | +2,132 | +2,144 |
 
-No program reserves more RAM. On the stack, one measurement takes about 128 bytes more with the BH1750 and 272 with the VEML7700, without what the bus takes below.
+The first driver is smaller than the program by hand because it does not set the measurement time of the BH1750, which is two transfers. No program reserves more RAM. On the stack, one measurement takes about 128 bytes more with the BH1750 and 272 with the VEML7700, without what the bus takes below.
 
 The [proposal](../../../../../proposals/device-classes.md) says what comes next: the packages in the registry, an RGB LED and a strip.

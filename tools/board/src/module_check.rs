@@ -69,18 +69,19 @@ impl Package {
             })
             .collect();
         let (result, last) = match traits.is_empty() {
-            true => (String::new(), "let _ = driver;"),
-            false => (format!(" -> impl {}", traits.join(" + ")), "driver"),
+            true => (String::new(), "let _ = __driver;"),
+            false => (format!(" -> impl {}", traits.join(" + ")), "__driver"),
         };
+        // The names with __ are none that a binding can have, because that starts with a letter.
         let device = &module.device;
         Some(format!(
             "#![no_std]
 pub fn board_module({parameters}
-    clock: impl ::embedded_hal_async::delay::DelayNs + ::auris_device::Clock,
+    __clock: impl ::embedded_hal_async::delay::DelayNs + ::auris_device::Clock,
 ){result} {{
-    let driver: ::{crate_name}::{device}<{types}> = ::{crate_name}::{device}::new(
+    let __driver: ::{crate_name}::{device}<{types}> = ::{crate_name}::{device}::new(
         ::{crate_name}::Bind {{{wires} }},
-        clock,
+        __clock,
         ::{crate_name}::Options {{{options} }},
     );
     {last}
@@ -112,6 +113,8 @@ type = "i2c"
 addresses = [0x40, 0x41]
 [package.metadata.auris.bind.enable]
 type = "gpio-output"
+[package.metadata.auris.bind.clock]
+type = "gpio-output"
 [package.metadata.auris.options.leds]
 type = "size"
 min = 1
@@ -129,8 +132,10 @@ one_of = [25, 50]
         for part in [
             "bus: impl ::embedded_hal_async::i2c::I2c,",
             "enable: impl ::embedded_hal::digital::OutputPin,",
-            "::acme_x::Strip<_, _, _, 60>",
-            "::acme_x::Bind { bus, enable, }",
+            "::acme_x::Strip<_, _, _, _, 60>",
+            "\n    clock: impl ::embedded_hal::digital::OutputPin,",
+            "\n    __clock: impl ::embedded_hal_async::delay::DelayNs",
+            "::acme_x::Bind { bus, enable, clock, }",
             "address: 0x40, order: ::acme_x::Order::RedFirst, exposure_ms: 25,",
             "-> impl ::auris_device::light::v1::Lights<Value = ::auris_device::light::v1::Rgb> {",
         ] {

@@ -344,32 +344,7 @@ fn cannot_pack(name: &str) -> Failure {
     ))
 }
 
-/// Text of somebody else for a screen. Characters that move the cursor, hide text or turn its
-/// direction become visible, so that nobody can write lines of their own into a list.
-pub fn visible(text: &str) -> String {
-    let hides = |c: char| {
-        let more = [
-            '\u{ad}'..='\u{ad}',
-            '\u{61c}'..='\u{61c}',
-            '\u{180e}'..='\u{180e}',
-            '\u{200b}'..='\u{200f}',
-            '\u{2028}'..='\u{202e}',
-            '\u{2060}'..='\u{206f}',
-            '\u{feff}'..='\u{feff}',
-            '\u{e0000}'..='\u{e007f}',
-        ];
-        c.is_control() || more.iter().any(|range| range.contains(&c))
-    };
-    let mut out = String::new();
-    for c in text.chars() {
-        if hides(c) {
-            out.extend(c.escape_unicode());
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
+pub use auris_board::visible;
 
 pub fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
@@ -586,6 +561,13 @@ fn check_board_module(
         fs::write(folder.join("Cargo.toml"), text_of_check)
     };
     write().map_err(|e| Failure::failed(format!("cannot write to {}: {e}", folder.display())))?;
+    // The versions that the author has. Cargo keeps them, and only adds what is missing. Without this it
+    // would take the newest, and run their build scripts.
+    let lock = copy.join("Cargo.lock");
+    if lock.is_file() {
+        fs::copy(&lock, folder.join("Cargo.lock"))
+            .map_err(|e| Failure::failed(format!("cannot write to {}: {e}", folder.display())))?;
+    }
     let mut cargo = toolchain::cargo()?;
     cargo.current_dir(&folder).stdout(Stdio::null());
     cargo.arg("check");
