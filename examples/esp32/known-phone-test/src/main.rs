@@ -22,7 +22,7 @@ use auris_storage::{Area, Key, Layout, Owner, SYSTEM_OWNERS, Storage};
 use sha2::block_api::compress256;
 
 const VALUES: &str = include_str!("../../../../crates/pairing/tests/known_phone.txt");
-const BOND: [u8; 47] = *b"These are the 47 bytes of a stored radio key. ";
+const BOND: [u8; 47] = *b"These were the 47 bytes of a stored radio key. ";
 const NEW_BOND: [u8; 47] = *b"And these are 47 newer ones, which stay hidden.";
 
 const SECTOR: usize = 1024;
