@@ -542,7 +542,17 @@ the results of step 2.
 4. **Gate:** all rows for step 1 below pass on the board, and programs without the feature are the same to the byte.
    **Not met yet.** A core 1 that hangs with its interrupts masked is only noticed at the next flash window, because the supervisor is open, and
    so is point 1. The other rows [pass](#tests), and a chip with one core is not here. 30 of 31 programs without the feature are the same to the byte.
-   The last one, `radio-start`, got new lines in its own source, so only the line numbers for its panics differ.
+   The last one, `radio-start`, differs only by changes in its own source.
+
+**What step 1 still needs:**
+
+| Missing | What it would take |
+|---|---|
+| The supervisor's signal to core 1. Without it, a core 1 that hangs with its interrupts masked is only noticed at the next flash window | Core 0 sends core 1 a signal each second, and its handler answers, as for a flash window. No answer in time: the record "core 1 does not answer", and a reset. A check in `second-core-test`, then in the emulator and on the board. To decide: whether it runs whenever core 1 does, as the repair of fault 3.15, or only with the [supervisor](../apps/docs/content/docs/sdk/supervisor.md) of the program. It would not notice a loop with interrupts on |
+| Point 1, the registers compared with the reference manual | The manual, which was not read. Then each register and bit of [How the chip does it](#how-the-chip-does-it) that step 1 uses, one by one |
+| The row for a chip with one core on the board | Such a chip. Without one, the proof is the test on the computer and the emulator with changed fuses |
+
+Fault 3.15 never came, so its repair stays unproven. That is not a row that fails: the row asks to try.
 
 **Step 2: threads with a fixed core.**
 
