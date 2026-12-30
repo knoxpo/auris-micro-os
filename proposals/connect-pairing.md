@@ -1079,7 +1079,7 @@ restart, `ForgetOthers` does not.
 
 - **The outside review.**
 - **A run with a phone and the radio.** The example `connect` is ready for it, with a label that is printed in the source. A Mac can
-  play the phone [with a test tool](../docs/mac-as-phone.md), which has not run over Bluetooth yet.
+  play the phone [with a test tool](../docs/mac-as-phone.md), which has not passed over Bluetooth yet.
 - **The app.** Only the phones of the tests know the other side.
 - **`scrypt` and the factory data.** A program has to bring the record of its label code itself.
 - **Flash beside the radio.** The emulator has no radio, so nobody has seen both at once with this code.
