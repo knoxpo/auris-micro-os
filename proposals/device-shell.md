@@ -550,7 +550,7 @@ of flash together, with the text formatting that they bring.
 |---|---|---|---|---|
 | Flash, in a program that has nothing else on the cable | 13,712 bytes. In `nano`, 16,288 | 67,792 bytes. In `nano`, 70,384 | 68,624 bytes. In `nano`, 71,200 | 240 bytes. In `nano`, 2,192 |
 | Flash, beside updates | 10,896 bytes | 15,664 bytes | Not measured | 16 bytes |
-| Stack, in a thread of its own, in the emulator | 3,056 of 6,144 bytes. With 4,096, only 16 more could be used, because a quarter has to stay free | | 6,416 of 16,384 bytes, with commands of the program | |
+| Stack, in a thread of its own, in the emulator | 3,072 of 6,144 bytes. With 4,096, only 16 more could be used, because a quarter has to stay free | | 6,416 of 16,384 bytes, with commands of the program | |
 | Stack, beside updates, in the emulator | 10,256 of 16,384 bytes | 10,144 of 16,384 bytes | Not measured | |
 
 - **The goals for the development build still hold:** 14 KiB in `micro`, 16 KiB in `nano` with 96 bytes left, and

@@ -264,7 +264,7 @@ This is without a command of your own, and in a signed release with `look` only 
 
 ### Stack
 
-In the emulator and on the ESP32, the built-in commands used 3,056 of the 6,144 bytes of the stack, and 6,416 of the 16,384 in a signed release. A command of yours has room for about 1.5 KiB, for its arrays and everything that it calls. That leaves a quarter of the stack free. With an array of 1,536 bytes in a command that prints, the test went to 3,168. `threads` shows how much was used.
+In the emulator and on the ESP32, the built-in commands used at most 3,072 of the 6,144 bytes of the stack, and 6,416 of the 16,384 in a signed release. A command of yours has room for about 1.5 KiB, for its arrays and everything that it calls. That leaves a quarter of the stack free. With an array of 1,536 bytes in a command that prints, the test went to 3,168. `threads` shows how much was used.
 
 If it needs more, add to `shell::STACK`:
 
