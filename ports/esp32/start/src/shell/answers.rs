@@ -124,23 +124,29 @@ mod kind {
         access: &'a Access,
         /// Those for updates. They open no shell.
         others: &'a Keys,
+        /// When the last random bytes were made, in microseconds since the start.
+        #[cfg(feature = "clock")]
+        random: u64,
     }
 
     impl<'a> Running<'a> {
         pub fn new(access: &'a Access, others: &'a Keys, commands: &'static Commands) -> Self {
-            let groups = if cfg!(feature = "shell-control") {
-                Groups::LOOK_AND_CONTROL
-            } else {
-                Groups::LOOK
+            let groups = match (cfg!(feature = "shell-control"), cfg!(feature = "clock")) {
+                (false, false) => Groups::LOOK,
+                (true, false) => Groups::LOOK_AND_CONTROL,
+                (false, true) => Groups::LOOK_AND_TIME,
+                (true, true) => Groups::ALL,
             };
             Self {
                 shell: SignedShell::new(access.product(), groups, commands),
                 access,
                 others,
+                #[cfg(feature = "clock")]
+                random: 0,
             }
         }
 
-        /// Nothing sets the time without a signature, so this asks nobody for it. `auris ota sign` refuses a
+        /// Only the command `time` sets the time, with a signature. So this asks nobody for it. `auris ota sign` refuses a
         /// program that does.
         #[cfg(feature = "clock")]
         pub fn turn(&mut self, _: &ThreadCx) {}
@@ -158,6 +164,10 @@ mod kind {
                 },
                 access: self.access,
                 others: self.others,
+                #[cfg(feature = "clock")]
+                random: &mut self.random,
+                #[cfg(feature = "clock")]
+                arrived: cx.now().as_micros(),
             };
             self.shell
                 .take(input, cx, &mut chip, &mut |bytes| send(cx, &stopped, bytes));
@@ -170,10 +180,20 @@ mod kind {
         chip: Chip<'a>,
         access: &'a Access,
         others: &'a Keys,
+        #[cfg(feature = "clock")]
+        random: &'a mut u64,
+        /// When this input came, before the check of its signature.
+        #[cfg(feature = "clock")]
+        arrived: u64,
     }
 
     impl Guard for Locked<'_> {
         fn random(&mut self) -> Option<[u8; RANDOM_LEN]> {
+            // Before they are there, so that nothing is signed earlier than this.
+            #[cfg(feature = "clock")]
+            {
+                *self.random = self.chip.cx.now().as_micros();
+            }
             let mut bytes = [0; RANDOM_LEN];
             random(self.chip.cx, &mut bytes).ok()?;
             Some(bytes)
@@ -230,6 +250,11 @@ mod kind {
         #[cfg(any(feature = "sleep", feature = "clock"))]
         fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
             self.chip.power(out)
+        }
+
+        #[cfg(feature = "clock")]
+        fn set_time(&mut self, millis: u64, out: &mut dyn core::fmt::Write) -> auris_shell::Result {
+            crate::clock::signed(millis, *self.random, self.arrived, out)
         }
     }
 }

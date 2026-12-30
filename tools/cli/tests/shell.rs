@@ -17,9 +17,10 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::{self, JoinHandle, sleep},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use auris_clock::{Answer, Change, Clock, Moment, Reading, Source, Utc, What};
 use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
@@ -105,6 +106,7 @@ struct Hardware {
     /// Counts up, so that each session gets others. None is a chip without a noise source.
     random: Option<u8>,
     checks: usize,
+    clock: Clock,
 }
 
 impl Guard for Hardware {
@@ -191,6 +193,34 @@ impl Device for Hardware {
         };
         auris_shell::power(out, sleep, 0, |each| each("calibration", 14_000, 120_000))
     }
+
+    fn set_time(&mut self, millis: u64, out: &mut dyn std::fmt::Write) -> auris_shell::Result {
+        let at = Moment {
+            since_start: self.now,
+            slept: 0,
+        };
+        let before = self.clock.now(at);
+        let reading = Reading {
+            utc: Utc::from_millis(millis),
+            taken: self.now,
+            within_ms: 1500,
+            source: Source::Computer,
+        };
+        let what = match self.clock.offer(reading, at) {
+            Ok(Change::First) => What::First,
+            Ok(Change::Corrected) => What::Corrected,
+            Ok(Change::Kept) => What::Kept,
+            Ok(Change::Jumped(_)) => What::Jumped,
+            Err(_) => return Err(auris_clock::REFUSED.into()),
+        };
+        let answer = Answer {
+            what,
+            before,
+            now: self.clock.now(at),
+            within_ms: 1500,
+        };
+        Ok(writeln!(out, "{answer}")?)
+    }
 }
 
 struct Chip {
@@ -245,6 +275,7 @@ impl Chip {
                 keys: Vec::new(),
                 random: Some(0),
                 checks: 0,
+                clock: Clock::UNKNOWN,
             },
             levels: Levels::default(),
             line: Reader::new(),
@@ -278,6 +309,14 @@ impl Chip {
         let mut chip = Self::with_apps();
         chip.hardware.keys = vec![(2, signer().1.clone())];
         chip.signed = Some(Self::signed(APPS));
+        chip
+    }
+
+    /// The same with a clock.
+    fn release_with_clock() -> Self {
+        let mut chip = Self::release();
+        let shell = SignedShell::new("lamp", Groups::LOOK_AND_TIME, NONE);
+        chip.signed = Some((shell, Reader::new()));
         chip
     }
 
@@ -1445,6 +1484,92 @@ fn a_restart_in_the_middle_of_a_command_is_no_success() {
     });
     let output = run(command(&device.board, &["x"]));
     assert_ends(&output, 3, "", "nobody knows if it ended");
+}
+
+fn time_set(board: &Running, args: &[&str]) -> Output {
+    board.board.unlock();
+    let mut command = auris(Path::new("/"));
+    command.env("AURIS_HOME", &signer().0).env("PATH", "");
+    command.args(["time", "set", "--port", &board.board.name]);
+    command.args(args);
+    run(command)
+}
+
+/// `auris time set` sees by itself that this shell wants a signature, and signs as `auris shell` does.
+#[test]
+fn the_owner_of_a_release_sets_its_time() {
+    let board = Running::new(Chip::release_with_clock());
+    let time = |board: &Running| {
+        let at = Moment {
+            since_start: board.chip().hardware.now,
+            slept: 0,
+        };
+        let clock = board.chip().hardware.clock;
+        clock.now(at).map(|utc| utc.as_millis())
+    };
+    let foreign = signer().0.join("keys/foreign.key").display().to_string();
+    let output = time_set(&board, &["--key", &foreign]);
+    assert_ends(&output, 1, "", "does not take this key for its shell");
+    let output = time_set(&board, &["--key", "/nobody.key"]);
+    assert_ends(&output, 1, "", "cannot read the private key");
+    assert_eq!(time(&board), None);
+
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let output = time_set(&board, &["--json"]);
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    assert_eq!(json["what"], "first", "{json}");
+    assert_eq!(json["within_ms"], 1500, "{json}");
+    assert!(json["before_ms"].is_null(), "{json}");
+    let set = json["now_ms"].as_u64().unwrap();
+    assert!((since.as_millis()..=after.as_millis()).contains(&set.into()));
+    assert_eq!(time(&board), Some(set));
+    let output = time_set(&board, &[]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(text(&output.stdout).starts_with("The device already has the right time, 20"));
+    // Whatever was signed is over once `auris` has ended.
+    let before = board.chip().requests;
+    let output = board.run(&["time 1"]);
+    let refused = "the clock takes no time before 2026 or after 2099";
+    assert_ends(&output, 1, "", refused);
+    assert_eq!(board.chip().requests, before + 4);
+    assert_eq!(time(&board), Some(set));
+}
+
+#[test]
+fn a_release_without_a_clock_or_a_shell_gets_no_time() {
+    let board = Running::new(Chip::release());
+    let output = time_set(&board, &[]);
+    assert_ends(&output, 1, "", "has no clock. It needs [services.clock]");
+    let mut chip = Chip::release();
+    chip.has_none = true;
+    let output = time_set(&Running::new(chip), &[]);
+    assert_ends(&output, 3, "", "no clock answers on");
+}
+
+/// The time is set once, and `auris` says so, or that nobody knows.
+#[test]
+fn the_time_is_set_whatever_happens_to_a_frame() {
+    let cases: Vec<_> = (0..8).flat_map(|at| FATES.map(|fate| (at, fate))).collect();
+    all(cases.len(), |number| {
+        let (at, fate) = cases[number];
+        for to_device in [true, false] {
+            let mut chip = Chip::release_with_clock();
+            if to_device {
+                chip.to_device = (at, fate);
+            } else {
+                chip.to_computer = (at, fate);
+            }
+            let board = Running::new(chip);
+            let output = time_set(&board, &[]);
+            let was_lost = text(&output.stderr).contains("its answer got lost");
+            assert!(
+                output.status.success() || was_lost && !to_device,
+                "{at} {fate:?} {to_device}: {output:?}"
+            );
+            assert!(board.chip().hardware.clock.is_known());
+        }
+    });
 }
 
 /// The key has the name of the program, and `auris` finds it by that.

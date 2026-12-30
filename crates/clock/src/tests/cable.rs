@@ -73,3 +73,37 @@ fn a_program_that_takes_the_time_has_a_mark() {
     assert!(!image(&[b"abc", b"AurisClock", b"\x01AurisShell\x01"]));
     assert!(image(&[b"abc", &crate::OPEN, b"abc"]));
 }
+
+/// The command `time` prints this, and `auris time set` reads it.
+#[test]
+fn an_answer_is_a_line_too() {
+    let utc = |millis| Some(Utc::from_millis(millis));
+    let jumped = Answer {
+        what: What::Jumped,
+        before: utc(1_767_225_600_000),
+        now: utc(1_767_229_200_000),
+        within_ms: 1480,
+    };
+    let line = "jumped: from 1767225600000 to 1767229200000, within 1480 ms";
+    assert_eq!(std::format!("{jumped}"), line);
+    let first = Answer {
+        what: What::First,
+        before: None,
+        now: utc(u64::MAX),
+        within_ms: u32::MAX,
+    };
+    for answer in [jumped, first] {
+        assert_eq!(Answer::parse(&std::format!("{answer}")), Some(answer));
+    }
+    for length in 0..line.len() {
+        assert_eq!(Answer::parse(&line[..length]), None, "{length}");
+    }
+    for bad in [
+        "leapt: from 1 to 2, within 3 ms",
+        "first: from -1 to 2, within 3 ms",
+        "first: from 1 to 2, within 4294967296 ms",
+        "first: from 1 to 2, within 3 ms\nfirst: from 1 to 2, within 3 ms",
+    ] {
+        assert_eq!(Answer::parse(bad), None, "{bad}");
+    }
+}

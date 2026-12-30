@@ -1217,12 +1217,13 @@ fn a_program_that_is_one_app_has_its_commands_beside_the_built_in_ones() {
     assert_eq!((app.as_str(), name.as_str()), ("", "level"));
 }
 
-/// The longest description of a command, and as many commands as there can be.
+/// The longest description of a command, and as many commands as there can be. One place is left for `time`, which only
+/// a release can have.
 #[test]
 fn the_longest_list_arrives() {
     let text = |length: usize| &*Box::leak("x".repeat(length).into_boxed_str());
     let run = |_: &dyn Any, a: Arguments| a.end().map(|_| Ok(()));
-    let commands: Vec<_> = (0..255 - usize::from(COUNT))
+    let commands: Vec<_> = (0..254 - usize::from(COUNT))
         .map(|number| {
             let name = &*Box::leak(format!("command-{number:03}").into_boxed_str());
             Command::new(name, text(40), text(MAX_COMMAND - 40 - name.len()), run)
@@ -1232,8 +1233,8 @@ fn the_longest_list_arrives() {
     let apps = Box::leak(Box::new([&*app]));
     let mut device = Running::with(Box::leak(Box::new(Commands::new(apps))));
     let opened = device.ask(1, Request::Open { session: 1 });
-    assert!(matches!(opened[..], [Answer::Opened(_, _, 255, _)]));
-    for command in COUNT..255 {
+    assert!(matches!(opened[..], [Answer::Opened(_, _, 254, _)]));
+    for command in COUNT..254 {
         let answer = device.ask(2, Request::List { command });
         let [Answer::Command([app, name, _, _])] = &answer[..] else {
             panic!("{answer:?}");

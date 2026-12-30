@@ -10,6 +10,10 @@
 //! The device sends the second one as an answer, and once by itself when it begins to listen, with the number
 //! 0. So a computer that only listens knows that the time is wanted, and sends nothing to a program that
 //! does not know what to do with it.
+//!
+//! The shell of a release takes no such frame. Its command `time` prints an [`Answer`] as text.
+
+use core::fmt;
 
 use auris_link::{Frame, NoRoom, encode, room};
 
@@ -21,6 +25,9 @@ const REQUEST_LEN: usize = 8;
 const ANSWER_LEN: usize = 21;
 /// The longest frame of the device.
 pub const MAX_ANSWER: usize = room(ANSWER_LEN);
+
+/// Why a device refuses a time.
+pub const REFUSED: &str = "the clock takes no time before 2026 or after 2099";
 
 /// What the device did with the time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +45,28 @@ pub enum What {
     Jumped = 4,
     /// It does not take this time, which is before 2026 or after 2099.
     Refused = 5,
+}
+
+impl What {
+    const ALL: [Self; 6] = [
+        Self::Wants,
+        Self::First,
+        Self::Corrected,
+        Self::Kept,
+        Self::Jumped,
+        Self::Refused,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Wants => "wants",
+            Self::First => "first",
+            Self::Corrected => "corrected",
+            Self::Kept => "kept",
+            Self::Jumped => "jumped",
+            Self::Refused => "refused",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,25 +103,43 @@ impl Answer {
     }
 
     pub fn read(frame: &Frame) -> Option<Self> {
-        const ALL: [What; 6] = [
-            What::Wants,
-            What::First,
-            What::Corrected,
-            What::Kept,
-            What::Jumped,
-            What::Refused,
-        ];
         let bytes = <&[u8; ANSWER_LEN]>::try_from(frame.message).ok()?;
         let time = |at: usize| {
             let millis = u64::from_le_bytes(core::array::from_fn(|i| bytes[at + i]));
             (millis != 0).then(|| Utc::from_millis(millis))
         };
-        let what = *ALL.get(usize::from(bytes[0]))?;
+        let what = *What::ALL.get(usize::from(bytes[0]))?;
         (frame.kind == ANSWER).then(|| Self {
             what,
             before: time(1),
             now: time(9),
             within_ms: u32::from_le_bytes(core::array::from_fn(|i| bytes[17 + i])),
         })
+    }
+
+    /// Reads what [`Display`](fmt::Display) has written, with nothing before or behind it.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (what, rest) = text.split_once(": from ")?;
+        let (before, rest) = rest.split_once(" to ")?;
+        let (now, rest) = rest.split_once(", within ")?;
+        let time = |text: &str| {
+            let millis = text.parse().ok()?;
+            Some((millis != 0).then(|| Utc::from_millis(millis)))
+        };
+        Some(Self {
+            what: What::ALL.into_iter().find(|w| w.name() == what)?,
+            before: time(before)?,
+            now: time(now)?,
+            within_ms: rest.strip_suffix(" ms")?.parse().ok()?,
+        })
+    }
+}
+
+/// Such as `jumped: from 1767225600000 to 1767229200000, within 1480 ms`. A time that is not known is 0.
+impl fmt::Display for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let [before, now] = [self.before, self.now].map(|utc| utc.map_or(0, Utc::as_millis));
+        let (what, within) = (self.what.name(), self.within_ms);
+        write!(f, "{what}: from {before} to {now}, within {within} ms")
     }
 }

@@ -303,7 +303,7 @@ Asks the program that runs on the board: how it sleeps, how long it slept, what 
 late a deadline was at most, and which wake locks are held. With `[services.clock]` it also shows
 the time, and the device gets that of this computer. It changes nothing else. The program needs the
 feature `shell` of Auris. The question itself keeps the device awake for 30 seconds. A release
-answers only the owner of a key, and takes no time.
+answers only the owner of a key, and gets no time from this command.
 
 A device in deep sleep does not answer. Then this command ends with exit code 3.",
         options: &[
@@ -443,8 +443,16 @@ off. Needs the program openssl. No key is ever overwritten.",
 Sends the time to the program that runs on the board, without a restart, and shows what the device
 did with it. `auris flash`, `auris monitor` and `auris shell` do this by themselves, so it is only
 for a device that runs already. The program needs `[services.clock]` in auris.toml, and the shell or
-a thread that calls `clock::over_cable`.",
-        options: &[PORT],
+a thread that calls `clock::over_cable`. A release takes the time only with this command, only in its
+shell, and only from the owner of a key.",
+        options: &[
+            PORT,
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
         example: "auris time set",
         run: clock::set,
     },

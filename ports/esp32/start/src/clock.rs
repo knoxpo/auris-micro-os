@@ -339,13 +339,44 @@ impl Asks {
     }
 }
 
-#[inline(never)]
 fn take(cx: &ThreadCx, utc: Utc, number: u16) {
+    let (what, before) = set(utc, cx.now().as_micros(), COMPUTER_WITHIN_MS);
+    answer(cx, what, before, number);
+}
+
+/// The command `time` of the shell of a release. It has checked the signature.
+///
+/// `random` is when the device made the random bytes of the session, and `arrived` when the command came, both in
+/// microseconds since the start. Nobody could sign with those bytes before they were made. So the time of the computer
+/// was right at some moment between both, whoever may have kept the command on its way.
+#[cfg(all(feature = "shell-signed", not(feature = "shell-off")))]
+#[inline(never)]
+pub(crate) fn signed(
+    millis: u64,
+    random: u64,
+    arrived: u64,
+    out: &mut dyn Write,
+) -> auris_shell::Result {
+    let age = arrived.saturating_sub(random);
+    // The slow clock may have counted it, which can be 5 % off.
+    let age_ms = (age + age / 20).div_ceil(1000) as u32;
+    let within = COMPUTER_WITHIN_MS + age_ms;
+    let (what, before) = set(Utc::from_millis(millis), arrived, within);
+    if what == What::Refused {
+        return Err(auris_clock::REFUSED.into());
+    }
+    writeln!(out, "{}", told(what, before))?;
+    Ok(())
+}
+
+/// Takes the time of a computer. Also returns the time before.
+#[inline(never)]
+fn set(utc: Utc, taken: u64, within_ms: u32) -> (What, Option<Utc>) {
     let before = now();
     let result = offer(RawReading {
         utc,
-        taken: cx.now().as_micros(),
-        within_ms: COMPUTER_WITHIN_MS,
+        taken,
+        within_ms,
         source: Source::Computer,
     });
     let what = match result {
@@ -355,17 +386,21 @@ fn take(cx: &ThreadCx, utc: Utc, number: u16) {
         Ok(Change::Jumped(_)) => What::Jumped,
         Err(_) => What::Refused,
     };
-    answer(cx, what, before, number);
+    (what, before)
 }
 
-#[inline(never)]
-fn answer(cx: &ThreadCx, what: What, before: Option<Utc>, number: u16) {
-    let answer = Answer {
+fn told(what: What, before: Option<Utc>) -> Answer {
+    Answer {
         what,
         before,
         now: now(),
         within_ms: state().map_or(0, |state| state.within_ms.try_into().unwrap_or(u32::MAX)),
-    };
+    }
+}
+
+#[inline(never)]
+fn answer(cx: &ThreadCx, what: What, before: Option<Utc>, number: u16) {
+    let answer = told(what, before);
     let mut buffer = [0; MAX_ANSWER];
     if let Ok(bytes) = answer.frame(&mut buffer, number) {
         send(cx, bytes);

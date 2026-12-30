@@ -125,7 +125,7 @@ impl App {
         while at < commands.len() {
             assert!(
                 !is_built_in(commands[at].name),
-                "a command has the name of a built-in one. `help` lists those"
+                "a command has the name of a built-in one. `help` lists those, and a release can have `time` too"
             );
             at += 1;
         }
@@ -152,7 +152,7 @@ impl Commands {
             let name = apps[at].name;
             assert!(
                 !is_built_in(name),
-                "an app has the name of a built-in command. `help` lists those"
+                "an app has the name of a built-in command. `help` lists those, and a release can have `time` too"
             );
             let mut other = 0;
             while other < at {

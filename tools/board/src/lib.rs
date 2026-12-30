@@ -145,8 +145,8 @@ impl Project {
         }
         if self.board.clock.is_some() && !sets_time {
             texts.push(match self.board.sleep.as_ref().is_some_and(|sleep| !sleep.times.is_empty()) {
-                true => "this device never knows the time, so it never wakes, goes off or comes on at a time of day. Nothing in the program sets the clock. Add a call of clock::offer. In a development build, a thread with clock::over_cable or the shell works too",
-                false => "this device never knows the time, because nothing in the program sets the clock. Add a call of clock::offer. In a development build, a thread with clock::over_cable or the shell works too",
+                true => "this device never knows the time, so it never wakes, goes off or comes on at a time of day. Nothing in the program sets the clock. Add a call of clock::offer. In a development build, a thread with clock::over_cable or the shell works too, and in a release only a signed shell",
+                false => "this device never knows the time, because nothing in the program sets the clock. Add a call of clock::offer. In a development build, a thread with clock::over_cable or the shell works too, and in a release only a signed shell",
             });
         }
         let problem = |text: &str| Problem {

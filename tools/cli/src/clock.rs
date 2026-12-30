@@ -3,6 +3,8 @@
 //! **A device asks for the time first,** when its program starts and when somebody opens its shell. So a program
 //! that has no clock never gets a frame that it did not ask for. Only `auris time set` and `auris flash` send it
 //! unasked, and `auris flash` knows what it has just written.
+//!
+//! The shell of a release never asks. It takes the time only as a signed command, from `auris time set`.
 
 use std::{
     fs, io,
@@ -12,9 +14,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use auris_clock::{Answer, MAX_ANSWER, Utc, What, Zone, request};
-use auris_link::{Frame, Receiver};
-use auris_shell::MAX_FRAME;
+use auris_clock::{Answer, MAX_ANSWER, REFUSED, Utc, What, Zone, request};
+use auris_link::{Frame, Receiver, encode};
+use auris_shell::{MAX_FRAME, Reply, Request, SIGNED_BUFFER};
 
 use crate::{
     commands::Options,
@@ -23,6 +25,7 @@ use crate::{
     output::{Failure, object, print_error, string},
     port,
     serial::{self, Serial},
+    shell,
 };
 
 /// How often to look for an answer.
@@ -53,16 +56,43 @@ pub fn send(serial: &mut Serial, number: u16) -> io::Result<()> {
     serial.write(bytes)
 }
 
+/// Asks whether there is a shell, and of which kind.
+fn look_for_shell(serial: &mut Serial, number: u16) -> io::Result<()> {
+    // Nobody signs in to this session, and the next one ends it.
+    let request = Request::Open {
+        session: std::process::id(),
+    };
+    let mut buffer = [0; SIGNED_BUFFER];
+    let bytes = encode(&mut buffer, request.kind(), number, |to| request.write(to));
+    serial.write(bytes.expect("the buffer is long enough"))
+}
+
+/// Who answered.
+enum Found {
+    Clock(Answer),
+    /// A shell that runs only what is signed.
+    Locked,
+}
+
 /// The answer in what was between two zero bytes.
-fn answer(bytes: &[u8]) -> Option<(u16, Answer)> {
+fn answer(bytes: &[u8]) -> Option<(u16, Found)> {
     let mut receiver = Receiver::<{ MAX_FRAME + 2 }>::new();
     bytes.iter().for_each(|&byte| _ = receiver.take(byte));
     let frame = receiver.take(0)?;
-    Some((frame.number, Answer::read(&frame)?))
+    let found = match Answer::read(&frame) {
+        Some(answer) if answer.what == What::Wants => return None,
+        Some(answer) => Found::Clock(answer),
+        None => match Reply::read(&frame)? {
+            Reply::Locked { .. } => Found::Locked,
+            _ => return None,
+        },
+    };
+    Some((frame.number, found))
 }
 
-/// Sends the time until the device says what it did with it. `None` if it never does.
-fn offer(port: &Path) -> Result<Option<Answer>, Failure> {
+/// Sends the time until the device says what it did with it. `None` if it never does. With `or_shell`, it also ends
+/// if the device has a shell that wants a signature.
+fn offer(port: &Path, or_shell: bool) -> Result<Option<Found>, Failure> {
     let failed = |e: io::Error| monitor::lost(port, &e);
     let mut serial = Serial::open(port)?;
     serial.release().map_err(failed)?;
@@ -72,6 +102,9 @@ fn offer(port: &Path) -> Result<Option<Answer>, Failure> {
     let first = std::process::id() as u16;
     for number in (0..TRIES).map(|turn| first.wrapping_add(turn as u16)) {
         send(&mut serial, number).map_err(failed)?;
+        if or_shell {
+            look_for_shell(&mut serial, number).map_err(failed)?;
+        }
         let sent = Instant::now();
         while sent.elapsed() < WAIT {
             if STOP.load(Ordering::Relaxed) {
@@ -84,11 +117,10 @@ fn offer(port: &Path) -> Result<Option<Answer>, Failure> {
             splitter.take(&bytes[..count], &mut pieces);
             for piece in pieces {
                 if let Piece::Frame(frame) = piece
-                    && let Some((_, answer)) = answer(&frame).filter(|(n, a)| {
-                        a.what != What::Wants && n.wrapping_sub(first) < TRIES as u16
-                    })
+                    && let Some((number, found)) = answer(&frame)
+                    && number.wrapping_sub(first) < TRIES as u16
                 {
-                    return Ok(Some(answer));
+                    return Ok(Some(found));
                 }
             }
             if count == 0 {
@@ -102,17 +134,42 @@ fn offer(port: &Path) -> Result<Option<Answer>, Failure> {
 /// The board has just restarted with a program that takes the time. If this does not work, the board is written
 /// all the same.
 pub fn after_flash(port: &Path) {
-    let problem = match offer(port) {
-        Ok(Some(answer)) if answer.what != What::Refused => return,
-        Ok(Some(_)) => {
+    let problem = match offer(port, false) {
+        Ok(Some(Found::Clock(answer))) if answer.what != What::Refused => return,
+        Ok(Some(Found::Clock(_))) => {
             "it refuses the time of this computer, which is before 2026 or after 2099".into()
         }
-        Ok(None) => "it did not answer".into(),
+        Ok(Some(Found::Locked) | None) => "it did not answer".into(),
         Err(problem) => problem.message().to_owned(),
     };
     print_error(&format!(
         "warning: the device does not have the time, because {problem}. `auris time set` tries it again"
     ));
+}
+
+/// Gives the time to the shell of a release, with a signature.
+fn sign(port: &Path, key: Option<PathBuf>) -> Result<Answer, Failure> {
+    let refused = Answer {
+        what: What::Refused,
+        before: None,
+        now: None,
+        within_ms: 0,
+    };
+    // As late as possible, because the time gets older on its way.
+    let line = || format!("time {}", now().as_millis());
+    match shell::run_signed(port, key, line) {
+        Ok(Some(text)) => Answer::parse(&text).ok_or_else(|| {
+            Failure::device(
+                "the device took the time, and its answer got lost. `auris inspect power` shows its time",
+            )
+        }),
+        Ok(None) => Err(Failure::failed(format!(
+            "the program on {} has no clock. It needs [services.clock] in auris.toml, and a build with this version of Auris",
+            port.display()
+        ))),
+        Err(problem) if problem.message() == REFUSED => Ok(refused),
+        Err(problem) => Err(problem),
+    }
 }
 
 /// `auris time set`.
@@ -124,33 +181,28 @@ pub fn set(options: &Options, json: bool) -> Result<String, Failure> {
     port::check_free(&port)?;
     serial::on_ctrl_c(&STOP);
     let port = &port;
-    let Some(answer) = offer(port)? else {
-        return Err(Failure::device(format!(
-            "no clock answers on {}. The program needs [services.clock] in auris.toml, and the shell or a thread that calls `clock::over_cable`. Or the device is asleep: wake it, and try again",
-            port.display()
-        )));
+    let answer = match offer(port, true)? {
+        Some(Found::Clock(answer)) => answer,
+        Some(Found::Locked) => sign(port, options.value("--key").map(Into::into))?,
+        None => {
+            return Err(Failure::device(format!(
+                "no clock answers on {}. The program needs [services.clock] in auris.toml, and the shell or a thread that calls `clock::over_cable`. Or the device is asleep: wake it, and try again",
+                port.display()
+            )));
+        }
     };
     let time = |utc: Option<Utc>| utc.map_or("no time".into(), |utc| utc.to_string());
     let (before, now) = (time(answer.before), time(answer.now));
-    let (what, text) = match answer.what {
-        What::First | What::Wants => ("first", format!("The device had no time. Now it is {now}")),
-        What::Corrected => (
-            "corrected",
-            format!(
-                "Corrected the time by {}. Now it is {now}",
-                difference(&answer)
-            ),
+    let text = match answer.what {
+        What::First | What::Wants => format!("The device had no time. Now it is {now}"),
+        What::Corrected => format!(
+            "Corrected the time by {}. Now it is {now}",
+            difference(&answer)
         ),
-        What::Kept => (
-            "kept",
-            format!("The device already has the right time, {now}, and keeps it"),
-        ),
-        What::Jumped => (
-            "jumped",
-            format!(
-                "The device was wrong by {}. It said {before}, and now it is {now}",
-                difference(&answer)
-            ),
+        What::Kept => format!("The device already has the right time, {now}, and keeps it"),
+        What::Jumped => format!(
+            "The device was wrong by {}. It said {before}, and now it is {now}",
+            difference(&answer)
         ),
         What::Refused => {
             return Err(Failure::failed(format!(
@@ -166,7 +218,7 @@ pub fn set(options: &Options, json: bool) -> Result<String, Failure> {
     Ok(object(&[
         ("ok", "true".into()),
         ("port", string(&port.display().to_string())),
-        ("what", string(what)),
+        ("what", string(answer.what.name())),
         ("before_ms", millis(answer.before)),
         ("now_ms", millis(answer.now)),
         ("within_ms", answer.within_ms.to_string()),

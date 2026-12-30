@@ -37,6 +37,11 @@ pub trait Device {
     fn power(&mut self, out: &mut dyn Write) -> fmt::Result {
         out.write_str(NEVER_SLEEPS)
     }
+    /// Sets the time of day to this many milliseconds since 1970, and says what that changed. Only a device whose
+    /// [`Groups`] have `time` needs it.
+    fn set_time(&mut self, _millis: u64, _out: &mut dyn Write) -> Done {
+        Ok(())
+    }
 }
 
 /// What `power` says without sleep.
@@ -74,13 +79,13 @@ pub struct BuiltIn {
     /// As the help shows them.
     pub arguments: &'static str,
     pub help: &'static str,
-    /// What each argument can be. All of them are small numbers.
-    numbers: &'static [RangeInclusive<u8>],
+    /// What each argument can be. All of them are numbers.
+    numbers: &'static [RangeInclusive<u64>],
     run: fn(&mut Call, Numbers) -> Done,
 }
 
 /// The arguments of a command. Those that it does not take are 0.
-type Numbers = [u8; 2];
+type Numbers = [u64; 2];
 
 /// What a command can use.
 pub struct Call<'a, 'b> {
@@ -121,7 +126,7 @@ const PRIORITY: BuiltIn = BuiltIn {
     arguments: "<thread> <1 to 30>",
     help: "Changes the priority of a thread, until the restart",
     // The device knows which threads there are.
-    numbers: &[0..=u8::MAX, 1..=30],
+    numbers: &[0..=u8::MAX as u64, 1..=30],
     run: priority,
 };
 const RESTART: BuiltIn = BuiltIn {
@@ -137,6 +142,15 @@ const THREADS: BuiltIn = BuiltIn {
     help: "Lists the threads, and how deep their stacks went",
     numbers: &[],
     run: threads,
+};
+const ANY: RangeInclusive<u64> = 0..=u64::MAX;
+const TIME: BuiltIn = BuiltIn {
+    name: "time",
+    arguments: "<milliseconds since 1970>",
+    help: "Sets the time of day, as auris time set does",
+    // The clock knows which times are possible, and says so.
+    numbers: &[ANY],
+    run: |call, [millis, _]| call.device.set_time(millis, call.out),
 };
 const UPTIME: BuiltIn = BuiltIn {
     name: "uptime",
@@ -154,10 +168,14 @@ const VERSION: BuiltIn = BuiltIn {
 };
 
 /// All of them, by name.
-pub const ALL: [BuiltIn; 8] = [
-    CRASHES, LIST, POWER, PRIORITY, RESTART, THREADS, UPTIME, VERSION,
+pub const ALL: [BuiltIn; 9] = [
+    CRASHES, LIST, POWER, PRIORITY, RESTART, THREADS, TIME, UPTIME, VERSION,
 ];
 const LOOK: [BuiltIn; 6] = [CRASHES, LIST, POWER, THREADS, UPTIME, VERSION];
+const LOOK_AND_CONTROL: [BuiltIn; 8] = [
+    CRASHES, LIST, POWER, PRIORITY, RESTART, THREADS, UPTIME, VERSION,
+];
+const LOOK_AND_TIME: [BuiltIn; 7] = [CRASHES, LIST, POWER, THREADS, TIME, UPTIME, VERSION];
 
 /// The built-in commands that a shell has. The program holds no code of the others.
 #[derive(Clone, Copy)]
@@ -167,7 +185,12 @@ impl Groups {
     /// `help`, `version`, `uptime`, `threads`, `crashes` and `power`. They change nothing.
     pub const LOOK: Self = Self(&LOOK);
     /// Also `restart` and `priority`.
-    pub const LOOK_AND_CONTROL: Self = Self(&ALL);
+    pub const LOOK_AND_CONTROL: Self = Self(&LOOK_AND_CONTROL);
+    /// `LOOK` and `time`, for a [`SignedShell`](crate::SignedShell) in a program with a clock. An open shell
+    /// gets the time without a command.
+    pub const LOOK_AND_TIME: Self = Self(&LOOK_AND_TIME);
+    /// All of them.
+    pub const ALL: Self = Self(&ALL);
 }
 
 /// Runs the command of this line. If its name or its arguments are not exact, nothing runs.
@@ -195,7 +218,7 @@ pub fn run(
     }
     for (place, range) in numbers.iter_mut().zip(command.numbers) {
         *place = word(&mut rest)
-            .and_then(u8::read)
+            .and_then(u64::read)
             .filter(|number| range.contains(number))
             .ok_or(Refusal::Arguments)?;
     }
@@ -340,6 +363,8 @@ fn crash(out: &mut Out, record: &Record) {
 }
 
 fn priority(call: &mut Call, [thread, level]: Numbers) -> Done {
+    // `PRIORITY` has the ranges, so nothing is cut off.
+    let (thread, level) = (thread as u8, level as u8);
     let name = call.device.set_priority(thread, level).map_err(|why| {
         Error(match why {
             NotChanged::NoThread => "there is no thread with this number. Type threads to see them",

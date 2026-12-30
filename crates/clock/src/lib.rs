@@ -22,7 +22,7 @@ mod tests;
 mod utc;
 mod zone;
 
-pub use cable::{ANSWER, Answer, MAX_ANSWER, REQUEST, What, request, requested};
+pub use cable::{ANSWER, Answer, MAX_ANSWER, REFUSED, REQUEST, What, request, requested};
 pub use daily::{Daily, Night};
 pub use mark::{OPEN, is_in_image};
 pub use rules::{Change, Clock, Jump, LEN, MARK, Moment, Reading, Refused, Source, State};

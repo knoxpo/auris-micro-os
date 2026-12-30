@@ -47,6 +47,8 @@ struct Chip {
     checks: usize,
     rests: usize,
     restarts: usize,
+    /// What `time` was called with.
+    times: Vec<u64>,
 }
 
 impl Device for Chip {
@@ -72,6 +74,14 @@ impl Device for Chip {
 
     fn restart(&mut self) {
         self.restarts += 1;
+    }
+
+    fn set_time(&mut self, millis: u64, out: &mut dyn Write) -> auris_shell::Result {
+        self.times.push(millis);
+        if millis == 0 {
+            return Err("not that one".into());
+        }
+        Ok(writeln!(out, "it is {millis}")?)
     }
 }
 
@@ -131,6 +141,7 @@ fn device_with(name: &'static str, groups: Groups) -> Running {
             checks: 0,
             rests: 0,
             restarts: 0,
+            times: Vec::new(),
         },
         levels: Levels::default(),
     }
@@ -181,6 +192,13 @@ impl Running {
         let request = sign_in(&to_sign(session, 2, &random, None), &key(7));
         assert_eq!(self.ask(&request), [SignedIn(9)]);
         random
+    }
+
+    /// The same, whatever commands there are.
+    fn signed_in_again(&mut self, session: u32) {
+        let random = self.open(session);
+        let request = sign_in(&to_sign(session, 2, &random, None), &key(7));
+        assert!(matches!(self.ask(&request)[..], [SignedIn(_)]));
     }
 
     /// How much was done.
@@ -774,6 +792,66 @@ fn a_group_that_was_not_chosen_is_not_there() {
         })
         .collect();
     assert!(help.contains("uptime") && !help.contains("restart") && !help.contains("priority"));
+}
+
+/// Only a program with a clock has `time`, and there it needs a signature like everything else.
+#[test]
+fn the_time_is_set_once_by_the_owner_of_the_key() {
+    for (groups, commands) in [(Groups::LOOK_AND_TIME, 8), (Groups::ALL, 10)] {
+        let mut device = device_with(NAME, groups);
+        let random = device.open(9);
+        let line = "time 1798639200000";
+        let early = run(&to_sign(9, 2, &random, Some(line)), &key(7));
+        assert_eq!(device.ask(&early), [Refused(Refusal::NotSignedIn)]);
+        let plain = Request::Run { session: 9, line };
+        let not_signed = frame(2, plain);
+        assert_eq!(device.ask(&not_signed), [Refused(Refusal::NotSignedIn)]);
+        let request = sign_in(&to_sign(9, 2, &random, None), &key(7));
+        assert_eq!(device.ask(&request), [SignedIn(commands)]);
+        assert_eq!(device.ask(&not_signed), [Refused(Refusal::NotSignedIn)]);
+
+        let foreign = run(&to_sign(9, 3, &random, Some(line)), &key(8));
+        assert_eq!(device.ask(&foreign), [Refused(Refusal::Signature)]);
+        let good = run(&to_sign(9, 3, &random, Some(line)), &key(7));
+        let said = Output("it is 1798639200000\n".into());
+        assert_eq!(device.ask(&good), [Started, said, Ended(None)]);
+        // Once more, then behind another command, and then in another session.
+        assert_eq!(device.ask(&good), [Ended(None)]);
+        let zero = run(&to_sign(9, 4, &random, Some("time 0")), &key(7));
+        let why = Ended(Some("not that one".into()));
+        assert_eq!(device.ask(&zero), [Started, why]);
+        assert_eq!(device.ask(&good), [Refused(Refusal::TooLate)]);
+        // Each number of 64 bits gets to the clock, and nothing else.
+        for (number, line) in [
+            (5, "time"),
+            (6, "time -1"),
+            (7, "time 18446744073709551616"),
+            (8, "time 1798639200000 1"),
+            (9, "time now"),
+        ] {
+            let wrong = run(&to_sign(9, number, &random, Some(line)), &key(7));
+            assert_eq!(device.ask(&wrong), [Refused(Refusal::Arguments)], "{line}");
+        }
+        let most = run(
+            &to_sign(9, 10, &random, Some("time 18446744073709551615")),
+            &key(7),
+        );
+        assert_eq!(device.ask(&most).last(), Some(&Ended(None)));
+        device.chip.now = auris_shell::LONGEST_SESSION + 1;
+        let late = run(&to_sign(9, 11, &random, Some(line)), &key(7));
+        assert_eq!(device.ask(&late), [Refused(Refusal::NoSession)]);
+        device.signed_in_again(9);
+        assert_eq!(device.ask(&good), [Refused(Refusal::Signature)]);
+        assert_eq!(device.chip.times, [1_798_639_200_000, 0, u64::MAX]);
+    }
+    for groups in [Groups::LOOK, Groups::LOOK_AND_CONTROL] {
+        let mut device = device_with(NAME, groups);
+        let random = device.open(9);
+        device.ask(&sign_in(&to_sign(9, 2, &random, None), &key(7)));
+        let request = run(&to_sign(9, 3, &random, Some("time 5")), &key(7));
+        assert_eq!(device.ask(&request), [Refused(Refusal::Unknown)]);
+        assert!(device.chip.times.is_empty());
+    }
 }
 
 /// Loses, damages, doubles and cuts each frame of a session. Whoever asks again gets there, and no command runs

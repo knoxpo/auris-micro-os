@@ -1,6 +1,7 @@
 """Talks to the shell of examples/esp32/shell-test: with the real `auris` command, in frames, and as somebody
 types in any terminal. Then to a release of it, whose shell runs only what is signed, and with the real command to
-examples/esp32/apps. shell_test.sh starts it. Arguments: `auris`, the folder with the programs and keys, and then
+examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time for
+only the last part, `auris`, the folder with the programs and keys, and then
 either the port of the board, or the emulator, the size of the profile, and an image that starts on trial or
 nothing.
 It ends by itself after LIMIT seconds, whatever the device does."""
@@ -11,6 +12,8 @@ import p256, qemu, serial_port
 from frames import decode, encode
 
 OPEN, LIST, RUN, SIGN_IN, SIGNED_RUN = 16, 17, 18, 19, 20
+# A time without a signature, which only a development build takes.
+PLAIN_TIME = 48
 OPENED, COMMAND, OUTPUT, ENDED, REFUSED, SIGNED_IN, STARTED, LOCKED = 144, 145, 146, 147, 148, 149, 150, 151
 NAMES = ["crashes", "help", "power", "priority", "restart", "threads", "uptime", "version"]
 SESSION = b"\x11\x22\x33\x44"
@@ -588,6 +591,137 @@ def with_log(is_release):
     check(f"{name}: nothing crashed", not panics, panics)
 
 
+def time_set(*args):
+    """Exit code and output of `auris time set`."""
+    command, env = auris_command(*args)
+    command[1:2] = ["time", "set"]
+    done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace", timeout=400,
+                          stdin=subprocess.DEVNULL)
+    device.is_lent = False
+    return done.returncode, done.stdout, done.stderr
+
+
+def signed_time():
+    """A release with a clock takes the time from the owner of the key, once, and says how good it is."""
+    global everything
+    everything = b""
+    now = lambda: int(time.time() * 1000)
+    key_id, key = p256.read_key(f"{work}/home/keys/shell-test-shell.key")
+    foreign = p256.read_key(f"{work}/home/keys/foreign.key")[1]
+    refused = lambda number, why: [(REFUSED, number, bytes([why]))]
+    no_session, too_late, arguments, not_signed_in, wrong = 1, 2, 4, 5, 6
+    out_of_range = "the clock takes no time before 2026 or after 2099"
+
+    def signed(number, line=None, key=key):
+        message = p256.sign(key, to_sign(key_id, locked, number, line))
+        if line is None:
+            return SIGN_IN, number, locked[:4] + key_id.to_bytes(4, "little") + message
+        return SIGNED_RUN, number, locked[:4] + message + line
+
+    def output(answer):
+        return b"".join(m[2][2:] for m in answer if m[0] == OUTPUT).decode(errors="replace")
+
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) >= 3000)
+    check("time: the release runs", ms(start) >= 3000, start)
+    if isinstance(device, Emulator):
+        pretends(1)
+    check("time: it asks nobody for the time", not messages(everything), messages(everything))
+    device.write(encode(PLAIN_TIME, 1, now().to_bytes(8, "little")))
+    quiet = pause(2000)
+    check("time: one without a signature gets no answer", not messages(quiet), messages(quiet))
+    opened = ms(everything)
+    locked = ask(OPEN, 2, SESSION)[0][2]
+    line = f"time {now()}".encode()
+    answer = ask(RUN, 3, SESSION + line) + ask(*signed(4, line))
+    check("time: or before somebody has signed in", answer == refused(3, not_signed_in) + refused(4, not_signed_in), answer)
+    check("time: the owner of the key signs in", [m[0] for m in ask(*signed(5))] == [SIGNED_IN])
+    answer = ask(*signed(6, line, key=foreign))
+    check("time: a foreign key sets nothing", answer == refused(6, wrong), answer)
+    for number, millis in [(7, 0), (8, 1_767_225_599_999), (9, 4_102_444_800_000), (10, 2**64 - 1)]:
+        answer = ask(*signed(number, f"time {millis}".encode()))
+        check(f"time: {millis} is refused, and it says why",
+              answer and answer[-1][0] == ENDED and out_of_range.encode() in answer[-1][2] and not output(answer), answer)
+    answer = ask(*signed(11, b"time tomorrow"))
+    check("time: what is no number is refused", answer == refused(11, arguments), answer)
+    text = output(ask(*signed(12, b"power")))
+    check("time: nothing of this has set the clock", "time       unknown" in text, text)
+
+    # Somebody holds the command back for 12 seconds. The device cannot see that, but it counts the whole session.
+    sent = now()
+    kept = signed(13, f"time {sent}".encode())
+    pause(12_000)
+    answer = ask(*kept)
+    late = now() - sent
+    listen(1)
+    took = ms(everything) - opened
+    found = re.fullmatch(r"first: from 0 to (\d+), within (\d+) ms\n", output(answer))
+    check("time: a signed one sets the clock", found and 0 <= int(found[1]) - sent < 5000, (sent, answer))
+    within = int(found[2]) if found else 0
+    check(f"time: it was held back for 12 s, and the device says that it can be {within} ms off",
+          13_000 < within < 1000 + (took + 200) * 1.05 + 100, (took, answer))
+    # The emulator does not keep pace with this computer.
+    if not isinstance(device, Emulator):
+        check(f"time: it was {late} ms late, which is less", late < within, (late, within))
+    answer = ask(*kept)
+    check("time: the same command again sets nothing", [m[0] for m in answer] == [ENDED], answer)
+    ask(*signed(14, b"uptime"))
+    answer = ask(*kept)
+    check("time: nor does it behind another one", answer == refused(13, too_late), answer)
+
+    status, out, err = time_set("--key", f"{work}/home/keys/foreign.key")
+    check("auris time set, with a foreign key: refused", status == 1 and "does not take this key for its shell" in err,
+          (status, out, err))
+    status, out, err = time_set("--json")
+    said = json.loads(out) if status == 0 else {}
+    good = said.get("what") in ("corrected", "jumped") and abs(now() - said["now_ms"]) < said["within_ms"]
+    check("auris time set: it finds the key, and corrects the time", good, (status, out, err))
+    check(f"auris time set: within {said.get('within_ms')} ms", 1000 < said.get("within_ms", 0) < within, said)
+    status, out, err = time_set()
+    check("auris time set: once more, and the device keeps its time", status == 0 and "keeps it" in out, (status, out, err))
+    out = ends("it shows who has set it", "power", 0, "UTC, set by a computer ")
+    print("     " + out.strip().replace("\n", "\n     "))
+    ends("", "time 1", 1, out_of_range)
+    used_stack("time", ends("", "threads", 0, "console"), "console")
+
+    device.open()
+    before = locked
+    locked = ask(OPEN, 15, SESSION)[0][2]
+    check("time: the same session number gets other random bytes", locked[17:49] != before[17:49], locked)
+    ask(*signed(16))
+    answer = ask(*kept)
+    check("time: what was recorded sets nothing in another session", answer == refused(13, wrong), answer)
+    check("time: the log of the device names the source", b"the time is 20" in everything, everything[-2000:])
+    panics = re.findall(rb"\n((?:panic in thread|exception: )[^\n]*)", everything)
+    check("time: nothing crashed", not panics, panics)
+
+
+def without_clock():
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) > 0)
+    check("a release without a clock: the program runs", ms(start) > 0, start)
+    if isinstance(device, Emulator):
+        pretends(1)
+    status, out, err = time_set()
+    check("auris time set: it says that there is no clock", status == 1 and "has no clock" in err, (status, out, err))
+    out = ends("the command is not there", "help", 0, "uptime")
+    check("time is not in the list", not re.search("^time ", out, re.M), out)
+    ends("", f"time {int(time.time() * 1000)}", 2, "no such command")
+
+
+def clock_without_shell():
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) > 0)
+    check("a release with a clock and no shell: the program runs", ms(start) > 0, start)
+    device.write(encode(PLAIN_TIME, 1, int(time.time() * 1000).to_bytes(8, "little")))
+    quiet = pause(2000)
+    check("it asks nobody for the time, and takes none", not messages(everything), messages(everything))
+    status, out, err = time_set()
+    check("auris time set: nobody answers", status == 3 and "no clock answers" in err, (status, out, err))
+
+
 def two_apps():
     """The program `apps`."""
     global everything
@@ -643,8 +777,8 @@ def two_apps():
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 signal.signal(signal.SIGALRM, out_of_time)
 signal.alarm(LIMIT)
-auris, work, *rest = sys.argv[1:]
-if len(rest) > 2 and rest[2]:
+which, auris, work, *rest = sys.argv[1:]
+if which == "all" and len(rest) > 2 and rest[2]:
     on_trial(rest[0], rest[2], int(rest[1]))
     everything = b""
 
@@ -662,8 +796,8 @@ def ended():
         check("nothing behind the profile was written", kept)
 
 
-device = start_with(f"{work}/test/all.img")
-try:
+def development_build():
+    """The open shell, with commands of the program."""
     device.open(reset=True)
     start = listen(120, lambda data: ms(data) >= 3000)
     check("the program runs", ms(start) >= 3000, start)
@@ -794,10 +928,12 @@ try:
     panics = re.findall(rb"\n((?:panic in thread|exception: )[^\n]*)", everything)
     good = starts <= 2 and all(b"made for this test" in panic for panic in panics)
     check("nothing else crashed or restarted", good, (starts, panics))
-finally:
-    ended()
-for image, test in [("release", signed_release), ("off", without_shell), ("apps", two_apps),
-                    ("log", lambda: with_log(False)), ("log-release", lambda: with_log(True))]:
+
+
+TESTS = [("test", development_build), ("release", signed_release), ("off", without_shell), ("apps", two_apps),
+         ("log", lambda: with_log(False)), ("log-release", lambda: with_log(True))]
+TIME_TESTS = [("clock", signed_time), ("signed", without_clock), ("clock-off", clock_without_shell)]
+for image, test in (TESTS if which == "all" else []) + TIME_TESTS:
     device = start_with(f"{work}/{image}/all.img")
     try:
         test()

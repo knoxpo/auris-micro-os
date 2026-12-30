@@ -8,7 +8,7 @@ mod link;
 use std::{
     collections::VecDeque,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::Ordering,
     thread::sleep,
     time::{Duration, Instant},
@@ -174,6 +174,45 @@ pub fn power(options: &Options, json: bool) -> Result<String, Failure> {
     }));
     link.leave();
     result
+}
+
+/// For another command of `auris`: runs one line in the shell of a release, and returns its output, or nothing if the
+/// device does not know the command. `line` is asked for once somebody has signed in.
+pub fn run_signed(
+    port: &Path,
+    key: Option<PathBuf>,
+    line: impl FnOnce() -> String,
+) -> Result<Option<String>, Failure> {
+    let mut link = Link::open_port(port, key)?;
+    let result = sign_in(&mut link, port)
+        .and_then(|()| run_one(&mut link, &line(), LONGEST, false))
+        .and_then(|done| match done {
+            Ok(output) => Ok(Some(output)),
+            Err(End::UnknownCommand) => Ok(None),
+            Err(_) => Err(silent(port, link.heard)),
+        });
+    link.leave();
+    result
+}
+
+fn sign_in(link: &mut Link, port: &Path) -> Result<(), Failure> {
+    link.open()?;
+    loop {
+        if STOP.load(Ordering::Relaxed) {
+            return Err(Failure::interrupted(
+                "stopped by Ctrl-C, and no command ran",
+            ));
+        }
+        for event in link.poll()? {
+            match event {
+                Event::Opened(_) => return Ok(()),
+                Event::End(End::Locked(why)) => return Err(Failure::failed(why)),
+                Event::End(_) => return Err(silent(port, link.heard)),
+                _ => {}
+            }
+        }
+        sleep(PAUSE);
+    }
 }
 
 const HELP: &str = "help";
