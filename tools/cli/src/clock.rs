@@ -16,7 +16,7 @@ use std::{
 
 use auris_clock::{Answer, MAX_ANSWER, REFUSED, Utc, What, Zone, request};
 use auris_link::{Frame, Receiver, encode};
-use auris_shell::{MAX_FRAME, Reply, Request, SIGNED_BUFFER};
+use auris_shell::{MAX_FRAME, Refusal, Reply, Request, SIGNED_BUFFER};
 
 use crate::{
     commands::Options,
@@ -83,7 +83,8 @@ fn answer(bytes: &[u8]) -> Option<(u16, Found)> {
         Some(answer) if answer.what == What::Wants => return None,
         Some(answer) => Found::Clock(answer),
         None => match Reply::read(&frame)? {
-            Reply::Locked { .. } => Found::Locked,
+            // Only such a shell needs random numbers. Signing in then says what is missing.
+            Reply::Locked { .. } | Reply::Refused(Refusal::NoRandom) => Found::Locked,
             _ => return None,
         },
     };
@@ -212,7 +213,9 @@ pub fn set(options: &Options, json: bool) -> Result<String, Failure> {
         }
     };
     if !json {
-        return Ok(text);
+        // Rounded up, because it is a limit.
+        let within = answer.within_ms.div_ceil(1000);
+        return Ok(format!("{text}. It is right within {within} s"));
     }
     let millis = |utc: Option<Utc>| utc.map_or("null".into(), |utc| utc.as_millis().to_string());
     Ok(object(&[

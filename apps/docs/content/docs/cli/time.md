@@ -32,8 +32,10 @@ A program without `[services.clock]` never asks, and gets nothing. With `--no-re
 Sends the time to the device that runs, without a restart, and shows what the device did with it:
 
 ```text
-The device was wrong by 2 h. It said 2026-12-28 22:49:24 UTC, and now it is 2026-12-29 00:49:24 UTC
+The device was wrong by 2 h. It said 2026-12-28 22:49:24 UTC, and now it is 2026-12-29 00:49:24 UTC. It is right within 1 s
 ```
+
+The last number is how far off the time can be, by the count of the device. It is rounded up.
 
 It tries for 5 seconds. If nobody answers, it ends with exit code 3. In deep sleep, a device hears nothing.
 
@@ -41,7 +43,7 @@ It tries for 5 seconds. If nobody answers, it ends with exit code 3. In deep sle
 |---|---|
 | `--port <PORT>` | The [serial port](index.md#which-port) of the board |
 | `--key <FILE>` | The key for [a release](#a-release). Without it, `~/.auris/keys/<program>-shell.key` |
-| `--json` | Prints `what` the device did: `first`, `corrected`, `kept` or `jumped`. Also the times before and now, in milliseconds since 1970 |
+| `--json` | Prints `what` the device did: `first`, `corrected`, `kept` or `jumped`. Also the times `before_ms` and `now_ms`, in milliseconds since 1970, and `within_ms`, how far off the time can be |
 
 ### A release
 
@@ -56,7 +58,7 @@ It finds that by itself, takes the key as [`auris shell`](shell.md#a-release) do
 - **An old one does nothing.** The device takes each signed time once, and only in the session that it was signed for. A session lasts a minute at most.
 - **The device counts the way.** Nobody can sign a time before the device has opened the session. So if it arrives 3 seconds after that, the device counts it as right within about 4.2 seconds instead of 1. In the emulator, a quick one counted as right within 1.2 seconds. The next good time corrects the rest.
 - **A time that cannot be right** is refused: before 2026 or after 2099.
-- **A release without a shell** never answers, so the command ends with exit code 3. One with a shell and no clock says so, and the exit code is 1.
+- **A release without a shell** never answers, so the command ends with exit code 3. One with a shell and no clock says so, and the exit code is 1. So does one that has no random numbers, because nobody can sign in there.
 
 `auris monitor`, `auris shell` and `auris flash` do not set the time of a release. No outside expert has reviewed the code for signing in.
 

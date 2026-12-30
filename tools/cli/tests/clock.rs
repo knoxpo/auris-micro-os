@@ -236,7 +236,8 @@ fn time_set_says_what_the_device_did() {
 fn time_set_tries_again_and_ends() {
     // In light sleep, a device does not hear the first one.
     let device = Running::new(None, 2);
-    assert_ends(&set(&device, &[]), 0, "The device had no time", "");
+    let within = " UTC. It is right within 1 s\n";
+    assert_ends(&set(&device, &[]), 0, within, "");
     assert_eq!(
         (device.heard(), device.off().unwrap().abs() < 1000),
         (3, true)

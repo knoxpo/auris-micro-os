@@ -1526,7 +1526,10 @@ fn the_owner_of_a_release_sets_its_time() {
     assert_eq!(time(&board), Some(set));
     let output = time_set(&board, &[]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(text(&output.stdout).starts_with("The device already has the right time, 20"));
+    let kept = text(&output.stdout);
+    assert!(kept.starts_with("The device already has the right time, 20"));
+    // 1.5 s, and never less than that.
+    assert!(kept.ends_with(". It is right within 2 s\n"), "{kept}");
     // Whatever was signed is over once `auris` has ended.
     let before = board.chip().requests;
     let output = board.run(&["time 1"]);
@@ -1756,6 +1759,9 @@ fn nobody_signs_in_without_random_numbers() {
     chip.hardware.random = None;
     let board = Running::new(chip);
     let output = board.run(&["priority 1 5"]);
+    assert_ends(&output, 1, "", "the device has no random numbers");
+    // The time needs a signature too, so it fails for the same reason.
+    let output = time_set(&board, &[]);
     assert_ends(&output, 1, "", "the device has no random numbers");
     let chip = board.chip();
     assert_eq!((chip.hardware.changes, chip.hardware.checks), (0, 0));
