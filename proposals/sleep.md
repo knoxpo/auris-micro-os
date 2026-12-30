@@ -804,12 +804,12 @@ from there. The bootloader and every program without the table are the same to t
 
 Small programs in Micro, which differ only in the clock, by the build report:
 
-| More bytes | With `clock::local()` printed | With the thread for the cable too | Beside the shell |
-|---|---|---|---|
-| Program in flash | 9,840 | 17,088 | 14,464 |
-| Of that, copied to instruction memory | 96 | 480 | 0 |
-| Main data RAM | 196 | 4,292, of which 3,072 are a stack | 192 |
-| Memory that survives | 160 | 160 | 160 |
+| More bytes | With `clock::local()` printed | With the thread for the cable too | Beside the shell | Beside the shell of a signed release, with the command `time` |
+|---|---|---|---|---|
+| Program in flash | 9,840 | 17,136 | 14,816 | 14,704 |
+| Of that, copied to instruction memory | 96 | 480 | 0 | 0 |
+| Main data RAM | 196 | 4,292, of which 3,072 are a stack | 192 | 196 |
+| Memory that survives | 160 | 160 | 160 | 160 |
 
 **That is more flash than the goal of 6 KiB.** About 1.5 KiB are the zones and the calendar. Most of the rest is
 the rules for sources and drift, writing and reading what survives, the log lines, and the frames on the cable. All

@@ -143,7 +143,7 @@ Small programs in Micro, which differ only in the clock. The numbers are from th
 | | Flash | Data memory | Kept in sleep |
 |---|---|---|---|
 | The table, and `clock::local()` printed | 9,840 bytes | 196 bytes | 160 bytes |
-| The program above, with its thread for the cable | 17,088 bytes | 4,292 bytes, of which the stack is 3,072 | 160 bytes |
+| The program above, with its thread for the cable | 17,136 bytes | 4,292 bytes, of which the stack is 3,072 | 160 bytes |
 | The table beside the shell | 14,816 bytes | 192 bytes | 160 bytes |
 | The table beside the shell of a signed release, with the command `time` | 14,704 bytes | 196 bytes | 160 bytes |
 
