@@ -26,7 +26,7 @@ Auris Connect is the part of Auris for connections to phones and other devices, 
 
 ## What does not exist yet
 
-- **Stored keys on real devices.** A program can [keep them](device.md#let-a-phone-come-back), but that was tested on a computer only.
+- **Stored keys on real devices.** A program can [keep them](device.md#let-a-phone-come-back). That was tested with simulated phones: on a computer and, without the radio and without a restart, [on the ESP32](../../../../../benchmarks/connect-test-esp32.txt). Not with a real phone.
 - **An app.** The device side of [pairing](pairing.md) and of the [messages](../../../../../docs/connect-messages.md) is there, but only simulated phones know the other side.
 - **Pairing on real devices.** It ran on an ESP32 only with a simulated phone and without the radio, and nobody has printed a label.
 - **The outside review of pairing and sealing.** Do not rely on them before.

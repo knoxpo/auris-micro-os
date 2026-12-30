@@ -67,7 +67,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 
 ## What does not exist yet
 
-- **Bluetooth in the `auris` package.** Only [an example](connect/first-connection.md) can connect to a phone. Anyone near can pair with it. Keys of phones [can be stored](connect/device.md#let-a-phone-come-back), which was tested on a computer only.
+- **Bluetooth in the `auris` package.** Only [an example](connect/first-connection.md) can connect to a phone. Anyone near can pair with it. Keys of phones [can be stored](connect/device.md#let-a-phone-come-back), which was tested with simulated phones: on a computer and, without the radio and without a restart, [on the ESP32](../../../../benchmarks/connect-test-esp32.txt).
 - **Updates from a phone or a network.** Signed updates work [over the USB cable](ota/cable.md).
 - **The second core.** Auris uses one core of the ESP32.
 - **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
