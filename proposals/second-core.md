@@ -541,7 +541,8 @@ the results of step 2.
 3. Flash windows with core 1 parked. Panic and crash record with both cores. **Built.** The supervisor: **open.**
 4. **Gate:** all rows for step 1 below pass on the board, and programs without the feature are the same to the byte.
    **Not met yet.** A core 1 that hangs with its interrupts masked is only noticed at the next flash window, because the supervisor is open, and
-   so is point 1. The other rows [pass](#tests), and a chip with one core is not here. 31 programs without the feature are the same to the byte.
+   so is point 1. The other rows [pass](#tests), and a chip with one core is not here. 30 of 31 programs without the feature are the same to the byte.
+   The last one, `radio-start`, got new lines in its own source, so only the line numbers for its panics differ.
 
 **Step 2: threads with a fixed core.**
 

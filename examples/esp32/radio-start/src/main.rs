@@ -138,6 +138,8 @@ fn main(cx: ThreadCx) -> ! {
         panic!("the calibration of the first start was not found");
     } else {
         println!("starting again, to reuse the calibration");
+        // `scripts/test_log.py` looks for this line, or it takes the restart for a fault.
+        println!("     restarting");
         cx.sleep(Duration::from_millis(100));
         watchdog::reset();
     }
