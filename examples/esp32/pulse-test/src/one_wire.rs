@@ -22,7 +22,7 @@ use auris_one_wire::{
 use auris_runtime_esp32::println;
 use embedded_hal::delay::DelayNs;
 
-use crate::{LINE, SECOND, check, wait_us};
+use crate::{LINE, SECOND, check, others_count, wait_us};
 
 /// Sixteenths of a degree.
 const RAW: [i16; 3] = [0x0191, -8, 0x0550];
@@ -224,11 +224,17 @@ fn one_bus(cx: &ThreadCx, number: u8) {
     wait_us(20);
     check(pin.read(), "the 1-Wire line is free at first");
     check(bus.reset() == Err(Error::NoDevice), "nobody answers");
-    let mut alone = true;
-    for byte in 0..=u8::MAX {
-        alone &= bus.exchange(byte, 8) == Ok(byte);
-    }
+    let (alone, busy) = others_count(cx, |_| {
+        (0..=u8::MAX).fold(true, |alone, byte| {
+            alone & (bus.exchange(byte, 8) == Ok(byte))
+        })
+    });
     check(alone, "every byte comes back as it was sent");
+    // The same thread while this one does nothing but sleep.
+    let ((), asleep) = others_count(cx, |cx| cx.sleep(Duration::from_millis(100)));
+    let share = busy * 100 / asleep.max(1);
+    println!("another thread got {share} % of the processor meanwhile");
+    check(share >= 80, "the thread sleeps while the bus works");
     pin.set_pull(Pull::Down);
     wait_us(20);
     let shorted = bus.reset() == Err(Error::Shorted) && bus.write(&[1]) == Err(Error::Shorted);
