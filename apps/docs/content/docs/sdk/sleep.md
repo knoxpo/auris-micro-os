@@ -144,7 +144,7 @@ In deep sleep only the slow clock inside the chip counts. Auris counts it agains
 | The rules for steps, kept data, pins and settings | Tests on the computer. Each byte of a kept value was damaged once |
 | A wake-up by time, the kept data, a missed step, a trial, an update, a write to flash, and a program that is damaged while the device sleeps | In the emulator, with a restart in place of sleep |
 | The same with real sleep, 200 wake-ups in a row, both levels of a wake-up pin, an output that still has its level after waking, off, and coming back by the reset line | On the ESP32, with `scripts/sleep_test.sh board`. A resistor inside the chip plays the button |
-| `auris flash` while the device sleeps | On the ESP32. It worked each time, but sometimes only at its second try, which it makes by itself |
+| `auris flash` while the device sleeps | On the ESP32. It worked each time. In an earlier run it sometimes needed its second try, which it makes by itself |
 | **A finger on a button, the level of an output during sleep, a whole night, signed start at a wake-up, random numbers after a wake-up** | **Not tested** |
 | Current | Not measured. It needs a meter |
 

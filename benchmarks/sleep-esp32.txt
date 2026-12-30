@@ -22,6 +22,15 @@ On the computer, with commit b8d5d1b: scripts/check.sh passed in full. The image
 c-driver-test and hello are the same to the byte as those in same-image.txt. The four sleep tests passed in the
 emulator, sleep_test.sh once more in a short form after its last change.
 
+AFTER A LATER CHANGE, commit da2293c93774: a command of the shell holds a wake lock with a time.
+- scripts/light_sleep_test.sh board: all passed, 46 checks. Only line breaks and one comment changed after it. A
+  command of 40 s kept the device awake, got one warning after 30 s, and the device slept again after it. A pin that
+  watches for edges is named. 600.000 s by the device were 600.021 s by the computer.
+- scripts/sleep_test.sh board: NOT PASSED. The computer got no output for 14 of the 200 wake-ups in a row, so two
+  checks failed. The device counted all 200 and missed none. Why the output was lost is not known. In the last part,
+  "off", the USB adapter went away from the computer and did not come back, so the run ended there.
+- scripts/schedule_test.sh board and scripts/clock_test.sh board were not run again, because there was no board.
+
 DEEP SLEEP
 - 200 wake-ups in a row, one each 5 seconds. Each came once, by time, with the kept data right. None was missed.
 - 5 seconds took 4.968 to 4.978 s. All together they were 0.55 % too short. The slow clock runs faster in deep
@@ -41,7 +50,9 @@ DEEP SLEEP
 LIGHT SLEEP IN THE IDLE TIME
 - 600.000 s by the device were 599.963 s by the computer. Earlier runs had 1 and 92 in a million.
 - The first 16.007 s were 15.965 s by the computer, which is 0.26 % off.
-- 595.5 s of 600 s asleep, in 5081 sleeps. No wait ended early, and none more than 0.02 ms late.
+- 595.5 s of 600 s asleep, in 5081 sleeps. No wait ended early, and none more than 0.02 ms late,
+  by the clock of the device itself. By another clock, a wait is also as wrong as that clock is: in the first 16 s,
+  about 2.6 ms too short for each second.
 - It wakes 1.86 ms before a deadline. It learned that by itself, and begins with 3 ms.
 - A button and a character on the cable end a sleep. `auris inspect power` answers, and the device sleeps again
   30 seconds later.
@@ -56,7 +67,8 @@ TIME OF DAY
     66.7 s                210 ms too fast     the device says "within 4.1 s"
     642.2 s              3101 ms too fast     the device says "within 49.9 s"
   The second line is from one run with a longer wait in scripts/clock_test.py, 600 instead of 30. That change is
-  not in the repository. No wait of a thread noticed the clock, and none was more than 0.02 ms late.
+  not in the repository. No wait of a thread noticed the clock, and none was more than 0.02 ms late by
+  the clock of the device itself.
 
 SCHEDULES
 - It sleeps after the time without use, not under a lock, and wakes at noon. After a jump over two noons it wakes
@@ -66,8 +78,9 @@ SCHEDULES
 
 FLASHING A BOARD THAT SLEEPS
 No special step is needed. The reset line of the adapter wakes the chip. `auris flash` worked 3 of 3 times on a
-program that sleeps right after its start, twice only at its second try, which it makes by itself. While the
-device sleeps deep, `auris inspect power` says that nothing answers and that it may be asleep.
+program that sleeps right after its start, each at its first try, with commit da2293c93774. In an earlier run it
+also worked 3 of 3 times, twice only at its second try, which it makes by itself. No log of that run was kept.
+While the device sleeps deep, `auris inspect power` says that nothing answers and that it may be asleep.
 
 FAULTS THAT THE BOARD SHOWED
 One in Auris, repaired:
