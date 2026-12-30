@@ -190,7 +190,7 @@ unsafe fn sleep_until(wake: u64, begin: (u64, u64), rate: Rate) -> (Woke, u64, u
 static LONG_SLEEPS: AtomicU32 = AtomicU32::new(0);
 
 /// How often the device slept through the waits of its threads.
-pub(crate) fn long_sleeps() -> u32 {
+pub fn long_sleeps() -> u32 {
     LONG_SLEEPS.load(Relaxed)
 }
 

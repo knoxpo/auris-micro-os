@@ -22,7 +22,7 @@ use auris_chip_esp32::{
     pin::{Pin, Pull},
     sleep as chip, timer,
 };
-use auris_start_esp32::light::asleep;
+use auris_start_esp32::light::{asleep, long_sleeps};
 
 auris::board!();
 
@@ -122,11 +122,12 @@ impl Test<'_> {
         change.ok()
     }
 
-    /// Sets the time so that the clock shows `then` in about 25 seconds, and no step of `wake_every` is near.
+    /// Sets the time so that the clock shows `then` in about 25 seconds, and no step of `wake_every` is near. After a
+    /// step the device stays awake for the time without use, and it should be asleep again by then.
     fn set_before(&self, day: i64, then: u32) {
         let now = self.cx.now().as_micros() / 1000;
         let mut wait = 25_000;
-        while !(8_000..EVERY_MS - 8_000).contains(&((now + wait) % EVERY_MS)) {
+        while !(AFTER_MS + 3_000..EVERY_MS - 8_000).contains(&((now + wait) % EVERY_MS)) {
             wait += 1_000;
         }
         self.set(day, then - wait as u32);
@@ -135,12 +136,13 @@ impl Test<'_> {
     /// Waits until the device slept light through the waits of this thread, for at most `ms`. Returns how long that
     /// took in milliseconds, with the sleep, or `None`.
     fn sleeps_within(&self, ms: u64) -> Option<u64> {
-        let (runs, start) = (BEFORE_RUNS.load(Relaxed), self.cx.now());
+        // `asleep_soon` runs before the sleep, and this thread can look between the two.
+        let (sleeps, start) = (long_sleeps(), self.cx.now());
         loop {
             // Longer than the sleep, and it still ends with it.
             self.cx.sleep(Duration::from_millis(200));
             let took = (self.cx.now() - start).as_micros() / 1000;
-            if BEFORE_RUNS.load(Relaxed) != runs {
+            if long_sleeps() != sleeps {
                 return Some(took);
             }
             if took > ms {
