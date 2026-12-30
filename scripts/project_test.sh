@@ -1053,6 +1053,22 @@ grep -qxF "$says_signed" "$work/text" || { cat "$work/text"; fail "auris flash d
 { board_starts && grep -qF "slot A" "$work/start"; } || fail "the release does not start with signed start on"
 CARGO_NET_OFFLINE=true fake=$work/bin: auris flash --port "$work/port" >"$work/text"
 grep -qxF "$says_signed" "$work/text" || { cat "$work/text"; fail "a board with signed start on got no release"; }
+LC_ALL=C grep -qaF "Sets the time of day" "$result/app.bin" && fail "a release without a clock has a command for one"
+# With a clock, `auris time set` can set it, so there is no warning. Without a shell, nothing can.
+cp auris.toml "$work/signed.toml"
+printf '\n[services.clock]\ntime_zone = "UTC0"\n' >>auris.toml
+out=$(CARGO_NET_OFFLINE=true auris build --release 2>&1) || { echo "$out"; fail "a signed release with a clock"; }
+grep -qF "built-in commands: look and time" <<<"$out" || { echo "$out"; fail "the report does not name the command time"; }
+if grep -qF "never knows the time" <<<"$out"; then echo "$out"; fail "a warning too many"; fi
+LC_ALL=C grep -qaF "Sets the time of day" "$result/app.bin" || fail "the command time is missing"
+CARGO_NET_OFFLINE=true auris ota sign --epoch 0 >/dev/null || fail "a signed release with a clock is refused"
+rm "$result"/*.ota
+sed -i.bak 's/release = "signed"/release = "off"/' auris.toml
+out=$(CARGO_NET_OFFLINE=true auris build --release 2>&1) || { echo "$out"; fail "a release with a clock and no shell"; }
+grep -qF "never knows the time" <<<"$out" || { echo "$out"; fail "no warning about the clock"; }
+LC_ALL=C grep -qaF "Sets the time of day" "$result/app.bin" && fail "a release without a shell has its command"
+rm auris.toml.bak
+cp "$work/signed.toml" auris.toml
 # With the commands that change something, and without a shell.
 echo 'commands = ["look", "control"]' >>auris.toml
 CARGO_NET_OFFLINE=true auris build --release >"$work/text"

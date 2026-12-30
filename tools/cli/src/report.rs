@@ -45,6 +45,8 @@ pub struct Shell {
     pub kind: auris_shell::Kind,
     /// Whether the built-in commands that change something are there.
     pub control: bool,
+    /// Whether the owner of a key can set the time with a command.
+    pub time: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -82,11 +84,15 @@ fn strings(list: &[String]) -> String {
 }
 
 impl Shell {
-    /// The names of the groups, as `auris.toml` has them.
+    /// The names of the groups. Those that somebody chooses are as in `auris.toml`.
     fn groups(&self) -> impl Iterator<Item = &'static str> {
-        ["look", "control"]
-            .into_iter()
-            .take(1 + usize::from(self.control))
+        [
+            ("look", true),
+            ("control", self.control),
+            ("time", self.time),
+        ]
+        .into_iter()
+        .filter_map(|(name, is_there)| is_there.then_some(name))
     }
 }
 

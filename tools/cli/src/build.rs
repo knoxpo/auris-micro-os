@@ -299,6 +299,7 @@ fn compile(
             Some(Shell::Signed { control }) => control,
             _ => kind == Kind::Open,
         },
+        time: kind != Kind::Open && project.files.board.clock.is_some(),
     });
     write(&report_file, report.json().as_bytes())?;
     if let Err(failure) = check_report(&report) {

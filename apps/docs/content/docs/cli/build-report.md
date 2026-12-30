@@ -50,7 +50,7 @@ The parts of a program follow each other in flash without gaps, so every new byt
 | `unnamed_flash_bytes` | Flash that belongs to no package |
 | `drivers` | `name` of each driver in the board file, and the `devices` that ask for it |
 | `optional_code` | For radio, ADC, update and battery: `name`, `compiled`, `found` and `asked_by` |
-| `shell` | `null` without a [shell](../sdk/shell.md). Otherwise its `kind`, `open`, `signed` or `without-key`, and `built_in_commands`, the groups of commands that the program has besides its own |
+| `shell` | `null` without a [shell](../sdk/shell.md). Otherwise its `kind`, `open`, `signed` or `without-key`, and `built_in_commands`, the groups of commands that the program has besides its own: `look`, `control`, and `time` in a signed release with a clock |
 
 ## How it counts
 
