@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "drivers/*", "ports/*/*", "tools/*", "examples/*/*"]
+# Each package for the registry stands alone, with its own version and Cargo.lock. scripts/check.sh tests it.
+exclude = ["examples/packages/bh1750", "examples/packages/veml7700"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.
 default-members = ["crates/*", "drivers/*", "examples/packages/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]

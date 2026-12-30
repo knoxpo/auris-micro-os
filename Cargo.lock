@@ -75,6 +75,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-bh1750"
+version = "0.1.0"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "auris-bluetooth"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -403,6 +412,15 @@ name = "auris-supervisor"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-kernel",
+]
+
+[[package]]
+name = "auris-veml7700"
+version = "0.1.0"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -1096,6 +1114,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-light-bh1750"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-bh1750",
+]
+
+[[package]]
 name = "example-esp32-light-sleep-test"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -1104,6 +1130,14 @@ dependencies = [
  "auris-kernel-esp32",
  "auris-runtime-esp32",
  "auris-start-esp32",
+]
+
+[[package]]
+name = "example-esp32-light-veml7700"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-veml7700",
 ]
 
 [[package]]

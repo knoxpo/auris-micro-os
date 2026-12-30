@@ -34,6 +34,8 @@ host() {
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
+    alone fmt --check && alone clippy --locked --all-targets --target-dir target/host -- -D warnings &&
+    alone test --locked --target-dir target/host &&
     # The part of the bench without a chip. Its program does not build here.
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
@@ -45,6 +47,14 @@ host() {
     /usr/bin/python3 -I scripts/stress_test.py &&
     /usr/bin/python3 -I scripts/power_cuts_test.py &&
     /usr/bin/python3 -I scripts/cut_points_test.py
+}
+# Runs Cargo for the packages for the registry, which are not in the workspace and have their own Cargo.lock.
+# Usage: alone <command> <argument>...
+alone() {
+  local name
+  for name in bh1750 veml7700; do
+    cargo "$1" --manifest-path "examples/packages/$name/Cargo.toml" "${@:2}" || return
+  done
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
@@ -68,11 +78,14 @@ riscv() {
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash -p auris-device \
     -p auris-link -p auris-log -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
     -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-pwm-led -p auris-vl53l0x \
-    --target "$RISCV_TARGET" --target-dir target/riscv
+    --target "$RISCV_TARGET" --target-dir target/riscv &&
+    alone build --locked --release --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
   # Every crate in the workspace, except the tools for this computer.
   build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
+    build_esp32 --manifest-path examples/packages/bh1750/Cargo.toml &&
+    build_esp32 --manifest-path examples/packages/veml7700/Cargo.toml &&
     no_paths_in_examples &&
     shell_and_clock_leave_marks &&
     no_cut_points &&
@@ -83,7 +96,8 @@ esp32() {
     small &&
     releases &&
     refuses_unoptimised &&
-    scripts/own_code.sh && signed_start && cut_points && for_the_emulator
+    scripts/own_code.sh && signed_start && cut_points && for_the_emulator &&
+    scripts/light_test.sh
 }
 # The tests of sleep with the features that their scripts turn on. This only compiles them. Last, because it takes
 # the place of the programs without these features.

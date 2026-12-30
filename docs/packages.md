@@ -224,3 +224,20 @@ temperature and humidity sensor. **C code shares the memory of the firmware and 
 
 A board file can name this one only after it is made for version 2 of the driver interface. Until then, a program uses it
 through `auris-i2c-device`, as [board files](board-files.md#any-other-device-on-a-bus) show.
+
+## Two light sensors that stand alone
+
+[auris-bh1750](../examples/packages/bh1750) and [auris-veml7700](../examples/packages/veml7700) are drivers for light
+sensors. Both are of version 2 of the driver interface and provide `sensor.light.v1`, so a board file can name either,
+and the same program works with both: [examples/light.rs](../examples/light.rs) does. **No real sensor was ever
+connected to them: they are only simulated.**
+
+They are made for the [registry](../proposals/private-registry.md). They are not in the workspace of this repository,
+and each has its own version, `Cargo.lock` and licence files, because `auris publish` packs only what is in the folder
+of the package. **They cannot be published yet:** they take `auris-device` from its folder in this repository, and it is
+not in a registry. So a copy of one of them builds only if that path still leads to `auris-device`.
+
+```bash
+cd examples/packages/bh1750
+cargo test                      # on this computer. Needs no compiler for the ESP32
+```
