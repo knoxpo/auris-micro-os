@@ -118,7 +118,7 @@ The others were in the tests:
 - The scripts restarted the board twice after flashing, which ended a trial.
 
 NOT SHOWN
-- Current. A whole night. A finger on a button, also a very short press and contacts that bounce.
+- Current. A whole night. A very short press and contacts that bounce. A finger in deep sleep.
 - That an output keeps its level during sleep. It was only read after waking.
 - Whether the pins of the start are read again after deep sleep. They stay refused there.
 - Signed start at a wake-up. Lite and Nano. Another chip. A cold or a warm place. Power cuts in sleep.
@@ -133,7 +133,8 @@ NEEDS A PERSON
    Touch nothing for a minute after "counting". Then press BOOT once. It should print "1 presses, has slept: true".
    Do it again with very short presses, and see that each one counts once. Do not hold BOOT during a reset.
    Then: git checkout examples/esp32/sleep-after
-   These commands were run up to "counting". Nobody pressed.
+   Done once on 30 December 2026 with commit b447284 and the two changes above: a person pressed BOOT, and it
+   printed "1 presses, has slept: true". Very short presses were not tried.
 2. A button in deep sleep needs a button from GPIO32 to ground, because GPIO0 is refused there. In auris.toml of
    sleep-after, also change mode to "deep". The press starts the program from its top. This was not run.
 
