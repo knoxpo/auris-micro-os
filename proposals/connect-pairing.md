@@ -951,7 +951,7 @@ more urgent interrupts it at any time.
 
 ### The order of the messages
 
-It is in **one place**, the function `prove` in `crates/connect/src/door.rs`. The [frame of the messages](connect-protocol.md#pairing-and-roles) did
+It is in **one place**, the function `prove` in `crates/connect/src/door.rs`. The [frame of the messages](connect-protocol.md#frames) did
 not change. The device ID in `Continue` 01 came on 29 December 2026.
 
 | From the app | From the device |

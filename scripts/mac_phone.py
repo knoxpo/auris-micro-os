@@ -189,7 +189,8 @@ def run(device, command, seconds):
                 why = f"it took longer than {seconds:g} seconds"
     finally:
         try:
-            code = tool.wait(timeout=0 if why else 5)
+            # A second to take the last answer: without it, what failed may never be said by the program.
+            code = tool.wait(timeout=1 if why else 5)
         except subprocess.TimeoutExpired:
             os.killpg(tool.pid, signal.SIGTERM)
             code = tool.wait()
