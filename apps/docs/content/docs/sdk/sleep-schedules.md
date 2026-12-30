@@ -59,7 +59,8 @@ In the mode `light`, `wake_every` and `wake_at` need `after`. Without it, the de
 **The settings alone do not tell the device the time.** Something in the program has to, or it never goes off and never wakes at a time of day:
 
 - For development, the cable: a thread with [`clock::over_cable`](clock.md#a-program), as in `sleep-night`, or [the shell](shell.md).
-- In a release, **there is no built-in source yet.** `auris ota sign` refuses a program that takes the time from the cable, and Bluetooth and Wi-Fi are not built. So your program brings the time, for example from a clock part on the board, and [calls `clock::offer`](clock.md#bring-the-time-with-your-own-connection).
+- In a release with [a signed shell](shell.md#in-a-release), [`auris time set`](../cli/time.md#a-release) with your key. Somebody has to run it again each time the power was gone.
+- In any other release, **there is no built-in source yet.** `auris ota sign` refuses a program that takes the time from the cable without a signature, and Bluetooth and Wi-Fi are not built. So your program brings the time, for example from a clock part on the board, and [calls `clock::offer`](clock.md#bring-the-time-with-your-own-connection).
 
 `auris build` warns if nothing in the program can set the clock. At each start without the time, the device says so too:
 

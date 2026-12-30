@@ -1,7 +1,7 @@
 ---
 description: Give a device the time of this computer, and find the line of a time zone.
 branch: phase/5-packages-and-power
-code: [tools/cli/src/clock.rs, tools/cli/src/frames.rs, tools/cli/tests/clock.rs]
+code: [tools/cli/src/clock.rs, tools/cli/src/frames.rs, tools/cli/src/shell.rs, tools/cli/tests/clock.rs, tools/cli/tests/shell.rs]
 ---
 
 # auris time
@@ -25,7 +25,7 @@ You rarely need a command for it:
 
 A program without `[services.clock]` never asks, and gets nothing. With `--no-reset`, `auris monitor` sends nothing either, unless the device asks meanwhile.
 
-`auris ota install` does not set the time. A release takes no time from the cable, because whoever has the cable could then change it.
+`auris ota install` does not set the time. No [release](#a-release) gets it by itself, because whoever has the cable could then change it.
 
 ## auris time set
 
@@ -40,7 +40,25 @@ It tries for 5 seconds. If nobody answers, it ends with exit code 3. In deep sle
 | Option | Meaning |
 |---|---|
 | `--port <PORT>` | The [serial port](index.md#which-port) of the board |
+| `--key <FILE>` | The key for [a release](#a-release). Without it, `~/.auris/keys/<program>-shell.key` |
 | `--json` | Prints `what` the device did: `first`, `corrected`, `kept` or `jumped`. Also the times before and now, in milliseconds since 1970 |
+
+### A release
+
+A release takes the time only from the owner of a key. It needs `[services.clock]` and [a signed shell](../sdk/shell.md#in-a-release). Then the same command works:
+
+```bash
+auris time set
+```
+
+It finds that by itself, takes the key as [`auris shell`](shell.md#a-release) does, signs in, and sends the time as a signed command.
+
+- **An old one does nothing.** The device takes each signed time once, and only in the session that it was signed for. A session lasts a minute at most.
+- **The device counts the way.** Nobody can sign a time before the device has opened the session. So if it arrives 3 seconds after that, the device counts it as right within about 4.2 seconds instead of 1. In the emulator, a quick one counted as right within 1.2 seconds. The next good time corrects the rest.
+- **A time that cannot be right** is refused: before 2026 or after 2099.
+- **A release without a shell** never answers, so the command ends with exit code 3. One with a shell and no clock says so, and the exit code is 1.
+
+`auris monitor`, `auris shell` and `auris flash` do not set the time of a release. No outside expert has reviewed the code for signing in.
 
 ## auris time zone
 
@@ -66,4 +84,4 @@ Without a place, it takes the time zone of this computer. The line comes from th
 
 The number in it counts to the west, so Berlin has a minus, and `UTC+2` is two hours behind UTC. `auris build` says in words what it has understood. A line cannot say every rule. If it goes wrong for a place, the command warns, and says from when on.
 
-All of this works in the emulator and with a stand-in for the device, except `auris flash`. Nobody has run it with a real board yet.
+`auris time set` and `auris monitor` work [on the ESP32](../../../../../benchmarks/sleep-esp32.txt) with a development build. With a release, `auris time set` works in the emulator and with a stand-in for the device. **Nobody has run that with a real board yet.**

@@ -414,6 +414,7 @@ of every app. Apps that never run together belong in projects of their own.
 |---|---|---|
 | Look | `help`, `version`, `uptime`, `threads`, `crashes`, `power` | Nothing. `auris::info` and `auris::crash_record` are there |
 | Control | `restart`, `priority <thread> <1 to 30>` | A small call in the kernel that finds a thread by its number |
+| Time, only in a signed release with a clock | `time <milliseconds since 1970>`, which `auris time set` signs and sends | The [clock](sleep.md#the-time-of-day). In a development build, a frame of its own does it |
 | Pins | `pins`, `pin <n>`, `pin <n> high`, `low` or `input` | The board module has to hand over which pins it uses |
 | Settings | `settings`, `get`, `set`, `unset` | Names and types for settings, and one owner of the store |
 | Files | `ls`, `cat`, `write`, `cp`, `mv`, `rm`, `mkdir`, `space` | The file system in the `auris` package |
@@ -547,15 +548,19 @@ of flash together, with the text formatting that they bring.
 
 | Without a command of the program | Development build | Signed, with Look | Signed, with Look and Control | `"off"` |
 |---|---|---|---|---|
-| Flash, in a program that has nothing else on the cable | 13,600 bytes. In `nano`, 16,160 | 67,728 bytes. In `nano`, 70,304 | 68,512 bytes. In `nano`, 71,088 | 240 bytes. In `nano`, 2,192 |
-| Flash, beside updates | 10,768 bytes | 15,584 bytes | Not measured | 16 bytes |
+| Flash, in a program that has nothing else on the cable | 13,712 bytes. In `nano`, 16,288 | 67,792 bytes. In `nano`, 70,384 | 68,624 bytes. In `nano`, 71,200 | 240 bytes. In `nano`, 2,192 |
+| Flash, beside updates | 10,896 bytes | 15,664 bytes | Not measured | 16 bytes |
 | Stack, in a thread of its own, in the emulator | 3,056 of 6,144 bytes. With 4,096, only 16 more could be used, because a quarter has to stay free | | 6,416 of 16,384 bytes, with commands of the program | |
 | Stack, beside updates, in the emulator | 10,256 of 16,384 bytes | 10,144 of 16,384 bytes | Not measured | |
 
-- **The goals for the development build still hold:** 14 KiB in `micro`, 16 KiB in `nano` with 224 bytes left, and
-  11 KiB beside updates. The next step that adds anything to `nano` needs a new goal there.
-- **The goal for signing in, about 44 KB, is missed.** It takes 54,128 bytes more than the open shell: the check of
-  signatures, the hash, the random numbers and the ADC. Beside updates it takes 4,816 bytes more, because the check is
+- **The goals for the development build still hold:** 14 KiB in `micro`, 16 KiB in `nano` with 96 bytes left, and
+  11 KiB beside updates. The owner decided on 30 December 2026 that the goal in `nano` stays at 16 KiB. So the next step
+  has to save as much there as it adds.
+- **The signed command `time`** is only in a signed release with a clock. The clock beside such a shell takes 14,704 bytes
+  more, in `micro` and in `nano`. It made every other shell 64 to 128 bytes larger, because numbers in commands can
+  be larger now, and a program without a shell not by a byte.
+- **The goal for signing in, about 44 KB, is missed.** It takes 54,080 bytes more than the open shell: the check of
+  signatures, the hash, the random numbers and the ADC. Beside updates it takes 4,768 bytes more, because the check is
   there already.
 - **The stack for signing in** is 16 KiB, as planned.
 

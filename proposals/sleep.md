@@ -364,7 +364,7 @@ has proved who it is**, and the check is in the connection, before `offer`.
 | Connection | Trusted when |
 |---|---|
 | Cable, development build | Always, as with the shell. Whoever has the cable can also write another program. `auris ota sign` finds this way in and refuses the program |
-| Cable, release | Never without a signature. If the release has a shell, its signed commands will include `time`. That one is not built. Until then, the cable cannot set the time in any release |
+| Cable, release | Never without a signature. **Built:** if the release has a signed shell, its commands include `time`, and `auris time set` signs it. A release without a shell takes no time from the cable |
 | Phone | After the proof of the label code, in the protocol of phase 6 |
 | Clock part | It is soldered in |
 | Wi-Fi | Only from a server that proves who it is. A plain time server can be faked by anybody in between, so this needs its own design |
@@ -373,6 +373,11 @@ A time before 2026 is refused from everybody. That catches a computer or a clock
 
 A trusted source can still be wrong: a phone whose owner set it by hand. The device cannot know that. It can
 only [report the jump](#when-the-time-jumps).
+
+**How old a signed time can be.** Signing and the cable take a moment, and somebody could hold the command back. Nobody
+can sign it before the device has made the random bytes of the session. So the device adds the time since then to the
+1 second of a computer, and 5 % of it for its slow clock. After a minute the session is over, and the command does
+nothing. The source is still "a computer".
 
 ### Which source wins
 
@@ -602,7 +607,7 @@ the choice in its settings and sets it at each start. `mode` cannot be changed, 
 | Outputs | Stay as they are. In the short sleeps of the idle time, a light that went off would flicker | Go to off, unless `in_sleep = "keep"`, and the pin is held at that level. It stays held through the start, until the board module takes it |
 | Other pins | Buttons keep their pull | Pull and level are held for wake-up pins, the others are let go |
 | SPI, 1-Wire, pulse capture | Their clock stops. A transfer or a measurement holds the lock `spi`, `1-wire` or `pulse` | The same locks hold. Afterwards they start anew |
-| UART | A port that receives keeps the device awake, because a byte that comes meanwhile would be lost. A port that only sends does so until its last byte is out | Waits only until the last byte is out. Starts anew |
+| UART | A port that receives keeps the device awake, because a byte that comes meanwhile would be lost. [Decided](#decisions-for-the-owner). A port that only sends does so until its last byte is out | Waits only until the last byte is out. Starts anew |
 | PWM | An output with a duty above 0 keeps the device awake. With 0, its pin stays at off | The pin goes to off and is held there, until the program makes the output again |
 | I2C, ADC | A transfer holds the lock `i2c`. A measurement of the ADC does not wait, so there is no idle time in it | Start anew |
 | Crash records | Stay | Stay. They are in the same memory, which has to stay on. A wake-up is a planned start |
@@ -854,7 +859,7 @@ and not 256.
 | UART0 wakes the chip | The pin of the cable does | It needs no fact that the manual leaves open |
 | A lock `shell` during a session | `cable`, for 30 seconds after the last input | A session has no end that the device can see |
 | `auris time` alone sets the time | `auris time set` | Two words need a group, as in `auris ota sign`, and `auris time zone` was there already |
-| `auris ota install` brings the time | It does not | It sends releases, and a release takes no time from the cable |
+| `auris ota install` brings the time | It does not | It sends releases, and a release takes no time from the cable without the key of the shell |
 | A correction above 1 % is no drift | No such rule | A reading that disagrees teaches nothing in any case |
 | The computer sends the time when it connects | The device asks for it | A program that does not know the frame would never see it, but a program of somebody else on this line could |
 | `after = "10min"` in the third device | It is not there. At night, a minute without use is enough | `after` counts by day too |
@@ -885,7 +890,7 @@ and not 256.
 | 1 | Is the full check of the program done at every wake-up from deep sleep? | **Yes, always, and measure it in step 1** | A shorter check would wake faster, but could start a damaged program. If the measured time is too long for a product, a shorter check can be proposed with numbers. With signed start it stays in any case |
 | 2 | A wake lock is held longer than its time. Warn, or let the device sleep anyway? | **Warn.** Built this way | Sleep would cut into work that asked not to be cut. The price: a mistake in a program can empty a battery, and only the warning shows it |
 | 3 | Which phone may set the time? | **Every phone that proved the label code. The time zone only the owner** | Otherwise a device whose owner is away can keep a wrong time. The other way, owner only, is stricter: a second person could not move the time of `off_at` |
-| 4 | May the cable set the time in a release? | **Only with a signed command, if the release has a shell.** Built this way so far: no release takes it. Signed commands exist now, and `time` is not one of them yet | Without a signature, whoever has the cable could switch the device off by its schedule. The price: a release without shell and phone never learns the time from the cable |
+| 4 | May the cable set the time in a release? | **Only with a signed command, if the release has a shell.** Decided by the owner on 30 December 2026, and built this way | Without a signature, whoever has the cable could switch the device off by its schedule. The price: a release without shell and phone never learns the time from the cable |
 | 5 | A sensor has only `wake_at`, and the time is unknown. Stay awake, or sleep? | **Stay awake, and warn at the build** | Sleep without a known end would look like a dead device. `wake_every` beside it solves it |
 | 6 | Outputs during sleep: off, or as they were? | **In deep sleep off, unless the board file says `keep`. In light sleep as they were.** Built this way | Off is the safe side for anything that moves or heats. In the short pauses of light sleep, a light would flicker, and a program that runs would find its outputs off |
 | 7 | How many deep sleep wake-up buttons to ground are enough? | **Two, as the chip allows** | More need other wiring, to 3.3 V. This matters if a board is being designed now |
@@ -898,3 +903,4 @@ and not 256.
 | 14 | How long does the device stay on at night without use, if `after` is not set? | **1 minute.** Built this way | It is one number in `crates/sleep/src/unused.rs` |
 | 15 | Is a wake-up by time use? | **Yes.** After it, the device is awake for the whole `after`. Built this way | Work in a thread can then finish without a lock. The price: a device with `wake_every` and a long `after` is awake long each time |
 | 16 | Sleep by itself takes more flash than its goal. Is that all right? | **Yes, for now** | It is only in programs that ask for it. The way to deep sleep could be left out of a program that never uses it |
+| 17 | Does an open UART that receives keep the device out of light sleep? | **Yes.** Decided by the owner on 30 December 2026, and built this way | A byte that comes while the chip sleeps would be lost. The price: a program that listens all the time never saves power in its pauses |

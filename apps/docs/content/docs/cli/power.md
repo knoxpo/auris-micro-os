@@ -10,7 +10,7 @@ code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/s
 auris inspect power
 ```
 
-Asks the program that runs on the board how it sleeps, and what keeps it awake. It does not restart the board, and changes nothing. The program needs [the shell](../sdk/shell.md). A [release](../sdk/shell.md#in-a-release) with a signed shell answers only the owner of a key, and `--key` names another file for it.
+Asks the program that runs on the board how it sleeps, and what keeps it awake. It does not restart the board, and changes nothing. The program needs [the shell](../sdk/shell.md). A [release](../sdk/shell.md#in-a-release) with a signed shell answers only the owner of a key, and `--key` names another file for it. This command does not set the clock of a release. [`auris time set`](time.md#a-release) does.
 
 With [light sleep](../sdk/light-sleep.md):
 

@@ -92,7 +92,7 @@ lamp> level high
 this command does not take these arguments. Type help to see them
 ```
 
-- **The name of the function** is the name of the command.
+- **The name of the function** is the name of the command. It cannot be that of a built-in one, also not `time`, which only a release has.
 - **The comment above it** is the help, up to the first empty line. `help` and Tab show it. It takes room in the program, so one short line is best. Name, arguments and help have at most 96 characters together.
 - **The arguments** come behind `out`. They are whole numbers such as `u8` and `i32`, `bool`, which somebody types as `true` or `false`, and `&str`. Text with spaces stands in `"quotes"`. If one is missing, too much or does not fit its type, the function does not run.
 - **What it writes to `out`** goes to whoever typed the command.
@@ -189,7 +189,7 @@ commands = ["look"]
 |---|---|
 | `release = "signed"` | The shell runs only what the owner of a key has signed |
 | `release = "off"` | The release has no shell. In a program with nothing else on the cable, a small thread is left that ends at once |
-| `commands` | The built-in commands in a signed release. `look` has `help`, `version`, `uptime`, `threads`, `crashes` and `power`, and is always there. `control` adds `restart` and `priority`. Without this line, there is only `look` |
+| `commands` | The built-in commands in a signed release. `look` has `help`, `version`, `uptime`, `threads`, `crashes` and `power`, and is always there. `control` adds `restart` and `priority`. Without this line, there is only `look`. With [`[services.clock]`](clock.md), the shell also has `time`, which [`auris time set`](../cli/time.md#a-release) uses |
 
 Choose it only there. The features `shell-signed`, `shell-control` and `shell-off` belong to `auris`, which refuses a `Cargo.toml` that names one.
 
@@ -255,12 +255,12 @@ You type as before: [`auris shell`](../cli/shell.md) signs by itself. The device
 
 | | Alone | Beside updates |
 |---|---|---|
-| Flash | 13,600 bytes. In Nano, 16,160 | 10,768 bytes |
-| Flash in a signed release | 67,728 bytes. In Nano, 70,304 | 15,584 bytes, because updates check signatures too |
+| Flash | 13,712 bytes. In Nano, 16,288 | 10,896 bytes |
+| Flash in a signed release | 67,792 bytes. In Nano, 70,384 | 15,664 bytes, because updates check signatures too |
 | Instruction memory, already part of the flash | 2,096 bytes. In Nano, 3,592 | |
 | Data memory | About 1 KB, and `shell::STACK` for its thread: 6 KiB, or 16 KiB in a signed release | It uses the stack of the updates |
 
-This is without a command of your own, and in a signed release with `look` only, measured in the build. Each of those adds its code, its name and its help. A program without the feature `shell` holds nothing of it.
+This is without a command of your own, and in a signed release with `look` only and no clock, measured in the build. Each of those adds its code, its name and its help. A program without the feature `shell` holds nothing of it.
 
 ### Stack
 

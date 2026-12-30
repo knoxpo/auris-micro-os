@@ -56,16 +56,17 @@ The thread that takes the board has to do that at the start, because the board b
 | | When | |
 |---|---|---|
 | The cable | By itself, at `auris flash`, `auris monitor` and `auris shell`. Or with [`auris time set`](../cli/time.md) | Works on the ESP32 |
+| The cable, in a release with a [signed shell](shell.md#in-a-release) | Only with `auris time set`, [signed with your key](../cli/time.md#a-release) | Works in the emulator. Not run on the ESP32 yet |
 | Your program | When it calls `clock::offer` | Works on the ESP32, with a stand-in for a network |
 | Bluetooth, Wi-Fi | By itself, after each connection | Not built yet |
 
 A program with [the shell](shell.md) needs no thread for the cable. The shell takes the time beside its commands.
 
-**The table alone sets no clock.** Without one of these the device never knows the time, and `auris build` warns. A release with a signed shell gets the warning too, if nothing else sets the clock.
+**The table alone sets no clock.** Without one of these the device never knows the time, and `auris build` warns.
 
-**The cable is for development.** Whoever has it can set the time, and a wrong time can do harm. So no release takes the time from there. With [the shell of a release](shell.md#in-a-release), the device does not ask for it, and `auris ota sign` refuses a program that calls `clock::over_cable`. Until Bluetooth or Wi-Fi is built, a release needs a source of its own that calls `clock::offer`.
+**The cable is for development.** Whoever has it can set the time, and a wrong time can do harm. So a release never asks for it there and takes none without a signature, and `auris ota sign` refuses a program that calls `clock::over_cable`. Until Bluetooth or Wi-Fi is built, a release without a shell needs a source of its own that calls `clock::offer`.
 
-A computer counts as right within 1 second. That number is chosen, not measured.
+A computer counts as right within 1 second. That number is chosen, not measured. For a signed time, the device adds how long the session has been open, because nobody could sign it earlier. So a time that somebody held back counts as less exact, and it is refused after a minute.
 
 ## What keeps it, and what does not
 
@@ -143,7 +144,8 @@ Small programs in Micro, which differ only in the clock. The numbers are from th
 |---|---|---|---|
 | The table, and `clock::local()` printed | 9,840 bytes | 196 bytes | 160 bytes |
 | The program above, with its thread for the cable | 17,088 bytes | 4,292 bytes, of which the stack is 3,072 | 160 bytes |
-| The table beside the shell | 14,464 bytes | 192 bytes | 160 bytes |
+| The table beside the shell | 14,816 bytes | 192 bytes | 160 bytes |
+| The table beside the shell of a signed release, with the command `time` | 14,704 bytes | 196 bytes | 160 bytes |
 
 A program without the table holds nothing of it.
 
@@ -153,7 +155,8 @@ A program without the table holds nothing of it.
 |---|---|
 | The rules: each kind of jump, sources that disagree, drift, damaged data, a year with both changes of summer time | Tests on the computer |
 | The time from `auris flash`, `auris monitor`, `auris shell` and `auris time set`, a stand-in for a network, a restart, a crash, and that no wait notices | In the emulator, except `auris flash`, which only a board can show |
-| The same, and how the time goes on through light and deep sleep | On the ESP32, with `scripts/clock_test.sh board` |
+| `auris time set` with a signed release: the right key, a wrong one, a command that is sent twice, held back or kept for another session, a wrong time, and releases without a clock or a shell | In the emulator, with `scripts/shell_test.sh emulator time`. **Not run on the ESP32** |
+| The time over the cable in a development build, and how it goes on through light and deep sleep | On the ESP32, with `scripts/clock_test.sh board` |
 | That the time is unknown after the reset line | On the ESP32 |
 | **Power that goes away, and a whole day** | **Not tested** |
 
