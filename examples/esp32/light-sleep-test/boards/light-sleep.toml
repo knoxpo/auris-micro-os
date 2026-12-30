@@ -11,6 +11,7 @@ usb_serial = "CP2102"
 [devices.button]
 driver = "auris-gpio-button"
 bind = { input = 18 }
+active_low = true
 pull = "up"
 
 [devices.stays]

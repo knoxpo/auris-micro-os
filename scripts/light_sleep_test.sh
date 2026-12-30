@@ -29,21 +29,27 @@ make() {
     ${2:+--features "example-esp32-light-sleep-test/$2"}
   scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-light-sleep-test" 0.0.1 "$work/$1"
 }
-cargo build --quiet --locked --target-dir target/host -p auris-cli
-auris=$PWD/target/host/debug/auris
-if [ "$1" = emulator ]; then
-  make tests pretended-sleep
-  # Slot A as an update that has not confirmed itself yet. Nano has no trials.
+# Slot A as an update that has not confirmed itself yet. Nano has no trials.
+trial() {
+  local choice
   if choice=$(of_layout slot_choice) && [ -n "$choice" ]; then
     mkdir "$work/trial"
     /usr/bin/python3 -I scripts/on_trial.py "$work/tests/all.img" "$choice" "$work/trial/all.img"
   fi
+}
+cargo build --quiet --locked --target-dir target/host -p auris-cli
+auris=$PWD/target/host/debug/auris
+if [ "$1" = emulator ]; then
+  make tests pretended-sleep
+  trial
   # An ordinary program must not try to sleep in the emulator.
   make real
   exec /usr/bin/python3 -I scripts/light_sleep_test.py emulator "$auris" "$work" \
     "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$(of_layout size)"
 fi
 make tests ${2:+night}
+trial
+make hang hang
 find_port
 # Nobody else gets the board in between.
 AURIS_AGENT=${AURIS_AGENT:-light_sleep_test.sh} exec scripts/board.sh /usr/bin/python3 -I \

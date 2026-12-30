@@ -11,6 +11,9 @@ publish.workspace = true
 pretended-sleep = ["auris/pretended-sleep"]
 # Sleeps on and on after the tests, for the measurement of a night.
 night = []
+# After some light sleep, a thread stops to check in, and after the restart the whole system hangs. Not for the
+# emulator, which has no RTC watchdog.
+hang = []
 
 [[bin]]
 name = "example-esp32-light-sleep-test"

@@ -66,7 +66,9 @@ class Emulator:
 class Board:
     def __init__(self, name, waits):
         self.port = sys.argv[4]
-        subprocess.run(["scripts/flash.sh", "0", f"{folder}/{name}/all.img"], check=True)
+        # One start, not two: the bootloader takes the second one for a failed trial.
+        subprocess.run(["scripts/flash.sh", "0", f"{folder}/{name}/all.img"], check=True,
+                       env={**os.environ, "AFTER": "no-reset"})
         self.fd = None
         self.take_back(True)
 
@@ -147,6 +149,18 @@ def tests(device):
     check("light sleep tests done, all passed" in text, "every step passed")
     check(text.count("is held for more than") == 1, "one lock was held for too long, and the warning came once")
     check(text.count("skip ") == (1 if real else 2), "only the steps that cannot work here were skipped")
+    return lines
+
+
+def first_seconds(lines):
+    """The chip is warm from the writing of its flash, and its slow clock changes most in its first sleeps."""
+    start = next(((at, int(m[1])) for at, line in lines if (m := re.search(r"light sleep test, (\d+) us", line))), None)
+    ups = clocks(lines)
+    if start is None or not ups:
+        return check(False, "the device says its time at the start and after the tests")
+    took, other = (ups[0][1][0] - start[1]) / 1e6, ups[0][0] - start[0]
+    print(f"     the first {took:.3f} s by the device were {other:.3f} s by the computer")
+    check(abs(took - other) < 0.1, "the clock was less than 0.1 s off by then")
 
 
 def compare(lines, seconds):
@@ -178,11 +192,43 @@ def after(count):
     return done
 
 
+def trial(kind):
+    if not os.path.exists(f"{folder}/trial"):
+        return
+    print("\n== trial", flush=True)
+    device = kind("trial", True)
+    lines = watch(device, 400, after(1), quiet=True)
+    check(not test_log.crashes(text_of(lines).encode()), "no crash and no other restart")
+    check(text_of(lines).count("Auris bootloader ") == 1, "it did not go back")
+    device.let_go()
+    code, out = run("shell", "version", "--port", device.port)
+    check(code == 0 and "confirmed" in out, "a new version that sleeps all the time is confirmed")
+    device.take_back()
+    device.end()
+
+
+def hang():
+    """A thread that does not check in, and a system that hangs, both after light sleep."""
+    print("\n== hang", flush=True)
+    device = Board("hang", True)
+    lines = watch(device, 60, lambda line: "hang tests done" in line)
+    device.end()
+    at = [when for when, line in lines if "and now it hangs" in line]
+    starts = [(when, line) for when, line in lines if "hang test, " in line]
+    check([line.split(", ")[-1] for _, line in starts] == ["PowerOn", "Software", "RtcWatchdog"],
+          "the supervisor restarts it, and then its watchdog")
+    check(any("heart" in line for _, line in lines), "the supervisor names the thread")
+    if len(at) == 2 and len(starts) == 3:
+        print(f"     the next start came {starts[1][0] - at[0]:.1f} s and {starts[2][0] - at[1]:.1f} s later")
+    check(all("0 sleeps" != line.split(",")[0].strip() for _, line in lines), "it slept before")
+
+
 if real:
     device = Board("tests", True)
-    tests(device)
+    began = tests(device)
     count, each = (480, 60) if sys.argv[5] == "night" else (120, 5)
-    lines = watch(device, count * each + 120, after(count + 1))
+    lines = began + watch(device, count * each + 120, after(count + 1))
+    first_seconds(lines)
     without_crashes("sleep", text_of(lines))
     last = compare(lines, count * each - 1)
     # Nothing was sent since the start, so it sleeps now. The first bytes of the question wake it.
@@ -195,6 +241,8 @@ if real:
     check(bool(ups) and last is not None and ups[-1][1][2] > last[2], "the cable ended a sleep")
     check(bool(ups) and ups[-1][1][1] > ups[0][1][1], "it sleeps again after 30 s")
     device.end()
+    trial(Board)
+    hang()
 else:
     print("== tests", flush=True)
     device = Emulator("tests", False)
@@ -221,16 +269,7 @@ else:
     check(bool(ups) and ups[-1][1][1] > ups[0][1][1], "it sleeps again after 30 s")
     device.end()
 
-    if os.path.exists(f"{folder}/trial"):
-        print("\n== trial", flush=True)
-        device = Emulator("trial", True)
-        lines = watch(device, 400, after(1), quiet=True)
-        check(not test_log.crashes(text_of(lines).encode()), "no crash and no other restart")
-        check(text_of(lines).count("Auris bootloader ") == 1, "it did not go back")
-        device.let_go()
-        code, out = run("shell", "version", "--port", device.port)
-        check(code == 0 and "confirmed" in out, "a new version that sleeps all the time is confirmed")
-        device.end()
+    trial(Emulator)
 
     print("\n== real", flush=True)
     device = Emulator("real", False)
