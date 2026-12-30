@@ -48,6 +48,8 @@ Each device comes with the driver that the board file names. A serial line and a
 
 [Devices](devices.md) shows how to use each of them.
 
+A device with a [driver from a package](../drivers/device-classes.md#a-driver-from-a-package) has a type of its own, such as `board::lamp::Device` for the device `lamp`. It gives a thread the traits of its kind of device with `in_thread`, and an async task with `in_task`.
+
 ## Threads and devices
 
 A thread owns the device and passes its `&cx`, so that other threads run while the driver waits. A device can also be sent to another thread, through a [queue](../kernel/primitives.md).

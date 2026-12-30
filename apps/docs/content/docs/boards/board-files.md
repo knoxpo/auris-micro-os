@@ -5,6 +5,7 @@ code:
   - docs/board-files.md
   - tools/board/src/lib.rs
   - tools/board/src/drivers.rs
+  - tools/board/src/check/outside.rs
   - targets/esp32-wroom-32.toml
 ---
 
@@ -89,6 +90,29 @@ address = 0x29
 Each driver is a package in [`drivers/`](../../../../../drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0 and of `auris-one-wire`. `auris-pwm`, `auris-pulse-input`, `auris-i2c-device` and `auris-spi-device` are part of the system. Every program compiles all of them, and the linker keeps those that the board file names.
 
 **No driver has been tried with a real part yet.** [Devices](../sdk/devices.md) says what was tested.
+
+### A driver from a package
+
+The driver can also be in a package that the project has added. Its settings are those that the package names:
+
+```toml
+[devices.lamp]
+class = "light.v1"              # optional: the kind of device that this place needs
+driver = "auris-pwm-led"
+bind = { output = 13 }
+frequency_hz = 1000
+```
+
+| Setting | For |
+|---|---|
+| `class` | Any device. The build stops if the driver does not provide it |
+| `address` | A part on I2C, required. The driver says which ones the part can have |
+| `frequency_hz` | A PWM output, required, 10 to 40,000. All PWM outputs of the device share it |
+| `active_low` | Outputs of any kind. All of the device share it |
+| `pull` | Inputs. All of the device share it |
+| Any other | The options of the driver |
+
+[Kinds of devices](../drivers/device-classes.md#a-driver-from-a-package) shows how a program uses such a device.
 
 ## Buses
 

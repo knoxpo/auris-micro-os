@@ -289,6 +289,38 @@ pins of I2C, SPI, 1-Wire and a voltage are set up when they are first used. The 
 | `auris-i2c-device`, for any other, with a driver from the program | `bus` | `address`, required, `0x08` to `0x77` | `I2cDevice` |
 | `auris-spi-device`, for any other on SPI, with a driver from the program | `bus`, `cs` | `frequency_hz`, required, 100,000 to 10,000,000, and `mode` (0) | `SpiDevice` |
 
+### Drivers from packages
+
+`driver` can also be a package that the project's `Cargo.toml` names, if its driver is made for [version 2 of the
+driver interface](packages.md#drivers-for-board-files):
+
+```toml
+[devices.room]
+class = "sensor.light.v1"       # optional: the kind of device that this place needs
+driver = "acme-lux"
+bind = { bus = "i2c0" }
+address = 0x23                  # one that the driver names
+gain = "double"                 # an option of the driver
+```
+
+- `class` is an [interface](packages.md#interfaces). The driver has to provide it, or Auris has to be able to make it
+  from what the driver provides: a strip or a bank of lights can be one light. Without `class`, the program gets
+  everything that the driver provides and Auris knows. `class` also works with the drivers in the table above.
+- The other settings are those of the bindings and options in the `Cargo.toml` of the driver: `address` for I2C,
+  `frequency_hz` (10 to 40,000) for PWM, `active_low` for outputs and `pull` for inputs. If a device has several pins of one
+  kind, they share the setting.
+- Everything that is wrong with such a device is reported at once.
+
+In the board module, the device has the type `board::room::Device`. `in_thread(&cx)` gives the traits of its class,
+`in_task()` the same for an async task, and `part_in_thread(&cx)` the driver itself, of the type `board::room::Part`.
+[Kinds of devices](../apps/docs/content/docs/drivers/device-classes.md) shows them in use.
+
+Only Cargo knows where a package is. So for a board file with such a driver, `auris` and `board!` ask `cargo metadata`,
+which runs nothing of a package. `auris build` may download packages for that. All others use no network and leave
+`Cargo.lock` as it is, so before the first build they say that the packages cannot be found.
+
+### 1-Wire
+
 A 1-Wire bus is a bus in the board file, `onewire0` or `onewire1`:
 
 ```toml
@@ -341,8 +373,7 @@ standard, for a bus with 50 pF. Longer wires need lower values than the check as
 ## Not checked yet
 
 - Whether a driver really uses an edge interrupt. HW-006 believes the setting `edge_interrupt`.
-- A driver from another package, because a board file cannot name one yet. The list above is part of
-  Auris. What a package says about itself is [checked](packages.md).
+- A driver from a package with a real part. That was only simulated. An editor was not tried either.
 - Whether the resistors are really there, and how long the wires are.
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to
   this board.

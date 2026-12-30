@@ -4,11 +4,15 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    process::Stdio,
 };
 
-use auris_board::{Problem, Refused, SETTINGS};
+use auris_board::{Dependency, Problem, QUESTION, Refused, SETTINGS, Sources, Target};
 
-use crate::output::{Failure, array, object, print_error, string};
+use crate::{
+    output::{Failure, array, object, print_error, string},
+    toolchain,
+};
 
 pub struct Project {
     pub folder: PathBuf,
@@ -61,12 +65,65 @@ pub fn need_folder(from: &Path) -> Result<&Path, Failure> {
     })
 }
 
+/// Which packages the project names. Asked only if the board file has a driver that is not in Auris.
+#[derive(Clone, Copy)]
+pub enum Packages {
+    /// Those of the last build. Uses no network and changes nothing.
+    Known,
+    /// Before a build. Cargo may download packages, and may write Cargo.lock if it is not locked.
+    ForBuild { locked: bool },
+}
+
+impl Packages {
+    pub fn ask(self, folder: &Path, target: &Target) -> Result<Vec<Dependency>, String> {
+        let mut cargo = toolchain::cargo_to_look().map_err(|f| f.message().to_owned())?;
+        cargo.current_dir(folder).stdin(Stdio::null());
+        cargo.args(QUESTION);
+        cargo.args(["--filter-platform", target.triple()]);
+        match self {
+            Self::Known => {
+                cargo.args(["--offline", "--locked"]);
+            }
+            Self::ForBuild { locked } => {
+                cargo.args(locked.then_some("--locked"));
+            }
+        }
+        let output = cargo
+            .output()
+            .map_err(|e| format!("cannot start Cargo: {e}"))?;
+        auris_board::answer(&output)
+    }
+}
+
 pub fn find(from: &Path) -> Result<Project, Failure> {
+    find_with(from, Packages::Known)
+}
+
+/// As [`find`], before a build of the project.
+pub fn find_to_build(from: &Path, locked: bool) -> Result<Project, Failure> {
+    find_with(from, Packages::ForBuild { locked })
+}
+
+fn find_with(from: &Path, packages: Packages) -> Result<Project, Failure> {
     let folder = need_folder(from)?;
-    let files = auris_board::read(folder).map_err(refused)?;
+    let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
+    let ask = |target: &Target| packages.ask(folder, target);
+    project(folder, auris_board::read_from(&Sources::new(&open, &ask)))
+}
+
+/// As [`find`], for a project that may still lack the drivers in its board file.
+pub fn find_to_add(from: &Path) -> Result<Project, Failure> {
+    let folder = need_folder(from)?;
+    project(folder, auris_board::read_without_packages(folder))
+}
+
+fn project(
+    folder: &Path,
+    files: Result<auris_board::Project, Refused>,
+) -> Result<Project, Failure> {
     Ok(Project {
         folder: folder.to_owned(),
-        files,
+        files: files.map_err(refused)?,
     })
 }
 

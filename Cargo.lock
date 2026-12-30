@@ -49,6 +49,7 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "embedded-io",
 ]
 
@@ -91,6 +92,10 @@ name = "auris-board"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-chip-esp32",
+ "auris-device",
+ "auris-pwm-led",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "toml_edit",
 ]
 

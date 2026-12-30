@@ -234,6 +234,27 @@ impl<'a> Section<'a> {
             .ok_or_else(|| self.wrong(key, "a list of texts, such as [\"a\", \"b\"]"))
     }
 
+    /// A list with at least one number, and each only once.
+    pub fn numbers(&self, key: &str, range: RangeInclusive<u32>) -> Result<Vec<u32>, Problem> {
+        let one = |value: &Value| {
+            let number = u32::try_from(value.as_integer()?).ok()?;
+            range.contains(&number).then_some(number)
+        };
+        let found = self
+            .get(key)
+            .and_then(|(_, item)| item.as_array()?.iter().map(one).collect());
+        let twice = |list: &Vec<u32>| (1..list.len()).any(|i| list[..i].contains(&list[i]));
+        found
+            .filter(|list: &Vec<_>| !list.is_empty() && !twice(list))
+            .ok_or_else(|| {
+                let (first, last) = range.clone().into_inner();
+                self.wrong(
+                    key,
+                    &format!("a list of different numbers from {first} to {last}"),
+                )
+            })
+    }
+
     /// A list of pin numbers.
     pub fn pins(&self, key: &str) -> Result<Vec<u8>, Problem> {
         let found = self

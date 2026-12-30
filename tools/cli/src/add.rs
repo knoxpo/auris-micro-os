@@ -43,7 +43,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         args: cargo_arguments(word, options, &here)?,
         private: is_private(options),
     };
-    let project = project::find(&here)?;
+    let project = project::find_to_add(&here)?;
     check_place(&here, &project.folder)?;
     let checkout = publish::checkout_folder(options, &here)?;
     // Without a checkout, packages from elsewhere can still be added.
@@ -863,6 +863,7 @@ fn describe(package: &Value, project: &Project) -> Result<String, Failure> {
                     Part::Input => "an input pin",
                     Part::Output => "an output pin",
                     Part::Analog => "an analog input",
+                    Part::Pwm => "a PWM output",
                     Part::I2c => "an I2C bus",
                     Part::Uart => "a UART",
                     Part::OneWire => "a 1-Wire bus",

@@ -4,6 +4,8 @@
 //! part of the chip. The metadata of each package says what it binds as well, for
 //! those who read only the package, and a test keeps the two the same.
 
+use std::ops::RangeInclusive;
+
 pub struct Driver {
     pub name: &'static str,
     pub chips: &'static [&'static str],
@@ -12,6 +14,8 @@ pub struct Driver {
     /// What it is bound to, with the name of each. A bus comes first.
     pub bind: &'static [(&'static str, Bind)],
     pub settings: &'static [(&'static str, Setting)],
+    /// The interfaces of its type in `auris::wiring`.
+    pub provides: &'static [&'static str],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,6 +77,9 @@ pub const CALIBRATION: &str = "calibration";
 pub const ACTIVE_LOW: &str = "active_low";
 pub const FREQUENCY: &str = "frequency_hz";
 
+/// Both ends of what a PWM output can have.
+pub const PWM_HZ: RangeInclusive<u32> = 10..=40_000;
+
 /// 0 for both resistors means that there are none.
 const OHMS: Setting = Setting::Number {
     default: 0,
@@ -106,6 +113,7 @@ pub const DRIVERS: &[Driver] = &[
             ("wake", Setting::Flag),
             (EDGE, Setting::Flag),
         ],
+        provides: &[],
     },
     Driver {
         name: "auris-gpio-led",
@@ -113,6 +121,7 @@ pub const DRIVERS: &[Driver] = &[
         kind: "Light",
         bind: &[("output", Bind::Output)],
         settings: &[(ACTIVE_LOW, Setting::Flag)],
+        provides: &["light.v1"],
     },
     Driver {
         name: "auris-mock-indicator",
@@ -120,6 +129,7 @@ pub const DRIVERS: &[Driver] = &[
         kind: "Indicator",
         bind: &[("output", Bind::Output)],
         settings: &[(ACTIVE_LOW, Setting::Flag)],
+        provides: &["light.v1"],
     },
     Driver {
         name: "auris-vl53l0x",
@@ -128,6 +138,7 @@ pub const DRIVERS: &[Driver] = &[
         bind: &[("bus", Bind::Bus(I2C))],
         // After power-on it always answers here, and no driver changes that.
         settings: &[(ADDRESS, Setting::I2cAddress { only: Some(0x29) })],
+        provides: &[],
     },
     Driver {
         name: "auris-i2c-device",
@@ -135,6 +146,7 @@ pub const DRIVERS: &[Driver] = &[
         kind: "I2cDevice",
         bind: &[("bus", Bind::Bus(I2C))],
         settings: &[(ADDRESS, Setting::I2cAddress { only: None })],
+        provides: &[],
     },
     Driver {
         name: "auris-adc-voltage",
@@ -146,6 +158,7 @@ pub const DRIVERS: &[Driver] = &[
             (LOWER, OHMS),
             (CALIBRATION, Setting::Calibration),
         ],
+        provides: &[],
     },
     Driver {
         name: "auris-spi-device",
@@ -156,6 +169,7 @@ pub const DRIVERS: &[Driver] = &[
             (FREQUENCY, Setting::BusFrequency),
             ("mode", Setting::Number { default: 0, max: 3 }),
         ],
+        provides: &[],
     },
     Driver {
         name: "auris-ds18b20",
@@ -163,6 +177,7 @@ pub const DRIVERS: &[Driver] = &[
         kind: "TemperatureSensor",
         bind: &[("bus", Bind::Bus(ONE_WIRE))],
         settings: &[],
+        provides: &[],
     },
     Driver {
         name: "auris-pwm",
@@ -174,12 +189,13 @@ pub const DRIVERS: &[Driver] = &[
                 FREQUENCY,
                 Setting::Range {
                     default: None,
-                    min: 10,
-                    max: 40_000,
+                    min: *PWM_HZ.start(),
+                    max: *PWM_HZ.end(),
                 },
             ),
             (ACTIVE_LOW, Setting::Flag),
         ],
+        provides: &[],
     },
     Driver {
         name: "auris-pulse-input",
@@ -194,6 +210,7 @@ pub const DRIVERS: &[Driver] = &[
                 max: 98_000,
             },
         )],
+        provides: &[],
     },
 ];
 
@@ -212,10 +229,6 @@ mod tests {
         "auris-pulse-input",
     ];
 
-    /// Made for version 2 of the driver interface, which nothing here knows yet. So it has no metadata, and
-    /// no board file can name it.
-    const NOT_YET: &str = "pwm-led";
-
     #[test]
     fn the_metadata_of_each_driver_package_agrees() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../drivers");
@@ -224,18 +237,21 @@ mod tests {
             let package = package.unwrap();
             let file = package.path().join("Cargo.toml");
             let text = fs::read_to_string(&file).unwrap();
-            if package.file_name() == NOT_YET {
-                assert!(!text.contains("\n[package.metadata.auris]"));
-                assert!(!DRIVERS.iter().any(|d| d.name.ends_with(NOT_YET)));
-                continue;
-            }
             let name = file.display().to_string();
             let package = Package::read(&name, text).unwrap_or_else(|p| panic!("{p}"));
-            let Kind::Driver { bind, .. } = package.kind else {
+            let Kind::Driver { bind, module, .. } = package.kind else {
                 panic!("{name} is no driver");
             };
+            // A board file finds these as those from outside this repository.
+            if module.is_some() {
+                assert!(!DRIVERS.iter().any(|d| d.name == package.name), "{name}");
+                continue;
+            }
             let driver = DRIVERS.iter().find(|d| d.name == package.name);
-            let &[(key, needs)] = driver.expect(&name).bind else {
+            let driver = driver.expect(&name);
+            let provides: Vec<_> = package.provides.iter().map(|i| i.to_string()).collect();
+            assert_eq!(provides, driver.provides, "{name}");
+            let &[(key, needs)] = driver.bind else {
                 panic!("{name} has several bindings");
             };
             let needs = match needs {
@@ -252,6 +268,7 @@ mod tests {
                 exclusive: false,
                 interrupt: false,
                 optional: false,
+                addresses: Vec::new(),
             };
             assert_eq!(bind, [needs], "{name}");
             found.insert(package.name);

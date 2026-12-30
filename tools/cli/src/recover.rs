@@ -40,14 +40,17 @@ const RESTARTS: u32 = 5;
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
-    project::find(&project::here()?)?;
+    let (here, locked) = (project::here()?, options.has("--locked"));
+    match options.has("--no-build") {
+        true => project::find(&here)?,
+        false => project::find_to_build(&here, locked)?,
+    };
     let port = match options.value("--port") {
         None => port::ask()?,
         port => port::choose(port)?,
     };
     // Before the build, which takes longer than finding this out.
     port::check_free(&port)?;
-    let locked = options.has("--locked");
     let image = if options.has("--no-build") {
         build::existing(locked)?
     } else {

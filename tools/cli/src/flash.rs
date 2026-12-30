@@ -31,7 +31,11 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             "--dry-run writes nothing, so there is nothing to show with --monitor",
         ));
     }
-    let project = project::find(&project::here()?)?;
+    let (here, locked) = (project::here()?, options.has("--locked"));
+    let project = match options.has("--no-build") {
+        true => project::find(&here)?,
+        false => project::find_to_build(&here, locked)?,
+    };
     let port = match options.value("--port") {
         None if !dry_run => port::ask(),
         port => port::choose(port),
@@ -52,7 +56,6 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         (None, Ok(port)) if !dry_run => Some(on_board(port, &project)?),
         (None, _) => None,
     };
-    let locked = options.has("--locked");
     let image = if options.has("--no-build") {
         let image = build::existing(locked)?;
         check_built(&image, signed_start)?;

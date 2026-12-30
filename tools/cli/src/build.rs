@@ -102,7 +102,7 @@ pub fn build(
     signed_start: Option<bool>,
 ) -> Result<(Image, String, Report), Failure> {
     let here = project::here()?;
-    let project = project::find(&here)?;
+    let project = project::find_to_build(&here, locked)?;
     if !json {
         project.show_warnings();
     }
@@ -125,7 +125,7 @@ pub fn build(
 /// is in the report, such as its size, there is a report too, and the reason beside it.
 pub fn measure(locked: bool, json: bool) -> Result<(Project, Report, Option<Failure>), Failure> {
     let here = project::here()?;
-    let project = project::find(&here)?;
+    let project = project::find_to_build(&here, locked)?;
     let (report, checked) = compile(&here, &project, locked, json, None)?;
     Ok((project, report, checked.err()))
 }

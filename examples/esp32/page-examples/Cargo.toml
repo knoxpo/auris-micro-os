@@ -12,5 +12,5 @@ test = false
 bench = false
 
 [dependencies]
-auris = { workspace = true, features = ["esp32"] }
+auris = { workspace = true, features = ["esp32", "async"] }
 auris-pwm-led.workspace = true

@@ -7,8 +7,17 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-# No [package.metadata.auris] yet. The driver follows version 2 of the rules between Auris and a driver, and
-# the build knows only version 1, which has no PWM output. See proposals/device-classes.md, step 2.
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "PwmLed"
+provides = ["light.v1", "light.dim.v1"]
+stack_bytes = 32
+heap = false
+
+[package.metadata.auris.bind.output]
+type = "pwm"
 
 [lib]
 doctest = false

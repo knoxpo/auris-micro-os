@@ -7,6 +7,7 @@ code:
   - crates/device/src/light_sensor/v1.rs
   - crates/device/src/simulated.rs
   - crates/device/src/check.rs
+  - crates/auris/src/wiring/outside.rs
 ---
 
 # Kinds of devices in detail
@@ -67,6 +68,17 @@ All of this is in `auris::device`, and in the package `auris-device` for a drive
 ::api crates/device/src/light/v1.rs Wanted as light::v1::Wanted
 
 ::api crates/device/src/light/v1.rs LightValue as light::v1::LightValue
+
+**What the board module gives to a driver from a package**
+
+These are in `auris::wiring`.
+
+::api crates/auris/src/wiring/outside.rs ThreadClock
+- new: For the thread that has this `cx`.
+
+::api crates/auris/src/wiring/outside.rs TaskClock
+
+::api crates/auris/src/wiring/outside.rs TaskBus
 
 **Pretended devices, with the feature `simulated`**
 

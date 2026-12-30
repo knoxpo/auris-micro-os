@@ -37,7 +37,7 @@ The lights also have the traits of their [kind of device](device-classes.md).
 - Indicator: A light that stands for a pump or a valve on a test bench. It goes off when the program drops it.
 - set: Switches it on with `true`, and off with `false`.
 
-**Package `auris-pwm-led`**. The board file cannot name it yet. [The program makes it](../device-classes.md#a-light-with-a-brightness).
+**Package `auris-pwm-led`**. [The board file names it](../device-classes.md#a-light-with-a-brightness), and the project has to add it.
 
 ::api-inside drivers/pwm-led/src/lib.rs PwmLed
 

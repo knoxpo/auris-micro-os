@@ -1,7 +1,9 @@
 //! The checks of a board file against its target. The codes are those of the product plan.
 
+use std::cell::OnceCell;
+
 use crate::{
-    Problem,
+    Dependency, Problem, Sources,
     drivers::{
         ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, FREQUENCY, I2C, LOWER,
         ONE_WIRE, PULL, SPI, Setting, UART, UPPER,
@@ -10,6 +12,11 @@ use crate::{
     target::Target,
     toml::{File, Section},
 };
+
+mod outside;
+
+pub(crate) use outside::I2C_BUS;
+pub use outside::Outside;
 
 /// The wiring, with everything checked.
 #[derive(Debug)]
@@ -38,15 +45,17 @@ pub struct Bus {
 pub struct Device {
     pub name: String,
     pub line: Option<usize>,
-    pub driver: &'static str,
-    /// Its type in `auris::wiring`.
+    pub driver: String,
+    /// Its type in `auris::wiring`. Empty if its driver is a package of the project.
     pub kind: &'static str,
     /// Where it is connected, such as GPIO23 or i2c0.
     pub place: String,
     /// What `bind` calls each pin, such as output, and its number.
-    pub pins: Vec<(&'static str, u8)>,
+    pub pins: Vec<(String, u8)>,
     /// Name and value, as Rust code. Its type takes the values in this order.
     pub fields: Vec<(&'static str, String)>,
+    /// If its driver is a package of the project.
+    pub outside: Option<Outside>,
 }
 
 impl Device {
@@ -103,13 +112,15 @@ struct Checker<'a> {
     /// Every number in the file that could be a pin, so that no advice names one of them.
     mentioned: Vec<i64>,
     warnings: &'a mut Vec<Problem>,
-    open: &'a dyn Fn(&str) -> Result<String, String>,
+    sources: &'a Sources<'a>,
+    /// Asked for at the first driver that is not one of Auris.
+    dependencies: OnceCell<Result<Vec<Dependency>, String>>,
 }
 
-/// Reports one problem at most for each bus and device. `None` if the file cannot be used.
+/// Reports one problem at most for each bus, and for each device with a driver of Auris. `None` if the file cannot be used.
 pub fn board(
     file: &File,
-    open: &dyn Fn(&str) -> Result<String, String>,
+    sources: &Sources,
     target: &Target,
     problems: &mut Vec<Problem>,
     warnings: &mut Vec<Problem>,
@@ -146,7 +157,8 @@ pub fn board(
         claims: console.collect(),
         mentioned,
         warnings,
-        open,
+        sources,
+        dependencies: OnceCell::new(),
     };
 
     let mut later = Later::default();
@@ -161,7 +173,7 @@ pub fn board(
     for section in &device_sections {
         match checker.device(section, &bus_sections, &mut later) {
             Ok(device) => devices.push(device),
-            Err(problem) => keep(problem),
+            Err(all) => all.into_iter().for_each(&mut keep),
         }
     }
     if later.adc {
@@ -386,16 +398,41 @@ impl Checker<'_> {
         section: &Section,
         buses: &[Section],
         later: &mut Later,
-    ) -> Result<Device, Problem> {
+    ) -> Result<Device, Vec<Problem>> {
+        let one = |problem| vec![problem];
         let name = short_name(section);
-        check_name(section, &name, buses)?;
-        let driver = self.driver(section)?;
-        let mut known = vec!["driver", "bind"];
+        check_name(section, &name, buses).map_err(one)?;
+        let driver = section.text("driver").map_err(one)?;
+        match DRIVERS.iter().find(|d| d.name == driver) {
+            Some(driver) => self
+                .own_device(section, name, driver, buses, later)
+                .map_err(one),
+            // Left out, without a problem.
+            None if self.sources.dependencies.is_none() => Err(Vec::new()),
+            None => self.outside(section, name, driver, buses, later),
+        }
+    }
+
+    /// A device with a driver of Auris.
+    fn own_device(
+        &mut self,
+        section: &Section,
+        name: String,
+        driver: &Driver,
+        buses: &[Section],
+        later: &mut Later,
+    ) -> Result<Device, Problem> {
+        self.supports_chip(section, driver)?;
+        let mut known = vec!["driver", "class", "bind"];
         known.extend(driver.settings.iter().map(|(name, _)| *name));
         if let [(_, Bind::Input | Bind::Pulse)] = driver.bind {
             known.push(PULL);
         }
         section.only(&known)?;
+        if section.has("class") {
+            let provides: Vec<_> = driver.provides.iter().map(|&p| p.into()).collect();
+            self.given(section, &name, driver.name, &provides)?;
+        }
         let names: Vec<_> = driver.bind.iter().map(|(name, _)| *name).collect();
         let bind = bindings(section, &names, &[], driver.name)?;
 
@@ -405,7 +442,7 @@ impl Checker<'_> {
         for &(key, what) in driver.bind {
             let how = match what {
                 Bind::Bus(kind) => {
-                    let bus = bus_name(&bind, key, driver, kind, buses)?;
+                    let bus = bus_name(&bind, key, driver.name, kind, buses)?;
                     fields.push((key, bus.clone()));
                     place = Some(bus);
                     continue;
@@ -415,7 +452,7 @@ impl Checker<'_> {
                 Bind::Analog => Use::Analog,
             };
             let pin = self.pin(&bind, key, &name, how)?;
-            pins.push((key, pin));
+            pins.push((key.to_owned(), pin));
             place.get_or_insert_with(|| format!("GPIO{pin}"));
             match what {
                 Bind::Input => {
@@ -519,11 +556,12 @@ impl Checker<'_> {
         Ok(Device {
             name,
             line: section.line,
-            driver: driver.name,
+            driver: driver.name.into(),
             kind: driver.kind,
             place,
             pins,
             fields,
+            outside: None,
         })
     }
 
@@ -568,7 +606,7 @@ impl Checker<'_> {
     /// belong to one board and not to all boards with the same wiring.
     fn calibration(&self, section: &Section) -> Result<String, Problem> {
         let path = section.text(CALIBRATION)?;
-        let file = File::open(path, self.open)?;
+        let file = File::open(path, self.sources.open)?;
         let root = file.root();
         root.only(&["schema", "low", "high"])?;
         let point = |name| {
@@ -585,16 +623,8 @@ impl Checker<'_> {
         Ok(format!("::core::option::Option::Some([{low:?}, {high:?}])"))
     }
 
-    fn driver(&self, section: &Section) -> Result<&'static Driver, Problem> {
-        let name = section.text("driver")?;
-        let Some(driver) = DRIVERS.iter().find(|d| d.name == name) else {
-            let known: Vec<_> = DRIVERS.iter().map(|d| d.name).collect();
-            let text = format!(
-                "there is no driver {name}. The drivers are: {}",
-                known.join(", ")
-            );
-            return Err(section.problem("driver", Some("HW-008"), text));
-        };
+    fn supports_chip(&self, section: &Section, driver: &Driver) -> Result<(), Problem> {
+        let name = driver.name;
         let chip = &self.target.chip;
         if !driver.chips.contains(&chip.as_str()) {
             let text = format!(
@@ -603,7 +633,7 @@ impl Checker<'_> {
             );
             return Err(section.problem("driver", Some("HW-008"), text));
         }
-        Ok(driver)
+        Ok(())
     }
 
     /// Checks one pin of a binding, and keeps it for `owner`.
@@ -812,7 +842,7 @@ fn bindings<'a>(
 fn bus_name(
     bind: &Section,
     key: &str,
-    driver: &Driver,
+    driver: &str,
     kind: &str,
     buses: &[Section],
 ) -> Result<String, Problem> {
@@ -835,10 +865,7 @@ fn bus_name(
         }
         _ => format!("Use one of: {}", known.join(", ")),
     };
-    let text = format!(
-        "{key} of {} has to be the name of a bus of the type {kind}. {there}",
-        driver.name
-    );
+    let text = format!("{key} of {driver} has to be the name of a bus of the type {kind}. {there}");
     Err(bind.problem(key, Some("HW-007"), text))
 }
 

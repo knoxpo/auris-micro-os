@@ -67,6 +67,12 @@ pub fn flash_kib(size: &str) -> Option<u32> {
 }
 
 impl Target {
+    /// What Rust calls the chip.
+    pub fn triple(&self) -> &'static str {
+        // The only chip so far. A test compares it with that of `auris build`.
+        "xtensa-esp32-none-elf"
+    }
+
     pub fn read(id: &str, text: &str) -> Result<Self, Problem> {
         let file = File::parse(&format!("targets/{id}.toml"), text.to_owned())?;
         let root = file.root();

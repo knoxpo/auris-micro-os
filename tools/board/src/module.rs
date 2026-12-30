@@ -3,8 +3,8 @@
 use std::fmt::Write;
 
 use crate::{
-    Board, Device, Power,
-    check::Bus,
+    Board, Device, Outside, Power,
+    check::{Bus, I2C_BUS},
     drivers::{I2C, SPI, UART},
     power::FIELD,
 };
@@ -14,6 +14,7 @@ pub fn code(board: &Board, file: &str) -> String {
     let mut fields = String::new();
     let mut buses = String::new();
     let mut values = String::new();
+    let mut modules = String::new();
     let line = |line: Option<usize>| line.map(|n| format!(" (line {n})")).unwrap_or_default();
     for bus in &board.buses {
         let name = &bus.name;
@@ -48,17 +49,31 @@ pub fn code(board: &Board, file: &str) -> String {
         .iter()
         .partition(|device| Some(&device.name) != taken);
     for device in free {
-        let (name, kind) = (&device.name, device.kind);
-        let _ = write!(
-            fields,
-            "
-    /// For {}, on {}{}.
-    pub {name}: ::auris::wiring::{kind},",
+        let name = &device.name;
+        let kind = match device.outside {
+            Some(_) => format!("self::{name}::Device"),
+            None => format!("::auris::wiring::{}", device.kind),
+        };
+        let place = format!(
+            "For {}, on {}{}.",
             device.driver,
             device.place,
             line(device.line)
         );
-        let _ = write!(values, "\n            {name}: {},", new(device, 16));
+        let _ = write!(
+            fields,
+            "
+    /// {place}
+    pub {name}: {kind},"
+        );
+        let value = match &device.outside {
+            Some(outside) => {
+                modules += &outside_module(name, &place, outside);
+                new_outside(name, outside)
+            }
+            None => new(device, 16),
+        };
+        let _ = write!(values, "\n            {name}: {value},");
     }
     let mut answer = String::new();
     if let Some(source) = source {
@@ -133,7 +148,7 @@ impl Board {{
         }})
     }}
 }}
-{answer}"
+{answer}{modules}"
     )
 }
 
@@ -178,4 +193,131 @@ fn new(device: &Device, indent: usize) -> String {
     }
     let _ = write!(code, "\n{:1$})", "", indent - 4);
     code
+}
+
+/// Makes the pins and buses of a device whose driver is a package.
+fn new_outside(name: &str, outside: &Outside) -> String {
+    let mut code = format!("self::{name}::Device {{");
+    for wire in &outside.wires {
+        let _ = write!(code, "\n                {}: {},", wire.name, wire.value);
+    }
+    code + "\n            }"
+}
+
+/// The module of a device whose driver is a package. It makes the driver, and hides which one it is.
+fn outside_module(name: &str, place: &str, outside: &Outside) -> String {
+    let crate_name = &outside.crate_name;
+    let driver = format!("::{crate_name}::{}", outside.device);
+    let mut own = String::new();
+    // Of the driver, in a thread and in a task.
+    let (mut types, mut task_types) = (String::new(), String::new());
+    let (mut bind, mut task_bind) = (String::new(), String::new());
+    for wire in &outside.wires {
+        let (key, kind) = (&wire.name, wire.kind);
+        let _ = write!(own, "\n        pub(super) {key}: ::auris::wiring::{kind},");
+        if kind == I2C_BUS {
+            types += "\n        ::auris::device::InThread<::auris::wiring::ThreadBus<'a>>,";
+            task_types += "\n                    ::auris::wiring::TaskBus,";
+            let _ = write!(
+                bind,
+                "\n                    {key}: ::auris::device::InThread(self.{key}.in_thread(cx)),"
+            );
+            let _ = write!(
+                task_bind,
+                "\n                        {key}: ::auris::wiring::TaskBus::__new(self.{key}),"
+            );
+        } else {
+            let _ = write!(types, "\n        &'a mut ::auris::wiring::{kind},");
+            let _ = write!(
+                task_types,
+                "\n                    &'a mut ::auris::wiring::{kind},"
+            );
+            let _ = write!(bind, "\n                    {key}: &mut self.{key},");
+            let _ = write!(
+                task_bind,
+                "\n                        {key}: &mut self.{key},"
+            );
+        }
+    }
+    let sizes = |indent: usize| {
+        let sizes = outside.sizes.iter();
+        sizes
+            .map(|size| format!("\n{:indent$}{size},", ""))
+            .collect::<String>()
+    };
+    let (sizes, task_sizes) = (sizes(8), sizes(20));
+    let options = |indent: usize| {
+        let mut code = String::new();
+        for (key, value) in &outside.options {
+            let _ = write!(code, "\n{:indent$}{key}: {value},", "");
+        }
+        if !code.is_empty() {
+            let _ = write!(code, "\n{:1$}", "", indent - 4);
+        }
+        code
+    };
+    let (options, task_options) = (options(20), options(24));
+    let traits = outside.given.traits.iter();
+    let traits: Vec<_> = traits.map(|t| format!("::auris::device::{t}")).collect();
+    let traits = traits.join(" + ");
+    let around = |driver: &str| match outside.given.with {
+        Some(with) => format!("::auris::device::{with}({driver})"),
+        None => driver.to_owned(),
+    };
+    let in_thread = around("self.part_in_thread(cx)");
+    let in_task = around("driver");
+    format!(
+        "
+/// {place}
+#[allow(dead_code)]
+pub mod {name} {{
+    /// What the driver is connected to.
+    #[derive(Debug)]
+    pub struct Device {{{own}
+    }}
+
+    /// The driver itself, in a thread.
+    pub type Part<'a> = {driver}<{types}
+        ::auris::device::InThread<::auris::wiring::ThreadClock<'a>>,{sizes}
+    >;
+
+    impl Device {{
+        /// The device for this thread, with what its class has and nothing of its part. Each call
+        /// starts with a new driver, so call it once and keep the result.
+        pub fn in_thread<'a>(
+            &'a mut self,
+            cx: &'a ::auris::ThreadCx,
+        ) -> impl {traits} + use<'a> {{
+            {in_thread}
+        }}
+
+        /// The driver itself, with all that only this part has. A program that uses it depends on the
+        /// part.
+        pub fn part_in_thread<'a>(&'a mut self, cx: &'a ::auris::ThreadCx) -> Part<'a> {{
+            {driver}::new(
+                ::{crate_name}::Bind {{{bind}
+                }},
+                ::auris::device::InThread(::auris::wiring::ThreadClock::new(cx)),
+                ::{crate_name}::Options {{{options}}},
+            )
+        }}
+
+        ::auris::__if_async! {{
+            /// As `in_thread`, for an async task.
+            pub fn in_task<'a>(&'a mut self) -> impl {traits} + use<'a> {{
+                let driver: {driver}<{task_types}
+                    ::auris::wiring::TaskClock,{task_sizes}
+                > = {driver}::new(
+                    ::{crate_name}::Bind {{{task_bind}
+                    }},
+                    ::auris::wiring::TaskClock::__new(),
+                    ::{crate_name}::Options {{{task_options}}},
+                );
+                {in_task}
+            }}
+        }}
+    }}
+}}
+"
+    )
 }

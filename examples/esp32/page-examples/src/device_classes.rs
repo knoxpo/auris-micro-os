@@ -1,9 +1,8 @@
 //! The examples of `drivers/device-classes.md`.
 
-use auris::wiring::PwmOutput;
 use auris::{Duration, ThreadCx, println};
 
-use crate::board::Board;
+use crate::board::{self, Board};
 
 use auris::device::{Error, light::v1::Light, wait};
 
@@ -27,17 +26,24 @@ pub fn pin(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn pwm(cx: &ThreadCx, output: PwmOutput) -> Result<(), Error> {
-    struct Lamp {
-        lamp: PwmOutput,
-    }
-    let board = Lamp { lamp: output };
-
+pub fn pwm(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
     use auris::device::light::v1::{Brightness, Dim};
-    use auris_pwm_led::{Bind, Options, PwmLed};
 
-    let mut lamp = PwmLed::new(Bind { output: board.lamp }, (), Options {});
+    let mut lamp = board.lamp.in_thread(&cx);
     wait(lamp.set_brightness(Brightness::percent(20)))?;
     signal(&cx, &mut lamp)?;
     Ok(())
+}
+
+pub fn part(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
+    let mut part: board::lamp::Part = board.lamp.part_in_thread(&cx);
+    signal(&cx, &mut part)?;
+    Ok(())
+}
+
+#[auris::task]
+pub async fn blink(mut lamp: board::lamp::Device) {
+    let mut lamp = lamp.in_task();
+    let done = lamp.turn(true).await;
+    println!("{done:?}");
 }

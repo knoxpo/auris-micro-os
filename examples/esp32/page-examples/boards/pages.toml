@@ -75,6 +75,7 @@ driver = "auris-gpio-led"
 bind = { output = 14 }
 
 [devices.lamp]
-driver = "auris-pwm"
+class = "light.v1"
+driver = "auris-pwm-led"
 bind = { output = 13 }
 frequency_hz = 1000

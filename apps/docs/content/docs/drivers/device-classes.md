@@ -8,8 +8,11 @@ code:
   - crates/device/src/simulated.rs
   - crates/device/src/check.rs
   - crates/auris/src/wiring.rs
+  - crates/auris/src/wiring/outside.rs
   - crates/auris/tests/devices.rs
   - drivers/pwm-led/src/lib.rs
+  - tools/board/src/check/outside.rs
+  - tools/board/src/module.rs
   - proposals/device-classes.md
 ---
 
@@ -65,13 +68,20 @@ error[E0277]: `Lamp` cannot be dimmed
 
 ## A light with a brightness
 
-The driver `auris-pwm-led` makes a light of a [PWM output](../sdk/devices.md#pwm). **The board file cannot name this driver yet.** So the board file has an `auris-pwm`, here `lamp`, the project adds the package `auris-pwm-led`, and the program puts the two together:
+The driver `auris-pwm-led` makes a light of a [PWM output](../sdk/devices.md#pwm). It is a package beside `auris`, so [the project adds it](#a-driver-from-a-package) first. The board file then names it:
+
+```toml
+[devices.lamp]
+class = "light.v1"
+driver = "auris-pwm-led"
+bind = { output = 13 }
+frequency_hz = 1000
+```
 
 ```rust
 use auris::device::light::v1::{Brightness, Dim};
-use auris_pwm_led::{Bind, Options, PwmLed};
 
-let mut lamp = PwmLed::new(Bind { output: board.lamp }, (), Options {});
+let mut lamp = board.lamp.in_thread(&cx);
 wait(lamp.set_brightness(Brightness::percent(20)))?;
 signal(&cx, &mut lamp)?;
 ```
@@ -79,6 +89,35 @@ signal(&cx, &mut lamp)?;
 - `set_brightness` does not turn the light on. The light is full at the start.
 - The brightness is the light that comes out. To the eye, half of it looks much brighter than half.
 - Above 0 a light never becomes dark, however small the brightness is.
+
+## A driver from a package
+
+A board file can name the driver of any package that the `Cargo.toml` of the project names. The driver has to be made for version 2 of the [driver interface](../../../../../docs/packages.md#drivers-for-board-files).
+
+```bash
+auris add auris-pwm-led --path ../auris-micro-os/drivers/pwm-led
+```
+
+`--path` is the folder of the package on your computer. The drivers of Auris for kinds of devices are not in a registry yet.
+
+- **`class`** says which kind of device this place needs. If the driver does not have it, the build stops and names the line. Without `class`, the program gets everything that the driver provides.
+- **`bind`, `address` and the options** depend on the driver. After you put in another driver, `auris board check` lists everything that has to change, and which options the new one has.
+- **A strip can be one light.** With `class = "light.v1"`, a driver for `light.strip.v1` becomes a single light. No driver for a strip exists yet.
+
+The program gets three ways to such a device:
+
+| | Gives |
+|---|---|
+| `board.lamp.in_thread(&cx)` | The traits of its kind, for a thread |
+| `board.lamp.in_task()` | The same for an [async task](#in-an-async-task) |
+| `board.lamp.part_in_thread(&cx)` | The driver itself, with everything that only this part has |
+
+Each call starts with a new driver, so call it once and keep the result. A program that uses `part_in_thread` can stop to compile with another part:
+
+```rust
+let mut part: board::lamp::Part = board.lamp.part_in_thread(&cx);
+signal(&cx, &mut part)?;
+```
 
 ## When something fails
 
@@ -96,7 +135,18 @@ match wait(board.light.in_thread(&cx).turn(true)) {
 
 ## In an async task
 
-The methods are async. In a thread, `wait` calls them. The device puts the thread to sleep meanwhile. In an [async task](../kernel/async-tasks.md), write `lamp.turn(true).await`. A pin and a PWM output have nothing to wait for. The I2C bus of the board module is not async yet, so there the other tasks of the thread wait too.
+The methods are async. In a thread, `wait` calls them. The device puts the thread to sleep meanwhile. In an [async task](../kernel/async-tasks.md), write `.await`. A device with a driver from a package has `in_task` for that, with the feature `async` of `auris`:
+
+```rust
+#[auris::task]
+async fn blink(mut lamp: board::lamp::Device) {
+    let mut lamp = lamp.in_task();
+    let done = lamp.turn(true).await;
+    println!("{done:?}");
+}
+```
+
+While a driver waits for its part, the other tasks go on. The I2C bus of the board module is not async yet, so during a transfer all tasks of the thread wait. The devices with a driver inside Auris, such as `auris-gpio-led`, have only `in_thread`.
 
 ## Tests on the computer
 
@@ -106,13 +156,14 @@ With the feature `simulated` of `auris`, `auris::device::simulated` has pretende
 
 ## What it costs
 
-ESP32, a release for the smallest size, with one light that goes on and off. No program reserves more RAM.
+ESP32, a release for the smallest size. Each row compares two programs that do the same. No program reserves more RAM.
 
 | | Micro | Nano |
 |---|---|---|
 | `Light` through its trait, instead of `set` | 0 bytes of flash | 0 bytes |
 | The same with `in_thread` | 16 bytes | 16 bytes |
-| `auris-pwm-led`, on and off, instead of `set_duty_cycle` | 72 bytes | 72 bytes |
-| `auris-pwm-led` with a brightness, instead of `set_duty_cycle` | 92 bytes | 80 bytes |
+| `auris-pwm-led` from the board file, on and off, instead of `set_duty_cycle` | 0 bytes | 4 bytes less |
+| The same with a brightness | 92 bytes | 80 bytes |
+| A made-up light sensor on I2C from the board file, instead of the same transfer in the program | 188 bytes | 164 bytes |
 
-The [proposal](../../../../../proposals/device-classes.md) says what comes next: drivers for light sensors and strips, and a board file that names the kind of device.
+The [proposal](../../../../../proposals/device-classes.md) says what comes next: drivers for light sensors and strips, and the packages in the registry.

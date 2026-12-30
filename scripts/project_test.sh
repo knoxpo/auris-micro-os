@@ -225,6 +225,148 @@ rm boards/calibration.toml boards/calibration.toml.bak
 cp "$work/board.toml" boards/device.toml
 cp "$work/main.rs" src/main.rs
 
+# Drivers from packages, named in the board file: a light from this repository and a sensor from outside it.
+mkdir -p "$work/lux/src"
+cat >"$work/lux/Cargo.toml" <<END
+[package]
+name = "acme-lux"
+version = "1.0.0"
+edition = "2024"
+[dependencies]
+auris-device = { path = "$repo/crates/device" }
+embedded-hal-async = "1.0.0"
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "Lux"
+provides = ["sensor.light.v1"]
+stack_bytes = 100
+heap = false
+[package.metadata.auris.bind.bus]
+type = "i2c"
+addresses = [0x10, 0x23]
+[package.metadata.auris.options.gain]
+type = "choice"
+values = ["eighth", "double"]
+default = "eighth"
+END
+cat >"$work/lux/src/lib.rs" <<'END'
+#![no_std]
+use auris_device::{Clock, Error, Quality, Reading, light_sensor::v1::{Illuminance, LightLimits, LightSensor}};
+use embedded_hal_async::{delay::DelayNs, i2c::I2c};
+
+pub struct Bind<B> { pub bus: B }
+#[derive(Clone, Copy)]
+pub enum Gain { Eighth, Double }
+pub struct Options { pub address: u8, pub gain: Gain }
+pub struct Lux<B, T> { bus: B, clock: T, options: Options }
+
+impl<B: I2c, T: DelayNs + Clock> Lux<B, T> {
+    pub fn new(bind: Bind<B>, clock: T, options: Options) -> Self {
+        Self { bus: bind.bus, clock, options }
+    }
+}
+impl<B: I2c, T: DelayNs + Clock> LightSensor for Lux<B, T> {
+    fn light_limits(&self) -> LightLimits {
+        LightLimits::new(Illuminance { millilux: 1 }, Illuminance { millilux: 65535 }, 100)
+    }
+    async fn measure_light(&mut self) -> Result<Reading<Illuminance>, Error> {
+        let mut answer = [0; 2];
+        let gain = [self.options.gain as u8];
+        self.bus.write_read(self.options.address, &gain, &mut answer).await.map_err(Error::i2c)?;
+        self.clock.delay_ms(100).await;
+        let value = Illuminance { millilux: u16::from_le_bytes(answer).into() };
+        Ok(Reading::new(value, self.clock.now(), Quality::Good))
+    }
+}
+END
+cat >>boards/device.toml <<'END'
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+pull_up_ohms = 4700
+[devices.lamp]
+class = "light.v1"
+driver = "auris-pwm-led"
+bind = { output = 25 }
+frequency_hz = 1000
+[devices.room]
+class = "sensor.light.v1"
+driver = "acme-lux"
+bind = { bus = "i2c0" }
+address = 0x23
+gain = "double"
+END
+cp boards/device.toml "$work/classes.toml"
+cat >>src/main.rs <<'END'
+auris::board!();
+#[used]
+static ROOM: fn(&ThreadCx) -> Option<u32> = |cx| {
+    use auris::device::{light::v1::Light, light_sensor::v1::LightSensor, wait};
+    let mut board = board::Board::take()?;
+    let mut lamp = board.lamp.in_thread(cx);
+    let mut room = board.room.in_thread(cx);
+    wait(lamp.turn(true)).ok()?;
+    Some(wait(room.measure_light()).ok()?.value.millilux)
+};
+END
+# The project does not have them yet. All commands say so, and `auris add` works all the same.
+missing="boards/device.toml:15: HW-008: the project has no driver auris-pwm-led. Add it with \`auris add auris-pwm-led\`. It has: auris-gpio-button"
+refuses 1 "$missing"
+for command in "board check" "inspect pins" "board check boards/device.toml"; do
+  # shellcheck disable=SC2086
+  if out=$(auris $command 2>&1); then fail "auris $command accepted a missing driver"; fi
+  grep -qF "$missing" <<<"$out" || { echo "$out"; fail "auris $command has another message"; }
+done
+auris add auris-pwm-led --path "$repo/drivers/pwm-led" --no-input
+# Under a name of its own in the program.
+sed "s|^auris = .*|&\nlux = { package = \"acme-lux\", path = \"$work/lux\" }|" Cargo.toml >"$work/classes-cargo.toml"
+cp "$work/classes-cargo.toml" Cargo.toml
+# Only a build may change Cargo.lock, so a check before it says what to do.
+cp Cargo.lock "$work/before.lock"
+if out=$(auris board check 2>&1); then fail "a check without Cargo.lock found the driver"; fi
+grep -qF "If nothing has built this project yet, \`auris build\` does what is missing" <<<"$out" ||
+  { echo "$out"; fail "wrong message without Cargo.lock"; }
+cmp Cargo.lock "$work/before.lock" || fail "a check changed Cargo.lock"
+out=$(auris build)
+echo "$out"
+grep -qF "auris-pwm-led: for lamp" <<<"$out" || fail "the report has no driver for lamp"
+no_paths "$result/flash.bin"
+no_paths "$CARGO_TARGET_DIR/$built/device"
+auris build --locked >/dev/null
+cargo check --locked
+for command in "board check" "board check boards/device.toml" "inspect pins" "explain room"; do
+  # shellcheck disable=SC2086
+  auris $command
+done
+grep -qF "devices   room" <<<"$(auris explain room)" || fail "explain does not name the device of the package"
+grep -qF "lamp (output)" <<<"$(auris inspect pins)" || fail "GPIO25 has no user"
+# Cargo notices that only the metadata of a driver has changed.
+sed -i.bak 's/"eighth", "double"/"eighth", "single"/' "$work/lux/Cargo.toml"
+option="boards/device.toml:23: gain of acme-lux has to be: eighth, single; eighth if it is missing"
+if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a value that is gone"; fi
+grep -qF "$option" <<<"$out" || { echo "$out"; fail "wrong message from Cargo"; }
+# This stops everything before the build, so the program before it would stay.
+rm "$result/flash.bin"
+refuses 1 "$option"
+command mv -f "$work/lux/Cargo.toml.bak" "$work/lux/Cargo.toml"
+# Another class, and a driver that does not keep what its Cargo.toml says.
+sed 's/class = "light.v1"/class = "light.color.v1"/' "$work/classes.toml" >boards/device.toml
+refuses 1 "boards/device.toml:15: lamp has to be light.color.v1, but auris-pwm-led provides only: light.v1, light.dim.v1"
+cp "$work/classes.toml" boards/device.toml
+sed -i.bak 's/"sensor.light.v1"/&, "sensor.light.continuous.v1"/' "$work/lux/Cargo.toml"
+refuses 1 "cannot measure light continuously"
+command mv -f "$work/lux/Cargo.toml.bak" "$work/lux/Cargo.toml"
+sed 's/"sensor.light.v1"/"sensor.light.continuous.v1"/' "$work/classes.toml" >boards/device.toml
+refuses 1 "boards/device.toml:20: room has to be sensor.light.continuous.v1, but acme-lux provides only: sensor.light.v1"
+cp "$work/Cargo.toml" Cargo.toml
+cp "$repo/Cargo.lock" Cargo.lock
+cp "$work/board.toml" boards/device.toml
+cp "$work/main.rs" src/main.rs
+
 # An empty package with the name of one from Espressif, so that nothing has to be downloaded.
 mkdir -p "$work/esp-hal/src"
 printf '[package]\nname = "esp-hal"\nversion = "1.3.0"\nedition = "2024"\n' >"$work/esp-hal/Cargo.toml"

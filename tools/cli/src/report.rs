@@ -33,7 +33,7 @@ pub struct Report {
     /// Code and constants that no package can be found for.
     unnamed: usize,
     /// With the devices in the board file that use them.
-    pub drivers: Vec<(&'static str, Vec<String>)>,
+    pub drivers: Vec<(String, Vec<String>)>,
     pub extras: Vec<Found>,
 }
 
@@ -171,11 +171,11 @@ impl Report {
         });
         let extras = extras.collect();
 
-        let mut drivers: Vec<(&str, Vec<String>)> = Vec::new();
+        let mut drivers: Vec<(String, Vec<String>)> = Vec::new();
         for device in &board.devices {
             match drivers.iter_mut().find(|(name, _)| *name == device.driver) {
                 Some((_, devices)) => devices.push(device.name.clone()),
-                None => drivers.push((device.driver, vec![device.name.clone()])),
+                None => drivers.push((device.driver.clone(), vec![device.name.clone()])),
             }
         }
 

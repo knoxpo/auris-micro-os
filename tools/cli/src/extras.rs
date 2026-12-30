@@ -160,11 +160,12 @@ mod tests {
         let device = |kind: &&'static str| Device {
             name: "level".into(),
             line: None,
-            driver: "",
+            driver: String::new(),
             kind,
             place: String::new(),
             pins: Vec::new(),
             fields: Vec::new(),
+            outside: None,
         };
         Board {
             buses: Vec::new(),

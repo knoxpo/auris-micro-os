@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, fs, ops::RangeInclusive, path::Path};
 
-use auris_board::{Project, RULES, Refused, SETTINGS, TARGETS, lines, read_board, read_with};
+use auris_board::{Project, RULES, Refused, SETTINGS, Sources, TARGETS, Wiring, lines, read_with};
 use auris_chip_esp32::{adc, i2c::FREQUENCIES_HZ, one_wire, pin::Pin, pulse, pwm, spi, uart};
 
 const APP: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"board.toml\"\n";
@@ -100,12 +100,20 @@ fn every_check_has_a_long_version_and_a_line_in_the_documentation() {
     }
 }
 
+/// Without any package of a project.
+fn read_board(
+    file: &str,
+    open: &dyn Fn(&str) -> Result<String, String>,
+) -> Result<Wiring, Refused> {
+    auris_board::read_board(file, &Sources::new(open, &|_| Ok(Vec::new())))
+}
+
 #[test]
 fn a_board_file_is_checked_without_a_project() {
     let light = |pin| {
         format!("{BOARD}[devices.a]\ndriver = \"auris-gpio-led\"\nbind = {{ output = {pin} }}\n")
     };
-    let read = |board: String| read_board("b.toml", move |_| Ok(board.clone()));
+    let read = |board: String| read_board("b.toml", &|_| Ok(board.clone()));
     let wiring = read(light(12)).unwrap();
     assert_eq!(wiring.target.id, "esp32-wroom-32");
     assert_eq!(wiring.board.devices[0].pin(), Some(12));
@@ -113,7 +121,7 @@ fn a_board_file_is_checked_without_a_project() {
     assert!(lines(&wiring.warnings).starts_with("b.toml:7: HW-101: "));
     let refused = read(light(34)).unwrap_err();
     assert!(lines(&refused.problems).starts_with("b.toml:7: HW-001: "));
-    let refused = read_board("b.toml", |_| Err("no such file".into())).unwrap_err();
+    let refused = read_board("b.toml", &|_| Err("no such file".into())).unwrap_err();
     assert_eq!(
         lines(&refused.problems),
         "b.toml: cannot read this file: no such file"
@@ -231,7 +239,7 @@ fn wrong_board_files_are_refused() {
         // The format.
         (
             "LEDbind = { output = 4 }\nactive_hi = true",
-            ":8: unknown setting active_hi in [devices.led]. The settings there are: driver, bind, active_low",
+            ":8: unknown setting active_hi in [devices.led]. The settings there are: driver, class, bind, active_low",
         ),
         (
             "LEDbind = { output = 4 }\nactive_low = 1",

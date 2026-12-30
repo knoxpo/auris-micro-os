@@ -677,6 +677,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn auris_board_names_the_same_target_for_cargo() {
+        for (id, file) in auris_board::TARGETS {
+            let target = auris_board::Target::read(id, file).unwrap();
+            assert_eq!(target.triple(), TRIPLE);
+        }
+    }
+
+    #[test]
     fn the_linker_is_found_as_on_every_system() {
         let sysroot = env::temp_dir().join(format!("auris-test-linker-{}", std::process::id()));
         let versions = sysroot.join("xtensa-esp-elf");

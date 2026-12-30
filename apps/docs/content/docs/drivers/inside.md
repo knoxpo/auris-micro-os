@@ -47,6 +47,10 @@ impl<P: OutputPin> Led<P> {
 - **It has the trait of its kind,** if there is one. A light has `Light` of the package `auris-device`, so a [program for any light](device-classes.md) can use it. The other drivers have no such trait yet.
 - **It does not wait by itself.** The button driver is asked with the time, and the distance sensor is given a delay. In a program, that delay lets other threads run.
 
+## A driver that a board file can name
+
+A driver in a package of its own says in its `Cargo.toml` what it provides, what it is connected to and which options it has. The board module then makes it, so every such driver has the same `new`, with its bindings, a clock and its options. [Drivers for board files](../../../../../docs/packages.md#drivers-for-board-files) has all rules, and [`drivers/pwm-led`](../../../../../drivers/pwm-led) is a small example.
+
 ## Tests without the part
 
 Because the pin is a trait, a test brings a pretend one. The test for the light keeps the level of the pin, and can make the pin fail on purpose. The one for the distance sensor pretends the whole sensor.

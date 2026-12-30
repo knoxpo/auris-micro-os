@@ -308,6 +308,22 @@ macro_rules! __app {
     };
 }
 
+/// For the code of `board!`, which cannot see the features of this package.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_async {
+    ($($code:tt)*) => { $($code)* };
+}
+
+/// For the code of `board!`, which cannot see the features of this package.
+#[cfg(not(feature = "async"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_async {
+    ($($code:tt)*) => {};
+}
+
 /// Prints one line on the serial port, at 115200 baud. Returns when all of it is in the
 /// send buffer, which holds 126 bytes. Lines can mix if several threads print at once.
 #[cfg(feature = "esp32")]

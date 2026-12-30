@@ -273,18 +273,25 @@ impl DelayNs for Sleep<'_> {
 }
 
 // One file for each. What such a driver has for programs is public there and named here.
+mod low_output;
 mod one_wire;
+mod outside;
 mod pulse;
 mod pwm;
 mod spi;
 mod uart;
 
 #[doc(hidden)]
+pub use low_output::__LowOutput;
+#[doc(hidden)]
 pub use one_wire::__one_wire;
 pub use one_wire::{
     OneWire, OneWireAddress, OneWireError, OneWireSearch, OneWireTrait, Temperature,
     TemperatureError, TemperatureSensor, ThreadOneWire,
 };
+pub use outside::ThreadClock;
+#[cfg(feature = "async")]
+pub use outside::{TaskBus, TaskClock};
 pub use pulse::{Pulse, PulseError, PulseInput, Wave};
 pub use pwm::PwmOutput;
 #[doc(hidden)]

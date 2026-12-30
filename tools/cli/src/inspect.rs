@@ -24,7 +24,7 @@ enum User {
     /// Not for devices: why.
     Reserved(&'static str),
     /// Device or bus, and what it calls the pin.
-    Used(String, &'static str),
+    Used(String, String),
 }
 
 pub fn pins(_: &Options, json: bool) -> Result<String, Failure> {
@@ -50,14 +50,18 @@ pub fn pins(_: &Options, json: bool) -> Result<String, Failure> {
 
 fn pins_of(board: &Board, target: &Target) -> Vec<Pin> {
     let user = |number: u8| {
-        let buses = board.buses.iter().map(|bus| (&bus.name, &bus.pins));
-        let devices = board.devices.iter().map(|d| (&d.name, &d.pins));
-        let user = buses.chain(devices).find_map(|(name, pins)| {
-            let (binding, _) = pins.iter().find(|(_, pin)| *pin == number)?;
-            Some((name, *binding))
+        let buses = board.buses.iter().flat_map(|bus| {
+            let pins = bus.pins.iter();
+            pins.map(|(binding, pin)| (&bus.name, *binding, *pin))
         });
+        let devices = board.devices.iter().flat_map(|d| {
+            let pins = d.pins.iter();
+            pins.map(|(binding, pin)| (&d.name, binding.as_str(), *pin))
+        });
+        let mut users = buses.chain(devices);
+        let user = users.find(|(_, _, pin)| *pin == number);
         match user {
-            Some((name, binding)) => User::Used(name.clone(), binding),
+            Some((name, binding, _)) => User::Used(name.clone(), binding.into()),
             None if target.pins.flash.contains(&number) => User::Reserved("flash"),
             None if target.pins.console.contains(&number) => User::Reserved("serial console"),
             None => User::Free,

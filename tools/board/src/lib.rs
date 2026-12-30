@@ -4,7 +4,11 @@
 //! docs/packages.md, and only `auris build` checks it.
 
 mod check;
+#[doc(hidden)]
+pub mod classes;
+mod dependencies;
 mod drivers;
+mod json;
 mod module;
 mod package;
 mod power;
@@ -15,8 +19,12 @@ mod toml;
 
 use std::{cell::RefCell, fmt, fs, path::Path};
 
-pub use check::{Board, Device};
-pub use package::{Binding, Interface, Kind, Package, Part, check_c_code, check_packages};
+pub use check::{Board, Device, Outside};
+use classes::{CLASSES, Classes};
+pub use dependencies::{Dependency, QUESTION, answer};
+pub use package::{
+    Binding, Choice, Interface, Kind, Module, Package, Part, check_c_code, check_packages,
+};
 pub use power::Power;
 pub use profile::{FlashSize, PROFILES, Profile, profile};
 pub use rules::{RULES, Rule};
@@ -120,21 +128,75 @@ impl Project {
     }
 }
 
-/// Reads and checks the project in this folder.
-pub fn read(folder: &Path) -> Result<Project, Refused> {
-    let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
-    read_with(open, TARGETS)
+/// Finds the packages of a project that is built for this target.
+pub type Ask<'a> = dyn Fn(&Target) -> Result<Vec<Dependency>, String> + 'a;
+
+/// Where everything comes from.
+#[derive(Clone, Copy)]
+pub struct Sources<'a> {
+    /// Reads a file of the project, or one with a full path.
+    pub open: &'a dyn Fn(&str) -> Result<String, String>,
+    /// ID and file of each.
+    pub targets: &'a [(&'a str, &'a str)],
+    /// The packages that the project names. Called only if a device has a driver that is not in Auris.
+    /// Without it, such devices are left out.
+    pub dependencies: Option<&'a Ask<'a>>,
+    #[doc(hidden)]
+    pub classes: &'a Classes,
 }
 
-/// As [`read`], with another source of files and other targets.
+impl<'a> Sources<'a> {
+    /// With the targets of Auris.
+    pub fn new(
+        open: &'a dyn Fn(&str) -> Result<String, String>,
+        dependencies: &'a Ask<'a>,
+    ) -> Self {
+        Self {
+            open,
+            targets: TARGETS,
+            dependencies: Some(dependencies),
+            classes: &CLASSES,
+        }
+    }
+}
+
+/// Reads and checks the project in this folder. Asks Cargo if a device has a driver that is not in Auris.
+pub fn read(folder: &Path) -> Result<Project, Refused> {
+    let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
+    let ask = |target: &Target| dependencies::ask(folder, target.triple());
+    read_from(&Sources::new(&open, &ask))
+}
+
+/// As [`read`], but a device whose driver is not in Auris is left out. For whoever adds that driver.
+pub fn read_without_packages(folder: &Path) -> Result<Project, Refused> {
+    let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
+    read_from(&Sources {
+        dependencies: None,
+        ..Sources::new(&open, &|_| Ok(Vec::new()))
+    })
+}
+
+/// As [`read`], with another source of files and other targets, and without any package.
 pub fn read_with(
     open: impl Fn(&str) -> Result<String, String>,
     targets: &[(&str, &str)],
 ) -> Result<Project, Refused> {
+    read_from(&Sources {
+        targets,
+        ..Sources::new(&open, &|_| Ok(Vec::new()))
+    })
+}
+
+/// As [`read`], with everything from these sources.
+pub fn read_from(sources: &Sources) -> Result<Project, Refused> {
     let files = RefCell::new(Vec::new());
     let open = |file: &str| {
         files.borrow_mut().push(file.to_owned());
-        open(file)
+        (sources.open)(file)
+    };
+    let sources = &Sources {
+        open: &open,
+        ..*sources
     };
     let one = |problem| Refused {
         problems: vec![problem],
@@ -179,7 +241,7 @@ pub fn read_with(
     }
 
     let board_file = app.text("board").map_err(one)?;
-    let (file, target) = board_and_target(board_file, &open, targets).map_err(one)?;
+    let (file, target) = board_and_target(board_file, sources).map_err(one)?;
     if target.flash_kib < flash_size.kib {
         let text = format!(
             "the profile {} needs {} KiB of flash, but {} has {} KiB. Choose a smaller {} or another target",
@@ -193,7 +255,7 @@ pub fn read_with(
     }
 
     let mut warnings = Vec::new();
-    let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    let mut board = check::board(&file, sources, &target, &mut problems, &mut warnings);
     // A device that was refused is not in the board, and would look like a missing one.
     if let (Some(board), Some((section, power)), true) = (&mut board, power, problems.is_empty()) {
         problems.extend(power.check(&section, board, &mut warnings).err());
@@ -235,17 +297,14 @@ pub struct Wiring {
     pub warnings: Vec<Problem>,
 }
 
-/// Checks one board file against its target. `open` also gets the paths that the file names.
-pub fn read_board(
-    board_file: &str,
-    open: impl Fn(&str) -> Result<String, String>,
-) -> Result<Wiring, Refused> {
-    let (file, target) = board_and_target(board_file, &open, TARGETS).map_err(|p| Refused {
+/// Checks one board file against its target. The sources also get the paths that the file names.
+pub fn read_board(board_file: &str, sources: &Sources) -> Result<Wiring, Refused> {
+    let (file, target) = board_and_target(board_file, sources).map_err(|p| Refused {
         problems: vec![p],
         warnings: Vec::new(),
     })?;
     let (mut problems, mut warnings) = (Vec::new(), Vec::new());
-    let board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    let board = check::board(&file, sources, &target, &mut problems, &mut warnings);
     match board {
         Some(board) if problems.is_empty() => Ok(Wiring {
             board,
@@ -256,12 +315,9 @@ pub fn read_board(
     }
 }
 
-fn board_and_target(
-    board_file: &str,
-    open: &dyn Fn(&str) -> Result<String, String>,
-    targets: &[(&str, &str)],
-) -> Result<(File, Target), Problem> {
-    let file = File::open(board_file, open)?;
+fn board_and_target(board_file: &str, sources: &Sources) -> Result<(File, Target), Problem> {
+    let targets = sources.targets;
+    let file = File::open(board_file, sources.open)?;
     file.root().only(&["schema", "board", "buses", "devices"])?;
     let board = file.root().table("board")?;
     let id = board.text("target")?;

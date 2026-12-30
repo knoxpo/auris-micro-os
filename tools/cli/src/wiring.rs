@@ -6,13 +6,13 @@ use std::{
     path::Path,
 };
 
-use auris_board::{Board, TARGETS, Target};
+use auris_board::{Board, Sources, TARGETS, Target};
 
 use crate::{
     commands::Options,
     new,
     output::{Failure, array, object, string},
-    project::{self, problems_json},
+    project::{self, Packages, problems_json},
     prompt, ui,
 };
 
@@ -57,7 +57,9 @@ pub fn check(options: &Options, json: bool) -> Result<String, Failure> {
                 let from = if name == file { here.as_path() } else { folder };
                 fs::read_to_string(from.join(name)).map_err(|e| e.to_string())
             };
-            let wiring = auris_board::read_board(file, open).map_err(project::refused)?;
+            let ask = |target: &Target| Packages::Known.ask(folder, target);
+            let wiring = auris_board::read_board(file, &Sources::new(&open, &ask));
+            let wiring = wiring.map_err(project::refused)?;
             (file.clone(), wiring.board, wiring.target, wiring.warnings)
         }
     };
@@ -201,7 +203,9 @@ mod tests {
     #[test]
     fn the_examples_in_a_new_file_are_right() {
         let read = |text: String| {
-            let wiring = auris_board::read_board("x.toml", |_| Ok(text.clone())).unwrap();
+            let open = |_: &str| Ok(text.clone());
+            let sources = Sources::new(&open, &|_| panic!("no example needs a package"));
+            let wiring = auris_board::read_board("x.toml", &sources).unwrap();
             assert_eq!(wiring.warnings, []);
             (wiring.board.buses.len(), wiring.board.devices.len())
         };

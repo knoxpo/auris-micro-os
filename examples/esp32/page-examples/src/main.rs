@@ -33,8 +33,11 @@ fn pages(cx: ThreadCx) -> ! {
     println!("{:?}", serial_lines::ask(&cx, &mut board.uart1));
     println!("{:?}", serial_lines::first_four(&cx, &mut board.uart1));
     println!("{:?}", device_classes::pin(&cx, &mut board));
-    println!("{:?}", device_classes::pwm(&cx, board.lamp));
-    cx.exit()
+    println!("{:?}", device_classes::pwm(&cx, &mut board));
+    println!("{:?}", device_classes::part(&cx, &mut board));
+    auris::run_tasks(&cx, |spawner| {
+        spawner.spawn(device_classes::blink(board.lamp).unwrap())
+    })
 }
 
 fn buttons(cx: &ThreadCx, board: &mut Board) {
